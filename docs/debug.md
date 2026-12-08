@@ -288,6 +288,10 @@ control. Per-stroke messages come only from refused roads.
   on, each stalled car.
 - Every [trip failure](#trip-failures) logs why and what happens next, folded into a summary per
   minute past 20 per place or 200 in total.
+- A zoning drag whose stretch gives no parcel because its cut failed logs the cause and the
+  blocks at the release (`zoning: a <land use> stretch gave no parcel, its cut failed (<cause>)
+  in blocks [...]`; [`parcels.md` 20.20](parcels.md#2020-as-built-round-f6)). The player reads
+  only "no parcel could be cut here".
 
 Godot calls loggers from any thread. The logger keeps no state and forwards to the thread-safe
 Rust log.

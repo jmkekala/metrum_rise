@@ -32,14 +32,21 @@ use super::run::{Run, block_at, frontage_parts, snap};
 use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, line_box};
-use crate::simulation::parcels::book::{ParcelBook, block_lines};
-use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters};
+use crate::simulation::parcels::book::{
+    EmptyStretch, FreeBlock, ParcelBook, block_lines, empty_stretch,
+};
+use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters, NoParcels};
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[cfg(test)]
+mod empty_tests;
+#[cfg(test)]
 mod face_tests;
+#[cfg(test)]
+mod road_end_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -98,6 +105,9 @@ struct Gesture {
     lines: Vec<(LineValue, Vec<Point>)>,
     plan: Arc<RestPlan>,
     line_steps: u64,
+    // why the last landed preview's stretch gives no parcel (round F6), `None` before one or
+    // when it gives some
+    empty: Option<EmptyStretch>,
 }
 
 /// The release's outcome.
@@ -251,6 +261,7 @@ impl ZoningDrag {
             lines,
             plan: Arc::new(copy.index()),
             line_steps,
+            empty: None,
         });
     }
 
@@ -331,18 +342,46 @@ impl ZoningDrag {
         self.reason
     }
 
-    /// The status line of the gesture in progress (`words::drag_status`); empty without one.
+    /// The status line of the gesture in progress (`words::drag_status`), with why the stretch
+    /// gives no parcel once the last landed preview said so ([`Self::landed`]); empty without
+    /// a gesture.
     pub(crate) fn status(&self) -> String {
         let Some(g) = &self.gesture else {
             return String::new();
         };
+        let empty = (g.empty)
+            .zip(g.value.land_use())
+            .map(|(why, u)| words::no_parcel_words(why, u));
         words::drag_status(
             &g.name,
             g.control,
             g.stretch.1 - g.stretch.0,
             least_of(g.value),
             g.lines.len(),
+            empty.as_deref(),
         )
+    }
+
+    /// The store keys of the blocks whose sides the stretch zones, ascending: the run's pieces
+    /// that share a length with it. Empty for the Block control, a value that is no land use or
+    /// a stretch without length. What the preview's job reads its reason from
+    /// ([`preview_empty`]). `O(s log s)` for the run's `s` sides.
+    pub(crate) fn stretch_blocks(&self) -> Vec<u64> {
+        let Some(g) = &self.gesture else {
+            return Vec::new();
+        };
+        match (&g.run, g.value.land_use()) {
+            (Some(run), Some(_)) => run.blocks_along(g.stretch.0, g.stretch.1),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The landed preview's word on the stretch ([`preview_empty`] of the lines the drag holds
+    /// now): the status says why from here until the next preview lands. `O(1)`.
+    pub(crate) fn landed(&mut self, empty: Option<EmptyStretch>) {
+        if let Some(g) = &mut self.gesture {
+            g.empty = empty;
+        }
     }
 
     /// The marks of the stretch's ends that lie on a snap place (the run's end or a parcel's
@@ -420,6 +459,17 @@ impl ZoningDrag {
         } else {
             0
         };
+        // why a land use's stretch gave no parcel, from the cache's entries of the blocks it zones
+        let empty = match (&g.run, g.value.land_use()) {
+            (Some(run), Some(u)) if outcome.0 > 0 && !click && self.gave == 0 => {
+                let keys = run.blocks_along(g.stretch.0, g.stretch.1);
+                let book = &core.parcels;
+                let why = empty_stretch(keys.iter().filter_map(|&k| book.free_block(k)), u);
+                log_failed(why, &g.name, &keys);
+                Some(words::no_parcel_words(why, u))
+            }
+            _ => None,
+        };
         self.said = words::release_line(
             &g.name,
             g.value,
@@ -430,6 +480,7 @@ impl ZoningDrag {
             g.stretch.1 - g.stretch.0,
             least_of(g.value),
             outcome.1,
+            empty.as_deref(),
             (g.value.land_use()).is_none_or(|u| words::land_use_stocked(core, u)),
         );
         Committed {
@@ -441,34 +492,71 @@ impl ZoningDrag {
 }
 
 // The free parcels of the lines' land uses in the blocks of the store whose boxes meet the lines'
-// boxes grown by `T` that front a line: two of a parcel's vertices on one line (within 5 mm of
-// it). What a release says it gave. `O(k (v P + p l))` for the `k` blocks found, their `P` free
-// parcels of `p` vertices and the lines' `l` points; at a release only.
+// boxes grown by `T` that front a line ([`fronting`]). What a release says it gave. `O(k (v P +
+// p l))` for the `k` blocks found, their `P` free parcels of `p` vertices and the lines' `l`
+// points; at a release only.
 fn parcels_fronting(book: &ParcelBook, lines: &[(LineValue, Vec<Point>)]) -> usize {
     let Some(area) = (lines.iter().filter_map(|(_, l)| line_box(l))).reduce(|a, b| {
         [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
     }) else {
         return 0;
     };
-    let store = book.store();
-    let mut count = 0;
-    for key in super::run::blocks_meeting(store, book.world(), area) {
-        let (Some(entry), Some(block)) = (book.free_block(key), store.block(key)) else {
-            continue;
-        };
-        let o = block.origin;
-        for (parcel, land_use) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
-            let fronts = lines.iter().any(|(value, line)| {
+    (super::run::blocks_meeting(book.store(), book.world(), area).into_iter())
+        .filter_map(|key| book.free_block(key))
+        .map(|entry| fronting(entry, lines).count())
+        .sum()
+}
+
+/// The free parcels of `entry` (a zoned block's) of the lines' land uses that front a line: two
+/// of a parcel's vertices on one line (within 5 mm of it, [`Run::on_line`]), in the cut's order.
+/// What a release and the drag's preview count and the hover asks for one of. `O(P (v + p l))`
+/// for the `P` free parcels of `p` vertices and the lines' `l` points, lazily; no allocation.
+pub(crate) fn fronting<'a>(
+    entry: &'a FreeBlock,
+    lines: &'a [(LineValue, Vec<Point>)],
+) -> impl Iterator<Item = usize> + 'a {
+    let o = entry.origin;
+    (entry.free_parcels().iter().zip(&entry.cut.land_use).enumerate())
+        .filter(move |(_, (parcel, land_use))| {
+            lines.iter().any(|(value, line)| {
                 land_use.is_some_and(|u| *value == LineValue::Land(u))
                     && (parcel.polygon.iter())
                         .filter(|q| Run::on_line(line, [q[0] + o[0], q[1] + o[1]]))
                         .nth(1)
                         .is_some()
-            });
-            count += usize::from(fronts);
-        }
+            })
+        })
+        .map(|(i, _)| i)
+}
+
+/// Why a Street drag's stretch gives no parcel, read off its preview's cut (round F6), off the
+/// core: `None` when the preview's lines front a free parcel of their land use in `entries` (the
+/// touched blocks as the release will cut them) or `keys` is empty ([`ZoningDrag::stretch_blocks`]
+/// at the preview's start); else [`empty_stretch`] of the entries of `keys`. No cut is made:
+/// the preview's is read. `O(k P (v + p l))` for the `k` touched blocks.
+pub(crate) fn preview_empty(
+    lines: &[(LineValue, Vec<Point>)],
+    keys: &[u64],
+    entries: &BTreeMap<u64, Option<FreeBlock>>,
+) -> Option<EmptyStretch> {
+    let land_use = lines.first()?.0.land_use()?;
+    if keys.is_empty() || (entries.values().flatten()).any(|e| fronting(e, lines).next().is_some())
+    {
+        return None;
     }
-    count
+    let zoned = keys.iter().filter_map(|k| entries.get(k)?.as_ref());
+    Some(empty_stretch(zoned, land_use))
+}
+
+// A fault of the cut, the reason a released stretch gave no parcel: its cause on the `events`
+// debug channel (`docs/debug.md`), never in the player's words.
+fn log_failed(why: EmptyStretch, name: &str, keys: &[u64]) {
+    if let EmptyStretch::Cut(NoParcels::Failed(cause)) = why {
+        crate::debug_log!(
+            "events",
+            "zoning: a {name} stretch gave no parcel, its cut failed ({cause:?}) in blocks {keys:x?}"
+        );
+    }
 }
 
 /// The free parcels of the zoned blocks that front no line of their own land use (two of their

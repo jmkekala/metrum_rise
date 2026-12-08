@@ -1301,6 +1301,28 @@ exactly as before.
   outline's `n`; nothing where a root is made. In that land, roots that after the last join
   pass still hold a built parcel only in part are land that could not be made (`Failed`, the
   outline's cause), not a part the kernel's check refuses (`reach::holds_in_part`).
+  *Round F6.* (4) *A root that (3) leaves not simple is parted* (`reach::parted`), there only,
+  so every root made before is made as it was. First, needles no wider than the take-out seam's
+  width (10 mm: the seam is laid 5 mm on each side of a taken polygon's edge) are taken out, as
+  in (3): land left between two taken polygons' seams (Kuopio `81dfa846be4ac062`, industry on
+  the quarters: a spike 15.6 m long and 3 to 5 mm wide, (-1191768, -1327387) to
+  (-1181401, -1339073) and back to (-1191763, -1327388); `733ff2ae8c776d2b`: 50.8 m long and 8 mm
+  at its base, (502131, 242091) to (504486, 292799) and back to (502123, 242091)). Then a ring
+  still not simple is read by the overlay with the non-zero rule (`difference` with nothing
+  taken): where it runs back along its own edge, the land on both sides of that edge taken, the
+  two runs cancel and the land comes out as the simple parts that touched there (the town with
+  bends `d43923f50e3b2260`, industry on four cuts side by side: the ring runs east along the
+  curb from (149538, -76202) to (172834, -86090) under its street edge running west from
+  (181518, -89777); Kuopio `9bc04260b3cc7605` on every tenth: it comes back 17.2 m down its own
+  street edge, (388237, -340898) to (387514, -358098); `733ff2ae8c776d2b` on every tenth: two land
+  edges on one line, (489203, 242692) to (503526, 242026) under (495051, 242420) to
+  (492226, 242552), with 2.8 m wide fingers of land between). Each edge of a part takes the
+  kind and side of the ring's edge it lies on, running its way (`lies_on`), else it is a land
+  edge; each part is mended as in (3) and dropped without area or street edge; a part with a
+  hole, or one that still does not finish, leaves the root failing as before. The first part
+  keeps the root's key, part `j` after it takes `root_key(key, j)`. `O(m^2)` for the needles,
+  one overlay of the ring and `O(q m)` for the labels of its `q` vertices, for a root that
+  would fail only.
   Blocks without built parcels do not move. The hole
   cut of a closed block with a road in it (round B3) is given no built parcels: the block maker
   cuts before any is known.
@@ -9729,6 +9751,14 @@ says why. The drag's status line gives the value and the stretch's length ("12 m
 in one line. The values are the nine land uses, keep empty and erase, each with a one-line tooltip
 from Rust; no park. Escape and right-click end the drag and keep the tool.
 
+*As built (F6, [20.20](#2020-as-built-round-f6)):* a stretch of a land use that gives no parcel
+says why, read off its cut's record (`NoParcels`) by one reader (`book::empty_stretch`): the
+release ("80 m zoned, but the land behind it is taken by buildings or other zoning"), the drag's
+status once its preview landed, and the hover over zoned curb with no parcel of its land use
+behind it ("Shops zoned here, but ..."). The run goes on round a road end on large land, from
+the end of one side of the road to the start of the other where large land's curb runs between
+them over the road end's cap alone; nothing is zoned past the end.
+
 ### 20.7 Keep empty; parks dropped
 
 **Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
@@ -10715,6 +10745,99 @@ hold (the records run again in debug on the last commit: the same); `$TEST_BINAR
    caps; a row within the claim and a slide read edge after edge as (a)), each shown by
    coordinates above; the claim of 20.3 itself is unchanged (it need not hold the mitred caps:
    the earlier free parcels are taken out of later land whole, widened by the take-out seam).
+
+**Round F6 (2026-12-08, branch `parcel-f6`, for review; [20.20](#2020-as-built-round-f6)).** What
+F1d left on the game's sets, each by coordinates (the sweeps' printed cases and a probe of the
+named block's cut): the five cuts without built parcels that failed, the 2 mm strip of 22.6 m,
+the 14 benchmark city refusals.
+
+*The causes, by coordinates.*
+
+1. *The five failed cuts without built parcels* were roots that the take-out left touching
+   themselves where `mended` (3.10, (3)) could not reach: (i) *a needle wider than the rounding*
+   (Kuopio `81dfa846be4ac062`, industry on the quarters: a spike 15.6 m long, 3 mm at its tip and
+   5 mm at its base, (-1191768, -1327387) to (-1181401, -1339073) and back to
+   (-1191763, -1327388), between two earlier cuts' seams; and beside it the ring ran back along
+   its own street edge from (-1196890, -1325958); `733ff2ae8c776d2b` on the quarters: a wedge
+   50.8 m long, 8 mm at its base, (502131, 242091) to (504486, 292799) and back to
+   (502123, 242091), lying on a land edge that runs back over the ring's own edge); (ii) *a ring
+   running back along its own edge*, the land on both sides of it taken (the town with bends
+   `d43923f50e3b2260`, industry on four cuts side by side: east along the curb from
+   (149538, -76202) to (172834, -86090) under the street edge running west from
+   (181518, -89777), with a 595 mm wide sliver beside it; Kuopio `9bc04260b3cc7605` on every
+   tenth: up the street edge to (388248, -340618), 13 mm across, and 17.2 m back down the same
+   line from (388237, -340898) to (387514, -358098); `733ff2ae8c776d2b` on every tenth: west
+   along (495051, 242420) to (492226, 242552) over the ring's own edge (489203, 242692) to
+   (503526, 242026), the land between 2.8 m wide fingers). Not land too narrow or taken: land the
+   seam's width or less across, or no land at all.
+2. *The 22.6 m strip* (benchmark city `c10c1ef8ca02c403`, rezoned at every tenth): F1d's seam
+   surgery found the run on the built parcel's seam and replaced it right ((225430, 239002) along
+   the parcel's rear to (248000, 239000)), but another run of the same ring, a 2 mm nub of the
+   seam at another built parcel's corner ((296077, 238998) to (296079, 238998), the ring coming up
+   that parcel's own east edge from (296077, 209000)), took as its entry the corner on the
+   parcel's next edge (the edge before the run, produced, meets the parcel first there) and its
+   chain went round the whole parcel; the ring no longer held the parcel whole, so the guard took
+   the whole surgery back and the strip stayed.
+3. *The 14 refusals* (benchmark city rezoned, four cuts side by side 9 and every tenth 5, city
+   cut, 12 or 13 built parcels each): one kind. At a corner of the block whose side beside the
+   zoned stretch is unzoned for the city cut, a built parcel holds the corner and runs 38 m up
+   the unzoned curb; the cut's land ends 2 m inside that curb (the curb return's apron cut to its
+   one street, 3.5), the parcel is joined, and the root's ring goes from the parcel's edge 2 m
+   inside the curb diagonally to its corner on the curb, leaving a 2 m by 38 m wedge of the
+   parcel outside the root (`db77208baab70a79`: the ring (-2009500, -45000) to
+   (-2007500, -7000) over the parcel whose edge runs up the curb from (-2007500, -45000) to
+   (-2007500, -7000); the other 13 the same triangle, 2 m by 38 m, at their corners). The ring as
+   F1c's drop left it, where F1d's boundary replacement would not be simple there. Not fixed;
+   named.
+
+*The rules as built.*
+
+- *A root that would fail is parted* (3.10, round F6, (4)): needles no wider than the seam's
+  width (10 mm) taken out, then a ring still not simple read by the overlay with the non-zero
+  rule, so a run back along its own edge cancels and the land comes out as its simple parts, each
+  labelled from the ring's edges and mended; only where `mended` leaves a root that would fail.
+- *A seam run's entry and exit on the parcel's own edge* (3.10, round F1d, (1), as built F6): where
+  the ring's edge before a run on a seam runs along an edge of the parcel itself (both ends within
+  the rounding), the run is replaced from that edge's end on the ring, not from the crossing of
+  the edge produced; the same after the run.
+
+*The bars, as run* (debug test build of `parcel-f6`, the sweeps and records as F1d ran them):
+
+- *F6-2, failed cuts*, all cuts over every set, pattern and rezoning (F1d's from its last
+  round's log):
+
+| Blocks | F1d, plain / rezoned | F6, plain / rezoned | Left, by cause |
+| --- | --- | --- | --- |
+| 299 test | 9 / 6 | 2 / 2 | a hole no line cuts (`RoadInsideClosedBlock`) |
+| 1,000 generated | 34 / 31 | 2 / 11 | the same |
+| layouts (11) | 0 / 1 | 0 / 1 | the same (the ring road with a road in a block) |
+| town with bends | 1 / 2 | 0 / 1 | the same |
+| benchmark city (630) | 0 / 14 | 0 / 14 | the 14 refusals (cause 3 above) |
+| Kuopio (78) | 4 / 0 | 0 / 0 | |
+| All, by cut: city / shops / industry | 32 / 41 / 29 | 28 / 2 / 3 | |
+
+  **0** failed cuts on the game's sets without built parcels in the nine patterns (F1d 5); runs
+  of a failed cut there 0 (F1d: the town 2, Kuopio 14). Every cut left fails on a block with
+  built parcels or a survey block, by a hole no line cuts or the 14 refusals.
+- *The overshoot:* on the game's sets the strips' and the box split's overshoot proper **0.0 mm**
+  (F1d 22.6 m): the sweeps' overshoot assertion passes. Off the game's sets the test blocks
+  rezoned 41.9 m and the generated blocks rezoned 70.1 m, as F1d. The sweeps' test now runs on
+  to F1c-4's assertion and fails there on the 3 survey edges F1d left (F1d-3, test block
+  `9e6e0702cdae137b`), which the failing overshoot assertion hid before.
+- *F6-3, nothing F1d met is lost:* over all 16 sets, nine patterns and three rezonings **0**
+  shared pairs, **0** parcels outside the land, **0** faults of both checks, **0** built parcels
+  moved; every block zoned whole is today's block (`every_block_zoned_whole_is_todays_block`);
+  the reach products of every block without built parcels F1d's, 3,402 of 3,402; the reach rule
+  with a third built as F1d (no built parcel held in part, no fault, the 2 pinned test blocks
+  given whole). Parcels over all rows: city 57,377 (F1d 57,362), shops 39,417 (39,406), industry
+  14,675 (14,667), houses unchanged; no row loses parcels (each row that moved gains, where a cut
+  failed before, and the benchmark city's city row rezoned at every tenth +1, the strip's
+  block). The cost (release, one thread on the performance cores, the best of three per block,
+  as F1d ran it): two cuts' median 465 us on the 299 test blocks, 639 us on the benchmark city,
+  1,396 us on the town with bends (F1d 473 / 639 / 1,396 us; bar: within 10 %); one and three
+  cuts within 1 % of F1d's. The new routines' bounds: `parted` `O(m^2)` for the needles, one
+  overlay of the ring and `O(q m)` for the labels, for a root that would fail only;
+  `on_parcel_edge` `O(v)` per seam run.
 ### 20.15 As built: round F2
 
 **Status (round F2, 2026-12-07, branch `parcel-f2`, for review; landed with F3).** The parcel book
@@ -11518,3 +11641,169 @@ zoned by `zone` or `drag` gives the town to shoot. *What it cannot:* a drag in p
 stretch, the live preview, the snap marks) and the hover are pointer states the stills tool does
 not drive; the tiles and the status line are interface, not world. Pictures of those need the
 stills tool to hold a drag (press and moves through the bridge) or a Godot test's capture.
+
+### 20.20 As built: round F6
+
+**Status (round F6, 2026-12-08, branch `parcel-f6`, for review).** The last polish of zoning by
+frontage that is not looks: what a player still met. (1) A stretch with no parcel says why, at
+the release, in the drag's status and in the hover. (2) No cut fails on land nobody built on
+(the causes and the counts in [20.14](#2014-as-built-round-f1), round F6). (3) A drag goes round
+a road end on large land. If round V1's record takes 20.19, this is the next number after it.
+
+**The reason, said to the player (step 1).** The cut's reason is per cut and block
+(`CutRecord::no_parcels`, round F1d's decision 1). One reader in the book,
+`book::empty_stretch(entries, land_use)`, reads it off the entries of the blocks a stretch zones:
+a block whose cut of that land use zoned nothing is passed over; when every other block gives
+one kind of reason (`NoParcels::Taken`, `TooSmall` or `Failed`), that reason
+(`EmptyStretch::Cut`); when the cut gave parcels in one of them, or the reasons differ,
+`EmptyStretch::NotHere`: no reason is named that may be wrong. `O(k c)` for `k` entries of at
+most four cuts, no allocation. No cut is made to answer: each place reads entries it already
+holds.
+
+| Where | When | Reads | Cost |
+| --- | --- | --- | --- |
+| The release's line | A land use's Street stretch wrote and no free parcel of its land use fronts it (the count the line gave since F4) | The cache's entries of the run's blocks along the stretch (`Run::blocks_along`) | `O(s log s + k c)`, at a release only |
+| The drag's status | The preview's cut landed with no such parcel on a stretch at least `W` long | The landed preview's entries (`paint::preview_empty`, in the preview's job off the core, the run's blocks taken at the job's start); handed to the drag in `take_preview` (`ZoningDrag::landed`) | `O(k P (v + p l))` off the core |
+| The hover's status | The Street control, no parcel under the pointer, the run's side at the pointer's place (`Run::side_at`) zoned there with a land use and no free parcel of it fronting that zoned piece | The cache's entry of that block (`FreeBlock::zoning`, `drag::fronting`, the first parcel found ends it) | `O(s + z + e)`, then `O(P (v + p l))`, only with no parcel under the pointer |
+
+The words (`nodes/sim/paint/words.rs`: four constants beside `NO_PARCEL_FITS` and one routine,
+`no_parcel_words`; the other strings unchanged), with the grid town's names (the zoning
+profile's name stands where "Shops" is):
+
+| Reason | The release | The drag's status | The hover |
+| --- | --- | --- | --- |
+| Taken | Shops: 80 m zoned, but the land behind it is taken by buildings or other zoning | Shops: 80 m, but the land behind it is taken by buildings or other zoning | Shops zoned here, but the land behind it is taken by buildings or other zoning |
+| Too small | Shops: 80 m zoned, but the land behind it is too narrow or too shallow for a parcel (at least 23 m wide and 33 m deep) | Shops: 80 m, but ... | Shops zoned here, but ... |
+| Failed | Shops: 80 m zoned, but no parcel could be cut here | Shops: 80 m, but no parcel could be cut here | Shops zoned here, but no parcel could be cut here |
+| Parcels elsewhere, or reasons that differ | Shops: 80 m zoned, but no parcel fits on this stretch | Shops: 80 m, but no parcel fits on this stretch | Shops zoned here, but no parcel fits on this stretch |
+
+The least parcel is the cut's building rectangle `W` by `D`, in whole metres as the drag's
+"12 m of at least 23 m" gives them. A fault's cause goes to the `events` debug channel at the
+release (`zoning: a <name> stretch gave no parcel, its cut failed (<cause>) in blocks [...]`,
+[`debug.md`](debug.md#events)), never to the player. A release without an entry to read keeps
+"no parcel fits there" (`NO_PARCEL_FITS`). A stretch with parcels says what it said before.
+
+*How the classes fall.* As round F1d made them: `Taken` when the earlier cuts' claims and
+parcels and the built parcels in an earlier claim leave the cut no land reached from its
+frontage; `TooSmall` when land was left and no parcel fits it, which is also the case of built
+parcels rezoned (they stay in the land given to the kernel): round F4's rough edge 7, the starter
+town's built houses rezoned with shops, now says the land is too narrow or too shallow.
+
+*The status between previews.* The drag's status says the last landed preview's word from its
+landing until the next one lands; while a newer cut is in flight it is one preview behind. The
+script shows the status of `paint_begin` and `paint_move` answers; `paint_preview` gives none,
+so a preview that lands after the pointer stopped is shown at the pointer's next move. Left for
+the looks round's files: a `status` key in `paint_preview`'s ready answer and one line in
+`paint_controls.gd` that shows it.
+
+**A drag round a road end of large land (step 3, round F4's rough edge 5).** *Analysis.* Large
+land is the union of the shapes its curb edges lay (3.5, step 2): an apron square to each edge,
+the reach plus 0.5 m deep. A road end's cap lays none (3.5, "a road end lays none", decision 4 of
+[3.14](#314-decided-for-review-and-open): an open road end is where the road is drawn on, and
+plots there would lose their buildings to it), and no quarter circle is laid where a side ends at
+a cap. So beside the starter town's east cross street (x = 200, from z = -250 to 250) each side's
+land ends at the street's end in a land edge square to the curb (the west side's (195, 250) to
+(134.5, 250)); the land past the end is in no block; and the two sides are two blocks, joined
+nowhere near the end. The cap is on large land's curb as land edges marked as a cap
+(`Section::cap`, `blocks/chains.rs`), which the store keeps per cell.
+
+*(a), the block maker carries the curb round the end:* the land past the end would join a block
+and parcels could stand at the end's head: against decision 4, and every block with a road end
+on large land would change its outline and key (every cross street's end of the starter town,
+every dead end of large land on the game's sets), with the growth and the saved built parcels
+keyed to them; not within the round. Proposed as `PARCEL-21`.
+
+*(b), as built:* at a side's end where the outline goes on in a land edge, the run first asks the
+store whether large land's curb goes on from that vertex over a road end's cap alone
+(`BlockStore::across_cap(at, forward)`: in the curb of the vertex's world cell, a vertex at
+exactly that point, the curb's edges followed while each is a cap's, to the vertex where they
+stop; the curb runs with the road on its left, against the outline, so a run's end is met going
+back along it and a run's start going forward). **The exact test:** the curb from the one end to
+the other is the road end's cap and nothing else, so both ends lie on the roadbed's end and
+nothing but the road's end lies between them. Then the side of a store block that begins exactly
+at the other end after a land edge (forwards; that ends there before one, backwards) goes on the
+run. Places run on across the gap. The stretch's line keeps both ends there (`Run::stretch`: where
+an edge does not begin within 2 mm of the last one's end both are vertices) and crosses the road
+end in one segment over road land, which no block's side matches: nothing is zoned past the end.
+A cap that a cell line cuts, or one with a footpath (3.14, decision 11: land, no cap), is not gone
+round. The hover draws the run so as the press takes it (one pick).
+
+Test `a_drag_goes_round_a_road_end_on_large_land` (the painted starter town): at five points of
+the drag the hover's run is the press's; the run from (190, 200) is the west side and the east
+side, two blocks, 486 m; the drag to (210, 200) round (200, 262) is one stretch, one line
+(195, 200), (195, 250), (205, 250), (205, 200) of 100 m, one undo step; both sides hold shop
+parcels; no parcel vertex lies past z = 250 m.
+
+**The bars, as run** (debug test build of the round's last code commit unless said):
+
+- *F6-1, the reason:* `paint/drag/empty_tests.rs`: `a_stretch_whose_land_is_taken_says_so` (the
+  grid town with a street laid 40 m from its south street: houses along the block's north street
+  claim all of its 30 m; shops along its south street give none, and the release, the drag's
+  status after the preview's cut landed and the hover over the street by that curb each say
+  `Taken`'s words; the houses' own release gives its parcels as before);
+  `a_stretch_against_a_shallow_strip_says_it_is_too_small` (a street 20 m from the south
+  street: shops on the 10 m strip; and the built houses of a stretch rezoned with shops, round
+  F4's rough edge 7, on the grid town: both `TooSmall`'s words with 23 m and 33 m, in the three
+  places); `each_reason_has_its_own_words` (no test hook injects a fault: `Failed`'s and the
+  other three's words, each distinct; a stretch with parcels, a short stretch and a release
+  without a reason keep their lines). No code, internal name or debug form in any line.
+- *F6-2, failed cuts:* the table and the three named blocks in
+  [20.14](#2014-as-built-round-f1), round F6: **0** failed cuts on the game's sets without built
+  parcels in the nine patterns (F1d 5); the strip fixed; the 14 refusals named with their one
+  cause, not fixed.
+- *F6-3, nothing F1d met is lost:* in 20.14, round F6.
+- *F6-4, the road end:* (b), the exact test above; the test on the starter town.
+- *F6-5, nothing else moved:* `cargo test --lib` in debug on the round's last code commit: 4,028 passed, 0
+  failed, 331 ignored (301 s; the branch point 4,024 and 331); four tests added (the three
+  above and the road end's), none changed or removed, no expectation or pinned product changed;
+  `simulation::parcels` 235 passed, 28 ignored, 6.4 s; `nodes::sim::paint` 19 passed, 4 ignored,
+  3.4 s. The Godot tests of the tool (`parcel_zoning_face_test`,
+  `paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test`,
+  `parcel_paint_notice_test` headless and `parcel_draw_test` in gamescope's headless backend)
+  each passed three times in a row through `tools/godot_isolated.py` in throwaway profiles,
+  under the run lock, with `DISPLAY` and `WAYLAND_DISPLAY` unset, on the round's debug library;
+  no `SCRIPT ERROR` in any log. No Godot test asserts the release's words; none changed.
+- *F6-6, cost* (release test build of the round's code before the seam entry's last fix, which
+  changes only land with joined built parcels, which neither record holds; eight workers on the
+  performance cores under the exclusive timing lock, as F4 ran it; ms, median and worst):
+
+  | City | Hover question, core held | Release's step | Its parcel count | F4 |
+  | --- | --- | --- | --- | --- |
+  | Bare | 0.003; 0.185 | 0.124; 0.616 | 0.002; 0.006 | 0.003; 0.009, 0.115; 0.177 |
+  | Zoned whole with houses | 0.003; 0.009 | 1.485; 1.609 | 0.004; 0.005 | 0.003; 0.076, 1.452; 1.605 |
+
+  The hover's median is F4's; the release's step 2.3 % over F4's median (bar: 10 %); the bare
+  row's worst cases are single first samples. The hover's new question runs only where no
+  parcel lies under the pointer: the record's points are on the street, 2 m off the curb, so
+  every one of them asks it (on the zoned city, a parcel fronts each piece and the first found
+  ends it). A still pointer asks nothing: the script asks the hover once after a move (F4),
+  unchanged.
+- *F6-7, scope:* `parcels/book/free.rs` and `book.rs` (the reader), `blocks/reach.rs` (step 2),
+  `blocks/store.rs` (the cap reader, outside the brief's (b) list: decided for review, 6),
+  `nodes/sim/paint/{run,hover,drag,words}.rs` and the paint module's export, their tests,
+  `paint_api.rs` (the preview's word carried from the preview's job to the drag, shown in the
+  existing `status` key: a field on `PreviewLanded`, three lines in the job and the landing),
+  `docs/`. No `unsafe`, no dependency, no save format step, no script, shader or `render/` file.
+- *F6-8:* `cargo clippy --all-targets`: the same 15 warnings as round F1d's recorded set, none in a
+  file this round touched; `cargo doc --no-deps`: no `missing_docs` (85 other doc warnings, as
+  F1d's).
+
+**Decided for review (round F6).**
+
+1. *Which reason a player reads* is the cut's class as round F1d made it: built parcels rezoned
+   are `TooSmall` ("too narrow or too shallow"), `Taken` only when earlier cuts' claims and
+   parcels leave no land. Other option: a class of its own for land between buildings.
+2. *A stretch over blocks that disagree* says "no parcel fits on this stretch", not one block's
+   reason.
+3. *The drag's status* shows the last landed preview's word until the next lands (one preview
+   behind while a cut is in flight), not nothing until the preview of the current lines lands.
+4. *A fault's cause* on the `events` channel (always on: warnings the game already reports), not
+   a new channel.
+5. *(b), not (a)*, for the road end: (a) goes against decision 4 of 3.14 and moves every block
+   with a road end on large land.
+6. *`BlockStore::across_cap`*, a reader in `blocks/store.rs`: the brief's (b) names only
+   `run.rs`, but the exact test needs the curb's cap marks, which only the store holds. It reads;
+   no product of the block maker moves.
+7. *The seam's width for needles* (10 mm, both sides of the 5 mm take-out seam) in parting a root
+   that would fail, F1d's recommendation taken as the seam's whole width: the Kuopio wedge is
+   8 mm at its base.

@@ -18,7 +18,8 @@
 use super::parcel_draw_api::{OUTLINE_LIFT_M, set_mesh};
 use super::*;
 use crate::nodes::sim::paint::words::{self, CONTROL_TILES, TOOL_VALUES};
-use crate::nodes::sim::paint::{Committed, DragControl, Hover, ZoningDrag};
+use crate::nodes::sim::paint::{Committed, DragControl, Hover, ZoningDrag, preview_empty};
+use crate::simulation::parcels::book::EmptyStretch;
 use crate::nodes::sim::render::paint_mask::{self, OutlineLook, OutlineMesh};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
@@ -27,9 +28,11 @@ use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::PoisonError;
 
 /// A drag's preview as the background pool cut and laid it: the chunks' outline meshes, the
-/// blocks touched, and the milliseconds of the cut and the laying.
+/// blocks touched, why its stretch gives no parcel (`paint::preview_empty`, round F6) and the
+/// milliseconds of the cut and the laying.
 pub(super) struct PreviewLanded {
     pub(super) chunks: Vec<([i32; 2], OutlineMesh)>,
+    pub(super) empty: Option<EmptyStretch>,
     pub(super) touched: usize,
     pub(super) cut_ms: f64,
     pub(super) lay_ms: f64,
@@ -80,6 +83,7 @@ impl PaintBridge {
         self.wanted = false;
         self.previews += 1;
         let lines = self.drag.lines().to_vec();
+        let keys = self.drag.stretch_blocks();
         let queries = queries.clone();
         let landed: PreviewSlot = Arc::new(Mutex::new(None));
         let slot = Arc::clone(&landed);
@@ -97,11 +101,13 @@ impl PaintBridge {
             }
             let start = Instant::now();
             let touched = cut.entries.len();
+            let empty = preview_empty(&lines, &keys, &cut.entries);
             let chunks: Vec<([i32; 2], OutlineMesh)> = (cut.chunks.into_iter())
                 .map(|chunk| (chunk.chunk, chunk.lay(&queries, OUTLINE_LIFT_M)))
                 .collect();
             let landed = PreviewLanded {
                 chunks,
+                empty,
                 touched,
                 cut_ms,
                 lay_ms: start.elapsed().as_secs_f64() * 1000.0,
@@ -123,7 +129,11 @@ impl PaintBridge {
         }
         self.start_preview(queries);
         // a result the lines moved on from is not drawn: the newer cut follows
-        landed.filter(|_| !self.wanted && self.job.is_none())
+        let landed = landed.filter(|_| !self.wanted && self.job.is_none());
+        if let Some(landed) = &landed {
+            self.drag.landed(landed.empty);
+        }
+        landed
     }
 
     // The drag's answer: `active`, `control` (0 Street, 1 Block), `length_m` (the stretch along

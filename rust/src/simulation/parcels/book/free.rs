@@ -38,7 +38,8 @@
 use super::super::blocks::{BlockStore, RoadBlock, WorldFrame};
 use super::super::box_split::BoxSplit;
 use super::super::frontage::{
-    BlockZoning, Cut, FrontageCut, FrontageLines, MatchCounters, cut_block, match_block,
+    BlockZoning, Cut, FrontageCut, FrontageLines, MatchCounters, NoParcels, cut_block,
+    match_block,
 };
 use super::super::geom::{polygons_overlap, twice_area};
 use super::super::hash::{Fnv1a, mix};
@@ -91,6 +92,45 @@ impl FreeBlock {
     pub fn free_parcels(&self) -> &[Parcel] {
         &self.cut.parcels[..self.cut.free as usize]
     }
+}
+
+/// Why a zoned stretch has no parcel of its land use, as the player is told it (round F6,
+/// `docs/parcels.md` 20.6): read off the cut's records ([`CutRecord::no_parcels`]), which are
+/// per cut and block, never per stretch.
+///
+/// [`CutRecord::no_parcels`]: super::super::frontage::CutRecord::no_parcels
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyStretch {
+    /// In every block the stretch zones, its cut gave no free parcel, each for this reason.
+    Cut(NoParcels),
+    /// The cut gave parcels in a block the stretch zones but none on the stretch, or the
+    /// blocks' reasons differ: the honest words are that no parcel fits on this stretch.
+    NotHere,
+}
+
+/// Why a stretch of `land_use` with no parcel of it stays empty, from the entries of the blocks
+/// it zones (`entries`; a block whose cut of `land_use` zoned nothing is passed over). The one
+/// reader of the cut's reason: the release, the drag's preview and the hover ask it of the
+/// entries they already hold, so no cut is made to answer. `O(k c)` for `k` entries of `c` cuts
+/// (at most four), no allocation.
+pub fn empty_stretch<'a>(
+    entries: impl IntoIterator<Item = &'a FreeBlock>,
+    land_use: LandUse,
+) -> EmptyStretch {
+    let cut = Cut::of(land_use);
+    let mut why: Option<NoParcels> = None;
+    for entry in entries {
+        let Some(record) = entry.cut.cuts.iter().find(|r| r.cut == cut) else {
+            continue;
+        };
+        match (record.no_parcels, why) {
+            (None, _) => return EmptyStretch::NotHere,
+            (Some(r), None) => why = Some(r),
+            (Some(r), Some(w)) if std::mem::discriminant(&r) == std::mem::discriminant(&w) => {}
+            (Some(_), Some(_)) => return EmptyStretch::NotHere,
+        }
+    }
+    why.map_or(EmptyStretch::NotHere, EmptyStretch::Cut)
 }
 
 /// A free parcel found by its key.
