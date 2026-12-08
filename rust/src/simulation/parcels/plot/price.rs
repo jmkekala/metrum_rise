@@ -145,13 +145,17 @@ struct Buffers {
     flags: Vec<bool>,
     scratch: RectScratch,
     taken: Vec<bool>,
+    streets: super::super::types::BlockInput,
 }
 
 // One block cut by the houses' strips, the block's origin `origin`.
 fn price_block(block: &Block, origin: Point, profile: &Profile, houses: &[PackHouse]) -> Price {
     let parcels = split_block(block, profile);
     let mut price = Price::new(houses.len());
-    let mut buf = Buffers::default();
+    let mut buf = Buffers {
+        streets: super::tests::streets_of(block),
+        ..Buffers::default()
+    };
     // per house, which parcels took the recipe alone: one flag a parcel, house by house
     buf.taken.resize(parcels.len() * houses.len(), false);
     price.blocks = 1;
@@ -173,7 +177,9 @@ fn price_block(block: &Block, origin: Point, profile: &Profile, houses: &[PackHo
         let key = point_key(p.polygon[0]);
         let (mut any_recipe, mut any_authored) = (false, false);
         for (h, house) in houses.iter().enumerate() {
-            if plot_on(&plot, key, 0, &house.inputs, &mut buf.scratch).is_ok() {
+            // whether a parcel holds the house is the least rectangle's answer alone: the
+            // street's line and the depth's room only place it (round P13s)
+            if plot_on(&plot, &buf.streets, key, 0, &house.inputs, &mut buf.scratch).is_ok() {
                 price.recipe[h] += 1;
                 price.dead_recipe[h] += u64::from(dead);
                 buf.taken[h * parcels.len() + i] = true;
@@ -226,6 +232,7 @@ fn check_block(
 ) -> (u64, u64) {
     let parcels: Vec<Parcel> = split_block(block, profile);
     let (mut flags, mut scratch) = (Vec::new(), RectScratch::default());
+    let streets = super::tests::streets_of(block);
     let (mut placed, mut failed) = (0, 0);
     for p in parcels.iter().filter(|p| p.kind != ParcelKind::Built) {
         frontage_flags(block, &p.polygon, &mut flags);
@@ -237,6 +244,7 @@ fn check_block(
         for house in houses {
             let Ok(on) = plot_on(
                 &plot,
+                &streets,
                 point_key(p.polygon[0]),
                 0,
                 &house.inputs,

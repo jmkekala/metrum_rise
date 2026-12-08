@@ -199,13 +199,37 @@ fn street_first(n: usize) -> Vec<bool> {
 
 const KEY: u64 = 0x5EED;
 
+// The block as its maker wrote it, for the street's line (round P13s): its outline, edge kinds,
+// side labels and sides' keys from the normalised block (counter-clockwise, so the start keys
+// are the normalised ones).
+pub(super) fn streets_of(block: &crate::simulation::parcels::types::Block) -> BlockInput {
+    use crate::simulation::parcels::types::StreetSide;
+    BlockInput {
+        key: block.key(),
+        outline: block.outline().to_vec(),
+        edge_kind: block.edge_kinds().to_vec(),
+        edge_side: block.edge_sides().to_vec(),
+        sides: (block.sides().iter())
+            .map(|s| StreetSide {
+                start_key: s.start_key,
+                end_key: s.end_key,
+                dead_end: s.dead_end,
+            })
+            .collect(),
+        built: Vec::new(),
+    }
+}
+
+// A plot by coordinates, on no block: no street side is found, so its street's line is the
+// least gap (6 m) and every case below stands at it.
 fn on(polygon: &[Point], front: &[bool], house: &HouseInputs) -> Result<PlotOnLand, Refusal> {
     let plot = Plot {
         origin: [1_000_000, 2_000_000],
         polygon,
         front,
     };
-    plot_on(&plot, KEY, 3, house, &mut RectScratch::default())
+    let streets = BlockInput::default();
+    plot_on(&plot, &streets, KEY, 3, house, &mut RectScratch::default())
 }
 
 // Places `house` and checks everything that needs no allocator: `R` and every point of the site
@@ -369,8 +393,8 @@ fn the_drive_on_the_left_is_the_mirror_and_the_building_is_placed() {
     for i in 0..PACK.len() {
         let house = pack_house(i);
         let (r, l) = (
-            PlotLayout::make(&house, DriveSide::Right),
-            PlotLayout::make(&house, DriveSide::Left),
+            PlotLayout::make(&house, PlotForm::of_side(DriveSide::Right)),
+            PlotLayout::make(&house, PlotForm::of_side(DriveSide::Left)),
         );
         assert_eq!(l.band(), r.mirrored(r.band()));
         assert_eq!(l.building(), r.mirrored(r.building()));
@@ -393,13 +417,13 @@ fn the_drive_on_the_left_is_the_mirror_and_the_building_is_placed() {
 fn the_layout_is_made_again_from_its_saved_byte_to_the_bit() {
     for i in 0..PACK.len() {
         let house = pack_house(i);
-        for side in [DriveSide::Right, DriveSide::Left] {
-            let layout = PlotLayout::make(&house, side);
+        for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+            let layout = PlotLayout::make(&house, form);
             assert_eq!(PlotLayout::from_saved(layout.saved(), &house), Ok(layout));
         }
     }
     assert_eq!(
-        PlotLayout::from_saved(2, &pack_house(0)),
+        PlotLayout::from_saved(16, &pack_house(0)),
         Err(Refusal::BadSaved)
     );
     assert_eq!(std::mem::size_of::<PlotLayout>(), 48);
@@ -598,8 +622,8 @@ fn to_site_gives_the_layout_in_the_manifests_types_inside_its_lot() {
     use crate::assets::AnchorType;
     for (i, row) in PACK.iter().enumerate() {
         let house = pack_house(i);
-        for side in [DriveSide::Right, DriveSide::Left] {
-            let layout = PlotLayout::make(&house, side);
+        for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+            let layout = PlotLayout::make(&house, form);
             let site = layout.to_site(&house);
             let [lo, hi] = site.lot;
             let need = layout.need();
@@ -723,4 +747,187 @@ fn a_street_row_on_a_slanted_edge_is_moved_in_by_the_rounded_normal() {
         &mut out,
     );
     assert_eq!((out[0].from, out[0].to), ([-600, 450], [29_400, 40_450]));
+}
+
+// A block of one street side along the plot polygon's frontage edges, its start key `key`: the
+// street's line of round P13s by coordinates.
+fn one_side(polygon: &[Point], front: &[bool], key: u64) -> BlockInput {
+    use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, StreetSide};
+    BlockInput {
+        key: 1,
+        outline: polygon.to_vec(),
+        edge_kind: (front.iter())
+            .map(|&f| if f { EdgeKind::Street } else { EdgeKind::Land })
+            .collect(),
+        edge_side: front.iter().map(|&f| if f { 0 } else { NO_SIDE }).collect(),
+        sides: vec![StreetSide {
+            start_key: key,
+            end_key: !key,
+            dead_end: false,
+        }],
+        built: Vec::new(),
+    }
+}
+
+// The first side key whose street's line is `step`, counting from `from`.
+fn key_with_line(step: u8, from: u64) -> u64 {
+    (from..).find(|&k| line_of_key(k) == step).expect("a key")
+}
+
+/// Bar P13s-1 by coordinates: the street's line is the side key's pick (each of 6, 8 and 10 m
+/// for some key, at their weights' shares over many keys); every house on the side stands at
+/// it, whatever its parcel's width; a shallow parcel takes the steps its depth's room holds,
+/// never under 6 m; a corner plot takes the side its rectangle stands along.
+#[test]
+fn a_street_side_has_one_line_and_a_shallow_parcel_takes_its_depths_room() {
+    let mut counts = [0u32; 3];
+    for k in 0..3_000u64 {
+        counts[usize::from(line_of_key(mix(k)))] += 1;
+    }
+    assert!(counts.iter().all(|&c| (900..=1_100).contains(&c)), "{counts:?}");
+    let h1 = house("house_1");
+    let (w, d) = h1.recipe_size();
+    let front = street_first(4);
+    let mut scratch = RectScratch::default();
+    for step in 0..=2u8 {
+        let key = key_with_line(step, 7);
+        // parcels of several widths on one side, deep enough for 12 m
+        for width in [w, w + 3_000, 40_000] {
+            let polygon = rectangle(width, d + 8_000);
+            let plot = Plot { origin: [0, 0], polygon: &polygon, front: &front };
+            let streets = one_side(&polygon, &front, key);
+            let on = plot_on(&plot, &streets, KEY, 3, &h1, &mut scratch).unwrap();
+            assert_eq!((on.line, on.top), (step, 3), "width {width}");
+            assert_eq!(on.layout.gap(), 6_000 + 2_000 * i64::from(step));
+            assert_eq!(on.layout.walk(), Walk::Own);
+            // R deepened at its place: its street side where the least rectangle's was
+            assert_eq!(on.layout.need().depth, d + 2_000 * i64::from(step));
+            let need = on.layout.need();
+            // origin [0, 0]: the block's frame is the world's
+            assert!(rect_stands_in(&polygon, &on.placed.saved, &need));
+        }
+        // shallow: room for one step and a little, so a 10 m line stands at 8 m; none, at 6 m
+        for (spare, top) in [(2_999, 1u8), (1_999, 0), (0, 0)] {
+            let polygon = rectangle(w + 1_000, d + spare);
+            let plot = Plot { origin: [0, 0], polygon: &polygon, front: &front };
+            let streets = one_side(&polygon, &front, key);
+            let on = plot_on(&plot, &streets, KEY, 3, &h1, &mut scratch).unwrap();
+            assert_eq!((on.top, on.line), (top, step.min(top)), "spare {spare}");
+            assert!(on.layout.gap() >= FRONT_GAP_MM);
+        }
+    }
+    // a corner plot fronting two sides: the side its rectangle stands along (the side street's
+    // run comes first, a_corner_puts_the_drive_away_from_the_junction), not the other
+    let polygon: Vec<Point> =
+        vec![[0, 6_000], [6_000, 0], [30_000, 0], [30_000, 40_000], [0, 40_000]];
+    let front = vec![true, true, false, false, true];
+    let (k_side, k_front) = (key_with_line(0, 100), key_with_line(2, 100));
+    let streets = {
+        use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, StreetSide};
+        let side = |k| StreetSide { start_key: k, end_key: !k, dead_end: false };
+        BlockInput {
+            key: 1,
+            outline: polygon.clone(),
+            edge_kind: vec![
+                EdgeKind::CurbReturn,
+                EdgeKind::Street,
+                EdgeKind::Land,
+                EdgeKind::Land,
+                EdgeKind::Street,
+            ],
+            edge_side: vec![NO_SIDE, 1, NO_SIDE, NO_SIDE, 0],
+            sides: vec![side(k_side), side(k_front)],
+            built: Vec::new(),
+        }
+    };
+    let plot = Plot { origin: [0, 0], polygon: &polygon, front: &front };
+    let on = plot_on(&plot, &streets, KEY, 3, &h1, &mut scratch).unwrap();
+    assert_eq!(on.placed.rect.dir, [0, -34_000], "R along the side street");
+    assert_eq!(on.line, 0);
+    let streets = BlockInput { sides: vec![streets.sides[1], streets.sides[0]], ..streets };
+    let on = plot_on(&plot, &streets, KEY, 3, &h1, &mut scratch).unwrap();
+    assert_eq!(on.line, 2, "the side street's key now picks 10 m");
+}
+
+/// Bar P13s-4 by coordinates: every house of the pack has its court in every form, side-door
+/// houses too, as deep as its gap gives (`c = E + (F - 6 m) / 2`), from the band across the
+/// front and never past the box's faces; the setback runs `F - c`, at least the validation's
+/// least run; a front door's own walk reaches the street from the court, a joined one has none
+/// and its way runs down the band; every pad paving 2 m inside `R`. The pads' sizes (the box,
+/// the landing and the pad paving's extent in `R`) are printed for the record.
+#[test]
+fn every_house_has_its_court_in_every_form() {
+    for (i, row) in PACK.iter().enumerate() {
+        let house = pack_house(i);
+        for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+            let layout = PlotLayout::make(&house, form);
+            let (f, c) = (layout.gap(), layout.court_depth());
+            assert_eq!(c, LANDING_MM + (f - FRONT_GAP_MM) / 2);
+            assert_eq!(layout.setback_run(), f - c);
+            assert!(layout.setback_run() as f32 >= SETBACK_MIN_RUN_M * 1000.0);
+            let mut rects = Vec::new();
+            layout.surfaces(&mut rects);
+            let court = rects.iter().find(|s| s.name == "court").expect("a court");
+            let [k0, _, k1, _] = layout.building();
+            let band = layout.band();
+            assert_eq!((court.rect[1], court.rect[3]), (f - c, f), "{}", row.0);
+            assert!(court.rect[0] >= k0.min(band[0]) && court.rect[2] <= k1.max(band[2]));
+            // the court meets the band
+            assert!(court.rect[2] == band[0] || court.rect[0] == band[2], "{}", row.0);
+            let walk = rects.iter().find(|s| s.name == "walk");
+            let need = layout.need();
+            for s in rects.iter().filter(|s| !s.setback) {
+                let r = s.rect;
+                assert!(
+                    r[0] >= 2_000 && r[2] <= need.width - 2_000 && r[1] >= 2_000,
+                    "{} {:?}: {} {r:?} within 2 m of R",
+                    row.0,
+                    form,
+                    s.name
+                );
+            }
+            match (row.4, layout.walk()) {
+                (DoorFace::Front, Walk::Own) => {
+                    let walk = walk.expect("the own walk");
+                    assert_eq!((walk.rect[1], walk.rect[3]), (0, f - c));
+                    assert!(walk.setback);
+                    let ad = layout.door()[0];
+                    assert!(court.rect[0] <= ad - 600 && court.rect[2] >= ad + 600, "{}", row.0);
+                    assert!(layout.door_way().is_none());
+                }
+                (DoorFace::Front, Walk::Joined) => {
+                    assert!(walk.is_none());
+                    let way = layout.door_way().expect("down the drive");
+                    assert_eq!(way[3], [(band[0] + band[2]) / 2, 0]);
+                    assert!(way[1][1] > f - c && way[1][1] < f, "the turn in the court");
+                }
+                _ => {
+                    assert!(walk.is_none());
+                    assert_eq!(layout.walk(), Walk::Own);
+                    assert!(layout.door_way().is_some());
+                }
+            }
+            if form.side() == DriveSide::Right && form.walk() == Walk::Own {
+                // the pad: the box, the landing in front of it and the pad paving
+                let [_, front, _, back] = layout.building();
+                let (mut lo, mut hi) = ([k0, front - LANDING_MM], [k1, back]);
+                for s in rects.iter().filter(|s| !s.setback) {
+                    lo = [lo[0].min(s.rect[0]), lo[1].min(s.rect[1])];
+                    hi = [hi[0].max(s.rect[2]), hi[1].max(s.rect[3])];
+                }
+                let court_area = (court.rect[2] - court.rect[0]) * (court.rect[3] - court.rect[1]);
+                eprintln!(
+                    "P13S pad {} F {} m: court {} by {} mm ({:.1} m2), pad {} by {} mm, run {} mm",
+                    row.0,
+                    f / 1_000,
+                    court.rect[2] - court.rect[0],
+                    court.rect[3] - court.rect[1],
+                    court_area as f64 / 1e6,
+                    hi[0] - lo[0],
+                    hi[1] - lo[1],
+                    layout.setback_run()
+                );
+            }
+        }
+    }
 }

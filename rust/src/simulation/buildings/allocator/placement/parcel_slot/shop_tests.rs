@@ -22,7 +22,7 @@ const SHOPS: [&str; 4] = [KIOSK, BARBER, PHARMACY, GROCERY];
 // its places and docks, else the refusal's name.
 fn on_slope(asset: &str, gradient: Vector2) -> Result<(usize, usize), String> {
     let mut core = slope_street(gradient, asset);
-    let index = place_generated(&mut core, asset, LandUse::CommercialLow, None)?;
+    let index = place_generated(&mut core, asset, LandUse::CommercialLow, Default::default())?;
     let name = format!("{asset} {gradient:?}");
     let places = check_generated_plot(&core, index, &name);
     assert_eq!(

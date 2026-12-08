@@ -12,12 +12,13 @@
 //! [`AssetPlots`] alone.
 
 use super::shops::{ShopPlot, ShopRefusal};
-use super::{DriveSide, HousePlot, PlotSite, Refusal};
+use super::{DriveSide, HousePlot, PlotForm, PlotSite, Refusal};
 use crate::assets::AssetEntry;
 use crate::assets::asset::{PlacementMode, PlotNeed};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot};
 use crate::simulation::parcels::rect::RectScratch;
+use crate::simulation::parcels::types::BlockInput;
 
 /// A recipe of generated plots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,8 +57,10 @@ impl Recipe {
 }
 
 /// The one byte a building on a generated plot keeps of its layout (21.3 and 21.4, "Saved"),
-/// beside its built parcel's rectangle: a house's drive side ([`DriveSide::byte`]); 0 for a
-/// shop, whose layout chooses nothing. Saved in the built parcel's site and in the census copy.
+/// beside its built parcel's rectangle: a house's plot form ([`PlotForm::byte`]: its drive side,
+/// walk's form and front gap, round P13s; 0 and 1 the drive side with the own walk at 6 m, the
+/// bytes of round P13c); 0 for a shop, whose layout chooses nothing. Saved in the built parcel's
+/// site and in the census copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlotChoice(u8);
 
@@ -65,9 +68,15 @@ impl PlotChoice {
     /// The choice of a recipe that chooses nothing.
     pub const NONE: PlotChoice = PlotChoice(0);
 
-    /// A house's drive side.
+    /// A house's drive side with the own walk at the least front gap (its form before round
+    /// P13s).
     pub fn side(side: DriveSide) -> PlotChoice {
-        PlotChoice(side.byte())
+        PlotChoice::house(PlotForm::of_side(side))
+    }
+
+    /// A house's plot form.
+    pub fn house(form: PlotForm) -> PlotChoice {
+        PlotChoice(form.byte())
     }
 
     /// The saved byte.
@@ -75,16 +84,37 @@ impl PlotChoice {
         self.0
     }
 
-    /// The choice of a saved byte; `None` for a byte no recipe keeps (over 1). Whether the
+    /// The choice of a saved byte; `None` for a byte no recipe keeps (16 or over). Whether the
     /// asset's recipe takes it is [`AssetPlots::layout_need`]'s answer.
     pub fn from_byte(byte: u8) -> Option<PlotChoice> {
-        (byte <= 1).then_some(PlotChoice(byte))
+        PlotForm::from_byte(byte).map(|_| PlotChoice(byte))
+    }
+
+    /// The house's plot form this byte names. O(1).
+    pub fn form(self) -> Option<PlotForm> {
+        PlotForm::from_byte(self.0)
     }
 
     /// The drive side this byte names. O(1).
     pub fn drive_side(self) -> Option<DriveSide> {
-        DriveSide::from_byte(self.0)
+        self.form().map(PlotForm::side)
     }
+}
+
+/// A generated plot placed on a plot of land ([`AssetPlots::plot_on`]): where it stands, the
+/// layout's choice, and for a recipe with a ladder of forms (the houses', 21.18) the street's
+/// line and the top step the parcel's depth's room allows, from which the ladder is climbed at
+/// placement (`climb` in `placement/parcel_slot.rs`); 0 and 0 for a recipe without one.
+#[derive(Clone, Copy, Debug)]
+pub struct PlotOn {
+    /// The rectangle, its saved form and the pose of the first rung.
+    pub placed: PlacedSite,
+    /// The first rung's choice.
+    pub choice: PlotChoice,
+    /// The street's line, in steps of `GAP_STEP_MM` over the least front gap.
+    pub line: u8,
+    /// The most steps the depth's room allows at the rectangle's start.
+    pub top: u8,
 }
 
 /// Why a recipe refuses an asset, by recipe.
@@ -179,7 +209,7 @@ impl AssetPlots {
     /// O(1).
     pub fn layout_need(&self, choice: PlotChoice) -> Option<PlotNeed> {
         match self {
-            AssetPlots::House(house) => Some(house.layout(choice.drive_side()?).need()),
+            AssetPlots::House(house) => Some(house.layout(choice.form()?).need()),
             AssetPlots::Shop(shop) => (choice == PlotChoice::NONE).then(|| shop.need()),
         }
     }
@@ -187,7 +217,7 @@ impl AssetPlots {
     /// The expanded site of `choice`'s layout, made once. `None` as [`Self::layout_need`]. O(1).
     pub fn site(&self, choice: PlotChoice) -> Option<&PlotSite> {
         match self {
-            AssetPlots::House(house) => Some(house.site(choice.drive_side()?)),
+            AssetPlots::House(house) => Some(house.site(choice.form()?)),
             AssetPlots::Shop(shop) => (choice == PlotChoice::NONE).then(|| shop.site()),
         }
     }
@@ -196,7 +226,8 @@ impl AssetPlots {
     pub fn key(&self) -> PlotsKey {
         match self {
             AssetPlots::House(house) => PlotsKey::House(
-                [DriveSide::Right, DriveSide::Left].map(|side| house.layout(side).need()),
+                [DriveSide::Right, DriveSide::Left]
+                    .map(|side| house.layout(PlotForm::of_side(side)).need()),
                 house.inputs.face(),
             ),
             AssetPlots::Shop(shop) => PlotsKey::Shop(shop.need()),
@@ -204,27 +235,39 @@ impl AssetPlots {
     }
 
     /// The recipe on a plot of land (growth's legality test and its placement): `R` found at
-    /// the frontage and centred in its room, the layout's choice and the pose. `key` and
-    /// `generation` are the plot's free key and its block's generation, which only a house's
-    /// drive side reads. `None` when `R` fits nowhere at the frontage. The cost of one
-    /// `rect_fit_room` and `O(n)` for a house's drive side; no allocation once `scratch` has
-    /// grown.
+    /// the frontage and centred in its room, the layout's choice and the pose, and a house's
+    /// street's line (from the block `streets`, its split input) and depth's room ([`PlotOn`]).
+    /// `key` and `generation` are the plot's free key and its block's generation, which only a
+    /// house's drive side reads. `None` when `R` fits nowhere at the frontage. The cost of one
+    /// `rect_fit_room`, and for a house `O(n)` for its drive side and depth's room and `O(n +
+    /// m)` for its street's line; no allocation once `scratch` has grown.
     pub fn plot_on(
         &self,
         plot: &Plot<'_>,
+        streets: &BlockInput,
         key: u64,
         generation: u32,
         scratch: &mut RectScratch,
-    ) -> Option<(PlacedSite, PlotChoice)> {
+    ) -> Option<PlotOn> {
         match self {
             AssetPlots::House(house) => {
-                super::plot_on(plot, key, generation, &house.inputs, scratch)
+                super::plot_on(plot, streets, key, generation, &house.inputs, scratch)
                     .ok()
-                    .map(|on| (on.placed, PlotChoice::side(on.layout.side())))
+                    .map(|on| PlotOn {
+                        placed: on.placed,
+                        choice: PlotChoice::house(on.layout.form()),
+                        line: on.line,
+                        top: on.top,
+                    })
             }
             AssetPlots::Shop(shop) => super::shops::plot_shop_on(plot, &shop.inputs, scratch)
                 .ok()
-                .map(|on| (on.placed, PlotChoice::NONE)),
+                .map(|on| PlotOn {
+                    placed: on.placed,
+                    choice: PlotChoice::NONE,
+                    line: 0,
+                    top: 0,
+                }),
         }
     }
 }

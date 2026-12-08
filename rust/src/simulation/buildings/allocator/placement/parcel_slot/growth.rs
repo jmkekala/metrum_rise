@@ -20,7 +20,9 @@
 //! `ParcelUnavailable`, as a retired lot's is (section 15, row 15: free parcels are previews).
 
 use super::super::super::geometry::frontage_side_offset_m;
-use super::{NeedKey, ParcelNeed, ParcelPose, ParcelSlotRejection, parcel_need, parcel_pose, plot_of};
+use super::{
+    NeedKey, ParcelNeed, ParcelPose, ParcelSlotRejection, climb, parcel_need, parcel_pose, plot_of,
+};
 use crate::assets::asset::PlotNeed;
 use crate::simulation::buildings::allocator::placement::{
     BuildingSiteEnvironment, DemandSpawnCandidateSortBuckets, DemandSpawnCandidateSortKey,
@@ -356,7 +358,7 @@ impl BuildingAllocator {
                     &tried,
                     ci,
                     priority,
-                    &pose,
+                    (&need, &pose),
                     graph,
                     environment,
                     &mut s.asset,
@@ -431,7 +433,7 @@ impl BuildingAllocator {
                     &tried,
                     ci,
                     priority,
-                    pose,
+                    (&need, pose),
                     graph,
                     environment,
                     &mut s.asset,
@@ -463,16 +465,19 @@ impl BuildingAllocator {
         }
     }
 
-    // Tries the candidate `ci` of `tried` at `pose`: the placement's checks and the cached site
-    // solve, and keeps it in `best` when its selection key is the least so far. The asset id is
-    // written into `asset`, which is reused: nothing is allocated here once it has grown.
+    // Tries the candidate `ci` of `tried` with `need` at `pose`: the placement's checks and the
+    // cached site solve, and keeps it in `best` when its selection key is the least so far. A
+    // house climbs its plot's ladder (`climb`, `docs/parcels.md` section 21.18): a rung the
+    // slope refuses tries the next, at most `LADDER_RUNGS`; on ground the first rung passes,
+    // nothing more than before. The asset id is written into `asset`, which is reused:
+    // nothing is allocated here once it has grown.
     #[allow(clippy::too_many_arguments)]
     fn try_parcel_asset(
         &self,
         tried: &Tried<'_>,
         ci: usize,
         priority: usize,
-        pose: &ParcelPose,
+        (need, pose): (&ParcelNeed<'_>, &ParcelPose),
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
         asset: &mut String,
@@ -494,11 +499,27 @@ impl BuildingAllocator {
         }
         asset.clear();
         asset.push_str(&candidate.qualified_id);
-        let mut placement = parcel_placement(std::mem::take(asset), tried, candidate, pose, graph);
-        let fits = self.check_parcel_placement(&placement, graph).is_ok()
-            && self
-                .prepare_site_support_cached(&mut placement, graph, environment)
-                .is_ok();
+        let mut pose = *pose;
+        let mut rungs = 0u64;
+        let mut placement = None;
+        let fits = climb(need, &mut pose, None, |pose| {
+            rungs += 1;
+            // the asset id moves from one rung's placement to the next: no allocation
+            let id = placement.take().map_or_else(
+                || std::mem::take(&mut *asset),
+                |p: ResolvedPlacement| p.asset_id,
+            );
+            let at = placement.insert(parcel_placement(id, tried, candidate, pose, graph));
+            self.check_parcel_placement(at, graph)?;
+            (self.prepare_site_support_cached(at, graph, environment))
+                .map_err(ParcelSlotRejection::Site)
+        })
+        .is_ok();
+        #[cfg(test)]
+        ScanCounts::add_rungs(rungs.saturating_sub(1));
+        let Some(placement) = placement else {
+            return;
+        };
         let sort_key = DemandSpawnCandidateSortKey::of_parcel(&placement);
         *asset = placement.asset_id;
         if fits {
@@ -636,7 +657,7 @@ impl BuildingAllocator {
                 &tried,
                 ci,
                 priority,
-                &pose,
+                (&need, &pose),
                 graph,
                 environment,
                 &mut asset,
@@ -655,7 +676,10 @@ impl BuildingAllocator {
     /// the placement at its minute would stand it if nothing changes. What a proposed site's
     /// door is derived from (19.16 site 1). `None` when the land is gone or the asset does not
     /// stand on its plot. A house or a shop on its recipe's land stands on its generated plot:
-    /// its plot choice comes with the pose (`None` for an authored site). The cost of
+    /// its plot choice comes with the pose (`None` for an authored site), a house's the ladder's
+    /// first rung (its street's line with its own walk); on a slope the placement may take a
+    /// later rung, further back on the same street side (`docs/parcels.md` section 21.18). The
+    /// cost of
     /// [`free_land_plot`] and one pose.
     #[allow(clippy::type_complexity)]
     pub(crate) fn free_land_pose(
@@ -757,6 +781,9 @@ pub(crate) struct ScanCounts {
     pub(crate) assets: u64,
     /// Poses placed: distinct needs a parcel.
     pub(crate) poses: u64,
+    /// Rungs of a house's ladder tried beyond the first (round P13s): each one more pose and
+    /// site solve where the setback ramp refused the one before.
+    pub(crate) rungs: u64,
 }
 
 #[cfg(test)]
@@ -774,11 +801,13 @@ impl ScanCounts {
     pub(crate) fn stop() -> ScanCounts {
         use std::sync::atomic::Ordering::SeqCst;
         scan_counts::ON.store(false, SeqCst);
-        let [parcels, assets, poses] = scan_counts::COUNTS.each_ref().map(|c| c.load(SeqCst));
+        let [parcels, assets, poses, rungs] =
+            scan_counts::COUNTS.each_ref().map(|c| c.load(SeqCst));
         ScanCounts {
             parcels,
             assets,
             poses,
+            rungs,
         }
     }
 
@@ -790,6 +819,13 @@ impl ScanCounts {
             }
         }
     }
+
+    fn add_rungs(rungs: u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if scan_counts::ON.load(Relaxed) {
+            scan_counts::COUNTS[3].fetch_add(rungs, Relaxed);
+        }
+    }
 }
 
 // The counts of `ScanCounts`, switched on by a record.
@@ -797,5 +833,6 @@ impl ScanCounts {
 mod scan_counts {
     use std::sync::atomic::{AtomicBool, AtomicU64};
     pub(super) static ON: AtomicBool = AtomicBool::new(false);
-    pub(super) static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+    pub(super) static COUNTS: [AtomicU64; 4] =
+        [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 }

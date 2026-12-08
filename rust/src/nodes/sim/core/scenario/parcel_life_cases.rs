@@ -735,6 +735,8 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
             [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
             (b.width_cells, b.depth_cells),
             record,
+            // a generated plot's form: drive side, walk and front gap, kept (round P13s)
+            b.plot_choice,
         )
     };
     let before: Vec<_> = changed.iter().map(|&h| what(core, h)).collect();
@@ -753,7 +755,7 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
             core.allocator.buildings[i].level, levels[k],
             "{k}: changed a level"
         );
-        // a house on a generated plot keeps its rectangle and drive side and stands at its new
+        // a house on a generated plot keeps its rectangle and plot form and stands at its new
         // layout's pose there, on the new asset's generated site (rebuild path 4, `PARCEL-13`
         // round P13c); every other building keeps its pose
         let mut now = what(core, h);

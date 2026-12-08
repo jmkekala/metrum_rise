@@ -26,6 +26,7 @@
 
 pub mod border;
 mod court;
+mod form;
 mod house;
 pub mod industry;
 mod inputs;
@@ -40,10 +41,14 @@ pub mod shops;
 #[cfg(test)]
 mod tests;
 
+pub use form::{
+    GAP_STEP_MM, LADDER_RUNGS, MAX_GAP_STEP, PlotForm, STREET_LINE_SALT, STREET_LINES, Walk,
+    ladder, line_of_key, street_line, street_side_key,
+};
 pub use house::HousePlot;
 pub use inputs::HouseInputs;
 pub use layout::PlotLayout;
-pub use recipe::{AssetPlots, PlotChoice, PlotRefusal, PlotsKey, RECIPES, Recipe};
+pub use recipe::{AssetPlots, PlotChoice, PlotOn, PlotRefusal, PlotsKey, RECIPES, Recipe};
 pub use site::PlotSite;
 
 use super::geom::{cross, dot, inside_land, sub};
@@ -51,7 +56,8 @@ use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
 use super::place::{PlacedSite, Plot, SavedSite};
-use super::rect::{FoundRect, RectScratch, rect_fit_room};
+use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room};
+use super::types::BlockInput;
 
 /// Side gap: the least land between the building's walls and the side line away from the
 /// drive, millimetres.
@@ -59,7 +65,10 @@ pub const SIDE_GAP_MM: i64 = 2_000;
 /// Band clearance: the least land between the drive's band and the side line beside it, the
 /// pad's tie-in inset (`site/derive.rs` `lot_support_inset_m`), millimetres.
 pub const BAND_CLEARANCE_MM: i64 = 2_000;
-/// Front gap: the land between `R`'s street line and the building's front face, millimetres.
+/// The least front gap: the land between `R`'s street line and the building's front face,
+/// millimetres. Growth's legality test asks for the recipe rectangle at this gap; a plot stands
+/// at its street's line or further back where its slope needs it and its depth allows (21.3,
+/// step 1, round P13s), in steps of [`GAP_STEP_MM`].
 pub const FRONT_GAP_MM: i64 = 6_000;
 /// The landing: the entrance support length and margin (`site/derive.rs`), millimetres. The
 /// paving within it of the building's front is on the pad; in front of it, a setback ramp.
@@ -74,6 +83,12 @@ pub const PLACE_LENGTH_MM: i64 = 5_000;
 pub const BAND_MARGIN_MM: i64 = 500;
 /// A walk's width, millimetres.
 pub const WALK_WIDTH_MM: i64 = 1_200;
+/// How far the front court reaches past a front door's middle, away from the drive (*for
+/// review*), millimetres; never past the building box's face.
+pub const COURT_PAST_DOOR_MM: i64 = 1_200;
+/// How far a side door's court reaches across the building's front from its face beside the
+/// drive (*for review*), millimetres; never past the box's other face.
+pub const COURT_SIDE_REACH_MM: i64 = 3_000;
 /// How far a door may stand inside the wall ring it opens in (a porch's recess, an authored
 /// position a little inside the wall) before the walk test of step 6 starts, millimetres.
 pub const DOOR_RECESS_MM: i64 = 600;
@@ -160,26 +175,38 @@ pub enum DoorFace {
 /// its saved form and the asset's pose, as section 18.1 places an authored site).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlotOnLand {
-    /// The layout in `R`'s frame.
+    /// The layout in `R`'s frame, at the ladder's first rung: the street's line with the own
+    /// walk.
     pub layout: PlotLayout,
     /// `R` centred, its saved form and the pose of the asset with the layout's need.
     pub placed: PlacedSite,
+    /// The street's line in steps over [`FRONT_GAP_MM`], limited by `top`.
+    pub line: u8,
+    /// The most steps the parcel's depth's room allows at `R`'s place, at most
+    /// [`MAX_GAP_STEP`].
+    pub top: u8,
 }
 
 /// The house recipe on a plot of land without neighbours (`docs/parcels.md` section 21.3,
 /// steps 1 to 7 and 9; step 8 needs the neighbours, [`border::border_stretches`]): the recipe
-/// rectangle `W x D` found at the plot's frontage by [`rect_fit_room`] and centred in its room,
-/// the drive side by step 2, the layout by steps 3 to 7, and the pose.
+/// rectangle `W x D` (at the least front gap) found at the plot's frontage by [`rect_fit_room`]
+/// and centred in its room, the drive side by step 2, the street's line of the side it stands
+/// on ([`street_line`], from the block `streets` as its maker wrote it) limited by the depth's
+/// room at that place ([`rect_depth_room`]), and the layout and pose of the ladder's first rung
+/// (the line with the own walk). The other rungs stand on the same rectangle's start
+/// ([`ladder`]); which one stands is the site's tests' answer, at placement.
 ///
 /// `key` and `generation` are the plot's free key and its block's generation (`PlotToBuild`),
 /// read by the drive side's hash only. A dead-end parcel is tried at its frontage, the cap, as
 /// any parcel. Refused with [`Refusal::NoFit`] when `R` fits nowhere at the frontage.
 ///
 /// The cost of one [`rect_fit_room`] (`O(n log n)` a search, `2f + 1` searches and more for a
-/// run of `f` frontage edges), `O(n)` for the drive side and `O(1)` for the rest; no allocation
-/// once `scratch` has grown.
+/// run of `f` frontage edges), `O(n)` for the drive side and the depth's room, `O(n + m)` for
+/// the street's line on a block of `m` vertices and `O(1)` for the rest; no allocation once
+/// `scratch` has grown.
 pub fn plot_on(
     plot: &Plot<'_>,
+    streets: &BlockInput,
     key: u64,
     generation: u32,
     house: &HouseInputs,
@@ -191,12 +218,22 @@ pub fn plot_on(
     // centred in the room: the start halfway along it, rounded down to the whole frame unit
     rect.along += (room - rect.along) / 2;
     let side = drive_side(house.face(), plot, &rect, key, generation);
-    let layout = PlotLayout::make(house, side);
+    // how many whole steps of gap the depth's room at R's place holds beyond R's own depth
+    let spare = rect_depth_room(plot.polygon, &rect) - d;
+    let top = (spare / GAP_STEP_MM).clamp(0, i64::from(MAX_GAP_STEP)) as u8;
+    let line = street_line(streets, plot, &rect).min(top);
+    let layout = PlotLayout::make(house, PlotForm::new(side, Walk::Own, line));
     let saved = SavedSite::of(plot.origin, &rect);
-    let pose = saved.pose(&layout.need());
+    let need = layout.need();
+    let pose = saved.pose(&need);
+    // the rectangle the plot stands on: R deepened to the line's gap at the same start, as a
+    // load makes it again from the saved form
+    let rect = saved.rect(&need);
     Ok(PlotOnLand {
         layout,
         placed: PlacedSite { rect, saved, pose },
+        line,
+        top,
     })
 }
 
