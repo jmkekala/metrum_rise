@@ -127,6 +127,7 @@ pub(super) fn create_test_building(edge_idx: usize, side: i8) -> Building {
         is_deserted: false,
         budget_distress: false,
         side_road: None,
+        drive_side: None,
         edge_idx,
         side,
         cell_x: 0,

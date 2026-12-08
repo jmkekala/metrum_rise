@@ -649,7 +649,26 @@ impl BuildingAllocator {
             super::LandKind::Built(id) => {
                 let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
                 let building = self.buildings.get(index)?;
-                let center = Vector2::new(building.center_x, building.center_y);
+                let mut center = Vector2::new(building.center_x, building.center_y);
+                // A house on a generated plot: the asked asset's generated site for the
+                // building's drive side, its pose its layout's on the saved rectangle (a level
+                // change lays the new layout there, `docs/parcels.md` section 21.12).
+                let generated = (building.drive_side)
+                    .and_then(|side| Some((side, Site::generated(asset, side)?)));
+                let candidate = match generated {
+                    Some((side, site)) => {
+                        if building.asset_id != asset_id
+                            && let Some(saved) = parcels.and_then(|book| book.built().site(id))
+                            && let Some(house) =
+                                asset.house_plot.as_ref().and_then(|h| h.as_ref().ok())
+                        {
+                            let pose = saved.pose(&house.layout(side).need()).to_engine();
+                            center = Vector2::new(pose.center_x, pose.center_y);
+                        }
+                        site
+                    }
+                    None => candidate,
+                };
                 let door = Self::site_door_position(center, building.facing_dir, Some(&candidate));
                 return Some(self.demand_site_entrance_at(
                     door,
@@ -664,8 +683,14 @@ impl BuildingAllocator {
                 ));
             }
             super::LandKind::Free(key) => {
-                let (center, facing, road) =
+                let (center, facing, road, drive) =
                     self.free_land_pose(parcels?, key, asset_id, graph)?;
+                // a house proposed on residential-low land stands on its generated plot
+                let candidate = Site::of_placed(
+                    asset,
+                    drive,
+                    [authored.lot_width_cells, authored.lot_depth_cells],
+                );
                 let door = Self::site_door_position(center, facing, Some(&candidate));
                 return Some(self.demand_site_entrance_at(
                     door, center, facing, road, &candidate, graph, lanes, topology, previous,

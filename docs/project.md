@@ -848,6 +848,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   `PARCEL-07` round P7b (2026-12-08, for review; [`parcels.md` 5.3](parcels.md#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)):
   house land is cut for an 18 x 22 m house (was 14 x 18 m), the user's choice from round P13a's
   numbers: every street parcel now holds a house, in the city 20,652 of 20,652.
+  Round P13c (2026-12-08, for review; [`parcels.md` 21.12](parcels.md#2112-as-built-round-p13c)):
+  houses grown on painted house land stand on generated plots (centred, a drive with one place a
+  household, a walk, no hedge yet); save format 137; cell lots and explicit sites unchanged.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

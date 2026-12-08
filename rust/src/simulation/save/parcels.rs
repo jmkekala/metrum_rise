@@ -37,7 +37,9 @@
 
 use super::{SaveLoadError, SaveLoadResult, i64_to_u32, i64_to_u64, u64_to_i64};
 use crate::assets::AssetRegistry;
-use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, LandKind, placed_need};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, LandId, LandKind, generated_plot_stands, placed_need,
+};
 use crate::simulation::economy::demand::SavedParcelOwners;
 use crate::simulation::parcels::blocks::WorldFrame;
 use crate::simulation::parcels::book::{BuiltLeftOut, BuiltRecord, ParcelBook, SavedBuilt};
@@ -46,6 +48,7 @@ use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::TEXEL_MM;
 use crate::simulation::parcels::place::SavedSite;
+use crate::simulation::parcels::plot::DriveSide;
 use crate::simulation::parcels::types::Point;
 use godot::prelude::Vector2;
 use rusqlite::{Connection, Transaction, params};
@@ -55,8 +58,11 @@ use std::collections::{BTreeMap, BTreeSet};
 mod tests;
 
 // A rectangle's bytes: the block's origin, the anchor and the direction (two `i64` each), then
-// `along` and `across`, little-endian.
-const SITE_BYTES: usize = 8 * 8;
+// `along` and `across`, little-endian; then one byte, the drive side of a house on a generated
+// plot (`DriveSide::byte`) or `NO_DRIVE` for an authored site (format 137, `PARCEL-13` round
+// P13c).
+const SITE_BYTES: usize = 8 * 8 + 1;
+const NO_DRIVE: u8 = 0xFF;
 // Bounds a loaded rectangle must keep, so its pose's integer steps cannot overflow: frame
 // coordinates stay under `2^44` (`parcels/rect.rs`) and a direction is an edge of a block.
 const SITE_FRAME_LIMIT: u64 = 1 << 44;
@@ -71,16 +77,23 @@ pub(super) struct SavedParcels {
     releases: BTreeMap<u64, u32>,
     /// Supply's owner slots of free land, put back in the loaded demand.
     pub(super) owners: SavedParcelOwners,
+    /// The drive side of each built parcel's house on a generated plot, by built id, given to
+    /// its building by [`attach_buildings`].
+    pub(super) drives: BTreeMap<u64, DriveSide>,
 }
 
 /// Writes the parcel tables of `book` and supply's `owners`. `O(L p + n v + R + S)` for the `L`
 /// lines of `p` points, the `n` built parcels of `v` vertices, the `R` blocks with releases and
 /// the `S` held slots: nothing grows with the city but the lines, the built parcels and the
 /// slots of the free parcels zoned land holds. The book must not be in a job.
+///
+/// Each built parcel's rectangle carries its building's drive side (`allocator`), so a road
+/// edit after the load moves no standing drive (`docs/parcels.md` section 21.3, "Saved").
 pub(super) fn save(
     tx: &Transaction<'_>,
     book: &ParcelBook,
     owners: &SavedParcelOwners,
+    allocator: &BuildingAllocator,
 ) -> SaveLoadResult<()> {
     let lines = book.lines();
     let mut line_stmt =
@@ -102,7 +115,7 @@ pub(super) fn save(
             pack_polygon(&record.polygon),
             i64::from(record.land_use.id()),
             i64::from(record.build_generation),
-            built.site(id).map(pack_site),
+            built.site(id).map(|site| pack_site(site, drive_of(allocator, id))),
         ])?;
     }
     let mut block_stmt =
@@ -148,7 +161,7 @@ pub(super) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<Save
         return Err(SaveLoadError::custom("frontage line counter out of range"));
     }
     let lines = load_lines(conn, world, next_line_id)?;
-    let built = load_built(conn, world, next_built_id)?;
+    let (built, drives) = load_built(conn, world, next_built_id)?;
     let releases = load_releases(conn)?;
     let owners = load_owners(conn, owner_slots, world)?;
     Ok(SavedParcels {
@@ -157,6 +170,7 @@ pub(super) fn load(conn: &Connection, world: &WorldFrame) -> SaveLoadResult<Save
         next_built_id,
         releases,
         owners,
+        drives,
     })
 }
 
@@ -205,17 +219,19 @@ fn load_lines(
 }
 
 // The built parcels by ascending id, each below the counter, with its polygon, land use,
-// generation and rectangle. `O(n v)`.
+// generation and rectangle, and the drive sides of the generated plots. `O(n v)`.
+#[allow(clippy::type_complexity)]
 fn load_built(
     conn: &Connection,
     world: &WorldFrame,
     next_built_id: u64,
-) -> SaveLoadResult<Vec<SavedBuilt>> {
+) -> SaveLoadResult<(Vec<SavedBuilt>, BTreeMap<u64, DriveSide>)> {
     let mut stmt = conn.prepare(
         "SELECT parcel_id, polygon, land_use, build_generation, site FROM parcel_built ORDER BY parcel_id",
     )?;
     let mut rows = stmt.query([])?;
     let mut built = Vec::new();
+    let mut drives = BTreeMap::new();
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
         let bad = |why: &str| SaveLoadError::custom(format!("built parcel {id} {why}"));
@@ -232,9 +248,14 @@ fn load_built(
             .ok_or_else(|| bad("has no land use"))?;
         let build_generation = i64_to_u32(row.get(3)?)?;
         let site = match row.get::<_, Option<Vec<u8>>>(4)? {
-            Some(bytes) => Some(
-                unpack_site(&bytes, world).ok_or_else(|| bad("has a rectangle out of range"))?,
-            ),
+            Some(bytes) => {
+                let (site, drive) = unpack_site(&bytes, world)
+                    .ok_or_else(|| bad("has a rectangle out of range"))?;
+                if let Some(drive) = drive {
+                    drives.insert(id, drive);
+                }
+                Some(site)
+            }
             None => None,
         };
         built.push(SavedBuilt {
@@ -247,7 +268,7 @@ fn load_built(
             site,
         });
     }
-    Ok(built)
+    Ok((built, drives))
 }
 
 // The blocks' release counts, each above zero. `O(R log R)`.
@@ -322,6 +343,7 @@ pub(super) fn restore(
         next_built_id,
         releases,
         owners: _,
+        drives: _,
     } = saved;
     // the built parcel each building stands on
     let mut named: BTreeMap<u64, usize> = BTreeMap::new();
@@ -385,10 +407,18 @@ pub(super) fn restore(
 /// rectangle's integers, then one conversion to floats, as the placement made it) and indexes it
 /// by its built id (`BuildingAllocator::parcel_buildings`). Call after [`restore`] and before the
 /// derived transforms, which keep a built parcel's pose. `O(B log n)`.
+///
+/// A house on a generated plot takes its saved drive side first (`drives`, rebuild path 2 of
+/// `docs/parcels.md` section 21.2): its pose is its layout's on the saved rectangle and its site
+/// its asset's generated site. Where its asset's recipe no longer serves it, or its resized
+/// recipe rectangle leaves its built parcel (the exact `inside_land` test), the building takes
+/// the missing-asset path (`BUILD-08`): it loads broken on its saved lot and the day's cleanup
+/// clears it.
 pub(super) fn attach_buildings(
     allocator: &mut BuildingAllocator,
     book: &ParcelBook,
     registry: &AssetRegistry,
+    drives: &BTreeMap<u64, DriveSide>,
 ) -> SaveLoadResult<()> {
     allocator.parcel_buildings.clear();
     for index in 0..allocator.buildings.len() {
@@ -400,6 +430,15 @@ pub(super) fn attach_buildings(
                 "building {index} on built parcel {id} has no rectangle to stand on"
             )));
         };
+        let drive = drives.get(&id).copied();
+        allocator.buildings[index].drive_side = drive;
+        if drive.is_some()
+            && !generated_plot_stands(&allocator.buildings[index], book, id, registry)
+        {
+            let building = &mut allocator.buildings[index];
+            building.drive_side = None;
+            building.broken = true;
+        }
         let need = placed_need(&allocator.buildings[index], registry);
         let pose = site.pose(&need).to_engine();
         let building = &mut allocator.buildings[index];
@@ -450,7 +489,15 @@ fn polygon_fits(polygon: &[Point], world: &WorldFrame) -> bool {
     polygon.iter().all(on_world) && twice_area(polygon) > 0
 }
 
-fn pack_site(site: &SavedSite) -> Vec<u8> {
+// The drive side of the building on the built parcel `id`, when it stands on a generated plot.
+fn drive_of(allocator: &BuildingAllocator, id: u64) -> Option<DriveSide> {
+    let index = allocator
+        .building_handles
+        .resolve(*allocator.parcel_buildings.get(&id)?)?;
+    allocator.buildings.get(index)?.drive_side
+}
+
+fn pack_site(site: &SavedSite, drive: Option<DriveSide>) -> Vec<u8> {
     let words = [
         site.block_origin[0],
         site.block_origin[1],
@@ -461,15 +508,24 @@ fn pack_site(site: &SavedSite) -> Vec<u8> {
         site.along,
         site.across,
     ];
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    let mut bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    bytes.push(drive.map_or(NO_DRIVE, DriveSide::byte));
+    bytes
 }
 
 // A loaded rectangle: its block's origin on the world, a direction that is not zero, and every
 // number within the bounds its pose's integer steps need.
-fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<SavedSite> {
+fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<(SavedSite, Option<DriveSide>)> {
     if bytes.len() != SITE_BYTES {
         return None;
     }
+    let (bytes, &[drive]) = bytes.split_at(SITE_BYTES - 1) else {
+        return None;
+    };
+    let drive = match drive {
+        NO_DRIVE => None,
+        byte => Some(DriveSide::from_byte(byte)?),
+    };
     let w: Vec<i64> = (bytes.as_chunks::<8>().0.iter())
         .map(|word| i64::from_le_bytes(*word))
         .collect();
@@ -489,5 +545,5 @@ fn unpack_site(bytes: &[u8], world: &WorldFrame) -> Option<SavedSite> {
         && site.anchor.iter().copied().all(frame)
         && frame(site.along)
         && frame(site.across))
-    .then_some(site)
+    .then_some((site, drive))
 }

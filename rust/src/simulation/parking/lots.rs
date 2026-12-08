@@ -358,7 +358,13 @@ pub(crate) fn lot_proof(
             };
             opens_onto_street(local_entry, local_forward, outward, half_extents).then_some(street)
         };
-        let entered = opens(AnchorStreet::Front).or_else(|| opens(AnchorStreet::Side));
+        // A generated plot's places stand back on its drive, never on the street line
+        // (`docs/parcels.md` section 21.3, step 5): none opens onto the street.
+        let entered = if parts.is_generated() {
+            None
+        } else {
+            opens(AnchorStreet::Front).or_else(|| opens(AnchorStreet::Side))
+        };
         let street = entered.and_then(|street| {
             let (edge_idx, side) = building.street_road(street)?;
             let entry = pos - forward * (length * 0.5);

@@ -261,6 +261,7 @@ fn snapshot_test_building(
         front_gap_m: [0.0; 3],
         budget_distress: false,
         side_road: None,
+        drive_side: None,
         is_deserted: false,
         edge_idx: edge_id,
         side: 1,
@@ -1766,6 +1767,7 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
         front_gap_m: [0.0; 3],
         budget_distress: false,
         side_road: None,
+        drive_side: None,
         is_deserted: false,
         edge_idx: edge_id,
         side: 1,
@@ -2764,7 +2766,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 136);
+    assert_eq!(SAVE_VERSION, 137);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

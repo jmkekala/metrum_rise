@@ -336,6 +336,7 @@ fn building(
         is_deserted: false,
         budget_distress: false,
         side_road: None,
+        drive_side: None,
         edge_idx: 0,
         side: 1,
         cell_x: 0,

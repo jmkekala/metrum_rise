@@ -25,6 +25,15 @@ pub(crate) const GROCERY: &str = "kuopio-test:building.commercial.grocery_store_
 pub(crate) const MACHINERY: &str = "kuopio-test:building.industrial.machinery_factory_1";
 pub(crate) const FOOD: &str = "kuopio-test:building.industrial.food_processing_factory_1";
 
+/// The rectangle `entry` asks of a parcel of `land_use` (`super::parcel_need`): a house's recipe
+/// rectangle on residential-low land, else its own need; for the tests of other modules.
+pub(crate) fn parcel_need_of(
+    entry: &crate::assets::AssetEntry,
+    land_use: LandUse,
+) -> Option<crate::assets::asset::PlotNeed> {
+    super::parcel_need(entry, land_use).map(|need| need.rect())
+}
+
 /// The land use each kind of the frozen pack stands on.
 pub(crate) fn land_use_of(asset: &str) -> LandUse {
     match asset {
@@ -47,9 +56,11 @@ pub(crate) fn place_at(
     core.adopt_pending_cell_lots();
     let land_use = land_use_of(asset);
     let block = block_at(core, x, z);
+    // a house on residential-low land asks its recipe rectangle (`PARCEL-13` round P13c)
     let need = (core.allocator.registry.get(asset))
-        .and_then(|entry| entry.plot_need())
-        .expect("a zoned asset with a need");
+        .and_then(|entry| super::parcel_need(entry, land_use))
+        .expect("a zoned asset with a need")
+        .rect();
     let request = PlotRequest::for_rect(need.width, need.depth, key);
     let book = &core.parcels;
     let plot = book.plot_for(block, &request, land_use).ok_or(None)?;
@@ -353,7 +364,7 @@ fn a_building_on_a_parcel_is_a_whole_building() {
 // it), one straight street along x from -80 to 80 m through it (the `TERRAIN-82` hillside
 // fixture's street, `hillside_street`), the land north of it painted with the land use of
 // `asset`.
-fn slope_street(gradient: godot::prelude::Vector2, asset: &str) -> SimCore {
+pub(super) fn slope_street(gradient: godot::prelude::Vector2, asset: &str) -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use godot::prelude::Vector2;
     let mut core = blank_world(|core| plane(core, gradient));
@@ -430,7 +441,7 @@ fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
     ];
     assert_eq!(table.len(), KINDS.len());
     for (asset, along, across) in table {
-        assert_eq!(on_ground(asset, Vector2::ZERO).0, Ok(()), "{asset} flat");
+        assert_eq!(on_ground(asset, Vector2::ZERO), (Ok(()), Ok(())), "{asset} flat");
         let directions = [
             ("along", Vector2::new(1.0, 0.0), along),
             ("rising across", Vector2::new(0.0, 1.0), across),
@@ -439,8 +450,12 @@ fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
         for (name, direction, (steepest, next, why)) in directions {
             for (grade, want) in [(steepest, Ok(())), (next, Err(why.to_owned()))] {
                 let (parcel, lot) = on_ground(asset, direction * grade);
-                assert_eq!(parcel, want, "{asset} on a parcel, {name} {grade}");
-                assert_eq!(lot, parcel, "{asset} on a lot, {name} {grade}");
+                // a house on a parcel stands on a generated plot (round P13c), whose grades
+                // `plot_tests.rs` records; its authored site on a lot keeps this table's
+                if land_use_of(asset) != LandUse::ResidentialLow {
+                    assert_eq!(parcel, want, "{asset} on a parcel, {name} {grade}");
+                }
+                assert_eq!(lot, want, "{asset} on a lot, {name} {grade}");
             }
         }
     }
@@ -718,7 +733,10 @@ fn a_left_and_a_right_house_stand_as_their_sites_say() {
         };
         let saved = *core.parcels.built().site(id).unwrap();
         let entry = core.allocator.registry.get(asset).unwrap();
-        let need = entry.plot_need().unwrap();
+        // the need it stands by and its site's anchors: a generated plot's on house land
+        // (`PARCEL-13` round P13c)
+        let need = crate::simulation::buildings::allocator::placed_need(&b, &core.allocator.registry);
+        let site = core.allocator.site_of(index).unwrap();
         let rect = saved.rect(&need);
         let (basis_x, basis_z) =
             building_local_xz_basis(b.facing_dir, entry.manifest.building_frontage_forward());
@@ -727,7 +745,7 @@ fn a_left_and_a_right_house_stand_as_their_sites_say() {
         let (u, n) = ([ux / l, uz / l], [-uz / l, ux / l]);
         let centre_t = (rect.along as f64 + rect.width as f64 * 0.5) / l;
         let centre_h = (rect.across as f64 + rect.depth as f64 * 0.5) / l;
-        for anchor in &entry.manifest.anchors {
+        for anchor in site.anchors.iter() {
             let [x, _, z] = anchor.position;
             let game = Vector2::new(b.center_x, b.center_y) + basis_x * x + basis_z * z;
             let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
@@ -744,17 +762,14 @@ fn a_left_and_a_right_house_stand_as_their_sites_say() {
                 anchor.name
             );
             if anchor.anchor_type == crate::assets::AnchorType::Driveway {
-                drives.push((asset, a));
+                drives.push((asset, a - need.width / 2));
             }
         }
     }
     // the `_left` house's drive and the `_right` house's stand at opposite ends of their sites
     assert_eq!(drives.len(), 2);
     let (left, right) = (drives[0].1, drives[1].1);
-    assert!(
-        (left - 10_000).signum() == -(right - 10_000).signum(),
-        "{drives:?}"
-    );
+    assert!(left.signum() == -right.signum(), "{drives:?}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1171,21 +1186,41 @@ fn the_tapped_book_equals_telling_everything() {
     }
     let lot_house = spawn_on_lot(&mut core, HOUSE_LEFT, -150.0, -20.0).expect("a lot house");
     told_as_everything(&mut core, "a lot house");
-    let back = back_of(&core, farm);
-    (core.commit_field_polygon_internal(farm, square(-130.0, back, 220.0)))
+    // by handle: the field written again may take a parcel house (round P13c: the house stands
+    // centred in its parcel's room, the west one inside the field's square), which moves the
+    // buildings after it
+    let handle = |core: &SimCore, index: usize| core.allocator.building_handles.handle(index);
+    let parcel_houses: Vec<_> = parcel_houses.iter().map(|&i| handle(&core, i)).collect();
+    let (lot_house, farm, mine) = (
+        handle(&core, lot_house),
+        handle(&core, farm),
+        handle(&core, mine),
+    );
+    let farm_index = core.allocator.building_handles.resolve(farm).unwrap();
+    let back = back_of(&core, farm_index);
+    (core.commit_field_polygon_internal(farm_index, square(-130.0, back, 220.0)))
         .expect("the field written again over the painted land");
     told_as_everything(&mut core, "the field written again");
-    for (name, index) in [
-        ("a parcel house", parcel_houses[0]),
+    let parcel_house = (parcel_houses.iter())
+        .find(|&&h| core.allocator.building_handles.resolve(h).is_some())
+        .copied()
+        .expect("a parcel house standing");
+    for (name, handle) in [
+        ("a parcel house", parcel_house),
         ("a lot house", lot_house),
         ("the farm", farm),
         ("the mine", mine),
     ] {
+        let index = core.allocator.building_handles.resolve(handle).unwrap();
         assert!(core.bulldoze_building(index), "{name}");
         told_as_everything(&mut core, &format!("{name} removed"));
         assert!(core.undo_action_internal(), "{name}");
         told_as_everything(&mut core, &format!("{name} removed and undone"));
     }
+    // an undo gives a building back under a new handle: the farm by its asset
+    let farm = (core.allocator.buildings.iter())
+        .position(|b| b.asset_id.ends_with("grain_farm_1"))
+        .unwrap();
     assert!(core.bulldoze_building(farm));
     told_as_everything(&mut core, "the farm removed for good");
     let (taken, free) = book_land(&core);

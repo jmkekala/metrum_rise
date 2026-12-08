@@ -37,6 +37,13 @@ pub struct AssetEntry {
     /// W3), by anchor index, ascending, asset-local `[x, z]`, the stop first and the door last.
     /// Derived at registration with `door_way`, never saved.
     pub(crate) stop_ways: crate::simulation::buildings::walk_plan::AssetStopWays,
+    /// The house recipe's plots of a residential-low asset (`PARCEL-13` round P13c,
+    /// `docs/parcels.md` section 21.12): its inputs and both drive sides' sites, or why the
+    /// recipe refuses it (it then grows on no parcel); `None` for any other asset. Made at
+    /// registration, never saved.
+    pub(crate) house_plot: Option<
+        Result<Box<crate::simulation::parcels::plot::HousePlot>, crate::simulation::parcels::plot::Refusal>,
+    >,
 }
 
 impl AssetEntry {
@@ -223,17 +230,19 @@ impl AssetRegistry {
                 .map(|class| class.proof().clear_height),
         )
         .map(Box::new);
-        self.entries.insert(
-            qid,
-            AssetEntry {
-                manifest,
-                pack_id: pack_id.to_owned(),
-                asset_dir,
-                door_way: ways.door,
-                stop_ways: ways.stops,
-                walls,
-            },
-        );
+        let mut entry = AssetEntry {
+            manifest,
+            pack_id: pack_id.to_owned(),
+            asset_dir,
+            door_way: ways.door,
+            stop_ways: ways.stops,
+            walls,
+            house_plot: None,
+        };
+        // And a house's generated plots (`PARCEL-13` round P13c), from the walls above.
+        use crate::simulation::parcels::plot::HousePlot;
+        entry.house_plot = HousePlot::serves(&entry).then(|| HousePlot::read(&entry).map(Box::new));
+        self.entries.insert(qid, entry);
     }
 
     /// Returns the qualified ID of the next upgrade tier for the given asset, or `None`.

@@ -26,6 +26,8 @@ mod construction_cases;
 #[cfg(test)]
 mod freight_yard_cases;
 #[cfg(test)]
+mod generated_plot_cases;
+#[cfg(test)]
 mod graded_cases;
 #[cfg(test)]
 mod parcel_cases;

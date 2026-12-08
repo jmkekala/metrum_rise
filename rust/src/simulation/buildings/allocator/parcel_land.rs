@@ -313,10 +313,20 @@ impl BuildingAllocator {
 /// building stands on its lot in (`recompute_derived_transforms`), and the rectangle its yard is
 /// laid on. So a load, and the attachment a road edit derives again (`PARCEL-10`), need nothing
 /// of the asset to find the building where it stands. O(1).
+///
+/// A house on a generated plot (`PARCEL-13` round P13c) was placed with its layout's need for
+/// its drive side, while its asset's recipe serves it.
 pub(crate) fn placed_need(
     building: &Building,
     registry: &crate::assets::AssetRegistry,
 ) -> PlotNeed {
+    let house = building.drive_side.zip(
+        (registry.get(&building.asset_id))
+            .and_then(|entry| entry.house_plot.as_ref()?.as_ref().ok()),
+    );
+    if let Some((side, house)) = house {
+        return house.layout(side).need();
+    }
     super::placed_building_asset(
         registry,
         &building.asset_id,

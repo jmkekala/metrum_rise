@@ -5,10 +5,15 @@
 mod feasibility;
 mod lot_verdicts;
 mod parcel_slot;
-pub(crate) use parcel_slot::{ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot};
+pub(crate) use parcel_slot::{
+    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
+};
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 #[cfg(test)]
 pub(crate) use parcel_slot::tests as parcel_slot_tests;
+// The checks of a house on a generated plot (round P13c), for the core's scenarios.
+#[cfg(test)]
+pub(crate) use parcel_slot::plot_tests::check_generated_house;
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;
@@ -647,6 +652,7 @@ impl BuildingAllocator {
             side_offset_m,
             front_gap_m: [0.0; 3],
             side_road: params.side_road(parcel),
+            drive_side: None,
             plot: plot.trim.map(|lot| (lot, geometry)),
         };
         if self.placement_overlaps_existing_flat_support(&placement) {
@@ -1176,6 +1182,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, projection.side),
             front_gap_m: [0.0; 3],
             side_road: None,
+            drive_side: None,
             plot: None,
         })
     }
@@ -1574,11 +1581,17 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
+        pose: Option<(Vector2, Vector2)>,
     ) -> bool {
         let Some(mut placement) = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)
         else {
             return false;
         };
+        // a house's new layout on its generated plot stands at its own pose (round P13c)
+        if let Some((center, facing)) = pose {
+            placement.center_2d = center;
+            placement.facing_dir = facing;
+        }
         if self.placement_overlaps_existing_flat_support(&placement) {
             return false;
         }
@@ -1634,6 +1647,7 @@ impl BuildingAllocator {
             side_offset_m: frontage_side_offset_m(edge, building.side),
             front_gap_m: [0.0; 3],
             side_road: building.side_road,
+            drive_side: building.drive_side,
             plot: None,
         })
     }
@@ -1740,15 +1754,23 @@ impl BuildingAllocator {
         let (preferred_height, connections) =
             self.resolve_site_support_connections(placement, graph, road_surface)?;
         placement.support_height_m = preferred_height;
-        let [half_width, half_depth] =
-            placement_lot(self.placement_site(placement).as_ref(), placement).half_size();
-        placement.front_gap_m = super::geometry::lot_front_gaps(
-            graph,
-            placement.center_2d,
-            placement.facing_dir,
-            half_width,
-            half_depth,
-        );
+        // The verges along the site's lot front (a generated plot's recipe rectangle, round
+        // P13c), or the placement's whole cells without an asset.
+        placement.front_gap_m = match self.placement_site(placement) {
+            Some(site) => site
+                .world_front(placement.zone_cell_m, placement.center_2d, placement.facing_dir)
+                .gaps(graph, placement.facing_dir),
+            None => {
+                let [half_width, half_depth] = placement_lot(None, placement).half_size();
+                super::geometry::lot_front_gaps(
+                    graph,
+                    placement.center_2d,
+                    placement.facing_dir,
+                    half_width,
+                    half_depth,
+                )
+            }
+        };
         self.finalize_site_support(
             placement,
             &connections,
@@ -1901,11 +1923,12 @@ impl BuildingAllocator {
     }
 
     // The site the placement's asset would stand on, on the placement's lot (`PARCEL-13` round
-    // P13b): its asset's own, borrowed. O(1).
+    // P13b): its asset's own, borrowed; a house on a generated plot's (round P13c), borrowed
+    // too. O(1), no allocation.
     fn placement_site(&self, placement: &ResolvedPlacement) -> Option<Site<'_>> {
         let entry = self.registry.get(&placement.asset_id)?;
         let cells = [placement.width_cells, placement.depth_cells].map(|c| c as u16);
-        Some(Site::authored(entry, cells))
+        Some(Site::of_placed(entry, placement.drive_side, cells))
     }
 
     // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
@@ -1980,10 +2003,14 @@ impl BuildingAllocator {
         let Some(site) = self.placement_site(placement) else {
             return Vec::new();
         };
-        // The lot's front centre along the facing, by the lot's z half: a centred lot fronting
-        // +Z, as every authored site is (`docs/parcels.md` section 21.11).
-        let half_depth = site.lot(placement.zone_cell_m).half_size()[1];
-        let frontage_center = placement.center_2d + placement.facing_dir * half_depth;
+        // The lot's front centre (`docs/parcels.md` section 21.12): an authored site's centred
+        // lot fronting +Z by its z half, as before; a generated site's recipe rectangle.
+        let frontage_center = (site.world_front(
+            placement.zone_cell_m,
+            placement.center_2d,
+            placement.facing_dir,
+        ))
+        .front;
         let inward_dir = if placement.facing_dir.length_squared() > 1e-12 {
             -placement.facing_dir.normalized()
         } else {
@@ -2316,6 +2343,7 @@ impl BuildingAllocator {
             is_deserted: false,
             budget_distress: false,
             side_road: placement.side_road,
+            drive_side: placement.drive_side,
         });
         self.building_handles
             .register_appended(self.buildings.len());
@@ -2735,6 +2763,8 @@ struct ResolvedPlacement {
     front_gap_m: [f32; 3],
     // See `Building::side_road`.
     side_road: Option<crate::simulation::zoning::SideRoad>,
+    // See `Building::drive_side`: a house on a generated plot.
+    drive_side: Option<crate::simulation::parcels::plot::DriveSide>,
     // The plot a free cell lot is trimmed to when this placement commits, and its geometry
     // (`ZONE-21`); `None` when the building keeps its whole lot or site.
     plot: Option<(
@@ -3113,6 +3143,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
+            drive_side: None,
             plot: None,
         };
         let overlapping = ResolvedPlacement {
@@ -3136,6 +3167,7 @@ mod tests {
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
             side_road: None,
+            drive_side: None,
             plot: None,
         };
 

@@ -260,11 +260,16 @@ impl SimCore {
             entrance_walk = parts.main_entrance().and_then(|door| {
                 let door = building_local_xz_pos(building, door.position, forward);
                 let facing = building.facing_dir.normalized();
-                // The lot's front along the facing by its z half: a centred lot fronting +Z,
-                // as every authored site is (`docs/parcels.md` section 21.11).
-                let half_depth = parts.lot(self.config.zone_cell_m).half_size()[1];
-                let lot_front =
-                    Vector2::new(building.center_x, building.center_y) + facing * half_depth;
+                // The lot's front along the facing: an authored site's centred lot fronting +Z
+                // by its z half (`docs/parcels.md` section 21.11); a generated site's recipe
+                // rectangle (section 21.12).
+                let cell_m = self.config.zone_cell_m;
+                let center = Vector2::new(building.center_x, building.center_y);
+                let lot_front = if parts.is_generated() {
+                    parts.world_front(cell_m, center, facing).front
+                } else {
+                    center + facing * parts.lot(cell_m).half_size()[1]
+                };
                 let run = (lot_front - door).dot(facing);
                 (run > 0.0).then(|| [door, door + facing * run])
             });
