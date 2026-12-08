@@ -13,8 +13,9 @@
 //! straight on out of a dead end; a road through the point reads its acute angle; round UI1: at
 //! the middle of the corner's arc, or past the square's outer corner where it reads 90 degrees,
 //! round UI2, [`Corner`]) or bends at a freeform joint, and near the end the cost, the bearing
-//! and the design speed (amber below the
-//! road's speed limit). The bridge adds what the preview knows ([`apply_preview`]): the class
+//! and, only when the tightest curve is slower than the road's speed limit, its design speed
+//! in amber (a faster curve tells the player nothing: a near-straight stroke's radius runs to
+//! billions of km/h). The bridge adds what the preview knows ([`apply_preview`]): the class
 //! priced cost, the steepest grade (from 0.5 %) and one notice for a refusal or a warning.
 //! There is no upkeep chip (the user, 2026-11-14). Each end off its ground gets a height chip
 //! (round H2, [`super::height::ground_marks::push_height_labels`]).
@@ -253,14 +254,9 @@ pub fn push_draft_labels(
         out.push(label(LabelKind::Cost, hud.build_cost, *last, end_side));
     }
     out.push(label(LabelKind::Bearing, hud.bearing_deg, *last, end_side));
-    if let Some(speed) = hud.design_speed_kmh {
-        let tone = if hud.design_speed_warning {
-            LabelTone::Warning
-        } else {
-            LabelTone::Normal
-        };
+    if let Some(speed) = hud.design_speed_kmh.filter(|_| hud.design_speed_warning) {
         out.push(ToolLabel {
-            tone,
+            tone: LabelTone::Warning,
             ..label(LabelKind::DesignSpeed, speed, *last, end_side)
         });
     }

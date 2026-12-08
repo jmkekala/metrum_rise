@@ -1331,8 +1331,15 @@ fn solve_excerpt(
     // and a removed stub may be the stroke's first piece.
     let absorbed = dissolves.iter().any(|dissolve| dissolve.dropped == *new_edge_idx)
         || stubs.iter().any(|stub| stub.dropped == *new_edge_idx);
+    let (stroke, rederived) = edit_profiles(
+        validation_graph,
+        *new_edge_idx,
+        splits,
+        required_edge_ids,
+        source_edge_ids,
+    );
     if *new_edge_idx >= validation_graph.edge_count()
-        || (validation_graph.edge(*new_edge_idx).deleted && !absorbed)
+        || (stroke.is_empty() && !absorbed)
         || required_edge_ids.is_empty()
     {
         // The rule is the graph's; a road doubling a ring edge only gets its own words (D9).
@@ -1355,13 +1362,6 @@ fn solve_excerpt(
     ) {
         return Err(refuse(STROKE_SPLITS_POCKET_REASON));
     }
-    let (stroke, rederived) = edit_profiles(
-        validation_graph,
-        *new_edge_idx,
-        splits,
-        required_edge_ids,
-        source_edge_ids,
-    );
     if let Some(reason) = ring_join_refusal(validation_graph, &stroke) {
         return Err(refuse(reason));
     }
@@ -1948,7 +1948,7 @@ fn process_validation_graph_intersections(
     network.recorded_road_splits = Some(Vec::new());
     network.bulk_dirty_edges.insert(new_edge_idx);
     network.bulk_dirty_edges.extend(moved_ring_edges);
-    let joined_road_ends = topology::process_intersections_splitting_at(
+    let topology = topology::process_intersections_splitting_at(
         &mut network,
         validation_graph,
         new_edge_idx,
@@ -1957,7 +1957,9 @@ fn process_validation_graph_intersections(
         &mut zoning,
         &mut allocator,
     );
-    cleanup_validation_duplicate_edges(validation_graph);
+    if topology.has_unsplittable_piece {
+        return Err(PREVIEW_SURFACE_GEOMETRY_REASON);
+    }
     // The road ends the edit grows (`ROAD-118` round JS5c), each a piece of its road laid on
     // after the stroke: a corner's to the stroke's end node, a passed end's through the
     // topology onto the stroke's centreline, which splits the stroke there.
@@ -1967,7 +1969,7 @@ fn process_validation_graph_intersections(
         let piece = grow_edge(validation_graph, growth);
         network.bulk_dirty_edges.insert(piece);
         if growth.target.is_none() {
-            grown_road_ends.extend(topology::process_intersections_splitting_at(
+            let growth_topology = topology::process_intersections_splitting_at(
                 &mut network,
                 validation_graph,
                 piece,
@@ -1975,8 +1977,11 @@ fn process_validation_graph_intersections(
                 &[],
                 &mut zoning,
                 &mut allocator,
-            ));
-            cleanup_validation_duplicate_edges(validation_graph);
+            );
+            if growth_topology.has_unsplittable_piece {
+                return Err(PREVIEW_SURFACE_GEOMETRY_REASON);
+            }
+            grown_road_ends.extend(growth_topology.joined_road_ends);
         }
         growth_yields.push(JointYield {
             joint: growth.joint,
@@ -2004,7 +2009,7 @@ fn process_validation_graph_intersections(
     );
     // A joined road end's neighbour lays out again (`ROAD-118`); the excerpt's second ring of
     // incidence holds its arms and their far ends.
-    surface_dirty_nodes.extend(joined_road_ends);
+    surface_dirty_nodes.extend(topology.joined_road_ends);
     surface_dirty_nodes.extend(grown_road_ends);
     let mut splits = network.recorded_road_splits.take().unwrap();
     // The growths dissolve first, each into its road; one that does not stays a refusal.
@@ -2177,33 +2182,6 @@ fn grow_edge(graph: &mut RegionGraph, growth: &LocalGrowth) -> usize {
     piece
 }
 
-fn cleanup_validation_duplicate_edges(graph: &mut RegionGraph) {
-    let mut seen = HashSet::new();
-    let mut to_remove = Vec::new();
-
-    for (edge_idx, edge) in graph.edges().iter().enumerate() {
-        if edge.deleted {
-            continue;
-        }
-        let pair = if edge.start_node < edge.end_node {
-            (edge.start_node, edge.end_node)
-        } else {
-            (edge.end_node, edge.start_node)
-        };
-
-        if seen.contains(&pair) || edge.start_node == edge.end_node {
-            to_remove.push(edge_idx);
-        } else {
-            seen.insert(pair);
-        }
-    }
-
-    for edge_idx in to_remove {
-        graph.edge_mut(edge_idx).deleted = true;
-    }
-    graph.rebuild_adjacency_list();
-}
-
 fn validation_graph_endpoint_node(
     validation_graph: &mut RegionGraph,
     existing_graph: &RegionGraph,
@@ -2329,7 +2307,11 @@ fn edit_profiles(
             source_of.insert(split.new_edge_id, source);
         }
     }
-    stroke.retain(|&id| !validation_graph.edge(id).deleted);
+    stroke.retain(|&id| {
+        validation_graph
+            .get_edge(id)
+            .is_some_and(|edge| !edge.deleted)
+    });
     let rederived = required_edge_ids
         .iter()
         .filter(|id| !stroke.contains(id))
