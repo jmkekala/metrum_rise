@@ -38,7 +38,7 @@ pub struct HouseInputs {
 // The turn from asset-local `[x, z]` to the need's `(along, back)` for the frontage `f`: along
 // the street's right-hand axis `[f.z, -f.x]`, back against the frontage (`PlotNeed::place`).
 // Exact in any number type: a permutation with signs.
-fn turn<
+pub(super) fn turn<
     T: Copy + std::ops::Mul<Output = T> + std::ops::Sub<Output = T> + std::ops::Neg<Output = T>,
 >(
     f: [T; 2],
@@ -193,7 +193,7 @@ type Fraction = (i128, i128);
 // the parameters `s` in `[0, 1]` with every coordinate strictly between its bounds form an open
 // interval `(lo, hi)` of fractions; it meets `[0, 1]` when `lo < hi`, `lo < 1` and `hi > 0`.
 // Exact in `i128`; an empty rectangle has no inside. O(1).
-fn crosses_open(p: [i64; 2], q: [i64; 2], r: [i64; 4]) -> bool {
+pub(super) fn crosses_open(p: [i64; 2], q: [i64; 2], r: [i64; 4]) -> bool {
     if r[0] >= r[2] || r[1] >= r[3] {
         return false;
     }

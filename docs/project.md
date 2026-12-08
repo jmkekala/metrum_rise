@@ -841,6 +841,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13b (2026-12-08, for review; [`parcels.md` 21.11](parcels.md#2111-as-built-round-p13b)):
   every reader of a building's site now reads one accessor, ready for a generated site; the game
   is unchanged to the bit.
+  Round P13e1 (2026-12-08, for review; [`parcels.md` 21.13](parcels.md#2113-as-built-round-p13e1)):
+  the shop recipe built as pure code, nothing wired: a parking court in front of the shop and a
+  dock lane to a loading door; every shop of the pack fits its parcels about as often as its
+  authored lot or more.
   `PARCEL-07` round P7b (2026-12-08, for review; [`parcels.md` 5.3](parcels.md#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)):
   house land is cut for an 18 x 22 m house (was 14 x 18 m), the user's choice from round P13a's
   numbers: every street parcel now holds a house, in the city 20,652 of 20,652.

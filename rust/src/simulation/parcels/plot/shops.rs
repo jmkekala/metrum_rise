@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Generated plots for shops (`PARCEL-13` round P13e1, `docs/parcels.md` section 21.4): the
+//! shop recipe. A shop grown on a parcel takes no authored site: a court of parking places
+//! stands in front of it, a dock lane runs straight from the curb to its loading door when it
+//! has one, and everything is laid out by fixed integer steps in one recipe rectangle `R`, found
+//! by the kernel's building-rectangle test as the house recipe's is.
+//!
+//! The steps, in the frame of the asset's plot need (`a` along the street from `R`'s left street
+//! corner seen from the street, `b` back from `R`'s street line, millimetres):
+//!
+//! 1. **The court's size** ([`ShopLayout::make`]): `c = ceil(m / 5)` columns of places, `r =
+//!    ceil(m / c)` rows, `ceil(c / 2)` aisles.
+//! 2. **The front gap** `Fs`: the court's depth, or the dock lane's least length, the larger.
+//! 3. **Across**: the court centred on the building, or beside the dock lane on the main door's
+//!    side; `R` the hull of the building, the court and the lane with 2 m at each side.
+//! 4. **The rectangle** ([`plot_shop_on`]): `R` by [`rect_fit_room`], centred in its room, as
+//!    the house recipe's step 1.
+//! 5. to 8. **The court, the dock, the paving and the ways** ([`ShopLayout`]), made from the
+//!    asset alone.
+//! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
+//! 10. **The land left over** takes the open planting: nothing here.
+//!
+//! No drive side: the court and the lane are fixed by the doors, so nothing is chosen and nothing
+//! is saved beyond the built parcel's rectangle. Integers throughout; the float reads are in
+//! [`ShopInputs::read`] and the one conversion out in [`ShopLayout::to_site`]. Nothing the running
+//! game calls reads this yet.
+
+mod inputs;
+mod layout;
+#[cfg(test)]
+mod price;
+mod site;
+#[cfg(test)]
+mod tests;
+
+pub use inputs::ShopInputs;
+pub use layout::{ShopLayout, ShopSurface};
+pub use site::ShopSite;
+
+use super::super::place::{PlacedSite, Plot, SavedSite};
+use super::super::rect::{RectScratch, rect_fit_room};
+
+/// The most rows of places a column takes: a court of five rows (17,500 deep) is about the front
+/// gap the dock lane needs anyway ([`DOCK_REACH_MM`]), so a court never makes a docked shop
+/// stand further back than its dock does. *For review.*
+pub const ROWS_MAX: i64 = 5;
+/// A court's aisle: 6 m, straight in from the curb, one car Driveway as wide on the street line.
+pub const AISLE_MM: i64 = 6_000;
+/// A column of places beside an aisle: one place's length, millimetres.
+pub const COLUMN_MM: i64 = 5_000;
+/// The land between the last row of places and the building's front face, millimetres: room
+/// for the car's turning envelope into the last row (its square reaches 2,425 past the row's
+/// middle) and the front path.
+pub const FRONT_ROOM_MM: i64 = 1_250;
+/// The dock lane's width: a freight Driveway over the truck's 4.0 m gate (`CLASS_TABLE`).
+pub const LANE_MM: i64 = 4_500;
+/// The land between the dock lane and the court, millimetres.
+pub const LANE_GAP_MM: i64 = 600;
+/// A loading bay's width, and the widest loading door a dock serves, millimetres.
+pub const BAY_WIDTH_MM: i64 = 3_500;
+/// A loading bay's length: the truck's body (`CLASS_TABLE`'s least bay), millimetres.
+pub const BAY_LENGTH_MM: i64 = 8_000;
+/// The dock lane's least length from the gate to the loading door, millimetres: the truck's lead
+/// to its approach (4,250), its lead before the bay (4,250), the bay (8,000) and 500 between
+/// the approach and the aisle point, so the truck's way in is one straight line with no bend.
+pub const DOCK_REACH_MM: i64 = 17_000;
+
+/// Why a shop's plot is not made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShopRefusal {
+    /// The asset is not a building, or its frontage is not one of the four axes.
+    NotAShop,
+    /// No mesh part has a box over 0.15 m tall, or an input is over a kilometre from the origin.
+    NoBox,
+    /// No single main entrance.
+    NoDoor,
+    /// The main entrance does not open on the front face.
+    SideDoor,
+    /// More than one loading door; one not on the front face, behind the box's face or wider
+    /// than a bay; or one whose lane would meet the main door's walk.
+    LoadingDoor,
+    /// No workers, or more than 255.
+    Workers,
+    /// The recipe rectangle fits no place at the plot's frontage.
+    NoFit,
+    /// The walk from the door to the box's face crosses a wall.
+    NoWalk,
+}
+
+/// A shop's plot on a plot of land: the layout, and where it stands (`R`, its saved form and
+/// the asset's pose, as section 18.1 places an authored site).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShopOnLand {
+    /// The layout in `R`'s frame.
+    pub layout: ShopLayout,
+    /// `R` centred, its saved form and the pose of the asset with the layout's need.
+    pub placed: PlacedSite,
+}
+
+/// The shop recipe on a plot of land without neighbours (`docs/parcels.md` section 21.4,
+/// steps 1 to 8 and 10; step 9 needs the neighbours): the layout from the asset's inputs, the
+/// recipe rectangle `W x D` found at the plot's frontage by [`rect_fit_room`] and centred in its
+/// room (its start halfway along the room, rounded down to the whole frame unit), and the pose.
+/// A dead-end parcel is tried at its frontage, the cap, as any parcel. Refused with
+/// [`ShopRefusal::NoFit`] when `R` fits nowhere at the frontage.
+///
+/// The cost of one [`rect_fit_room`] and `O(1)` for the rest; no allocation once `scratch` has
+/// grown.
+pub fn plot_shop_on(
+    plot: &Plot<'_>,
+    shop: &ShopInputs,
+    scratch: &mut RectScratch,
+) -> Result<ShopOnLand, ShopRefusal> {
+    let layout = ShopLayout::make(shop);
+    let need = layout.need();
+    let (mut rect, room) = rect_fit_room(plot.polygon, plot.front, need.width, need.depth, scratch)
+        .ok_or(ShopRefusal::NoFit)?;
+    rect.along += (room - rect.along) / 2;
+    let saved = SavedSite::of(plot.origin, &rect);
+    let pose = saved.pose(&need);
+    Ok(ShopOnLand {
+        layout,
+        placed: PlacedSite { rect, saved, pose },
+    })
+}
