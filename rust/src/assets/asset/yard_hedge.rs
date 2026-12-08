@@ -162,6 +162,16 @@ impl YardLot<'_> {
                 && near_box())
     }
 
+    /// Whether the asset-local point `p` lies on a yard surface or the building's walls, or
+    /// within 0.6 m of them (`SURFACE_CLEAR_M`): where a hedge row is cut. `O(V)` for the
+    /// surfaces' and walls' `V` vertices; reads neither the lot's size nor its frontage.
+    pub fn near_paving_or_walls(&self, p: [f32; 2]) -> bool {
+        self.surfaces
+            .iter()
+            .any(|polygon| near_polygon(p, polygon, SURFACE_CLEAR_M))
+            || self.near_walls(p, SURFACE_CLEAR_M)
+    }
+
     // Whether `edge` borders a road: the front, or one of `street_edges`.
     fn on_street(&self, edge: LotEdge) -> bool {
         edge == LotEdge::Front || self.street_edges.contains(&edge)
@@ -317,40 +327,57 @@ pub fn plan_yard_hedge(lot: &YardLot<'_>, edges: &[LotEdge]) -> Vec<YardHedgeRow
             .flatten()
             .map(|e| e[0] * right[0] + e[1] * right[1] - left_line);
         let blocked = |s: f32| {
-            let p = point(s);
             entrance_s.is_some_and(|e| (s - e).abs() < ENTRANCE_GAP_HALF_M)
-                || lot
-                    .surfaces
-                    .iter()
-                    .any(|polygon| near_polygon(p, polygon, SURFACE_CLEAR_M))
-                || lot.near_walls(p, SURFACE_CLEAR_M)
+                || lot.near_paving_or_walls(point(s))
         };
-        let samples = (length / SAMPLE_M).round().max(1.0) as usize;
-        let mut start: Option<usize> = None;
-        for i in 0..=samples + 1 {
-            let open = i <= samples && !blocked(length * i as f32 / samples as f32);
-            match (open, start) {
-                (true, None) => start = Some(i),
-                (false, Some(first)) => {
-                    let (s0, s1) = (
-                        length * first as f32 / samples as f32,
-                        length * (i - 1) as f32 / samples as f32,
-                    );
-                    if s1 - s0 >= MIN_PIECE_M {
-                        rows.push(YardHedgeRow {
-                            from: point(s0),
-                            to: point(s1),
-                            join_from: first == 0 && corners[0],
-                            join_to: i - 1 == samples && corners[1],
-                        });
-                    }
-                    start = None;
-                }
-                _ => {}
-            }
-        }
+        cut_row(length, blocked, corners, |s0, s1, join_from, join_to| {
+            rows.push(YardHedgeRow {
+                from: point(s0),
+                to: point(s1),
+                join_from,
+                join_to,
+            })
+        });
     }
     rows
+}
+
+/// Cuts a row `length` metres long where `blocked` (asked at offsets along it, every
+/// `SAMPLE_M` (0.25 m) or a little less) says it comes too near paving or walls, and gives each open
+/// piece at least `MIN_PIECE_M` long to `piece` as `(start, end, join_from, join_to)`: an end
+/// may join only where it is the row's own end and `corners` allows it, never at a cut. The
+/// test the authored yard's rows take (`plan_yard_hedge`) and a generated plot's border
+/// (`docs/parcels.md` section 21.3, step 8). `O(L / SAMPLE_M)` calls of `blocked`.
+pub fn cut_row(
+    length: f32,
+    blocked: impl Fn(f32) -> bool,
+    corners: [bool; 2],
+    mut piece: impl FnMut(f32, f32, bool, bool),
+) {
+    let samples = (length / SAMPLE_M).round().max(1.0) as usize;
+    let mut start: Option<usize> = None;
+    for i in 0..=samples + 1 {
+        let open = i <= samples && !blocked(length * i as f32 / samples as f32);
+        match (open, start) {
+            (true, None) => start = Some(i),
+            (false, Some(first)) => {
+                let (s0, s1) = (
+                    length * first as f32 / samples as f32,
+                    length * (i - 1) as f32 / samples as f32,
+                );
+                if s1 - s0 >= MIN_PIECE_M {
+                    piece(
+                        s0,
+                        s1,
+                        first == 0 && corners[0],
+                        i - 1 == samples && corners[1],
+                    );
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
 }
 
 // Whether `p` lies inside `polygon` or within `clear` of its outline.

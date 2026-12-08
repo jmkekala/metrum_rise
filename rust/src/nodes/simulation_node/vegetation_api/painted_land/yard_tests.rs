@@ -258,8 +258,8 @@ type Laid = Vec<(VegetationCell, Plant)>;
 const JOIN_REACH_M: f32 = 1.75;
 
 // What the yard of building `index` laid, hedge and planting, after checking it: a yard exactly
-// where its site has one (an authored site's asset's; none on a generated plot), on a built
-// parcel; every plant still standing; inside its lot (a
+// where its site has one (an authored site's asset's; on a generated plot its border, round
+// P13d, and no planting), on a built parcel; every plant still standing; inside its lot (a
 // hedge module up to `JOIN_REACH_M` beyond), within 3 m of the lot line (the front and street
 // rows are inset off the sidewalk); a planted plant inside its area; none on a road, and none
 // inside another building's lot beyond a hedge joint's reach.
@@ -271,9 +271,12 @@ fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
         .vegetation_edits
         .yard_record((b.parcel_id.raw(), b.build_generation))
         .map(|laid| laid.cloned().unwrap_or_default());
+    // a generated plot lays its border on its parcel's polygon (round P13d), not on its lot:
+    // `border_cases::check_borders` proves it
+    let border = site.is_generated();
     assert_eq!(
         !hedge.is_empty(),
-        site.yard_hedge.is_some(),
+        site.yard_hedge.is_some() || border,
         "{name}: its hedge"
     );
     assert_eq!(
@@ -312,10 +315,11 @@ fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
             );
             let margin = if is_hedge { JOIN_REACH_M } else { 0.0 };
             assert!(
-                in_quad(&lot, p, margin),
+                (is_hedge && border) || in_quad(&lot, p, margin),
                 "{name}: {p:?} off its lot {lot:?}"
             );
-            if is_hedge {
+            if is_hedge && border {
+            } else if is_hedge {
                 assert!(
                     to_boundary(&lot, p) < 3.0,
                     "{name}: hedge {p:?} off its lot lines"

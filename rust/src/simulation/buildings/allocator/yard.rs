@@ -9,9 +9,10 @@
 use super::{BuildingAllocator, Site};
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
-    AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, plan_yard_hedge,
+    AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, plan_yard_hedge,
     structure_footprint,
 };
+use crate::simulation::parcels::plot::border::BorderStretch;
 use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
@@ -52,6 +53,10 @@ pub(crate) enum YardEvent {
         rows: Vec<YardHedgeRowWorld>,
         planting: Vec<YardPlantingArea>,
     },
+    /// A house on a generated plot was placed, restored, or its plot changed: its hedge is laid
+    /// on its built parcel's border (`docs/parcels.md` section 21.3, step 8), planned when the
+    /// yards are published, where the parcel book is read.
+    Border(YardKey),
     /// A zoned building was removed.
     Removed(YardKey),
 }
@@ -173,11 +178,27 @@ pub(crate) fn fit_rows_to_shared_sides(rows: &mut [YardHedgeRowWorld], sides: &[
     }
 }
 
+// A site's paving as asset-local polygons and its parts' plan boxes.
+type YardShapes = (Vec<Vec<[f32; 2]>>, Vec<[[f32; 2]; 2]>);
+
+// What a hedge row keeps off: the site's paving and its parts' plan boxes. O(surface vertices +
+// parts).
+fn yard_shapes(site: &Site<'_>) -> YardShapes {
+    let surfaces = (site.surfaces.iter())
+        .map(|surface| surface.vertices.clone())
+        .collect();
+    let structures = (site.asset.manifest.mesh_parts.iter())
+        .filter_map(structure_footprint)
+        .collect();
+    (surfaces, structures)
+}
+
 impl BuildingAllocator {
     /// Queues the yard of the building at `building_idx`, if its asset authors a hedge or
     /// planting areas and it stands on land of its own: a zoning lot, or a built parcel, whose
     /// yard is laid from its placing rectangle and pose as a lot's (`docs/parcels.md` section
-    /// 18.4). O(rows * samples * surface and wall vertices + area vertices) from the asset's own
+    /// 18.4). A house on a generated plot queues its border instead (`YardEvent::Border`, 21.3
+    /// step 8), whatever its asset authors. O(rows * samples * surface and wall vertices + area vertices) from the asset's own
     /// geometry.
     pub(crate) fn queue_yard(&mut self, building_idx: usize, zone_cell_m: f32) {
         let Some(building) = self.buildings.get(building_idx) else {
@@ -186,9 +207,16 @@ impl BuildingAllocator {
         let Some(site) = self.sites().site_of(building) else {
             return;
         };
-        if building.parcel_id.is_none()
-            || (site.yard_hedge.is_none() && site.yard_planting.is_empty())
-        {
+        if building.parcel_id.is_none() {
+            return;
+        }
+        // A generated plot lays no yard of its asset: its hedge stands on its parcel's border.
+        if site.is_generated() {
+            let key = (building.parcel_id.raw(), building.build_generation);
+            self.pending_yards.push(YardEvent::Border(key));
+            return;
+        }
+        if site.yard_hedge.is_none() && site.yard_planting.is_empty() {
             return;
         }
         let frontage = site.asset.manifest.building_frontage_forward();
@@ -241,16 +269,7 @@ impl BuildingAllocator {
         };
         let manifest = &site.asset.manifest;
         let frontage = manifest.building_frontage_forward();
-        let surfaces: Vec<Vec<[f32; 2]>> = site
-            .surfaces
-            .iter()
-            .map(|surface| surface.vertices.clone())
-            .collect();
-        let structures: Vec<_> = manifest
-            .mesh_parts
-            .iter()
-            .filter_map(structure_footprint)
-            .collect();
+        let (surfaces, structures) = yard_shapes(&site);
         // The footprint's walls (`BUILD-06` F3), derived once at registration.
         let walls = site.asset.walls.as_deref().filter(|walls| walls.has_footprint());
         let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
@@ -283,6 +302,75 @@ impl BuildingAllocator {
                 join_to: row.join_to,
             })
             .collect()
+    }
+
+    /// The border rows of the house at `building_idx` on its generated plot (`docs/parcels.md`
+    /// section 21.3, step 8): each stretch of `stretches` (world millimetres, from
+    /// [`border_stretches`](crate::simulation::parcels::plot::border::border_stretches)) in
+    /// world metres, cut where it comes within 0.6 m of the site's paving or the building's
+    /// walls, the authored yard's sampled test (`cut_row`), so the drive's opening follows.
+    /// A join flag stays only at a stretch's own end. `O(L / 0.25 x V)` for the rows' length
+    /// `L` and the paving's and walls' `V` vertices.
+    pub(crate) fn border_rows(
+        &self,
+        building_idx: usize,
+        stretches: &[BorderStretch],
+    ) -> Vec<YardHedgeRowWorld> {
+        let Some(building) = self.buildings.get(building_idx) else {
+            return Vec::new();
+        };
+        let Some(site) = self.sites().site_of(building) else {
+            return Vec::new();
+        };
+        let frontage = site.asset.manifest.building_frontage_forward();
+        let (surfaces, structures) = yard_shapes(&site);
+        let walls = site.asset.walls.as_deref().filter(|walls| walls.has_footprint());
+        let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
+        let solids: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.solids()).collect();
+        // Only the paving and walls are read: the lot's size, frontage and entrance are not.
+        let lot = YardLot {
+            half_width_m: 0.0,
+            half_depth_m: 0.0,
+            frontage: [frontage[0], frontage[2]],
+            surfaces: &surfaces,
+            entrance: None,
+            structures: &structures,
+            outer_rings: &outer_rings,
+            solids: &solids,
+            street_edges: &[],
+        };
+        let (basis_x, basis_z) = building_local_xz_basis(building.facing_dir, frontage);
+        let origin = Vector2::new(building.center_x, building.center_y);
+        // The basis is orthonormal, so a world point's asset-local one is its two projections.
+        let local = |p: Vector2| [(p - origin).dot(basis_x), (p - origin).dot(basis_z)];
+        let metres = |p: [i64; 2]| {
+            Vector2::new((p[0] as f64 / 1000.0) as f32, (p[1] as f64 / 1000.0) as f32)
+        };
+        let mut rows = Vec::new();
+        for stretch in stretches {
+            let (from, to) = (metres(stretch.from), metres(stretch.to));
+            let span = to - from;
+            let length = span.length();
+            if length <= 0.0 {
+                continue;
+            }
+            let along = span / length;
+            let point = |s: f32| from + along * s;
+            cut_row(
+                length,
+                |s| lot.near_paving_or_walls(local(point(s))),
+                [stretch.join_from, stretch.join_to],
+                |s0, s1, join_from, join_to| {
+                    rows.push(YardHedgeRowWorld {
+                        from: point(s0),
+                        to: point(s1),
+                        join_from,
+                        join_to,
+                    })
+                },
+            );
+        }
+        rows
     }
 
     /// The hedged edges of the lot of the building at `building_idx`, other than its front,
