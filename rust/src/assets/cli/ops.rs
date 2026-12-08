@@ -363,8 +363,8 @@ pub(super) fn rename(asset: &mut Asset, key: &str, name: &str, new_name: &str) -
 }
 
 /// A new access point of `kind` with the editor's defaults (`new_anchor`: width 2.5 parking,
-/// 3.5 loading bay, 3 driveway; length 5 or 8; class car, freight for a loading bay; facing the
-/// frontage), named after its kind (made unique) or `name`.
+/// 3.5 loading bay, 3 driveway and loading door; length 5 or 8; class car, freight for a loading
+/// bay or door; facing the frontage), named after its kind (made unique) or `name`.
 fn new_anchor(kind: &str, forward: &Value) -> Value {
     let mut entry = json!({"anchor_type": kind, "name": if kind == "entrance" { "main" } else { kind },
         "position": [0.0, 0.0, 0.0], "forward": forward});
@@ -374,7 +374,8 @@ fn new_anchor(kind: &str, forward: &Value) -> Value {
             "loading_bay" => 3.5,
             _ => 3.0,
         });
-        entry["vehicle_class"] = json!(if kind == "loading_bay" { "freight" } else { "car" });
+        let freight = matches!(kind, "loading_bay" | "loading_door");
+        entry["vehicle_class"] = json!(if freight { "freight" } else { "car" });
     }
     if kind == "parking" || kind == "loading_bay" {
         entry["length_m"] = json!(if kind == "parking" { 5.0 } else { 8.0 });
@@ -394,7 +395,7 @@ pub(super) struct AnchorFields {
 
 /// Add an access point of `kind` at `[x, z]` (a Driveway onto its street edge, facing in).
 pub(super) fn add_anchor(asset: &mut Asset, kind: &str, at: [f64; 2], fields: &AnchorFields) -> Op {
-    if !matches!(kind, "entrance" | "driveway" | "parking" | "loading_bay") {
+    if !matches!(kind, "entrance" | "driveway" | "parking" | "loading_bay" | "loading_door") {
         return Err("Unsupported creation type".into());
     }
     let params = asset.params().clone();

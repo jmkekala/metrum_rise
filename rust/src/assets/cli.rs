@@ -16,6 +16,7 @@ mod front;
 mod ops;
 mod pack_version;
 mod plan;
+mod plot;
 mod plot_needs;
 mod raster;
 #[cfg(test)]
@@ -36,6 +37,10 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
                                           a top-down PNG (default <asset folder>/../<id>.plan.png);
                                           --solids: each footprinted part's ground solids outside
                                           its outer ring, dashed (the footprint note's slice)
+  plot [--out DIR] [--scale PX_PER_M]     its recipe's generated plot on five sample parcels (plain,
+                                          corner, curved, just large enough, much larger) through
+                                          the game's AssetPlots, as JSON with --json; --out writes
+                                          a plan image a sample (<id>.<sample>.plot.png)
   round-trip                              compare asset.toml with the editor's export of it
   move-site DX DZ                         Move whole site
   set-lot WIDTH DEPTH                     lot size in 10 m cells
@@ -51,7 +56,7 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
   move-surface SURFACE DX DZ
   add-anchor KIND X Z [--name N] [--yaw DEG] [--width W] [--length L] [--class C]
-      KIND: entrance, driveway, parking, loading_bay
+      KIND: entrance (a dwelling's with --name), driveway, parking, loading_bay, loading_door
   set-anchor ANCHOR [--at X Z] [--yaw DEG] [--width W] [--length L] [--class C]
   move-anchor ANCHOR X Z [--carry BAY]... [--carry-route BAY]...
   part PART [--at X Z] [--yaw DEG] [--carry ANCHOR]...
@@ -297,6 +302,35 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             } else {
                 let notes: String = notes.iter().map(|n| format!("note: {n}\n")).collect();
                 format!("wrote {} ({})\n{notes}", out.display(), report["verdict"].as_str().unwrap_or_default())
+            };
+            return Ok((text, 0));
+        }
+        "plot" => {
+            args.known(&["--out", "--scale"])?;
+            Rest(rest, "plot <asset>").exactly(0)?;
+            let scale = args.number("--scale")?.unwrap_or(8.0);
+            if !(2.0..=64.0).contains(&scale) {
+                return Err("--scale is 2 to 64 pixels a metre".into());
+            }
+            let mut report = plot::report(&asset)?;
+            if let Some(out) = args.value("--out") {
+                let entry = plot::registered(&asset)?;
+                let out = PathBuf::from(out);
+                std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+                let id = entry.manifest.asset_id.clone();
+                let mut images = Vec::new();
+                for sample in report["samples"].as_array().into_iter().flatten() {
+                    let Some(canvas) = plot::draw(&entry, sample, scale) else { continue };
+                    let file = out.join(format!("{id}.{}.plot.png", sample["name"].as_str().unwrap_or_default()));
+                    std::fs::write(&file, canvas.png()?).map_err(|e| format!("{}: {e}", file.display()))?;
+                    images.push(file.to_string_lossy().into_owned());
+                }
+                report["images"] = json!(images);
+            }
+            let text = if json {
+                format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
+            } else {
+                plot::text(&report)
             };
             return Ok((text, 0));
         }

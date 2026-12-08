@@ -111,3 +111,52 @@ fn the_doors_pack_grows_on_parcels() {
     ];
     assert_eq!(found, want);
 }
+
+/// What a cell lot does with an asset of the new form (bar P13f-3's question): it stands on its
+/// zoning lot as an asset without an authored site stands today (the kiosk's places, the row
+/// house's), its door on the street, no Driveway, place or dock: its cars at the kerb and its
+/// deliveries at the kerb stop. So no asset of the new form is offered on parcels only.
+#[test]
+fn the_doors_pack_stands_on_cell_lots_without_a_site() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, place_kind_at, plane};
+    for (asset, _) in GROWN {
+        let id = format!("{DOORS_PACK}:{asset}");
+        let mut core = blank_world(|core| plane(core, Vector2::ZERO));
+        let mut entries = town_entries_with_kiosk().unwrap();
+        entries.extend(doors_entries().unwrap());
+        core.replace_asset_registry(entries);
+        add_street(
+            &mut core,
+            &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
+        )
+        .unwrap();
+        core.adopt_pending_cell_lots();
+        let tangent = super::super::super::BuildingAllocator::sample_tangent_on_edge(
+            &core.region_graph,
+            0,
+            0.5,
+        );
+        let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
+        let index = place_kind_at(&mut core, &id, 0, 0.0, side, None)
+            .unwrap_or_else(|why| panic!("{id}: {why}"));
+        let site = core.allocator.site_of(index).unwrap();
+        assert!(
+            !site.is_generated(),
+            "{id}: a cell lot's site is the authored one"
+        );
+        assert!(
+            site.anchors.iter().all(|a| matches!(
+                a.anchor_type,
+                crate::assets::AnchorType::Entrance | crate::assets::AnchorType::LoadingDoor
+            )),
+            "{id}"
+        );
+        let entrance = &core.allocator.entrances[index];
+        let b = &core.allocator.buildings[index];
+        assert_eq!(
+            (entrance.edge_idx, entrance.side),
+            (b.edge_idx, b.side),
+            "{id}"
+        );
+    }
+}

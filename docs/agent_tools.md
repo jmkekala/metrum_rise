@@ -24,6 +24,7 @@ saves: work on copies.
 | An own route for a parking spot the lot check rejects | `metrum-asset route BAY propose` |
 | Builds, worktrees, the round's chain of jobs, waiting | `tools/game.py build`, `worktree`, `chain`, `status`, `wait` |
 | An asset's checks, edits and plan image (`--solids`: the model's ground solids) | `metrum-asset check\|plan\|<edit>` |
+| An asset's generated plot on five sample parcels, as the game lays it out (`PARCEL-13`) | `metrum-asset plot` |
 | Two pack copies' checks side by side (before and after an edit), with each asset's ways | `tools/game.py compare asset-check A B --tag T [--pair OLD=NEW]` |
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
@@ -192,8 +193,9 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 
 | Command | Example | Rule |
 |---|---|---|
-| `check` | `check $A --json` | Validate & export's entries; exit 1 when one blocks |
+| `check` | `check $A --json` | Validate & export's entries; exit 1 when one blocks; `doors` (round P13f): who lays out the site, the entrances against the households, the loading doors (stated or read from a `loading_bay`) and each door's distance to the wall |
 | `plan` | `plan $A --out $ARTIFACTS/f.png --scale 16 [--solids]` | the image below |
+| `plot` | `plot $A --json [--out $ARTIFACTS/plots --scale 8]` | read only but the images (`PARCEL-13` round P13f, [parcels](parcels.md#2119-as-built-round-p13f)): the asset registered as the game registers it and its recipe's plot by `AssetPlots::plot_on` on five sample parcels sized to its recipe rectangle (`plain`, `corner`, `curved`, `just_large_enough`, `much_larger`, the kernel's test shapes, on no block: a house at the least front gap): `{asset, land_use, recipe, in_game, refusal, need, samples [{name, polygon, front, verdict, refusal?, placed {rect, pose}, choice, line, top, site {lot, anchors, surfaces, door_way, stop_ways}}]}`, the refusal in plain words; industrial low by the industry recipe's own entry until its row is in `RECIPES` (`in_game: false`); `--out` writes `<id>.<sample>.plot.png` a sample |
 | `round-trip` | `round-trip $A` | the file against the editor's export of it; exit 1 if they differ |
 | `move-site` | `move-site $A 0 -5` | Move whole site (`site_move`) |
 | `set-lot` | `set-lot $A 5 4` | the lot's cells (the Footprint fields) |
@@ -217,7 +219,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `yard-hedge` | `yard-hedge $A medium back left` | the Yard hedge field (`low`, `medium`, `tall`, `none`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
-| `plot-needs` | `plot-needs $COPY/kuopio --json` | read only, a pack folder or a folder of packs (`PARCEL-07` part 1, [parcels](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)): each zoned building's land use, cell lot and plot need (millimetres, the origin's place and the frontage), then each parcel profile's building rectangle and grain computed from the assets beside the values in force; models are not read |
+| `plot-needs` | `plot-needs $COPY/kuopio --json` | read only, a pack folder or a folder of packs (`PARCEL-07` part 1, [parcels](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)): each zoned building's land use, cell lot and plot need (millimetres, the origin's place and the frontage), then each parcel profile's building rectangle and grain computed from the assets beside the values in force; each part's LOD0 model is read only for the asset's `recipe` rectangle (`PARCEL-13` round P13f: `{recipe, rect_mm}`, a refusal in words, or null for a land use without a recipe) |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
 (`clamp_driveway_to_street_edge`). Where the editor's field clamps an access point back into the

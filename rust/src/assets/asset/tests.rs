@@ -285,14 +285,18 @@ fn building_requires_exactly_one_main_entrance() {
 }
 
 #[test]
-fn building_rejects_secondary_entrance_anchor() {
+fn building_takes_a_dwellings_entrance_but_not_on_a_single_dwelling() {
+    // `PARCEL-13` round P13f: a building of several dwellings states one entrance a dwelling
+    // (this one holds 12 households); a building of one dwelling states the main one alone.
     let mut manifest = BUILDING_TOML.parse::<AssetManifest>().unwrap();
     let mut secondary = manifest.anchors[0].clone();
     secondary.name = "rear".to_owned();
     manifest.anchors.push(secondary);
+    manifest.validate().unwrap();
+    manifest.building.as_mut().unwrap().household_capacity = Some(1);
     let error = manifest.validate().unwrap_err();
     assert!(
-        error.to_string().contains("additional entrance anchor"),
+        error.to_string().contains("unless it holds several dwellings"),
         "wrong validation: {error}"
     );
 }
