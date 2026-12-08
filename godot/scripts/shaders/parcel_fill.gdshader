@@ -14,7 +14,9 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_dis
 uniform vec4 colors[16] : source_color;
 uniform float alpha_day = 0.3;
 uniform float alpha_night = 0.22;
-global uniform vec3 scene_sun_direction;
+// The hour and the sun's elevation in degrees (`scene_lighting.gd`): the key light's direction
+// follows the moon at night, the elevation is the sun's.
+global uniform vec2 scene_window_clock;
 
 varying vec3 tint;
 varying float opacity;
@@ -22,8 +24,8 @@ varying float opacity;
 void vertex() {
 	int code = clamp(int(CUSTOM0.x + 0.5), 0, 15);
 	tint = colors[code].rgb;
-	// sun height from just below the horizon to 15 degrees up: night to day
-	float day = smoothstep(-0.05, 0.25, scene_sun_direction.y);
+	// the sun from 3 degrees below the horizon to 15 degrees up: night to day
+	float day = smoothstep(-3.0, 15.0, scene_window_clock.y);
 	opacity = colors[code].a * mix(alpha_night, alpha_day, day);
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	float distance_m = length(view.xyz);
