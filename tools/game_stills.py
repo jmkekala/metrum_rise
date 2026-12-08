@@ -19,6 +19,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -119,9 +120,44 @@ def load_job(path):
                     game.refuse_player_path(pack)
         scene.setdefault("views", job.get("views") or [{"preset": "street,oblique"}])
         scene["views"] = [dict(v, file=str(at(v["file"]))) if "file" in v else v for v in scene["views"]]
+        for view in scene["views"]:
+            check_tool_view(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_tool_view(path, view):
+    """A view that drives the zoning tool (`pointer`) or shows the interface (`ui`, `tooltip`):
+    a named camera as it stands (a preset's views carry no pointer), a control, a value code
+    (0 erase, 1 to 9 the land uses, 10 keep empty) and one gesture, the hover's ground point or
+    the drag's points (held open at the shot, or committed with `release`); a tooltip names `tool`, `control:N` or `value:N`."""
+    if not any(key in view for key in ("pointer", "ui", "tooltip")):
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a pointer or interface view is a named camera (eye and target, or h)")
+    point = lambda p: isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p)
+    pointer = view.get("pointer")
+    if pointer is not None:
+        if not isinstance(pointer, dict) or pointer.get("control", "street") not in ("street", "block"):
+            raise Failure(f"{where}: pointer is {{control: street|block, value, hover or drag}}")
+        if not isinstance(pointer.get("value", 1), int) or not 0 <= pointer.get("value", 1) <= 10:
+            raise Failure(f"{where}: the pointer's value is a code from 0 to 10")
+        if ("hover" in pointer) == ("drag" in pointer):
+            raise Failure(f"{where}: the pointer hovers or drags, one of the two")
+        if "hover" in pointer and not point(pointer["hover"]):
+            raise Failure(f"{where}: hover is a ground point [x, z]")
+        if "drag" in pointer and not (isinstance(pointer["drag"], list) and len(pointer["drag"]) >= 2
+                                      and all(point(p) for p in pointer["drag"])):
+            raise Failure(f"{where}: drag is two or more ground points [[x, z], ...]")
+        if not isinstance(pointer.get("release", False), bool) or ("release" in pointer and "drag" not in pointer):
+            raise Failure(f"{where}: release (true or false) ends a drag")
+    if not isinstance(view.get("ui", False), bool):
+        raise Failure(f"{where}: ui is true or false")
+    tooltip = view.get("tooltip")
+    if tooltip is not None and not re.fullmatch(r"tool|control:[01]|value:(10|[0-9])", str(tooltip)):
+        raise Failure(f"{where}: tooltip is tool, control:N or value:N")
 
 
 def derived_spec(scene, folder, mods=None, assets=None):

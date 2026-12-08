@@ -684,6 +684,33 @@ class BuildTests(Temp):
         self.assertEqual((self.round / "bin/br/metrum-game").read_text(), "game\n")
         self.assertIn(f"lib-test needs {wt}", out)
 
+    def test_a_debug_build_copies_the_debug_profile(self):
+        wt = self.temp / "wt"
+        (wt / "rust/src").mkdir(parents=True)
+        (wt / "rust/Cargo.toml").write_text('[[bin]]\nname = "metrum-game"\n')
+        subprocess.run(["git", "init", "-q", str(wt)], check=True)
+        subprocess.run(["git", "-C", str(wt), "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q",
+                        "--allow-empty", "-m", "x"], check=True)
+        # A fake cargo that writes where the profile it is given puts its files.
+        bin_dir = self.temp / "path"
+        script(bin_dir / "cargo", """\
+            profile=debug; for a in "$@"; do [ "$a" = --release ] && profile=release; done
+            mkdir -p target/$profile
+            echo "game $profile" > target/$profile/metrum-game; echo "lib $profile" > target/$profile/libmetrum_rise.so
+            """)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{bin_dir}:{path}"
+        try:
+            status, out, err = run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "dbg",
+                                         "--what", "bins,so", "--debug"], self.machine)
+        finally:
+            os.environ["PATH"] = path
+        self.assertEqual(status, game.OK, err)
+        record = json.loads((self.round / "bin/dbg/build.json").read_text())
+        self.assertEqual(record["profile"], "debug")
+        self.assertEqual((self.round / "bin/dbg/metrum-game").read_text(), "game debug\n")
+        self.assertEqual((self.round / "bin/dbg/libmetrum_rise.so").read_text(), "lib debug\n")
+
 
 class CleanTests(Temp):
     def test_clean_refuses_a_worktree_a_kept_test_executable_needs(self):
@@ -1018,6 +1045,9 @@ if "METRUM_STILLS_JOB" in os.environ:
         for view in shot["views"]:
             # Godot is given each camera once: world eye and target, or else the `h` form.
             assert not ("eye" in view and "h" in view), view
+            if any(k in view for k in ("pointer", "ui", "tooltip")):
+                with open(os.environ["FAKE_LAUNCHES"] + ".views", "a") as seen:
+                    seen.write(json.dumps({k: view.get(k) for k in ("name", "pointer", "ui", "tooltip")}) + "\\n")
             for plain in ([False, True] if job["walls"] == "both" else [False]):
                 name = view["name"] + ("_plain" if plain else "") + ".png"
                 Image.new("RGB", (160, 100), (len(view["name"]) * 7 % 255, 90, 30)).save(out / name)
@@ -1136,6 +1166,28 @@ class StillsTests(StillsBase):
         bad = self.job(env={"METRUM_TEST_MARK": 1})
         with self.assertRaises(game.Failure):
             game_stills().load_job(bad)
+
+    def test_a_view_drives_the_zoning_tool_and_shows_the_interface(self):
+        # Round V1: a named view's `pointer` (a hover or a drag held open), `ui` and `tooltip`
+        # reach the capture as they stand; a malformed one is refused before any build is read.
+        drag = {"name": "drag", "eye": [0, 80, 60], "target": [0, 0, 0], "ui": True, "tooltip": "value:4",
+                "pointer": {"control": "street", "value": 4, "drag": [[-60, -98], [-20, -98]], "release": True}}
+        hover = {"name": "hover", "h": "0,0,80,0,-60,0", "pointer": {"control": "block", "value": 1, "hover": [5, 5]}}
+        job = self.job(views=[{"preset": "street"}, drag, hover])
+        status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round), "--only", "c08"],
+                                    self.machine)
+        self.assertEqual(status, game.OK, out + err)
+        seen = [json.loads(line) for line in Path(str(self.launches) + ".views").read_text().splitlines()]
+        self.assertEqual(seen, [{k: drag.get(k) for k in ("name", "pointer", "ui", "tooltip")},
+                                {k: hover.get(k) for k in ("name", "pointer", "ui", "tooltip")}])
+        for bad in ({"name": "p", "preset": "street", "pointer": {"hover": [0, 0]}},
+                    {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"drag": [[0, 0]]}},
+                    {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"hover": [0, 0], "drag": [[0, 0], [1, 1]]}},
+                    {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"hover": [0, 0], "value": 11}},
+                    {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "tooltip": "value:12"},
+                    {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"hover": [0, 0], "release": True}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
 
     def test_the_launch_takes_run_then_timing_exclusive_on_the_p_cores_in_gamescope(self):
         command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60)]

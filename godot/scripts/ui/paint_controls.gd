@@ -112,6 +112,14 @@ func value_codes() -> Array[int]:
 func control_tile(code: int) -> Button:
 	return _controls.button(code)
 
+## Chooses control `control_code` and value `value_code` as their tiles do (the stills' pointer
+## views, `docs/agent_tools.md` "Stills"); a value the tool does not offer is left as it is.
+func choose(control_code: int, value_code: int) -> void:
+	paint_tool.control = control_code
+	if _codes.has(value_code):
+		paint_tool.value = value_code
+	_sync()
+
 func _on_control(index: int) -> void:
 	paint_tool.control = index
 	_sync()
