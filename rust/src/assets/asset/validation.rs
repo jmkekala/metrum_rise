@@ -3,8 +3,8 @@
 //! Structural and semantic asset manifest validation.
 
 use super::{
-    Anchor, AnchorStreet, AnchorType, AssetManifest, BuildingData, LodEntry, MeshPart, PlacementMode,
-    SiteSurface, ZoneClass,
+    Anchor, AnchorStreet, AnchorType, AssetManifest, BuildingData, LodEntry, MAIN_ENTRANCE, MeshPart,
+    PlacementMode, SiteSurface, ZoneClass,
 };
 use crate::assets::{ManifestError, is_valid_asset_id};
 
@@ -238,15 +238,11 @@ impl AssetManifest {
                 validate_building_anchor_position(&self.asset_id, b, anchor)?;
                 validate_anchor_street(&self.asset_id, b, anchor)?;
                 match anchor.anchor_type {
-                    AnchorType::Entrance if anchor.name == "main" => {
+                    AnchorType::Entrance if anchor.name == MAIN_ENTRANCE => {
                         main_entrance_count += 1;
                     }
-                    AnchorType::Entrance => {
-                        return Err(ManifestError::Validation(format!(
-                            "asset_id '{}': additional entrance anchor '{}' is not allowed on building assets; use type = \"driveway\", \"parking\", or \"loading_bay\" for site access points",
-                            self.asset_id, anchor.name
-                        )));
-                    }
+                    AnchorType::Entrance => validate_dwelling_entrance(self, b, anchor)?,
+                    AnchorType::LoadingDoor => validate_loading_door(&self.asset_id, anchor)?,
                     AnchorType::Driveway => {
                         validate_positive_anchor_field(
                             &self.asset_id,
@@ -330,6 +326,85 @@ impl AssetManifest {
 
         Ok(())
     }
+}
+
+// An entrance other than the main one (`PARCEL-13` round P13f): one a dwelling, on a building of
+// several dwellings, named, its name unique among the entrances, and no more entrances than
+// households, the main one among them. The main entrance stays the one `entrance` named `main`,
+// so `main_entrance_anchor` answers as before for every asset. O(anchors).
+fn validate_dwelling_entrance(
+    manifest: &AssetManifest,
+    building: &BuildingData,
+    anchor: &Anchor,
+) -> Result<(), ManifestError> {
+    let fail = |message: String| {
+        Err(ManifestError::Validation(format!(
+            "asset_id '{}': entrance anchor '{}' {message}",
+            manifest.asset_id, anchor.name
+        )))
+    };
+    let households = building.effective_household_capacity();
+    if households < 2 {
+        return fail(format!(
+            "is not allowed: a building states one entrance, named \"{MAIN_ENTRANCE}\", unless it holds several dwellings (one entrance a dwelling); use type = \"driveway\", \"parking\", \"loading_bay\" or \"loading_door\" for other access points"
+        ));
+    }
+    if anchor.name.trim().is_empty() {
+        return fail("needs a name: each dwelling's entrance is named".into());
+    }
+    let named = (manifest.entrances()).filter(|a| a.name.trim() == anchor.name.trim()).count();
+    if named > 1 {
+        return fail(format!("is named by {named} entrances; give each its own name"));
+    }
+    let entrances = manifest.entrances().count();
+    if entrances > households as usize {
+        return fail(format!(
+            "is one of {entrances} entrances on a building of {households} households: at most one a dwelling"
+        ));
+    }
+    if anchor.width_m.is_some() || anchor.length_m.is_some() || anchor.vehicle_class.is_some() {
+        return fail("has a width, length or vehicle_class, which a dwelling's entrance does not carry".into());
+    }
+    Ok(())
+}
+
+/// The narrowest loading door: the freight class's body (`parking/validation.rs` `CLASS_TABLE`),
+/// whose tail stands at the door.
+pub(crate) fn min_loading_door_width_m() -> f32 {
+    crate::simulation::parking::validation::ProofClass::Freight.proof().body_width
+}
+
+// A loading door (`PARCEL-13` round P13f): a horizontal forward out of its wall, a width a truck's
+// tail fits ([`min_loading_door_width_m`]), class `freight` or none, and nothing of a bay (its
+// length, routes, exit and stand belong to the dock the recipe makes; `validate_anchor_route`
+// refuses the routes, exit and stand). On the wall within `DOOR_WALL_TOLERANCE_M` needs the
+// model's bounds: the asset tool's check and the draft's acceptance test it. O(1).
+fn validate_loading_door(asset_id: &str, anchor: &Anchor) -> Result<(), ManifestError> {
+    let fail = |message: String| {
+        Err(ManifestError::Validation(format!(
+            "asset_id '{asset_id}': loading_door anchor '{}' {message}",
+            anchor.name
+        )))
+    };
+    let least = min_loading_door_width_m();
+    match anchor.width_m {
+        Some(width) if width.is_finite() && width >= least => {}
+        width => {
+            return fail(format!(
+                "has width_m {width:?}: a loading door needs a width of at least {least} m, the freight body's"
+            ));
+        }
+    }
+    if anchor.forward[1].abs() > ANCHOR_FORWARD_UNIT_EPS {
+        return fail("must face horizontally out of its wall".into());
+    }
+    if anchor.length_m.is_some() {
+        return fail("has a length_m: a loading door is a door; the recipe makes its dock".into());
+    }
+    if (anchor.vehicle_class.as_deref()).is_some_and(|class| class.trim() != "freight") {
+        return fail("has a vehicle_class other than freight".into());
+    }
+    Ok(())
 }
 
 fn validate_positive_anchor_field(
@@ -694,7 +769,7 @@ fn validate_anchor_street(
             anchor.name
         )))
     };
-    if anchor.anchor_type != AnchorType::Entrance {
+    if anchor.anchor_type != AnchorType::Entrance || anchor.name != MAIN_ENTRANCE {
         return fail(
             "has a street, which only the main entrance carries: a Driveway's street is the lot edge it lies on",
         );

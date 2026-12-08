@@ -7,7 +7,7 @@
 use super::super::inputs::{crosses_open, turn};
 use super::{BAY_WIDTH_MM, LANE_MM, ShopRefusal};
 use crate::assets::asset::structure_footprint;
-use crate::assets::{Anchor, AnchorType, AssetEntry};
+use crate::assets::{Anchor, AssetEntry};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
 // No input of a shop lies over a kilometre from its origin; the layout keeps `i32`.
@@ -85,11 +85,13 @@ impl ShopInputs {
     /// the places `m = workers`, `1 ..= 255` (the caller reads the economy profile's
     /// `worker_capacity`); the loading door.
     ///
-    /// **The loading door** (21.5, while manifests are read unedited): each `loading_bay` anchor a
-    /// truck may stop at (class `freight` or none) is read as a door at its far end, position plus
-    /// forward times length, facing back along it. None: no dock. One on the front face, at most
-    /// [`BAY_WIDTH_MM`] wide, on or in front of the box's face (`b <= B0`) and at least half the
-    /// lane and half the walk (2,850) from the main door along `a`: the dock lane. Any other:
+    /// **The loading door** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
+    /// asset's `loading_door` anchors when it states any (round P13f); else each `loading_bay`
+    /// anchor a truck may stop at (class `freight` or none) read as a door at its far end,
+    /// position plus forward times length, facing back along it, at most [`BAY_WIDTH_MM`] wide.
+    /// None: no dock. One on the front face, on or in front of the box's face (`b <= B0`; a stated
+    /// door in a recess behind it is served at the face, `b = B0`) and at least half the lane and
+    /// half the walk (2,850) from the main door along `a`: the dock lane. Any other:
     /// [`ShopRefusal::LoadingDoor`] (no shipped shop).
     ///
     /// The walk test of 21.3 step 6 is made here, against the porch strip from the door to the
@@ -109,23 +111,15 @@ impl ShopInputs {
         }
         let door = turn(fi, [mm(anchor.position[0]), mm(anchor.position[2])]);
         let mut dock = None;
-        for bay in manifest.anchors.iter().filter(|a| {
-            a.anchor_type == AnchorType::LoadingBay
-                && a.vehicle_class
-                    .as_deref()
-                    .is_none_or(|c| c.trim() == "freight")
-        }) {
-            let length = bay.length_m.unwrap_or(DEFAULT_BAY_LENGTH_M);
-            let far = [
-                bay.position[0] + bay.forward[0] * length,
-                bay.position[2] + bay.forward[2] * length,
-            ];
-            let width = mm(bay.width_m.unwrap_or(0.0));
-            let outward = [-bay.forward[0], -bay.forward[2]];
-            if dock.is_some() || !faces_front(front, outward) || width > BAY_WIDTH_MM {
+        for door in manifest.loading_doors(DEFAULT_BAY_LENGTH_M) {
+            // a bay is the dock: no wider than the recipe's; a stated door's width is the door's
+            let wide = !door.stated && mm(door.width_m) > BAY_WIDTH_MM;
+            if dock.is_some() || !faces_front(front, door.outward) || wide {
                 return Err(ShopRefusal::LoadingDoor);
             }
-            dock = Some(turn(fi, far.map(mm)));
+            let [la, lb] = turn(fi, door.point.map(mm));
+            // a stated door in a recess behind the box's face is served at the face, straight out
+            dock = Some([la, if door.stated { lb.min(box_lo[1]) } else { lb }]);
         }
         // the lane must stand in front of the box and clear of the main door's porch and path
         if let Some([la, lb]) = dock

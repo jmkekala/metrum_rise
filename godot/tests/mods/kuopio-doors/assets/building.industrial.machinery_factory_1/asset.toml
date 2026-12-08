@@ -1,0 +1,87 @@
+asset_id = "building.industrial.machinery_factory_1"
+display_name = "Machinery Factory 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "machinery_factory_basic"
+
+[[mesh_parts]]
+name = "konepaja_element_monitors_lod0.glb"
+position = [0, 0, -2.2031]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-15.61, -12.7031], [16.39, -12.7031], [16.39, 11.2969], [-15.61, 11.2969]],
+]
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "konepaja_element_monitors_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-4.11, 0, 9.0938]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "loading_door"
+name = "loading"
+position = [16.39, 0, -1.5729]
+forward = [1, 0, 0]
+width_m = 3.3125
+
+[building.appearance]
+default_scheme = "grey_aggregate"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "beige_aggregate"
+name = "Beige Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_beige_aggregate.png"
+
+[[building.appearance.schemes]]
+id = "grey_aggregate"
+name = "Grey Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_grey_aggregate.png"
+
+[[building.appearance.schemes]]
+id = "red_aggregate"
+name = "Red Aggregate"
+
+[[building.appearance.schemes.overrides]]
+part = "konepaja_element_monitors_lod0.glb"
+materials = ["konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors", "konepaja_element_monitors"]
+albedo = "colours/konepaja_element_monitors_albedo_red_aggregate.png"

@@ -52,6 +52,8 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
+#[cfg(test)]
+mod doors_tests;
 mod growth;
 #[cfg(test)]
 mod growth_tests;

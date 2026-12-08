@@ -13,7 +13,7 @@ use super::super::shops::{
 };
 use super::super::{DoorFace, WALK_WIDTH_MM};
 use super::IndustryRefusal;
-use crate::assets::{AnchorType, AssetEntry};
+use crate::assets::AssetEntry;
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
 /// What the industry recipe reads of an asset, in the need's frame `(along, back)` from the
@@ -59,10 +59,13 @@ impl IndustryInputs {
     /// [`IndustryRefusal::SideDoor`]); the places `m = workers`, `1 ..= 255` (the caller reads
     /// the economy profile's `worker_capacity`); the loading doors.
     ///
-    /// **The loading doors** (21.5, while manifests are read unedited): each `loading_bay`
-    /// anchor a truck may stop at (class `freight` or none) is a door at its far end, position
-    /// plus forward times length (the lot proof's 5 m when none is stated), facing back along it,
-    /// at most [`BAY_WIDTH_MM`] wide. Its face by its outward direction `(fa, fb)`: front when
+    /// **The loading doors** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
+    /// asset's `loading_door` anchors when it states any (round P13f), each served at the face it
+    /// opens on when it stands in a recess behind it (straight out from the door); else each
+    /// `loading_bay` anchor a truck may stop at (class `freight` or none) read as a door at its
+    /// far end, position plus forward times length (the lot proof's 5 m when none is stated),
+    /// facing back along it, at most [`BAY_WIDTH_MM`] wide. Its face by its outward direction
+    /// `(fa, fb)`: front when
     /// `-fb >= |fa|`, back when `fb >= |fa|`, else right (`fa > 0`) or left. Served: none (no
     /// dock: the kerb stop); one on the front face, as the shop recipe's (on or in front of the
     /// box's face, at least 2,850 from the main door along `a`); one on the right face, on or
@@ -92,21 +95,13 @@ impl IndustryInputs {
         }
         let door = turn(fi, [mm(anchor.position[0]), mm(anchor.position[2])]);
         let (mut dock, mut sides) = (None, [None; 2]);
-        for bay in manifest.anchors.iter().filter(|a| {
-            a.anchor_type == AnchorType::LoadingBay
-                && a.vehicle_class
-                    .as_deref()
-                    .is_none_or(|c| c.trim() == "freight")
-        }) {
-            let length = bay.length_m.unwrap_or(DEFAULT_BAY_LENGTH_M);
-            let far = [
-                bay.position[0] + bay.forward[0] * length,
-                bay.position[2] + bay.forward[2] * length,
-            ];
-            if mm(bay.width_m.unwrap_or(0.0)) > BAY_WIDTH_MM {
+        for door in manifest.loading_doors(DEFAULT_BAY_LENGTH_M) {
+            // a bay is the dock: no wider than the recipe's; a stated door's width is the door's
+            if !door.stated && mm(door.width_m) > BAY_WIDTH_MM {
                 return Err(IndustryRefusal::LoadingDoor);
             }
-            let slot = match face_of(front, [-bay.forward[0], -bay.forward[2]]) {
+            let face = face_of(front, door.outward);
+            let slot = match face {
                 Face::Front => &mut dock,
                 Face::Side(DoorFace::Left) => &mut sides[0],
                 Face::Side(_) => &mut sides[1],
@@ -115,7 +110,15 @@ impl IndustryInputs {
             if slot.is_some() {
                 return Err(IndustryRefusal::LoadingDoor);
             }
-            *slot = Some(turn(fi, far.map(mm)));
+            let [la, lb] = turn(fi, door.point.map(mm));
+            // a stated door in a recess behind the face it opens on is served at that face,
+            // straight out from the door
+            *slot = Some(match (door.stated, face) {
+                (false, _) => [la, lb],
+                (true, Face::Side(DoorFace::Left)) => [la.min(box_lo[0]), lb],
+                (true, Face::Side(_)) => [la.max(box_hi[0]), lb],
+                (true, _) => [la, lb.min(box_lo[1])],
+            });
         }
         let places = u8::try_from(workers)
             .ok()

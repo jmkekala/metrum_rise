@@ -1,0 +1,7 @@
+pack_id = "kuopio-doors"
+schema_version = 1
+display_name = "Kuopio doors (test pack)"
+version = "1.0.0"
+author = "Metrum Models"
+license = "CC-BY-4.0"
+description = "The frozen test pack's nine models with facts drafted in the building's manifest contract of generated plots (PARCEL-13 round P13f): doors from the model's facts, loading doors, no site. Tests only, not shipped; written by the draft's rules (model_draft/doors_pack.rs)."
