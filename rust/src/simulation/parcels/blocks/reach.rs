@@ -741,6 +741,8 @@ fn make_roots(
         .collect();
     // each with its smallest side key and its smallest vertex, the order of the roots
     let mut lands: Vec<(u64, Point, Land)> = Vec::new();
+    // a root was mended, or a put-back fell back to the drop (round F1d)
+    let mut fell_back = false;
     for part in parts {
         let street = part.iter().any(|ring| {
             (ring.along.iter())
@@ -791,6 +793,7 @@ fn make_roots(
                 if mend && !is_simple(&points) {
                     (points, along) = before;
                     put_back(&mut points, &mut along, false);
+                    fell_back = true;
                 }
             }
             let m = points.len();
@@ -839,8 +842,11 @@ fn make_roots(
         land.key = root_key(input.key, k as u32);
         if land.rings.len() == 1 {
             let mut draft = land.into_draft();
-            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
-                continue;
+            if mend && !finishes(&draft) {
+                fell_back = true;
+                if !mended(&mut draft, input, block.origin) {
+                    continue;
+                }
             }
             roots.push(finish_at(draft, block.origin)?);
             continue;
@@ -854,8 +860,11 @@ fn make_roots(
         }
         for mut draft in cut.drafts {
             draft_put_back(&mut draft, &built_world);
-            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
-                continue;
+            if mend && !finishes(&draft) {
+                fell_back = true;
+                if !mended(&mut draft, input, block.origin) {
+                    continue;
+                }
             }
             roots.push(finish_at(draft, block.origin)?);
         }
@@ -867,10 +876,11 @@ fn make_roots(
                 .map(|(b, _)| b.clone())
                 .collect();
         }
-        // a mended root, or one whose put-back fell back to the drop, that holds a built parcel
-        // only in part is land that could not be made (round F1d): its cut gives no parcels
-        // there, as F1c's refused outline did, rather than a part the kernel's check refuses
-        if mend
+        // land with a mended root, or a put-back that fell back to the drop, whose roots hold a
+        // built parcel only in part is land that could not be made (round F1d): its cut gives
+        // no parcels there, as F1c's refused outline did, rather than a part the kernel's check
+        // refuses
+        if fell_back
             && roots.iter().any(|r| {
                 (built.iter()).any(|b| {
                     polygons_overlap(&r.input.outline, b) && !inside_land(&r.input.outline, b)
