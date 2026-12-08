@@ -485,6 +485,12 @@ fn reach_land(
             })
             .collect();
         if join.is_empty() || pass == 1 {
+            // in land a later cut took from or with unzoned curb, roots that after the last
+            // pass still hold a built parcel only in part are land that could not be made
+            // (round F1d): the cut gives no parcels there, not a part the kernel's check refuses
+            if strict && holds_in_part(&roots, &built) {
+                return fail(counters, DefectCause::OutlineNotSimple);
+            }
             counters.trimmed += 1;
             counters.roots += roots.len() as u64;
             return FrontageLand {
@@ -741,8 +747,6 @@ fn make_roots(
         .collect();
     // each with its smallest side key and its smallest vertex, the order of the roots
     let mut lands: Vec<(u64, Point, Land)> = Vec::new();
-    // a root was mended (round F1d)
-    let mut mended_any = false;
     for part in parts {
         let street = part.iter().any(|ring| {
             (ring.along.iter())
@@ -841,11 +845,8 @@ fn make_roots(
         land.key = root_key(input.key, k as u32);
         if land.rings.len() == 1 {
             let mut draft = land.into_draft();
-            if mend && !finishes(&draft) {
-                mended_any = true;
-                if !mended(&mut draft, input, block.origin) {
-                    continue;
-                }
+            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
+                continue;
             }
             roots.push(finish_at(draft, block.origin)?);
             continue;
@@ -859,11 +860,8 @@ fn make_roots(
         }
         for mut draft in cut.drafts {
             draft_put_back(&mut draft, &built_world);
-            if mend && !finishes(&draft) {
-                mended_any = true;
-                if !mended(&mut draft, input, block.origin) {
-                    continue;
-                }
+            if mend && !finishes(&draft) && !mended(&mut draft, input, block.origin) {
+                continue;
             }
             roots.push(finish_at(draft, block.origin)?);
         }
@@ -874,18 +872,6 @@ fn make_roots(
                 .filter(|(_, b)| polygons_overlap(&root.input.outline, b))
                 .map(|(b, _)| b.clone())
                 .collect();
-        }
-        // land with a mended root whose roots hold a built parcel only in part is land that
-        // could not be made (round F1d): its cut gives no parcels there, as F1c's refused
-        // outline did, rather than a part the kernel's check refuses
-        if mended_any
-            && roots.iter().any(|r| {
-                (built.iter()).any(|b| {
-                    polygons_overlap(&r.input.outline, b) && !inside_land(&r.input.outline, b)
-                })
-            })
-        {
-            return Err(DefectCause::OutlineNotSimple);
         }
     }
     Ok(roots)
@@ -1002,6 +988,15 @@ fn off_the_seams(
             along.rotate_left(back);
         }
     }
+}
+
+// Whether a root holds one of `built` (counter-clockwise, the block's frame) only in part: shares
+// area with it without holding it whole. `O(k b v r)` at worst for the exact tests.
+fn holds_in_part(roots: &[RoadBlock], built: &[Vec<Point>]) -> bool {
+    roots.iter().any(|r| {
+        let ring = &r.input.outline;
+        (built.iter()).any(|b| polygons_overlap(ring, b) && !inside_land(ring, b))
+    })
 }
 
 // Whether the ring `after` is simple and holds whole every built parcel the ring `before` held
