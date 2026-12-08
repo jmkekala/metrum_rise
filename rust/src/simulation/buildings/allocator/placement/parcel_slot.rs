@@ -580,6 +580,13 @@ impl BuildingAllocator {
                 self.record_building_site_change(index, old_site);
                 self.record_building_site_change(index, self.site_change(index));
             }
+            // A house on a generated plot whose road changed lays its border again (round
+            // P13d): its frontage is read from the roads as they stand, so a street edge that
+            // came or went moves its row in or onto the line.
+            if self.buildings[index].drive_side.is_some() {
+                self.queue_yard_removal(index);
+                self.queue_yard(index, zone_cell_m);
+            }
             changed.push(index);
         }
         if !changed.is_empty() {
@@ -660,8 +667,9 @@ impl BuildingAllocator {
     /// which made every house's plots again at its registration, each house on a generated plot
     /// takes the pose its layout gives on its saved rectangle, and its front verges with it;
     /// one whose plot no longer stands ([`generated_plot_stands`]) is broken, so the day's
-    /// cleanup clears it as a building whose asset is gone (`BUILD-08`). Call before the site
-    /// clients are made again. `O(P (log n + v))` for the `P` built parcels.
+    /// cleanup clears it as a building whose asset is gone (`BUILD-08`). Each standing house's
+    /// border hedge is queued to be laid again (its removal, then its border: round P13d). Call
+    /// before the site clients are made again. `O(P (log n + v))` for the `P` built parcels.
     pub(crate) fn repose_generated_plots(
         &mut self,
         book: &ParcelBook,
@@ -694,6 +702,9 @@ impl BuildingAllocator {
             building.facing_dir = Vector2::new(pose.facing_dir[0], pose.facing_dir[1]);
             let gaps = self.sites().front_gaps_of(&self.buildings[index], graph, zone_cell_m);
             self.buildings[index].front_gap_m = gaps;
+            // its border is laid again on its plot as made now (round P13d), by ascending id
+            self.queue_yard_removal(index);
+            self.queue_yard(index, zone_cell_m);
         }
     }
 }

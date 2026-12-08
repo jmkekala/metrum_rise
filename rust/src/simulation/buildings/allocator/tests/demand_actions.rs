@@ -505,7 +505,9 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
             .pending_yards
             .iter()
             .filter(|event| match event {
-                YardEvent::Placed { key, .. } | YardEvent::Removed(key) => key.0 == parcel_id,
+                YardEvent::Placed { key, .. } | YardEvent::Border(key) | YardEvent::Removed(key) => {
+                    key.0 == parcel_id
+                }
             })
             .collect::<Vec<_>>()
     };

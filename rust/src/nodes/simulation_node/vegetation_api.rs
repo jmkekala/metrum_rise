@@ -29,6 +29,7 @@ mod painted_land;
 mod placement;
 mod tree_clearance;
 mod world;
+mod yard_border;
 mod yard_planting;
 pub(crate) mod yard_preview;
 #[cfg(test)]
@@ -36,6 +37,12 @@ pub(crate) use hedge_runs::hedge_runs;
 #[cfg(test)]
 mod product_parity;
 pub(crate) use painted_land::bump_painted_patches;
+
+/// Whether `plant` is a hedge module (low, medium or tall), for the border's tests.
+#[cfg(test)]
+pub(crate) fn is_hedge(plant: &Plant) -> bool {
+    brush::hedge_index(plant.species, plant.variant).is_some()
+}
 pub(crate) use placement::publish_yards;
 use placement::{
     AddRefusal, PointAdd, add_at, add_pick_at, hedge_end_at, line_at, paint_at, plan_add_pick,

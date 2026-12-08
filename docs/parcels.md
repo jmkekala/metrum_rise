@@ -12995,37 +12995,56 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    `(a_k, f)`, the foot, the door. A way's door point is the main entrance's own position, not its
    millimetre reading (round P13c: the entrance cache places the door from the anchor, and a way
    must start where the door is, to the bit).
-8. **The border** (world rows; laid at publication as today's yards, kind `low` until the visual
-   choice). For each polygon edge from its smallest vertex:
-   - a frontage edge: a row on the edge moved 750 inward (the normal's offset rounded to the
-     millimetre by an integer square root, halves away from zero, as 18.1's second term); "the
+8. **The border** (world rows; laid at publication as today's yards, kind `low`: the user,
+   2026-12-08, the low hedge until a fence is modelled). Built in round P13d
+   ([21.15](#2115-as-built-round-p13d)). For each polygon edge from its smallest vertex:
+   - a *street* edge, one on a street edge or a curb return of a block under the parcel (the
+     plot's frontage test by geometry, `check::road_edge_flags`, read from the roads as they stand
+     when the border is laid): a row on the edge moved 750 inward (the normal's offset rounded to
+     the millimetre by an integer square root, halves away from zero, as 18.1's second term); "the
      smallest vertex" is the lowest `x`, then `y`;
-   - any other edge: a row on the line, split into stretches; **a stretch is laid unless a built
-     parcel of lower id with a generated plot lies across it**: an edge of that parcel on the same
-     line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
+   - any other edge: a row on the line, split into stretches; **a stretch is laid unless a
+     standing built parcel with a generated plot lies across it**: an edge of that parcel on the
+     same line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
      other way, the stretch being the overlap of the two; a stretch's ends are the edge's points
-     rounded to the nearest millimetre. Neighbours from `BuiltParcels::in_box` (the cell index).
-     Built ids only rise, so a placement never changes a standing yard. A row on a side edge
-     runs to the polygon's vertex on the street line; where it meets the street row 750 mm in is
-     `plan_row`'s joint (round P13d);
-   - every row is cut where it comes within 0.6 m of a surface or the walls, today's sampled test
-     (`assets/asset/yard_hedge.rs` `plan_yard_hedge`'s `blocked`, 0.25 m samples): the drive's and
-     the walk's openings follow. Join flags are set at polygon vertices, never at a cut; `plan_row`'s
-     joints close the corners.
-   - **At removal** a yard's modules on a stretch shared with a standing built parcel that has a
-     generated plot are not taken away: they are added to that neighbour's yard record, which owns
-     the stretch now (`VegetationEdits::record_yard_hedge` of its key). So one hedge stands on a
-     shared line, built and removed in any order. Today's `YARD_SHARE_M` test in `plan_row` stays
-     as the net against an authored neighbour's hedge.
+     rounded to the nearest millimetre. Neighbours from `BuiltParcels::in_box` (the cell index),
+     those whose boxes touch the parcel's. At a placement every standing neighbour was built
+     first (built ids only rise: whoever stood first holds the line), so a placement never
+     changes a standing yard; a house that lays its border again (a level change, an asset
+     reload, a road edit) or comes back by an undo finds its shared lines held by the neighbour
+     they were handed to at the removal. A row on a side edge runs to the polygon's vertex on the
+     street line and joins the street row 750 mm in (`plan_row`'s joint: the street rows are laid
+     first);
+   - every row is cut where it comes within 0.6 m of the site's paving or the building's walls,
+     today's sampled test (`assets/asset/yard_hedge.rs` `cut_row` and
+     `YardLot::near_paving_or_walls`, `plan_yard_hedge`'s own, 0.25 m samples, pieces under a
+     metre dropped): the openings follow the paving, at the drive and, for a front door, at the
+     walk. Join flags are set at polygon vertices, never at a cut; `plan_row`'s joints close the
+     corners. Each row is laid by `plan_row` with the `YARD_SHARE_M` net against a hedge alongside,
+     the border's own rows aside, and a hedge on the row's own line counted only within a quarter
+     of a module (`plan_row_beside`: a row meeting a neighbour's end to end at a corner overlaps
+     its corner fill instead of leaving a gap).
+   - **At removal** a yard's modules standing on a side or rear line of a standing built parcel
+     with a generated plot (a module's centre within 5 cm of that parcel's edge, running with it,
+     within its extent; read from the standing neighbours, since the removed parcel has left the
+     book) are not taken away: they are added to that neighbour's yard record, which owns the
+     stretch now (`VegetationEdits::record_yard_hedge` of its key), the lowest id first. So one
+     hedge stands on a shared line, built and removed in any order, with no state beyond the yard
+     records. A house laying its border again hands nothing to itself. Today's `YARD_SHARE_M`
+     test in `plan_row` stays as the net against an authored neighbour's hedge.
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
 **Bounds.** Step 2 (ii) is `O(n)` for the polygon's `n` edges; step 8 is `O(n k + s log s)` for
 the `k` edges of the neighbours found and the `s` overlaps (each edge is tested against every
-neighbour edge; both are small), with `O(log B)` for the index; the rows' cut is today's
-`O(L / 0.25 x V)` a row;
+neighbour edge; both are small), with `O(c log B)` for the index's `c` cells, `O(b s n)` for the
+frontage against the `b` blocks under the parcel, the rows' cut today's `O(L / 0.25 x V)` a row
+and one `plan_row` a row; a removal's hand-over `O(m k)` for its `m` modules;
 every other step `O(1)`. No search but step 1's, no retry. Growth runs step 1 for each candidate,
-as today; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at placement.
+as today; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at a
+placement, a removal, a level change, an undo, an asset reload and a road edit that moved the
+house's attachment, never in a tick or a frame; a load restores the saved records and plans
+nothing.
 
 **Floats.** Three reads (the model's box and the door, above, and step 6's walls, rounded to the
 millimetre) and one conversion out:
@@ -13995,3 +14014,215 @@ box read of input 1 (`HouseInputs::read`'s loop, `shops/inputs.rs` `building_box
 and `ShopSite`, one shape, which the site source should take as one type, with `to_site`'s lot
 corners and the surfaces' winding; `plot_on`'s step 1 (the search, the centring, the saved site
 and the pose); the walk test's strip.
+
+### 21.15 As built: round P13d
+
+**Status (round P13d, 2026-12-08, branch `parcel-13d`): built, for review.** Every house on a
+generated plot has the low hedge on its parcel's border, open where its paving crosses the street
+row; one hedge stands on a line two built parcels share, built and removed in any order, with no
+state beyond today's yard records; the walk is unchanged. Measured only: the slope limits of each
+house of the pack at front gaps of 6, 8, 10 and 12 m, and with the front walk joined to the
+drive; the realism record of generated house plots in the benchmark city. Paths are under
+`rust/src/`. No save format change.
+
+**The walk (the user, 2026-12-08).** First decided: "yeah, walk should should join drive. it
+makes no sense to have two entries". Then, after playing round P13c's build, reversed: "having
+variety with the paths to the residentian buildings is a good thing", so both forms stay as round
+P13c built them (a front door's own walk to the street and its front path to the drive; a side
+door's way down the drive), and 21.3's walk is not amended.
+
+**What was built.**
+
+| Thing | Where |
+| --- | --- |
+| The border's event: a house on a generated plot queues `YardEvent::Border(key)` instead of its asset's yard | `buildings/allocator/yard.rs` `queue_yard` |
+| The rows: the stretches in world metres, cut at the site's paving and walls by the authored yard's sampled test | `yard.rs` `BuildingAllocator::border_rows`; `assets/asset/yard_hedge.rs` `cut_row` (the sampling loop of `plan_yard_hedge`, shared, bit for bit) and `YardLot::near_paving_or_walls` |
+| The frontage the border reads: street edges and curb returns, from the roads as they stand | `simulation/parcels/plot/border.rs` `frontage_of`; `simulation/parcels/check.rs` `road_edge_flags` (`frontage_flags`' test with the curb returns, one shared routine) |
+| Laying at publication: the book's polygon, the touching neighbours with generated plots, `border_stretches`, the street rows first, `plan_row_beside`; the record under the house's yard key | `nodes/simulation_node/vegetation_api/yard_border.rs` `lay_border` |
+| The hand-over at a removal | `yard_border.rs` `hand_over`, called from `vegetation_api/placement.rs` `publish_yards` before today's removal |
+| A border's own rows aside, and the corner overlap | `vegetation_api/placement.rs` `plan_row_beside`, `hedge_alongside` (`plan_row` and every authored yard unchanged) |
+| Counters (tests only) | `debug/work.rs` `BorderPlans`, `BorderModules`, `BorderHandedOver` |
+
+**The paths a hedge follows.** (1) Placement: `queue_yard` queues the border; it is laid when the
+yards are published, the book adopted (`paint_readable`). (2) Removal (bulldoze, clearances, a road
+edit's take): `YardEvent::Removed`, with the hand-over first. (3) A level change that keeps the plot:
+the yard is refreshed for a generated site as for an authored one with a yard (`lifecycle.rs`):
+its removal (the shared lines handed to the standing neighbours), then its border on the new
+layout, whose drive may stand elsewhere in the same rectangle. (4) A load: the hedges are saved as
+yard edits, as today; nothing is planned. (5) An asset reload: `repose_generated_plots` queues each
+standing house's removal and border, by ascending id. (6) An undo of a removal: the restored house
+lays its border; its shared lines stay with the neighbours that hold them. (7) A road edit: a road
+that covers a built parcel takes its building (R1), whose hedge goes by path 2, so no row is left on
+land a road took; `rederive_parcel_attachments` lays the border again for every house whose
+attachment or front verges the edit moved, with its frontage read from the roads as they stand
+(a street edge that came or went moves its row in or onto the line). A road that meets a parcel's
+side line without covering its land or moving its house's attachment leaves that row as laid
+(left).
+
+**The shared line's rule as chosen.** The two designs compared by what they touch:
+
+| | Hand-over at removal (built) | Lay the stretch again in the neighbour's record |
+| --- | --- | --- |
+| Saved yard records | the shared modules' entries move from the removed record to the neighbour's | the removed record's shared modules dropped; new modules added to the neighbour's |
+| Vegetation edits and patches | none for the shared stretch (only the removed house's other modules go) | every shared module removed and laid again: two patch bumps a module, and the new modules stand where the neighbour's row plan puts them (its own ends and pitch), not where they stood, so plants move on a line whose other house still stands |
+| Planning at removal | `O(m k)` point-on-edge tests | the neighbour's whole border planned again |
+
+Built: the hand-over, the smaller by both measures, and the only one that moves no plant. Three
+changes against the design, each for a case it did not cover: the stretch is left to any standing
+neighbour with a generated plot, not only one of lower id (the same at every placement, since a
+standing neighbour was built first; right for a house laying its border again or given back by an
+undo, whose shared lines its neighbours hold); the hand-over reads the standing neighbours' edges,
+since the removed parcel has left the book when the yards are published; and a house laying its
+border again hands nothing to itself.
+
+**What the corners needed.** (a) A curb return's chords are frontage (`road_edge_flags`): as plain
+side lines their rows stood on the sidewalk's curve and were refused module by module; inset, the
+chords under a metre lay nothing (the cut's least piece), so a corner parcel's two street rows stop
+short of the curve. (b) A notched parcel (box split) has its own parallel rows closer than 2.5 m;
+the `YARD_SHARE_M` net made one take the other's place: a border's own modules do not count. (c)
+Two rear rows meeting end to end at a parcel corner: the first row's corner fill reaches 0.3 m past
+the line and the net skipped the second's last module, a 0.4 m gap; on the row's own line a hedge
+now counts only within a quarter of a module.
+
+**Tests** (debug, no Godot): `nodes/sim/core/scenario/border_cases.rs`
+`a_row_of_four_house_parcels_keeps_one_hedge_on_each_shared_line_in_every_order`: four house
+parcels of the painted grid town in a row (each sharing a line with the next, the first a corner
+parcel), built in the orders 0 1 2 3 and 3 2 1 0 and removed in the orders 1 2 0 3, 2 1 3 0, 2 1 3
+0 and 1 2 0 3 (the middle pair in all four combinations), the first parcel removed built again
+among its standing neighbours and removed again; after every step `check_borders`: every yard
+record names a standing building of its build, every recorded module stands and none twice, no
+hedge module stands unrecorded; every side and rear edge of every house hedged along its length
+(centres at most a module apart, ends within 1.6 m of the corners), two modules within a quarter of
+a module of each other in one record; each street row 750 mm in, open only where paving lies
+within 1.6 m of the gap's middle, no module within 0.6 m of the house's paving; the yard records
+and the standing hedge equal after a save and a load (twice a sequence); an idle publication bumps
+no patch; the row empty of hedges at the end. In round P13c's tests (21.12): the painted town grown
+36 hours on 1 and on 8 workers has equal hedges, its borders whole at the end, the loaded game run
+on beside it equal; the road edit's town whole after the edit (two houses taken); the asset reload
+and the undo whole (the reload lays 1,117 modules where 1,120 stood, 220 of them moved by their
+joints meeting neighbours' rows laid in another order); `a_level_change_keeps_the_parcel_as_a_lot`
+checks the changed house's border.
+
+**Cost by counters** (the row test's `P13D border` lines; a patch bump is one module laid or
+removed): a placement lays 78 to 158 modules (a lone corner house 121 to 135, a house between two
+standing ones 78 to 91: their shared lines are held); a removal removes 76 to 136 and hands the
+rest to its neighbours, moving no plant on a shared line. The planning runs only on the paths
+above: `O(n k)` for the parcel's `n` edges and its touching neighbours' `k` edges, the frontage
+`O(b s n)`, the rows' sampled cut and one `plan_row` a row; a removal `O(m k)`. Nothing in a tick
+or a frame; an idle publication plans nothing (asserted).
+
+**The slope limits** (`generated_plot_slope_record`, round P13c's fixture street; debug; each
+case's steepest whole per cent, by bisection up to 50 %; the front gap and the joined walk each a
+temporary edit, not committed; `_level_2` equal to its level-1 house in every case). Along, then
+across rising and falling (equal), per cent:
+
+| House, drive | `F` 6 m | 8 m | 10 m | 12 m | Joined walk, `F` 6 / 8 / 10 / 12 m | Authored lot |
+| --- | --- | --- | --- | --- | --- | --- |
+| `house_1`, right | 6, 36 | 10, 35 | 13, 35 | 18, 34 | 22, 36 / 27, 35 / 32, 35 / 33*, 34 | 14, 30 |
+| `house_1`, left | 8, 36 | 13, 35 | 18, 35 | 24, 34 | 22, 36 / 27, 35 / 32, 35 / 33*, 34 | 14, 30 |
+| `house_1_left`, left | 18, 37 | 24, 37 | 29, 36 | 33*, 35 | (no walk to join) | 13, 35 |
+| `house_1_right`, right | 18, 37 | 23, 37 | 28, 36 | 32, 35 | (no walk to join) | 13, 35 |
+
+What limits each case: every next grade is refused by the setback ramps
+(`SetbackRampTooSteep`: the support solve's band from every setback surface's rulings within the
+12 % cap; for a front door as built, the drive's ramp and the walk's ramp, some 8 m apart along the
+street, must meet one pad), except the cases marked `*`, where the fixture's street itself is
+refused at the next grade (34 %); the pad's tie-in, the support solve's rays and the lot proof never
+limited. Joining the walk to the drive lifts the front-door house from 6 to 8 % to 22 % along at
+6 m; across, nothing changes.
+
+**The front gap against the slope (recommendation, nothing built).** A front gap that grows with
+the slope lets every house stand on steeper land along the street: about 2 points a metre for a
+front-door house with its drive on the right (6 to 18 % over 6 m), 2.7 with it on the left (8 to
+24 %), 2.75 for the side-door houses (18 to 29 % over 4 m, the street the limit at 12 m) and with
+the walk joined (22 to 32 %); across it costs a third of a point a metre (36 to 34 %). A front-door
+house reaches the authored lot's 14 % along at `F` of 10 m with the drive on the left and between
+10 and 12 m on the right. The smallest exact form: at placement, when the 6 m plot is refused by
+the setback ramp, try 8, 10 and 12 m in order, each one `rect_fit_room` of the deeper rectangle
+(`D = F + d + K`) and one support solve, and take the first that stands; it reads nothing but what
+placement reads, and it needs the step saved beside the drive side (two bits of the same byte, a
+format step), since `R`'s depth comes from the need and a load makes the pose from the saved
+rectangle and the need. At growth's scan it costs nothing where the 6 m plot stands and up to
+three more fits and solves for each candidate the slope refuses (only on steep land); a deeper `R`
+also holds on fewer parcels (not measured). **Recommended (for review): not now.** With the walk
+kept separate for variety, the weak case is the front-door house at 6 to 8 % along; if the user
+wants front-door houses on hillsides, the two-step form (6 m, else 12 m, one bit) is the least that
+reaches past the authored 14 % for every house, and it should be measured against the price list
+first.
+
+**The realism record** (`simulation/parcels/plot/realism.rs`
+`generated_house_plot_realism_record`, ignored: `PLOT_PACK=$HOME/.../mods/kuopio
+PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $TEST_BINARY --exact --ignored --nocapture
+simulation::parcels::plot::realism::generated_house_plot_realism_record`; debug test build, branch
+`parcel-13d` at the commit that adds it, 0.2 s). The benchmark city's 630 blocks cut with the houses'
+profile in force (18 x 22 m), every one of the 20,652 free house parcels built with a level-1 house of
+the Kuopio pack whose recipe it holds, picked by a hash of the parcel's key among them (growth's own
+pick reads the economy's sort key; the distances depend on the cut and the recipe's fixed gaps
+more than on which house). Neighbours side by side share a line across the street's direction,
+back to back one along it. Numbers only, metres or shares of the parcel:
+
+| Figure | Least | Tenth | Median | Ninetieth | Most | Under 4 m | Under 8 m | Commonly stated in Finnish practice |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Wall to wall, side-by-side neighbours (20,139 pairs) | 4.30 | 7.98 | 12.16 | 18.33 | 43.97 | 0.0 % | 10.1 % | 8 m between buildings on neighbouring plots, the fire rule's usual distance (less with fire-rated walls) |
+| Wall to wall, back-to-back neighbours (8,383 pairs) | 5.76 | 20.58 | 24.00 | 29.24 | 42.20 | 0.0 % | 0.2 % | as above |
+| House to its nearer side line | 2.00 | 2.53 | 4.36 | 7.30 | 13.28 | 43.3 % | 93.0 % | 4 m from the neighbour's boundary, common in building ordinances and local plans (nearer with the neighbour's consent) |
+| House to its farther side line | 5.00 | 5.55 | 7.43 | 10.15 | 38.97 | 0.0 % | 60.0 % | as above |
+| House to its rear line | 3.30 | 9.02 | 19.92 | 23.30 | 23.30 | 0.3 % | 5.9 % | as above |
+| Street line (the parcel's street edge) to the front wall | 6.00 | 6.00 | 6.00 | 6.00 | 7.80 | | | set by each local plan's building line |
+| Share under the building | 0.06 | 0.13 | 0.17 | 0.22 | 0.29 | | | plans state floor area to plot area, commonly 0.20 to 0.25 for detached houses (floor area, not footprint) |
+| Share under paving | 0.02 | 0.04 | 0.05 | 0.08 | 0.12 | | | |
+| Share left green | 0.62 | 0.71 | 0.78 | 0.83 | 0.92 | | | |
+| Hedge a house (its own stretches, less the openings at its paving) | 29.4 | 48.9 | 76.5 | 91.6 | 204.7 | | | |
+
+**Changed expectations, with causes** (no cell lot or explicit site expectation moved):
+
+- `parcel_road_cases/take_cost.rs` `PRODUCTS` recorded again: the town's houses on generated plots
+  lay their borders, which the products' yard keys hold; the two undos still give the same bytes.
+- `vegetation_api/painted_land/yard_tests.rs` `checked_yard`: a house on a generated plot has a
+  hedge record (its border), checked by `check_borders`, not against its lot (the rows stand on the
+  parcel); `every_kind_lays_its_yard_on_a_parcel_flat_and_on_its_slopes` and
+  `a_painted_town_grows_with_yards` pass with it.
+- `parcel_slot/growth_tests.rs` `the_zoning_lookups_give_free_lands_answer`: a house on a generated
+  plot has a yard record (its border).
+- `allocator/tests/demand_actions.rs`: the yard events' filter names `YardEvent::Border`.
+- `parcel_slot/plot_tests.rs` `generated_plot_slope_record`: a grade the fixture's street refuses
+  reads as the refusal `street` instead of panicking (needed at the longer front gaps); `LIMITS`
+  unchanged.
+- Round P13c's tests of the walk, the door way and the stop ways: unchanged, passing.
+
+**Proofs** (fresh, 2026-12-08): debug `cargo test --lib` 4,078 passed, 0 failed, 338 ignored
+(before the last fixes 4,074 and 4 failed, the expectations above); the Godot tests that load a
+parcel town (`road_tool_demolition_test`, `parcel_paint_notice_test`,
+`road_edit_demolition_test`, `placement_demolition_test`), their fixtures written by this build,
+each through `tools/godot_isolated.py` in a throwaway profile, headless, under the run lock: all
+pass, no `SCRIPT ERROR` (the fixtures are written by the gate, none is kept in the tree); round
+P13b's probe `site_source_products` (`$TEST_BINARY --ignored --exact
+nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 1 and 8 workers,
+67 s) against round P13c's record: the cell town's digests (its yards among them), the parking
+fixture's zoned city and the populated city equal, so authored yards and the populated day are
+unchanged; the painted town's hours, yards, save and loaded sites changed, equal on 1 and 8
+workers. Its hours hash holds the yard records; run with the borders planned but no module added
+(a scratch switch, not committed) they equal round P13c's to the bit, so nothing but the
+vegetation moved. `cargo clippy --all-targets` adds no warning to the branch point's set; `cargo
+doc --no-deps` no `missing_docs`.
+
+**What the player sees.** Houses grown on painted house land stand in a low hedge round their
+parcel: 750 mm in from the street, open at the drive and, for a front door, at the walk; one hedge
+on the line between two houses, whichever came first, staying when either goes; a corner house's
+hedge stops short of the curb's curve. To try: grow a street of houses, bulldoze one in the middle
+and undo it, change a house's level, save and load.
+
+**Decided for review.** (1) The hand-over, not laying the stretch again (the table above). (2) A
+stretch left to any standing neighbour with a generated plot, not only a lower id. (3) Curb returns
+as frontage; their chords under a metre lay nothing. (4) The border's own rows aside in the
+`YARD_SHARE_M` net, and a quarter module on the row's own line (border rows only; authored yards
+unchanged). (5) A level change, an asset reload and a road edit that moves a house's attachment lay
+the border again (the house's own rows may move a little at their joints; shared lines do not). (6)
+The realism record's houses picked by a hash among those that fit, not by growth's economy key.
+
+**Left.** A road that meets a side line without covering the parcel or moving the house's
+attachment leaves that row as laid. A house whose border the player cut keeps the rest when it is
+refreshed (today's all-or-nothing removal), so a refresh can lay a second row beside the remainder.
+An authored neighbour's hedge within 2.5 m keeps the net's gap on the generated house's line, and
+when that neighbour goes the gap stays (the hand-over reads lines exactly). The fence, garage and
+yard props wait for models. The front gap stays 6 m (the recommendation above).

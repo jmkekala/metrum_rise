@@ -256,8 +256,14 @@ fn generated_plot_slope_record() {
                 ("rising", Vector2::new(0.0, 1.0)),
                 ("falling", Vector2::new(0.0, -1.0)),
             ] {
-                let verdict =
-                    |percent: u32| on_slope(asset, direction * (percent as f32 / 100.0), side);
+                // a grade the fixture's street itself refuses (its commit panics in
+                // `slope_street`) reads as the refusal `street`: the limit then lies at or above
+                // the steepest street
+                let verdict = |percent: u32| {
+                    let gradient = direction * (percent as f32 / 100.0);
+                    std::panic::catch_unwind(|| on_slope(asset, gradient, side))
+                        .unwrap_or_else(|_| Err("street".to_owned()))
+                };
                 // the largest whole per cent in 0..=50 that builds, the ground's verdicts being
                 // monotone in the grade
                 let (mut lo, mut hi) = (0u32, 51u32);

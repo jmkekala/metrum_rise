@@ -9,6 +9,7 @@
 //! by pinned digests of the town's parcels, which the houses' cut in force decides.
 
 use super::parcel_cases::{hour_hash, run_hours};
+use super::border_cases::{assert_hedges_equal, check_borders};
 use super::parcel_save_cases::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::simulation::buildings::allocator::{LandKind, check_generated_house};
@@ -82,6 +83,8 @@ fn drives(core: &SimCore) -> Vec<(u64, u8, [u32; 4])> {
 // generated places at an hour's end, and the generated houses at the end.
 struct Run {
     hashes: Vec<u64>,
+    // every yard hedge record and hedge module standing at the end (round P13d)
+    hedges: String,
     parked: usize,
     houses: usize,
     places: usize,
@@ -113,6 +116,16 @@ fn run(hours: u32, save_at: u32) -> Run {
         "the drives after a load"
     );
     continue_alike(&mut town.core, &mut loaded, hours - save_at, "p13c", true);
+    // the hedges on the borders of the houses on generated plots (round P13d): the same in the
+    // loaded game run on as in the running one, and each border whole
+    for core in [&mut town.core, &mut loaded] {
+        core.adopt_pending_cell_lots();
+        core.publish_pending_building_site_changes();
+    }
+    assert_hedges_equal(&town.core, &loaded, "p13d town");
+    let (openings, _) = check_borders(&town.core, "p13d town");
+    assert!(openings > 0, "the houses' street rows open at their paving");
+    let hedges = format!("{:?}", super::border_cases::hedges(&town.core));
     let core = &mut town.core;
     hashes.push(hour_hash(core));
     let houses = generated_houses(core);
@@ -124,6 +137,7 @@ fn run(hours: u32, save_at: u32) -> Run {
     }
     Run {
         hashes,
+        hedges,
         parked,
         houses: houses.len(),
         places,
@@ -155,6 +169,7 @@ fn a_painted_town_grows_its_houses_on_generated_plots_and_lives_in_them() {
     assert!(one.houses > 0, "houses on generated plots");
     assert!(one.parked > 0, "residents park on generated places");
     assert_eq!(one.hashes, eight.hashes, "1 and 8 workers");
+    assert!(one.hedges == eight.hedges, "the hedges on 1 and 8 workers");
     assert_eq!(
         (one.houses, one.places, one.parked),
         (eight.houses, eight.places, eight.parked)
@@ -213,6 +228,8 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
         check_generated_house(core, index, "after the road edit");
     }
     eprintln!("P13C road edit: drives in the new junction's mouth {in_mouth}");
+    // the taken houses' hedges went, the standing ones' borders whole (round P13d)
+    check_borders(core, "after the road edit");
 }
 
 // Whether building `index`'s Driveway's kerb cut reaches into a junction mouth of its road.
@@ -282,6 +299,8 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     let houses = generated_houses(core);
     assert!(!houses.is_empty());
     let before = house_products(core, &houses);
+    let hedges = super::border_cases::hedges(core).1;
+    check_borders(core, "before the reload");
     let registry = &core.allocator.registry;
     let entries: Vec<_> = (registry.qualified_ids())
         .map(|id| {
@@ -298,6 +317,16 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     core.rebuild_building_entrances_internal();
     assert_eq!(generated_houses(core), houses, "the reload");
     assert_eq!(house_products(core, &houses), before, "the reload");
+    // every border laid again on its plot as made now (round P13d), whole; the modules that
+    // moved are those whose joints met a neighbour's rows laid in another order
+    let again = super::border_cases::hedges(core).1;
+    let moved = again.iter().filter(|m| hedges.binary_search(m).is_err()).count();
+    eprintln!(
+        "P13D reload: hedge modules {} before, {} after, {moved} not where they stood",
+        hedges.len(),
+        again.len()
+    );
+    check_borders(core, "the reload");
     let index = houses[0];
     let (asset, side) = {
         let b = &core.allocator.buildings[index];
@@ -320,4 +349,5 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
         .expect("the house given back");
     assert_eq!(generated_houses(core).len(), houses.len(), "the undo");
     check_generated_house(core, back, "given back");
+    check_borders(core, "given back");
 }

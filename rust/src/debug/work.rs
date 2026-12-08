@@ -135,11 +135,17 @@ pub(crate) enum Work {
     /// Trip check events run (`PERF-40`): freight, shopper, visit-return and arrival checks,
     /// leftovers included.
     TripChecks,
+    /// Borders of generated plots planned and laid (`PARCEL-13` round P13d).
+    BorderPlans,
+    /// Hedge modules those borders laid.
+    BorderModules,
+    /// Hedge modules a removed yard handed to a standing neighbour's record.
+    BorderHandedOver,
 }
 
 /// Number of [`Work`] counters.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::TripChecks as usize + 1;
+pub(crate) const WORK_COUNT: usize = Work::BorderHandedOver as usize + 1;
 
 #[cfg(test)]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
@@ -297,6 +303,9 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "far_side_gate_turn_metres",
     "shopper_arrivals_at_phase",
     "trip_checks",
+    "border_plans",
+    "border_modules",
+    "border_handed_over",
 ];
 
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for

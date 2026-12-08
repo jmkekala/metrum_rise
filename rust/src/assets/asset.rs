@@ -35,7 +35,7 @@ pub use vehicle::{
     VehiclePaint, VehicleVariant, VehicleWheel,
 };
 pub use yard_hedge::{
-    FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, plan_yard_hedge,
+    FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, cut_row, plan_yard_hedge,
     structure_footprint,
 };
 pub(crate) use yard_hedge::plan_rectangle;
