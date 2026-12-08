@@ -4,8 +4,8 @@
 //! section 21.5): the test pack `kuopio-doors` (the frozen models drafted from their facts: doors,
 //! loading doors, no site) grown on flat parcels of their land use, through the allocator's slot
 //! and placement. A land use with a recipe takes the generated plot, proven as rounds P13c and
-//! P13e2 prove theirs (`check_generated_plot`); a land use without one (the row house's, and
-//! industry until its wiring lands) stands without a site of its own.
+//! P13e2 and P13g2 prove theirs (`check_generated_plot`); a land use without one (the row
+//! house's) stands without a site of its own.
 
 use super::plot_tests::{check_generated_plot, place_generated};
 use crate::nodes::sim::core::SimCore;
@@ -58,11 +58,11 @@ fn doors_street(land_use: LandUse) -> SimCore {
 }
 
 /// Bars P13f-2 and P13f-3: every grown asset of the doors pack stands on a flat parcel of its
-/// land use. With a recipe (houses, shops) on its generated plot: every place and dock proven,
-/// the entrance valid, the ways in the lot; the pharmacy (no vehicle door in its facts) without a
-/// dock, so its deliveries take the kerb stop, and the grocery with the dock at its recessed
-/// loading door. Without one (the row house, the factories on this branch) on no site of its
-/// own, its entrance on the street.
+/// land use. With a recipe (houses, shops, factories) on its generated plot: every place and dock
+/// proven, the entrance valid, the ways in the lot; the pharmacy (no vehicle door in its facts)
+/// without a dock, so its deliveries take the kerb stop, the grocery with the dock at its
+/// recessed loading door and each factory with the dock at its side loading door. Without one
+/// (the row house) on no site of its own, its entrance on the street.
 #[test]
 fn the_doors_pack_grows_on_parcels() {
     let mut found = Vec::new();
@@ -79,7 +79,10 @@ fn the_doors_pack_grows_on_parcels() {
             continue;
         }
         assert!(
-            !matches!(land_use, LandUse::ResidentialLow | LandUse::CommercialLow),
+            !matches!(
+                land_use,
+                LandUse::ResidentialLow | LandUse::CommercialLow | LandUse::IndustrialLow
+            ),
             "{id}: a land use with a recipe takes the generated plot"
         );
         assert!(
@@ -106,8 +109,8 @@ fn the_doors_pack_grows_on_parcels() {
         ("building.commercial.barber_1", 4, 0),
         ("building.commercial.pharmacy_1", 6, 0),
         ("building.commercial.grocery_store_1", 15, 1),
-        ("building.industrial.machinery_factory_1", 0, 0),
-        ("building.industrial.food_processing_factory_1", 0, 0),
+        ("building.industrial.machinery_factory_1", 4, 1),
+        ("building.industrial.food_processing_factory_1", 10, 1),
     ];
     assert_eq!(found, want);
 }

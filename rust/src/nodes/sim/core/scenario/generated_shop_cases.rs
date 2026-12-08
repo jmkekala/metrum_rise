@@ -54,11 +54,15 @@ impl EconomyObserver for Deliveries {
 // takes it: the plot the book gives its recipe rectangle there, through the allocator's slot and
 // placement, as a queued spawn would stand it. The building's index.
 fn force_shop(core: &mut SimCore, asset: &str) -> usize {
+    force_on(core, asset, LandUse::CommercialLow)
+}
+
+// `force_shop` on `land_use`'s land (round P13g2: the factories on industrial land).
+pub(super) fn force_on(core: &mut SimCore, asset: &str, land_use: LandUse) -> usize {
     core.adopt_pending_cell_lots();
-    let land_use = LandUse::CommercialLow;
     let need = (core.allocator.registry.get(asset))
         .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.need()))
-        .expect("a shop the recipe serves");
+        .expect("an asset a recipe serves");
     let blocks: Vec<u64> = core.parcels.painted_blocks().map(|(key, _)| key).collect();
     for block in blocks {
         let book = &core.parcels;
@@ -94,7 +98,7 @@ fn force_shop(core: &mut SimCore, asset: &str) -> usize {
         core.adopt_pending_cell_lots();
         return index;
     }
-    panic!("{asset}: no shop land takes it");
+    panic!("{asset}: no land of {land_use:?} takes it");
 }
 
 // What one run gives: the hour hashes, the shops on generated plots at the end (asset, places,
@@ -120,6 +124,10 @@ fn run(observed: u32, after: u32) -> Run {
     let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);
+    // the food factory first: on generated plots growth's draw gives the town's industry to the
+    // machinery factory alone, and the grocery's stock and the town's jobs go with it (round
+    // P13g2)
+    super::generated_industry_cases::with_food_factory(&mut town.core);
     run_hours(
         &mut town,
         12,
@@ -165,7 +173,7 @@ fn run(observed: u32, after: u32) -> Run {
             (hour, passed) = (now, passed + 1);
             core.adopt_pending_cell_lots();
             hashes.push(hour_hash(core));
-            let [_, shops] = generated(core);
+            let [_, shops, _] = generated(core);
             parked = parked.max(parked_on(core, &shops));
         }
     }
@@ -176,7 +184,7 @@ fn run(observed: u32, after: u32) -> Run {
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
-    let [_, indices] = generated(core);
+    let [_, indices, _] = generated(core);
     // rebuild path 3: an asset reload makes every shop's plot again at registration, and its
     // pose, site, entrance and way again, to the bit
     // round P13d's border on every generated plot, the shops' among the houses' (before the

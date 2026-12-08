@@ -151,6 +151,16 @@ fn generated_shop_slope_record() {
 // its gate in a mouth, and a gate in a mouth must be refused. Gives, by shop: poses, refused at
 // the junction, placed.
 pub(crate) fn junction_tally(core: &SimCore) -> Vec<(&'static str, usize, usize, usize)> {
+    junction_tally_on(core, LandUse::CommercialLow, &[PHARMACY, GROCERY])
+}
+
+// `junction_tally` for the docked `assets` on `land_use`'s free land (round P13g2: the
+// factories on industrial land).
+pub(crate) fn junction_tally_on(
+    core: &SimCore,
+    land_use: LandUse,
+    assets: &[&'static str],
+) -> Vec<(&'static str, usize, usize, usize)> {
     use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection as Why;
     use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
     use crate::simulation::parcels::rect::RectScratch;
@@ -158,15 +168,15 @@ pub(crate) fn junction_tally(core: &SimCore) -> Vec<(&'static str, usize, usize,
     let mut lands = Vec::new();
     for (_, entry) in book.painted_blocks() {
         for i in 0..entry.free_parcels().len() {
-            if entry.cut.land_use[i] == Some(LandUse::CommercialLow) {
+            if entry.cut.land_use[i] == Some(land_use) {
                 lands.push(entry.keys[i]);
             }
         }
     }
     let mut out = Vec::new();
-    for asset in [PHARMACY, GROCERY] {
+    for &asset in assets {
         let entry = core.allocator.registry.get(asset).unwrap();
-        let need = super::parcel_need(entry, LandUse::CommercialLow).unwrap();
+        let need = super::parcel_need(entry, land_use).unwrap();
         let (mut poses, mut refused, mut placed) = (0, 0, 0);
         for &key in &lands {
             let Some((center, facing, (edge_idx, _), choice)) =
@@ -181,7 +191,7 @@ pub(crate) fn junction_tally(core: &SimCore) -> Vec<(&'static str, usize, usize,
                 building_local_xz_basis(facing, entry.manifest.building_frontage_forward());
             let gate = (site.anchors.iter())
                 .find(|a| a.name == "gate")
-                .expect("a docked shop's gate");
+                .expect("a docked building's gate");
             let at = center + bx * gate.position[0] + bz * gate.position[2];
             let edge = core.region_graph.edge(edge_idx);
             let station =

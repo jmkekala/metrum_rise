@@ -241,6 +241,9 @@ fn note_built(core: &SimCore, order: &mut Vec<u64>) {
 #[test]
 fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
     let mut town = GrowthScenario::painted_town();
+    // the food factory first: on generated plots growth's draw gives the town's industry to the
+    // machinery factory alone, and the town stops growing (round P13g2)
+    super::generated_industry_cases::with_food_factory(&mut town.core);
     let mut order = Vec::new();
     run_hours(
         &mut town,

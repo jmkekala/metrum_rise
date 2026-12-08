@@ -12880,10 +12880,11 @@ The generated plot is kept compact. As built in round P13c
 ([21.16](#2116-as-built-round-p13e2)): a layout depends on the asset and its one choice alone (a
 house's drive side; a shop chooses nothing), so each asset's layouts and their expanded sites are
 made once, at its registration, for the recipe its kind takes (`AssetEntry::plots`, an
-`AssetPlots`: a `HousePlot` or a `ShopPlot`), and a building holds only its choice
-(`Building::plot_choice`, one byte: the drive side, 0 for a shop); a generated `Site` borrows its
-choice's expanded site, as an authored one borrows the manifest. Which land use takes which recipe
-is one table (`plot/recipe.rs` `RECIPES`: residential low the houses, commercial low the shops).
+`AssetPlots`: a `HousePlot`, a `ShopPlot` or an `IndustryPlot`), and a building holds only its
+choice (`Building::plot_choice`, one byte: the drive side, 0 for a shop or a factory); a generated
+`Site` borrows its choice's expanded site, as an authored one borrows the manifest. Which land use
+takes which recipe is one table (`plot/recipe.rs` `RECIPES`: residential low the houses,
+commercial low the shops, the three industrial densities the factories since round P13g2).
 Since round P13s ([21.18](#2118-as-built-round-p13s)) a house's byte is its plot form (drive side,
 walk's form, front gap) and each house asset has sixteen layouts and sites. No reader expands a layout, so the two readers that run in the
 hour's work (round P13b, [21.11](#2111-as-built-round-p13b): a candidate's door and door way in
@@ -13281,7 +13282,11 @@ the delivery as for shops: no loading door, no dock, the kerb stop.
    such side (`a_d + 600 <= A1` with a right door). On the back face: `BackDoor` (a truck would
    need a lane round the building and a second turn behind it). Any other (two on one face, a
    front door with a side door, a door behind its face, one wider than a bay): `LoadingDoor`.
-   With a door on each side face the court may be no wider than the box (`Court`).
+   With a door on each side face the court may be no wider than the box (`Court`). **In the game
+   a door on each side face is refused** (`TwoSideDocks`, `IndustryPlot::read`, round P13g2):
+   the recipe lays both yards, but the game's dock proof (`dock_ways`) proves one arrival gate a
+   building, so the second dock would be rejected after placement; no shipped asset has two
+   loading doors (21.17).
 5. *The plot*: its polygon and frontage flags.
 
 **Constants** (mm, *for review*): the shop recipe's (the side gap 2,000, a place 2,500 by 5,000,
@@ -13334,7 +13339,9 @@ yard (the pad's tie-in inset).
    on the front face, `b - 4,225` on a side) and a side face's yard (asphalt on the pad,
    `apron`). Every pad surface lies at least `RUN` from the street line and 2,000 inside `R`'s
    sides and back.
-8. **The ways**: the shop recipe's step 8 (along the front path and down the nearest aisle).
+8. **The ways**: the shop recipe's step 8 (along the front path and down the nearest aisle). A
+   way's door point is the main entrance's own position, not its millimetre reading (round
+   P13g2, as the shop recipe's).
 9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
 10. **The land left over**: 21.3's step 9.
 
@@ -13349,8 +13356,8 @@ No search but step 4's, no retry.
 one conversion out, `IndustryLayout::to_site`, millimetres to `f64` metres to `f32`, into the shop
 recipe's `ShopSite`.
 
-**Saved.** Nothing: a factory's layout chooses nothing. Where the wiring keeps 21.3's byte for
-every generated plot, a factory's is 0 and any other is refused.
+**Saved.** Nothing: a factory's layout chooses nothing. The wiring keeps 21.3's byte for every
+generated plot (`PlotChoice`): a factory's is 0 and any other loads broken, as a shop's.
 
 **The two factories** (metres; the pad is the hull of the box and every pad surface, 18.3's rule;
 the authored pad is today's `required_flat_support_footprint_local` on the authored lot):
@@ -14793,6 +14800,183 @@ round P13d's "joints meeting neighbours' rows laid in another order").
 **Left.** The joint hole after a reload (above). The slope limits along the street (decided for
 review 5). The hair salon's proofs in the game (not in the frozen pack; its plot was proven by
 round P13e1's geometry only).
+
+### 21.17 As built: round P13g2
+
+**Status (round P13g2, 2026-12-09, branch `parcel-13g2`): built, for review.** Every industrial
+building that grows on a parcel stands on a generated plot: the workers' court in front, the
+truck lane and turning yard on its loading door's side, the bay, paving, walk and ways made by
+`plot/industry.rs` (21.4), read by every consumer through `Site`. Both factories of the frozen
+pack take joined plots of industrial land (the profile in force is unchanged). Houses and shops
+stand as built; cell lots and explicit sites keep their authored sites to the bit; the save stays
+format 137. Paths are under `rust/src/`.
+
+**The row** (round P13e2's path, nothing of it copied):
+
+| Thing | Where |
+| --- | --- |
+| The rows | `plot/recipe.rs` `RECIPES`: industrial low, medium and high take `Recipe::Industry` (the three densities share industry's cut, section 5). |
+| The variant | `AssetPlots::Industry(IndustryPlot)` with its read, need, layout need and site (byte 0), key (`PlotsKey::Industry`, the layout's need) and `plot_on` (`plot_industry_on`); `PlotRefusal::Industry(IndustryRefusal)`. |
+| An asset's plot | `plot/industry/plot.rs` `IndustryPlot` (inputs, layout, expanded site), made once at registration. The places are the economy profile's workers in the shipped catalog, read as a shop's (`AssetPlots::read` reads them once for either recipe). |
+| The refusal in words | `IndustryRefusal::words`, as `query lots` gives it. |
+| Two loading doors | `IndustryRefusal::TwoSideDocks`: `IndustryPlot::read` refuses an asset with a loading door on each side face, in words; the recipe's two-yard code and its tests stay as round P13g1 left them. |
+| The way's door end | `IndustryLayout::to_site` sets a way's door end to the main entrance's own position (written into 21.4 step 8), as round P13e2 did for shops; `walk_ways.rs`' debug assertion holds. |
+
+**What `dock_ways` would need for two side doors.** `dock_ways` (`parking/validation/route.rs`)
+proves one arrival gate a building: a later dock whose route only another Driveway proves is
+rejected. A factory with a door on each side face needs each `tail_in` dock without an exit to
+arrive and leave by its own gate (round P13g1's option (a), one rule in `parking/`). Not changed;
+no shipped asset has two loading doors.
+
+**The proofs, real.** Both factories placed on the hillside fixture street's industrial land (the
+joined plot the book gives their recipe rectangles) pass `check_generated_plot`: the site
+generated with the byte 0, every place proven by the game's `lot_proof` (machinery 4, food
+processing 10), the side dock proven by the dock proof through its own freight gate (1 each, no
+dock issue: the corridor into the side bay at the walls by the door and the verge under the
+gate's legs hold), no rejection, the entrance on its own road and side with walking lanes, the
+door way and every stop way inside the lot, the lot inside its built parcel. **No rule of the
+recipe was fixed**: the proofs pass with 21.4 as written.
+
+**The freight junction rule** (`ZONE-23`) applies at growth's legality test as round P13e2 found
+(the site solve's `placement_driveway_at_junction` reads the generated site). `junction_tally_on`
+(`parcel_slot/shop_tests.rs`, generalised from the shops' tally) checks it pose by pose on free
+land, single parcels and the joined plots they start: on the grid town's industrial land 2 poses
+of each factory, none refused; on the corner scenes (a cross street at 0, 10 and 25 m) 4 poses of
+each, none refused. On the benchmark city painted industrial low: machinery 399 poses, 7 refused
+at the junction (1.8 %), 298 placed; food processing 170 poses, 3 refused (1.8 %), 96 placed (the
+rest refused by the site solve's other checks).
+
+**Slope limits** (`generated_factory_slope_record`, debug, 1.3 s; the steepest whole per cent,
+the next refused; 18.3's fixture street; authored from `parcel_slot/tests.rs`):
+
+| Factory | Along, generated (authored lot) | Across, rising and falling, generated (authored lot) | Limited by |
+| --- | --- | --- | --- |
+| `machinery_factory_1` | 2 % (15 %) | 29 % (30 %) | the setback ramp (`SetbackRampTooSteep`) both ways |
+| `food_processing_factory_1` | 1 % (11 %) | 28 % (30 %) | the setback ramp both ways |
+
+Along the street both lose most, for the docked shops' cause (21.16): the court's aisle and the
+truck lane are setback ramps of 3.75 m that meet the climbing road 26.25 m apart (machinery: the
+aisle's middle at 20.98 m, the gate at 47.23 m of `R`) and 33.65 m apart (food: 39.88 m and 6.23
+m), and one pad serves both. Across, the pads are deeper than the authored ones (the court's
+paving from the setback run, 21.14) and lose 1 and 2 points. Nothing changed for slopes.
+
+**Growth on joined plots** (by counters, no timing; `generated_factory_scan_record_on_the_benchmark_city`,
+debug, 5 min 7 s, and the same record on the base commit with authored sites, 5 min 46 s;
+19.21's method: the 30,000-resident benchmark city, every one of its 630 blocks painted
+industrial low, the industrial zone slot's scan). Free parcels 2,097 (the city's cell buildings
+hold the rest). Factory candidates offered on parcels: **317 with generated plots** (machinery
+275, food processing 42) against **400 with authored sites** (machinery 266, food processing
+134): the recipes need more land (21.14's price list). The scan on single parcels tries the same
+work before and after: 2,097 parcels, 4,194 assets tried, 4,194 poses placed, 2.00 a parcel (two
+distinct needs either way); a parcel that holds neither alone asks the book for the joined plot
+of the need, as authored factories did (10.1, 19.21), now the recipe rectangle. Each pose is one
+`rect_fit_room` and the attachment, as a `rect_fit` and the attachment were.
+
+**No allocation added to the hour's work** (P13g2-6), by reading: the readers in the hour's work
+are `demand_site_entrance_reusing` (`Site::generated` borrows; the layout need is integers) and
+growth's checks (`AssetPlots::plot_on`: `plot_industry_on`, which is `IndustryLayout::make`,
+integers, and one `rect_fit_room` in the scan's reused scratch). `IndustryPlot::read` runs once
+per asset at registration: `O(parts + anchors + wall points + places)`.
+
+**Deliveries** (the painted town, `generated_industry_cases.rs`; the base commit with the same
+schedule on a scratch build, not kept). The food factory is set on the town's industrial land
+first, then the town grows 12 hours and is observed 72 hours:
+
+| | Generated plots | Authored sites (base) |
+| --- | --- | --- |
+| Factories | food 1, machinery 3 | food 1, machinery 4 |
+| Places | food 10, machinery 4 | food 8, machinery 6 |
+| Most cars parked on them at an hour's end | 8 (7 after the merge of round P13s) | 9 |
+| Trucks that held a dock | food 5, machinery 12 | food 5, machinery 16 |
+| Inputs delivered | food 3, machinery 9 | food 3, machinery 12 |
+| Outputs taken | food 2, machinery 3 | food 1, machinery 4 |
+
+A machinery factory takes three inputs and gives one output in both (one factory fewer stands on
+generated plots: the recipe rectangle, 53.5 x 43.6 m against 50 x 40 m, leaves no fourth plot of
+its size on the town's land); the food factory takes the same three inputs and gives one more
+output, the town's demand being that of a smaller town. After the merge of round P13s (its houses
+on their own forms) the run gives the same factories, trucks and freight. Trucks back into the side bay from the
+aisle point and leave forward by the lane, as the dock is published (`tail_in`).
+
+**Tests** (debug; no Godot needed):
+
+- `parcel_slot/industry_tests.rs`: `every_factory_stands_on_a_generated_plot_flat`;
+  `every_factory_stands_on_its_slopes_and_is_refused_steeper` (each factory at its limit, one per
+  cent steeper refused `SetbackRampTooSteep`); `a_factory_takes_no_land_whose_gate_falls_in_a_junction_mouth`;
+  the ignored `generated_factory_slope_record`.
+- `plot/industry/plot.rs`: `a_factory_with_a_loading_door_on_each_side_face_is_refused_in_words`.
+- `nodes/sim/core/scenario/generated_industry_cases.rs`:
+  `a_painted_town_keeps_its_factories_on_generated_plots_and_supplies_them` (above; every hour
+  each factory on a generated plot and `generated` checked; a save and a load and six hours beside
+  the running game, `continue_alike`; the borders checked; an asset reload, every factory's
+  choice, pose, site client, entrance and way equal to the bit; each factory by
+  `check_generated_plot`; on 1 worker and on 8, equal in everything);
+  `a_factory_keeps_one_hedge_on_each_line_it_shares_with_a_factory_or_a_shop` (two factories side
+  by side on a street zoned for industry, each on the plot the book gives it, in both build orders,
+  215 modules on shared lines; a machinery factory and a kiosk across the industry and shop land's
+  5 mm seam, in both orders on the same land; every border checked after each build and removal;
+  the records and the hedge equal after a save and a load; no hedge left).
+- `growth_tests.rs`: the ignored `generated_factory_scan_record_on_the_benchmark_city`.
+
+**The save** stays format 137: a factory's byte is 0. The second save after a load is byte-equal
+(the town test's `continue_alike`; the probe below).
+
+**Products to the bit** (P13g2-5). Round P13b's probe `site_source_products` (126 digests), run on
+the base commit `1a044c2ce` and on this branch before the merge of round P13s, 1 and 8 workers:
+the cell town's 16 digests a run (its save and its second save included), the parking fixture's
+zoned city's 12 and the populated city's 19 equal; 14 of the painted town's 16 changed, since its
+factories now stand on generated plots (buildings, docks, entrances, freight gates, hours, loaded
+sites, lot edges, parking counts, places, rejections, save, sites, walk ways, yards); 1 and 8
+workers equal for every digest; every second save after a load byte-equal. The house and shop
+tests pass unchanged but for the painted town's set food factory (below).
+
+**Changed expectations, with causes** (none of a cell lot or an explicit site):
+
+- `vegetation_api/painted_land/yard_tests.rs` `KINDS`: the factories' grades on parcels are the
+  generated plots' (2 and 1 % along, 29 and 28 % across).
+- `parcel_slot/tests.rs` `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper`: no
+  code change; the factories' parcel verdicts are no longer compared with their lots' (the land
+  use has a recipe), as round P13e2 did for shops.
+- The painted town (`GrowthScenario::painted_town`): on generated plots each of its four
+  industrial strips holds one factory, and growth's deterministic draw (the selection key of land
+  and generation) gives all four to the machinery factory; the town then stops at 16 jobs and 11
+  households, before a shop grows (authored: 5 factories, 41 jobs). Three tests that need the
+  town's food and jobs set the food factory first (`with_food_factory`, as a queued spawn would
+  stand it): `parcel_cases.rs` `a_painted_town_grows_on_parcels_of_every_land_use` (with it, 16
+  households, 37 jobs, a shop on day 9; the set factory is not one of the queued lands its joined
+  check reads), `parcel_save_cases.rs` `a_painted_town_saved_at_any_moment_continues_as_the_running_game`
+  (without it no spawn is queued after the first day), and `generated_shop_cases.rs`'s town test
+  (without it no truck came to the grocery's dock).
+- `generated_plot_cases.rs` `a_road_edit_beside_generated_plots_moves_no_standing_drive`: the
+  standing drives are compared by built id; a removal moves the last building, now a factory with
+  a plot choice, into the removed one's index. `generated` gives a third list, the factories.
+- `shop_tests.rs`: `junction_tally` is `junction_tally_on` for the shops; `generated_shop_cases.rs`:
+  `force_shop` is `force_on` for the shops.
+
+**Decided for review.**
+
+1. The three industrial densities take the recipe (the brief's "all three industrial densities'
+   land"); no shipped asset is of medium or high industrial density.
+2. An asset with a loading door on each side face is refused at registration (`TwoSideDocks`),
+   not grown with one dock proven; `dock_ways` unchanged (above).
+3. The places from the shipped catalog's workers (machinery 4, food processing 10, against the
+   authored lots' 6 and 8).
+4. The painted town's tests that need its food and jobs set the food factory first (above). The
+   other option is a painted town with more industrial land, which moves every painted-town test.
+5. The along-street slope limits (2 and 1 %): recorded, not changed; a later round answers slopes
+   for shops and industry together (21.16's decided-for-review 5).
+
+**What the player sees.** Factories grown on painted industrial land stand on joined plots, in a
+low hedge on the plot's border, behind an asphalt court of places entered by a 6 m aisle from the
+street, with a concrete path along the factory's face; beside the factory a 4.5 m truck lane runs
+from the kerb to a square turning yard by the loading door, into whose bay trucks back. Workers
+park in the court and walk to the door. To try: paint industrial land on flat ground with room for
+plots about 54 x 44 m (machinery) and 64 x 49 m (food processing); on a street climbing more than
+1 or 2 % the factories do not grow there.
+
+**Left.** The factories' slope limits along the street (decided for review 5). Two side doors in
+the game (`dock_ways`, above).
+
 ### 21.18 As built: round P13s
 
 **Status (round P13s, 2026-12-08, branch `parcel-13s`, for review).** Houses on generated plots
@@ -15139,16 +15323,19 @@ same LFS objects). The row house states six entrances (`main` on the facts' main
 the grocery and both factories a loading door each, the pharmacy and the other shops none. Grown on
 flat parcels (`doors_tests.rs` `the_doors_pack_grows_on_parcels`): the house (1 place), kiosk (2),
 barber (4), pharmacy (6 places, no dock: the kerb stop) and grocery (15 places, its dock at the
-recessed door) on generated plots proven as P13c and P13e2 prove theirs; the row house and both
-factories, whose land uses have no row in `RECIPES` on this branch, on no site of their own; both
-factories' doors give the industry recipe its side apron (`the_drafted_factories_take_their_side_aprons`).
+recessed door) and, after round P13g2's merge, the machinery factory (4 places, its dock at the
+side loading door) and the food factory (10 places, its dock) on generated plots proven as P13c,
+P13e2 and P13g2 prove theirs; the row house, whose land use has no recipe yet, on no site of its
+own (`the_drafted_factories_take_their_side_aprons` checks the factories' inputs alone). A draft for
+industrial land now finds the industry recipe: its report says "generated", it writes no site and
+is asked for no parking (`an_industrial_draft_writes_no_site_and_is_asked_for_no_parking`).
 
 **The tool.** `metrum-asset plot <asset> [--json] [--out DIR] [--scale PX]`: the asset registered as
 the game registers it, its recipe's plot on five samples sized to its rectangle `R` (plain, corner
 with its curb return, a curved frontage, just large enough, much larger; the kernel's test shapes)
 by `AssetPlots::plot_on`, each sample's rectangle, pose, choice, anchors, surfaces and ways, or the
-refusal in plain words; an industrial-low asset by the industry recipe's own entry until its row is
-in `RECIPES` (`in_game: false`). `--out` draws a plan a sample. `check` gains `doors` (who lays out
+refusal in plain words (`PlotRefusal::words`, the industry recipe's included since round P13g2).
+`--out` draws a plan a sample. `check` gains `doors` (who lays out
 the site, the entrances against the households, each loading door stated or read from a bay, each
 door's distance to the wall); it never asked for an authored site, and the nine assets of the
 new form are `ready`, each with the walk plan's warning that its main entrance has no paved way

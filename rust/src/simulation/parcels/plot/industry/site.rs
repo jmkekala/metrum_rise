@@ -33,7 +33,8 @@ impl IndustryLayout {
     /// the car Driveways `aisle` by aisle, the freight Driveways `gate` ([`LANE_MM`] wide) in
     /// [`IndustryLayout::docks`]' order, the places `0 .. m`, the bays `dock` in the same order
     /// (3,500 by 8,000, `stand = tail_in`, no route, no exit: the lot proof's stage A). A way's
-    /// point equal to the one before it is left out. Allocates the site's lists; O(places +
+    /// point equal to the one before it is left out; a way's door end is the main entrance's own
+    /// position. Allocates the site's lists; O(places +
     /// columns).
     pub fn to_site(&self, factory: &IndustryInputs) -> ShopSite {
         let need = self.need();
@@ -83,20 +84,30 @@ impl IndustryLayout {
         let mut rects = Vec::new();
         self.surfaces(&mut rects);
         let surfaces = rects.iter().map(|s| site_surface(&need, s)).collect();
+        // A way's door end is the main entrance's own position, not its millimetre reading:
+        // the walkers' way starts where the entrance cache puts the door, bit for bit
+        // (`walk_ways.rs`), as the house and shop recipes do (round P13g2).
+        let entrance = &factory.main.entrance;
+        let door = [entrance.position[0], entrance.position[2]];
         let first_place = 1 + u32::from(aisles) + docks as u32;
         let stop_ways = (0..self.places())
             .map(|i| {
-                (
-                    first_place + u32::from(i),
-                    site_way(&need, &self.stop_way(i)),
-                )
+                let mut way = site_way(&need, &self.stop_way(i));
+                if let Some(last) = way.last_mut() {
+                    *last = door;
+                }
+                (first_place + u32::from(i), way)
             })
             .collect();
+        let mut door_way = site_way(&need, &self.door_way());
+        if let Some(first) = door_way.first_mut() {
+            *first = door;
+        }
         ShopSite {
             lot: site_lot(&need),
             anchors,
             surfaces,
-            door_way: Some(site_way(&need, &self.door_way())),
+            door_way: Some(door_way),
             stop_ways,
         }
     }

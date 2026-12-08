@@ -29,11 +29,12 @@
 //! truck's square turn envelope stands), the stop. No authored route, no exit (the truck backs in,
 //! `tail_in`, and leaves forward the way it came). Nothing is chosen and nothing is saved beyond
 //! the built parcel's rectangle. Integers throughout; the float reads are in
-//! [`IndustryInputs::read`] and the one conversion out in [`IndustryLayout::to_site`]. Nothing the
-//! running game calls reads this yet.
+//! [`IndustryInputs::read`] and the one conversion out in [`IndustryLayout::to_site`]. The running
+//! game reads a factory's plot through [`IndustryPlot`], made once per asset (round P13g2, 21.17).
 
 mod inputs;
 mod layout;
+mod plot;
 #[cfg(test)]
 mod price;
 mod site;
@@ -42,6 +43,7 @@ mod tests;
 
 pub use inputs::IndustryInputs;
 pub use layout::{DockFace, IndustryDock, IndustryLayout};
+pub use plot::IndustryPlot;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
 use super::super::rect::{RectScratch, rect_fit_room};
@@ -86,6 +88,37 @@ pub enum IndustryRefusal {
     NoFit,
     /// The walk from the door to the box's face crosses a wall.
     NoWalk,
+    /// A loading door on each side face: the recipe lays both yards, but the game's dock proof
+    /// proves one arrival gate a building (`dock_ways`), so the game refuses the asset
+    /// ([`IndustryPlot::read`]; 21.14 rule 8).
+    TwoSideDocks,
+}
+
+impl IndustryRefusal {
+    /// The refusal in plain words, as `metrum-game query lots` gives it.
+    pub fn words(self) -> &'static str {
+        match self {
+            IndustryRefusal::NotAFactory => "not a building with a frontage on an axis",
+            IndustryRefusal::NoBox => "no model box to place",
+            IndustryRefusal::NoDoor => "no single main entrance",
+            IndustryRefusal::SideDoor => "the main door does not open on the front face",
+            IndustryRefusal::LoadingDoor => {
+                "a loading door the industry recipe does not serve (two on one face, one on the \
+                 front face with another, behind its face, wider than a bay, or too near the main \
+                 door)"
+            }
+            IndustryRefusal::BackDoor => "a loading door on the back face",
+            IndustryRefusal::Court => {
+                "the court of places is wider than the building between two side yards"
+            }
+            IndustryRefusal::Workers => "no workers, or more than 255",
+            IndustryRefusal::NoFit => "the recipe rectangle fits no place at the frontage",
+            IndustryRefusal::NoWalk => "the walk from the door crosses a wall",
+            IndustryRefusal::TwoSideDocks => {
+                "a loading door on each side face: the game proves one truck gate a building"
+            }
+        }
+    }
 }
 
 /// A factory's plot on a plot of land: the layout, and where it stands (`R`, its saved form and

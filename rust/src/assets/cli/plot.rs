@@ -3,9 +3,8 @@
 //! `metrum-asset plot` (`PARCEL-13` round P13f, `docs/parcels.md` sections 21.5 and 21.6): an
 //! asset's generated plot on five sample parcels, through the game's own Rust. The asset is
 //! registered as the game registers it (its plots made once, `AssetPlots::read`) and each sample
-//! is laid out by `AssetPlots::plot_on`, the call growth's legality test and placement make; an
-//! industrial-low asset, whose land use has no row of `RECIPES` yet, by the industry recipe's
-//! own entry (`plot_industry_on`), said so in the report. Read only, but for the images.
+//! is laid out by `AssetPlots::plot_on`, the call growth's legality test and placement make (the
+//! house, shop and industry recipes, `RECIPES`). Read only, but for the images.
 //!
 //! The samples are the kernel's test shapes (`simulation/parcels/plot/tests.rs`), sized to the
 //! recipe rectangle `W x D`: a plain parcel, a corner parcel with its curb return, a curved
@@ -20,9 +19,6 @@ use crate::assets::asset::PlotNeed;
 use crate::assets::{Anchor, AnchorType, AssetEntry, AssetRegistry, SiteSurfaceMaterial};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot};
-use crate::simulation::parcels::plot::industry::{
-    IndustryInputs, IndustryLayout, IndustryRefusal, plot_industry_on,
-};
 use crate::simulation::parcels::plot::{AssetPlots, PlotSite};
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::{BlockInput, Point};
@@ -85,28 +81,6 @@ pub(super) fn samples(w: i64, d: i64) -> Vec<(&'static str, Vec<Point>, Vec<bool
     ]
 }
 
-// The recipe that lays out `entry` and its plots or why it refuses, for the report.
-enum Recipe {
-    Game(Box<AssetPlots>),
-    Industry(Box<IndustryInputs>),
-}
-
-// The industry recipe's refusal in plain words (`IndustryRefusal`'s documentation).
-fn industry_words(refusal: IndustryRefusal) -> &'static str {
-    match refusal {
-        IndustryRefusal::NotAFactory => "not a building with a frontage on an axis",
-        IndustryRefusal::NoBox => "no model box to place",
-        IndustryRefusal::NoDoor => "no single main entrance",
-        IndustryRefusal::SideDoor => "the main entrance does not open on the front face",
-        IndustryRefusal::LoadingDoor => "a loading door the recipe does not serve",
-        IndustryRefusal::BackDoor => "a loading door on the back face",
-        IndustryRefusal::Court => "the court is wider than the building with an apron on each side",
-        IndustryRefusal::Workers => "no workers, or more than 255",
-        IndustryRefusal::NoFit => "the recipe rectangle fits no place at the frontage",
-        IndustryRefusal::NoWalk => "the walk from the door crosses a wall",
-    }
-}
-
 /// The asset registered as the game registers it: its manifest as the editor's export writes
 /// it, each part's imported bounds from its model, its walls and plots made by `register`.
 pub(super) fn registered(asset: &Asset) -> Result<AssetEntry, String> {
@@ -129,30 +103,14 @@ fn land_use(entry: &AssetEntry) -> Option<LandUse> {
     LandUse::of(building.zone_type?, building.density_key().unwrap_or("low"))
 }
 
-// The recipe serving `entry`: the game's (`AssetPlots`), else on industrial-low land the industry
-// recipe's own entry; `Err` with the refusal's words, `Ok(None)` for no recipe at all.
-fn recipe(entry: &AssetEntry) -> Result<Option<(String, Recipe)>, String> {
-    if let Some(plots) = entry.plots.clone() {
-        let plots = plots.map_err(|refusal| refusal.words().to_owned())?;
-        return Ok(Some((
-            format!("{:?}", plots.recipe()).to_lowercase(),
-            Recipe::Game(plots),
-        )));
-    }
-    if land_use(entry) != Some(LandUse::IndustrialLow) {
-        return Ok(None);
-    }
-    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog()?;
-    let workers = crate::simulation::buildings::allocator::BuildingAllocator::worker_capacity_of(
-        Some(entry),
-        &catalog,
-    );
-    let inputs = IndustryInputs::read(entry, workers.unwrap_or(0))
-        .map_err(|refusal| industry_words(refusal).to_owned())?;
-    Ok(Some((
-        "industry".to_owned(),
-        Recipe::Industry(Box::new(inputs)),
-    )))
+// The plots of the recipe serving `entry` (made at its registration); `Err` with the refusal's
+// words, `Ok(None)` for a land use without a recipe.
+fn recipe(entry: &AssetEntry) -> Result<Option<Box<AssetPlots>>, String> {
+    entry
+        .plots
+        .clone()
+        .transpose()
+        .map_err(|refusal| refusal.words().to_owned())
 }
 
 fn need_json(need: PlotNeed) -> Value {
@@ -205,7 +163,7 @@ fn placed_json(placed: &PlacedSite) -> Value {
     })
 }
 
-/// The report: `{asset, land_use, recipe, in_game, refusal, need, samples: [{name, polygon,
+/// The report: `{asset, land_use, recipe, refusal, need, samples: [{name, polygon,
 /// front, verdict, refusal?, placed?, choice?, line?, top?, site?}]}`; polygons in the block's
 /// frame from [`ORIGIN`], millimetres.
 pub(super) fn report(asset: &Asset) -> Result<Value, String> {
@@ -214,13 +172,12 @@ pub(super) fn report(asset: &Asset) -> Result<Value, String> {
         "asset": asset.qualified_id(),
         "land_use": land_use(&entry).map(|u| format!("{u:?}")),
         "recipe": Value::Null,
-        "in_game": false,
         "refusal": Value::Null,
         "need": Value::Null,
         "samples": [],
     });
-    let (name, recipe) = match recipe(&entry) {
-        Ok(Some(found)) => found,
+    let plots = match recipe(&entry) {
+        Ok(Some(plots)) => plots,
         Ok(None) => {
             out["refusal"] = json!("its land use has no recipe: it keeps its authored site");
             return Ok(out);
@@ -230,12 +187,8 @@ pub(super) fn report(asset: &Asset) -> Result<Value, String> {
             return Ok(out);
         }
     };
-    out["recipe"] = json!(name);
-    out["in_game"] = json!(matches!(recipe, Recipe::Game(_)));
-    let need = match &recipe {
-        Recipe::Game(plots) => plots.need(),
-        Recipe::Industry(inputs) => IndustryLayout::make(inputs).need(),
-    };
+    out["recipe"] = json!(format!("{:?}", plots.recipe()).to_lowercase());
+    let need = plots.need();
     out["need"] = need_json(need);
     let mut scratch = RectScratch::default();
     let streets = BlockInput::default();
@@ -247,24 +200,9 @@ pub(super) fn report(asset: &Asset) -> Result<Value, String> {
             front: &front,
         };
         let mut row = json!({"name": sample, "polygon": polygon, "front": front});
-        let found = match &recipe {
-            Recipe::Game(plots) => plots
-                .plot_on(&plot, &streets, KEY, GENERATION, &mut scratch)
-                .and_then(|on| Some((on, plots.site(on.choice)?.clone()))),
-            Recipe::Industry(inputs) => {
-                plot_industry_on(&plot, inputs, &mut scratch)
-                    .ok()
-                    .map(|land| {
-                        let on = crate::simulation::parcels::plot::PlotOn {
-                            placed: land.placed,
-                            choice: crate::simulation::parcels::plot::PlotChoice::NONE,
-                            line: 0,
-                            top: 0,
-                        };
-                        (on, land.layout.to_site(inputs))
-                    })
-            }
-        };
+        let found = plots
+            .plot_on(&plot, &streets, KEY, GENERATION, &mut scratch)
+            .and_then(|on| Some((on, plots.site(on.choice)?.clone())));
         match found {
             Some((on, site)) => {
                 row["verdict"] = json!("placed");
@@ -297,13 +235,8 @@ pub(super) fn text(report: &Value) -> String {
     let need = &report["need"];
     let _ = writeln!(
         out,
-        "  {} recipe{}: R {:.3} x {:.3} m",
+        "  {} recipe: R {:.3} x {:.3} m",
         report["recipe"].as_str().unwrap_or_default(),
-        if report["in_game"] == true {
-            ""
-        } else {
-            " (not yet in the game's RECIPES)"
-        },
         need["width_mm"].as_f64().unwrap_or(0.0) / 1000.0,
         need["depth_mm"].as_f64().unwrap_or(0.0) / 1000.0
     );
@@ -496,7 +429,7 @@ mod tests {
 
     /// Bar P13f-4: the tool's plot on each sample is the game's (`AssetPlots::plot_on` on the
     /// same polygon, the site of its choice) for a house, a shop with a loading door and one
-    /// without, and a factory (the industry recipe's own entry); a refusal is in plain words.
+    /// without, and a factory; one millimetre less than `R` is refused.
     #[test]
     fn the_plot_on_each_sample_is_the_games() {
         for (id, kind, docks) in [
@@ -527,23 +460,11 @@ mod tests {
                     front,
                 };
                 let mut scratch = RectScratch::default();
-                let (placed, site) = match entry.plots.as_ref() {
-                    Some(Ok(plots)) => {
-                        let on = plots
-                            .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
-                            .unwrap();
-                        (on.placed, plots.site(on.choice).unwrap().clone())
-                    }
-                    _ => {
-                        let catalog =
-                            crate::simulation::economy::definitions::load_runtime_economy_catalog()
-                                .unwrap();
-                        let workers = crate::simulation::buildings::allocator::BuildingAllocator::worker_capacity_of(Some(&entry), &catalog).unwrap();
-                        let inputs = IndustryInputs::read(&entry, workers).unwrap();
-                        let land = plot_industry_on(&plot, &inputs, &mut scratch).unwrap();
-                        (land.placed, land.layout.to_site(&inputs))
-                    }
-                };
+                let plots = entry.plots.as_ref().unwrap().as_ref().unwrap();
+                let on = plots
+                    .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
+                    .unwrap();
+                let (placed, site) = (on.placed, plots.site(on.choice).unwrap().clone());
                 assert_eq!(row["verdict"], "placed", "{id} {name}");
                 assert_eq!(row["placed"], placed_json(&placed), "{id} {name}");
                 assert_eq!(row["site"], site_json(&site), "{id} {name}");
@@ -562,15 +483,10 @@ mod tests {
                 front: &front,
             };
             let mut scratch = RectScratch::default();
-            let refused = match (entry.plots.as_ref(), super::recipe(&entry).unwrap()) {
-                (Some(Ok(plots)), _) => plots
-                    .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
-                    .is_none(),
-                (_, Some((_, Recipe::Industry(inputs)))) => {
-                    plot_industry_on(&plot, &inputs, &mut scratch) == Err(IndustryRefusal::NoFit)
-                }
-                _ => false,
-            };
+            let plots = entry.plots.as_ref().unwrap().as_ref().unwrap();
+            let refused = plots
+                .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
+                .is_none();
             assert!(refused, "{id}: one millimetre less than R");
         }
         // the row house's land use has no recipe: said in words

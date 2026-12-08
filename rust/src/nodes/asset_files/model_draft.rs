@@ -844,6 +844,32 @@ mod tests {
         assert!(!published.contains("worker_capacity"), "{published}");
     }
 
+    // `PARCEL-13` rounds P13f and P13g2: a draft for industrial land, which has a recipe, says its
+    // site is generated, writes none, and is asked for no parking.
+    #[test]
+    fn an_industrial_draft_writes_no_site_and_is_asked_for_no_parking() {
+        let mut fixture = Fixture::new();
+        fixture.sidecar["dwellings"] = json!(0);
+        fixture.sidecar["doors"][0]["height_m"] = json!(2.1);
+        fixture.write_sidecar();
+        let mut role = fixture.role();
+        role["zone_type"] = json!("industrial");
+        role["asset_id"] = json!("building.industrial.works");
+        role["economy_profile"] = json!("food_processor_basic");
+        let (exit, report) = run_fixture(&fixture, role, false);
+        assert_eq!(exit, 0, "{report:#}");
+        assert!(report["draft"]["site"].as_str().unwrap().starts_with("generated"), "{report:#}");
+        assert!(!report["acceptance"]["warnings"].to_string().contains("parking"), "{report:#}");
+        let published = fs::read_to_string(
+            fixture.root.join("copy").join(PACK).join("assets/building.industrial.works/asset.toml"),
+        )
+        .unwrap();
+        let manifest = crate::assets::AssetManifest::from_str(&published).unwrap();
+        assert!(manifest.site_surfaces.is_empty(), "{published}");
+        assert!(manifest.anchors.iter().all(|a| a.anchor_type == crate::assets::AnchorType::Entrance
+            || a.anchor_type == crate::assets::AnchorType::LoadingDoor), "{published}");
+    }
+
     #[test]
     fn check_runs_the_acceptance_check_on_the_existing_asset_and_writes_nothing() {
         let mut fixture = Fixture::new();
