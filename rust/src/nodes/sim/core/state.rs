@@ -269,6 +269,10 @@ pub struct SimCore {
     pub(crate) undo_stack: VecDeque<SimulationSnapshot>,
     /// Forward snapshots for consecutive undos of gameplay terrain strokes.
     pub(crate) terrain_redo: Vec<SimulationSnapshot>,
+    /// Whether the last undo took back an edit that has no redo (a road edit, a bulldoze, a cell
+    /// gesture), which ended the redo history (`UI-18`): a redo with nothing to redo then says
+    /// so. Cleared by a new edit, by an undo that can be redone and by a new world. Never saved.
+    pub(crate) redo_ended: bool,
     /// The last undo group id handed out (`ROAD-112` round F): every pushed record takes a fresh
     /// one unless a batch holds `undo_batch_group` open.
     pub(crate) undo_group_counter: u64,
@@ -495,6 +499,7 @@ impl SimCore {
             debug_household_admissions_since_daily: 0,
             undo_stack: VecDeque::new(),
             terrain_redo: Vec::new(),
+            redo_ended: false,
             undo_group_counter: 0,
             undo_batch_group: None,
             world_lake_fills: Vec::new(),

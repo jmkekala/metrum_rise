@@ -18,6 +18,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 // The undo history keeps this many groups: actions, a batch commit counting once.
 const UNDO_GROUP_CAP: usize = 30;
 
+/// The player's line for a redo after an undo that ended the redo history (`UI-18`).
+pub(crate) const REDO_ENDED: &str =
+    "Nothing to redo: the last undo took back an edit that cannot be redone";
+
 /// What an undo or a redo did (round X1, `docs/parcels.md` 19.27): the simulation thread answers
 /// the bridge with it, and a refusal's reason is shown to the player in one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +30,10 @@ pub(crate) enum UndoOutcome {
     Done,
     /// Nothing to undo or redo.
     Nothing,
+    /// Nothing to redo, because the last undo took back an edit that has no redo (a road edit, a
+    /// bulldoze, a cell gesture) and so ended the redo history (`UI-18`): said to the player,
+    /// where a plain [`Self::Nothing`] is silent.
+    RedoEnded,
     /// The edit's record no longer matches the city: nothing changed and the record stays where
     /// it was.
     Refused(UndoRefusal),
@@ -57,8 +65,10 @@ pub(crate) enum UndoRefusal {
 impl UndoOutcome {
     /// The player's line for a refusal, `None` otherwise: the one place its wording is decided.
     pub(crate) fn refusal_text(self, redo: bool) -> Option<String> {
-        let UndoOutcome::Refused(refusal) = self else {
-            return None;
+        let refusal = match self {
+            UndoOutcome::Refused(refusal) => refusal,
+            UndoOutcome::RedoEnded => return Some(REDO_ENDED.to_owned()),
+            UndoOutcome::Done | UndoOutcome::Nothing => return None,
         };
         let verb = if redo { "redo" } else { "undo" };
         let why = match refusal {
@@ -356,6 +366,7 @@ impl SimCore {
             self.pop_oldest_undo_group();
         }
         self.terrain_redo.clear();
+        self.redo_ended = false;
         self.undo_stack.push_back(snapshot);
     }
 
@@ -760,6 +771,8 @@ impl SimCore {
             } else if !paint {
                 self.terrain_redo.clear();
             }
+            // an edit with no redo was taken back: the redo history ends here, and a redo says so
+            self.redo_ended = self.terrain_redo.is_empty();
             UndoOutcome::Done
         })
     }
@@ -778,7 +791,11 @@ impl SimCore {
         self.adopt_pending_cell_lots();
         crate::thread_pools::install(|| {
             let Some(forward) = self.terrain_redo.pop() else {
-                return UndoOutcome::Nothing;
+                return if self.redo_ended {
+                    UndoOutcome::RedoEnded
+                } else {
+                    UndoOutcome::Nothing
+                };
             };
             if let Some(SimulationRuntimeSnapshot::ParcelPaint(step)) = &forward.runtime {
                 self.apply_paint_step(step, true);

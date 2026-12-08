@@ -74,6 +74,8 @@ func _run() -> void:
 	_fixture = fixture
 	await _load_town()
 	await _test_refused_undo()
+	await _load_town()
+	await _test_redo_ended()
 	_finish()
 
 func _load_town() -> void:
@@ -110,12 +112,13 @@ func _send(event: InputEvent) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
-func _key(keycode: Key, ctrl := false) -> void:
+func _key(keycode: Key, ctrl := false, shift := false) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = keycode
 		event.pressed = pressed
 		event.ctrl_pressed = ctrl
+		event.shift_pressed = shift
 		_send(event)
 	await process_frame
 
@@ -182,6 +185,24 @@ func _flag_until_a_building_goes() -> void:
 		if _buildings() < before:
 			return
 	_expect(false, "the no-build flag takes a building among %d" % before)
+
+# `UI-18`: a road edit has no redo, and its undo ends the redo history: Ctrl+Shift+Z after it
+# says so on the notice instead of doing nothing silently.
+func _test_redo_ended() -> void:
+	var start := _buildings()
+	if not await _commit_stroke():
+		return
+	var shown: int = _notice.shown_count
+	await _undo()
+	_expect(_buildings() == start and _notice.shown_count == shown, "the road's undo is accepted and shows nothing")
+	await _key(KEY_Z, true, true)
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while _notice.is_processing() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	await _frames(2)
+	_expect(_notice.shown_count == shown + 1 and _notice.text().begins_with("Nothing to redo"), "a redo after a road's undo says the history ended: %d, '%s'" % [_notice.shown_count - shown, _notice.text()])
+	_expect(_buildings() == start, "and changes nothing: %d of %d" % [_buildings(), start])
+	print("parcel_paint_notice_test redo ended: '%s'" % _notice.text())
 
 # Bar X1-4.
 func _test_refused_undo() -> void:

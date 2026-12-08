@@ -187,14 +187,35 @@ fn undoing_past_the_zoning_into_a_road_edit_ends_the_redo_history() {
     for _ in 0..4 {
         assert_eq!(
             core.redo_with_outcome(),
-            UndoOutcome::Nothing,
-            "the redo history ended"
+            UndoOutcome::RedoEnded,
+            "the redo history ended, and the redo says so (`UI-18`)"
         );
         assert!(
             state(&mut core) == after,
             "a redo that does nothing changes nothing"
         );
     }
+    // the player's line for it, and its end: a new edit starts a history with nothing to redo,
+    // and a redo there is silent again
+    assert_eq!(
+        UndoOutcome::RedoEnded.refusal_text(true).as_deref(),
+        Some(crate::nodes::sim::undo::REDO_ENDED)
+    );
+    assert_eq!(UndoOutcome::Nothing.refusal_text(true), None);
+    assert_eq!(
+        gesture(
+            &mut core,
+            DragControl::Street,
+            HOUSES,
+            &[(-140.0, -147.0), (-60.0, -147.0)]
+        ),
+        1
+    );
+    assert_eq!(core.redo_with_outcome(), UndoOutcome::Nothing, "a new edit");
+    // an undo that can be redone keeps the history, and after its redo nothing is left, silently
+    assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
+    assert_eq!(core.redo_with_outcome(), UndoOutcome::Done);
+    assert_eq!(core.redo_with_outcome(), UndoOutcome::Nothing);
 }
 
 // A step of the matrix: its name, the state before it and after it, and whether it is a zoning
@@ -336,8 +357,8 @@ fn every_gesture_undoes_and_redoes_among_road_edits_and_buildings() {
             let now = state(&mut core);
             assert_eq!(
                 core.redo_with_outcome(),
-                UndoOutcome::Nothing,
-                "{name}: no redo"
+                UndoOutcome::RedoEnded,
+                "{name}: no redo, said to the player"
             );
             assert!(state(&mut core) == now);
         }
