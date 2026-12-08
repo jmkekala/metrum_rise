@@ -834,6 +834,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   generated plots designed on paper: a house's drive, place, walk and border made on its parcel by
   fixed integer steps, the building's contract cut to doors, loading doors, capacities and
   economy, and eight build rounds with houses playable after the third; nothing built.
+  Round P13a (2026-12-08, for review; [`parcels.md` 21.10](parcels.md#2110-as-built-round-p13a)):
+  the house recipe built as pure code, nothing wired; the recipe rectangles hold a house on more
+  house parcels than the authored lots do (86.9 % against 67.2 % on the test blocks, 99.2 %
+  against 81.0 % in the city).
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
