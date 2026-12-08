@@ -3,7 +3,10 @@
 ## Zoning tool (`PARCEL-09`, `docs/parcels.md` section 20.6, round F3): pointer events to the
 ## zoning bridge and nothing else. Two controls: Street (the default: the press takes the street
 ## side nearest it, the drag zones the stretch of curb between the press and the pointer, a click
-## recolours a parcel within its cut) and Block (a click inside a block zones each of its sides).
+## recolours a parcel within its cut) and Block (a click inside a block zones the unzoned curb
+## nearest it, round F7). While Ctrl is held the Street control acts as Block (`control_in_force`):
+## its hover and press are the Block's; a gesture keeps the control it was pressed with, so Ctrl
+## going down or up mid-drag changes nothing. Ctrl+Z and Ctrl+Shift+Z stay the undo's and redo's.
 ## The value is a code of `paint_values` (0 erase, 1 to 9 the land uses, 10 keep empty). Every
 ## pointer move goes to Rust, which answers with the stretch, its curb line and whether the
 ## release would write (`SimulationNode.paint_begin`); the release commits it as one undo step. Escape, right-click, a change of control or value, a
@@ -77,6 +80,8 @@ var _pending := false
 var _move_waiting := false
 var _rest := Timer.new()
 var _hovering := false
+# Ctrl as the last pointer or key event gave it (round F7).
+var _ctrl := false
 # The pointer's place in the viewport as its last event gave it: the place each event happened,
 # which is where the window's pointer is for a player and where a synthetic event puts it (the
 # stills' pointer views, `docs/agent_tools.md` "Stills"); none until an event comes.
@@ -112,6 +117,13 @@ func set_value(code: int) -> void:
 		cancel()
 	value = code
 
+## The control a press or a hover takes now: the chosen one, or Block while Ctrl is held with
+## Street chosen (round F7). Not a choice: the chosen control and its tile stay.
+func control_in_force() -> int:
+	if control == DragControl.STREET and _ctrl:
+		return DragControl.BLOCK
+	return control
+
 ## Ends a drag in progress without an edit.
 func cancel() -> void:
 	if not _dragging and preview.is_empty():
@@ -131,7 +143,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_end_rest()
 		_clear_hover()
 		_hover_wanted = false
-		var answer: Dictionary = simulation_node.paint_begin(control, value, at)
+		var answer: Dictionary = simulation_node.paint_begin(control_in_force(), value, at)
 		_dragging = bool(answer.get("active", false))
 		_last_at = at
 		_publish(answer)
@@ -142,6 +154,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouse:
 		_pointer = event.position
+	if event is InputEventWithModifiers:
+		_note_ctrl(event)
 	if event is InputEventMouseMotion and not _dragging:
 		_restart_rest()
 		# over the interface the hover keeps its last answer
@@ -165,6 +179,20 @@ func _input(event: InputEvent) -> void:
 				cancel()
 			else:
 				_finish()
+
+# Ctrl's state from an event: the Ctrl key's own carries it in `pressed`, every other event in its
+# modifiers. A change with no drag asks the hover again (the control in force changed); none is
+# taken as handled, so Ctrl+Z still reaches the undo.
+func _note_ctrl(event: InputEventWithModifiers) -> void:
+	var held := event.ctrl_pressed
+	if event is InputEventKey and (event as InputEventKey).keycode == KEY_CTRL:
+		held = event.pressed
+	if held == _ctrl:
+		return
+	_ctrl = held
+	if control == DragControl.STREET and not _dragging:
+		_hover_wanted = get_viewport().gui_get_hovered_control() == null
+		_update_processing()
 
 # The pointer's ground point to Rust; a held core answers the hover with false, and the move is
 # asked again on the next frame.
@@ -203,7 +231,7 @@ func _ask_hover() -> void:
 		_hover_wanted = false
 		_clear_hover()
 		return
-	var answer: Dictionary = simulation_node.paint_hover(control, at)
+	var answer: Dictionary = simulation_node.paint_hover(control_in_force(), value, at)
 	hover_queries += 1
 	if bool(answer.get("busy", false)):
 		return

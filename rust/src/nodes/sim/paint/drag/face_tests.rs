@@ -12,6 +12,7 @@ use super::super::words;
 use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, OutlineLook, parcels_in_chunk};
+use crate::simulation::parcels::book::block_lines;
 use crate::simulation::parcels::book::tests::{block_at as key_at, commit as road, grid_city};
 use crate::simulation::parcels::frontage::match_block;
 use crate::simulation::parcels::land_use::LandUse;
@@ -346,7 +347,7 @@ fn the_hover_is_the_press() {
     for i in 0..15 {
         for j in 0..15 {
             let at = mm(-235.0 + 33.0 * f64::from(i), -235.0 + 33.0 * f64::from(j));
-            let hover = Hover::at(&core.parcels, DragControl::Street, at);
+            let hover = Hover::at(&core.parcels, DragControl::Street, HOUSES, at);
             let press = ZoningDrag::press_on(&core.parcels, DragControl::Street, HOUSES, at);
             assert_eq!(
                 hover.run,
@@ -365,7 +366,7 @@ fn the_hover_is_the_press() {
                             .all(|(_, look)| *look != OutlineLook::Hover || hover.parcel.is_some())
                 );
             }
-            let hover = Hover::at(&core.parcels, DragControl::Block, at);
+            let hover = Hover::at(&core.parcels, DragControl::Block, HOUSES, at);
             let press = ZoningDrag::press_on(&core.parcels, DragControl::Block, HOUSES, at);
             assert_eq!(
                 hover.block.as_ref().map(|(_, l)| l.clone()),
@@ -382,11 +383,11 @@ fn the_hover_is_the_press() {
     );
     // far from every street: nothing drawn, and the words say why
     let far = mm(-480.0, 480.0);
-    let hover = Hover::at(&core.parcels, DragControl::Street, far);
+    let hover = Hover::at(&core.parcels, DragControl::Street, HOUSES, far);
     assert!(hover.run.is_none() && hover.lines().is_empty());
     assert_eq!(hover.status(&core, DragControl::Street), words::NO_STREET);
     // over a house parcel: its outline and its land use, free
-    let over = Hover::at(&core.parcels, DragControl::Street, mm(-130.0, -130.0));
+    let over = Hover::at(&core.parcels, DragControl::Street, HOUSES, mm(-130.0, -130.0));
     let parcel = over
         .parcel
         .as_ref()
@@ -454,18 +455,17 @@ fn the_tool_says_what_it_does() {
     let committed = drag.commit(&mut core, mm(0.0, -47.0));
     assert!(committed.click && committed.written == 0);
     assert_eq!(drag.said().0, words::CLICK_NOTHING);
-    // a Block click names its sides and parcels
+    // a Block click on a block with nothing zoned says the whole block and its parcels (round
+    // F7: a part is said in metres, `fill_tests.rs`)
     drag.begin(ZoningDrag::press(&mut core, DragControl::Block, ROWS, mm(100.0, 100.0)).unwrap());
-    let sides = drag.lines().len();
     assert!(
-        drag.status()
-            .ends_with(&format!("{sides} sides of this block")),
+        drag.status().contains(": the whole block, "),
         "{}",
         drag.status()
     );
     drag.commit(&mut core, mm(100.0, 100.0));
     assert!(
-        drag.said().0.contains(&format!("{sides} sides zoned")),
+        drag.said().0.contains(": the whole block zoned, "),
         "{}",
         drag.said().0
     );
@@ -543,7 +543,7 @@ fn face_record_on_the_benchmark_city() {
                 let place = (from + 3_000 * k).min(run.length);
                 let tick = run.tick(place, -2_000);
                 let started = Instant::now();
-                let hover = Hover::at(&book, DragControl::Street, tick[1]);
+                let hover = Hover::at(&book, DragControl::Street, HOUSES, tick[1]);
                 let lines = hover.lines();
                 hover_ms.push(ms(started));
                 distinct.insert(format!("{lines:?}"));
@@ -655,11 +655,11 @@ fn the_hover_is_the_press_on_the_benchmark_city() {
             }
             for p in probes {
                 points += 1;
-                let hover = Hover::at(&book, DragControl::Street, p);
+                let hover = Hover::at(&book, DragControl::Street, HOUSES, p);
                 let press = ZoningDrag::press_on(&book, DragControl::Street, HOUSES, p);
                 assert_eq!(hover.run, press.as_ref().and_then(|p| p.run.clone()), "{name} {p:?}");
                 runs += usize::from(hover.run.is_some());
-                let hover = Hover::at(&book, DragControl::Block, p);
+                let hover = Hover::at(&book, DragControl::Block, HOUSES, p);
                 let press = ZoningDrag::press_on(&book, DragControl::Block, HOUSES, p);
                 assert_eq!(
                     hover.block.as_ref().map(|(_, l)| l.clone()),

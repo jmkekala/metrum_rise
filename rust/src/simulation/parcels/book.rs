@@ -53,7 +53,7 @@ pub use free::{
     EmptyStretch, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, empty_stretch,
     free_parcel_key,
 };
-pub use lines::{LineStep, block_lines, stretch_line};
+pub use lines::{BlockFill, LineStep, block_fill, block_lines, stretch_line};
 
 use super::blocks::{BlockStore, WorldFrame};
 use super::frontage::{Cut, FrontageLines, LineError, LineValue, MatchCounters, blocks_of_line};

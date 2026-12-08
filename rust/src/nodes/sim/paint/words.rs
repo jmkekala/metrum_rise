@@ -16,6 +16,10 @@ use crate::simulation::zoning::profiles::ZoneProfileRuntime;
 pub(crate) const NO_STREET: &str = "No street within 50 m: press beside a street";
 /// A press of the Block control outside every block.
 pub(crate) const NOT_IN_BLOCK: &str = "No block here: click inside a block, near its streets";
+/// A Block click whose nearest curb is zoned already (a land use or kept empty): it writes
+/// nothing (round F7), and the drag rezones.
+pub(crate) const BLOCK_ZONED: &str =
+    "The nearest curb is zoned already: drag along the street to rezone it";
 /// A click on no parcel.
 pub(crate) const CLICK_NOTHING: &str =
     "Drag along a street to zone it; click a parcel to recolour it";
@@ -68,12 +72,12 @@ pub(crate) const CONTROL_TILES: [(&str, &str, &str); 2] = [
     (
         "road",
         "Street",
-        "Drag along a street to zone that stretch of its curb; click a parcel to recolour it with a land use of the same parcel size.",
+        "Drag along a street to zone that stretch of its curb; click a parcel to recolour it with a land use of the same parcel size. Hold Ctrl to click as Block.",
     ),
     (
         "fill",
         "Block",
-        "Click inside a block to zone every side of it, except the stretches kept empty.",
+        "Click inside a block to zone its unzoned curb nearest the pointer, round the corners up to zoned frontage; a block with nothing zoned is zoned whole.",
     ),
 ];
 
@@ -151,36 +155,43 @@ pub(crate) fn no_parcel_words(why: EmptyStretch, land_use: LandUse) -> String {
     }
 }
 
-/// The status line during a drag: the value, the stretch's length and, for a land use's stretch
-/// too short for a parcel, the least length ("12 m of at least 16 m"); once the drag's preview
-/// landed with no parcel on a long enough stretch, why (`empty`, [`no_parcel_words`]). The Block
-/// control names the sides it zones.
-pub(crate) fn drag_status(
+/// The status line during a Street drag: the value, the stretch's length and, for a land use's
+/// stretch too short for a parcel, the least length ("12 m of at least 16 m"); once the drag's
+/// preview landed with no parcel on a long enough stretch, why (`empty`, [`no_parcel_words`]).
+pub(crate) fn drag_status(name: &str, length: i64, least: i64, empty: Option<&str>) -> String {
+    if length > 0 && length < least {
+        return format!(
+            "{name}: {} m of at least {} m",
+            metres(length),
+            metres(least)
+        );
+    }
+    match empty {
+        Some(why) if length > 0 => format!("{name}: {} m, but {why}", metres(length)),
+        _ => format!("{name}: {} m", metres(length)),
+    }
+}
+
+/// The status line of a Block press (round F7): what its click zones, the whole block or the
+/// metres of curb ("Shops: 120 m of this block's curb"), never the whole block for a part; the
+/// refusal's words (`refusal`, [`BLOCK_ZONED`]) when it zones nothing.
+pub(crate) fn block_status(
     name: &str,
-    control: DragControl,
     length: i64,
-    least: i64,
-    lines: usize,
-    empty: Option<&str>,
+    whole: bool,
+    refusal: Option<&str>,
 ) -> String {
-    match control {
-        DragControl::Block => format!("{name}: {lines} sides of this block"),
-        DragControl::Street if length > 0 && length < least => {
-            format!(
-                "{name}: {} m of at least {} m",
-                metres(length),
-                metres(least)
-            )
-        }
-        DragControl::Street => match empty {
-            Some(why) if length > 0 => format!("{name}: {} m, but {why}", metres(length)),
-            _ => format!("{name}: {} m", metres(length)),
-        },
+    match refusal {
+        Some(refusal) => refusal.to_owned(),
+        None if whole => format!("{name}: the whole block, {} m", metres(length)),
+        None => format!("{name}: {} m of this block's curb", metres(length)),
     }
 }
 
 /// The line a release leaves (round F4): what happened, in one short line. `written` lines were
-/// written and the touched blocks give `parcels` parcels of the value fronting them; `reason` is
+/// written and the touched blocks give `parcels` parcels of the value fronting them; `length` is
+/// the stretch's or the Block click's curb and `whole` whether a Block click took every side of
+/// its block whole (round F7: a part is said in metres, never as the block); `reason` is
 /// the drag's reason when nothing was written; `click` a recolouring click; `empty` why a land
 /// use's stretch gave no parcel ([`no_parcel_words`], [`NO_PARCEL_FITS`] without one); `stocked`
 /// false for a land use no enabled pack builds, which the line then says, as the tile's tooltip
@@ -194,13 +205,14 @@ pub(crate) fn release_line(
     written: usize,
     parcels: usize,
     length: i64,
+    whole: bool,
     least: i64,
     reason: Option<&'static str>,
     empty: Option<&str>,
     stocked: bool,
 ) -> String {
     let line = release_words(
-        name, value, control, click, written, parcels, length, least, reason, empty,
+        name, value, control, click, written, parcels, length, whole, least, reason, empty,
     );
     if written > 0 && value.land_use().is_some() && !stocked {
         format!("{line}; {NO_STOCK}")
@@ -218,6 +230,7 @@ fn release_words(
     written: usize,
     parcels: usize,
     length: i64,
+    whole: bool,
     least: i64,
     reason: Option<&'static str>,
     empty: Option<&str>,
@@ -250,11 +263,19 @@ fn release_words(
         return format!("Recoloured to {name}");
     }
     match (value, control) {
+        (LineValue::Erase, DragControl::Block) if whole => "Unzoned the whole block".to_owned(),
         (LineValue::Erase, _) => format!("Unzoned {} m", metres(length)),
-        (LineValue::KeepEmpty, DragControl::Street) => format!("Kept {} m empty", metres(length)),
+        (LineValue::KeepEmpty, DragControl::Block) if whole => {
+            "Kept the whole block empty".to_owned()
+        }
+        (LineValue::KeepEmpty, _) => format!("Kept {} m empty", metres(length)),
+        (_, DragControl::Block) if whole => format!(
+            "{name}: the whole block zoned, {}",
+            plural(parcels, "parcel", "parcels")
+        ),
         (_, DragControl::Block) => format!(
-            "{name}: {} zoned, {}",
-            plural(written, "side", "sides"),
+            "{name}: {} m zoned, {}",
+            metres(length),
             plural(parcels, "parcel", "parcels")
         ),
         (_, DragControl::Street) if parcels == 0 => {
@@ -272,7 +293,8 @@ fn release_words(
     }
 }
 
-/// The hover's status line: the parcel under the pointer, its land use (or "Not zoned") and
+/// The hover's status line: why a Block click here writes nothing (`refusal`, round F7:
+/// [`BLOCK_ZONED`]); else the parcel under the pointer, its land use (or "Not zoned") and
 /// whether it is built; with no parcel, over zoned frontage with no parcel of its land use, that
 /// land use's name and why (`empty`, round F6: "Shops zoned here, but ..."); else what a press
 /// there takes.
@@ -281,7 +303,11 @@ pub(crate) fn hover_status(
     found: bool,
     control: DragControl,
     empty: Option<(&str, &str)>,
+    refusal: Option<&str>,
 ) -> String {
+    if let Some(refusal) = refusal {
+        return refusal.to_owned();
+    }
     match parcel {
         Some((name, built)) => format!(
             "{} · {}",
@@ -320,6 +346,7 @@ mod tests {
                 1,
                 parcels,
                 60_000,
+                false,
                 23_000,
                 None,
                 None,
@@ -344,6 +371,7 @@ mod tests {
             1,
             0,
             10_000,
+            false,
             0,
             None,
             None,
@@ -358,6 +386,7 @@ mod tests {
             0,
             0,
             10_000,
+            false,
             23_000,
             Some(super::super::drag::TOO_SHORT),
             None,

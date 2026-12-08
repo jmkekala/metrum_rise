@@ -170,7 +170,8 @@ fn a_queued_spawn_reads_its_land_again_after_a_road_edit() {
 }
 
 /// Bar G2-4, a rezoning: a house parcel's block zoned for shops or kept empty (round F2: the block
-/// gesture's lines) before its minute is not built with a house.
+/// gesture's lines; since round F7 after a Block erase) before its minute is not built with a
+/// house.
 #[test]
 fn a_queued_spawn_reads_its_land_again_after_a_repaint() {
     for paint in [LineValue::Land(LandUse::CommercialLow), LineValue::KeepEmpty] {
@@ -189,6 +190,9 @@ fn a_queued_spawn_reads_its_land_again_after_a_repaint() {
                 &core.region_graph,
             )
             .unwrap();
+        // round F7: a Block click no longer rewrites zoned frontage: the block is erased first
+        // (the Block control's erase, unchanged), then zoned whole as before
+        fill(&mut core, LineValue::Erase, centre.x, centre.y);
         fill(&mut core, paint, centre.x, centre.y);
         let result = execute(&mut core, &action);
         assert!(result.is_err(), "{paint:?}: {result:?}");

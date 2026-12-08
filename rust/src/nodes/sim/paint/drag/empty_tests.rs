@@ -79,7 +79,7 @@ fn plain(words: &str) {
 // The hover's status at `at` with the Street control.
 fn hover_says(core: &mut SimCore, at: (f64, f64)) -> String {
     core.adopt_pending_cell_lots();
-    let hover = Hover::at(&core.parcels, DragControl::Street, mm(at.0, at.1));
+    let hover = Hover::at(&core.parcels, DragControl::Street, HOUSES, mm(at.0, at.1));
     assert!(hover.parcel.is_none(), "no parcel under {at:?}");
     hover.status(core, DragControl::Street)
 }
@@ -208,6 +208,7 @@ fn each_reason_has_its_own_words() {
             1,
             parcels,
             60_000,
+            false,
             23_350,
             None,
             empty,
@@ -224,14 +225,14 @@ fn each_reason_has_its_own_words() {
     );
     assert_eq!(line(None, 3), "Shops: 3 parcels on 60 m");
     let status =
-        |length, empty| words::drag_status("Shops", DragControl::Street, length, 23_350, 1, empty);
+        |length, empty| words::drag_status("Shops", length, 23_350, empty);
     assert_eq!(
         status(12_000, Some(all[0].as_str())),
         "Shops: 12 m of at least 23 m"
     );
     assert_eq!(status(60_000, None), "Shops: 60 m");
     assert_eq!(
-        words::hover_status(None, true, DragControl::Street, None),
+        words::hover_status(None, true, DragControl::Street, None, None),
         String::new()
     );
 }

@@ -288,28 +288,30 @@ impl SimulationNode {
     }
 
     /// The zoning tool's hover at the world point `at` (`x`, `z` metres) with no drag in progress
-    /// (round F4, `docs/parcels.md` 20.6): what a press of `control` (0 Street, 1 Block) there
-    /// would take, by the press's own pick, and the parcel under it. Takes the core only when it
-    /// is free: `busy` true while it is held or a road commit's job holds the book, and the tool
-    /// asks again on the next frame. Else `busy` false, `ms` (the time the core was held) and
+    /// (round F4, `docs/parcels.md` 20.6): what a press of `control` (0 Street, 1 Block) with
+    /// `value` (as `paint_begin`'s) there would take, by the press's own pick, and the parcel
+    /// under it (round F7: the Block control's lines are its click's, which hang on the value).
+    /// Takes the core only when it is free: `busy` true while it is held or a road commit's job
+    /// holds the book, and the tool asks again on the next frame. Else `busy` false, `ms` (the time the core was held) and
     /// `changed`: false when the answer is the last one drawn (nothing else is given then, and
     /// nothing is laid); true with `found` (a press here takes a run or a block), `parcel` (a
     /// parcel lies under the pointer), `status` (the words: the parcel's land use and "built" or
     /// "free", or why a press takes nothing; `words::hover_status`) and `curb` (the run's curb or
     /// the block's lines and the parcel's outline in look 4, as `paint_begin`'s `curb`). An
-    /// unknown control or a point that is not finite answers `changed` with nothing found.
-    /// `O(c log B + k n)` under the core for the pick and the parcel's lookup (`Hover::at`).
+    /// unknown control or value, or a point that is not finite, answers `changed` with nothing
+    /// found. `O(c log B + k n)` under the core for the pick and the parcel's lookup (`Hover::at`).
     #[func]
-    pub fn paint_hover(&mut self, control: i32, at: Vector2) -> VarDictionary {
+    pub fn paint_hover(&mut self, control: i32, value: i32, at: Vector2) -> VarDictionary {
         let mut result = VarDictionary::new();
         let control = match control {
             0 => Some(DragControl::Street),
             1 => Some(DragControl::Block),
             _ => None,
         };
+        let value = u8::try_from(value).ok().and_then(LineValue::from_code);
         let start = Instant::now();
-        let asked = match (control, point_mm(at)) {
-            (Some(control), Some(at)) => {
+        let asked = match (control, value, point_mm(at)) {
+            (Some(control), Some(value), Some(at)) => {
                 let Some(core) = self.try_lock_core() else {
                     result.set("busy", true);
                     return result;
@@ -318,7 +320,7 @@ impl SimulationNode {
                     result.set("busy", true);
                     return result;
                 }
-                let hover = Hover::at(&core.parcels, control, at);
+                let hover = Hover::at(&core.parcels, control, value, at);
                 let status = hover.status(&core, control);
                 Some((hover, status))
             }

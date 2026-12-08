@@ -4,8 +4,10 @@
 //! drag in progress, what a press at the pointer would take and the parcel under it.
 //!
 //! **One pick.** The Street control's run is [`Run::pick`], the routine the press calls; the Block
-//! control's block is [`block_at`] and its lines [`block_lines`], what the Block press copies and
-//! its release writes. So the hover draws what the press takes, by construction.
+//! control's block is [`block_at`] and its lines [`block_fill`] with the chosen value at the
+//! pointer (round F7: the unzoned run of curb there, none when that curb is zoned), what the
+//! Block press copies and its release writes. So the hover draws what the press takes, by
+//! construction.
 //!
 //! **Read under a try-lock.** The bridge asks once a frame at most, with the core taken only when
 //! it is free (`docs/debug.md`, Busy Core): a held core or a road commit's job holding the book
@@ -18,7 +20,7 @@ use super::run::{Run, block_at};
 use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
-use crate::simulation::parcels::book::{EmptyStretch, ParcelBook, block_lines, empty_stretch};
+use crate::simulation::parcels::book::{EmptyStretch, ParcelBook, block_fill, empty_stretch};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::holds;
@@ -40,8 +42,11 @@ pub(crate) struct HoverParcel {
 pub(crate) struct Hover {
     /// The Street control's run a press here takes.
     pub(crate) run: Option<Run>,
-    /// The Block control's block (its store key) and the lines its click writes.
+    /// The Block control's block (its store key) and the lines its click writes: none when the
+    /// curb nearest the pointer is zoned ([`Hover::refusal`]).
     pub(crate) block: Option<(u64, Vec<Vec<Point>>)>,
+    /// Why the Block control's click here writes nothing (round F7: [`words::BLOCK_ZONED`]).
+    pub(crate) refusal: Option<&'static str>,
     /// The parcel under the pointer.
     pub(crate) parcel: Option<HoverParcel>,
     /// With no parcel under the pointer, the Street control's run zoned at the pointer's place
@@ -51,20 +56,22 @@ pub(crate) struct Hover {
 }
 
 impl Hover {
-    /// The hover of `control` at `at` (world millimetres) on the core's book, which must not be
-    /// held by a road commit's job. `O(c log B + k n)` for the run's pick among the `k` blocks
-    /// within 50 m of `n` vertices (the Block control: the blocks of `at`'s world cell and one
-    /// match), then `O(k' (log B + n) + P v)` for the parcel among the blocks of `at`'s cell.
-    pub(crate) fn at(book: &ParcelBook, control: DragControl, at: Point) -> Hover {
+    /// The hover of `control` with `value` at `at` (world millimetres) on the core's book, which
+    /// must not be held by a road commit's job. `O(c log B + k n)` for the run's pick among the
+    /// `k` blocks within 50 m of `n` vertices (the Block control: the blocks of `at`'s world cell,
+    /// one match and `block_fill`'s `O(n + k + s log s)`), then `O(k' (log B + n) + P v)` for the
+    /// parcel among the blocks of `at`'s cell.
+    pub(crate) fn at(book: &ParcelBook, control: DragControl, value: LineValue, at: Point) -> Hover {
         let (store, world) = (book.store(), *book.world());
+        let mut refusal = None;
         let (run, block) = match control {
             DragControl::Street => (Run::pick(store, &world, at), None),
             DragControl::Block => {
                 let block = block_at(store, &world, at).map(|(key, block)| {
-                    (
-                        key,
-                        block_lines(block, book.lines(), &mut MatchCounters::default()),
-                    )
+                    let fill =
+                        block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
+                    refusal = fill.zoned.then_some(words::BLOCK_ZONED);
+                    (key, fill.lines)
                 });
                 (None, block)
             }
@@ -77,6 +84,7 @@ impl Hover {
         Hover {
             run,
             block,
+            refusal,
             parcel,
             empty,
         }
@@ -105,8 +113,9 @@ impl Hover {
         out
     }
 
-    /// The status line: the parcel's land use and "built" or "free", else why the zoned frontage
-    /// at the pointer has no parcel, else what a press here takes (`words::hover_status`).
+    /// The status line: why a Block click here writes nothing, else the parcel's land use and
+    /// "built" or "free", else why the zoned frontage at the pointer has no parcel, else what a
+    /// press here takes (`words::hover_status`).
     pub(crate) fn status(&self, core: &SimCore, control: DragControl) -> String {
         let parcel = (self.parcel.as_ref()).map(|p| {
             let name = (p.land_use).map(|u| words::value_name(core, LineValue::Land(u)));
@@ -119,7 +128,7 @@ impl Hover {
             )
         });
         let empty = empty.as_ref().map(|(n, w)| (n.as_str(), w.as_str()));
-        words::hover_status(parcel, self.found(), control, empty)
+        words::hover_status(parcel, self.found(), control, empty, self.refusal)
     }
 }
 

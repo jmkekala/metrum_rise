@@ -36,7 +36,7 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     ];
     for &(x, z) in &points {
         let at = mm(x, z);
-        let hover = Hover::at(&core.parcels, DragControl::Street, at);
+        let hover = Hover::at(&core.parcels, DragControl::Street, SHOPS, at);
         let press = ZoningDrag::press_on(&core.parcels, DragControl::Street, SHOPS, at);
         assert_eq!(
             hover.run,
