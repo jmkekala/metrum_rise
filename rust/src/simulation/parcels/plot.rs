@@ -27,6 +27,7 @@ mod layout;
 #[cfg(test)]
 mod price;
 mod site;
+pub mod shops;
 #[cfg(test)]
 mod tests;
 
