@@ -465,10 +465,10 @@ impl SimulationNode {
 const ERASE_COLOUR: [f32; 3] = [0.86, 0.3, 0.27];
 const KEEP_EMPTY_COLOUR: [f32; 3] = [0.55, 0.55, 0.6];
 
-/// A line value's colour, sRGB: the one definition that the zoning tool's values
-/// (`paint_values`: the tiles, the stretch's and the curb lines' colours) and the ground's tint
-/// (`get_parcel_paint_palette`, round T2: the land uses') all read. A land use's is its zoning
-/// profile's, keep empty's when no profile is loaded for it. `O(1)` lookups.
+/// A line value's colour, sRGB: the one definition that the zoning tool's values read
+/// (`paint_values`: the tiles, and the drawing's stretch, curb bands and the parcels' fills,
+/// round V1). A land use's is its zoning profile's, keep empty's when no profile is loaded for
+/// it. `O(1)` lookups.
 pub(super) fn paint_colour(core: &SimCore, value: LineValue) -> [f32; 3] {
     match value {
         LineValue::Erase => ERASE_COLOUR,

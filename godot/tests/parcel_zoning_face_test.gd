@@ -20,6 +20,8 @@ const KEEP_EMPTY := 10
 const CURB_LOOK_BASE := 4
 const SNAP_LOOK := 15
 const HOVER_LOOK := 4
+const STRETCH_LOOK := 3
+const SHORT_LOOK := 16
 
 var _failures := 0
 var _main: Node
@@ -299,6 +301,9 @@ func _test_curbs_and_words() -> void:
 	# a short stretch: the words with the least length, then the release's
 	await _drag([Vector2(-100, -98), Vector2(-90, -98)], false)
 	_expect(controls.status_text().contains("of at least"), "a short stretch says its least length: '%s'" % controls.status_text())
+	# round V1: drawn in its own look (the stretch dashed) before the words say it
+	var short_looks := _looks(_tool.preview.get("curb", {}))
+	_expect(SHORT_LOOK in short_looks and not (STRETCH_LOOK in short_looks), "a short stretch is drawn in its own look: %s" % [short_looks])
 	_button(_screen(Vector2(-90, -98)), false)
 	await process_frame
 	_expect(int(_committed[-1].get("written", -1)) == 0 and str(_committed[-1].get("line", "")).contains("too short") and controls.status_text() == str(_committed[-1]["line"]), "the release says it was too short: %s" % [_committed[-1]])
