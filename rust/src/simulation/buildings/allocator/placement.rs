@@ -1581,11 +1581,17 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
+        pose: Option<(Vector2, Vector2)>,
     ) -> bool {
         let Some(mut placement) = self.standing_placement(building_idx, asset_id, zone_cell_m, graph)
         else {
             return false;
         };
+        // a house's new layout on its generated plot stands at its own pose (round P13c)
+        if let Some((center, facing)) = pose {
+            placement.center_2d = center;
+            placement.facing_dir = facing;
+        }
         if self.placement_overlaps_existing_flat_support(&placement) {
             return false;
         }

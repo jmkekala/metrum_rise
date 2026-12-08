@@ -620,6 +620,42 @@ pub(crate) fn generated_plot_stands(
 }
 
 impl BuildingAllocator {
+    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (round P13c): the pose `target` would
+    /// take in place of the house `building_idx` on its generated plot, its layout on the
+    /// building's drive side in the same saved rectangle (`SavedSite::rect` with the target's
+    /// need, from the same corner); `None` where the building stands on no generated plot, the
+    /// recipe refuses the target, the book is not at hand, or the target's rectangle leaves the
+    /// built parcel by the exact test (`rect_stands_in`). A rectangle no larger than the standing
+    /// one lies in it and needs no test. `O(1)`, or `O(v)` and one allocation for a larger one.
+    pub(crate) fn level_change_pose(
+        &self,
+        building_idx: usize,
+        target: &AssetEntry,
+        book: Option<&ParcelBook>,
+    ) -> Option<(Vector2, Vector2)> {
+        let building = self.buildings.get(building_idx)?;
+        let side = building.drive_side?;
+        let crate::simulation::buildings::allocator::LandKind::Built(id) = building.parcel_id.kind()
+        else {
+            return None;
+        };
+        let need = target.house_plot.as_ref()?.as_ref().ok()?.layout(side).need();
+        let book = book?;
+        let (saved, record) = (book.built().site(id)?, book.built().get(id)?);
+        let standing = super::super::placed_need(building, &self.registry);
+        let within = need.width <= standing.width && need.depth <= standing.depth;
+        if !within
+            && !crate::simulation::parcels::plot::rect_stands_in(&record.polygon, saved, &need)
+        {
+            return None;
+        }
+        let engine = saved.pose(&need).to_engine();
+        Some((
+            Vector2::new(engine.center_x, engine.center_y),
+            Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+        ))
+    }
+
     /// Rebuild path 3 of `docs/parcels.md` section 21.2 (round P13c): after an asset reload,
     /// which made every house's plots again at its registration, each house on a generated plot
     /// takes the pose its layout gives on its saved rectangle, and its front verges with it;

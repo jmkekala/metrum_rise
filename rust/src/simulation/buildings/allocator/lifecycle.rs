@@ -932,6 +932,7 @@ impl BuildingAllocator {
         network: &TransitNetwork,
         terrain: &TerrainSystem,
         catalog: &RuntimeEconomyCatalog,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         level_changes: &mut impl DemandLevelChangeGuard,
         proved: &mut Vec<(usize, &'a DemandLevelChangeAction)>,
     ) {
@@ -970,7 +971,7 @@ impl BuildingAllocator {
                     super::BuildingSiteEnvironment {
                         road_surface: &network.roadbed,
                         terrain,
-                        parcels: None,
+                        parcels,
                     },
                 );
                 level_changes.finish(permit, fits, self);
@@ -2357,7 +2358,7 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: super::BuildingSiteEnvironment<'_>,
-    ) -> Option<(u8, super::EconomyProfileBinding)> {
+    ) -> Option<(u8, super::EconomyProfileBinding, Option<(Vector2, Vector2)>)> {
         let building = self.buildings.get(building_idx)?;
         if building.broken || building.pending_redevelopment {
             return None;
@@ -2380,23 +2381,26 @@ impl BuildingAllocator {
         // axis, which would turn the rectangle.
         //
         // A house on a generated plot (`PARCEL-13` round P13c, rebuild path 4 of section 21.2)
-        // keeps its rectangle, its pose and its drive side: the target must be a house the
-        // recipe serves whose layout on that side needs the same rectangle with the asset's
-        // origin at the same place, so the new layout lies in the built parcel exactly where the
-        // old one did; any other target is refused and the building stands as it is.
-        let need_of = |entry: &crate::assets::AssetEntry| match building.drive_side {
-            Some(side) => (entry.house_plot.as_ref())
-                .and_then(|house| house.as_ref().ok())
-                .map(|house| house.layout(side).need()),
-            None => entry.plot_need(),
+        // keeps its rectangle's corner and its drive side: the target's layout stands in the
+        // same saved rectangle where that lies in the built parcel (`level_change_pose`), else
+        // the target is refused and the building stands as it is.
+        let generated = match building.drive_side {
+            Some(_) => Some(self.level_change_pose(
+                building_idx,
+                target_entry,
+                environment.parcels,
+            )?),
+            None => {
+                if matches!(building.parcel_id.kind(), LandKind::Built(_))
+                    && (self.registry.get(&building.asset_id))
+                        .and_then(|entry| entry.plot_need())
+                        != target_entry.plot_need()
+                {
+                    return None;
+                }
+                None
+            }
         };
-        let standing = self.registry.get(&building.asset_id).and_then(need_of);
-        if matches!(building.parcel_id.kind(), LandKind::Built(_))
-            && ((building.drive_side.is_some() && standing.is_none())
-                || standing != need_of(target_entry))
-        {
-            return None;
-        }
 
         let target_zone_type = zone_class_to_zone_type(target_building.zone_type?);
         if target_zone_type != building.zone_type {
@@ -2426,10 +2430,11 @@ impl BuildingAllocator {
             zone_cell_m,
             graph,
             environment,
+            generated,
         ) {
             return None;
         }
-        Some((target_building.level, economy_binding))
+        Some((target_building.level, economy_binding, generated))
     }
 
     /// Replaces building `building_idx` in place by `target_asset_id` when it fits
@@ -2447,7 +2452,7 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         environment: super::BuildingSiteEnvironment<'_>,
     ) -> Option<()> {
-        let (target_level, economy_binding) = self.level_change_target(
+        let (target_level, economy_binding, generated) = self.level_change_target(
             building_idx,
             target_asset_id,
             catalog,
@@ -2481,6 +2486,16 @@ impl BuildingAllocator {
         building.pending_redevelopment = false;
         building.rezone_grace_days_remaining = 0;
         let zone_type = building.zone_type;
+        // a house on a generated plot stands at its new layout's pose in the same rectangle
+        if let Some((center, facing)) = generated {
+            building.center_x = center.x;
+            building.center_y = center.y;
+            building.facing_dir = facing;
+            let gaps = self
+                .sites()
+                .front_gaps_of(&self.buildings[building_idx], graph, zone_cell_m);
+            self.buildings[building_idx].front_gap_m = gaps;
+        }
         self.rebuild_building_site_client(building_idx, zone_cell_m);
         if refresh_yard {
             // The yard key is the parcel and generation, which a level change keeps.

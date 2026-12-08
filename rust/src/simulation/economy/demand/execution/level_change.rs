@@ -249,6 +249,7 @@ impl DemandSystem {
         graph: &RegionGraph,
         network: &TransitNetwork,
         terrain: &TerrainSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         now: u64,
         policy: &CityFiscalPolicy,
     ) {
@@ -278,6 +279,7 @@ impl DemandSystem {
             network,
             terrain,
             &catalog,
+            parcels,
             &mut guard,
             &mut proved,
         );

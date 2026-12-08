@@ -1299,7 +1299,8 @@ pub(super) fn queue_fitting_level_change_skipping(
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
-                    parcels: None,
+                    // a house on a generated plot reads its saved rectangle (round P13c)
+                    parcels: (!core.parcels.in_job()).then_some(&core.parcels),
                 },
             )
         })

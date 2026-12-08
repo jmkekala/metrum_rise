@@ -12767,9 +12767,11 @@ layouts are made at an asset's registration; a building's generated site is its 
 is made from the saved rectangle and the layout's need (`save/parcels.rs` `attach_buildings`, before
 `recompute_derived_transforms`); (3) at an asset reload the registration makes the plots again and
 each house takes its layout's pose on its saved rectangle (`repose_generated_plots`, in
-`replace_asset_registry` before the site clients); (4) at a level change the target must give the
-same layout need on the building's side, so the new layout lies where the old one did
-(`level_change_target`); any other target is refused and the house stands as it is; (5) at removal
+`replace_asset_registry` before the site clients); (4) at a level change the target's layout on
+the building's side stands in the same saved rectangle (from the same corner, at the target's
+size) where that lies inside the built parcel by the exact test, and the building takes that
+layout's pose (`level_change_pose`, read in `level_change_target`); else the target is refused and
+the house stands as it is; (5) at removal
 the side goes with the building (an undo gives it back with it). A plot that no longer stands at a
 load or a reload (its asset's recipe refuses it, or its resized rectangle leaves the built parcel
 by the exact test) takes the missing-asset path. A road edit makes none: the plot stands as
@@ -13381,3 +13383,180 @@ already ran unchanged in the debug suite: `the_fixtures_car_bays_and_rejections_
 (places, rejections, the editor), `a_town_saves_the_same_bytes_twice_and_after_a_load`, and the
 painted town's runs in `parcel_cases.rs` and `parcel_save_cases.rs`. One test helper changed its
 call (`parcel_cases.rs` `pad`), no expectation.
+
+### 21.12 As built: round P13c
+
+**Status (round P13c, 2026-12-08, branch `parcel-13c`): built, for review; the first playable
+state of generated plots.** Every residential-low building that grows on a parcel stands on a
+generated plot: its recipe rectangle found and centred by `plot_on`, its drive, place, paving,
+walk and ways the recipe's, read by every consumer through round P13b's `Site`. Buildings on cell
+lots, explicit sites and land uses without a recipe (row houses, shops, industry) keep their
+authored sites to the bit. A house on a generated plot has no hedge and no yard planting of its
+asset; the land left over takes the open planting (18.4); the border is round P13d's. Paths are
+under `rust/src/`.
+
+**What was wired.**
+
+| Thing | Where |
+| --- | --- |
+| A house asset's plots, made once at its registration (an asset reload registers again): its inputs, both drive sides' layouts and their expanded sites, or the recipe's refusal | `simulation/parcels/plot/house.rs` `HousePlot` (`serves`, `read`, `layout`, `site`, `need`); `assets/registry.rs` `AssetEntry::house_plot`, made in `register` |
+| The land uses with a recipe; an asset's need on a land use | `placement/parcel_slot.rs` `has_recipe` (residential low), `parcel_need` and `ParcelNeed` (authored need, or the house's plots) |
+| The building's drive side | `Building::drive_side` (`None` for every authored site); `ResolvedPlacement::drive_side`, copied at placement; the census input copy's codec (one byte) |
+| The generated site | `site_source.rs` `Site::generated` (borrows the side's expanded site; no hedge, no planting), `Site::of_placed`, `is_generated`, the lot as `SiteLot::Stated`; `street_edge` and `driveway_street` answer the front for a generated site; `SiteSource::site_of` gives it for a building with a drive side on a built parcel |
+| Growth: the need, the pose, the legality | `parcel_slot.rs` `parcel_pose` (`plot_on` for a house: one `rect_fit_room`, `R` centred, the side by step 2 from the plot's free key and generation, the pose the side's layout's on the saved rectangle); `growth.rs` (the scan's distinct needs keyed by `NeedKey`: an authored need, or both layouts' needs and the door's face) |
+| The readers left in centred form by round P13b | `Site::lot_front` and `world_front` (an authored site's centred lot fronting `+Z`, bit for bit; a generated site's stated rectangle along the frontage axis): the verge tuck (`site/derive.rs`), `lot_front_gaps`' callers (`SiteSource::front_gaps_of`, `prepare_site_support`, the load's transforms, the attachment repair and realign), `driveway_connection_candidates`, `driveway_off_street`, the lot edges' entrance walk (`nodes/sim/core/lot_edges.rs`); in `parking/lots.rs` a generated place never opens onto the street (its entry stands 6 m in) |
+| The feasibility key | `placement/feasibility.rs` `PoseKey::drive` |
+| The placed need | `parcel_land.rs` `placed_need`: the side's layout need while the asset's recipe serves it |
+| The save | `save/parcels.rs` (`SITE_BYTES` 65: the drive side's byte, `0xFF` for an authored site), `SAVE_VERSION` 137 |
+| The proposed site's door | `entrance.rs` `demand_site_entrance_reusing`: a free land's candidate stands on its generated site with the side its pose gives; a built parcel's building or its variant on its generated site for the building's side, a variant at its layout's pose on the saved rectangle |
+| `query lots` | `lot_verdicts.rs`: a house the recipe refuses has the row `recipe: <the reason in plain words>` (`Refusal::words`) |
+
+**The rebuild paths, as built** (21.2). (1) Placement: the slot's side to the building. (2) A
+load: `attach_buildings` gives each built parcel's building its saved side before its pose is made
+from the saved rectangle and the side's layout need; a plot that no longer stands
+(`generated_plot_stands`: the recipe refuses the asset, or the resized `R` leaves the built parcel
+by `rect_stands_in`, the exact `inside_land` test in the frame's integer coordinates) loads broken
+and takes the missing-asset path. (3) An asset reload: registration makes the plots again;
+`replace_asset_registry` then runs `repose_generated_plots` (only where a building stands on a
+parcel, after adopting the book): each house takes its layout's pose and front verges, or is
+broken when its plot no longer stands; then the site clients, entrances and parking as before.
+(4) A level change: on a generated plot the target must be a house the recipe serves; its layout
+on the building's side is laid in the same saved rectangle (`SavedSite::rect` with the target's
+need: the same corner, the target's size), which must lie in the built parcel (a rectangle no
+larger than the standing one does; a larger one by `rect_stands_in`), and the building takes that
+layout's pose and front verges in `apply_level_change_action` (`level_change_pose`); the site
+check of the replacement runs at that pose; any other target is refused and the house stands as
+it is, today's path. The proof of the hour's level changes and the queued change's application
+read the book where no road commit's job holds it (`queue_level_changes`,
+`prove_demand_level_changes`, `demand_requests.rs`); a test's or benchmark's direct execution
+(`execute_demand_building_actions`) reads none and refuses such a change. (5) Removal: the side goes
+with the building; an undo restores it with the building. A road edit moves no standing plot.
+
+**Rules fixed** (written into 21.3): a way's door point is the main entrance's own position, not
+its millimetre reading: the entrance cache places the door from the anchor, and a walk way must
+start where the door is to the bit (a debug assertion of `walk_ways.rs` caught 0.4 mm).
+
+**The proofs** (fresh, debug, 2026-12-08):
+
+- P13c-1, P13c-3, P13c-4: `generated_plot_cases.rs`
+  `a_painted_town_grows_its_houses_on_generated_plots_and_lives_in_them`: the painted town grown
+  36 hours on 1 worker and on 8, saved and loaded at hour 18 and run on beside the running game
+  (`continue_alike`: hour by hour the same city and book, the same save bytes at the end, the drive
+  sides equal after the load); every building has a generated site exactly when it stands on a
+  residential-low built parcel and its asset is a house the recipe serves; at the end every house
+  on a generated plot passes `check_generated_house` (its site generated, every place proven by the
+  game's `lot_proof`, no parking rejection, its entrance on its road and side with walking lanes,
+  the door way and every stop way inside the lot, the lot's corners inside the built parcel); cars
+  stand on generated places at hours' ends; the hour hashes equal on 1 and 8 workers.
+  RECORD_TOWN.
+- P13c-2: `parcel_slot/plot_tests.rs` `every_house_stands_on_a_generated_plot_flat_and_on_its_slopes`:
+  the six houses of the frozen pack on every side their door allows (eight cases), on the
+  hillside fixture's street flat and at their limits along and across (rising and falling), each
+  passing `check_generated_house`, one per cent steeper refused (`SetbackRampTooSteep`).
+- P13c-4: `a_road_edit_beside_generated_plots_moves_no_standing_drive`: a street cut through the
+  houses' land: every standing house keeps its drive side and pose to the bit; every one whose
+  Driveway the edit did not put in the new junction's mouth passes its checks. One house
+  (`house_1_left`, its drive 1.3 m from the new junction) has its place refused by the lot proof's
+  junction reach and parks at the kerb, as an authored house's Driveway there would (`ZONE-19`:
+  an ordinary Driveway is not moved or refused for it).
+- Rebuild paths 3 and 5: `an_asset_reload_and_a_removal_rebuild_a_generated_plot` (the reload
+  gives every house's drive side, pose, site client, entrance and way again to the bit; a removal
+  and its undo give the house back with its side). Path 4: `a_level_change_keeps_the_parcel_as_a_lot`
+  checks the changed house on its generated plot.
+- P13c-5: round P13b's probe `site_source_products` (`$TEST_BINARY --ignored --exact
+  nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 1 and 8
+  workers, 51.5 s): against round P13b's record, the cell town's 15 product digests equal and its
+  save's digest changed (the format's number and the census copy's drive byte per building, the
+  format step's own bytes; the second save after a load still byte-equal); the parking fixture's
+  zoned city (24 digests) and the populated city (38) equal; the painted town's changed (its houses
+  stand on generated plots); 1 and 8 workers equal for every digest.
+- P13c-6: by reading (the suite has no counting allocator). The two readers in the hour's work:
+  `demand_site_entrance_reusing` (a built parcel's building: `Site::generated` borrows, the
+  variant's pose is integer work and one conversion; a free land's candidate: `free_land_pose`
+  as before, the generated site borrowed) and growth's placement checks (`placement_site` borrows
+  through `Site::of_placed`; `parcel_pose`'s `plot_on` runs in the scan's reused `RectScratch`,
+  the layout is integers, `NeedKey` is `Copy`, the poses' list reused). No allocation added.
+  `HousePlot::read` once per asset at registration: `O(parts + wall points + places)`.
+
+**Slope limits** (`generated_plot_slope_record`, debug, 6 s; the steepest whole per cent, the next
+refused by the setback ramp; 18.3's fixture street):
+
+| House | Drive side | Along, generated (authored lot) | Across, rising and falling, generated (authored lot) |
+| --- | --- | --- | --- |
+| `house_1`, `_level_2` | right | 6 % (14 %) | 36 % (30 %) |
+| `house_1`, `_level_2` | left | 8 % (14 %) | 36 % (30 %) |
+| `house_1_left`, `_level_2` | left | 18 % (13 %) | 37 % (35 %) |
+| `house_1_right`, `_level_2` | right | 18 % (13 %) | 37 % (35 %) |
+
+The front-door house loses most of its grade along the street (risk 4 of 21.8 expected about 13 %):
+its two setback ramps over 3.75 m, the drive at one end of `R` and the walk at the door, meet the
+climbing road at heights some 8 m apart along it, which one pad must serve; the side-door houses
+have one ramp (their walk ends on the band) and gain. Across, every house gains.
+
+RECORD_SCAN
+
+**Changed expectations, with causes** (every one in a painted or parcel town; no cell lot or
+explicit site expectation moved):
+
+- `parcel_slot/tests.rs` `every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper`: the
+  houses' parcel verdicts are no longer compared with the lots' (a generated plot; its grades are
+  `plot_tests.rs`'); the lots' verdicts keep the table. `a_left_and_a_right_house_stand_as_their_sites_say`:
+  reads the generated site's anchors and the layout's need. `place_at`, growth's tests and the
+  painted town's records ask the recipe rectangle of a house on residential-low land.
+  `the_tapped_book_equals_telling_everything`: buildings found by handle (the field written again
+  takes the west parcel house, now centred in its parcel's room inside the field's square).
+- `yard_tests.rs` (T3): houses on residential-low land lay no asset yard, so the authored yards
+  on parcels are proven on residential-medium land with medium copies of the hedged level-2
+  houses and the planted house; `checked_yard` reads the site; `a_painted_town_grows_with_yards`
+  counts the row houses' yards (houses none); the houses' slope grades are the generated plots'.
+- `parcel_life_cases.rs` `a_level_change_keeps_the_parcel_as_a_lot`: a house on a generated plot
+  stands at its new layout's pose (asserted to the bit against the saved rectangle's pose for the
+  new need) and passes its checks; everything else of it in place; the test helper
+  `queue_fitting_level_change_skipping` (`balance_cases.rs`) proves with the book. The gated house of `freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel`
+  is of medium density on the row houses' block (a house on house land is generated, no gate);
+  `a_pack_changed_under_a_saved_city_...`: a house on a generated plot whose asset is gone loads
+  broken on its saved rectangle with its saved lot as the need, so its pose is not the running
+  game's (no layout without the asset); it is compared without its pose.
+- `parcel_road_cases.rs`: the house block takes five houses, not six (the sixth parcel of the cut
+  in force takes `R` on the block's corner chord, its drive 4.75 m off the curb,
+  `DrivewayOffStreet`); `take_cost.rs` `PRODUCTS` recorded again.
+- `growth_tests.rs` `the_zoning_lookups_give_free_lands_answer`: another house on the same land
+  is looked for on every house land (the turned houses' rectangles, 21 m wide, are not held by
+  every house parcel).
+- `plot/tests.rs`: a stop way ends at the entrance's own position; the test inputs' entrance
+  stands at their door.
+- `save/tests.rs`: the format pinned at 137. The Kuopio reference save re-saved (`simulation.md`).
+- Godot `parcel_paint_notice_test.gd`: the reason line is tried on industry land (every house
+  parcel of its land now takes a house, so none showed a reason).
+
+**Pins that depend on the house cut in force** (the cut changes after this round):
+`take_cost.rs` `PRODUCTS`; `parcel_road_cases.rs` `town(10)`'s five houses; the slope grades of
+`plot_tests.rs` `LIMITS` and `yard_tests.rs` `KINDS` (the fixture street's one parcel);
+`parcel_paint_notice_test.gd`'s industry reasons.
+
+**Decided for review.**
+
+1. Where a house's plots are kept: in the registry's entry (`AssetEntry::house_plot`), made at
+   registration beside the walls and ways (`assets/registry.rs`, outside the round's file list; the
+   registration is the explicit path the brief names). The other option, a map in the allocator,
+   needs a hook at every registry change.
+2. The drive side on the building (`Building::drive_side`), not in a map by built id: it moves with
+   the building through swap-removes, undo and the census copy (one byte there too).
+3. A level change on a generated plot lays the new layout in the same rectangle from the same
+   corner (not centred again in the parcel's room), so a house whose level 2 box differs moves
+   by the difference of the layouts' origins (`house_1` to `_level_2` of the frozen pack: their
+   boxes differ by about half a metre); the proof of the hour's level changes now reads the book.
+4. A house whose recipe is refused, or a plot that no longer stands, falls back to its authored
+   site where it is read (`Site::of_placed`) and is broken at a load or a reload.
+5. The front door's two ramps (6 to 8 % along): recorded, not changed; options: the front walk
+   joins the drive's paving instead of the street (one ramp, as a side door), or a longer front
+   gap `F`.
+6. The yard tests' authored houses moved to residential-medium land.
+
+**What the player sees.** Houses grown on painted house land stand centred on their parcels with a
+drive to one side, one parking place a household on asphalt beside the house, a concrete walk from
+the door (to the street for a front door, to the drive for a side door), no hedge; residents park
+on the drive and walk to the door. Row houses, shops and industry look as before. A save of an
+earlier parcel branch does not load.
+
+**Left.** The border's hedge (P13d). The front door's slope limit (decided for review 5).

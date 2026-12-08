@@ -753,13 +753,33 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
             core.allocator.buildings[i].level, levels[k],
             "{k}: changed a level"
         );
-        assert_eq!(what(core, h), before[k], "in place, on the same land");
-        // a house on a generated plot keeps its drive side and stands on the new asset's
-        // generated site (rebuild path 4, `PARCEL-13` round P13c)
-        if core.allocator.buildings[i].drive_side.is_some() {
+        // a house on a generated plot keeps its rectangle and drive side and stands at its new
+        // layout's pose there, on the new asset's generated site (rebuild path 4, `PARCEL-13`
+        // round P13c); every other building keeps its pose
+        let mut now = what(core, h);
+        let mut was = before[k].clone();
+        if let Some(side) = core.allocator.buildings[i].drive_side {
+            let b = &core.allocator.buildings[i];
+            let LandKind::Built(id) = b.parcel_id.kind() else {
+                panic!("a generated plot on a built parcel");
+            };
+            let house = (core.allocator.registry.get(&b.asset_id))
+                .and_then(|e| e.house_plot.as_ref()?.as_ref().ok())
+                .unwrap();
+            let pose = (core.parcels.built().site(id).unwrap())
+                .pose(&house.layout(side).need())
+                .to_engine();
+            assert_eq!(
+                [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
+                [pose.center_x, pose.center_y, pose.facing_dir[0], pose.facing_dir[1]]
+                    .map(f32::to_bits),
+                "the new layout's pose"
+            );
             core.publish_pending_building_site_changes();
             crate::simulation::buildings::allocator::check_generated_house(core, i, "level change");
+            (now.3, was.3) = ([0; 4], [0; 4]);
         }
+        assert_eq!(now, was, "in place, on the same land");
     }
 }
 

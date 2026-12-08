@@ -760,13 +760,6 @@ pub(crate) struct ScanCounts {
 }
 
 #[cfg(test)]
-mod scan_counts {
-    use std::sync::atomic::{AtomicBool, AtomicU64};
-    pub(super) static ON: AtomicBool = AtomicBool::new(false);
-    pub(super) static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-}
-
-#[cfg(test)]
 impl ScanCounts {
     /// Zeroes the counts and starts counting.
     pub(crate) fn start() {
@@ -797,4 +790,12 @@ impl ScanCounts {
             }
         }
     }
+}
+
+// The counts of `ScanCounts`, switched on by a record.
+#[cfg(test)]
+mod scan_counts {
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    pub(super) static ON: AtomicBool = AtomicBool::new(false);
+    pub(super) static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 }
