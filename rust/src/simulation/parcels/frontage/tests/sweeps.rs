@@ -380,6 +380,36 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
         let reach = reach_of(block, record);
         let in_other = |q: Point| in_reach(&reach, q);
         let on_edge = |q: Point| near_ring(whole.outline(), q);
+        // on a closed side (a whole ring) its two ends are one point (round F1d: F1c's measure
+        // did not join them, and counted a strip slid across them as (c))
+        let gap = |a: i64, b: i64| {
+            let g = (a - b).abs();
+            if whole.sides()[s].closed {
+                g.min(lengths[s] - g)
+            } else {
+                g
+            }
+        };
+        // the parcel's edges on its side's curb outside every run of its cut, and of them those
+        // that run on from a run's end edge after edge (round F1d: a side line slid along a
+        // curved wall lies on several edges, of which F1c read only the one at the run's end)
+        let outside: Vec<(i64, i64)> = (edges.iter())
+            .filter(|x| x.0 == s && x.3.is_none())
+            .map(|x| (x.1, x.2))
+            .collect();
+        let chain = |end: i64, after: bool| {
+            let mut on: Vec<(i64, i64)> = Vec::new();
+            let mut at = end;
+            while let Some(&e) = outside
+                .iter()
+                .find(|e| !on.contains(e) && gap(if after { e.0 } else { e.1 }, at) <= 2)
+            {
+                on.push(e);
+                at = if after { e.1 } else { e.0 };
+            }
+            on
+        };
+        let (from_r1, to_r0) = (chain(r1, true), chain(r0, false));
         for x in edges.iter().filter(|x| x.0 == s && x.3.is_none()) {
             // the strips' own rules: a side line slid along the next curb edge where the curb
             // turns under 135 degrees at the run's end, or a row that reached the facing curb
@@ -392,23 +422,13 @@ pub(super) fn beyond(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut)
                     dot(sub(x.5, x.4), sub(y.5, y.4)) < 0 && segment_distance(m, y.4, y.5) <= depth
                 })
             };
-            // on a closed side (a whole ring) its two ends are one point (round F1d: F1c's
-            // measure did not join them, and counted a strip slid across them as (c))
-            let gap = |a: i64, b: i64| {
-                let g = (a - b).abs();
-                if whole.sides()[s].closed {
-                    g.min(lengths[s] - g)
-                } else {
-                    g
-                }
-            };
             // a row that reached its own side's curb within the cut's claim (its depth from the
             // run's frontage, mitred at bends): the side bends back on itself, the curb meets the
             // row at any angle (round F1d: F1c read only curb facing the row, antiparallel)
             let in_claim = in_other(x.4) && in_other(x.5) && in_other(mid(x.4, x.5));
             let slid = strip
-                && (gap(x.1, r1) <= 2 && sharp_turn_at(&whole, &starts, s, r1, false)
-                    || gap(x.2, r0) <= 2 && sharp_turn_at(&whole, &starts, s, r0, true)
+                && (from_r1.contains(&(x.1, x.2)) && sharp_turn_at(&whole, &starts, s, r1, false)
+                    || to_r0.contains(&(x.1, x.2)) && sharp_turn_at(&whole, &starts, s, r0, true)
                     || facing(x)
                     || in_claim);
             if slid {
