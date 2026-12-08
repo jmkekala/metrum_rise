@@ -231,7 +231,7 @@ fn the_shipped_assets_price_list() {
 
 // The benchmark city's blocks (`PARCEL_BLOCKS_CITY`) from nothing, as the block store's
 // benchmark makes them; their count and defects printed under `tag`.
-fn city_blocks(tag: &str) -> Vec<RoadBlock> {
+pub(super) fn city_blocks(tag: &str) -> Vec<RoadBlock> {
     let city = std::env::var_os("PARCEL_BLOCKS_CITY").expect("PARCEL_BLOCKS_CITY names a file");
     let city = CityRoads::read(Path::new(&city)).expect("the file of city roads");
     let mut graph = city.graph.clone();

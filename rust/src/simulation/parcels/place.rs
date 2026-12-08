@@ -265,7 +265,7 @@ fn frame_size(mm: i64, l2: i128) -> i128 {
 }
 
 // `num / den` rounded to the nearest whole number, halves up; `den > 0`.
-fn nearest_over(num: i128, den: i128) -> i128 {
+pub(super) fn nearest_over(num: i128, den: i128) -> i128 {
     (2 * num + den).div_euclid(2 * den)
 }
 
@@ -275,7 +275,7 @@ fn nearest_over(num: i128, den: i128) -> i128 {
 // (the floor of a square root does not change when its argument is floored), and the nearest
 // whole number to `v` is `floor(2 v) / 2` rounded up. `num^2` stays under `2^122` for needs under
 // `2^28` mm and directions under `2^31` mm.
-fn nearest_over_root(num: i128, l2: i128) -> i128 {
+pub(super) fn nearest_over_root(num: i128, l2: i128) -> i128 {
     if num == 0 {
         return 0;
     }

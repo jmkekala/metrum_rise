@@ -1,0 +1,723 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the house recipe (`docs/parcels.md` section 21.3) by coordinates: each case of the
+//! design's table, every house of the Kuopio pack on a plain parcel (the inputs as the pack gives
+//! them, [`PACK`], checked against the pack itself by the ignored price list), the drive on the
+//! left as the mirror of the right, the layout made again from its saved byte, the border's
+//! shared stretches in both build orders, and determinism.
+
+use super::border::{BorderScratch, BorderStretch, Neighbour, border_stretches};
+use super::layout::PlotSurface;
+use super::*;
+use crate::assets::asset::validation::SETBACK_MIN_RUN_M;
+use crate::simulation::parcels::place::tests::check_site;
+use crate::simulation::parcels::types::Point;
+use crate::simulation::parking::validation::ProofClass;
+
+/// Every point of a layout's site in asset-local millimetres: the surfaces' corners, the
+/// Driveway, each place's corners, the door way and the stop ways.
+pub(super) fn layout_points(layout: &PlotLayout) -> Vec<[i64; 2]> {
+    frame_points(layout)
+        .iter()
+        .map(|&p| layout.local_mm(p))
+        .collect()
+}
+
+// The same points in R's frame.
+fn frame_points(layout: &PlotLayout) -> Vec<[i64; 2]> {
+    let mut rects = Vec::new();
+    layout.surfaces(&mut rects);
+    let mut points = Vec::new();
+    let corners = |r: [i64; 4]| [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+    for s in &rects {
+        points.extend(corners(s.rect));
+    }
+    for k in 0..layout.places() {
+        points.extend(corners(layout.place(k)));
+        points.extend(layout.stop_way(k));
+    }
+    points.push(layout.driveway().0);
+    points.extend(layout.door_way().into_iter().flatten());
+    points
+}
+
+/// The Kuopio pack's houses (0.3.1, read on 2026-12-08): id, building box `[A0, B0]`, `[A1, B1]`,
+/// the door and its face, in the need's frame from the asset's origin, millimetres. Every one
+/// fronts `+Z` and has one household.
+// id, box low corner, box high corner, door, face
+type PackRow = (&'static str, [i64; 2], [i64; 2], [i64; 2], DoorFace);
+
+pub(super) const PACK: [PackRow; 20] = {
+    use DoorFace::{Front as F, Left as L, Right as R};
+    [
+        ("house_1", [-6445, -2080], [4256, 12000], [-2350, -250], F),
+        (
+            "house_1_left",
+            [-5330, -4001],
+            [8750, 6701],
+            [-3500, 2605],
+            L,
+        ),
+        (
+            "house_1_left_level_2",
+            [-5330, -4001],
+            [8750, 6701],
+            [-3593, 2649],
+            L,
+        ),
+        (
+            "house_1_level_2",
+            [-5961, -2858],
+            [4740, 11223],
+            [-1910, -1120],
+            F,
+        ),
+        ("house_1_right", [-8750, -4001], [5330, 6701], [3500, 95], R),
+        (
+            "house_1_right_level_2",
+            [-8750, -4001],
+            [5330, 6701],
+            [3593, 51],
+            R,
+        ),
+        ("house_2", [-4869, -2980], [4212, 12000], [-240, 260], F),
+        (
+            "house_2_level_2",
+            [-4922, -2980],
+            [4159, 12001],
+            [-290, 260],
+            F,
+        ),
+        ("house_3", [-5387, -1681], [5314, 12000], [-1140, 420], F),
+        (
+            "house_3_left",
+            [-4931, -4001],
+            [8750, 6701],
+            [-2830, 2454],
+            L,
+        ),
+        (
+            "house_3_left_level_2",
+            [-4931, -4001],
+            [8750, 6701],
+            [-3188, 2552],
+            L,
+        ),
+        (
+            "house_3_level_2",
+            [-5478, -2343],
+            [5223, 11338],
+            [-1330, -600],
+            F,
+        ),
+        (
+            "house_3_right",
+            [-8750, -4001],
+            [4931, 6701],
+            [2830, 246],
+            R,
+        ),
+        (
+            "house_3_right_level_2",
+            [-8750, -4001],
+            [4931, 6701],
+            [3188, 148],
+            R,
+        ),
+        ("house_4", [-5610, 560], [5091, 13000], [-2860, 2060], R),
+        (
+            "house_4_left",
+            [-1951, -4000],
+            [8750, 8441],
+            [6001, 6940],
+            L,
+        ),
+        (
+            "house_4_left_level_2",
+            [-1951, -4000],
+            [8750, 8441],
+            [5999, 6943],
+            L,
+        ),
+        (
+            "house_4_level_2",
+            [-5121, -147],
+            [5579, 12294],
+            [-2370, 1350],
+            R,
+        ),
+        (
+            "house_4_right",
+            [-8750, -4000],
+            [1950, 8440],
+            [-6001, -2500],
+            R,
+        ),
+        (
+            "house_4_right_level_2",
+            [-8750, -4000],
+            [1950, 8440],
+            [-5999, -2503],
+            R,
+        ),
+    ]
+};
+
+fn pack_house(i: usize) -> HouseInputs {
+    let (_, lo, hi, door, face) = PACK[i];
+    HouseInputs::of([0, 1], lo, hi, door, face, 1)
+}
+
+fn house(name: &str) -> HouseInputs {
+    pack_house(PACK.iter().position(|row| row.0 == name).expect("a house"))
+}
+
+/// The pack's houses as read from the pack equal [`PACK`].
+pub(super) fn assert_pack_table(houses: &[super::price::PackHouse]) {
+    assert_eq!(houses.len(), PACK.len());
+    for (h, row) in houses.iter().zip(PACK) {
+        assert!(h.id.ends_with(&format!(".{}", row.0)), "{} {}", h.id, row.0);
+        let i = &h.inputs;
+        assert_eq!(
+            (i.front, i.box_lo, i.box_hi, i.door, i.face, i.places),
+            ([0, 1], row.1, row.2, row.3, row.4, 1),
+            "{}",
+            h.id
+        );
+    }
+}
+
+fn rectangle(w: i64, d: i64) -> Vec<Point> {
+    vec![[0, 0], [w, 0], [w, d], [0, d]]
+}
+
+fn street_first(n: usize) -> Vec<bool> {
+    let mut front = vec![false; n];
+    front[0] = true;
+    front
+}
+
+const KEY: u64 = 0x5EED;
+
+fn on(polygon: &[Point], front: &[bool], house: &HouseInputs) -> Result<PlotOnLand, Refusal> {
+    let plot = Plot {
+        origin: [1_000_000, 2_000_000],
+        polygon,
+        front,
+    };
+    plot_on(&plot, KEY, 3, house, &mut RectScratch::default())
+}
+
+// Places `house` and checks everything that needs no allocator: `R` and every point of the site
+// inside the plot (`check_site`); every point inside `R`; the places, the drive and its Driveway
+// clear of the building box; the pad's paving 2 m inside `R`; the setback surfaces on the street
+// line and at least `SETBACK_MIN_RUN_M` long; the places and the Driveway at least the car
+// class's sizes.
+fn placed(polygon: &[Point], front: &[bool], house: &HouseInputs) -> PlotOnLand {
+    let land = on(polygon, front, house).expect("the house takes the plot");
+    let plot = Plot {
+        origin: [1_000_000, 2_000_000],
+        polygon,
+        front,
+    };
+    let layout = &land.layout;
+    let need = layout.need();
+    if let Err(why) = check_site(&plot, &need, &land.placed, &layout_points(layout)) {
+        panic!("{why}");
+    }
+    for p in frame_points(layout) {
+        assert!(
+            (0..=need.width).contains(&p[0]) && (0..=need.depth).contains(&p[1]),
+            "{p:?} outside R"
+        );
+    }
+    let k = layout.building();
+    let overlap = |r: [i64; 4]| r[0] < k[2] && k[0] < r[2] && r[1] < k[3] && k[1] < r[3];
+    let mut rects: Vec<PlotSurface> = Vec::new();
+    layout.surfaces(&mut rects);
+    let car = ProofClass::Car.proof();
+    for k in 0..layout.places() {
+        let r = layout.place(k);
+        assert!(!overlap(r), "place {k} on the building");
+        assert!((r[2] - r[0]) as f32 >= car.min_bay[0] * 1000.0);
+        assert!((r[3] - r[1]) as f32 >= car.min_bay[1] * 1000.0);
+    }
+    let (drive, width) = layout.driveway();
+    assert_eq!(drive[1], 0);
+    assert!(width as f32 >= car.min_gate * 1000.0);
+    for s in &rects {
+        if s.name.starts_with("drive") {
+            assert!(!overlap(s.rect), "{} on the building", s.name);
+        }
+        if s.setback {
+            assert_eq!(s.rect[1], 0, "{} off the street line", s.name);
+            assert!((s.rect[3] - s.rect[1]) as f32 >= SETBACK_MIN_RUN_M * 1000.0);
+        } else {
+            let inside = s.rect[0] >= BAND_CLEARANCE_MM.min(SIDE_GAP_MM)
+                && s.rect[2] <= need.width - BAND_CLEARANCE_MM.min(SIDE_GAP_MM)
+                && s.rect[1] >= 2_000
+                && s.rect[3] <= need.depth - 2_000;
+            assert!(inside, "{} {:?} within 2 m of R's side", s.name, s.rect);
+        }
+    }
+    land
+}
+
+#[test]
+fn every_house_of_the_pack_takes_a_plain_parcel() {
+    let (polygon, front) = (rectangle(25_000, 40_000), street_first(4));
+    for (i, row) in PACK.iter().enumerate() {
+        let house = pack_house(i);
+        let land = placed(&polygon, &front, &house);
+        let layout = land.layout;
+        let (w, d) = house.recipe_size();
+        let bw = row.2[0] - row.1[0];
+        assert_eq!(w, 2_000 + bw + 3_000 + 2_000, "{}", row.0);
+        assert_eq!(d, 6_000 + row.2[1] - row.1[1] + 3_000, "{}", row.0);
+        // rule (i): a side door puts the drive on its side
+        match row.4 {
+            DoorFace::Right => assert_eq!(layout.side(), DriveSide::Right, "{}", row.0),
+            DoorFace::Left => assert_eq!(layout.side(), DriveSide::Left, "{}", row.0),
+            DoorFace::Front => {
+                let bit = mix(KEY ^ mix(3 ^ mix(DRIVE_SALT))) & 1;
+                let side = [DriveSide::Right, DriveSide::Left][bit as usize];
+                assert_eq!(layout.side(), side, "{}", row.0);
+            }
+        }
+        // the building box at its gap from its side, its front face F back
+        let k = layout.building();
+        let a0 = match layout.side() {
+            DriveSide::Right => SIDE_GAP_MM,
+            DriveSide::Left => BAND_CLEARANCE_MM + 3_000,
+        };
+        assert_eq!(k, [a0, FRONT_GAP_MM, a0 + bw, FRONT_GAP_MM + d - 9_000]);
+        // the door where the asset has it
+        let need = layout.need();
+        assert_eq!(
+            layout.door(),
+            [need.origin[0] + row.3[0], need.origin[1] + row.3[1]]
+        );
+        // R centred on the 25 m street: the start halfway along the room, in frame units
+        let rect = land.placed.rect;
+        assert_eq!(rect.dir, [25_000, 0]);
+        assert_eq!(rect.along, i128::from((25_000 - w) * 25_000 / 2));
+        // a side door's walk ends on the band; its way runs down the band's middle
+        if row.4 != DoorFace::Front {
+            let foot = layout.foot();
+            let band = layout.band();
+            assert!(foot[0] == band[0] || foot[0] == band[2], "{}", row.0);
+            let way = layout.door_way().expect("a side door's way");
+            assert_eq!(way[3], [(band[0] + band[2]) / 2, 0]);
+        } else {
+            assert!(layout.door_way().is_none());
+        }
+    }
+}
+
+#[test]
+fn house_4s_walk_runs_through_its_notch_and_a_door_facing_its_walls_is_refused() {
+    // house_4's wall ring (asset-local millimetres): the part at (-0.2592, -6.78), its
+    // footprint an L with the notch at the front right, the door on the notch's inner wall
+    let ring: Vec<[i64; 2]> = vec![
+        [4741, -11260],
+        [4741, -3260],
+        [-2859, -3260],
+        [-2859, -860],
+        [-5259, -860],
+        [-5259, -11260],
+    ];
+    let h4 = house("house_4");
+    assert!(!h4.walk_crosses(std::slice::from_ref(&ring)));
+    // the porch strip from the door to the box's right face, through the notch
+    let land = placed(&rectangle(25_000, 40_000), &street_first(4), &h4);
+    let layout = land.layout;
+    let mut rects = Vec::new();
+    layout.surfaces(&mut rects);
+    let porch = rects.iter().find(|s| s.name == "porch").expect("a porch");
+    let [ad, bd] = layout.door();
+    assert_eq!(porch.rect, [ad, bd - 600, layout.building()[2], bd + 600]);
+    // the band's paving reaches past the porch: max(F + 5,000, f + 600)
+    let pad = rects.iter().find(|s| s.name == "drive pad").expect("a pad");
+    assert_eq!(pad.rect[3], FRONT_GAP_MM + 5_000);
+    // the same door facing left would walk through the house
+    let into = HouseInputs::of([0, 1], h4.box_lo, h4.box_hi, h4.door, DoorFace::Left, 1);
+    assert!(into.walk_crosses(&[ring]));
+    // house_3's door stands 360 mm inside its porch ring, within the recess
+    let footprint3: [[f64; 2]; 8] = [
+        [5.0, -5.1],
+        [5.0, 2.9],
+        [0.3, 2.9],
+        [0.3, 5.1],
+        [-2.7, 5.1],
+        [-2.7, 2.9],
+        [-5.0, 2.9],
+        [-5.0, -5.1],
+    ];
+    let ring3: Vec<[i64; 2]> = (footprint3.iter())
+        .map(|p| {
+            [
+                ((p[0] - 0.0363) * 1000.0).round() as i64,
+                ((p[1] - 5.16) * 1000.0).round() as i64,
+            ]
+        })
+        .collect();
+    assert!(!house("house_3").walk_crosses(&[ring3]));
+}
+
+#[test]
+fn the_drive_on_the_left_is_the_mirror_and_the_building_is_placed() {
+    for i in 0..PACK.len() {
+        let house = pack_house(i);
+        let (r, l) = (
+            PlotLayout::make(&house, DriveSide::Right),
+            PlotLayout::make(&house, DriveSide::Left),
+        );
+        assert_eq!(l.band(), r.mirrored(r.band()));
+        assert_eq!(l.building(), r.mirrored(r.building()));
+        for k in 0..r.places() {
+            assert_eq!(l.place(k), r.mirrored(r.place(k)));
+        }
+        let (dr, dl) = (r.driveway(), l.driveway());
+        assert_eq!((dl.0[0], dl.1), (r.need().width - dr.0[0], dr.1));
+        // the model is not mirrored: the door keeps its place in the building
+        assert_eq!(l.door()[0] - l.building()[0], r.door()[0] - r.building()[0]);
+        assert_eq!(l.door()[1], r.door()[1]);
+        assert_eq!(
+            l.need().origin[0] - l.building()[0],
+            r.need().origin[0] - r.building()[0]
+        );
+    }
+}
+
+#[test]
+fn the_layout_is_made_again_from_its_saved_byte_to_the_bit() {
+    for i in 0..PACK.len() {
+        let house = pack_house(i);
+        for side in [DriveSide::Right, DriveSide::Left] {
+            let layout = PlotLayout::make(&house, side);
+            assert_eq!(PlotLayout::from_saved(layout.saved(), &house), Ok(layout));
+        }
+    }
+    assert_eq!(
+        PlotLayout::from_saved(2, &pack_house(0)),
+        Err(Refusal::BadSaved)
+    );
+    assert_eq!(std::mem::size_of::<PlotLayout>(), 48);
+    // on a plot: R from the saved site, the layout from its byte, the pose again
+    let (polygon, front) = (rectangle(30_000, 40_000), street_first(4));
+    let land = placed(&polygon, &front, &house("house_1"));
+    let need = land.layout.need();
+    assert_eq!(land.placed.saved.rect(&need), land.placed.rect);
+    assert_eq!(land.placed.saved.pose(&need), land.placed.pose);
+}
+
+// The cases of 21.3's table, with house_1 (box 10.701 by 14.080, R 17.701 by 23.080).
+#[test]
+fn a_plain_parcel_has_its_house_centred() {
+    let h1 = house("house_1");
+    assert_eq!(h1.recipe_size(), (17_701, 23_080));
+    let land = placed(&rectangle(23_000, 40_000), &street_first(4), &h1);
+    // 5.299 m of room, 2.6495 m of lawn at each side: the start at 2,649.5 mm, whole in frame
+    // units of 1 / 23,000 mm
+    assert_eq!(land.placed.rect.along, 26_495 * 23_000 / 10);
+    assert_eq!(land.placed.rect.across, 0);
+    // a 23 m parcel 40 m deep: 16.92 m of rear lawn behind R
+    assert_eq!(40_000 - 23_080, 16_920);
+}
+
+#[test]
+fn just_large_enough_and_one_millimetre_less() {
+    let h1 = house("house_1");
+    let (w, d) = h1.recipe_size();
+    let land = placed(&rectangle(w, d), &street_first(4), &h1);
+    assert_eq!(land.placed.rect.along, 0);
+    let k = land.layout.building();
+    let band = land.layout.band();
+    // the walls S from one side line, the band C from the other
+    match land.layout.side() {
+        DriveSide::Right => assert_eq!((k[0], w - band[2]), (SIDE_GAP_MM, BAND_CLEARANCE_MM)),
+        DriveSide::Left => assert_eq!((band[0], w - k[2]), (BAND_CLEARANCE_MM, SIDE_GAP_MM)),
+    }
+    assert_eq!(
+        on(&rectangle(w - 1, d), &street_first(4), &h1),
+        Err(Refusal::NoFit)
+    );
+    assert_eq!(
+        on(&rectangle(w, d - 1), &street_first(4), &h1),
+        Err(Refusal::NoFit)
+    );
+}
+
+#[test]
+fn a_much_larger_parcel_takes_r_centred_in_its_room() {
+    let h1 = house("house_1");
+    let land = placed(&rectangle(60_000, 80_000), &street_first(4), &h1);
+    assert_eq!(land.placed.rect.along, (60_000 - 17_701) * 60_000 / 2);
+}
+
+#[test]
+fn a_corner_puts_the_drive_away_from_the_junction() {
+    // a corner parcel: the side street along x = 0 (edge 4), the curb return (edge 0) and the
+    // front street along y = 0 (edge 1), all frontage; R is found first along the side street
+    // (the run starts at edge 4), the junction at its high-t end, its left seen from that street
+    let polygon: Vec<Point> = vec![
+        [0, 6_000],
+        [6_000, 0],
+        [30_000, 0],
+        [30_000, 40_000],
+        [0, 40_000],
+    ];
+    let front = vec![true, true, false, false, true];
+    let h1 = house("house_1");
+    let land = placed(&polygon, &front, &h1);
+    assert_eq!(land.placed.rect.dir, [0, -34_000]);
+    assert_eq!(land.layout.side(), DriveSide::Right);
+    // the mirror parcel: its run starts at the front street, so R stands along that street and
+    // the junction is again at R's high-t end: the drive again on the right, away from it
+    let mirror: Vec<Point> = polygon.iter().rev().map(|p| [p[0], -p[1]]).collect();
+    // reversed outline: edge i of the mirror is edge (n - 2 - i) mod n of the original
+    let n = polygon.len();
+    let mfront: Vec<bool> = (0..n).map(|i| front[(2 * n - 2 - i) % n]).collect();
+    let land = placed(&mirror, &mfront, &h1);
+    assert_eq!(land.placed.rect.dir, [-24_000, 0]);
+    assert_eq!(land.layout.side(), DriveSide::Right);
+    // a side door outranks the corner
+    let land = placed(&polygon, &front, &house("house_1_left"));
+    assert_eq!(land.layout.side(), DriveSide::Left);
+}
+
+#[test]
+fn rule_ii_reads_which_end_of_r_the_turning_frontage_lies_at() {
+    // a 40 m square, the street along y = 0 (edge 0); R 18 m wide at x in [12, 30] m
+    let square = rectangle(40_000, 40_000);
+    let rect = FoundRect {
+        anchor: [0, 0],
+        dir: [40_000, 0],
+        along: 12_000 * 40_000,
+        across: 0,
+        width: 18_000 * 40_000,
+        depth: 20_000 * 40_000,
+    };
+    let side = |front: &[bool]| {
+        let plot = Plot {
+            origin: [0, 0],
+            polygon: &square,
+            front,
+        };
+        drive_side(DoorFace::Front, &plot, &rect, KEY, 3)
+    };
+    let hash =
+        [DriveSide::Right, DriveSide::Left][(mix(KEY ^ mix(3 ^ mix(DRIVE_SALT))) & 1) as usize];
+    assert_eq!(side(&[true, false, false, false]), hash);
+    // the side street on the left side line (edge 3, x = 0): wholly at t <= along, the junction
+    // at R's low-t end, its right seen from the street: the drive goes left
+    assert_eq!(side(&[true, false, false, true]), DriveSide::Left);
+    // on the right side line (edge 1, x = 40 m): the mirror case
+    assert_eq!(side(&[true, true, false, false]), DriveSide::Right);
+    // both: undecided, the hash
+    assert_eq!(side(&[true, true, false, true]), hash);
+    // the back street (edge 2) runs against R's frame but spans it: it decides nothing
+    assert_eq!(side(&[true, false, true, false]), hash);
+}
+
+#[test]
+fn a_dead_end_parcel_is_served_at_its_cap_or_not_at_all() {
+    // a fan at a dead end: a cap of 22 m, widening behind
+    let fan: Vec<Point> = vec![[0, 0], [22_000, 0], [40_000, 40_000], [-18_000, 40_000]];
+    assert!(on(&fan, &street_first(4), &house("house_1")).is_ok());
+    placed(&fan, &street_first(4), &house("house_1"));
+    // a cap of 12 m: R (17.7 m) does not stand on it, however much land lies behind
+    let narrow: Vec<Point> = vec![[0, 0], [12_000, 0], [40_000, 40_000], [-28_000, 40_000]];
+    assert_eq!(
+        on(&narrow, &street_first(4), &house("house_1")),
+        Err(Refusal::NoFit)
+    );
+}
+
+#[test]
+fn a_curved_frontage_takes_r_on_its_chord() {
+    let polygon: Vec<Point> = vec![
+        [0, 0],
+        [10_000, -800],
+        [20_000, -1_100],
+        [30_000, -800],
+        [40_000, 0],
+        [40_000, 40_000],
+        [0, 40_000],
+    ];
+    let mut front = vec![false; polygon.len()];
+    front[..4].fill(true);
+    let land = placed(&polygon, &front, &house("house_1"));
+    assert_eq!(land.placed.rect.dir, [40_000, 0]);
+    // the lowest height where 17.7 m of street line lies in the land: the vertices at -0.8 m
+    assert_eq!(land.placed.rect.across, -800 * 40_000);
+}
+
+#[test]
+fn a_joined_plot_holds_a_turned_house_no_single_parcel_holds() {
+    let turned = house("house_1_left");
+    assert_eq!(turned.recipe_size().0, 21_080);
+    assert_eq!(
+        on(&rectangle(11_000, 40_000), &street_first(4), &turned),
+        Err(Refusal::NoFit)
+    );
+    // two such parcels joined (section 10): one polygon, the same steps
+    let joined: Vec<Point> = vec![
+        [0, 0],
+        [11_000, 0],
+        [22_000, 0],
+        [22_000, 40_000],
+        [11_000, 40_000],
+        [0, 40_000],
+    ];
+    let mut front = vec![false; joined.len()];
+    front[..2].fill(true);
+    placed(&joined, &front, &turned);
+}
+
+#[test]
+fn the_same_inputs_give_the_same_bytes() {
+    let polygon = rectangle(26_000, 41_000);
+    let front = street_first(4);
+    for i in 0..PACK.len() {
+        let (a, b) = (
+            on(&polygon, &front, &pack_house(i)),
+            on(&polygon, &front, &pack_house(i)),
+        );
+        assert_eq!(a, b);
+        let (sa, sb) = (
+            a.unwrap().layout.to_site(&pack_house(i)),
+            b.unwrap().layout.to_site(&pack_house(i)),
+        );
+        assert_eq!(format!("{sa:?}"), format!("{sb:?}"));
+    }
+}
+
+#[test]
+fn to_site_gives_the_layout_in_the_manifests_types_inside_its_lot() {
+    use crate::assets::AnchorType;
+    for (i, row) in PACK.iter().enumerate() {
+        let house = pack_house(i);
+        for side in [DriveSide::Right, DriveSide::Left] {
+            let layout = PlotLayout::make(&house, side);
+            let site = layout.to_site(&house);
+            let [lo, hi] = site.lot;
+            let need = layout.need();
+            assert_eq!(
+                ((hi[0] - lo[0]) * 1000.0).round() as i64,
+                need.width,
+                "{}",
+                row.0
+            );
+            let inside = |p: [f32; 2]| {
+                p[0] >= lo[0] - 1e-3
+                    && p[0] <= hi[0] + 1e-3
+                    && p[1] >= lo[1] - 1e-3
+                    && p[1] <= hi[1] + 1e-3
+            };
+            let types: Vec<AnchorType> = site.anchors.iter().map(|a| a.anchor_type).collect();
+            assert_eq!(
+                types,
+                [
+                    AnchorType::Entrance,
+                    AnchorType::Driveway,
+                    AnchorType::Parking
+                ]
+            );
+            for a in &site.anchors[1..] {
+                assert!(inside([a.position[0], a.position[2]]));
+                // pointing in: against the +Z frontage
+                assert_eq!(a.forward, [-0.0, 0.0, -1.0]);
+            }
+            for s in &site.surfaces {
+                assert!(s.vertices.iter().all(|&p| inside(p)));
+            }
+            for way in site
+                .door_way
+                .iter()
+                .chain(site.stop_ways.iter().map(|(_, w)| w))
+            {
+                assert!(way.iter().all(|&p| inside(p)));
+            }
+            assert_eq!(site.stop_ways.len(), 1);
+            assert_eq!(site.stop_ways[0].0, 2);
+            // the stop way ends at the door
+            let door = layout.local_m(layout.door());
+            assert_eq!(*site.stop_ways[0].1.last().unwrap(), door);
+        }
+    }
+}
+
+// The border of two neighbours that share a side line: exactly one stretch on the shared line,
+// whichever is built first; the street rows 750 mm in.
+#[test]
+fn a_shared_side_line_is_hedged_once_in_either_build_order() {
+    let p: Vec<Point> = rectangle(20_000, 30_000);
+    let q: Vec<Point> = vec![[20_000, 0], [40_000, 0], [40_000, 40_000], [20_000, 40_000]];
+    let front = street_first(4);
+    let mut scratch = BorderScratch::default();
+    let rows = |poly: &[Point], id: u64, nbs: &[Neighbour<'_>], scratch: &mut BorderScratch| {
+        let mut out = Vec::new();
+        border_stretches(poly, &front, id, nbs, scratch, &mut out);
+        out
+    };
+    let on_shared = |r: &BorderStretch| r.from[0] == 20_000 && r.to[0] == 20_000;
+    let shared = |a: &[BorderStretch], b: &[BorderStretch]| {
+        a.iter()
+            .chain(b)
+            .filter(|r| on_shared(r))
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    // P first (id 1), then Q (id 2) with P beside it
+    let p1 = rows(&p, 1, &[], &mut scratch);
+    let q2 = rows(&q, 2, &[Neighbour { id: 1, polygon: &p }], &mut scratch);
+    let first = shared(&p1, &q2);
+    // Q first (id 1), then P (id 2) with Q beside it
+    let q1 = rows(&q, 1, &[], &mut scratch);
+    let p2 = rows(&p, 2, &[Neighbour { id: 1, polygon: &q }], &mut scratch);
+    let second = shared(&q1, &p2);
+    // the 30 m both have: once; Q's last 10 m: Q's own, joined at its corner only
+    let covered =
+        |rows: &[BorderStretch]| -> i64 { rows.iter().map(|r| (r.to[1] - r.from[1]).abs()).sum() };
+    assert_eq!(covered(&first), 40_000);
+    assert_eq!(covered(&second), 40_000);
+    assert!(q2.iter().any(|r| on_shared(r)
+        && r.from == [20_000, 40_000]
+        && r.to == [20_000, 30_000]
+        && r.join_from
+        && !r.join_to));
+    // a neighbour of higher id takes nothing away
+    assert_eq!(
+        rows(&p, 1, &[Neighbour { id: 2, polygon: &q }], &mut scratch),
+        p1
+    );
+    // the street row: edge 0 moved 750 mm in, from the smallest vertex
+    assert_eq!(
+        p1[0],
+        BorderStretch {
+            from: [0, 750],
+            to: [20_000, 750],
+            join_from: true,
+            join_to: true,
+            street: true
+        }
+    );
+    assert_eq!(p1.len(), 4);
+}
+
+#[test]
+fn a_street_row_on_a_slanted_edge_is_moved_in_by_the_rounded_normal() {
+    // a 3-4-5 edge: the inset 750 along the left normal (-0.8, 0.6) is (-600, 450) exactly
+    let polygon: Vec<Point> = vec![[0, 0], [30_000, 40_000], [0, 40_000]];
+    let mut out = Vec::new();
+    border_stretches(
+        &polygon,
+        &[true, false, false],
+        1,
+        &[],
+        &mut BorderScratch::default(),
+        &mut out,
+    );
+    assert_eq!((out[0].from, out[0].to), ([-600, 450], [29_400, 40_450]));
+}

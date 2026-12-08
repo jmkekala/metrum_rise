@@ -834,6 +834,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   generated plots designed on paper: a house's drive, place, walk and border made on its parcel by
   fixed integer steps, the building's contract cut to doors, loading doors, capacities and
   economy, and eight build rounds with houses playable after the third; nothing built.
+  Round P13a (2026-12-08, for review; [`parcels.md` 21.10](parcels.md#2110-as-built-round-p13a)):
+  the house recipe built as pure code, nothing wired; the recipe rectangles hold a house on more
+  house parcels than the authored lots do (86.9 % against 67.2 % on the test blocks, 99.2 %
+  against 81.0 % in the city).
   Round P13b (2026-12-08, for review; [`parcels.md` 21.11](parcels.md#2111-as-built-round-p13b)):
   every reader of a building's site now reads one accessor, ready for a generated site; the game
   is unchanged to the bit.

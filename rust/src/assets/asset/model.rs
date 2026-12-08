@@ -339,6 +339,24 @@ impl SiteSurface {
             SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
         })
     }
+
+    /// A surface made by code rather than read from a manifest: a generated plot's paving
+    /// (`docs/parcels.md` section 21.3), with the material's default edge. O(1).
+    pub(crate) fn generated(
+        material: SiteSurfaceMaterial,
+        name: &str,
+        vertices: Vec<[f32; 2]>,
+        setback: bool,
+    ) -> SiteSurface {
+        SiteSurface {
+            material,
+            name: name.to_owned(),
+            _retired_y_m: IgnoredAny,
+            vertices,
+            edge: None,
+            setback,
+        }
+    }
 }
 
 /// Placement grid behaviour for a prop asset.

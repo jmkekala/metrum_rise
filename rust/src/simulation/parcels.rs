@@ -36,6 +36,9 @@
 //!
 //! `PARCEL-11` round 11a adds [`place`]: where an asset's authored site stands in a plot, its
 //! pose in integers, the one conversion to the engine's floats and the saved form.
+//!
+//! `PARCEL-13` round P13a adds [`plot`]: the house recipe of generated plots, pure, called by its
+//! tests only.
 
 pub mod blocks;
 pub mod book;
@@ -54,6 +57,7 @@ pub mod joined;
 pub mod land_use;
 pub mod paint;
 pub mod place;
+pub mod plot;
 #[cfg(test)]
 mod price_list;
 pub mod rect;

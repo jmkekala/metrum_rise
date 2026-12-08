@@ -12773,7 +12773,9 @@ step 2), since the support solve reads the Driveways.
 ### 21.3 The house recipe (stage 1)
 
 Residential low. One recipe rectangle `R`, found by section 6's test, and fixed steps in it.
-Integers in millimetres throughout; every rule below is exact.
+Integers in millimetres throughout; every rule below is exact. Amended in round P13a where the
+design was not exact enough to build from or could not hold as written (each amendment is listed
+in [21.10](#2110-as-built-round-p13a)); built in `simulation/parcels/plot.rs`.
 
 **Frame.** The need's frame of section 5.2: `a` along the street from `R`'s left street corner as
 seen from the street, `b` back from `R`'s street line. A layout is a need (`R`'s size and where the
@@ -12791,7 +12793,8 @@ the turn of 18.1 included (`along` against the frame's `t`). An asset-local poin
    zero), and its face from its forward `(fa, fb)` in `(along, back)`: front when `-fb >= |fa|`,
    right when `fa > 0`, left when `fa < 0`, back otherwise. An asset whose door faces back is not
    served (none shipped).
-3. *Households* `n` (`effective_household_capacity`); the places `m = n` (21.8, question 3).
+3. *Households* `n` (`effective_household_capacity`); the places `m = n` (the user, 21.8
+   question 3). An asset with no household or more than 255 is not served (`Households`).
 4. *The plot*: its polygon, its frontage flags (`PlotToBuild`), its free key and generation.
 
 **Constants** (mm, *for review*): side gap `S = 2,000`; band clearance `C = 2,000` (the pad's
@@ -12804,18 +12807,24 @@ inset 750 (`FRONT_INSET_M`). The setback run is `F - E = 3,750`, over the 3 m `S
 **Steps** (drive on the right first; on the left every rectangle goes to `W - a`, its ends swapped,
 while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 
-1. **The rectangle.** `W = S + w + Bd + C`, `D = F + d + K`; `R` by `rect_fit(polygon, frontage,
-   W, D)`, the first rectangle found (section 6). None: the asset does not take the parcel
-   (`NoFit`), as today; another asset may. This is growth's legality test, one search an asset's
-   need, run anyway (19.21).
+1. **The rectangle.** `W = S + w + Bd + C`, `D = F + d + K`; `R` by `rect_fit_room(polygon,
+   frontage, W, D)`: the first rectangle `rect_fit` finds (section 6), bit for bit, with its room,
+   the last whole start `room` of the same gap of the one search that found it (at its height,
+   along its frame, within the run's extent), so that `R` fits at every whole start in `along ..=
+   room`. **`R` stands centred in that room** (the user, 21.8 question 2): its start is
+   `along + floor((room - along) / 2)` in frame units, the odd unit left at the frame's high-`t`
+   end. None: the asset does not take the parcel (`NoFit`), as today; another asset may. This is
+   growth's legality test, one search an asset's need, run anyway (19.21). A dead-end parcel is
+   tried at its frontage, its cap, as any parcel (the user, 21.8 question 4).
 2. **The drive side** (one bit, saved, *for review*), the first rule that decides: (i) a door on a
    side face: that side; (ii) a corner: a frontage edge of the plot *turns* when it and `R`'s frame
    direction do not run together by 20.2's rule 1 (`dot > 0` and `|cross| <= dot`); in `R`'s frame
-   (section 6's `t`, frame units), if turning edges lie wholly at `t <= along` and none wholly at
-   `t >= along + width`, the junction is at `R`'s low-`t` end, its right side seen from the street
-   (`along` runs against `t`, 18.1), and the drive goes left; the mirror case right; `O(n)`; (iii)
-   otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`, `DRIVE` a fixed
-   constant), lowest bit 0 right, 1 left.
+   (section 6's `t`, frame units, `R` centred), if some turning edge lies wholly at `t <= along`
+   (both ends) and none wholly at `t >= along + width`, the junction is at `R`'s low-`t` end, its
+   right side seen from the street (`along` runs against `t`, 18.1), and the drive goes left; the
+   mirror case right; turning edges at both ends, or only across `R`, decide nothing; `O(n)`; (iii)
+   otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`; `DRIVE =
+   0x4452_4956_455F_5349`), lowest bit 0 right, 1 left.
 3. **The building and the drive.** Building `a in [S, S + w]`, `b in [F, F + d]`; band
    `a in [S + w, S + w + Bd]`; the asset's origin `p = S - A0`, `q = F - B0`. One car Driveway
    on `b = 0` at the band's middle, pointing in, `Bd` wide (Driveways first in the anchor list).
@@ -12826,29 +12835,42 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 5. **The places.** `m` places side by side across the band: place `k` (from `a`'s low end) spans
    `a in [S + w + 250 + 2,500 k, S + w + 2,750 + 2,500 k]`, `b in [F, F + 5,000]`; its anchor at
    the middle of its entry edge on `b = F`, forward `+b`, class car, no route (the lot proof's
-   automatic route). Anchors in a fixed order (entrance, Driveway, places), so saved place indices
-   stay stable.
-6. **The walk.** A porch strip 1,200 wide from the door straight along its face direction to the
-   box's face (pad paving: an L-shaped model's door in its notch, `house_4`, reaches the face
-   through it); with a front door, a walk on to `b = 0` (concrete, setback over `[0, F - E]`, pad
-   over `[F - E, F]`) and a front path along `b in [F - 1,200, F]` from the walk to the band (pad);
-   with a side door the strip ends on the band. A strip that crosses a wall ring of
-   `AssetEntry::walls` refuses the asset (`NoWalk`, new).
+   automatic route). On the left the places are mirrored with the band, so place 0 stands next to
+   the building on either side. Anchors in a fixed order (the main entrance, the Driveway, places
+   `0 .. m`; step 3's "Driveways first" is before the places), so saved place indices stay
+   stable.
+6. **The walk.** A porch strip 1,200 wide (concrete) from the door straight along its face's axis
+   to the box's face, centred on the door (pad paving: an L-shaped model's door in its notch,
+   `house_4`, reaches the face through it); none when the door stands on or outside the face; with
+   a front door, a walk on to `b = 0` (concrete, setback over `[0, F - E]`, pad over `[F - E, F]`)
+   and a front path along `b in [F - 1,200, F]` from the walk to the band (pad, concrete); with a
+   side door the strip ends on the band. The asset is refused (`NoWalk`, new) when an edge of the
+   yard's walls (`AssetEntry::walls`: the outer rings and solids, the boxes without a footprint;
+   each point rounded to the millimetre) has a point strictly inside the strip less its first
+   600 mm from the door (a porch's recess: `house_3`'s door stands 360 mm inside its ring,
+   `house_1`'s 90 mm, so the strip as first written refused both). The test reads the asset alone
+   and is made once per asset, when its inputs are read.
 7. **The ways**, made, not searched. Door way: the door, its foot on the box face, its point on
-   `b = 0` (a front door: straight, so the entrance keeps today's bits, `walk_ways.rs`); a side
-   door: the door, the foot, the band's middle at the foot's `b`, the band's middle at `b = 0`.
+   `b = 0` (a front door: straight, given as none as `AssetEntry::door_way` gives a straight way,
+   so the entrance keeps today's bits, `walk_ways.rs`); a side door: the door, the foot, the band's
+   middle at the foot's `b`, the band's middle at `b = 0`. The foot is the door when it stands on
+   or outside the face.
    Stop way of place `k`, `a_k` its middle: with a front door `(a_k, F + 2,500)`, `(a_k, F - 600)`,
    `(a_d, F - 600)`, the door (`a_d` the door's `a`); with a side door `(a_k, F + 2,500)`,
    `(a_k, f)`, the foot, the door.
 8. **The border** (world rows; laid at publication as today's yards, kind `low` until the visual
    choice). For each polygon edge from its smallest vertex:
    - a frontage edge: a row on the edge moved 750 inward (the normal's offset rounded to the
-     millimetre by an integer square root, halves away from zero, as 18.1's second term);
+     millimetre by an integer square root, halves away from zero, as 18.1's second term); "the
+     smallest vertex" is the lowest `x`, then `y`;
    - any other edge: a row on the line, split into stretches; **a stretch is laid unless a built
      parcel of lower id with a generated plot lies across it**: an edge of that parcel on the same
      line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
-     other way, the stretch being the overlap of the two. Neighbours from `BuiltParcels::in_box`
-     (the cell index). Built ids only rise, so a placement never changes a standing yard;
+     other way, the stretch being the overlap of the two; a stretch's ends are the edge's points
+     rounded to the nearest millimetre. Neighbours from `BuiltParcels::in_box` (the cell index).
+     Built ids only rise, so a placement never changes a standing yard. A row on a side edge
+     runs to the polygon's vertex on the street line; where it meets the street row 750 mm in is
+     `plan_row`'s joint (round P13d);
    - every row is cut where it comes within 0.6 m of a surface or the walls, today's sampled test
      (`assets/asset/yard_hedge.rs` `plan_yard_hedge`'s `blocked`, 0.25 m samples): the drive's and
      the walk's openings follow. Join flags are set at polygon vertices, never at a cut; `plan_row`'s
@@ -12861,12 +12883,15 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
-**Bounds.** Steps 2 (ii) and 8 are `O(n + k)` for the polygon's `n` edges and the `k` edges of the
-neighbours found, with `O(log B)` for the index; the rows' cut is today's `O(L / 0.25 x V)` a row;
+**Bounds.** Step 2 (ii) is `O(n)` for the polygon's `n` edges; step 8 is `O(n k + s log s)` for
+the `k` edges of the neighbours found and the `s` overlaps (each edge is tested against every
+neighbour edge; both are small), with `O(log B)` for the index; the rows' cut is today's
+`O(L / 0.25 x V)` a row;
 every other step `O(1)`. No search but step 1's, no retry. Growth runs step 1 for each candidate,
 as today; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at placement.
 
-**Floats.** Two reads (the model's box and the door, above) and one conversion out:
+**Floats.** Three reads (the model's box and the door, above, and step 6's walls, rounded to the
+millimetre) and one conversion out:
 `PlotLayout::to_site`, millimetres to `f64` metres to `f32`, for the anchors, surfaces and ways in
 asset-local metres; the pose keeps 18.1's `SitePose::to_engine`; the border rows' end points are
 converted in the same function.
@@ -12875,7 +12900,7 @@ converted in the same function.
 
 | Case | What the steps give |
 | --- | --- |
-| Plain parcel, 23 by 40 m | `R` at the first place (21.8, question 2), 5.3 m of lawn on one side; drive side by hash; a hedge all round, open at the drive and the walk; 17 m of rear lawn. |
+| Plain parcel, 23 by 40 m | `R` (17.701 by 23.080 m) centred: 2.6495 m of lawn at each side; drive side by hash; a hedge all round, open at the drive and the walk; 16.92 m of rear lawn. |
 | Corner parcel | The strips' corner parcel holds its curb return: turning frontage edges on one side put the drive on the other (step 2 ii); the side street's edges are frontage, so their row stands 750 inside. A side door outranks the corner (rule i). |
 | Dead-end parcel | Tested at its cap, a drive wide (5 to 27 m): `R` (16 to 21 m wide) fits few caps; the rest stay empty, as 18.8 question 7. A flag variant (a drive strip from the cap to a building found by `rect_any`) is a later recipe (question 4). |
 | Curved frontage | `R` on the run's chord or an edge's line (section 6); the Driveway's point within 4 m of its road (`DrivewayOffStreet`); the drive's paving runs on across the verge (`front_gap_at`, measured on `R`); the street rows follow each curb edge. |
@@ -13102,6 +13127,133 @@ a plot's cost at placement (P13c's record); every kind's slope limits (P13c, P13
   `depth_cells` stop being read for parcel buildings in P13b; the cell-lot fields, corner assets,
   `yard_hedge`, `yard_planting` and the yard preview go there; the `_left` and `_right` houses
   stay as assets (21.7).
+
+### 21.10 As built: round P13a
+
+Built 2026-12-08 on branch `parcel-13a`, for review. The house recipe of 21.3, pure: nothing the
+running game calls reads it (the allocator, growth, the save and the bridge are round P13c's);
+no save format changed.
+
+**What was built** (`simulation/parcels/plot.rs`, split files under `parcels/plot/`):
+
+- `HouseInputs::read(entry)`: inputs 1 to 3 of 21.3 from a registered asset, and step 6's walk
+  test, which reads the asset alone and so is made once per asset (`NoWalk`).
+- `plot_on(plot, key, generation, house, scratch) -> Result<PlotOnLand, Refusal>`: steps 1 to 7
+  and 9 without neighbours, the pure entry 21.6 asks for; `PlotOnLand` holds the layout and the
+  placed site of section 18.1 (`R` centred, its `SavedSite`, the pose of the layout's need).
+  `drive_side` is step 2 on its own.
+- `PlotLayout` (48 bytes: `R`'s size, the origin, the building box, the door, the frontage, the
+  drive side, the door's face, the places), `PlotLayout::make(house, side)` (steps 3 to 7),
+  `from_saved(byte, house)` and `saved()` (the drive side's byte, the one thing saved beyond the
+  built parcel's rectangle), and its integer parts: `band`, `driveway`, `place(k)`, `foot`,
+  `surfaces`, `door_way`, `stop_way(k)`.
+- `PlotLayout::to_site(house) -> PlotSite`: the one conversion to floats. The lot as the two
+  corners of the need `W x D` in asset-local metres; the anchors as `Anchor` (the asset's own main
+  entrance, cloned, then the car Driveway `driveway`, then the places); the paving as
+  `SiteSurface` (made through a new `SiteSurface::generated`, since the retired `y_m` field is
+  private), each wound positively in `[x, z]`; the door way in `AssetEntry::door_way`'s form and
+  the stop ways in `AssetEntry::stop_ways`' form, by anchor index.
+- `border::border_stretches`: step 8's stretches in the block's frame with the lower-id rule,
+  given the neighbours (`Neighbour { id, polygon }`). The cut at the paving and the walls (today's
+  sampled 0.6 m test), the laying as yard rows and the hand-over at removal are round P13d's.
+- `rect::rect_fit_room`: `rect_fit` with the room its search found (step 1's centring). `rect_fit`
+  and `rect_any` return what they returned, bit for bit; the search's inner routine only gives the
+  gap's end besides.
+
+**Rules made exact or changed** (each written into 21.3): step 1's centring (the room, the
+rounding, the dead end at its cap); step 2 (ii) "wholly" as both ends, turning edges at both ends
+or across `R` deciding nothing, and `DRIVE`'s value; input 3's range (1 to 255 households); step
+5's anchor order (main entrance, Driveway, places; "Driveways first" read as before the places)
+and the places mirrored with the band; step 6's walk test (the yard's walls, rounded to the
+millimetre, a third float read; "crosses" as an edge strictly inside the strip; **the strip
+tested from 600 mm out from the door**: as written it refused `house_1` (door 90 mm inside its
+ring) and `house_3` (360 mm inside its porch ring)), the porch strip none when the door stands on
+or outside the face; step 7's front-door way given as none (the straight line); step 8's vertex
+order, the stretch ends rounded to the millimetre, its bound `O(n k + s log s)` instead of
+`O(n + k)`, and the side rows run to the street-line vertex, the joint with the street row left
+to `plan_row` (P13d). The case table's plain parcel now reads the centred `R`. The pad paving
+stays 2 m inside `R` for every house (tested). On the corner parcel of the tests `R` stands along
+the side street, the first frontage run, as section 18.1 places any site; the drive goes away from
+the junction either way.
+
+**Tests** (`plot/tests.rs`, `plot/inputs.rs`, debug, 18 tests under 0.1 s): each case of 21.3's
+table by coordinates (plain, centred; corner and its mirror; rule (ii) by itself on a square; a
+dead end at a 22 m and a 12 m cap; a curved frontage on its chord at the lowest height that holds
+it; a turned house on a joined plot no single parcel holds; much larger; just large enough and one
+millimetre less); every house of the pack on a plain parcel (the box and its gaps, the door's
+face, the drive side by rule (i) for side doors and by the hash for front doors, `R` centred, the
+side door's walk ending on the band and its way down the band); `house_4`'s walk through its
+notch and the same door turned into the house refused; the left drive equal to the mirror of the
+right with the building placed, not mirrored; the layout from its saved byte equal to the bit;
+the border's shared line laid once in both build orders; to_site's parts inside the lot in the
+manifest's types; determinism. Every placed layout is checked by 18.1's `check_site` with every
+point of its site (`R` and each point inside the plot through the engine's pose), and against
+`R`: every point inside `R`, the places and the drive clear of the box, each setback surface on
+the street line and at least `SETBACK_MIN_RUN_M` long, the places and the Driveway at least the
+car row's sizes of `CLASS_TABLE`. The lot proof itself needs the allocator (`lot_proof` reads a
+placed building) and stays round P13c's.
+
+The pack's houses enter the fast tests as a table of their inputs (`PACK`); the ignored record
+reads them from the pack and asserts the table.
+
+**The price list** (`plot/price.rs`, `the_house_recipe_price_list`, an ignored record; risk 1 and
+question 6 of 21.8). Method of 5.2's records: the 299 test blocks cut as their recorded results
+were (the strips with the guessed dead ends), the benchmark city's 630 blocks made from its roads
+(round B5's file) and cut through `split_input`, the houses' profile in force; a free parcel
+holds a house when `plot_on` places it at the parcel's frontage (a dead-end parcel at its cap),
+its authored need when `rect_fit` finds the need there; the strips' joined plots (section 10.2)
+for each recipe rectangle, and "at once" as in 11a (the parcels placed alone plus the chosen
+groups that hold none of them). The pack is the Kuopio pack 0.3.1 read where it is, each part's
+box from its first level of detail; the record asserts the fast tests' table against it. Every
+layout placed is checked by `check_site` with every point of its site: 416,439 in force and
+420,099 on the second cut, none failed. Run fresh on 2026-12-08 in release (`PLOT_PACK=$HOME/...
+/mods/kuopio PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $TEST_BINARY --exact --ignored
+--nocapture simulation::parcels::plot::price::the_house_recipe_price_list`, branch `parcel-13a` at
+the commit that adds it), the counting 0.02 to 0.05 s a list on all cores; the counting loop
+allocates nothing per parcel (its flags, the search's buffers and the taken flags are reused).
+
+| Houses (Kuopio) | Recipe `R`, m | Authored need | Recipe alone: test blocks / city | Authored alone | Recipe joined: valid, at once | Recipe at once, alone or joined |
+| --- | --- | --- | --- | --- | --- | --- |
+| `house_1`, `_level_2` | 17.70 x 23.08 | 20 x 30 | 2,675 / 20,465 | 1,631 / 16,298 | 35, 28 / 0, 0 | 2,703 / 20,465 |
+| `house_2`, `_level_2` | 16.08 x 23.98 | 20 x 30 | 2,771 (2,770) / 20,581 | 1,631 / 16,298 | 18, 16 / 0, 0 | 2,787 / 20,581 |
+| `house_3`, `_level_2` | 17.70 x 22.68 | 20 x 30 | 2,700 / 20,465 | 1,631 / 16,298 | 35, 29 / 0, 0 | 2,729 / 20,465 |
+| `house_4`, `_level_2`, `_left`, `_right` and theirs (6) | 17.70 x 21.44 | 20 x 30 (2), 20 x 20 (4) | 2,774 / 20,465 | 1,631 / 16,298; 2,249 / 16,820 | 31, 27 / 0, 0 | 2,801 / 20,465 |
+| `house_1_left`, `_right` and theirs (4) | 21.08 x 19.70 | 20 x 20 | 2,015 / 14,809 | 2,249 / 16,820 | 396, 302 / 2,034, 1,565 | 2,286 / 16,191 |
+| `house_3_left`, `_right` and theirs (4) | 20.68 x 19.70 | 20 x 20 | 2,108 / 15,491 | 2,249 / 16,820 | 331, 258 / 1,592, 1,256 | 2,344 / 16,606 |
+
+| The set, single parcels | Test blocks (3,348 free, 109 dead ends) | City (20,753 free, no dead end) |
+| --- | --- | --- |
+| Hold some house's recipe rectangle | 2,909 (86.9 %) | 20,581 (99.2 %) |
+| Hold some house's authored need | 2,249 (67.2 %) | 16,820 (81.0 %) |
+| Hold the profile's 14 x 18 m rectangle | 3,247 (97.0 %) | 20,753 (100 %) |
+| Dead-end parcels holding a recipe at their cap | 2 to 3 a house | none |
+
+**Question 6 on these numbers.** The smallest recipe rectangle by section 5.2's rule (area, then
+width, then depth) is `house_4_right`'s, 17.70 x 21.44 m. Cut with it as the houses' building
+rectangle (the strips' widths kept, as 5.2's record tried the authored needs), the test blocks
+give 2,956 free parcels, of which 2,888 hold a house (all but 68, the dead ends among them), and
+the city 20,653, every one holding a house. Against the cut in force: the test blocks lose 21
+houses of 2,909 (0.7 %), the city gains 72 of 20,581 (0.35 %), and no street parcel is left that
+no house can take (in force 439 on the test blocks, 172 in the city). The front-facing houses gain
+alone (city: all 20,653), the turned variants hold about as many as before (city 14,781 and 15,463
+alone, 16,195 and 16,617 at once). **Recommended (for review): put the smallest recipe rectangle in
+force for the houses' profile** (`PARCEL-07`, the user's word; it changes the kernel's recorded
+house cut): about the same number of houses, and no parcel that stays empty for want of a house
+that fits. Risk 1 of 21.8 is answered: the recipe rectangles are smaller than today's authored
+lots and hold a house on more parcels than they do (86.9 % against 67.2 % on the test blocks, 99.2
+% against 81.0 % in the city); only the turned variants, 20.68 to 21.08 m wide, hold fewer
+parcels alone than their 20 m lots, and joined plots give them most of it back. Dead-end parcels
+almost never hold a house at the cap (2 to 3 of 109), as question 4 expected.
+
+**Decided for review.** The walk test's 600 mm recess (smallest change that serves every shipped
+house; the walls are a footprint the door is authored up to 0.36 m inside). Anchor order main
+entrance, Driveway, places. The porch, walk and front path concrete, the drive asphalt. Step 8's
+side rows end at the polygon vertex. An asset with no households is refused rather than given a
+drive with no place.
+
+**Left.** Round P13c wires `plot_on` into growth and placement, saves the drive side's byte and
+runs the lot proof on generated places; round P13d cuts step 8's rows at the paving and walls,
+lays them and hands a shared stretch over at removal.
 
 ### 21.11 As built: round P13b
 

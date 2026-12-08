@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Generated plots (`PARCEL-13` round P13a, `docs/parcels.md` section 21.3): the house recipe.
+//! A house grown on a parcel takes no authored site: its plot is laid out by fixed integer
+//! steps in one recipe rectangle `R`, found by the kernel's building-rectangle test.
+//!
+//! The steps, in the frame of the asset's plot need (`a` along the street from `R`'s left street
+//! corner seen from the street, `b` back from `R`'s street line, millimetres):
+//!
+//! 1. **The rectangle** ([`plot_on`]): `W = S + w + Bd + C` by `D = F + d + K` for the building
+//!    box `w x d`, found by [`rect_fit_room`] and centred in the room the search found.
+//! 2. **The drive side** ([`DriveSide`]): a side door's side; else away from a corner; else a hash
+//!    of the plot's free key and generation. The one choice saved.
+//! 3. to 7. **The layout** ([`PlotLayout`]): the building, the drive's band, its paving, the
+//!    places, the walk and the ways, made from the asset and the drive side alone.
+//! 8. **The border** ([`border::border_stretches`]): rows on the plot's edges, a stretch shared
+//!    with a lower built id left to it.
+//! 9. **The land left over** takes the open planting: nothing here.
+//!
+//! Integers throughout. Three reads of floats ([`HouseInputs::read`]: the building box, the door,
+//! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).
+//! Nothing the running game calls reads this yet (round P13c wires it).
+
+pub mod border;
+mod inputs;
+mod layout;
+#[cfg(test)]
+mod price;
+mod site;
+#[cfg(test)]
+mod tests;
+
+pub use inputs::HouseInputs;
+pub use layout::PlotLayout;
+pub use site::PlotSite;
+
+use super::geom::{cross, dot, sub};
+use super::hash::mix;
+use super::place::{PlacedSite, Plot, SavedSite};
+use super::rect::{FoundRect, RectScratch, rect_fit_room};
+
+/// Side gap: the least land between the building's walls and the side line away from the
+/// drive, millimetres.
+pub const SIDE_GAP_MM: i64 = 2_000;
+/// Band clearance: the least land between the drive's band and the side line beside it, the
+/// pad's tie-in inset (`site/derive.rs` `lot_support_inset_m`), millimetres.
+pub const BAND_CLEARANCE_MM: i64 = 2_000;
+/// Front gap: the land between `R`'s street line and the building's front face, millimetres.
+pub const FRONT_GAP_MM: i64 = 6_000;
+/// The landing: the entrance support length and margin (`site/derive.rs`), millimetres. The
+/// paving within it of the building's front is on the pad; in front of it, a setback ramp.
+pub const LANDING_MM: i64 = 2_250;
+/// Rear gap behind the building, millimetres.
+pub const REAR_GAP_MM: i64 = 3_000;
+/// A parking place's width across the band, millimetres.
+pub const PLACE_WIDTH_MM: i64 = 2_500;
+/// A parking place's length, millimetres.
+pub const PLACE_LENGTH_MM: i64 = 5_000;
+/// The band's width beyond its places: 250 mm at each side, millimetres.
+pub const BAND_MARGIN_MM: i64 = 500;
+/// A walk's width, millimetres.
+pub const WALK_WIDTH_MM: i64 = 1_200;
+/// How far a door may stand inside the wall ring it opens in (a porch's recess, an authored
+/// position a little inside the wall) before the walk test of step 6 starts, millimetres.
+pub const DOOR_RECESS_MM: i64 = 600;
+/// The fixed constant of the drive side's hash, rule (iii) of step 2.
+pub const DRIVE_SALT: u64 = 0x4452_4956_455F_5349;
+
+/// Why a house's plot is not made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refusal {
+    /// The asset is not a building, or its frontage is not one of the four axes.
+    NotAHouse,
+    /// No mesh part has a box over 0.15 m tall, or the box is over a kilometre from the origin.
+    NoBox,
+    /// No single main entrance.
+    NoDoor,
+    /// The main entrance faces away from the street (21.3, input 2).
+    BackDoor,
+    /// No households, or more than 255.
+    Households,
+    /// The recipe rectangle fits no place at the plot's frontage.
+    NoFit,
+    /// The walk from the door to the box's face crosses a wall (21.3, step 6).
+    NoWalk,
+    /// A saved drive side byte that is neither side.
+    BadSaved,
+}
+
+/// The side of `R`, seen from the street, the drive's band stands on. Saved as one byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum DriveSide {
+    /// The band on `R`'s right, at high `a`; the building at the left.
+    Right = 0,
+    /// The band on `R`'s left, at low `a`: every rectangle of the right's mirrored, `a -> W - a`,
+    /// the building box placed, never mirrored.
+    Left = 1,
+}
+
+impl DriveSide {
+    /// The saved byte: 0 right, 1 left.
+    pub fn byte(self) -> u8 {
+        self as u8
+    }
+
+    /// The side of a saved byte; `None` for any other byte.
+    pub fn from_byte(byte: u8) -> Option<DriveSide> {
+        match byte {
+            0 => Some(DriveSide::Right),
+            1 => Some(DriveSide::Left),
+            _ => None,
+        }
+    }
+}
+
+/// The face of the building box the main door opens on, seen from the street.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum DoorFace {
+    /// The front face: the door's forward `(fa, fb)` has `-fb >= |fa|`.
+    Front = 0,
+    /// The right face, `fa > 0`.
+    Right = 1,
+    /// The left face, `fa < 0`.
+    Left = 2,
+}
+
+/// A house's plot on a plot of land: the layout, and where it stands (the recipe rectangle,
+/// its saved form and the asset's pose, as section 18.1 places an authored site).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlotOnLand {
+    /// The layout in `R`'s frame.
+    pub layout: PlotLayout,
+    /// `R` centred, its saved form and the pose of the asset with the layout's need.
+    pub placed: PlacedSite,
+}
+
+/// The house recipe on a plot of land without neighbours (`docs/parcels.md` section 21.3,
+/// steps 1 to 7 and 9; step 8 needs the neighbours, [`border::border_stretches`]): the recipe
+/// rectangle `W x D` found at the plot's frontage by [`rect_fit_room`] and centred in its room,
+/// the drive side by step 2, the layout by steps 3 to 7, and the pose.
+///
+/// `key` and `generation` are the plot's free key and its block's generation (`PlotToBuild`),
+/// read by the drive side's hash only. A dead-end parcel is tried at its frontage, the cap, as
+/// any parcel. Refused with [`Refusal::NoFit`] when `R` fits nowhere at the frontage.
+///
+/// The cost of one [`rect_fit_room`] (`O(n log n)` a search, `2f + 1` searches and more for a
+/// run of `f` frontage edges), `O(n)` for the drive side and `O(1)` for the rest; no allocation
+/// once `scratch` has grown.
+pub fn plot_on(
+    plot: &Plot<'_>,
+    key: u64,
+    generation: u32,
+    house: &HouseInputs,
+    scratch: &mut RectScratch,
+) -> Result<PlotOnLand, Refusal> {
+    let (w, d) = house.recipe_size();
+    let (mut rect, room) =
+        rect_fit_room(plot.polygon, plot.front, w, d, scratch).ok_or(Refusal::NoFit)?;
+    // centred in the room: the start halfway along it, rounded down to the whole frame unit
+    rect.along += (room - rect.along) / 2;
+    let side = drive_side(house.face(), plot, &rect, key, generation);
+    let layout = PlotLayout::make(house, side);
+    let saved = SavedSite::of(plot.origin, &rect);
+    let pose = saved.pose(&layout.need());
+    Ok(PlotOnLand {
+        layout,
+        placed: PlacedSite { rect, saved, pose },
+    })
+}
+
+/// The drive side (`docs/parcels.md` section 21.3, step 2), the first rule that decides:
+///
+/// 1. a door on a side face: that side;
+/// 2. a corner: a frontage edge of the plot *turns* when it and `R`'s frame direction do not run
+///    together (`dot > 0` and `|cross| <= dot`, section 20.2's rule 1). If a turning edge lies
+///    wholly at `t <= along` and none wholly at `t >= along + width` (`R`'s frame), the junction
+///    is at `R`'s low-`t` end, its right seen from the street, and the drive goes left; the
+///    mirror case right;
+/// 3. otherwise the lowest bit of `mix(key ^ mix(generation ^ mix(DRIVE_SALT)))`: 0 right,
+///    1 left.
+///
+/// `O(n)` for the plot's `n` edges.
+pub fn drive_side(
+    face: DoorFace,
+    plot: &Plot<'_>,
+    rect: &FoundRect,
+    key: u64,
+    generation: u32,
+) -> DriveSide {
+    match face {
+        DoorFace::Right => return DriveSide::Right,
+        DoorFace::Left => return DriveSide::Left,
+        DoorFace::Front => {}
+    }
+    let (u, m) = (rect.dir, plot.polygon.len());
+    let (mut low, mut high) = (false, false);
+    for i in (0..m).filter(|&i| plot.front[i]) {
+        let (a, b) = (plot.polygon[i], plot.polygon[(i + 1) % m]);
+        let e = sub(b, a);
+        let (c, k) = (cross(e, u), dot(e, u));
+        if k > 0 && c.abs() <= k {
+            continue;
+        }
+        let (ta, tb) = (dot(u, sub(a, rect.anchor)), dot(u, sub(b, rect.anchor)));
+        low |= ta.max(tb) <= rect.along;
+        high |= ta.min(tb) >= rect.along + rect.width;
+    }
+    match (low, high) {
+        (true, false) => DriveSide::Left,
+        (false, true) => DriveSide::Right,
+        _ => {
+            let bit = mix(key ^ mix(u64::from(generation) ^ mix(DRIVE_SALT))) & 1;
+            if bit == 0 {
+                DriveSide::Right
+            } else {
+                DriveSide::Left
+            }
+        }
+    }
+}
