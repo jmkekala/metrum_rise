@@ -758,16 +758,16 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
         // round P13c); every other building keeps its pose
         let mut now = what(core, h);
         let mut was = before[k].clone();
-        if let Some(side) = core.allocator.buildings[i].drive_side {
+        if let Some(choice) = core.allocator.buildings[i].plot_choice {
             let b = &core.allocator.buildings[i];
             let LandKind::Built(id) = b.parcel_id.kind() else {
                 panic!("a generated plot on a built parcel");
             };
-            let house = (core.allocator.registry.get(&b.asset_id))
-                .and_then(|e| e.house_plot.as_ref()?.as_ref().ok())
+            let need = (core.allocator.registry.get(&b.asset_id))
+                .and_then(|e| e.plots.as_ref()?.as_ref().ok()?.layout_need(choice))
                 .unwrap();
             let pose = (core.parcels.built().site(id).unwrap())
-                .pose(&house.layout(side).need())
+                .pose(&need)
                 .to_engine();
             assert_eq!(
                 [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits),
@@ -776,7 +776,7 @@ fn a_level_change_keeps_the_parcel_as_a_lot() {
                 "the new layout's pose"
             );
             core.publish_pending_building_site_changes();
-            crate::simulation::buildings::allocator::check_generated_house(core, i, "level change");
+            crate::simulation::buildings::allocator::check_generated_plot(core, i, "level change");
             // its border stands on the plot it keeps (round P13d)
             let b = &core.allocator.buildings[i];
             let key = (b.parcel_id.raw(), b.build_generation);

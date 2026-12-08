@@ -84,14 +84,16 @@ const KINDS: [(&str, LandUse, f32, f32); 13] = [
         0.08,
         0.35,
     ),
-    ("commercial.kiosk_1", LandUse::CommercialLow, 0.25, 0.40),
-    ("commercial.barber_1", LandUse::CommercialLow, 0.15, 0.35),
-    ("commercial.pharmacy_1", LandUse::CommercialLow, 0.11, 0.30),
+    // the shops on parcels stand on generated plots (round P13e2): their grades are
+    // `shop_tests.rs`'s
+    ("commercial.kiosk_1", LandUse::CommercialLow, 0.11, 0.38),
+    ("commercial.barber_1", LandUse::CommercialLow, 0.11, 0.34),
+    ("commercial.pharmacy_1", LandUse::CommercialLow, 0.04, 0.30),
     (
         "commercial.grocery_store_1",
         LandUse::CommercialLow,
-        0.18,
-        0.25,
+        0.02,
+        0.30,
     ),
     (
         "industrial.machinery_factory_1",
@@ -651,7 +653,7 @@ fn a_painted_town_grows_with_yards() {
         ) {
             let (hedge, planted) = checked_yard(core, index, &format!("building {index}"));
             yards += usize::from(!hedge.is_empty() && !planted.is_empty());
-            generated += usize::from(core.allocator.buildings[index].drive_side.is_some());
+            generated += usize::from(core.allocator.buildings[index].plot_choice.is_some());
         }
     }
     // round P13c: the houses stand on generated plots and lay none; the row houses lay theirs

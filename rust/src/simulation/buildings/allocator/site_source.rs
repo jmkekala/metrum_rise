@@ -10,9 +10,10 @@
 //! [`SiteSource::site_of`] (or [`super::BuildingAllocator::site_of`]), a building not yet placed
 //! (a candidate, a placement's preview) through [`Site::authored`] on its asset and lot. Today
 //! every site is its asset's own, borrowed: building one allocates and copies nothing. Each part
-//! is a [`Cow`]. A house grown on a parcel (round P13c) stands on a generated site: its asset's
-//! expanded plot for the building's drive side, made once at the asset's registration and
-//! borrowed too ([`Site::generated`]), its lot the recipe rectangle.
+//! is a [`Cow`]. A house or a shop grown on a parcel (rounds P13c and P13e2) stands on a
+//! generated site: its asset's expanded plot for the building's plot choice (a house's drive
+//! side), made once at the asset's registration and borrowed too ([`Site::generated`]), its lot
+//! the recipe rectangle.
 
 use std::borrow::Cow;
 
@@ -20,7 +21,7 @@ use super::Building;
 use crate::assets::asset::{YardHedge, YardPlanting};
 use crate::assets::registry::AssetEntry;
 use crate::assets::{Anchor, AnchorStreet, AssetRegistry, SiteSurface};
-use crate::simulation::parcels::plot::DriveSide;
+use crate::simulation::parcels::plot::PlotChoice;
 
 /// A lot rectangle in asset-local metres `[x, z]`, by its two corners, `min` below `max` on both
 /// axes (`docs/parcels.md` section 21.2). An authored site's lot is its cells centred on the
@@ -219,13 +220,13 @@ impl<'a> Site<'a> {
         }
     }
 
-    /// The generated site of the house `asset` with the drive on `side` (`docs/parcels.md`
-    /// section 21.12): the expanded site made once at the asset's registration, borrowed, its
-    /// lot the recipe rectangle; no hedge and no planting of the asset (the border's hedge is
-    /// round P13d's). `None` when the recipe refuses the asset or does not serve its kind.
-    /// O(1), no allocation, no copy.
-    pub(crate) fn generated(asset: &'a AssetEntry, side: DriveSide) -> Option<Self> {
-        let plot = asset.house_plot.as_ref()?.as_ref().ok()?.site(side);
+    /// The generated site of `asset` for the layout `choice` names (`docs/parcels.md` sections
+    /// 21.12 and 21.16; a house's drive side, a shop's 0): the expanded site made once at the
+    /// asset's registration, borrowed, its lot the recipe rectangle; no hedge and no planting of
+    /// the asset (the border's hedge is round P13d's). `None` when no recipe serves the asset's
+    /// kind, the recipe refuses it, or it keeps no such choice. O(1), no allocation, no copy.
+    pub(crate) fn generated(asset: &'a AssetEntry, choice: PlotChoice) -> Option<Self> {
+        let plot = asset.plots.as_ref()?.as_ref().ok()?.site(choice)?;
         Some(Self {
             asset,
             anchors: Cow::Borrowed(&plot.anchors),
@@ -241,17 +242,18 @@ impl<'a> Site<'a> {
         })
     }
 
-    /// The site a building or a placement with the drive side `drive` stands on: the generated
-    /// site for `Some` side (a house on a parcel), else the authored one on `lot_cells`. A side
-    /// whose asset the recipe no longer serves falls back to the authored site; the load and
-    /// the asset reload clear such a building (21.12). O(1), no allocation.
+    /// The site a building or a placement with the plot choice `choice` stands on: the
+    /// generated site for `Some` choice (a building on a parcel of a land use with a recipe),
+    /// else the authored one on `lot_cells`. A choice whose asset the recipe no longer serves
+    /// falls back to the authored site; the load and the asset reload clear such a building
+    /// (21.12). O(1), no allocation.
     pub(crate) fn of_placed(
         asset: &'a AssetEntry,
-        drive: Option<DriveSide>,
+        choice: Option<PlotChoice>,
         lot_cells: [u16; 2],
     ) -> Self {
-        drive
-            .and_then(|side| Self::generated(asset, side))
+        choice
+            .and_then(|choice| Self::generated(asset, choice))
             .unwrap_or_else(|| Self::authored(asset, lot_cells))
     }
 
@@ -422,17 +424,17 @@ impl<'a> SiteSource<'a> {
     /// The site of `building`: its asset's own on its lot of `width_cells` x `depth_cells`;
     /// `None` when its asset is not registered. O(1) (one registry lookup), no allocation.
     ///
-    /// A building on a built parcel that stands on a generated plot (its drive side is set,
-    /// `PARCEL-13` round P13c) gets its asset's generated site for that side, borrowed: still
-    /// O(1) and no allocation.
+    /// A building on a built parcel that stands on a generated plot (its plot choice is set,
+    /// `PARCEL-13` rounds P13c and P13e2) gets its asset's generated site for that choice,
+    /// borrowed: still O(1) and no allocation.
     pub(crate) fn site_of(self, building: &Building) -> Option<Site<'a>> {
         let asset = self.registry.get(&building.asset_id)?;
-        let drive = building
-            .drive_side
+        let choice = building
+            .plot_choice
             .filter(|_| matches!(building.parcel_id.kind(), super::LandKind::Built(_)));
         Some(Site::of_placed(
             asset,
-            drive,
+            choice,
             [building.width_cells, building.depth_cells],
         ))
     }

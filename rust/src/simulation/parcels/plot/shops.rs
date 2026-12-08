@@ -23,11 +23,13 @@
 //!
 //! No drive side: the court and the lane are fixed by the doors, so nothing is chosen and nothing
 //! is saved beyond the built parcel's rectangle. Integers throughout; the float reads are in
-//! [`ShopInputs::read`] and the one conversion out in [`ShopLayout::to_site`]. Nothing the running
-//! game calls reads this yet.
+//! [`ShopInputs::read`] and the one conversion out in [`ShopLayout::to_site`]. Wired in round
+//! P13e2: a shop asset's plot is made once, at its registration ([`ShopPlot`]), and growth
+//! places a commercial-low building on a parcel by [`plot_shop_on`].
 
 mod inputs;
 mod layout;
+mod plot;
 #[cfg(test)]
 mod price;
 mod site;
@@ -36,6 +38,7 @@ pub(super) mod tests;
 
 pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};
+pub use plot::ShopPlot;
 pub(super) use layout::SETBACK_RUN_MM;
 pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_front, mm};
 pub use site::ShopSite;
@@ -88,6 +91,25 @@ pub enum ShopRefusal {
     NoFit,
     /// The walk from the door to the box's face crosses a wall.
     NoWalk,
+}
+
+impl ShopRefusal {
+    /// The refusal in plain words, as `metrum-game query lots` gives it.
+    pub fn words(self) -> &'static str {
+        match self {
+            ShopRefusal::NotAShop => "not a building with a frontage on an axis",
+            ShopRefusal::NoBox => "no model box to place",
+            ShopRefusal::NoDoor => "no single main entrance",
+            ShopRefusal::SideDoor => "the main door does not open on the front face",
+            ShopRefusal::LoadingDoor => {
+                "a loading door the shop recipe does not serve (more than one, not on the front \
+                 face, behind it, wider than a bay, or too near the main door)"
+            }
+            ShopRefusal::Workers => "no workers, or more than 255",
+            ShopRefusal::NoFit => "the recipe rectangle fits no place at the frontage",
+            ShopRefusal::NoWalk => "the walk from the door crosses a wall",
+        }
+    }
 }
 
 /// A shop's plot on a plot of land: the layout, and where it stands (`R`, its saved form and

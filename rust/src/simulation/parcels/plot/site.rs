@@ -11,18 +11,20 @@ use crate::assets::{Anchor, AnchorType, SiteSurface};
 use crate::simulation::buildings::walk_plan::AssetStopWays;
 
 /// A generated plot as a site's readers take it, asset-local `[x, z]` metres (21.2): what an
-/// authored site gives from its manifest, made from the layout instead.
+/// authored site gives from its manifest, made from the layout instead. One shape for every
+/// recipe (the shop recipe's `ShopSite` is this type), so the site source borrows one type.
 #[derive(Clone, Debug)]
 pub struct PlotSite {
     /// The lot: the recipe rectangle `R` (its need `W x D`) as its `[min, max]` corners.
     pub lot: [[f32; 2]; 2],
-    /// The anchors in a fixed order, so saved place indices stay stable: the main entrance (the
-    /// building's own, as authored), the car Driveway, then the places `0 .. m`.
+    /// The anchors in the recipe's fixed order, so saved place and dock indices stay stable. A
+    /// house's: the main entrance (the building's own, as authored), the car Driveway, then the
+    /// places `0 .. m`; a shop's in 21.4's order.
     pub anchors: Vec<Anchor>,
     /// The paving, in [`PlotLayout::surfaces`]' order, each wound positively in `[x, z]`.
     pub surfaces: Vec<SiteSurface>,
     /// The main entrance's way to the street, the door first (`AssetEntry::door_way`'s form):
-    /// `None` for a front door, which keeps the straight line.
+    /// `None` for a house's front door, which keeps the straight line.
     pub door_way: Option<Box<[[f32; 2]]>>,
     /// Each place's way to the door, by anchor index, the stop first and the door last
     /// (`AssetEntry::stop_ways`' form).
