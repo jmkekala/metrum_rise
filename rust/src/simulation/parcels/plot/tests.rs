@@ -931,3 +931,46 @@ fn every_house_has_its_court_in_every_form() {
         }
     }
 }
+
+/// Round P13p's cases of the house recipe ([`super::paved`]): every house of the pack in every
+/// form it takes (a side door fixes its drive's side, 21.3 step 2 rule i), with its one door and
+/// with the service door of the pack copy (round P13m), its path laid.
+pub(super) fn paved_forms(out: &mut Vec<super::paved::Paved>) {
+    use super::door_paths::tests::DOORS;
+    use super::door_paths::{DoorPaths, WalkedDoor};
+    for (i, row) in PACK.iter().enumerate() {
+        let (name, point, face) = DOORS[i];
+        assert_eq!(name, row.0);
+        let walked = WalkedDoor {
+            name: "back".into(),
+            point,
+            face,
+        };
+        for paths in [DoorPaths::default(), DoorPaths::of(vec![walked])] {
+            let mut house = pack_house(i);
+            let doors = if paths.is_empty() { 1 } else { 2 };
+            house.paths = paths;
+            let forms = (0..PlotForm::COUNT)
+                .map(PlotForm::of_index)
+                .filter(|form| match row.4 {
+                    DoorFace::Front => true,
+                    DoorFace::Right => form.side() == DriveSide::Right,
+                    DoorFace::Left => form.side() == DriveSide::Left,
+                });
+            for form in forms {
+                let layout = PlotLayout::make(&house, form);
+                let mut rects = Vec::new();
+                layout.surfaces(&mut rects);
+                let own = rects.len();
+                layout.door_paths(&house, &mut rects);
+                out.push(super::paved::Paved {
+                    name: format!("{} doors {doors} form {}", row.0, form.index()),
+                    rects: rects.iter().map(|s| s.rect).collect(),
+                    paths: own,
+                    building: layout.building(),
+                    need: layout.need(),
+                });
+            }
+        }
+    }
+}

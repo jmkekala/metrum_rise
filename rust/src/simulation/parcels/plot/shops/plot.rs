@@ -28,9 +28,9 @@ pub struct ShopPlot {
 
 impl ShopPlot {
     /// The asset's plots: [`ShopInputs::read`] with `workers` places, then the layout and its
-    /// site of each form the shop takes ([`ShopLayout::of_form`]), with the paths to its other
-    /// walked doors (round P13m). `O(parts + anchors + wall points + places)`, once per asset;
-    /// allocates the sites.
+    /// site of each form the shop takes ([`ShopLayout::of_form`]), with its lane joint (round
+    /// P13p) and the paths to its other walked doors (round P13m). `O(parts + anchors + wall
+    /// points + places)`, once per asset; allocates the sites.
     pub fn read(entry: &AssetEntry, workers: u32) -> Result<ShopPlot, ShopRefusal> {
         let inputs = ShopInputs::read(entry, workers)?;
         let main = main_entrance_anchor(&entry.manifest.anchors);
@@ -38,6 +38,7 @@ impl ShopPlot {
         let forms = std::array::from_fn(|i| {
             let layout = ShopLayout::of_form(&inputs, PlotForm::of_index(2 * i))?;
             let mut site = layout.to_site(&inputs);
+            layout.lane_joint_into(&mut site);
             layout.door_paths(&paths, &mut site);
             Some((layout, site))
         });

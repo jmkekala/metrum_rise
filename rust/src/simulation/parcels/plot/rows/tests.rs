@@ -929,3 +929,37 @@ fn the_entrances_the_recipe_does_not_serve_are_refused() {
         Err(RowRefusal::NoWalk)
     );
 }
+
+/// Round P13p's cases of the row-house recipe ([`super::super::paved`]): both row houses of the
+/// pack (one entrance), the doors pack's (six entrances, its six back doors' paths, each stopped
+/// by its garden's fence) and the frozen pack's, in every form a row takes (the court at either
+/// end, every step of the run).
+pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::super::paved::Paved>) {
+    use super::super::PlotForm;
+    let mut rows: Vec<(String, RowInputs)> = PACK
+        .iter()
+        .map(|r| (r.0.to_owned(), pack_row(r.0)))
+        .collect();
+    rows.push(("doors pack rowhouse_1".into(), doors_row()));
+    let frozen = RowInputs::read(&entry(TEST_PACK, frozen_manifest())).expect("served");
+    rows.push(("frozen rowhouse_1".into(), frozen));
+    for (name, row) in &rows {
+        for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+            let Some(layout) = RowLayout::of_form(row, form) else {
+                continue;
+            };
+            let mut rects: Vec<[i64; 4]> = paving(&layout, row).iter().map(|s| s.rect).collect();
+            let own = rects.len();
+            let need = layout.need();
+            let laid = rects.clone();
+            (row.paths()).pave(need.origin, layout.building(), &laid, |r| rects.push(r), |_, _| {});
+            out.push(super::super::paved::Paved {
+                name: format!("{name} form {}", form.index()),
+                rects,
+                paths: own,
+                building: layout.building(),
+                need,
+            });
+        }
+    }
+}

@@ -60,7 +60,11 @@ pub const COLUMN_MM: i64 = 5_000;
 pub const FRONT_ROOM_MM: i64 = 1_250;
 /// The dock lane's width: a freight Driveway over the truck's 4.0 m gate (`CLASS_TABLE`).
 pub const LANE_MM: i64 = 4_500;
-/// The land between the dock lane and the court, millimetres.
+/// The width between the dock lane and the court, millimetres: the design outline's `5,100 -
+/// 4,500` (a 5.1 m lane allotment holding the 4.5 m lane), held by no proof (the truck's
+/// corridors and the bay lie inside the lane, the places' inside the court, the Driveways on the
+/// street line apart). Paved since round P13p ([`ShopLayout::lane_joint`]), so the court stays
+/// where it stood and `R` does not change.
 pub const LANE_GAP_MM: i64 = 600;
 /// A loading bay's width, and the widest loading door a dock serves, millimetres.
 pub const BAY_WIDTH_MM: i64 = 3_500;
