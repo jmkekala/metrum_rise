@@ -860,6 +860,24 @@ fn the_sweeps_of_section_20_12() {
 // rounding at the curb left a fraction of a millimetre of one out, before round F1b), faults
 // of the kernel's check, and blocks given whole with built parcels whose roots without them
 // were made (the roots could not be made).
+//
+// The blocks given whole are pinned by key (section 20.14, round P7d). Round F1c's two,
+// `8557aaee4b181fb3` and `8c01c0b3091e7234`, are holes no line cuts (section 3.6; pinned in the
+// default suite by `two_test_blocks_are_given_whole_with_a_third_built`). Two more since the
+// houses' rectangle of 18 x 22 m (section 5.3), neither a fault: on each a strip's frontage is
+// shorter than the new `W` of 18 m (17.4 m on `f85d9f9168f9059f`, 8.2 + 8.0 m round a bend on
+// `1d7c18516d7c5ccf`), so the cut leaves that piece out, has one parcel fewer, and "every third
+// built" then builds the next parcel, which reaches past the streets' reach; the built parcels
+// and the reach cover the whole block, so the rule gives the block as it is (section 3.10; on
+// `f85d9f9168f9059f` as its one root, which is the block itself). With 14 x 18 m both pieces
+// are parcels, the deep parcel stays free and the roots are trimmed.
+const GIVEN_WHOLE_WITH_A_THIRD_BUILT: [u64; 4] = [
+    0x1d7c_1851_6d7c_5ccf,
+    0x8557_aaee_4b18_1fb3,
+    0x8c01_c0b3_091e_7234,
+    0xf85d_9f91_68f9_059f,
+];
+
 #[test]
 #[ignore = "the reach rule with built parcels on every set; run once in release"]
 fn the_reach_rule_with_a_third_built() {
@@ -867,14 +885,16 @@ fn the_reach_rule_with_a_third_built() {
     use crate::simulation::parcels::types::{Profile, SplitMethod};
     let mut sets: Vec<(String, Vec<RoadBlock>)> = vec![("the 299 test blocks".to_string(), test_blocks())];
     sets.extend(game_blocks().into_iter().map(|(n, b)| (n, b.blocks)));
-    let (mut all_partial, mut all_faults, mut all_failed) = (0, 0, 0);
+    let (mut all_partial, mut all_faults) = (0, 0);
+    let mut given_whole: Vec<u64> = Vec::new();
     for (name, blocks) in &sets {
-        let counts: Vec<[usize; 5]> = crate::thread_pools::install(|| {
+        let counts: Vec<([usize; 5], u64)> = crate::thread_pools::install(|| {
             (blocks.par_iter())
                 .map(|block| {
+                    let key = block.input.key;
                     let houses = zoning_by(block, |_, l| vec![(0, l, 0)]);
                     let Some(first) = cut_block(block, &houses) else {
-                        return [0; 5];
+                        return ([0; 5], key);
                     };
                     let with = with_a_third_built(block, &first);
                     let given = split_blocks(&with, SplitMethod::BoxSplit);
@@ -896,11 +916,11 @@ fn the_reach_rule_with_a_third_built() {
                             eprintln!("F1_REACH_BUILT fault {:016x}: {v:?}", block.input.key);
                         }
                     }
-                    [with.input.built.len(), given.len(), partial, faults, failed]
+                    ([with.input.built.len(), given.len(), partial, faults, failed], key)
                 })
                 .collect()
         });
-        let sum = |k: usize| counts.iter().map(|c| c[k]).sum::<usize>();
+        let sum = |k: usize| counts.iter().map(|c| c.0[k]).sum::<usize>();
         eprintln!(
             "F1_REACH_BUILT {name}, shops, {} built: {} blocks given, {} built parcels held in part, {} with a fault, {} blocks whose roots could not be made",
             sum(0),
@@ -911,9 +931,11 @@ fn the_reach_rule_with_a_third_built() {
         );
         all_partial += sum(2);
         all_faults += sum(3);
-        all_failed += sum(4);
+        given_whole.extend(counts.iter().filter(|c| c.0[4] > 0).map(|c| c.1));
     }
-    assert_eq!((all_partial, all_faults, all_failed), (0, 0, 0));
+    given_whole.sort_unstable();
+    assert_eq!((all_partial, all_faults), (0, 0));
+    assert_eq!(given_whole, GIVEN_WHOLE_WITH_A_THIRD_BUILT, "{given_whole:016x?}");
 }
 
 // The smallest failing case of section 20.4's "no overlap between cuts" that round F1's sweeps

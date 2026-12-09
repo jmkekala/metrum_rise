@@ -1555,6 +1555,15 @@ Round G1c removed the frontage labels round W2 had added to blocks (which made a
 the blocks along the split road) and ran it again ([19.20](#1920-as-built-round-g1c)): 0.284
 to 0.290 ms and 0.799 to 0.802 ms, ratios 1.021 and 1.005, every product hash round C1's.
 
+*Note of 2026-12-09 (round P7d), "A whole city from nothing":* the timed session of that date
+(the release test build of `parcel` at `06feb606b`, eight performance cores, the exclusive timing
+lock; [3.15](#315-build-plan) has its tables and commands) took the blocks of the benchmark city
+from nothing by `the_benchmark_citys_blocks_from_nothing`: 34.7 ms on one worker and 9.2 ms on
+eight (630 blocks, no defect), and every block cut by one profile in 42.5 to 51.5 ms on one
+thread (`split_block` alone, the split record's method); the store benchmark's `--record`,
+which gave the row's 37.1 and 9.5 ms and the eight-worker cuts, was not run. The other rows are
+the store benchmark's and were not run in that session.
+
 **The record of round B5** (2026-12-06; nothing in the game calls the store, so every time is a
 record of the block work alone and no frame budget).
 
@@ -2162,6 +2171,8 @@ record builds the whole city first (65 s) and that time is not part of it.
 | Blocks from nothing, one thread | 44.7 ms (71 us a block) |
 | Blocks from nothing, eight threads | 17.9 ms; the same blocks, compared whole |
 
+*Note of 2026-12-09 (round P7d):* superseded as the state in force by the timed session at the end of this section.
+
 ```bash
 cd rust && cargo test --release --lib --no-run
 taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 $TEST_BINARY \
@@ -2242,6 +2253,8 @@ second method's time on game blocks is still to be recorded.
 | shops | benchmark city | 9,194 | 13, all of large land | 0 | 44.4 ms | 70 us; 75, 96, 195 us | 4.8 us | 195 us (43 vertices, 13 parcels) |
 | shops | town with bends | 166 | 0 | 0 | 11.1 ms | 265 us; 216, 694, 870 us | 67.0 us | 870 us (178 vertices, 5 parcels) |
 
+*Note of 2026-12-09 (round P7d):* superseded as the state in force by the timed session at the end of this section.
+
 How the values were taken. A fault is a block for which the kernel's checker counts anything
 (overlap, a parcel outside the land, a bad polygon, frontage, the building rectangle) or the
 separate check finds an overlap, land outside or an invalid polygon; the bar was every block,
@@ -2282,6 +2295,8 @@ the block maker or the kernel was changed for it.
 | Failing groups that joined a neighbour; groups left unbuilt | 4; 25 | 4; 20 |
 | Parcels cut back to a flat rear; side lines without a rear | 2; 1 | 157; 0 |
 | Passing parcels dropped at the output; large parcels cut again | 0; 0 | 0; 0 |
+
+*Note of 2026-12-09 (round P7d):* superseded as the state in force by the timed session at the end of this section.
 
 The box split's figures were taken again in the same runs and are round B3's (the city: 53.9,
 50.3 and 44.4 ms for all blocks with the three profiles; the town: 11.3, 11.3 and 11.1 ms).
@@ -2606,6 +2621,8 @@ through `split_block`, each result through the kernel's checker and the separate
 | Per parcel: houses; city; industry; shops | 5.2; 8.7; 8.8; 8.9 us |
 | Per outline vertex: houses; city; industry; shops | 2.9; 2.7; 2.6; 2.3 us |
 
+*Note of 2026-12-09 (round P7d):* superseded as the state in force by the timed session at the end of this section.
+
 Times as in the other split records: blocks from nothing the best of five runs in a pool of
 that many workers, a split `split_block` alone on one thread, each block's best of three
 passes. No block of this network costs more than 0.16 ms to cut. Per outline vertex the cost
@@ -2840,6 +2857,8 @@ lock, pinned).**
 | The town with bends | 38 | 20 | 17 | 1 (1) | 261, 216, 170; 263, 219, 173 | 9.61 ms, of which 1.14 ms the trimmed block of 140 vertices |
 | A block of 400 m (20 vertices) | 1 | 0 | 0 | 1 (2) | 78, 90, 73; 76, 87, 75 | 68 us |
 
+*Note of 2026-12-09 (round P7d):* superseded as the state in force by the timed session at the end of this section.
+
 The city's closed blocks are small: no block of it is trimmed, and every one of its 630 blocks
 gives with every box profile the parcels it gave before. The 96 whole by the overlay are the
 blocks of 100 to 121 m, or with a land edge, that the early exit does not pass; they cost the
@@ -2876,6 +2895,78 @@ commit and the merge of the land uses, which change no block); the after side th
 build of this round's code commit `a4d780a29`. The 400 m block's record ran from that build,
 before its test was made to time each closed block of a layout (the block with a road in it is
 two); the corrected test was run once in the test profile only.
+
+**The timed session of 2026-12-09 (round P7d): the block maker's records in force.** Each record
+alone, 06:11 to 06:22, the machine otherwise idle, pinned to the eight performance cores, under
+the exclusive timing lock; the release test build of branch `parcel` at `06feb606b` with round
+P7c's two test constants (no timed code differs from `parcel` at `932a31641` but round P13k's
+border fixes, which no record here runs); every record passed its assertions and found no fault
+and no defect. The houses are cut for 18 x 22 m (section 5.3); the box profiles' cuts and every
+block are as round C2 left them (the reach's parcel counts above, the same). Times as the
+records above take them.
+
+```bash
+P="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0"
+T=simulation::parcels::blocks::tests
+for t in split::the_town_with_bends_split_and_timed split::the_benchmark_citys_blocks_split_and_timed \
+    split::the_kuopio_reference_saves_blocks_split_and_timed; do
+  PARCEL06_RECORD=$ARTIFACTS/$t.txt PARCEL06_RECORD_FULL=1 $P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::$t
+done
+$P $TEST_BINARY --exact --ignored --nocapture $T::city::the_benchmark_citys_blocks_from_nothing
+$P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::reach::the_reach_rule_on_the_deep_blocks_timed
+```
+
+| Blocks from nothing | Blocks; vertices (median, 95th, greatest; in all) | One thread | Eight threads | Before |
+| --- | --- | --- | --- | --- |
+| The benchmark city (`the_benchmark_citys_blocks_from_nothing`) | 630; 20, 20, 51 | 34.7 ms | 9.2 ms | 41.3 and 15.7 ms (round B4's retake); B2 44.7 and 17.9 ms |
+| The benchmark city (the split record's) | 630; 20, 20, 51; 11,968 | 38.3 ms | 13.2 ms | 41.4 and 15.6 ms (B3) |
+| The town with bends | 42; 75, 162, 183; 3,425 | **4.13 ms** | **2.10 ms** | 3.10 and 1.21 ms (B3; 3,422 vertices) |
+| The Kuopio reference save | 78; 10, 33, 56; 1,002 | **11.9 ms** | **3.0 ms** | 6.2 and 1.6 ms (B4b; 954 vertices) |
+
+| Split, one thread | Parcels; blocks without one | All blocks | Per block: mean; median, 95th, greatest | Per parcel | Slowest block | Before: all blocks; greatest |
+| --- | --- | --- | --- | --- | --- | --- |
+| City, the benchmark city | 12,043; 1 | 51.5 ms | 82 us; 84, 97, 189 us | 4.3 us | 51 vertices, 19 parcels | 53.9 ms; 173 us |
+| Industry, the city | 10,764; 1 | 48.5 ms | 77 us; 81, 103, 192 us | 4.5 us | 51 vertices, 19 parcels | 50.4 ms; 189 us |
+| Shops, the city | 9,316; 3 | 42.5 ms | 67 us; 71, 92, 180 us | 4.6 us | 51 vertices, 17 parcels | 44.4 ms; 195 us |
+| Houses, the city | 20,652; 1 | 51.2 ms | 81 us; 82, 91, 350 us | 2.5 us | 45 vertices, 30 parcels | 56.9 ms; 406 us |
+| City, the town with bends | 261; 0 | 10.4 ms | 249 us; 209, 619, 693 us | 40.0 us | 169 vertices, 12 parcels | 11.4 ms; 785 us |
+| Industry, the town | 216; 0 | 10.4 ms | 249 us; 195, 667, 801 us | 48.3 us | 183 vertices, 17 parcels | 11.3 ms; 835 us |
+| Shops, the town | 170; 0 | 10.2 ms | 244 us; 201, 638, 752 us | 60.2 us | 178 vertices, 5 parcels | 11.1 ms; 870 us |
+| Houses, the town | 422; 0 (6 at a dead end) | 21.7 ms | 516 us; 423, 1,122, 1,846 us | 51.3 us | 178 vertices, 17 parcels | 23.8 ms; 2,118 us |
+| City, Kuopio | 292; 2 | 2.45 ms | 31 us; 25, 77, 149 us | 8.4 us | 56 vertices, 5 parcels | 2.57 ms; 160 us |
+| Industry, Kuopio | 287; 5 | 2.38 ms | 31 us; 28, 66, 121 us | 8.3 us | 33 vertices, 14 parcels | 2.50 ms; 153 us |
+| Shops, Kuopio | 246; 7 | 2.12 ms | 27 us; 22, 67, 113 us | 8.6 us | 33 vertices, 12 parcels | 2.15 ms; 110 us |
+| Houses, Kuopio | 516; 4 | 2.88 ms | 37 us; 28, 89, **167 us** | 5.6 us | 51 vertices, 12 parcels | 2.76 ms; 143 us |
+
+| The reach rule's roots, one thread | Closed; early exit, whole, trimmed (roots) | Roots of every closed block | Before (C2) |
+| --- | --- | --- | --- |
+| The benchmark city | 576; 480, 96, 0 | **4.90 ms** | 4.17 ms |
+| The Kuopio reference save | 2; 0, 2, 0 | 0.18 ms | 0.30 ms |
+| The town with bends | 38; 20, 17, 1 (1) | 9.81 ms, of which 1.23 ms the trimmed block | 9.61 ms, 1.14 ms |
+| A block of 400 m (20 vertices) | 1; 0, 0, 1 (2) | **97.9 us** (the block alone 106.4 us) | 68 us |
+| A block of 400 m with a road in it; a block of 100 m | 2; 0, 0, 2 (4) and 1; 1, 0, 0 | 271.5 us; 0.07 us | not recorded |
+
+Every parcel count of the box profiles is round C2's (and C1's for the city: 12,043, 10,764,
+9,316); the houses' are of the new cut (the city 20,652, was 20,753; the town 422, was 462 in B4;
+Kuopio 516, was 530). Read, with what moved where a number is worse by more than a tenth:
+
+- *The splits* are faster than their records but one: Kuopio's slowest house block, 167 us
+  against 143 us, above the "no block of this network costs more than 0.16 ms" written beside
+  the B4b record; it is a houses block (51 vertices, 12 parcels), so the cut of 18 x 22 m.
+- *Blocks from nothing* on the town (4.1 and 2.1 ms against 3.1 and 1.2) and on Kuopio (11.9
+  and 3.0 ms against 6.2 and 1.6) are slower; the city is faster. The records are of rounds B3
+  and B4b, before round C1 changed large land ([3.5](#35-large-land): the apron at a side's end
+  and at a curb return, land across a world cell line, made by overlays per cell). Kuopio is 76
+  parts of large land of 78 and the town has 4; the city's 54 parts are straight. The logs give
+  no breakdown; nothing of the houses' cut or of generated plots is in this work.
+- *The reach rule* reads 4.90 ms on the city against 4.17 and 97.9 us on the 400 m block against
+  68 us, with the same counts. Round C2's city record ran under the shared lock, not timed, and
+  its 400 m record before the test timed each closed block alone; the reach rule gained the
+  built parcels' put-back and the mends of rounds F1b to F1d since (`blocks/reach.rs`). Which
+  of these moved it the logs do not show.
+
+*Note of the same date:* round B2's, B3's, B4's, B4b's and C2's tables above are records of their
+rounds and are superseded as the state in force by these three tables.
 
 ---
 
@@ -3412,6 +3503,22 @@ Failing, not re-recorded, reported (3, none in a rule of the split or a recipe):
 
 And as before, `blocks::tests::store::a_bridge_whose_two_mouths_meet_links` shows the open
 roadbed defect of 3.14 (seven `CornerSharedByChains`).
+
+**The three failures answered by round P7d (2026-12-09, branch `parcel-07d` from `parcel` at
+`932a31641`).** (1) `the_reach_rule_with_a_third_built`: the two added blocks are no fault. On
+each a strip's frontage is shorter than the new `W` (17.4 m on `f85d9f9168f9059f`, 8.2 + 8.0 m
+round a bend on `1d7c18516d7c5ccf`), so the cut has one parcel fewer, "every third built" builds
+the parcel after it, which reaches past the streets' reach, and the reach with the built parcels
+covers the block, which the rule then gives as it is (20.14 has the note). The test now pins the
+four keys with that cause and passes. (2) `shop_tests::generated_shop_slope_record` and (3)
+`industry_tests::generated_factory_slope_record` were removed: `shop_form_record` and
+`factory_form_record` (21.20) record everything they did, their first rung's line being the old
+records' numbers (21.16, 21.17 have the notes). The three run in a debug build and pass: the
+reach rule on every set (the benchmark city and Kuopio included) in 1.1 s, the two form records in
+22 s and 14 s; of the ignored tests round P7c found failing, only
+`a_bridge_whose_two_mouths_meet_links` (the open defect) is left. The timed records were run by the coordinator's session of the same day; their
+numbers are in 3.12, 3.15, 13.5, 19.13, 19.19, 19.21, 19.22, 19.25, 20.14, 20.15 and 20.18, each a
+dated note.
 
 The records that only print were run and the tables that state the cut in force brought up to
 them: 5.2 (both price lists, a dated note under each), 13.3 to 13.5 (dated notes), 19.21 (the
@@ -4617,6 +4724,8 @@ taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench
 | Industry | 61.5 us | 1,036 us | 2.84 ms | 216 us | 44.0 us | 72.21 ms |
 | Shops | 53.2 us | 1,007 us | 3.16 ms | 211 us | 51.9 us | 70.19 ms |
 
+*Note of 2026-12-09 (round P7d):* these times are superseded as the state in force by the timed session of 2026-12-09 at the end of [section 13.5](#135-as-built-the-kernels-cost).
+
 Recording the split tree too costs under 1 % (industry: 72.74 ms against 72.21 ms). The research
 measured medians of 47 to 89 us and a worst under 5 ms on its own lists of city, industry and
 shop blocks ([section 14](#14-evidence-from-the-research-prototype)). On these 299 blocks, in
@@ -4872,6 +4981,8 @@ machine's timing lock, with the commands of [section 13.2](#132-as-built-parcel-
 | City centre, apartment blocks | 63.9 us | 950 us | 3.00 ms | 211 us | 37.7 us | 70.56 ms |
 | Industry | 62.1 us | 1,047 us | 2.88 ms | 219 us | 44.6 us | 72.87 ms |
 | Shops | 53.4 us | 1,015 us | 3.20 ms | 213 us | 52.4 us | 70.91 ms |
+
+*Note of 2026-12-09 (round P7d):* these times (the houses' row of 14 x 18 m) are superseded as the state in force by the timed session of 2026-12-09 at the end of [section 13.5](#135-as-built-the-kernels-cost).
 
 The three box rows are within 1 % of their record of `PARCEL-03`: the re-cut's frame added
 nothing to the box split's own path. For the strips the research measured a median of 128 us and
@@ -5143,6 +5254,8 @@ to the performance cores, alone under the machine's timing lock, with the comman
 | Box split, shops: the same | 52.45 ms | 175 us | 70.70 ms (0.74) |
 | Box split, industry: one pick for 50 x 40 m (`pick_node`) | 31.67 ms | 106 us | 72.78 ms (0.44) |
 
+*Note of 2026-12-09 (round P7d):* these times (the strips' sites on 14 x 18 m) are superseded as the state in force by the timed session of 2026-12-09 at the end of [section 13.5](#135-as-built-the-kernels-cost).
+
 The rows of the earlier records are within 1 % of [section 13.3](#133-as-built-parcel-04) in the
 same run (houses 142.36 ms, city 70.42 ms, industry 72.78 ms, shops 70.70 ms; the tree
 73.05 ms). Listing the pieces of a tree costs nearly as much as cutting the block: the
@@ -5371,6 +5484,8 @@ alone, one thread, alone under the timing lock; a block's time is the best of th
 | Shops | 439 | 0 | 4,682 | 697 | 355 | 65 | 33 | 1.86 ms | 1.83 ms | 25.7 ms | 25.7 ms | 175.1 ms | 175.9 ms | 6.75 ms | 6.75 ms |
 | Shops, a third built | 401 | 1,590 | 2,985 | 681 | 353 | 91 | 47 | 1.61 ms | 1.59 ms | 21.2 ms | 21.2 ms | 161.0 ms | 161.3 ms | 5.24 ms | 5.22 ms |
 
+*Note of 2026-12-09 (round P7d):* the times of this table (its houses' rows of 14 x 18 m) are superseded as the state in force by the timed session of 2026-12-09 at the end of [section 13.5](#135-as-built-the-kernels-cost).
+
 One run of each build. The control had been run once before in the session, not alone on the
 machine, and its rows repeat within 1 % (the box split's worst blocks within 0.4 %). The
 strips gain 5 % at the mean and 4 % on the worst block (1,826 vertices, 21 parcels); with a
@@ -5558,6 +5673,8 @@ two runs.
 | Box split: the pieces for 30 x 40 m, shops | 52.19, 52.19 | 52.61, 52.30 | 48.37, 48.38 | -7.8 % | 0.60 % | -7.3 % |
 | Box split, industry: one pick for 50 x 40 m | 31.63, 31.65 | 32.34, 31.85 | 31.43, 31.46 | -2.0 % | 1.51 % | -0.6 % |
 
+*Note of 2026-12-09 (round P7d):* the branch's columns of this table and of the one above (its houses' rows of 14 x 18 m) are superseded as the state in force by the timed session of 2026-12-09 at the end of [section 13.5](#135-as-built-the-kernels-cost).
+
 No cell is slower than the control; every cell is faster by more than the control's two runs
 differ. A box cut is 6 to 8 % shorter at the median (3 to 6 % with a third built), 10 % at
 the mean and 12 to 14 % on the worst block (the 307-vertex block: 2.97 to 2.55 ms for the
@@ -5589,6 +5706,69 @@ the few tenths of a percent to no routine of the kernel, and no code was changed
 branch runs 13.3 % fewer instructions on the block in 12.2 % fewer cycles; the new test of
 the two signs is mispredicted at times (3.4 % more mispredictions than the first control).
 No call-graph profile was taken: no row of the branch is slower than either control.
+
+**The timed session of 2026-12-09 (round P7d): the kernel's times in force.** Each record alone,
+06:11 to 06:22, the machine otherwise idle, pinned to the eight performance cores, under the
+exclusive timing lock, `RAYON_NUM_THREADS=8` and `METRUM_DEBUG=0`; the release bench and test
+builds of branch `parcel` at `06feb606b` with round P7c's two test constants (no timed code
+differs from `parcel` at `932a31641` but round P13k's border fixes, which no record here runs).
+Every record passed its assertions. The houses' rows are of the cut in force since round P7b,
+18 x 22 m (section 5.3); "before" is the last record of this section, of 14 x 18 m. No row was
+run twice and nothing was profiled.
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY --bench
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 $TEST_BINARY \
+  --exact --ignored --nocapture simulation::parcels::cost_record::cost_on_large_generated_blocks
+```
+
+| The 299 test blocks, one thread | Parcels | Median, us | 95th, us | Worst, ms | Mean, us | Per parcel, us | Before (the early answer's branch): median, 95th, worst, mean, per parcel |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| City centre, apartment blocks | 1,672 | 57.0 | 840.2 | 2.54 | 182.5 | 32.6 | 57.5, 843.9, 2.55, 183.8, 32.9 |
+| Industry | 1,468 | 55.4 | 883.2 | 2.45 | 191.2 | 39.0 | 55.9, 889.8, 2.46, 192.8, 39.3 |
+| Shops | 1,216 | 47.1 | 900.6 | 2.77 | 185.7 | 45.7 | 47.4, 899.3, 2.78, 187.2, 46.0 |
+| Houses (strips) | 2,913 | 91.1 | 2,077.7 | 8.25 | 434.5 | 44.6 | 92.0, 2,009.3, 5.54, 384.5, 34.4 (3,348 parcels) |
+| City centre, a third built | 1,148 | 54.0 | 829.1 | 2.55 | 171.8 | 44.7 | 54.4, 830.9, 2.55, 172.9, 45.1 |
+| Industry, a third built | 1,016 | 48.4 | 873.9 | 2.46 | 177.2 | 52.2 | 48.7, 885.3, 2.46, 178.4, 52.6 |
+| Shops, a third built | 837 | 39.8 | 819.0 | 2.77 | 167.1 | 59.7 | 40.1, 819.4, 2.78, 168.4, 60.2 |
+| Houses, a third built | 2,012 | 151.0 | 2,619.5 | 8.96 | 556.1 | 82.6 | 158.4, 2,514.6, 6.44, 516.1, 66.7 (2,316 parcels) |
+
+| All 299 blocks, one pass (Criterion) | Now, ms | Before (the branch's two runs), ms | Change |
+| --- | --- | --- | --- |
+| Box split, city | 62.28 | 62.45, 62.54 | -0.3 % |
+| Box split, industry | 64.61 | 64.93, 64.88 | -0.4 % |
+| Box split, shops | 62.52 | 62.83, 62.83 | -0.5 % |
+| Box split with its tree, industry | 64.92 | 65.25, 65.26 | -0.5 % |
+| Strips, houses | 139.36 | 123.88, 123.81 | **+12.5 %** |
+| Strips: the sites for 40 x 24 m | 23.25 | 34.61, 34.67 | -32.9 % |
+| Box split: the pieces for 30 x 40 m, city | 57.54 | 58.15, 58.19 | -1.1 % |
+| Box split: the pieces for 30 x 40 m, industry | 55.20 | 55.77, 55.80 | -1.0 % |
+| Box split: the pieces for 30 x 40 m, shops | 47.91 | 48.37, 48.38 | -1.0 % |
+| Box split, industry: one pick for 50 x 40 m | 30.95 | 31.43, 31.46 | -1.6 % |
+
+| Large generated blocks | Blocks | Built parcels | Free parcels | Median | 95th | Worst | Mean | Before (the cost round's "after"): blocks, built, free; median, 95th, worst, mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Houses (strips) | 439 | 0 | 10,773 | 3.41 ms | 48.2 ms | 279.6 ms | 12.2 ms | 439, 0, 12,214; 3.25, 44.9, 262.6, 11.8 ms |
+| Houses, a third built | 426 | 3,601 | 7,048 | 5.08 ms | 53.6 ms | **448.1 ms** | 14.7 ms | 431, 4,083, 8,053; 5.00, 50.2, 269.4, 14.1 ms |
+| City centre | 439 | 0 | 6,095 | 1.64 ms | 17.8 ms | 54.4 ms | 4.40 ms | the same counts; 1.80, 19.9, 60.5, 4.95 ms |
+| City centre, a third built | 423 | 2,021 | 3,966 | 1.57 ms | 19.0 ms | 54.5 ms | 4.27 ms | 1.70, 21.3, 60.5, 4.78 ms |
+| Industry | 439 | 0 | 5,548 | 1.63 ms | 20.0 ms | 71.9 ms | 4.78 ms | 1.78, 21.8, 76.4, 5.32 ms |
+| Industry, a third built | 417 | 1,844 | 3,600 | 1.48 ms | 19.4 ms | 54.1 ms | 4.30 ms | 1.62, 21.3, 60.4, 4.79 ms |
+| Shops | 439 | 0 | 4,682 | 1.66 ms | 23.2 ms | 163.8 ms | 6.11 ms | 1.83, 25.7, 175.9, 6.75 ms |
+| Shops, a third built | 401 | 1,590 | 2,985 | 1.46 ms | 18.9 ms | 151.1 ms | 4.71 ms | 1.59, 21.2, 161.3, 5.22 ms |
+
+The large blocks' "before" was taken on a release build of the module alone, the session's on
+the game crate's release test build. Read: the box split stands where the early answer left it
+on the test blocks (within 1.6 %) and is 6 to 11 % faster on the large generated blocks, which
+were last timed before the early answer. The houses are slower on the cut of 18 x 22 m: a
+strips pass over the test blocks 12.5 % (139.36 against 123.85 ms) for 13 % fewer parcels, the
+worst test block 8.25 ms against 5.54 (block `837_309_5313`, 21 parcels; the worst of
+every box row is still the 307-vertex block `837_028_5573`), the mean 13 % and a parcel 30 %;
+on the large generated blocks with a third built the worst block 448 ms against 269 ms (66 %),
+the medians within 5 %. The houses' cut is the only input of those rows that changed, and the
+box rows of the same session did not move; which step of the strips pays for it was not
+profiled. The strips' sites for 40 x 24 m are a third cheaper: they are found on the 2,913
+parcels of the new cut, not 3,348.
 
 ---
 
@@ -6953,6 +7133,29 @@ without the bridge (the first, 12.6 ms, read every record the fixture's whole re
 in both stores). So one such bridge anywhere in a city of this size makes every later road edit
 cost the store about 16 ms in the commit's job, off the frame; the adoption stays a move.
 
+*Note of 2026-12-09 (round P7d): the record in force.* The tables and numbers of W1-3, W1-4, the
+load and `PARCEL-17` above are superseded by the timed session of that date: each record alone
+(06:11 to 06:22), the machine otherwise idle, the release test build of `parcel` at `06feb606b`
+(no timed code differs from `932a31641` but round P13k's border fixes, which it does not run),
+eight workers on the performance cores under the exclusive timing lock, 20 samples a street:
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 METRUM_W1_SAMPLES=20 $TEST_BINARY \
+  --exact --ignored --nocapture nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city
+```
+
+| 20 samples a street, ms | Job (median; least; 95th; worst) | Wait right after the commit (median; worst) | Adoption (median; worst) |
+| --- | --- | --- | --- |
+| A street through a block: 61 pieces read, 10 closed blocks made, no cell, 3 keys changed | 1.13; 0.79; 10.0; 10.3 | 0.0002; 8.9 | 0.0001; 0.0002 |
+| A street of 80 m out of the city's west edge: 23 pieces, 2 closed blocks, 3 cells, 5 keys | 1.05; 0.97; 4.5; 4.7 | 0.0002; 3.4 | 0.0001; 0.0003 |
+
+W1-3: a simulated day of 2,700 frames with no edit calls nothing of the book and moves no
+counter of the store (met). W1-4: the adoption at most 0.3 us against 0.1 ms (met). The store
+from nothing as a load makes it: 12.2, 10.6 and 10.5 ms on eight workers. `PARCEL-17`: with the
+bridge whose mouths meet, three streets through blocks 16.7, 15.4 and 15.9 ms each (a full
+rebuild each); without it 11.8 ms for the first (it reads every record the re-layout marked) and
+0.46 and 0.43 ms. The city was built in the run in 41.6 s. Every count equals round W1's.
+
 ### 19.14 As built: round W2
 
 **Round W2 (`PARCEL-06`, `PARCEL-09`, 2026-12-06, branch `parcel-w2`, for review).** The book
@@ -7078,6 +7281,12 @@ Time, eight workers unless named, the medians of two passes:
 | City centre | 314.3; 245.0 ms | 67.5; 9.6 ms |
 | Shops | 303.6; 243.0 ms | 56.9; 8.5 ms |
 | Industry | 309.1; 243.7 ms | 64.1; 9.5 ms |
+
+*Note of 2026-12-09 (round P7d):* the time table above is superseded. Since round F2 the record
+zones by lines, so it no longer times the fill gesture or the cut alone; its timed session of
+2026-12-09 is in [20.15](#2015-as-built-round-f2) (every block zoned as one step: 281 to 326 ms
+on one worker, 224 to 259 ms on eight, houses on 18 x 22 m, 20,652 free parcels). The memory
+table was not measured again.
 
 The gesture's time is mostly `blocks_to_count` over its changes (every painted texel of the city,
 one by one, on one thread): a fill of one block is one cut, 0.1 ms on average here, and the
@@ -8083,6 +8292,27 @@ undo of a demolition in this city, no cut (round G1c: one building, [19.20](#192
 push in `record_building_site_change` and the land's release in one match, so the C B B C
 benchmark of that path was not run; the F-level session is the landing's.
 
+*Note of 2026-12-09 (round P7d): the record in force*, superseding the table and the telling
+above. The timed session of that date: each record alone (06:11 to 06:22), the machine otherwise
+idle, the release test build of `parcel` at `06feb606b` (no timed code differs from `932a31641`
+but round P13k's border fixes, which it does not run), eight workers on the performance cores
+under the exclusive timing lock, the command above. The blocks are zoned for houses by frontage
+lines since round F2, cut for 18 x 22 m, and the house stands on its generated plot.
+
+| 30 samples, ms | Median | Worst | Round G1b |
+| --- | --- | --- | --- |
+| Book: the built parcel added, its block cut again | **0.595** | **1.636** | 0.275; 1.130 |
+| Book: the built parcel released, its blocks cut again | **0.520** | **1.562** | 0.235; 1.185 |
+| Allocator: the slot resolved and the building placed | 0.077 | 0.111 | 0.078; 0.105 |
+| Allocator: the bulldoze and the adoption after it | 3.893 | 4.666 | 4.210; 4.782 |
+
+Every building's land told: 10,462 buildings, 4.44 ms (4.33), no block cut. The tap on a
+cell-lot building far from the zoned land: the removal told one owner, 0.0005 ms; its undo told
+2 and changed 2, 0.0008 ms, no block cut (round G1c's fix: 10,463 told before it). The book's
+two rows are about twice round G1b's: since G1b the block a built parcel lands in is cut again
+by the frontage cut (`cut_block`, round F2) rather than by the paint's cut, and the houses' cut
+is of 18 x 22 m; the log gives no breakdown between the two.
+
 ### 19.20 As built: round G1c
 
 **Round G1c (`PARCEL-08`, 2026-12-06, branch `parcel-g1c`, for review).** Three findings of
@@ -8423,6 +8653,29 @@ and parcels read and 3,317 house candidates offered (round P13c's count, 21.12);
 free lots, as above. The milliseconds above are of the old tree and wait for a
 timing session.
 
+*Note of 2026-12-09 (round P7d): the scan in force*, superseding the table above. The timed
+session of that date: each record alone (06:11 to 06:22), the machine otherwise idle, the
+release test build of `parcel` at `06feb606b` (no timed code differs from `932a31641` but round
+P13k's border fixes, which it does not run), eight workers on the performance cores under the
+exclusive timing lock, 15 samples a row; the city's 630 blocks zoned for houses (by lines since
+round F2) in 487 ms:
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SCAN_SAMPLES=15 $TEST_BINARY \
+  --exact --ignored --nocapture simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
+```
+
+| Zone slot | Cell scan alone | Book with no paint | Painted, first scan | Painted, warm |
+| --- | --- | --- | --- | --- |
+| Residential (4,406 free parcels, 3,317 candidates) | 0.096 (0.082, 0.325) | 0.080 (0.073, 0.089) | 47.95 | **9.42 (9.05, 9.76)** |
+| Commercial (1,647 free lots and candidates) | 1.495 (1.421, 1.744) | 1.476 (1.378, 1.517) | 1.58 | 1.543 (1.462, 1.830) |
+| Industrial (5 lots read, no candidate) | 0.100 (0.086, 0.173) | 0.086 (0.079, 0.099) | 0.12 | 0.114 (0.097, 0.232) |
+
+What generated plots did to the scan: the residential setup was 8.7 ms warm with authored sites
+and two needs a parcel on 4,891 free parcels (1.8 us a parcel), and is 9.4 ms with three
+generated poses a parcel on the 4,406 of the 18 x 22 m cut (13,218 poses, 2.1 us a parcel, 0.71
+us a pose against 0.89), 8.8 % more in all, within a tenth of round G2's record.
+
 **Decided for review.**
 
 1. A joined plot's candidate names its first parcel's free key, and the plot is found again from
@@ -8606,6 +8859,38 @@ store from nothing and the telling of every building were already a load's (roun
 store in `apply_loaded_simulation`, round G1b told the land at the first adoption); this round
 moved them into the load's own order. No built parcel stands in the benchmark city (none grows in
 the run); the painted town's 49 are a few kilobytes.
+
+*Note of 2026-12-09 (round P7d): the record in force*, superseding the table above. The timed
+session of that date: each record alone (06:11 to 06:22), the machine otherwise idle, the
+release test build of `parcel` at `06feb606b` (no timed code differs from `932a31641` but round
+P13k's border fixes, which it does not run), eight workers on the performance cores under the
+exclusive timing lock, five samples a row, medians; the scratch save written to a folder on the
+disk (`TMPDIR` set), where round S1's went to the system's temporary folder, held in memory on
+this machine. Since round F2 the city is zoned by lines (630 blocks, 2,366 lines), not paint.
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SAVE_SAMPLES=5 TMPDIR=$ARTIFACTS/tmp \
+  $TEST_BINARY --exact --ignored --nocapture simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city
+```
+
+| | Bare | Zoned with houses (630 blocks, 2,366 lines) | Round S1: unpainted; painted |
+| --- | --- | --- | --- |
+| Save, whole (ms) | **3,259.8** | **3,527.4** | 523.0; 458.6 |
+| Of it, the parcel writer (ms) | 0.011 | 0.495 | 0.011; 0.545 |
+| File (bytes) | 84,119,552 | 84,221,952 | 84,115,456; 87,879,680 |
+| Of it, the parcel tables (bytes) | 0 | 115,744 | 0; 3,702,784 |
+| Load, whole (ms) | 2,062.5 | 2,244.5 | 2,142; 2,233 |
+| Of it: the tables read and checked (ms) | 0.36 | 1.11 | 0.40; 82.35 |
+| the store from nothing | 11.10 | 11.16 | 11.24; 11.82 |
+| the built parcels put back | 0.001 | 0.001 | 0.001; 0.001 |
+| every building's land told | 3.48 | 3.43 | 3.60; 3.54 |
+| the zoned blocks cut | 0.00 | **203.82** | 0.00; 26.27 |
+
+The save is six to seven times round S1's in both columns, the parcel writer unchanged: the
+save's time is its `fsync`s, now on the disk rather than in memory. The zoned load's cut is the
+whole city's frontage cut from its lines (round F2: 224 to 259 ms as one step on eight workers,
+20.15), where S1 cut the painted blocks; the lines' tables are 3 % of the paint's bytes and are
+read in 1.1 ms against 82 ms.
 
 **Decided for review.**
 
@@ -9318,6 +9603,36 @@ this city); the plan reads 2.1 to 3.5 ms either way, so the take adds nothing me
 hover. Each taken building now adds about 1 ms to the commit (round R1: about 3 ms), the bulldoze's
 capture and removal of item 1; the undo's restore keeps round R1's cost. One-time setup apart: the
 city's build 36 s, the block, paint and placements 1.2 s.
+
+*Note of 2026-12-09 (round P7d): the record in force*, superseding the branch's rows above. The
+timed session of that date: each record alone (06:11 to 06:22), the machine otherwise idle, the
+release test build of `parcel` at `06feb606b` (no timed code differs from `932a31641` but round
+P13k's border fixes, which it does not run), eight workers on the performance cores under the
+exclusive timing lock, medians of 5 samples; the block zoned for houses by a line step (round
+F2), cut for 18 x 22 m, each house on its generated plot:
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 METRUM_R1B_SAMPLES=5 $TEST_BINARY \
+  --exact --ignored --nocapture nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city
+```
+
+| Added ms, houses taken | Plan (hover) | Commit | First adoption | Undo |
+| --- | --- | --- | --- | --- |
+| 1 | 0.04 | **4.9** | 0.05 | **10.6** |
+| 5 | 0.02 | 8.0 | **0.6** | 30.5 |
+| 10 | -0.73 | 14.0 | 0.16 | 52.4 |
+
+The commits taking nothing read 39.5 to 41.4 ms, the plan 0.76 to 1.76 ms; 10,477 buildings and
+30,313 agents; the city's build 36 s, the setup 1.2 s. **15 houses** stand on parcels along the
+trunk where the record above has 14: the test places a house on each parcel along the trunk
+that takes one (up to 18), and on the 18 x 22 m cut every street parcel holds a house (5.3: none
+of the city's street parcels without one, 172 on 14 x 18 m), so one parcel of that row that held
+none now holds one; not checked parcel by parcel. Against the rows above, a house taken adds 1.0
+ms more to the commit and the adoption of 5 0.5 ms more: each a difference of two medians of five
+samples of a commit of about 40 ms whose own medians span 1.9 ms, so within that spread. The undo
+of one house adds 10.6 ms against 7.0 (the undos taking nothing span 1.8 ms, 5.0 to 6.8): beyond
+it; the log does not say why (the take's undo path was not changed since; round R1's removal read
+9.0 ms).
 
 ### 19.26 Landing-level timing of the branch (round L1)
 
@@ -10780,6 +11095,21 @@ to the P-cores under the exclusive timing lock):
   where the joins tried at a parcel on a corner's curb return gave a ring that is not simple. The test still fails on that count. `2b243f640ef0963c` and `24c5de86eeb8332f` are cut
   with a joined parcel; `d47a7f4ac9cdd1b5`, `da36be104d98c504` and `f85d9f9168f9059f` by the
   outline's labels. Given whole with built parcels and without a hole cut: none.
+
+  *Note of 2026-12-09 (round P7d): the count in force is 4.* On the houses' cut of 18 x 22 m
+  (section 5.3) the reach rule with a third built gives 4 of the 299 test blocks whole, still none
+  of the game's sets, no built parcel held in part and no fault. F1c's two above are the hole
+  cut's as written. The two more are no fault: on `f85d9f9168f9059f` a strip's frontage of 17.4 m
+  holds no 18 m wide rectangle where it held 14 m, so the cut leaves that piece out (7 parcels,
+  not 8) and every third built then takes the parcel after it, which reaches past the streets'
+  reach; the reach and the three built parcels cover the block, whose one root is the block
+  itself. On `1d7c18516d7c5ccf` a strip whose frontage runs 8.2 and 8.0 m round a bend (16.2 m)
+  is left out the same way (4 parcels, not 5); the second built parcel is then the 1,710 m2
+  parcel after it, and the reach with the two built parcels is the whole block, which the rule
+  gives as it is (3.10). A build of the same tree with `Profile::HOUSES` alone set back to 14 x
+  18 m (round P7c) gives F1c's two; the 14 x 18 m pieces were checked by `rect_fit` on their own
+  frontage (18 m wide: none; 14 m wide: a fit). `the_reach_rule_with_a_third_built` now pins the
+  four keys (`GIVEN_WHOLE_WITH_A_THIRD_BUILT`) with this cause in its comment and passes.
 - *The marked stretch (F1c-4)*, the full sweeps' sums per set (each row is `F1_SWEEP` in the
   sweeps' log):
 
@@ -11184,6 +11514,31 @@ the 14 benchmark city refusals.
   cuts within 1 % of F1d's. The new routines' bounds: `parted` `O(m^2)` for the needles, one
   overlay of the ring and `O(q m)` for the labels, for a root that would fail only;
   `on_parcel_edge` `O(v)` per seam run.
+
+*Note of 2026-12-09 (round P7d): the cost in force*, superseding the cost tables of rounds F1,
+F1b and F1c and F6's reading above. The timed session of that date: each record alone (06:11 to
+06:22), the machine otherwise idle, the release test build of `parcel` at `06feb606b` (no timed
+code differs from `932a31641` but round P13k's border fixes, which it does not run), one thread
+on the performance cores under the exclusive timing lock, the best of three per block; the houses
+cut for 18 x 22 m (section 5.3):
+
+```bash
+taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  PARCEL_KUOPIO=1 $TEST_BINARY --exact --ignored --nocapture simulation::parcels::frontage::tests::records::the_cost_of_one_two_and_three_cuts
+```
+
+| Blocks, median / worst | Today houses | Today shops | One cut | Two cuts | Three cuts | Before (F1's today; F1c-6, F6's two-cut medians) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 299 test blocks | 119 us / **5.8 ms** | 137 us / 179 ms | 148 us / 179 ms | 458 us / 373 ms | 619 us / 705 ms | 109 us / 4.9 ms, 136 us / 181 ms; 144 us / 180 ms, 465 us / 373 ms, 676 us / 704 ms |
+| The benchmark city (630) | 72 / 326 us | 72 / 177 us | 78 / 191 us | 636 / 927 us | 1,231 / 1,386 us | 74 / 337, 72 / 185; 78 / 190, 639 / 939, 1,240 / 1,380 us |
+| The town with bends (42) | 402 us / 1.8 ms | 488 us / 2.3 ms | 510 us / 2.4 ms | 1.39 / 6.9 ms | 2.34 / 6.2 ms | 391 us / 1.9 ms, 496 us / 2.3 ms; 517 us / 2.4 ms, 1.40 / 7.0 ms, 2.45 / 6.2 ms |
+| Kuopio (78) | 18 / 138 us | 16 / 136 us | 18 / 138 us | 181 / 996 us | 176 / 2,353 us | not recorded |
+
+F6's bar, two cuts' median within 10 % of F1d's: met on all three (458, 636 and 1,388 us against
+473, 639 and 1,396). The record prints eleven more sets (the layouts); their lines are in the log.
+Worse by more than a tenth: the worst test block of today's houses, 5.8 ms against F1's 4.9 ms,
+the cut of 18 x 22 m (its median 9 % over).
+
 ### 20.15 As built: round F2
 
 **Status (round F2, 2026-12-07, branch `parcel-f2`, for review; landed with F3).** The parcel book
@@ -11304,6 +11659,24 @@ taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY
 - *F2-2 on the city*: a hundred mixed steps on the zoned city (line steps across cuts, their undo
   and redo, a street through a block drawn and removed as twenty road jobs each way), then the
   cache equal to cuts from nothing; the road jobs 1.14 ms median, 2.49 ms worst; 2,370 lines held.
+
+*Note of 2026-12-09 (round P7d): the record in force*, superseding the three items above (and
+F5's reading of them, 20.18). The timed session of that date: each record alone (06:11 to 06:22),
+the machine otherwise idle, the release test build of `parcel` at `06feb606b` (no timed code
+differs from `932a31641` but round P13k's border fixes, which it does not run), eight workers on
+the performance cores under the exclusive timing lock, with the command above. Two passes each:
+
+| Every block zoned whole, 2,366 lines as one step | Free parcels | 1 worker, ms | 8 workers, ms |
+| --- | --- | --- | --- |
+| Houses (18 x 22 m) | 20,652 (was 20,753) | 283.8, 281.4 | 225.2, 224.5 |
+| City | 12,043 | 319.7, 325.6 | 258.3, 255.7 |
+| Shops | 9,316 | 305.3, 312.1 | 252.8, 252.5 |
+| Industry | 10,764 | 321.0, 322.7 | 255.8, 259.3 |
+
+Both kernel checks clean on every part. F2-5: a line step on the city bare 0.06 ms median, 0.15
+ms worst (7 blocks matched, 3 cut a stretch); zoned with houses 1.44 ms, 1.56 ms (15 and 3).
+F2-2: a hundred mixed steps, the cache equal to cuts from nothing; the road jobs 1.11 ms median,
+2.11 ms worst; 2,370 lines held. No number is worse than F2's by a tenth.
 
 **Tests removed** (they tested only what this round removes): the count, majority and centre
 rule of paint (`paint/tests/zoning.rs`: three tests), the fill-and-cut sweeps and the counting
@@ -11968,6 +12341,18 @@ core 1.4 to 1.6 ms; the hourly zone slot's residential scan pays about 7.5 ms mo
 scan, in the minute-1 frame that `PERF-38` already holds at 13 to 16 ms (G2's known cost,
 reported there, not changed by this round). None of these paths changed in F5 but the raster's
 value type, which the mask's build (0.091 ms, T2's 0.11) shows no cost for.
+
+*Note of 2026-12-09 (round P7d):* the F2 and G2 rows above are superseded by the timed session
+of that date (each record alone, 06:11 to 06:22, the machine otherwise idle, the release test
+build of `parcel` at `06feb606b`, eight workers on the performance cores under the exclusive
+timing lock, the commands above): a line step on the zoned city 1.44 ms median, 1.56 worst
+(bare 0.06, 0.15); the whole city as one step 224 to 259 ms on eight workers; road jobs among a
+hundred mixed steps 1.11 ms median, 2.11 worst ([20.15](#2015-as-built-round-f2)); the
+residential scan **9.42 ms warm (9.05 to 9.76)**, 47.95 ms the first scan, against cells 0.096
+and the book unzoned 0.080; commercial and industrial 1.54 and 0.114 ms warm, cells 1.50 and
+0.100 ([19.21](#1921-as-built-round-g2)). The residential scan is 23 % over this table's 7.67
+ms: it now poses three generated plots a parcel on 4,406 free parcels of the 18 x 22 m cut (13,218
+poses), where this table's run posed the authored sites' two needs. The T2 rows were not run.
 
 **What the visual round needs.** *Where every look is set* (values, not code): the outline looks
 by number in `OutlineLook::number` (`nodes/sim/render/paint_mask.rs`: 0 free, 1 free not zoned, 2
@@ -15121,6 +15506,14 @@ setback ramps of 3.75 m that meet the climbing road at stations as far apart as 
 grocery's two aisles and lane across 39 m of `R`), and one pad serves them all, the same cause
 as the front-door house's 6 to 8 % (21.12). Across, the shops keep or gain.
 
+*Note of 2026-12-09 (round P7d):* `generated_shop_slope_record` was removed: since round P13t's
+ladder a shop holds grades along the street that the fixture's street itself refuses, and the
+record panicked building it. `shop_form_record` (21.20) covers everything it recorded: its line
+for the first rung (`Some((Own, 0))`) is this table's generated column (11, 11, 4 and 2 % along,
+38, 34, 30 and 30 % across, the next grade `SetbackRampTooSteep`; run again in a debug build that
+day with these numbers), and its ladder's line the limits placement takes since, each search
+stopping at the fixture street's own limit along it.
+
 **Counts** (by counters, no timing; `generated_shop_scan_record_on_the_benchmark_city`, debug, 3
 min 19 s, and the same record on the base commit with authored sites, 4 min 29 s; 19.21's method:
 the 30,000-resident benchmark city, every one of its 630 blocks painted commercial low, the
@@ -15280,6 +15673,13 @@ truck lane are setback ramps of 3.75 m that meet the climbing road 26.25 m apart
 aisle's middle at 20.98 m, the gate at 47.23 m of `R`) and 33.65 m apart (food: 39.88 m and 6.23
 m), and one pad serves both. Across, the pads are deeper than the authored ones (the court's
 paving from the setback run, 21.14) and lose 1 and 2 points. Nothing changed for slopes.
+
+*Note of 2026-12-09 (round P7d):* `generated_factory_slope_record` was removed: it asserted the
+first rung's byte 0 at every grade, and since round P13t's ladder a factory at 25 % along stands
+in another form (byte 14). `factory_form_record` (21.20) covers everything it recorded: its line
+for the first rung (`Some((Own, 0))`) is this table's generated column (2 and 1 % along, 29 and 28
+% across, the next grade `SetbackRampTooSteep`; run again in a debug build that day with these
+numbers), and its ladder's line the limits placement takes since.
 
 **Growth on joined plots** (by counters, no timing; `generated_factory_scan_record_on_the_benchmark_city`,
 debug, 5 min 7 s, and the same record on the base commit with authored sites, 5 min 46 s;
