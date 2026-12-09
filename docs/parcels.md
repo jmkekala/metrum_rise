@@ -14760,7 +14760,7 @@ attachment leaves that row as laid. A house whose border the player cut keeps th
 refreshed (today's all-or-nothing removal), so a refresh can lay a second row beside the remainder.
 An authored neighbour's hedge within 2.5 m keeps the net's gap on the generated house's line, and
 when that neighbour goes the gap stays (the hand-over reads lines exactly). *Answered by round
-P13k ([21.23](#2123-as-built-round-p13k)): defects 3, 4 and 5.* The fence, garage and yard props
+P13k ([21.24](#2124-as-built-round-p13k)): defects 3, 4 and 5.* The fence, garage and yard props
 wait for models. The front gap stays 6 m (the recommendation above).
 
 ### 21.16 As built: round P13e2
@@ -14980,7 +14980,7 @@ on one line and left a 0.19 m hole at the joint (centres 1.188 m apart; the join
 round P13d's "joints meeting neighbours' rows laid in another order").
 
 **Left.** The joint hole after a reload (above; *answered by round P13k,
-[21.23](#2123-as-built-round-p13k), defect 2*). The slope limits along the street (decided for
+[21.24](#2124-as-built-round-p13k), defect 2*). The slope limits along the street (decided for
 review 5). The hair salon's proofs in the game (not in the frozen pack; its plot was proven by
 round P13e1's geometry only).
 
@@ -15721,7 +15721,7 @@ expansion; about 4 sites more an asset. (6) No level change of a shop or factory
 frozen pack has no level-2 shop or factory (the path is the house's, by `layout_need`).
 
 **Left.** The border's 1.2 m corner hole (above, for the border's owner; *answered by round
-P13k, [21.23](#2123-as-built-round-p13k), defect 1*). A level change and a road
+P13k, [21.24](#2124-as-built-round-p13k), defect 1*). A level change and a road
 edit beside a shop or factory in one gate are covered by the shared paths, not by a test of their
 own. The demand pass's supply rows propose the first rung's door (as for houses).
 
@@ -16048,7 +16048,7 @@ need them until `PARCEL-12`). (10) The proofs shown are the editor's drive-in ch
 every entrance). A picture of the page (no stills for the user this round). A timed measurement of
 the page call.
 
-### 21.23 As built: round P13k
+### 21.24 As built: round P13k
 
 **Status (round P13k, 2026-12-09, branch `parcel-13k`): built, for review.** The five defects of
 the border hedge that rounds P13d, P13e2 and P13t recorded are closed, each reproduced by a test
