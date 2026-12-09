@@ -16132,3 +16132,36 @@ and `O(m n)` tests; a road edit's frontage `O(1)` with no block changed, else th
 changed blocks with their frontage and `O(m n)` tests of each record. Nothing in a tick or a frame;
 an idle publication plans nothing (asserted by round P13d's row test, which passes unchanged).
 
+**Proofs** (fresh, 2026-12-09, debug test build of this branch). The five tests above fail on the
+branch point's code with this round's tests (1: built id 1 edge 1, a gap from 0 to 1.402 m; 2: the
+shops' town after its reload, built id 17 edge 0, 1.188 m; 3: the north row still 750 mm in; 4:
+the cut edge's hedge changed by the reload, its remainder unrecorded; 5: 37 modules on the line
+before and after) and pass on the branch. `cargo test --lib`: 4,159 passed, 0 failed, 347 ignored
+(317 s); no existing expectation changed. Round P13b's probe `site_source_products` (`$TEST_BINARY
+--ignored --exact nodes::sim::core::scenario::site_source_cases::site_source_products
+--nocapture`, 47 s) on the branch point's code and on this branch: all 126 digests equal (the cell
+town, the painted town, the zoned city and the populated day, 1 and 8 workers; the yards among
+them), so authored yards and every border the towns grow are unchanged to the bit. `cargo clippy
+--all-targets` gives the branch point's warning set; `cargo doc --no-deps` no `missing_docs`. The
+Godot tests that load a parcel town were not run this round (below).
+
+**Decided for review.** (1) The joint's own-half rule for border rows only: authored yards and the
+hedge tool keep today's joint, so their rows stay to the bit; the rule is right for them too, and
+extending it is one argument. (2) Collinear edges kept as separate rows: merging them into one
+row was the other fix for defects 1 and 2; it changes every joined plot's border and was not
+needed once the joint keeps to its half. (3) The road edit's path reads the book's changed blocks
+(a list the book keeps and hands over once, not saved) and the frontage stated by each record's
+modules; the other option, laying again every house the edit's attachment repair visits, costs
+the edit's 512 m chunks and moves plants at every house there. (4) A cut edge kept whole, the
+player's cut never laid again by a refresh; the other option, laying the cut edge's stretches
+whose modules all stand, needs the stretch a module was laid in, which the records do not hold.
+(5) A hedge gone lays again the whole border of each house it stood beside (the refresh path, its
+joints may move a little), not only the missing modules.
+
+**Left.** The Godot tests that load a painted town or a parcel save (`road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`) were not run:
+the round's worktree has no LFS content and no imported project, and the coordinator's gate runs
+them on the merged tree. The mirror of defect 5, an authored yard placed after a generated
+house keeping the net's gap when the house goes, is the authored yard's rule and unchanged. A
+removal whose building went keeps today's all-or-nothing rule, so a house the player cut is
+bulldozed with its whole hedge left standing as the player's.
