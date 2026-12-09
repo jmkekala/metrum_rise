@@ -36,6 +36,7 @@ mod price;
 #[cfg(test)]
 mod realism;
 mod recipe;
+pub mod rows;
 mod site;
 pub mod shops;
 #[cfg(test)]

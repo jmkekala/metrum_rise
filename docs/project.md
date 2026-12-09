@@ -878,6 +878,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   on a climbing street a shop's or a factory's cars share the truck's gate and its plot stands
   further back; every one now reaches its authored lot's grade along the street (16 to 31 %);
   kept in the building's byte (format 137); level land unchanged.
+  Round P13r1 (2026-12-09, for review; [`parcels.md` 21.4a](parcels.md#214a-the-row-house-recipe-residential-medium)
+  and [21.21](parcels.md#2121-as-built-round-p13r1)): the row-house recipe designed and built as
+  pure code, not wired: a court of places in front of one end of the row with one gate, a front
+  path to every dwelling's door; both row houses stand on joined plots of house land about as
+  often as their authored lots.
   Round P13h (2026-12-09, for review; [`parcels.md` 21.22](parcels.md#2122-as-built-round-p13h)):
   the asset editor's Site task shows, for a building that grows on parcels, what it is, its doors
   with their checks and its plot on five sample parcels; the authored site's tools show only for
