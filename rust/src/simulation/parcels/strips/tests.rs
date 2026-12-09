@@ -613,7 +613,7 @@ fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
 /// Every second test block, each box profile: cuts, built parcels, free parcels, parcels given
 /// up and regions with box-split parcels built and the strips cutting; cuts, built parcels and
 /// free parcels the other way round.
-const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 684, 2_808, 2_239, 396], [450, 1_368, 1_311]);
+const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 677, 2_826, 2_209, 400], [450, 1_368, 1_292]);
 
 // ---------------------------------------------------------------------------------------------
 // Generated blocks (`docs/parcels.md` section 13, item 3): each case cut free, then with a

@@ -606,6 +606,31 @@ fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i1
     )
 }
 
+// The first edge of `p` that is a slanted side by [`Measures`]: an edge of 3 m or more, not
+// frontage (`flags`), leaving an end of a frontage run more than 10 degrees off square to the
+// frontage edge it leaves. Returns the edge and the frontage edge.
+fn slanted_side_edge(p: &[Point], flags: &[bool]) -> Option<(usize, usize)> {
+    let n = p.len();
+    (0..n).filter(|&i| !flags[i]).find_map(|i| {
+        let e = sub(p[(i + 1) % n], p[i]);
+        let e2 = len2(e);
+        if e2 < 9_000_000 {
+            return None;
+        }
+        // a side line: it leaves an end of a frontage run
+        let j = if flags[(i + n - 1) % n] {
+            (i + n - 1) % n
+        } else if flags[(i + 1) % n] {
+            (i + 1) % n
+        } else {
+            return None;
+        };
+        let g = sub(p[(j + 1) % n], p[j]);
+        let dd = dot(g, e);
+        (dd * dd * 1_000_000 > 30_154 * len2(g) * e2).then_some((i, j))
+    })
+}
+
 /// The measures of one block's cut (see [`Measures`]).
 pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Measures {
     let mut out = Measures::default();
@@ -660,7 +685,6 @@ pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
             continue;
         }
         let mut slanted_rear = false;
-        let mut slanted_side = false;
         for i in (0..n).filter(|&i| !flags[i]) {
             let (q, r) = (p[i], p[(i + 1) % n]);
             let e = sub(r, q);
@@ -677,24 +701,9 @@ pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
             if k == 0 && far(q) && far(r) && x * x * 1_000_000 > 7_654 * d * d {
                 slanted_rear = true;
             }
-            // a side line: it leaves an end of a frontage run
-            let leaves = if flags[(i + n - 1) % n] {
-                Some((i + n - 1) % n)
-            } else if flags[(i + 1) % n] {
-                Some((i + 1) % n)
-            } else {
-                None
-            };
-            if let Some(j) = leaves {
-                let g = sub(p[(j + 1) % n], p[j]);
-                let dd = dot(g, e);
-                if dd * dd * 1_000_000 > 30_154 * len2(g) * e2 {
-                    slanted_side = true;
-                }
-            }
         }
         out.slanted_rear += u64::from(slanted_rear);
-        out.slanted_side[k] += u64::from(slanted_side);
+        out.slanted_side[k] += u64::from(slanted_side_edge(p, &flags).is_some());
     }
     match unparcelled(block, zoning, cut) {
         Some(pieces) => {
@@ -1293,4 +1302,175 @@ fn fix_f_parcel_91_has_no_slit_and_no_notch() {
         spikes += ms.spikes[0] + ms.spikes[1];
     }
     assert_eq!(spikes, 0);
+}
+
+/// The town's parcels with a slanted side (round S2, fix G): each with its drawing's number
+/// (`new` where the save holds no such key), area, the slanted edge and the frontage edge it
+/// leaves (world metres) and its angle off square in degrees.
+#[test]
+#[ignore = "the review's probe (round S2)"]
+fn the_slanted_sides_of_the_town() {
+    let mut first = 0;
+    let mut flags = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+            let c = cut.cut_of(index).unwrap();
+            let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+            let p = &parcel.polygon;
+            frontage_flags(copy, p, &mut flags);
+            let Some((i, j)) = slanted_side_edge(p, &flags) else {
+                continue;
+            };
+            let n = p.len();
+            let key = free_parcel_key(t.block.input.key, p);
+            let number = (t.keys.iter().position(|&k| k == key))
+                .map_or("new".to_string(), |x| (first + x).to_string());
+            let (e, g) = (sub(p[(i + 1) % n], p[i]), sub(p[(j + 1) % n], p[j]));
+            let theta = (cross(e, g) as f64)
+                .abs()
+                .atan2(dot(e, g) as f64)
+                .to_degrees();
+            eprintln!(
+                "S2_SLANT block {} parcel {number} ({} m2, {:?}): side {} off square {:.1} deg, leaving {}",
+                t.block.input.key,
+                twice_area(p) / 2_000_000,
+                c.profile().method,
+                ms(&t.block, &[p[i], p[(i + 1) % n]]),
+                (90.0 - theta).abs(),
+                ms(&t.block, &[p[j], p[(j + 1) % n]]),
+            );
+        }
+        first += t.keys.len();
+    }
+}
+
+// A point inside each of parcels 52, 58, 59 and 60 of the drawing (world metres), all in
+// block `11323658880052432725` (rows 6 and 10 of the review).
+const ROW_10_PARCELS: [(usize, f64, f64); 4] = [
+    (52, 3125.0, -9010.0),
+    (58, 3190.0, -8860.0),
+    (59, 3240.0, -8870.0),
+    (60, 3280.0, -8870.0),
+];
+
+// The slanted sides the town keeps after fix G (section 20.24 row 10, round S2's as-built
+// section): the first point of each slanted edge (world metres) and why it is not square.
+const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
+    (
+        3069.8,
+        -8722.2,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3072.5,
+        -8750.7,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3120.2,
+        -8754.6,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3165.6,
+        -8531.5,
+        "row 5: the hole cut's line x = 3165.6 (3.6)",
+    ),
+    (
+        3165.6,
+        -8469.4,
+        "row 5: the hole cut's line x = 3165.6 (3.6)",
+    ),
+    (
+        3249.1,
+        -8686.2,
+        "row 5: streets 72.2 degrees apart, square to the east",
+    ),
+    (
+        3243.7,
+        -8663.2,
+        "row 5: streets 72.2 degrees apart, square to the east",
+    ),
+    (
+        3166.1,
+        -8860.9,
+        "row 10: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3163.5,
+        -8834.5,
+        "row 10: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3012.9,
+        -8667.1,
+        "78: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3005.7,
+        -8593.5,
+        "80: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3072.0,
+        -8464.6,
+        "91: the block's own edge at the cell line x = 3072",
+    ),
+];
+
+// Whether the block point `p` is the first point of a slanted side the town keeps.
+fn a_named_slanted_side(block: &RoadBlock, p: Point) -> bool {
+    SLANTED_SIDES_LEFT.iter().any(|&(x, z, _)| {
+        let d = sub(p, at(block, x, z));
+        d[0].abs() <= 100 && d[1].abs() <= 100
+    })
+}
+
+/// Fix G (`PARCEL-27`, section 20.24 rows 6 and 10): a piece whose rectangle lies more than 10
+/// degrees off every street edge of `W` or more is cut square to its longest street edge.
+/// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street
+/// (a side 10.2 degrees off its own street where the block's two streets meet at 79.8 degrees
+/// is named), and the town keeps twelve slanted sides (18 after round S1, 13 before it), each
+/// named.
+#[test]
+fn fix_g_cuts_run_square_to_a_street() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(11_323_658_880_052_432_725);
+    let mut flags = Vec::new();
+    for (n, x, z) in ROW_10_PARCELS {
+        let p = at(&t.block, x, z);
+        let i = (0..cut.free as usize)
+            .find(|&i| point_in_polygon(&cut.parcels[i].polygon, p) == Place::Inside)
+            .unwrap_or_else(|| panic!("parcel {n}'s land in no parcel"));
+        let c = cut.cut_of(i).unwrap();
+        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+        let polygon = &cut.parcels[i].polygon;
+        frontage_flags(copy, polygon, &mut flags);
+        if let Some((e, _)) = slanted_side_edge(polygon, &flags) {
+            assert!(
+                a_named_slanted_side(&t.block, polygon[e]),
+                "parcel {n}'s land: {}",
+                ms(&t.block, polygon)
+            );
+        }
+    }
+    let mut left = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for (i, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+            let c = cut.cut_of(i).unwrap();
+            let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+            frontage_flags(copy, &parcel.polygon, &mut flags);
+            if let Some((e, _)) = slanted_side_edge(&parcel.polygon, &flags) {
+                let named = a_named_slanted_side(&t.block, parcel.polygon[e]);
+                left.push((m(&t.block, parcel.polygon[e]), named));
+            }
+        }
+    }
+    assert_eq!(left.len(), SLANTED_SIDES_LEFT.len(), "{left:?}");
+    assert!(
+        left.iter().all(|x| x.1),
+        "a slanted side not named: {left:?}"
+    );
 }

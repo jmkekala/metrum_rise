@@ -234,6 +234,107 @@ pub fn frontage_box(points: &[Point], street: &[bool]) -> Option<(OrientedBox, u
     Some((o, axis))
 }
 
+/// The square of the tangent of 10 degrees, in millionths: the angle within which a cut frame
+/// counts as square to a street edge (round S2, fix G).
+const SQUARE_TAN2_MILLIONTHS: i128 = 31_091;
+
+// Whether the edge `e` lies within 10 degrees of either axis of the frame of direction `u`:
+// with `c = cross(u, e)` and `d = dot(u, e)`, `min(c^2, d^2) x 10^6 <= 31,091 x max(c^2, d^2)`.
+fn square_to_frame(u: Point, e: Point) -> bool {
+    let (c, d) = (cross(u, e), dot(u, e));
+    let (c2, d2) = (c * c, d * d);
+    c2.min(d2) * 1_000_000 <= SQUARE_TAN2_MILLIONTHS * c2.max(d2)
+}
+
+/// Whether the frame of direction `u` lies more than 10 degrees off every long street edge of a
+/// piece (`docs/parcels.md` section 8.2, round S2's fix G). A street edge is one with
+/// `street[i]`; it is long when it is at least `least` millimetres (exactly,
+/// `|e|^2 >= least^2`), so the short edges of a curb's curve at a corner, which turn through
+/// every direction between the two streets, are not read. An edge `e` lies within 10 degrees of
+/// an axis of the frame when, with `c = cross(u, e)` and `d = dot(u, e)`,
+/// `min(c^2, d^2) x 10^6 <= 31,091 x max(c^2, d^2)`. A piece without a long street edge is not
+/// off. `O(n)`.
+pub fn off_every_street_edge(u: Point, points: &[Point], street: &[bool], least: i64) -> bool {
+    let m = points.len();
+    let least2 = i128::from(least) * i128::from(least);
+    let mut any = false;
+    for i in (0..m).filter(|&i| street[i]) {
+        let e = sub(points[(i + 1) % m], points[i]);
+        if len2(e) < least2 || e == [0, 0] {
+            continue;
+        }
+        if square_to_frame(u, e) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+/// The street frontage of a piece square to the frame of direction `u`: the summed rounded
+/// lengths of its street edges (`street[i]`) that lie within 10 degrees of either axis of the
+/// frame (as in [`off_every_street_edge`]), short edges included. `O(n)`.
+pub fn square_frontage(u: Point, points: &[Point], street: &[bool]) -> i64 {
+    let m = points.len();
+    (0..m)
+        .filter(|&i| street[i])
+        .map(|i| sub(points[(i + 1) % m], points[i]))
+        .filter(|&e| e != [0, 0] && square_to_frame(u, e))
+        .map(|e| round_len(len2(e)))
+        .sum()
+}
+
+/// The cut frame of a piece whose rectangle runs off its streets (round S2, fix G): the frame
+/// of its longest street edge, so that the first cut runs square to that edge.
+///
+/// `street[i]` says whether edge `i` of `points` is street frontage. The edge is the longest by
+/// its exact squared length; of equals, the one whose direction turned into the first quadrant
+/// has the smallest angle from the x axis (the rectangle's own tie rule); equal turned
+/// directions are one frame, and of those an edge along axis 0 is taken before one along
+/// axis 1, so the result does not depend on where the ring starts. The direction is that
+/// edge's, turned into the first quadrant; the returned axis is the one along the edge; both
+/// extents are the whole piece's. `None` when no street edge has length. `O(n)`.
+pub fn street_edge_box(points: &[Point], street: &[bool]) -> Option<(OrientedBox, usize)> {
+    let m = points.len();
+    // (|e|^2, turned direction, the axis along the edge) of the longest street edge so far
+    let mut best: Option<(i128, Point, usize)> = None;
+    for i in (0..m).filter(|&i| street[i]) {
+        let e = sub(points[(i + 1) % m], points[i]);
+        let l2 = len2(e);
+        if l2 == 0 {
+            continue;
+        }
+        let turned = first_quadrant(e);
+        let along = usize::from(cross(turned, e) != 0);
+        let better = match best {
+            None => true,
+            Some((best_l2, best_dir, best_along)) => {
+                l2 > best_l2
+                    || (l2 == best_l2
+                        && (cross(turned, best_dir) > 0
+                            || (turned == best_dir && along < best_along)))
+            }
+        };
+        if better {
+            best = Some((l2, turned, along));
+        }
+    }
+    let (_, u, along) = best?;
+    let mut o = OrientedBox {
+        u,
+        lo: [i128::MAX; 2],
+        hi: [i128::MIN; 2],
+    };
+    for &p in points {
+        for axis in 0..2 {
+            let v = axis_value(u, axis, p);
+            o.lo[axis] = o.lo[axis].min(v);
+            o.hi[axis] = o.hi[axis].max(v);
+        }
+    }
+    Some((o, along))
+}
+
 /// The thin test: whether more than a fifth of a polygon is thinner than `w` millimetres.
 ///
 /// In the frame of the direction `u` (the piece's rectangle), on 32 evenly spaced lines across
@@ -364,6 +465,36 @@ mod tests {
                 .unwrap()
                 .longer_than(4000)
         );
+    }
+
+    #[test]
+    fn a_frame_off_the_streets_and_the_longest_street_edge_frame() {
+        // a 50 m square turned by 3-4-5 with two street edges, one along the other's normal;
+        // the frame of x lies 36.9 degrees off both, the frame of either edge on both
+        let p: Vec<Point> = vec![
+            [0, 0],
+            [40_000, 30_000],
+            [10_000, 70_000],
+            [-30_000, 40_000],
+        ];
+        let street = [true, true, false, false];
+        assert!(off_every_street_edge([1, 0], &p, &street, 20_000));
+        assert!(!off_every_street_edge([4, 3], &p, &street, 20_000));
+        // edges under the least length are not read: none is left, so the frame is not off
+        assert!(!off_every_street_edge([1, 0], &p, &street, 60_000));
+        assert_eq!(square_frontage([1, 0], &p, &street), 0);
+        assert_eq!(square_frontage([4, 3], &p, &street), 100_000);
+        // two equal edges that turn into one direction are one frame, and attempt 0's axis is
+        // axis 0, wherever the ring starts
+        for rot in 0..4 {
+            let mut q = p.clone();
+            q.rotate_left(rot);
+            let mut s = street;
+            s.rotate_left(rot);
+            let (o, along) = street_edge_box(&q, &s).unwrap();
+            assert_eq!((o.u, along), ([40_000, 30_000], 0));
+        }
+        assert_eq!(street_edge_box(&p, &[false; 4]), None);
     }
 
     #[test]

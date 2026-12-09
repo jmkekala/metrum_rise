@@ -3956,6 +3956,31 @@ are not read.
      on any label.
   4. With `u` the winning turned direction: axis 0 measures `dot(u, x)`, axis 1 measures
      `cross(u, x)`. The *long axis* is axis 0 when its extent is at least axis 1's, else axis 1.
+- **The cut frame of a piece off its streets** (round S2, fix G of
+  [20.24](#2024-review-the-splits-oddities-of-2026-12-09)). A piece about to be cut (8.3 step
+  2.3) is cut in its rectangle's frame unless both of these hold, and then in the frame of its
+  longest street edge:
+  1. it has a *long* street edge (an edge of its outer ring tagged with a street edge of the
+     outline, `|e|^2 >= W^2`) and every long street edge lies more than 10 degrees off both
+     axes of the rectangle. An edge `e` lies within 10 degrees of an axis of the frame of `u`
+     when, with `c = cross(u, e)` and `d = dot(u, e)`,
+     `min(c^2, d^2) x 10^6 <= 31,091 x max(c^2, d^2)` (31,091 millionths is the square of the
+     tangent of 10 degrees). Edges under `W` are not read: the short edges of a curb's curve
+     at a corner turn through every direction between the two streets;
+  2. the longest street edge's frame has more *square frontage* than the rectangle's: the
+     summed rounded lengths of the piece's street edges, short ones included, that lie within
+     10 degrees of an axis of the frame.
+
+  The longest street edge is the longest by `|e|^2`; of equals, the one whose direction turned
+  into the first quadrant has the smallest angle from the x axis; equal turned directions are
+  one frame, and of those an edge along axis 0 goes before one along axis 1, so the choice does
+  not depend on where the ring starts. Its frame: `u` that turned direction, both extents the whole piece's, and attempt 0
+  cuts square to the edge (on the axis along it), attempt 1 along it. The cut places, the snap
+  and the tests are the box split's own; the tests of a piece (8.5) read the piece's own
+  rectangle. Every other piece is cut as before, to the bit. Condition 2 keeps the rectangle of
+  a piece along a curved street, whose 4 m edges lie along the rectangle while its one straight
+  edge does not (measured: round S2's as-built section). `O(n)` a piece more. The strips' re-cut keeps its own frame
+  (7.3 step 14).
 - **Keys.** Root key `mix(block key ^ 0xB0C5)`. Child number `k` of a piece with key `K`:
   `mix(K ^ mix(0x51D + k))`, fixed before any child is cut, so a change in one branch does not
   reseed another. A region with smallest vertex `(x, y)` made from a piece with key `K`:
@@ -13536,6 +13561,27 @@ needs the user's word; effects measured where said, else estimated):
   square cuts above (replayed, each passes). Products: box-split land that is no rectangle
   (slanted sides: the town 13, the town with bends 58 under the city cut; the grid city 7).
   Bound: `O(n)` a piece more. Risk: high for the prototype's pinned box-split results.
+
+  *As built (round S2, `PARCEL-27`).* Rule (8.2, "The cut frame of a piece off its streets"):
+  a piece about to be cut whose rectangle lies more than 10 degrees off both axes of every
+  street edge of `W` or more is cut in the frame of its longest street edge, when that frame
+  has more street frontage within 10 degrees of square than the rectangle's. Two departures
+  from the proposal, each replayed: every street edge (the proposal's wording) changed nothing
+  in the town, since the 0.5 m edges of the curb's curve at the L's corner run in every
+  direction, so only edges of `W` or more are read; with that alone the town with bends' slanted
+  sides rose under the city cut 59 to 112 (shops 20 to 55, industry 22 to 76), pieces between a
+  straight street and a curved one (4 m edges) being cut square to the straight edge across the
+  curve, so the frame must also have more square frontage (decided under the user's delegation,
+  2026-12-09 night, for review). In the town the block of rows 6 and 10 changes (parcels 49 to
+  63, again 15 parcels, 1,545 to 6,428 m2); slanted sides 18 to 12, *behind* 9 to 8, oversized 7
+  to 5. The 12 left, each named in `fix_g_cuts_run_square_to_a_street`: seven where the block's
+  two streets meet 10.2 degrees off square (row 4's three, row 10's two, 78 and 80; the cut is
+  square to the other street), two of row 5 where its streets meet 17.8 degrees off square, two
+  on row 5's hole cut line x = 3165.6 (3.6, on the world's axis) and 91's on the cell line
+  x = 3072 (the block's own edge). The benchmark city's slanted sides 7 to 1 under each of city,
+  shops and industry, *behind* unchanged, oversized 1,934 to 1,936, 296 to 294, 245 to 244; the
+  town with bends city 59 to 52, shops 20 to 22, industry 22 to 26 (the rise: pieces where the
+  straight edge still has the more square frontage), oversized 38 to 39, 17 to 16, 10.
 
 **For the user's taste.** (1) Who gets leftover land: the neighbour (A, E, and a failing group
 joining past the curb cap for row 1), nobody (the hover says why), or a park later

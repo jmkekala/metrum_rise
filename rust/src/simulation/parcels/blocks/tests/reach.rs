@@ -392,7 +392,7 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a town with bends",
             [20, 17, 1, 1],
-            [(265, 264), (222, 220), (174, 173)],
+            [(262, 261), (221, 219), (174, 173)],
         ),
     ];
     assert_eq!(got, want);
