@@ -13383,8 +13383,9 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 | Households (`household_capacity`) or the economy profile (`economy_profile`; its `worker_capacity`) | stated | `effective_household_capacity`, `rebuild_admission_order`; the economy catalog; the places rule (21.3 input 3, 21.4) |
 | Land use: `zone_type`, `density` | stated | `parcel_slot.rs` `parcel_profile_id` (legality); `parking/trips.rs` `owns_car` |
 | `level`, `asset_set` | stated | `lifecycle.rs` `level_change_target` (wealth); `AssetRegistry` `upgrade_index` |
-| The main entrance (an `entrance` anchor, `main`) | stated, or drafted from the sidecar's main door | `entrance.rs` `site_door_position`; 21.3 input 2 and step 2 |
-| Loading doors (new anchor type `loading_door`: position on a wall, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors | 21.4's dock lane or apron; the dock count (one per door) |
+| The main entrance (an `entrance` anchor, `main`) | stated, or drafted from the sidecar's main door | `entrance.rs` `main_entrance_anchor`, `site_door_position`; each recipe's inputs (`HouseInputs`, `ShopInputs`, `IndustryInputs::read`: a shop's and a factory's must open on the front face) |
+| One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | no recipe yet (a row-house recipe would); an authored site's pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
+| Loading doors (anchor type `loading_door`, round P13f: position on the wall at ground level, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors; a manifest stating none has each freight `loading_bay` read as a door at its far end (`AssetManifest::loading_doors`) | the shop recipe's dock lane and the industry recipe's lane or side apron (21.4), one dock a door; a stated door in a recess behind the face it opens on is served at that face |
 | The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
 | `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
 | Looks: `appearance`, `window_brightness` | stated | `scheme_for`; `get_building_lod_catalog` |
@@ -13403,12 +13404,22 @@ keep them): `driveway`, `parking`, `loading_bay` anchors with `route_in`, `route
 `stand` (steps 3 and 5, 21.4); `site_surfaces` (steps 4 and 6); `yard_hedge` (step 8);
 `yard_planting` (the open planting).
 
-**Today's manifests read unedited** in the prototype: the box from the model's bounds, the main
-entrance as it is, a loading door read from each `loading_bay` anchor as its far end (position
-plus forward times length, facing back along it), households and workers as stated; the authored
-drive, places, paving and yard are not read on a parcel. **Authored sites beside generated plots,
-no switch**: the site source answers from the asset for a cell lot, an explicit site and a land use
-without a recipe; validation of authored sites stays for those.
+**Today's manifests read unedited**: the box from the model's bounds, the main entrance as it is,
+a loading door read from each `loading_bay` anchor as its far end (position plus forward times
+length, facing back along it) unless the asset states `loading_door` anchors, households and
+workers as stated; the authored drive, places, paving and yard are not read on a parcel. **Authored
+sites beside generated plots, no switch**: the site source answers from the asset for a cell lot,
+an explicit site and a land use without a recipe; validation of authored sites stays for those.
+
+**Field by field, as built (round P13f).** Nothing else of the table needed a new field: the
+households (`household_capacity`, the house recipe's places), the economy profile (its
+`worker_capacity` through `BuildingAllocator::worker_capacity_of`, a shop's and a factory's
+places), the land use (`zone_type` and `density`, `Recipe::serving`), `level` and `asset_set`
+(read by the registry, not by a recipe), the model parts (each part's box through
+`structure_footprint`, the recipe's building box; the footprint rings, the walls the walk test
+reads), `frontage_forward` (the plot need's front) and the looks are all in the manifest's types
+today. The cell lot's `lot_width_cells` and `lot_depth_cells` stay required until `PARCEL-12`: a
+draft writes rule R1's.
 
 ### 21.6 The asset editor and `metrum-asset`
 
@@ -13437,12 +13448,12 @@ for a spawned asset once `PARCEL-12` removes the cell lots that read its authore
 | `site_move.rs` (253), `surface_edit.rs` (90), `door_bay.rs` (160) | stay for explicit assets | |
 | `export_issues.rs` (279) | changes: no lot checks for a spawned asset | `PARCEL-12` |
 | `document.rs` (219), `edits.rs` (95), `files.rs` (984), `colours.rs` (374), `glb_bounds.rs` (348) | stay (`glb_bounds` gives the box) | |
-| `model_draft.rs` (290) with `rules.rs` (275), `sidecar.rs` (739), `acceptance.rs` (366), `report.rs` (641), `vehicle.rs` (652) | change: a spawned draft writes doors and loading doors from the sidecar and no site | P13f |
+| `model_draft.rs` (290) with `rules.rs` (275), `sidecar.rs` (739), `acceptance.rs` (366), `report.rs` (641), `vehicle.rs` (652) | changed: a draft writes one entrance a dwelling and a workplace's loading doors from the sidecar, and no site (it never wrote one); its report says whether a recipe lays its site out, and the acceptance check asks no parking of it then | P13f (built) |
 | `nodes/asset_document.rs` (255), `nodes/asset_document/commands.rs` (859) | change: door commands, the preview call | P13h |
-| `nodes/sim/asset_export.rs` (2,239) | changes: writes `loading_door`; stops writing lot cells for spawned assets | P13f, `PARCEL-12` |
+| `nodes/sim/asset_export.rs` (2,239) | writes `loading_door` and the dwellings' entrances (built); stops writing lot cells for spawned assets | P13f (built), `PARCEL-12` |
 | `parking/validation/editor.rs` (1,217), `editor/propose.rs` (430), `buildings/walk_plan/document.rs` (322) | stay for explicit assets; the preview proves a spawned asset's plot with the game's `lot_proof` | |
 | `nodes/simulation_node/vegetation_api/yard_preview.rs` (314) | goes (zoned yards) | `PARCEL-12` |
-| `assets/cli/plot_needs.rs` (169), `check.rs` (351), `plan.rs` (364) | change: recipe needs, the plot's verdicts, its image; new `plot` command | P13f |
+| `assets/cli/plot_needs.rs` (169), `check.rs` (351), `plan.rs` (364) | changed: `plot-needs` gives each asset's recipe rectangle, `check` its doors and who lays out its site; the new `plot` command (`cli/plot.rs`) gives the recipe's plot on the samples as JSON and images; `plan` unchanged | P13f (built) |
 
 ### 21.7 Rounds
 
@@ -15248,3 +15259,108 @@ proposed site's door of a free land (`free_land_pose`, the demand pass's supply 
 the ladder's first rung; on a slope the placed house may stand up to 6 m further back on the same
 street side and road. A side whose key changes keeps its standing houses' gaps until they are
 rebuilt.
+
+### 21.19 As built: round P13f
+
+**Status (round P13f, 2026-12-09, branch `parcel-13f`, for review).** The building's manifest
+contract for generated plots (21.5): doors come from the model's facts, a loading door is its own
+anchor, a building of several dwellings states one entrance a dwelling, and `metrum-asset plot`
+shows an asset's recipe on sample parcels through the game's Rust. Additions only: nothing of an
+authored site is removed from a type or a shipped asset (the cell lots read it until
+`PARCEL-12`). Paths are under `rust/src/`.
+
+**The contract's two additions** (`assets/asset/model.rs`, `doors.rs`, `validation.rs`).
+
+- *A loading door*: `type = "loading_door"`, its `position` on the wall at ground level, `forward`
+  horizontal and out of the wall, `width_m` at least the freight body's 2.6 m (the truck's tail at
+  the door; `parking/validation.rs` `CLASS_TABLE`), class `freight` or none; no `length_m`, way,
+  exit, stand or street (the dock is the recipe's). On the wall within 0.5 m (the draft's tolerance
+  for the main entrance on its door, `DOOR_WALL_TOLERANCE_M`) of the outer wall (a part's
+  footprint ring 0, else its box) needs the model's bounds, so Validate & export (`export_issues`,
+  blocking) and the draft's acceptance check test it, not the manifest's parse. On an authored
+  site it is no stop: a cell lot delivers at the kerb unless the asset states a `loading_bay`.
+- *One entrance a dwelling*: further `entrance` anchors, each named (unique among the
+  entrances), on a building of two or more households, at most one a household with the main one
+  among them, without width, length, class or street. The main entrance stays the one `entrance`
+  named `main`, so `main_entrance_anchor` and every reader of it answer as before; the one other
+  reader of every `entrance` anchor is an authored site's pad, which gives each its landing.
+  Smallest form: no new type, and the refusal of a second entrance (`additional entrance anchor`)
+  now applies only to a building of one dwelling.
+
+**How the recipes read both forms.** `AssetManifest::loading_doors` is the one reader: the
+`loading_door` anchors when an asset states any, else each freight `loading_bay`'s far end as the
+recipes read it before (same `f32` expression, so every manifest of today gives its plot to the
+bit). `ShopInputs::read` and `IndustryInputs::read` take it; for a stated door the bay's width cap
+(3.5 m) does not apply (the door's width is the door's, the dock's bay is the recipe's) and a door
+in a recess behind the face it opens on is served at that face, straight out from the door (the
+grocery's goods door stands 6.5 m into its notch, the food factory's 0.3 m inside its box).
+Proven: the pharmacy, the grocery and both factories stated by `loading_door` anchors alone (each
+bay replaced by its far end) give the layout and need of their `loading_bay` form
+(`doors.rs` `both_forms_of_a_building_give_the_same_plot`).
+
+**The draft's rule** (`authoring/model_draft/rules.rs` `other_doors`, `recipe`). Besides the main
+entrance (R4), a draft writes one `entrance` a dwelling where `dwellings` is over one (each other
+`entrance` door, named by its id, up to one a dwelling) and, for a workplace, a `loading_door` for
+each `vehicle` door at least 2.6 m wide (a narrower one is listed in the report's
+`narrow_vehicle_doors`; a home's vehicle door is a garage, not in the contract). It writes no site:
+no Driveway, parking, loading bay, surface or yard, as before. It knows whether a recipe lays the
+site out from the land use it is drafted for against `RECIPES` (`LandUse::of` of the role's zone
+type and density, `Recipe::of_land_use`); the report's `site` says "generated on a parcel by the
+… recipe" or "authored in the editor", and the acceptance check asks for parking (`Q3`) only where
+no recipe serves. For the cell lot the draft still writes rule R1's lot cells and the part on the
+lot's back edge. **What a cell lot does with it**: it stands as an asset without a site stands
+today (the frozen kiosk and row house have no places either): its door on the street, its cars at
+the kerb, its deliveries at the kerb stop; so no asset of the new form is offered on parcels only
+(`doors_tests.rs` `the_doors_pack_stands_on_cell_lots_without_a_site`).
+
+**The test pack** `godot/tests/mods/kuopio-doors` (pack id `kuopio-doors`, tests only, in no city):
+the nine frozen models with facts drafted in the new form, beside the frozen pack rather than in it,
+since the frozen folder is pinned by its digests and replaced whole by a refresh and the cities
+register the packs they name. Each manifest is the draft's rules on the frozen ledger's facts and
+role, written by the editor's export (`model_draft/doors_pack.rs`, which proves it byte for byte and
+writes the pack again with `write_the_doors_pack`); its model files are the frozen asset's (the
+same LFS objects). The row house states six entrances (`main` on the facts' main door `unit_4`),
+the grocery and both factories a loading door each, the pharmacy and the other shops none. Grown on
+flat parcels (`doors_tests.rs` `the_doors_pack_grows_on_parcels`): the house (1 place), kiosk (2),
+barber (4), pharmacy (6 places, no dock: the kerb stop) and grocery (15 places, its dock at the
+recessed door) and, after round P13g2's merge, the machinery factory (4 places, its dock at the
+side loading door) and the food factory (10 places, its dock) on generated plots proven as P13c,
+P13e2 and P13g2 prove theirs; the row house, whose land use has no recipe yet, on no site of its
+own (`the_drafted_factories_take_their_side_aprons` checks the factories' inputs alone). A draft for
+industrial land now finds the industry recipe: its report says "generated", it writes no site and
+is asked for no parking (`an_industrial_draft_writes_no_site_and_is_asked_for_no_parking`).
+
+**The tool.** `metrum-asset plot <asset> [--json] [--out DIR] [--scale PX]`: the asset registered as
+the game registers it, its recipe's plot on five samples sized to its rectangle `R` (plain, corner
+with its curb return, a curved frontage, just large enough, much larger; the kernel's test shapes)
+by `AssetPlots::plot_on`, each sample's rectangle, pose, choice, anchors, surfaces and ways, or the
+refusal in plain words (`PlotRefusal::words`, the industry recipe's included since round P13g2).
+`--out` draws a plan a sample. `check` gains `doors` (who lays out
+the site, the entrances against the households, each loading door stated or read from a bay, each
+door's distance to the wall); it never asked for an authored site, and the nine assets of the
+new form are `ready`, each with the walk plan's warning that its main entrance has no paved way
+(true on a cell lot, which reads the empty authored site until `PARCEL-12`); the draft's
+acceptance check no longer asks a recipe's land use for parking. `plot-needs` gives each asset's
+recipe rectangle beside its cell lot. Example:
+
+```text
+metrum-asset plot --pack godot/tests/mods/kuopio-doors --id building.commercial.grocery_store_1
+```
+
+**What the editor round (P13h) needs.** The draft's rules and `AssetManifest::loading_doors`,
+`entrances` and `wall_distance` for the door page; `assets/cli/plot.rs` `report` and `site_json`
+for the preview (one bridge call returning that JSON); the document's commands to add a
+`loading_door` (the tool's `add-anchor loading_door` takes the defaults: 3 m, freight) and a named
+dwelling's `entrance`. **What a row-house recipe needs**: the entrances (`entrances()`), one walk a
+door, and sides that may touch (21.5's "not in the contract until a consumer exists").
+
+**Left of an authored site in a spawned asset until `PARCEL-12`.** The lot cells and the part's
+place on them (cell lots), every site anchor and surface and the yard of the shipped and frozen
+assets (cell lots read them), `corner_side` and the entrance's `street`. The doors pack's assets
+carry none of these but the lot cells.
+
+**Decided for review.** (1) Dwelling entrances as further `entrance` anchors rather than a new type.
+(2) A loading door at least the freight body's width (2.6 m), not the bay's 3 m. (3) A stated door
+in a recess served at its face, and a stated door's width not capped by the bay. (4) A home's
+vehicle door not drafted (a garage). (5) The test pack beside the frozen one, with copies of its
+models.

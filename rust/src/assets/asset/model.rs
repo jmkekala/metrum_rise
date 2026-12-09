@@ -262,6 +262,11 @@ pub enum AnchorType {
     Parking,
     /// Freight or service vehicle stop position inside a building lot.
     LoadingBay,
+    /// A door a truck is loaded at (`PARCEL-13` round P13f, `docs/parcels.md` section 21.5): at
+    /// ground level on the building's wall, `forward` out of the wall, `width_m` its clear width.
+    /// The building's own, read by a generated plot's recipe, which makes the dock in front of
+    /// it; no lot stop of its own (an authored site keeps its `loading_bay`).
+    LoadingDoor,
 }
 
 /// Material for an authored building yard surface.

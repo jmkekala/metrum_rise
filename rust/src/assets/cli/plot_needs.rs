@@ -5,9 +5,12 @@
 //! the building rectangle and grain computed from the assets beside the values in force.
 //!
 //! Read only: the command scans manifests and writes nothing, so it may be pointed at a pack copy
-//! or at the repository's frozen test pack. Models are not read: the need is the cell lot.
+//! or at the repository's frozen test pack. The need is the cell lot; each part's LOD0 bounds are
+//! read from its model only for the recipe's rectangle (`PARCEL-13` round P13f), which is null
+//! for a land use without a recipe and a refusal where the models cannot be read.
 
 use crate::assets::asset::PlotNeed;
+use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::{scan_pack, scan_pack_dir};
 use crate::assets::AssetRegistry;
 use crate::simulation::parcels::land_use::{AssetProfile, LandUse, profiles_from_assets};
@@ -30,8 +33,17 @@ pub(super) fn report(path: &Path) -> Result<Value, String> {
         return Err(format!("no pack in '{}'", path.display()));
     }
     let mut registry = AssetRegistry::new();
+    // The same assets with each part's LOD0 bounds read from its model, so `register` makes the
+    // recipes' plots (`PARCEL-13` round P13f): the recipe rectangles, beside the cell lots.
+    let mut bounded = AssetRegistry::new();
     for pack in packs {
         for (manifest, dir) in pack.assets {
+            let mut with_bounds = manifest.clone();
+            for part in &mut with_bounds.mesh_parts {
+                part.imported_bounds = (part.lods.first())
+                    .and_then(|lod| glb_bounds(&Path::new(&dir).join(&lod.file)).ok());
+            }
+            bounded.register(&pack.pack.pack_id, with_bounds, dir.clone());
             registry.register(&pack.pack.pack_id, manifest, dir);
         }
     }
@@ -46,11 +58,26 @@ pub(super) fn report(path: &Path) -> Result<Value, String> {
                 "lot_cells": [building.lot_width_cells, building.lot_depth_cells],
                 "need": entry.plot_need().map(need_json),
                 "profile": use_.profile().name(),
+                "recipe": recipe_json(bounded.get(id)),
             }));
         }
     }
     let profiles: Vec<Value> = profiles_from_assets(&registry).iter().map(profile_json).collect();
     Ok(json!({"assets": assets, "profiles": profiles, "warnings": warnings}))
+}
+
+// The recipe's rectangle `R` of an asset with its models' bounds: `{recipe, rect_mm}`, or
+// `{recipe, refusal}` in plain words; null for a land use without a recipe.
+fn recipe_json(entry: Option<&crate::assets::AssetEntry>) -> Value {
+    match entry.and_then(|entry| entry.plots.as_ref()) {
+        None => Value::Null,
+        Some(Ok(plots)) => {
+            let need = plots.need();
+            json!({"recipe": format!("{:?}", plots.recipe()).to_lowercase(),
+                "rect_mm": [need.width, need.depth]})
+        }
+        Some(Err(refusal)) => json!({"refusal": refusal.words()}),
+    }
 }
 
 fn need_json(need: PlotNeed) -> Value {
@@ -109,8 +136,21 @@ pub(super) fn text(report: &Value) -> String {
                 need["front"]
             )
         };
+        let recipe = &a["recipe"];
+        let recipe = if let Some(rect) = recipe["rect_mm"].as_array() {
+            format!(
+                "  {} recipe R {} x {} m",
+                recipe["recipe"].as_str().unwrap_or_default(),
+                mm(&rect[0]),
+                mm(&rect[1])
+            )
+        } else if let Some(refusal) = recipe["refusal"].as_str() {
+            format!("  recipe refuses: {refusal}")
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "{}  {}  lot {} x {} cells  {need}  -> {}\n",
+            "{}  {}  lot {} x {} cells  {need}  -> {}{recipe}\n",
             a["asset"].as_str().unwrap_or_default(),
             a["land_use"].as_str().unwrap_or_default(),
             a["lot_cells"][0],
@@ -166,5 +206,12 @@ mod tests {
         let h = Profile::HOUSES;
         assert_eq!(houses["in_force"]["rect_mm"], json!([h.rect_width, h.rect_depth]));
         assert!(text(&report).lines().count() > assets.len());
+        // Round P13f: the recipe rectangles where the LFS models are checked out (house_1's of
+        // section 21.10, 17.701 by 23.080 m); none for a land use without a recipe.
+        let row = |id: &str| assets.iter().find(|a| a["asset"] == id).unwrap()["recipe"].clone();
+        if !row("kuopio-test:building.residential.house_1")["rect_mm"].is_null() {
+            assert_eq!(row("kuopio-test:building.residential.house_1")["rect_mm"], json!([17_701, 23_080]));
+        }
+        assert!(row("kuopio-test:building.residential.rowhouse_1").is_null());
     }
 }

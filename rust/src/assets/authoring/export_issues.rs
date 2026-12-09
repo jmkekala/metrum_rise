@@ -116,11 +116,54 @@ pub(crate) fn export_issues(
         let message = format!("Note: {}", note["message"].as_str().unwrap_or_default());
         out.warnings.push(issue("model", "mesh_parts", message));
     }
+    loading_door_issues(parts, part_bounds, anchors, &labels, &mut out.issues);
     out.lot = lot;
     // The walk plan's warnings (`PARK-40`): never blocking.
     out.foot_ways = crate::simulation::buildings::walk_plan::document_payload(lot_params, part_bounds);
     out.warnings.extend(crate::simulation::buildings::walk_plan::foot_way_warnings(&out.foot_ways));
     out
+}
+
+// Each loading door on the building's outer wall within `DOOR_WALL_TOLERANCE_M` (`PARCEL-13`
+// round P13f): a recipe puts the dock in front of it. Nothing for an asset without one.
+// O(loading doors × parts × wall points).
+fn loading_door_issues(
+    parts: &[Value],
+    part_bounds: &[f32],
+    anchors: &[Value],
+    labels: &[String],
+    issues: &mut Vec<Value>,
+) {
+    let doors = (anchors.iter().enumerate()).filter(|(_, a)| a["anchor_type"] == "loading_door");
+    if doors.clone().next().is_none() {
+        return;
+    }
+    let placed: Vec<_> = (parts.iter().enumerate())
+        .map(|(index, part)| {
+            let mut placed = placed_part(part);
+            if let Some(b) = part_bounds.get(index * 6..index * 6 + 6)
+                && b[3] - b[0] >= 0.001
+                && b[5] - b[2] >= 0.001
+            {
+                placed.imported_bounds = Some([[b[0], b[1], b[2]], [b[3], b[4], b[5]]]);
+            }
+            placed
+        })
+        .collect();
+    let tolerance = crate::assets::asset::DOOR_WALL_TOLERANCE_M;
+    for (index, anchor) in doors {
+        let at = |c: usize| anchor["position"][c].as_f64().unwrap_or(0.0) as f32;
+        let message = match crate::assets::asset::wall_distance(&placed, [at(0), at(2)]) {
+            Some(distance) if distance <= tolerance => continue,
+            Some(distance) => format!(
+                "{} stands {distance:.2} m off the building's wall: a loading door is on the wall, within {tolerance} m",
+                labels[index]
+            ),
+            None => format!("{} has no building wall to stand on", labels[index]),
+        };
+        issues.push(json!({"section": "site", "field": "anchors", "anchor": index,
+            "message": message}));
+    }
 }
 
 /// The access list's row for each anchor, as the editor labels them: "Entrance - main", "<Type>

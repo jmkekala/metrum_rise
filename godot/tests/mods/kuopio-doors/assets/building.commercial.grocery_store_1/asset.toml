@@ -1,0 +1,96 @@
+asset_id = "building.commercial.grocery_store_1"
+display_name = "Grocery Store 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 4
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "grocery_basic"
+
+[[mesh_parts]]
+name = "lahikauppa_corner_lod0.glb"
+position = [0, 0, -9.41]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16, -8.91], [16, -8.91], [16, 4.59], [11.5, 9.09], [-9, 9.09], [-9, 4.09], [-16, 4.09]],
+]
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "lahikauppa_corner_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [13.75, 0, -2.57]
+forward = [0.7071, 0, 0.7071]
+
+[[anchors]]
+type = "loading_door"
+name = "loading"
+position = [-12.5, 0, -5.32]
+forward = [0, 0, 1]
+width_m = 3.2
+
+[building.appearance]
+default_scheme = "red_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "grey_brick"
+name = "Grey Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_grey_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "lahikauppa_corner_lod0.glb"
+materials = ["lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner", "lahikauppa_corner"]
+albedo = "colours/lahikauppa_corner_albedo_yellow_brick.png"
