@@ -874,6 +874,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   a building's manifest states its loading doors (`loading_door`) and one entrance a dwelling; a
   draft takes them from the model's facts and writes no site; `metrum-asset plot` shows an asset's
   generated plot on sample parcels; every manifest of today reads as before.
+  Round P13t (2026-12-09, for review; [`parcels.md` 21.20](parcels.md#2120-as-built-round-p13t)):
+  on a climbing street a shop's or a factory's cars share the truck's gate and its plot stands
+  further back; every one now reaches its authored lot's grade along the street (16 to 31 %);
+  kept in the building's byte (format 137); level land unchanged.
   Round P13r1 (2026-12-09, for review; [`parcels.md` 21.4a](parcels.md#214a-the-row-house-recipe-residential-medium)
   and [21.21](parcels.md#2121-as-built-round-p13r1)): the row-house recipe designed and built as
   pure code, not wired: a court of places in front of one end of the row with one gate, a front

@@ -25,7 +25,7 @@ use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Both factories of the frozen pack.
-const FACTORIES: [&str; 2] = [
+pub(super) const FACTORIES: [&str; 2] = [
     "kuopio-test:building.industrial.machinery_factory_1",
     "kuopio-test:building.industrial.food_processing_factory_1",
 ];

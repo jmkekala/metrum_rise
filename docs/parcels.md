@@ -13240,10 +13240,38 @@ one `rect_fit_room`, growth's legality test as for houses; step 9 as 21.3's. No 
 **Floats.** Four reads (the box, the main door, the loading door, the walls of the walk test) and
 one conversion out, `ShopLayout::to_site`, millimetres to `f64` metres to `f32`, as 21.3's.
 
-**Saved.** Nothing: a shop's layout chooses nothing, so a load makes it again from the built
-parcel's rectangle and the asset. The wiring keeps 21.3's byte for every generated plot (round
-P13e2, `PlotChoice`): a shop's is 0, and a shop saved with any other loads broken (the
-missing-asset path).
+**Saved.** The form (round P13t, below): the wiring keeps 21.3's byte for every generated plot
+(`PlotChoice`), a shop's the byte of its form, 0 the first rung (round P13e2's layout), so a load
+makes the layout again from the built parcel's rectangle, the asset and the byte; a byte of a form
+the shop does not take loads broken (the missing-asset path).
+
+**Forms on a slope (round P13t, [21.20](#2120-as-built-round-p13t)).** A shop or a factory takes
+a fixed ladder of forms at placement (`plot::court_ladder`), the first the site's tests pass taken,
+as the house's (21.18); a form is a house's of the right side: bit 1 one gate, bits 2 and 3 the
+step `s` of the setback run, `RUN_s = 3,750 + 2,000 s` (`court::form_run`).
+
+- *Own gates* (`Walk::Own`, the first rung at `s = 0`): steps 1 to 3 and 5 to 8 above with
+  `RUN_s` for `RUN` (the court's depth `Dc = RUN_s + 2,500 r + 1,250`, the aisles' and the lanes'
+  setback surfaces over `[0, RUN_s]`).
+- *One gate* (`Walk::Joined`, a building with exactly one dock): the court's cars come in by the
+  dock's freight gate. No car Driveway; the court's depth `Dc = RUN_s + 6,000 + 2,500 r + 1,250`;
+  a **cross aisle** on the pad, `[a0, RUN_s, a1, RUN_s + 6,000]`, from the lane's side nearest the
+  court to the far side of the aisle farthest from the lane; each aisle on the pad from the cross
+  aisle's back to `Fs - 1,200`. With the lane on the court's left the court is laid **mirrored**
+  about its middle (its groups run from the lane outward, a last odd group's aisle next to the
+  lane), and a factory's court stands at the end of the box nearest its side yard (`x_c = 0` for a
+  left door, `w - court` for a right one); a side yard's street side at `RUN_s + 6,000` or further
+  in (`Fs >= RUN_s + 6,000 + 4,225 + B0 - b_l`). Each place has its own route (`PARK-26`,
+  `Court::route_in`): the lane's turning point `(x_l +- 250, RUN_s + 3,000)` (250 toward the
+  court, so the car's 4,850 square stays on the lane and the cross aisle), the cross aisle's
+  middle line at its aisle's middle, the aisle point at the place's middle `b`, the stop; every
+  bend square, its square on paving. The door way runs on from the aisle along the cross aisle and
+  down the lane (`Court::lane_way`). The truck's way is unchanged.
+- The ladder: a building with one dock: own gates at `s = 0`, then one gate at `s = 0, 1, 2, 3`;
+  without a dock: own gates at `s = 0, 1, 2, 3`. Every rung's `R` is as wide as the first and no
+  shallower than the rung before; a rung deeper than the parcel's depth's room at `R`'s start
+  (`rect_depth_room`) is not tried. At most five rungs; a rung is passed over only for
+  `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, as the house's.
 
 **The five shops** (metres; `c x r` columns by rows):
 
@@ -13356,8 +13384,8 @@ No search but step 4's, no retry.
 one conversion out, `IndustryLayout::to_site`, millimetres to `f64` metres to `f32`, into the shop
 recipe's `ShopSite`.
 
-**Saved.** Nothing: a factory's layout chooses nothing. The wiring keeps 21.3's byte for every
-generated plot (`PlotChoice`): a factory's is 0 and any other loads broken, as a shop's.
+**Saved.** The form, as a shop's (round P13t: 0 the first rung, round P13g2's layout; forms on a
+slope as the shop recipe's above).
 
 **The two factories** (metres; the pad is the hull of the box and every pad surface, 18.3's rule;
 the authored pad is today's `required_flat_support_footprint_local` on the authored lot):
@@ -15489,6 +15517,182 @@ carry none of these but the lot cells.
 in a recess served at its face, and a stated door's width not capped by the bay. (4) A home's
 vehicle door not drafted (a garage). (5) The test pack beside the frozen one, with copies of its
 models.
+
+### 21.20 As built: round P13t
+
+**Status (round P13t, 2026-12-09, branch `parcel-13t`, for review).** Shops and factories on
+generated plots climb a ladder of forms at placement, as houses do (21.18): on a street that
+climbs, a docked building's cars join the truck's gate and the setback run grows in 2 m steps; an
+undocked shop keeps its own Driveway and lengthens its run. The form is kept in the building's
+byte. 21.4's "Forms on a slope" states the rule; paths are under `rust/src/`.
+
+**The user's words (2026-12-08).** "the closer the building is to the road the less grading it
+probably supports"; "if the grading is high then we could unify the entry and the drive. in low
+grade the two entries is fine" (said of houses; for a shop the truck's entry *may* be separate
+from the cars'). Built as: today's layout first on every plot, one gate and longer runs only where
+the slope refuses it.
+
+**The analysis** (measured on 18.3's fixture street by `shop_form_record` and
+`factory_form_record`, each single form forced, debug build of this branch). Every limit along the
+street, before and after, is `SetbackRampTooSteep`: the support solve's rays and road seams leave
+an interval of pad heights, and the setback band of the ramps leaves none inside it. Two things
+decide it, both read from `site/grading.rs` and `site/ramp.rs` and confirmed by a scratch print
+of the intervals (food factory, one gate at a 7.75 m run: at 10 % the seams allow `[-1.15, 2.05]`
+and the band `[1.95, 2.89]`; at 11 % `[-0.87, 1.86]` against `[2.21, 3.11]`):
+
+1. *The band of a setback ramp*: every ruling of a ramp of length `L` holds `|H - h| <= 0.12 (L -
+   e)`, `e = min(2, L / 4)`, `h` the road's height under it. Two ramps `S` apart along a street of
+   grade `g` need `g S <= 0.24 (L - e)`. At 3.75 m that is 0.675 m: the kiosk's 6 m aisle gives 11
+   %; the docked shops' and factories' gates stand 16 to 34 m apart, so 1 to 4 %.
+2. *The road seams* (`road_seam_support_bounds`, `TERRAIN-82`): every seam point within the reach
+   holds `|H - h| <= d / 2` for its distance `d` from the pad. With one gate the band pins `H` near
+   the gate's road height, and the pad's paving farthest along the street from the gate, at `d`
+   about the run, must stay within `d / 2` of the road there: `g (D_a + w / 2) <= 0.12 (L - e) + L
+   / 2`, `D_a` from the gate's middle to that paving's far end. The machinery factory's first
+   record with one gate followed it to the point (6, 9, 12 and 15 % at runs of 3.75 to 9.75 m
+   against 6.1, 9.4, 12.6 and 16 %).
+
+How the authored sites reach their limits: every docked one has **one shared gate** (the grocery
+and both factories a 6 m freight Driveway with a setback run of 10 m, the pharmacy a 4 m one with
+4 m) and its paving at the pad's front lies near that gate; the barber one 3.5 m car drive with a 3
+m run; the kiosk none at all (its pad reaches the front strip, whose 1:2 tie-in has no 12 % cap:
+not a rule a generated plot may take, 21.3). What each candidate bought, measured (along, per cent;
+`J` one gate, the number the run's step):
+
+| Building | First rung (today) | (a) own gates, runs 5.75 / 7.75 / 9.75 m | (c) one gate, cross aisle to the court's far end, runs 3.75 to 9.75 m | (c) with (b): court and cross aisle nearest the gate | Authored |
+| --- | --- | --- | --- | --- | --- |
+| `kiosk_1` | 11 | 17 / 23 / 31 | (no dock) | (no dock) | 25 |
+| `barber_1` | 11 | 17 / 23 / 31 | (no dock) | (no dock) | 15 |
+| `pharmacy_1` | 4 | 6 / 8 / 11 | 10 / 15 / 20 / 24 | 13 / 19 / 25 / 30 | 11 |
+| `grocery_store_1` | 2 | 3 / 4 / 5 | 6 / 10 / 13 / 17 | 8 / 12 / 16 / 19 | 18 |
+| `machinery_factory_1` | 2 | 3 / 4 / 5 | 6 / 9 / 12 / 15 | 10 / 15 / 20 / 25 | 15 |
+| `food_processing_factory_1` | 1 | 2 / 3 / 4 | 5 / 7 / 10 / (60.75 m deep) | 8 / 12 / 16 / (60.75 m deep) | 11 |
+
+So (a) alone serves the undocked shops (one ramp) and does nothing for a docked one (two ramps 16
+to 34 m apart); (c) is what the authored sites do and what lifts the docked ones; (b), the gates
+closer, is built as the court and its cross aisle standing nearest the one gate (a factory's court
+at the end of the box beside its yard, a court mirrored when the lane is on its left, the cross
+aisle only to the farthest aisle): it buys 3 to 10 points at every run and brings the grocery past
+its authored 18 %. (d) the authored sites' 10 m run is the last rung's 9.75 m. Across the street
+no form gains (a longer gap loses about a third of a point a metre, as for houses); the first rung
+is tried first, so no limit across moves.
+
+**The ladder** (`plot::court_ladder`, `AssetPlots::ladder`, `climb`), fixed, the first rung the
+site's tests pass taken, at most five, each rung within the parcel's depth's room
+(`rect_depth_room` at `R`'s start, `PlotOn::room`):
+
+- a building with one dock (pharmacy, grocery, both factories): own gates at 3.75 m (today's
+  layout, byte 0), then one gate at 3.75, 5.75, 7.75 and 9.75 m (bytes 2, 6, 10, 14);
+- a building without one (kiosk, barber, salon): own gates at 3.75, 5.75, 7.75 and 9.75 m (bytes
+  0, 4, 8, 12).
+
+Every rung is as wide as the first (growth's legality rectangle, so no parcel loses its building)
+and no shallower than the rung before; the deeper rungs only deepen `R` at its start, as a house's
+gap does. Each form's layout and site are made once at the asset's registration (`ShopPlot`,
+`IndustryPlot`: the eight right-side forms the asset takes, boxed). No last try (the first rung is
+the least). A rung is passed over only for the slope's two refusals, as for houses.
+
+**The recipe rectangles** (metres, `W x D` at each rung; `W` unchanged):
+
+| Building | `W` | First rung | Ladder's rungs |
+| --- | --- | --- | --- |
+| `kiosk_1` | 15.000 | 18.350 | 20.350, 22.350, 24.350 |
+| `barber_1` | 15.000 | 27.485 | 29.485, 31.485, 33.485 |
+| `pharmacy_1` | 31.030 | 38.540 | 39.980, 41.980, 43.980, 45.980 |
+| `grocery_store_1` | 39.000 | 41.681 | 47.681, 49.681, 51.681, 53.681 |
+| `machinery_factory_1` | 53.459 | 43.594 | 49.594, 51.594, 53.594, 55.594 |
+| `food_processing_factory_1` | 63.175 | 48.750 | 54.750, 56.750, 58.750, 60.750 |
+
+**Limits** (`every_shop_stands_on_its_slopes_and_is_refused_steeper`,
+`every_factory_stands_on_its_slopes_and_is_refused_steeper`, the ladder's limit, one per cent
+steeper refused; debug, this branch):
+
+| Building | Along: before, after (form) | Across: before, after | Authored along, across |
+| --- | --- | --- | --- |
+| `kiosk_1` | 11, **31** (own, 9.75 m) | 38, 38 | 25, 40 |
+| `barber_1` | 11, **31** (own, 9.75 m) | 34, 34 | 15, 35 |
+| `pharmacy_1` | 4, **30** (one gate, 9.75 m) | 30, 30 | 11, 30 |
+| `grocery_store_1` | 2, **19** (one gate, 9.75 m) | 30, 30 | 18, 25 |
+| `machinery_factory_1` | 2, **25** (one gate, 9.75 m) | 29, 29 | 15, 30 |
+| `food_processing_factory_1` | 1, **16** (one gate, 7.75 m) | 28, 28 | 11, 30 |
+
+The next grade is `SetbackRampTooSteep` along for all, across `SetbackRampTooSteep`, the grocery
+and the food factory `SiteSupportTieInInvalid` (the ladder's later rungs at the next grade across
+meet the tie-in first). The food factory's last rung (60.75 m) is deeper than the fixture's
+parcel; it reaches its authored 11 % at 5.75 m already.
+
+**What is kept and how.** The form is the building's byte (`PlotChoice::court`, `court_form`): a
+house's form of the right side, so format 137 and `PlotChoice::from_byte` are unchanged and round
+P13e2's and P13g2's byte 0 reads as the first rung; a byte of a form the asset does not take (a
+left side's, or one gate without one dock) gives no layout and loads broken, as before. The rebuild
+paths of 21.2 read it through `AssetPlots::layout_need` and `site`: a load gives the saved form's
+pose on the saved rectangle (`generated_plot_stands` tests the deeper rectangle), an asset reload
+poses each building by its form, a level change lays the target's layout of the same form (none
+when the target does not take it), a road edit re-derives the attachment only. Nothing chooses a
+form again after placement.
+
+**The proofs on every rung.** Every place by `lot_proof` (with one gate its own route, `PARK-26`,
+from the truck's gate), every dock by the dock proof, the entrance, the door way and stop ways
+inside the lot: `check_generated_plot` on every rung flat (`every_rung_of_every_shop_stands_flat`,
+`every_rung_of_every_factory_stands_flat`; the food factory's 60.75 m rung refused `NoFit` there)
+and at every limit; the lot proof's geometry of every form of every pack shop and factory in the
+pure tests (`every_form_of_every_shop_is_laid_and_proven`,
+`every_form_of_every_factory_is_laid_and_proven`: paving apart and 2 m inside `R`, each route's
+legs and squares on paving and clear). The freight junction rule is growth's site solve's,
+unchanged (one gate means one kerb cut, the truck's, as before).
+
+**Counts on level land** (by counters, no timing; rounds P13e2's and P13g2's scan records on the
+benchmark city, every block painted commercial low or industrial low, debug test build of this
+branch, 3 min 35 s each): shops: 1,682 free parcels, 6,728 assets tried, 6,728 poses placed, 1,302
+candidates offered on parcels (barber 685, pharmacy 438, grocery 170, kiosk 9), 2,949 by the
+commercial slot in all; factories: 2,097 free parcels, 4,194 poses, 317 offered (machinery 275,
+food 42); ladder rungs beyond the first **0** for both. Every count equals round P13e2's and
+P13g2's records (21.16, 21.17): the city's ground refuses no first rung for its grade, and
+growth's legality rectangle and pose are the first rung's. The price lists
+(`the_shop_recipe_price_list`, `the_industry_recipe_price_list`) read `ShopLayout::make` and
+`IndustryLayout::make`, the first rung, unchanged to the bit (the pure tests assert the first
+rung's layout and its byte 0), so which parcels hold a shop or a factory is unchanged by
+construction; not rerun. On a slope the scan pays at most four more poses and site solves for a
+candidate the slope refuses, each one `on_choice` on the same rectangle; the depth's room
+(`rect_depth_room`, `O(n)`) is read once a pose.
+
+**The running game** (`a_painted_town_supplies_its_shops_and_factory_through_one_gate`, debug, this
+branch): the painted town with the grocery, the pharmacy and the food factory set first in one
+gate at a 3.75 m run (the town is level, so growth's ladder stands them at its first rung), grown
+12 hours and observed 72 with a save, a load and 6 hours beside: cars parked on the shops' places
+(4 at most at an hour's end), trucks held the grocery's dock (2) and the food factory's (5), the
+grocery's stock arrived (2) and the food factory's inputs (3), every place and dock proven; the
+same save bytes as the running game at the end, the same plot products after an asset reload; 1
+and 8 workers equal. Its border is not checked: the grocery's deeper plot stands on a parcel whose
+back has an edge of 1.2 m, where the corner joint of round P13d's border leaves 1.4 m between two
+module centres (`check_borders`: at most 1 m); found here, the border's rule not changed.
+
+**Changed expectations, with causes.** None on level land: round P13e2's and P13g2's tests, the
+painted towns and the house tests pass unchanged. `shop_tests.rs` and `industry_tests.rs` `LIMITS`
+are the ladder's (above), each with the form taken and the next refusal; their slope helper no
+longer asserts byte 0 on slopes. `shops/tests.rs`: `ShopLayout` is 64 bytes (60: the form's three
+bytes); `from_saved` takes every form's byte. The two shop runs of the painted town save under
+their own names (`p13e2`, `p13t`): run side by side with one name they read each other's files.
+
+**What the player sees.** On a gentle street shops and factories stand as before: each court
+aisle its own entry beside the truck's. Up a hillside the pharmacy, the grocery and the factories
+have one entry, the truck's, with a paved aisle across the front of their parking and the parking
+further back; a kiosk or a barber stands further back behind a longer drive. To try: paint shop
+and industry land along a street up a hillside of 10 to 20 %, let it grow; save and load.
+
+**Decided for review.** (1) One gate before longer runs for a docked building (as the house's
+walk joins before its gap grows; a docked building's two ramps 16 to 34 m apart buy almost nothing
+from length alone). (2) The court and the cross aisle nearest the gate in the one-gate form (the
+mirror, a factory's court beside its yard): the gates closer, (b), without a wider `R`. (3) The
+cross aisle 6 m deep (an aisle's width; the car's square needs 4.85 m). (4) The car turns 250 mm
+off the lane's middle. (5) Every right-side form of an asset is made at registration (eight for a
+docked one, four used by no ladder: own gates at longer runs), so a forced form needs no
+expansion; about 4 sites more an asset. (6) No level change of a shop or factory is tested: the
+frozen pack has no level-2 shop or factory (the path is the house's, by `layout_need`).
+
+**Left.** The border's 1.2 m corner hole (above, for the border's owner). A level change and a road
+edit beside a shop or factory in one gate are covered by the shared paths, not by a test of their
+own. The demand pass's supply rows propose the first rung's door (as for houses).
 
 ### 21.21 As built: round P13r1
 
