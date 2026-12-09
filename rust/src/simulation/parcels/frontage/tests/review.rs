@@ -1,0 +1,1119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The review of the split's oddities of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the
+//! player's zoned town as a fixture (its ten zoned blocks' inputs and zoning, written by
+//! `metrum-game query SAVE parcels`), cut again and checked against the save's free parcels;
+//! each oddity the player marked pinned as it stands today (a later round turns each into the
+//! test of its fix); and the sweep's measures, on the town and on the block maker's sets.
+//! Every test here is ignored: a probe, run by hand.
+
+use super::*;
+use crate::simulation::parcels::blocks::overlay::difference;
+use crate::simulation::parcels::blocks::{APRON_DEPTH_MM, claim_shapes};
+use crate::simulation::parcels::book::free_parcel_key;
+use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::geom::{cross, dot, len2, round_len, sub, twice_area};
+use crate::simulation::parcels::types::SplitMethod;
+use serde_json::Value;
+
+/// One zoned block of the fixture: the block, its zoning, and its free parcels' keys and
+/// vertex counts as the save's book held them, in the book's order.
+pub(super) struct TownBlock {
+    pub(super) block: RoadBlock,
+    pub(super) zoning: BlockZoning,
+    pub(super) keys: Vec<u64>,
+}
+
+/// The town of 2026-12-09: its ten zoned blocks in the book's order (ascending key), so the
+/// free parcels numbered from 0 in that order are the numbers of the player's drawing.
+pub(super) fn town() -> Vec<TownBlock> {
+    let text = include_str!("review/town_2026_12_09.json");
+    let v: Value = serde_json::from_str(text).unwrap();
+    let point = |p: &Value| [p[0].as_i64().unwrap(), p[1].as_i64().unwrap()];
+    (v["blocks"].as_array().unwrap().iter())
+        .map(|b| {
+            let land = match &b["land"] {
+                Value::String(_) => BlockLand::Closed,
+                l => BlockLand::Large {
+                    cell: (
+                        l["large"][0].as_i64().unwrap() as i32,
+                        l["large"][1].as_i64().unwrap() as i32,
+                    ),
+                },
+            };
+            let input = BlockInput {
+                key: b["block"].as_u64().unwrap(),
+                outline: b["outline"].as_array().unwrap().iter().map(point).collect(),
+                edge_kind: (b["kinds"].as_array().unwrap().iter())
+                    .map(|k| EdgeKind::from_code(k.as_u64().unwrap() as u8).unwrap())
+                    .collect(),
+                edge_side: (b["edge_sides"].as_array().unwrap().iter())
+                    .map(|s| s.as_u64().unwrap() as u32)
+                    .collect(),
+                sides: (b["sides"].as_array().unwrap().iter())
+                    .map(|s| StreetSide {
+                        start_key: s[0].as_u64().unwrap(),
+                        end_key: s[1].as_u64().unwrap(),
+                        dead_end: s[2].as_bool().unwrap(),
+                    })
+                    .collect(),
+                built: Vec::new(),
+            };
+            let zoning = BlockZoning {
+                sides: (b["zoning"].as_array().unwrap().iter())
+                    .map(|side| {
+                        (side.as_array().unwrap().iter())
+                            .map(|z| Zoned {
+                                start: z[0].as_i64().unwrap(),
+                                end: z[1].as_i64().unwrap(),
+                                value: LineValue::from_code(z[2].as_u64().unwrap() as u8).unwrap(),
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            };
+            TownBlock {
+                block: RoadBlock {
+                    land,
+                    origin: point(&b["origin"]),
+                    input,
+                },
+                zoning,
+                keys: (b["free"].as_array().unwrap().iter())
+                    .map(|f| f["parcel"].as_u64().unwrap())
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The fixture cut again gives the save's free parcels, key for key: the reproduction every
+/// oddity below stands on.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn the_town_is_cut_again_as_the_save_holds_it() {
+    let mut number = 0;
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).expect("a zoned block");
+        let keys: Vec<u64> = (cut.parcels[..cut.free as usize].iter())
+            .map(|p| free_parcel_key(t.block.input.key, &p.polygon))
+            .collect();
+        assert_eq!(keys, t.keys, "block {}", t.block.input.key);
+        number += keys.len();
+    }
+    assert_eq!(number, 103);
+}
+
+/// The cut of the town's block `key`, with the fixture's block and zoning.
+pub(super) fn town_cut(key: u64) -> (TownBlock, FrontageCut) {
+    let t = town()
+        .into_iter()
+        .find(|t| t.block.input.key == key)
+        .unwrap();
+    let cut = cut_block(&t.block, &t.zoning).unwrap();
+    (t, cut)
+}
+
+/// The town's free parcel numbered `n` in the player's drawing: its block and its index in its
+/// block's cut.
+pub(super) fn numbered(n: usize) -> (TownBlock, FrontageCut, usize) {
+    let mut first = 0;
+    for t in town() {
+        let count = t.keys.len();
+        if n < first + count {
+            let cut = cut_block(&t.block, &t.zoning).unwrap();
+            return (t, cut, n - first);
+        }
+        first += count;
+    }
+    panic!("no parcel {n}")
+}
+
+// World metres of a block point, for the probes' lines.
+fn m(block: &RoadBlock, p: Point) -> String {
+    format!(
+        "({:.1}, {:.1})",
+        (p[0] + block.origin[0]) as f64 / 1000.0,
+        (p[1] + block.origin[1]) as f64 / 1000.0
+    )
+}
+
+fn ms(block: &RoadBlock, ps: &[Point]) -> String {
+    ps.iter()
+        .map(|&p| m(block, p))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// Ring tags of `points` against the part `part`: an edge on an outline edge of the part (both
+// ends within the lattice rounding of its line, inside its extent) takes its number, any other
+// is a cut.
+fn tags_of(part: &Block, points: &[Point]) -> Vec<u32> {
+    use crate::simulation::parcels::box_split::cut::TAG_CUT;
+    let n = points.len();
+    (0..n)
+        .map(|i| {
+            let (p, q) = (points[i], points[(i + 1) % n]);
+            (0..part.outline().len())
+                .find(|&e| {
+                    let (a, b) = part.edge(e);
+                    let d = sub(b, a);
+                    let l2 = len2(d);
+                    let on = |x: Point| {
+                        let c = cross(d, sub(x, a));
+                        let t = dot(sub(x, a), d);
+                        c * c <= 2 * l2 && (0..=l2).contains(&t)
+                    };
+                    on(p) && on(q) && dot(sub(q, p), d) > 0
+                })
+                .map_or(TAG_CUT, |e| e as u32)
+        })
+        .collect()
+}
+
+/// Why the box split did not cut the piece `points` (key `key`) of the part `part` further:
+/// each candidate of section 8.3, step 2.3 replayed with the split's own routines and the
+/// tests of 8.5 in its order, printed. Returns the refusals, one word a candidate.
+pub(super) fn explain_box(
+    part: &Block,
+    block: &RoadBlock,
+    points: &[Point],
+    key: u64,
+    profile: &crate::simulation::parcels::types::Profile,
+    how: Replay,
+) -> Vec<String> {
+    use crate::simulation::parcels::box_split::cut::{CutScratch, Ring, cut_along_line};
+    use crate::simulation::parcels::box_split::shape::{
+        OrientedBox, ShapeScratch, axis_value, is_thin, oriented_box, sharp_corner_at,
+    };
+    use crate::simulation::parcels::hash::mix;
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit};
+    let ring = Ring {
+        points: points.to_vec(),
+        tags: tags_of(part, points),
+    };
+    let street: Vec<bool> = part
+        .edge_kinds()
+        .iter()
+        .map(|&k| k == EdgeKind::Street)
+        .collect();
+    let edges: Vec<(Point, Point)> = (0..part.outline().len()).map(|e| part.edge(e)).collect();
+    let is_street = |t: u32| (t as usize) < street.len() && street[t as usize];
+    let frontage = |r: &Ring| {
+        let n = r.points.len();
+        (0..n)
+            .filter(|&i| is_street(r.tags[i]))
+            .map(|i| round_len(len2(sub(r.points[(i + 1) % n], r.points[i]))))
+            .sum::<i64>()
+    };
+    let (w, d, amax) = (
+        profile.rect_width,
+        profile.rect_depth,
+        profile.greatest_area as i128,
+    );
+    let mut shape = ShapeScratch::default();
+    let mut rect = RectScratch::default();
+    let mut scratch = CutScratch::default();
+    let (ob, long) = match how {
+        Replay::LongestEdge => {
+            // the frame of the piece's longest street edge, turned into the first quadrant;
+            // attempt 0 cuts square to it
+            let n = points.len();
+            let e = (0..n)
+                .filter(|&i| is_street(ring.tags[i]))
+                .max_by_key(|&i| len2(sub(points[(i + 1) % n], points[i])))
+                .unwrap();
+            let mut u = sub(points[(e + 1) % n], points[e]);
+            let mut turns = 0;
+            while !(u[0] > 0 && u[1] >= 0) {
+                u = [-u[1], u[0]];
+                turns += 1;
+            }
+            let along = if turns % 2 == 0 { 0 } else { 1 };
+            let mut lo = [i128::MAX; 2];
+            let mut hi = [i128::MIN; 2];
+            for &p in points {
+                for a in 0..2 {
+                    lo[a] = lo[a].min(axis_value(u, a, p));
+                    hi[a] = hi[a].max(axis_value(u, a, p));
+                }
+            }
+            (OrientedBox { u, lo, hi }, along)
+        }
+        _ => {
+            let b = oriented_box(points, &mut shape).unwrap();
+            (b, b.long_axis())
+        }
+    };
+    let area = twice_area(points);
+    eprintln!(
+        "Q1_BOX piece {} m2, frontage {:.1} m, box u {:?} extents {:.1} x {:.1} m, long axis {}",
+        area / 2_000_000,
+        frontage(&ring) as f64 / 1000.0,
+        ob.u,
+        (ob.hi[0] - ob.lo[0]) as f64 / (len2(ob.u) as f64).sqrt() / 1000.0,
+        (ob.hi[1] - ob.lo[1]) as f64 / (len2(ob.u) as f64).sqrt() / 1000.0,
+        long
+    );
+    let mut out = Vec::new();
+    for attempt in 0..2u64 {
+        let axis = if attempt == 0 { long } else { 1 - long };
+        let (lo, hi) = (ob.lo[axis], ob.hi[axis]);
+        let hv = ((mix(key ^ mix(0x7B0C + attempt)) >> 16) & 0xFFFF) as i128;
+        let hashed =
+            lo + ((hi - lo) * (65_536_000 + 1_000 * (hv - 32_768))).div_euclid(131_072_000);
+        let limit = 1_000 * 1_000 * len2(ob.u);
+        let snap = (points.iter())
+            .map(|&p| axis_value(ob.u, axis, p))
+            .filter(|&t| (t - hashed) * (t - hashed) <= limit && t > lo && t < hi)
+            .min_by_key(|&t| ((t - hashed).abs(), t));
+        let mut places: Vec<(i128, &str)> = Vec::new();
+        if let Some(t) = snap {
+            places.push((t, "snapped"));
+        }
+        if snap != Some(hashed) {
+            places.push((hashed, "hashed"));
+        }
+        let first = places.len();
+        for (e, name) in [(4, "4/8"), (3, "3/8"), (5, "5/8")] {
+            let t = lo + ((hi - lo) * e).div_euclid(8);
+            if !places.iter().any(|p| p.0 == t) {
+                places.push((t, name));
+            }
+        }
+        let mut given_up = false;
+        for (ci, &(tc, name)) in places.iter().enumerate() {
+            if ci >= first && given_up && how != Replay::EveryPlace {
+                eprintln!(
+                    "Q1_BOX   attempt {attempt} {name}: not tried (a street refusal gave the axis up)"
+                );
+                continue;
+            }
+            let at = (tc - lo) as f64 / (hi - lo) as f64;
+            let Some(kids) = cut_along_line(
+                std::slice::from_ref(&ring),
+                &edges,
+                ob.u,
+                axis,
+                tc,
+                &mut scratch,
+            ) else {
+                eprintln!("Q1_BOX   attempt {attempt} {name} at {at:.3}: the cut cannot be made");
+                out.push("not made".to_string());
+                continue;
+            };
+            let mut why = "passes".to_string();
+            for (k, kid) in kids.iter().enumerate() {
+                let outer = &kid.rings[0];
+                let kid_area: i128 = kid.rings.iter().map(|r| twice_area(&r.points)).sum();
+                let front: Vec<bool> = outer.tags.iter().map(|&t| is_street(t)).collect();
+                let f = frontage(outer);
+                let reason = if f < w {
+                    Some(format!(
+                        "street: kid {k} frontage {:.1} m < W",
+                        f as f64 / 1000.0
+                    ))
+                } else if kid_area < 2 * i128::from(w) * i128::from(d) {
+                    Some(format!("street: kid {k} area under W x D"))
+                } else if rect_fit(&outer.points, &front, w, d, &mut rect).is_none() {
+                    Some(format!(
+                        "street: kid {k} ({} m2, frontage {:.1} m) holds no building rectangle",
+                        kid_area / 2_000_000,
+                        f as f64 / 1000.0
+                    ))
+                } else if kid_area <= 2 * amax
+                    && oriented_box(&outer.points, &mut shape).is_some_and(|b| b.longer_than(4_000))
+                {
+                    Some(format!("shape: kid {k} longer than 4 x its width"))
+                } else if kid_area <= 2 * amax
+                    && is_thin(
+                        &outer.points,
+                        oriented_box(&outer.points, &mut shape).unwrap().u,
+                        w.min(d),
+                        &mut shape,
+                    )
+                {
+                    Some(format!("shape: kid {k} thin"))
+                } else if (0..outer.points.len()).any(|i| {
+                    kid.cut_ends.contains(&outer.points[i]) && sharp_corner_at(&outer.points, i)
+                }) {
+                    Some(format!("shape: kid {k} a sharp corner at a cut end"))
+                } else {
+                    None
+                };
+                if let Some(r) = reason {
+                    given_up |= r.starts_with("street");
+                    why = r;
+                    break;
+                }
+            }
+            let ends: Vec<Point> = kids
+                .iter()
+                .flat_map(|k| k.cut_ends.iter().copied())
+                .collect();
+            eprintln!(
+                "Q1_BOX   attempt {attempt} {name} at {at:.3}: {} kids, ends {}: {why}",
+                kids.len(),
+                ms(block, &ends)
+            );
+            out.push(why);
+        }
+    }
+    out
+}
+
+/// How [`explain_box`] replays a piece: as the split does; with every place of each axis tried
+/// whatever the refusals before it (the effect of trying the further places after a street
+/// refusal); or square to the piece's longest street edge instead of across its smallest
+/// rectangle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Replay {
+    AsBuilt,
+    EveryPlace,
+    LongestEdge,
+}
+
+/// The box split's leaf that became free parcel `index` of `cut`: its part, the node's key.
+pub(super) fn leaf_of(cut: &FrontageCut, index: usize) -> (&CutPart, u64) {
+    let part = cut
+        .parts
+        .iter()
+        .rev()
+        .find(|p| p.first as usize <= index)
+        .unwrap();
+    let tree = part.tree.as_ref().unwrap();
+    let local = (index - part.first as usize) as u32;
+    let node = tree.tree.iter().find(|n| n.parcel == Some(local)).unwrap();
+    (part, node.key)
+}
+
+/// Rows 4, 5, 6, 9 and 10 of the review: why the box split cut the named industrial parcels
+/// no further (parcels 1, 7, 15, 20, 52, 55, 58 of the player's drawing), each candidate cut
+/// replayed; and the tree's path to each.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn why_the_box_split_stopped() {
+    for n in [1usize, 7, 15, 20, 52, 55, 58, 59, 60] {
+        let (t, cut, index) = numbered(n);
+        let (part, key) = leaf_of(&cut, index);
+        let tree = part.tree.as_ref().unwrap();
+        let polygon = &cut.parcels[index].polygon;
+        eprintln!(
+            "Q1_BOX parcel {n} of block {}: {} vertices, {} m2; its part {} of the cut's parts, tree of {} nodes, the leaf at depth {}",
+            t.block.input.key,
+            polygon.len(),
+            twice_area(polygon) / 2_000_000,
+            cut.parts
+                .iter()
+                .position(|p| std::ptr::eq(p, part))
+                .unwrap(),
+            tree.tree.len(),
+            {
+                let mut depth = 0;
+                let mut at = tree.tree.iter().position(|x| x.key == key).unwrap();
+                while let Some(p) = tree.tree[at].parent {
+                    depth += 1;
+                    at = p as usize;
+                }
+                depth
+            }
+        );
+        eprintln!("Q1_BOX   outline {}", ms(&t.block, polygon));
+        explain_box(
+            &part.block,
+            &t.block,
+            polygon,
+            key,
+            &part.cut.profile(),
+            Replay::AsBuilt,
+        );
+        if n == 20 {
+            eprintln!("Q1_BOX parcel 20 with every place tried:");
+            explain_box(
+                &part.block,
+                &t.block,
+                polygon,
+                key,
+                &part.cut.profile(),
+                Replay::EveryPlace,
+            );
+        }
+        // the cuts that made the leaf: each ancestor replayed, then square to its longest
+        // street edge
+        let mut at = tree.tree.iter().find(|x| x.key == key).unwrap();
+        while let Some(parent) = at.parent.map(|p| &tree.tree[p as usize]) {
+            eprintln!(
+                "Q1_BOX   an ancestor, {} m2: {}",
+                twice_area(&parent.polygon) / 2_000_000,
+                ms(&t.block, &parent.polygon)
+            );
+            explain_box(
+                &part.block,
+                &t.block,
+                &parent.polygon,
+                parent.key,
+                &part.cut.profile(),
+                Replay::AsBuilt,
+            );
+            eprintln!("Q1_BOX   the same, square to its longest street edge:");
+            explain_box(
+                &part.block,
+                &t.block,
+                &parent.polygon,
+                parent.key,
+                &part.cut.profile(),
+                Replay::LongestEdge,
+            );
+            at = parent;
+        }
+    }
+}
+
+/// The review's measures of one cut block (section 20.24), every count exact in integers. Per
+/// free parcel, against its cut's copy and profile:
+///
+/// - `spikes`: a vertex whose nearest vertices before and after at least 1 m away lie within
+///   10 degrees of each other as seen from it (`dot > 0`, `cross^2 x 10^6 < 31,091 dot^2`): a
+///   slit or a spike, out of the parcel or into it;
+/// - `behind`: more than 5 % of its area farther than its cut's depth and 5 m from its own
+///   frontage (the shapes of section 3.5, step 2, of its frontage edges laid that deep, quarter
+///   circles at their ends: the strips' depth 40 m, the box split's reach 60.5 m);
+/// - `slanted_rear` (strips): an edge of 3 m or more, not frontage, both ends more than half
+///   the depth from the frontage chord's line, more than 5 degrees off that chord
+///   (`cross^2 x 10^6 > 7,654 dot^2`);
+/// - `slanted_side`: an edge of 3 m or more leaving an end of a frontage run, more than 10
+///   degrees off square to the frontage edge it leaves (`dot^2 x 10^6 > 30,154 |a|^2 |b|^2`);
+/// - `oversized`: area over twice the profile's greatest area (the box split's grain, the
+///   strips' re-cut limit).
+///
+/// And per piece of the block's land in no parcel ([`unparcelled`]): `rounding` (mean width
+/// `2A / P` under 5 mm, the lattice's), `slivers` (5 mm to 2 m), `zoned_unused` (at least 1 m
+/// of zoned curb and 50 m2), `enclosed` (on no edge of the outline, 50 m2 or more), each with
+/// its summed area in m2.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Measures {
+    pub(super) parcels: [u64; 2],
+    pub(super) spikes: [u64; 2],
+    pub(super) behind: [u64; 2],
+    pub(super) slanted_rear: u64,
+    pub(super) slanted_side: [u64; 2],
+    pub(super) oversized: [u64; 2],
+    pub(super) rounding: u64,
+    pub(super) slivers: (u64, f64),
+    pub(super) zoned_unused: (u64, f64),
+    pub(super) enclosed: (u64, f64),
+    pub(super) failed: u64,
+}
+
+impl Measures {
+    pub(super) fn add(&mut self, o: &Measures) {
+        for k in 0..2 {
+            self.parcels[k] += o.parcels[k];
+            self.spikes[k] += o.spikes[k];
+            self.behind[k] += o.behind[k];
+            self.slanted_side[k] += o.slanted_side[k];
+            self.oversized[k] += o.oversized[k];
+        }
+        self.slanted_rear += o.slanted_rear;
+        self.rounding += o.rounding;
+        self.slivers.0 += o.slivers.0;
+        self.slivers.1 += o.slivers.1;
+        self.zoned_unused.0 += o.zoned_unused.0;
+        self.zoned_unused.1 += o.zoned_unused.1;
+        self.enclosed.0 += o.enclosed.0;
+        self.enclosed.1 += o.enclosed.1;
+        self.failed += o.failed;
+    }
+
+    pub(super) fn line(&self) -> String {
+        format!(
+            "parcels strips {} box {} | spikes {}/{} | behind {}/{} | slanted rear {} | slanted side {}/{} | oversized {}/{} | unparcelled: rounding {}, slivers {} ({:.0} m2), zoned unused {} ({:.0} m2), enclosed {} ({:.0} m2) | unmeasured {}",
+            self.parcels[0],
+            self.parcels[1],
+            self.spikes[0],
+            self.spikes[1],
+            self.behind[0],
+            self.behind[1],
+            self.slanted_rear,
+            self.slanted_side[0],
+            self.slanted_side[1],
+            self.oversized[0],
+            self.oversized[1],
+            self.rounding,
+            self.slivers.0,
+            self.slivers.1,
+            self.zoned_unused.0,
+            self.zoned_unused.1,
+            self.enclosed.0,
+            self.enclosed.1,
+            self.failed
+        )
+    }
+}
+
+// The nearest vertex of `p` before (`step` = n - 1) or after (`step` = 1) vertex `i` at least
+// 1 m from it.
+fn far_neighbour(p: &[Point], i: usize, step: usize) -> Option<Point> {
+    let n = p.len();
+    (1..n)
+        .map(|k| p[(i + k * step) % n])
+        .find(|&q| len2(sub(q, p[i])) >= 1_000_000)
+}
+
+fn has_spike(p: &[Point]) -> bool {
+    (0..p.len()).any(|i| {
+        let (Some(a), Some(c)) = (far_neighbour(p, i, p.len() - 1), far_neighbour(p, i, 1)) else {
+            return false;
+        };
+        let (u, w) = (sub(a, p[i]), sub(c, p[i]));
+        let (x, d) = (cross(u, w), dot(u, w));
+        d > 0 && x * x * 1_000_000 < 31_091 * d * d
+    })
+}
+
+// Twice the area of `polygon` farther than `depth` from its edges flagged in `front` (the
+// shapes of section 3.5, step 2, laid by the claim's routine with every other edge land).
+fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i128> {
+    let n = polygon.len();
+    let input = BlockInput {
+        key: 0,
+        outline: polygon.to_vec(),
+        edge_kind: (0..n)
+            .map(|i| {
+                if front[i] {
+                    EdgeKind::Street
+                } else {
+                    EdgeKind::Land
+                }
+            })
+            .collect(),
+        edge_side: (0..n).map(|i| if front[i] { 0 } else { NO_SIDE }).collect(),
+        sides: vec![StreetSide {
+            start_key: 0,
+            end_key: 0,
+            dead_end: false,
+        }],
+        built: Vec::new(),
+    };
+    let mut reach = Vec::new();
+    claim_shapes(&input, &[], depth, &mut reach);
+    let out = difference(polygon[0], &[polygon.to_vec()], &reach)?;
+    Some(
+        out.iter()
+            .map(|s| twice_area(&s.outer) + s.holes.iter().map(|h| twice_area(h)).sum::<i128>())
+            .sum(),
+    )
+}
+
+/// The measures of one block's cut (see [`Measures`]).
+pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Measures {
+    let mut out = Measures::default();
+    let mut flags = Vec::new();
+    for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+        let c = cut.cut_of(index).unwrap();
+        let profile = c.profile();
+        let k = usize::from(profile.method == SplitMethod::BoxSplit);
+        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+        let p = &parcel.polygon;
+        let n = p.len();
+        out.parcels[k] += 1;
+        if has_spike(p) {
+            out.spikes[k] += 1;
+        }
+        frontage_flags(copy, p, &mut flags);
+        let depth = if k == 0 {
+            profile.depth
+        } else {
+            APRON_DEPTH_MM
+        };
+        let area = twice_area(p);
+        match twice_area_behind(p, &flags, depth + 5_000) {
+            Some(behind) if behind * 20 > area => out.behind[k] += 1,
+            Some(_) => {}
+            None => out.failed += 1,
+        }
+        if area > 2 * profile.greatest_area as i128 * 2 {
+            out.oversized[k] += 1;
+        }
+        // the frontage chord: from the first frontage vertex to the last of the longest run
+        let Some(first) = (0..n).find(|&i| flags[i] && !flags[(i + n - 1) % n]) else {
+            continue;
+        };
+        let mut best = (0, first, first);
+        for s in (0..n).filter(|&i| flags[i] && !flags[(i + n - 1) % n]) {
+            let mut e = s;
+            let mut len = 0;
+            while flags[e % n] && len < n {
+                e += 1;
+                len += 1;
+            }
+            let chord = len2(sub(p[e % n], p[s]));
+            if chord > best.0 {
+                best = (chord, s, e % n);
+            }
+        }
+        let (a, b) = (p[best.1], p[best.2]);
+        let f = sub(b, a);
+        let f2 = len2(f);
+        if f2 == 0 {
+            continue;
+        }
+        let mut slanted_rear = false;
+        let mut slanted_side = false;
+        for i in (0..n).filter(|&i| !flags[i]) {
+            let (q, r) = (p[i], p[(i + 1) % n]);
+            let e = sub(r, q);
+            let e2 = len2(e);
+            if e2 < 9_000_000 {
+                continue;
+            }
+            let half = i128::from(profile.depth / 2);
+            let far = |x: Point| {
+                let h = cross(f, sub(x, a));
+                h * h > half * half * f2
+            };
+            let (x, d) = (cross(f, e), dot(f, e));
+            if k == 0 && far(q) && far(r) && x * x * 1_000_000 > 7_654 * d * d {
+                slanted_rear = true;
+            }
+            // a side line: it leaves an end of a frontage run
+            let leaves = if flags[(i + n - 1) % n] {
+                Some((i + n - 1) % n)
+            } else if flags[(i + 1) % n] {
+                Some((i + 1) % n)
+            } else {
+                None
+            };
+            if let Some(j) = leaves {
+                let g = sub(p[(j + 1) % n], p[j]);
+                let dd = dot(g, e);
+                if dd * dd * 1_000_000 > 30_154 * len2(g) * e2 {
+                    slanted_side = true;
+                }
+            }
+        }
+        out.slanted_rear += u64::from(slanted_rear);
+        out.slanted_side[k] += u64::from(slanted_side);
+    }
+    match unparcelled(block, zoning, cut) {
+        Some(pieces) => {
+            for u in pieces {
+                let width_um = u.twice_area * 1000 / i128::from(u.perimeter_mm.max(1));
+                let m2 = u.twice_area as f64 / 2.0e6;
+                let f = u.fronts;
+                if width_um < 5_000 {
+                    out.rounding += 1;
+                } else if width_um < 2_000_000 {
+                    out.slivers.0 += 1;
+                    out.slivers.1 += m2;
+                } else if f.zoned_mm >= 1_000 && m2 >= 50.0 {
+                    out.zoned_unused.0 += 1;
+                    out.zoned_unused.1 += m2;
+                } else if f.zoned_mm + f.unzoned_mm + f.curb_return_mm + f.land_mm == 0
+                    && m2 >= 50.0
+                {
+                    out.enclosed.0 += 1;
+                    out.enclosed.1 += m2;
+                }
+            }
+        }
+        None => out.failed += 1,
+    }
+    out
+}
+
+/// The sweep of the review on the player's town: the measures of its ten blocks, block by
+/// block, and the pieces in no parcel listed.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn the_sweep_on_the_town() {
+    let mut all = Measures::default();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let ms = measure(&t.block, &t.zoning, &cut);
+        eprintln!("Q1_SWEEP town block {}: {}", t.block.input.key, ms.line());
+        all.add(&ms);
+    }
+    eprintln!("Q1_SWEEP the town: {}", all.line());
+}
+
+/// The sweep of the review on the block maker's sets (the layouts, the town with bends, and the
+/// benchmark city when `PARCEL_CITY_ROADS` names its roads): every block zoned whole with each
+/// cut's least land use, then alternate sides houses and shops (the patterns of 20.12).
+#[test]
+#[ignore = "the review's probe (round Q1); PARCEL_CITY_ROADS names the benchmark city's roads"]
+fn the_sweep_on_the_game_sets() {
+    use super::sweeps::{PATTERNS, game_blocks, zoning_by};
+    use rayon::prelude::*;
+    let whole: [(&str, super::sweeps::Pattern); 4] = [
+        ("houses whole", |_, l| vec![(0, l, 0)]),
+        ("city whole", |_, l| vec![(0, l, 1)]),
+        ("shops whole", |_, l| vec![(0, l, 2)]),
+        ("industry whole", |_, l| vec![(0, l, 3)]),
+    ];
+    let patterns: Vec<(&str, super::sweeps::Pattern)> =
+        whole.into_iter().chain([PATTERNS[3]]).collect();
+    for (set, blocks) in game_blocks() {
+        for &(label, pattern) in &patterns {
+            let parts: Vec<Measures> = crate::thread_pools::install(|| {
+                (blocks.blocks.par_iter())
+                    .filter_map(|b| {
+                        let z = zoning_by(b, pattern);
+                        let cut = cut_block(b, &z)?;
+                        Some(measure(b, &z, &cut))
+                    })
+                    .collect()
+            });
+            let mut all = Measures::default();
+            parts.iter().for_each(|x| all.add(x));
+            eprintln!(
+                "Q1_SWEEP {set} ({} blocks), {label}: {}",
+                blocks.blocks.len(),
+                all.line()
+            );
+        }
+    }
+}
+
+// The frontage, in millimetres, of `polygon` on the street edges of `copy`.
+fn frontage_mm(copy: &Block, polygon: &[Point]) -> i64 {
+    let mut flags = Vec::new();
+    frontage_flags(copy, polygon, &mut flags);
+    let n = polygon.len();
+    (0..n)
+        .filter(|&i| flags[i])
+        .map(|i| round_len(len2(sub(polygon[(i + 1) % n], polygon[i]))))
+        .sum()
+}
+
+/// Rows 1, 2 and 7 of the review (houses): the strips' legs and counts on the houses' copy of
+/// each block, the land left in no parcel with its frontage and whether the building rectangle
+/// fits it alone and joined to its neighbour parcel, and the strips run again with one value of
+/// the profile changed at a time, to name the rule that leaves each piece.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn why_the_strips_left_land() {
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit};
+    use crate::simulation::parcels::strips::{legs, strips_with_stats};
+    use crate::simulation::parcels::types::Profile;
+    for (row, key, neighbours) in [
+        (1, 9_803_278_104_162_940_139u64, &[38usize, 39][..]),
+        (2, 16_195_475_938_219_044_074, &[81, 82, 90][..]),
+        (7, 12_307_458_551_051_783_451, &[64, 65, 66][..]),
+    ] {
+        let (t, cut) = town_cut(key);
+        let record = &cut.cuts[0];
+        let copy = &record.copy;
+        let profile = record.cut.profile();
+        let leg = legs(copy, &profile);
+        let (parcels, stats) = strips_with_stats(copy, &profile);
+        eprintln!(
+            "Q1_STRIPS row {row}, block {key}: {} parcels, {stats:?}",
+            parcels.len()
+        );
+        let o = copy.outline();
+        for (e, &leg_of) in leg.iter().enumerate() {
+            if copy.edge_kinds()[e] == EdgeKind::Street {
+                let (a, b) = copy.edge(e);
+                eprintln!(
+                    "Q1_STRIPS   edge {e} side {} leg {} {} -> {} ({:.1} m)",
+                    copy.edge_sides()[e],
+                    leg_of,
+                    m(&t.block, a),
+                    m(&t.block, b),
+                    round_len(len2(sub(b, a))) as f64 / 1000.0
+                );
+            }
+        }
+        let first = town()
+            .iter()
+            .take_while(|x| x.block.input.key != key)
+            .map(|x| x.keys.len())
+            .sum::<usize>();
+        let mut rect = RectScratch::default();
+        let mut flags = Vec::new();
+        for u in unparcelled(&t.block, &t.zoning, &cut).unwrap() {
+            if u.twice_area < 20_000_000 {
+                continue;
+            }
+            frontage_flags(copy, &u.outer, &mut flags);
+            let fits = rect_fit(
+                &u.outer,
+                &flags,
+                profile.rect_width,
+                profile.rect_depth,
+                &mut rect,
+            )
+            .is_some();
+            eprintln!(
+                "Q1_STRIPS   unparcelled {:?}, {:.1} m2, frontage {:.1} m, the rectangle fits: {fits}; {}",
+                u.why,
+                u.twice_area as f64 / 2.0e6,
+                frontage_mm(copy, &u.outer) as f64 / 1000.0,
+                ms(&t.block, &u.outer)
+            );
+            for &nb in neighbours {
+                let other = &cut.parcels[nb - first].polygon;
+                let union = difference(o[0], &[u.outer.clone(), other.clone()], &[]).unwrap();
+                if union.len() != 1 {
+                    continue;
+                }
+                let joined = &union[0].outer;
+                frontage_flags(copy, joined, &mut flags);
+                let fits = rect_fit(
+                    joined,
+                    &flags,
+                    profile.rect_width,
+                    profile.rect_depth,
+                    &mut rect,
+                )
+                .is_some();
+                eprintln!(
+                    "Q1_STRIPS     joined to parcel {nb} ({:.1} m of frontage alone): frontage {:.1} m (twice the greatest width {:.1} m), the rectangle fits: {fits}",
+                    frontage_mm(copy, other) as f64 / 1000.0,
+                    frontage_mm(copy, joined) as f64 / 1000.0,
+                    2.0 * profile.greatest_width as f64 / 1000.0
+                );
+            }
+        }
+        type Change = fn(&mut Profile);
+        let variants: [(&str, Change); 4] = [
+            ("greatest width 60 m", |p| p.greatest_width = 60_000),
+            ("rectangle depth 18 m", |p| p.rect_depth = 18_000),
+            ("depth 45 m", |p| p.depth = 45_000),
+            ("depth 35 m", |p| p.depth = 35_000),
+        ];
+        for (name, change) in variants {
+            let mut p = profile;
+            change(&mut p);
+            let (v, s) = strips_with_stats(copy, &p);
+            let area: i128 = v.iter().map(|x| twice_area(&x.polygon)).sum();
+            eprintln!(
+                "Q1_STRIPS   variant {name}: {} parcels, {:.0} m2, unbuilt {}, joins {}, last resorts {}",
+                v.len(),
+                area as f64 / 2.0e6,
+                s.unbuilt,
+                s.joins,
+                s.last_resorts
+            );
+        }
+        let area: i128 = parcels.iter().map(|x| twice_area(&x.polygon)).sum();
+        eprintln!("Q1_STRIPS   as built: {:.0} m2", area as f64 / 2.0e6);
+    }
+}
+
+/// Rows 1, 2 and 7 of the review: the skeleton's walls of the houses' copy near each oddity
+/// (world metres), with the outline edges whose faces they part.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn the_walls_near_the_house_oddities() {
+    use crate::simulation::parcels::strips::tests::skeleton_walls;
+    for (row, key, b) in [
+        (
+            1,
+            9_803_278_104_162_940_139u64,
+            [2885.0, -8812.0, 2976.0, -8745.0],
+        ),
+        (
+            2,
+            16_195_475_938_219_044_074,
+            [2895.0, -8575.0, 2966.0, -8515.0],
+        ),
+        (
+            7,
+            12_307_458_551_051_783_451,
+            [2980.0, -8892.0, 3075.0, -8815.0],
+        ),
+    ] {
+        let (t, cut) = town_cut(key);
+        let copy = &cut.cuts[0].copy;
+        let o = t.block.origin;
+        let w = |p: [f64; 2]| [(p[0] + o[0] as f64) / 1000.0, (p[1] + o[1] as f64) / 1000.0];
+        let inside = |p: [f64; 2]| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+        for (p, q, f, g) in skeleton_walls(copy, &cut.cuts[0].cut.profile()) {
+            let (p, q) = (w(p), w(q));
+            if inside(p) || inside(q) {
+                eprintln!(
+                    "Q1_WALL row {row}: ({:.1}, {:.1}) -> ({:.1}, {:.1}) faces {} | {}",
+                    p[0],
+                    p[1],
+                    q[0],
+                    q[1],
+                    if f == usize::MAX { -1 } else { f as i64 },
+                    if g == usize::MAX { -1 } else { g as i64 }
+                );
+            }
+        }
+    }
+}
+
+/// Row 4's proposed fix measured on its block: the industry copy of block
+/// `1436720246834396694` cut by the box split whole, as the reach rule would give it if the
+/// 11.7 m strip beyond reach were land of the root (a hole thinner than the profile's depth
+/// given back): its parcels, their areas, frontage and share behind their own frontage's
+/// reach, against the parcels the save holds.
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn row_4_with_the_thin_hole_given_back() {
+    use crate::simulation::parcels::box_split::box_split;
+    let (t, cut) = town_cut(1_436_720_246_834_396_694);
+    let record = &cut.cuts[0];
+    let profile = record.cut.profile();
+    let mut flags = Vec::new();
+    for (name, parcels) in [
+        (
+            "as the save holds them",
+            cut.parcels[..cut.free as usize].to_vec(),
+        ),
+        ("the copy cut whole", box_split(&record.copy, &profile)),
+    ] {
+        eprintln!("Q1_ROW4 {name}: {} parcels", parcels.len());
+        for p in &parcels {
+            frontage_flags(&record.copy, &p.polygon, &mut flags);
+            let area = twice_area(&p.polygon);
+            let behind = twice_area_behind(&p.polygon, &flags, APRON_DEPTH_MM + 5_000).unwrap();
+            eprintln!(
+                "Q1_ROW4   {} m2, {} vertices, frontage {:.1} m, behind its reach {} %, spike {}: {}",
+                area / 2_000_000,
+                p.polygon.len(),
+                frontage_mm(&record.copy, &p.polygon) as f64 / 1000.0,
+                behind * 100 / area,
+                has_spike(&p.polygon),
+                ms(&t.block, &p.polygon)
+            );
+        }
+    }
+}
+
+// The reader of the land in no parcel (`unparcelled`, round Q1) on the worked example 2 of
+// section 20.3 (houses along the south street, shops along the east, the west and north
+// unzoned): the parcels and the pieces tile the block, the strip along the east curb that the
+// houses' claim holds and no parcel takes is the houses' leftover with the shops' zoned curb
+// in front of it, and the land before the unzoned curb is said to be so.
+#[test]
+fn the_land_in_no_parcel_tiles_the_block_with_the_parcels() {
+    let block = closed_at(&super::rounded_block(160_000, 120_000), [0, 0]);
+    let lengths = side_lengths(&Block::new(&block.input).unwrap());
+    let z = super::zoning(
+        4,
+        &[
+            (0, 0, lengths[0], LineValue::Land(LandUse::ResidentialLow)),
+            (1, 0, lengths[1], LineValue::Land(LandUse::CommercialLow)),
+        ],
+    );
+    let cut = cut_block(&block, &z).unwrap();
+    let pieces = unparcelled(&block, &z, &cut).unwrap();
+    let parcels: i128 = cut.parcels.iter().map(|p| twice_area(&p.polygon)).sum();
+    let left: i128 = pieces.iter().map(|u| u.twice_area).sum();
+    let whole = twice_area(&block.input.outline);
+    assert!(
+        (parcels + left - whole).abs() <= 2_000,
+        "{parcels} + {left} against {whole}"
+    );
+    let houses = Cut::of(LandUse::ResidentialLow);
+    assert!(
+        pieces
+            .iter()
+            .any(|u| u.why == Leftover::Left(houses) && u.fronts.zoned_mm >= 30_000),
+        "the east curb's strip in the houses' claim"
+    );
+    assert!(
+        pieces
+            .iter()
+            .any(|u| u.why == Leftover::Unzoned && u.fronts.unzoned_mm > 0)
+    );
+}
+
+// `polygon` (a piece of `part`) as a block of its own: each edge on a street edge of the part a
+// street edge, every run of them a side, every other edge land.
+fn as_block(part: &Block, polygon: &[Point], key: u64) -> Option<Block> {
+    use crate::simulation::parcels::box_split::cut::TAG_CUT;
+    let tags = tags_of(part, polygon);
+    let n = polygon.len();
+    let street: Vec<bool> = (0..n)
+        .map(|i| tags[i] != TAG_CUT && part.edge_kinds()[tags[i] as usize] == EdgeKind::Street)
+        .collect();
+    let first = (0..n).find(|&i| !street[i])?;
+    let (mut edge_side, mut sides) = (vec![NO_SIDE; n], Vec::new());
+    for k in 1..=n {
+        let i = (first + k) % n;
+        if !street[i] {
+            continue;
+        }
+        if !street[(i + n - 1) % n] {
+            sides.push(StreetSide {
+                start_key: key ^ i as u64,
+                end_key: key ^ (i as u64) << 8,
+                dead_end: false,
+            });
+        }
+        edge_side[i] = (sides.len() - 1) as u32;
+    }
+    Block::new(&BlockInput {
+        key,
+        outline: polygon.to_vec(),
+        edge_kind: (0..n)
+            .map(|i| {
+                if street[i] {
+                    EdgeKind::Street
+                } else {
+                    EdgeKind::Land
+                }
+            })
+            .collect(),
+        edge_side,
+        sides,
+        built: Vec::new(),
+    })
+    .ok()
+}
+
+/// Row 5's proposed fix illustrated: parcel 20's root cut at the middle of its long axis (the
+/// place the split gave up after its hashed place made three pieces), and each half cut by the
+/// box split as a root of its own (its keys are not the tree's, so the places are an example of
+/// the sizes, not the fix's exact product).
+#[test]
+#[ignore = "the review's probe (round Q1)"]
+fn row_5_with_the_middle_place_tried() {
+    use crate::simulation::parcels::box_split::box_split;
+    use crate::simulation::parcels::box_split::cut::{CutScratch, Ring, cut_along_line};
+    use crate::simulation::parcels::box_split::shape::{ShapeScratch, oriented_box};
+    let (t, cut, index) = numbered(20);
+    let (part, key) = leaf_of(&cut, index);
+    let points = &cut.parcels[index].polygon;
+    let ob = oriented_box(points, &mut ShapeScratch::default()).unwrap();
+    let axis = ob.long_axis();
+    let tc = ob.lo[axis] + (ob.hi[axis] - ob.lo[axis]) * 4 / 8;
+    let edges: Vec<(Point, Point)> = (0..part.block.outline().len())
+        .map(|e| part.block.edge(e))
+        .collect();
+    let ring = Ring {
+        points: points.clone(),
+        tags: tags_of(&part.block, points),
+    };
+    let kids = cut_along_line(&[ring], &edges, ob.u, axis, tc, &mut CutScratch::default()).unwrap();
+    let profile = part.cut.profile();
+    let mut flags = Vec::new();
+    for (k, kid) in kids.iter().enumerate() {
+        let half = as_block(&part.block, &kid.rings[0].points, key ^ k as u64).unwrap();
+        let parcels = box_split(&half, &profile);
+        eprintln!(
+            "Q1_ROW5 half {k}, {} m2: {} parcels",
+            twice_area(half.outline()) / 2_000_000,
+            parcels.len()
+        );
+        for p in &parcels {
+            frontage_flags(&half, &p.polygon, &mut flags);
+            let area = twice_area(&p.polygon);
+            let behind = twice_area_behind(&p.polygon, &flags, APRON_DEPTH_MM + 5_000).unwrap();
+            eprintln!(
+                "Q1_ROW5   {} m2, {} vertices, frontage {:.1} m, behind {} %: {}",
+                area / 2_000_000,
+                p.polygon.len(),
+                frontage_mm(&half, &p.polygon) as f64 / 1000.0,
+                behind * 100 / area,
+                ms(&t.block, &p.polygon)
+            );
+        }
+    }
+}

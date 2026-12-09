@@ -465,6 +465,38 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
     assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
 }
 
+// The review of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the parcels query gives a row
+// per zoned block, with its outline, edge kinds, zoning and the input a test cuts again, and a
+// row per piece of its land in no parcel, with its reason; here the large land north of the
+// street zoned whole by the Block click: the land behind the houses' 40 m (within the reach,
+// past the strips' depth), and no unzoned frontage.
+#[test]
+fn the_parcels_query_gives_the_blocks_and_the_land_in_no_parcel() {
+    let dir = scratch("parcel_blocks");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "zone", "value": "residential_low", "block": [-60, 12]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "parcels", false, None).unwrap();
+    let blocks: Vec<&serde_json::Value> = rows.iter().filter(|r| r["kind"] == "block").collect();
+    assert_eq!(blocks.len() as u64, summary["blocks"].as_u64().unwrap(), "{summary}");
+    assert_eq!(summary["blocks"], summary["painted_blocks"], "{summary}");
+    for b in &blocks {
+        let n = b["outline"].as_array().unwrap().len();
+        assert_eq!(b["edges"].as_array().unwrap().len(), n, "{b}");
+        assert_eq!(b["input"]["outline"].as_array().unwrap().len(), n, "{b}");
+        assert!(b["cuts"][0]["zoned_m"].as_f64() >= Some(70.0), "{b}");
+    }
+    let why: Vec<&str> = (rows.iter().filter(|r| r["kind"] == "unparcelled"))
+        .map(|r| r["why"].as_str().unwrap())
+        .collect();
+    assert!(why.contains(&"behind the zoned land"), "{why:?}");
+    assert!(!why.contains(&"unzoned frontage"), "{why:?}");
+}
+
 // `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses
 // along the street's north curb, its words and numbers; the hover there takes the same run; a
 // press far from the street takes nothing and says so; undo and redo of the drag; only the marked

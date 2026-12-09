@@ -30,7 +30,7 @@ mod prep;
 mod rows;
 mod skeleton;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use super::box_split;
 use super::box_split::cut::{Ring, TAG_BLOCKED};
