@@ -895,6 +895,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the border hedge has no hole at a short collinear edge or after an asset reload, follows a road
   that comes to or goes from a side line, keeps what the player cut, and closes the gap an
   authored neighbour's hedge left when that hedge goes; no save change.
+  Round P13m (2026-12-09, for review; [`parcels.md` 21.25](parcels.md#2125-as-built-round-p13m)):
+  every back, side or staff door a manifest states (`service_door`, from the model's facts) gets a
+  paved path round the building to its court, drive or front path on a generated plot, none
+  through the model's own walls or fences; one-door assets unchanged; a pack copy with every door
+  for the user to import.
   Round P13n (2026-12-09, for review; [`parcels.md` 21.26](parcels.md#2126-as-built-round-p13n)):
   a factory stands in one connected asphalt yard, paved in front, round both sides and 4.5 m
   behind, every door on asphalt; plots 2 to 4 m larger, slope limits 16 and 12 % along.

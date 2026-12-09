@@ -243,6 +243,7 @@ impl AssetManifest {
                     }
                     AnchorType::Entrance => validate_dwelling_entrance(self, b, anchor)?,
                     AnchorType::LoadingDoor => validate_loading_door(&self.asset_id, anchor)?,
+                    AnchorType::ServiceDoor => validate_service_door(self, anchor)?,
                     AnchorType::Driveway => {
                         validate_positive_anchor_field(
                             &self.asset_id,
@@ -403,6 +404,36 @@ fn validate_loading_door(asset_id: &str, anchor: &Anchor) -> Result<(), Manifest
     }
     if (anchor.vehicle_class.as_deref()).is_some_and(|class| class.trim() != "freight") {
         return fail("has a vehicle_class other than freight".into());
+    }
+    Ok(())
+}
+
+// A service door (`PARCEL-13` round P13m): a walked door of the ground storey other than an
+// entrance, named (unique among the service doors), facing horizontally out of its wall, with
+// nothing but its point and facing (no width, length, class or street; `validate_anchor_route`
+// refuses the routes, exit and stand). On the wall within `DOOR_WALL_TOLERANCE_M` needs the
+// model's bounds: the asset tool's check and the draft's acceptance test it. O(anchors).
+fn validate_service_door(manifest: &AssetManifest, anchor: &Anchor) -> Result<(), ManifestError> {
+    let fail = |message: String| {
+        Err(ManifestError::Validation(format!(
+            "asset_id '{}': service_door anchor '{}' {message}",
+            manifest.asset_id, anchor.name
+        )))
+    };
+    if anchor.name.trim().is_empty() {
+        return fail("needs a name: each service door is named".into());
+    }
+    let named = (manifest.anchors.iter())
+        .filter(|a| a.anchor_type == AnchorType::ServiceDoor && a.name.trim() == anchor.name.trim())
+        .count();
+    if named > 1 {
+        return fail(format!("is named by {named} service doors; give each its own name"));
+    }
+    if anchor.forward[1].abs() > ANCHOR_FORWARD_UNIT_EPS {
+        return fail("must face horizontally out of its wall".into());
+    }
+    if anchor.width_m.is_some() || anchor.length_m.is_some() || anchor.vehicle_class.is_some() {
+        return fail("has a width, length or vehicle_class, which a service door does not carry".into());
     }
     Ok(())
 }

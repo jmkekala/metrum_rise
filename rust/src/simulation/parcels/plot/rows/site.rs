@@ -9,6 +9,7 @@
 use super::super::court::site_way;
 use super::super::court::{local_dir, local_m, local_mm, site_anchor, site_lot, site_surface};
 use super::super::{PLACE_LENGTH_MM, PLACE_WIDTH_MM, PlotSite};
+use super::super::shops::ShopSurface;
 use super::{RowInputs, RowLayout};
 use crate::assets::AnchorType;
 use crate::simulation::buildings::walk_plan::AssetStopWays;
@@ -82,6 +83,20 @@ impl RowLayout {
         }
         let mut rects = Vec::new();
         self.surfaces(row, &mut rects);
+        // the paths to its service doors (round P13m), after the layout's own paving: none
+        // where a door's way crosses a wall or a garden's fence (`door_paths`' step 5)
+        if !row.paths.is_empty() {
+            let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+            let path = |rect| ShopSurface {
+                rect,
+                material: crate::assets::SiteSurfaceMaterial::Concrete,
+                setback: false,
+                name: "path",
+            };
+            let mut paths = Vec::new();
+            (row.paths).pave(need.origin, self.building(), &paving, |r| paths.push(path(r)), |_, _| {});
+            rects.extend(paths);
+        }
         let surfaces = rects.iter().map(|s| site_surface(&need, s)).collect();
         // A way's door end is its entrance's own position, not its millimetre reading: the
         // walkers' way starts where the entrance cache puts a door, bit for bit (round P13c).

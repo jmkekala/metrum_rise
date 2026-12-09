@@ -89,8 +89,12 @@ pub(crate) fn entrance(part: [f64; 3], door: &Door) -> Value {
 /// the main one, named by its door id, up to one a dwelling; and a workplace's loading doors, each
 /// `vehicle` door at least a truck's width ([`crate::assets::asset::validation::min_loading_door_width_m`]),
 /// on its wall plane at ground level, facing out of the wall, with the door's width. A home's
-/// vehicle door is a garage, which no recipe reads yet (21.5): none is written. Returns the
-/// anchors and the ids of vehicle doors too narrow to load at. O(doors).
+/// vehicle door is a garage, which no recipe reads yet (21.5): none is written. Round P13m: every
+/// building's other walked doors, each `service` door of the ground storey (a back, side or staff
+/// door; not one the facts put on an upper storey) as a `service_door` named by its door id, on
+/// its wall plane at ground level, facing out of the wall. Upstairs (`balcony`) and shed
+/// (`store`) doors are not walked doors and are not written. Returns the anchors and the ids of
+/// vehicle doors too narrow to load at. O(doors).
 pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Value>, Vec<String>) {
     let on_wall = |door: &Door| [part[0] + door.position[0], 0.0, part[2] + door.position[2]];
     let mut anchors = Vec::new();
@@ -105,6 +109,15 @@ pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Va
                 "forward": door.facing,
             }));
         }
+    }
+    let ground = |door: &&Door| !matches!(door.storey, Some(Some(storey)) if storey > 0);
+    for door in (facts.doors.iter()).filter(|d| d.kind == DoorKind::Service).filter(ground) {
+        anchors.push(json!({
+            "anchor_type": "service_door",
+            "name": door.id,
+            "position": on_wall(door),
+            "forward": door.facing,
+        }));
     }
     let mut narrow = Vec::new();
     if role.zone_type != "residential" {

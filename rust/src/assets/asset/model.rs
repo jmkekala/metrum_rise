@@ -267,6 +267,12 @@ pub enum AnchorType {
     /// The building's own, read by a generated plot's recipe, which makes the dock in front of
     /// it; no lot stop of its own (an authored site keeps its `loading_bay`).
     LoadingDoor,
+    /// A walked door of the ground storey other than an entrance (`PARCEL-13` round P13m,
+    /// `docs/parcels.md` section 21.5): a house's back or side door, a shop's staff door, a row
+    /// house's door to its garden; the model's facts' `service` doors. At ground level on the
+    /// building's wall, `forward` out of the wall, named. A generated plot's recipe paves a path
+    /// to it; walkers keep the main entrance, so it has no way of its own.
+    ServiceDoor,
 }
 
 /// Material for an authored building yard surface.

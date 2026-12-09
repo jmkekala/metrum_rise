@@ -10,7 +10,8 @@ use super::super::inputs::{crosses_open, turn};
 use super::super::shops::{LIMIT_MM, building_box, faces_front, mm};
 use super::super::{BAND_CLEARANCE_MM, DOOR_RECESS_MM, SIDE_GAP_MM, WALK_WIDTH_MM};
 use super::{ROW_PLACES_MAX, ROW_REAR_GAP_MM, RowRefusal};
-use crate::assets::{Anchor, AssetEntry};
+use super::super::door_paths::DoorPaths;
+use crate::assets::{Anchor, AnchorType, AssetEntry};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
 /// What the row-house recipe reads of an asset, in the need's frame `(along, back)` from the
@@ -29,11 +30,19 @@ pub struct RowInputs {
     pub(super) by_a: Box<[u8]>,
     // the households, which are the places `m`
     pub(super) places: u8,
+    // the service doors (round P13m) and the walls their paths are tested against
+    pub(super) paths: DoorPaths,
     // the entrance anchors as authored, the building's own (21.2), in `doors`' order
     pub(super) entrances: Box<[Anchor]>,
 }
 
 impl RowInputs {
+    /// The service doors the recipe paves to (round P13m) and the walls their paths are tested
+    /// against.
+    pub fn paths(&self) -> &DoorPaths {
+        &self.paths
+    }
+
     /// The recipe's inputs of a registered asset (21.4a): the frontage axis of its plot need; the
     /// building box as 21.3's input 1; the entrances (`AssetManifest::entrances`), the main one
     /// first and then the others in the manifest's order, each rounded to the millimetre (halves
@@ -103,6 +112,7 @@ impl RowInputs {
             doors,
             by_a: by_a.into_boxed_slice(),
             places,
+            paths: DoorPaths::read(entry, front, |a| a.anchor_type == AnchorType::ServiceDoor),
             entrances,
         };
         let walls = entry.walls.as_ref().ok_or(RowRefusal::NoBox)?;
@@ -223,6 +233,7 @@ impl RowInputs {
             doors: doors.into(),
             by_a: by_a.into_boxed_slice(),
             places,
+            paths: DoorPaths::default(),
             entrances,
         }
     }

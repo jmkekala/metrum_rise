@@ -127,20 +127,27 @@ fn recipe_of(manifest: &AssetManifest) -> Option<crate::simulation::parcels::plo
     crate::simulation::parcels::plot::Recipe::of_land_use(land_use)
 }
 
-// Each stated loading door on the building's outer wall (`PARCEL-13` round P13f).
+// Each stated loading door and service door on the building's outer wall (`PARCEL-13` rounds
+// P13f and P13m).
 fn check_loading_doors(manifest: &AssetManifest, outcome: &mut Outcome) {
     let tolerance = crate::assets::asset::DOOR_WALL_TOLERANCE_M;
-    for anchor in (manifest.anchors.iter()).filter(|a| a.anchor_type == AnchorType::LoadingDoor) {
+    for anchor in (manifest.anchors.iter())
+        .filter(|a| matches!(a.anchor_type, AnchorType::LoadingDoor | AnchorType::ServiceDoor))
+    {
+        let kind = match anchor.anchor_type {
+            AnchorType::LoadingDoor => "loading_door",
+            _ => "service_door",
+        };
         let point = [anchor.position[0], anchor.position[2]];
         match crate::assets::asset::wall_distance(&manifest.mesh_parts, point) {
             Some(distance) if distance <= tolerance => {}
             Some(distance) => outcome.failures.push(format!(
-                "loading_door '{}' stands {distance:.2} m off the building's wall (at most {tolerance} m)",
+                "{kind} '{}' stands {distance:.2} m off the building's wall (at most {tolerance} m)",
                 anchor.name
             )),
             None => outcome
                 .failures
-                .push(format!("loading_door '{}': no part has a box to stand on", anchor.name)),
+                .push(format!("{kind} '{}': no part has a box to stand on", anchor.name)),
         }
     }
 }
