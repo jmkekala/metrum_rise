@@ -125,17 +125,22 @@ def wait_for_quiet(settings, limit_s):
 
 
 def rows_of(args):
-    """The rows a `run` or `series` makes: `(label, library, scripts, shadows)` in run order. A
-    series is C B B C: control, branch, branch, control, labelled `<input>-ctl1`, `-br1`, `-br2`,
-    `-ctl2`; `--shadows` applies to its branch rows only."""
+    """The rows a `run` or `series` makes: `(label, library, scripts, shadows, cache key, mods)` in
+    run order. A series is C B B C: control, branch, branch, control, labelled `<input>-ctl1`,
+    `-br1`, `-br2`, `-ctl2`; `--shadows` applies to its branch rows only. `mods` is the packs
+    copied into the row's profile: `--mods` (a run's, a series' branch rows') and `--ctl-mods` (a
+    series' control rows), a folder of packs, or `checkout`, the checkout's city packs (the
+    default): one build with and without a pack is a series of one library (PARCEL-13 P13w)."""
     godot_dir = Path(args.godot_dir).resolve()
     library = Path(args.library or godot_dir / "bin/libmetrum_rise.so").resolve()
     scripts = Path(args.scripts).resolve() if args.scripts else None
+    mods = lambda value: str(Path(value).resolve()) if value and value != "checkout" else "checkout"
     if args.command == "run":
-        return [(args.label, library, scripts, args.shadows, args.label)]
+        return [(args.label, library, scripts, args.shadows, args.label, mods(getattr(args, "mods", None)))]
     control = (Path(args.ctl_library).resolve(), Path(args.ctl_scripts).resolve() if args.ctl_scripts else None, "")
-    sides = {"ctl": control, "br": (library, scripts, args.shadows)}
-    return [(f"{args.input_label}-{side}{n}", *sides[side], side) for side, n in SERIES]
+    sides = {"ctl": (*control, mods(getattr(args, "ctl_mods", None))),
+             "br": (library, scripts, args.shadows, mods(getattr(args, "mods", None)))}
+    return [(f"{args.input_label}-{side}{n}", *sides[side][:3], side, sides[side][3]) for side, n in SERIES]
 
 
 def run(args):
@@ -157,8 +162,8 @@ def run(args):
         return subprocess.run(wrapper + [sys.executable, str(Path(__file__).resolve())] + args.argv,
                               env=env).returncode
     status = 0
-    for label, library, scripts, shadows, cache_key in rows:
-        status = max(status, run_row(args, settings, out, label, library, scripts, shadows, cache_key))
+    for label, library, scripts, shadows, cache_key, mods in rows:
+        status = max(status, run_row(args, settings, out, label, library, scripts, shadows, cache_key, mods))
     return status
 
 
@@ -224,14 +229,26 @@ def run_watched(command, env, log, metrics, log_file):
             return child.wait(), True
 
 
-def run_row(args, settings, out, label, library, scripts, shadows, cache_key):
+def enable_packs(user, mods):
+    """Enables every pack of the folder `mods` (copied into the profile) in `user://active_packs.cfg`,
+    as `godot_isolated.copy_city_packs` enables the city packs: the game loads only enabled packs."""
+    ids = sorted(p.name for p in Path(mods).iterdir() if (p / "pack.toml").is_file())
+    quoted = ", ".join(f'"{pack}"' for pack in ids)
+    (Path(user) / "active_packs.cfg").write_text(
+        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["parking", "vehicles"]\n')
+    return ids
+
+
+def run_row(args, settings, out, label, library, scripts, shadows, cache_key, mods="checkout"):
     godot_dir = Path(args.godot_dir).resolve()
     metrics = out / f"{label}.metrics.json"
     save = str(Path(args.save).resolve()) if args.save else ""
     world = str(Path(args.world).resolve())
     profile, project, name, env = godot_isolated.create(
-        out, "stream.", godot_dir=godot_dir, library=library, scripts=scripts, mods="checkout",
+        out, "stream.", godot_dir=godot_dir, library=library, scripts=scripts, mods=mods,
         name_prefix="MetrumStream", own_scripts=BENCH_SCRIPTS)
+    if mods != "checkout":
+        enable_packs(godot_isolated.user_dir(profile, name), mods)
     store = Path(args.shader_cache).resolve() / cache_key if args.shader_cache else None
     try:
         if store is not None:
@@ -252,6 +269,9 @@ def run_row(args, settings, out, label, library, scripts, shadows, cache_key):
             "locked": os.environ.get(LOCKED_ENV) == "1" or not settings.get("timed_wrapper"),
             "display_driver": args.display_driver,
         }
+        # New keys only on the new rows: a row with the checkout's packs keeps its identity.
+        if mods != "checkout":
+            identity["mods"] = mods
         # New keys only on the new rows: a pinned row's identity stays as it was.
         identity.update(mode)
         width, height = args.resolution.split("x")
@@ -274,6 +294,8 @@ def run_row(args, settings, out, label, library, scripts, shadows, cache_key):
             "METRUM_STREAM_CENSUS_HOLD": os.environ.get("METRUM_STREAM_CENSUS_HOLD", "0"),
             "METRUM_STREAM_DRAWN": "1" if args.drawn else "0",
             "METRUM_STREAM_MENU_DWELL_S": "" if args.menu_dwell is None else str(args.menu_dwell),
+            "METRUM_STREAM_PITCH": "" if getattr(args, "pitch", None) is None else str(args.pitch),
+            "METRUM_STREAM_DISTANCE_M": "" if getattr(args, "distance", None) is None else str(args.distance),
         })
         if args.as_played:
             # The game's own pools: one worker a logical CPU of the row's set.
@@ -1376,12 +1398,16 @@ def add_run_options(parser, series):
         parser.add_argument("--input-label", required=True, help="rows <input>-ctl1, -br1, -br2, -ctl2")
         parser.add_argument("--ctl-library", required=True, help="the control's library")
         parser.add_argument("--ctl-scripts", help="the control's godot/scripts")
+        parser.add_argument("--ctl-mods", help="the control rows' packs: a folder of packs (default: the "
+                            "checkout's city packs)")
     else:
         parser.add_argument("--label", required=True)
     parser.add_argument("--out", default=str(ROOT / "benchmark-results"))
     parser.add_argument("--godot-dir", default=str(ROOT / "godot"))
     parser.add_argument("--library", help="default: the godot directory's deployed library")
     parser.add_argument("--scripts", help="another build's godot/scripts (a control)")
+    parser.add_argument("--mods", help="the (branch) rows' packs: a folder of packs copied into the profile "
+                        "(default: the checkout's city packs)")
     parser.add_argument("--save", help="a save to load; without it the world loads as a new game")
     parser.add_argument("--world", default=str(ROOT / "godot/bootstrap/worlds/kuopio_18432m_8m.sqlite"))
     parser.add_argument("--resolution", default="1920x1080")
@@ -1410,6 +1436,10 @@ def add_run_options(parser, series):
     parser.add_argument("--display-driver", choices=["x11", "wayland"], default="x11",
                         help="Godot's display driver (RENDER-62); wayland exposes gamescope's socket and fails "
                         "a row on an exit hang. Pinned acceptance rows stay x11")
+    parser.add_argument("--pitch", type=float, help="METRUM_STREAM_PITCH: the base pose's pitch, radians "
+                        "(default -0.1)")
+    parser.add_argument("--distance", type=float, help="METRUM_STREAM_DISTANCE_M: the base pose's orbit "
+                        "distance, metres (default 800)")
     parser.add_argument("--settle-timeout", type=int, default=180)
     parser.add_argument("--timeout", type=int, default=600)
 

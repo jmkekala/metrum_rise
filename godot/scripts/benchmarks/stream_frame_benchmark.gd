@@ -377,6 +377,15 @@ func run(bench: Node) -> void:
 	var base := saved_view.duplicate()
 	base[4] = PITCH_RAD
 	base[5] = DISTANCE_M
+	# METRUM_STREAM_PITCH and METRUM_STREAM_DISTANCE_M (`PARCEL-13` round P13w) set a nearer base
+	# pose, so a still times what stands within a few hundred metres of the save's view (the
+	# fences draw to 500 m); unset, every row's pose as before.
+	for at: int in [4, 5]:
+		var value := OS.get_environment(["", "", "", "", "METRUM_STREAM_PITCH", "METRUM_STREAM_DISTANCE_M"][at])
+		if value.is_valid_float():
+			base[at] = float(value)
+	_report.pitch_radians = base[4]
+	_report.distance_m = base[5]
 	if phases == ["trip"]:
 		# The trip alone (`VEG-35`'s 60 km row): the base pose is its start, one settle fewer.
 		base = _trip_pose(bench.simulation_node.get_terrain_world_size(), false, TRIP_LOW_M)

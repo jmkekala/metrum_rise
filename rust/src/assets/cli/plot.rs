@@ -94,6 +94,7 @@ pub(crate) fn pack_entries(
 
 /// [`pack_entries`] of the asset folders whose names `keep` accepts (a pack copy's buildings,
 /// its props aside: the editor's export takes buildings only).
+#[cfg(test)]
 pub(crate) fn pack_entries_of(
     pack: &std::path::Path,
     keep: impl Fn(&str) -> bool,
