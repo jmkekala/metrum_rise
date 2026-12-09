@@ -73,17 +73,19 @@ fn every_factory_stands_on_a_generated_plot_flat() {
     }
 }
 
-// The steepest grades (per cent) each factory takes on a generated plot with its ladder (round
-// P13t), along the street and across it, found by `factory_form_record` (2026-12-09); before the
-// ladder (round P13g2) machinery 2 and 29, food 1 and 28; the authored lots' (18.3, `tests.rs`)
-// machinery 15 and 30, food 11 and 30. Along the street both take one gate, the truck's, the
-// food factory at a run of 7.75 m (its 9.75 m rung is deeper than the fixture's parcel).
+// The steepest grades (per cent) each factory takes on a generated plot with its ladder, along
+// the street and across it, found by `factory_form_record` (round P13n, 2026-12-09: the yard
+// over the front, the box and the back); round P13t's ladder before it gave machinery 25 and 29,
+// food 16 and 28; before the ladder (round P13g2) machinery 2 and 29, food 1 and 28; the
+// authored lots' (18.3, `tests.rs`) machinery 15 and 30, food 11 and 30. Along the street both
+// take one gate, the truck's, the food factory at a run of 7.75 m (its 9.75 m rung is deeper
+// than the fixture's parcel); the yard's front edge across the whole width behind the cross
+// aisle is what the climbing street meets first.
 const LIMITS: [CourtLimits; 2] = [
-    (MACHINERY, (25, Walk::Joined, 3, RAMP), (29, RAMP)),
-    (FOOD, (16, Walk::Joined, 2, RAMP), (28, TIE_IN)),
+    (MACHINERY, (16, Walk::Joined, 3, RAMP), (28, RAMP)),
+    (FOOD, (12, Walk::Joined, 2, RAMP), (27, RAMP)),
 ];
 const RAMP: &str = "SetbackRampTooSteep";
-const TIE_IN: &str = "SiteSupportTieInInvalid";
 
 /// Bar P13t-1 (and P13g2-2 on slopes): both factories stand on their generated plots at their
 /// recorded limits along the street with the ladder's form there, and across it (rising and
@@ -153,5 +155,160 @@ fn a_factory_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
         core.adopt_pending_cell_lots();
         let corner = junction_tally_on(&core, LandUse::IndustrialLow, &FACTORIES);
         eprintln!("P13G2 junction: corner at x {x}: {corner:?}");
+    }
+}
+
+// A factory's first rung's need now (round P13n's yard).
+fn first_need(core: &SimCore, asset: &str) -> crate::assets::asset::PlotNeed {
+    let entry = core.allocator.registry.get(asset).unwrap();
+    match super::parcel_need(entry, LandUse::IndustrialLow) {
+        Some(super::ParcelNeed::Generated(plots)) => plots.layout_need(PlotChoice::NONE).unwrap(),
+        _ => panic!("{asset}: a generated plot"),
+    }
+}
+
+/// Item 5 of round P13n: a factory built before the yard (its recipe rectangle round P13t's, the
+/// first rung) is posed at a load from its saved rectangle by the new recipe where the larger
+/// rectangle still lies in its built parcel (`rect_stands_in`, the exact test
+/// `generated_plot_stands` makes; 21.3, "A recipe's change and standing plots"), else broken and
+/// cleared by the missing-asset path. On the fixture's industrial land the plot the book gave the
+/// old rectangle holds the machinery factory's new one (it changes in place) and not the food
+/// factory's (the larger rectangle from the saved corner leaves that joined plot: it is cleared);
+/// on a parcel exactly the old rectangle both are cleared.
+#[test]
+fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
+    use crate::simulation::parcels::book::tests::block_at;
+    use crate::simulation::parcels::joined::PlotRequest;
+    use crate::simulation::parcels::place::SavedSite;
+    use crate::simulation::parcels::plot::rect_stands_in;
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit_room};
+    // round P13t's first rungs, `W x D`
+    for (asset, (w, d), stands) in [
+        (MACHINERY, (53_459, 43_594), true),
+        (FOOD, (63_175, 48_750), false),
+    ] {
+        let core = slope_street(Vector2::ZERO, asset);
+        let need = first_need(&core, asset);
+        assert!(need.width > w && need.depth > d, "{asset}: the yard grows R");
+        let block = block_at(&core, 40.0, 30.0);
+        let book = &core.parcels;
+        let plot = (book.plot_for(block, &PlotRequest::for_rect(w, d, 0), LandUse::IndustrialLow))
+            .and_then(|plot| book.plot_to_build(block, &plot, LandUse::IndustrialLow))
+            .expect("the plot the old rectangle took");
+        // placed as the old recipe placed it: R found at the frontage, centred in its room
+        let saved = |polygon: &[[i64; 2]], front: &[bool]| {
+            let (mut rect, room) =
+                rect_fit_room(polygon, front, w, d, &mut RectScratch::default()).unwrap();
+            rect.along += (room - rect.along) / 2;
+            SavedSite::of(plot.origin, &rect)
+        };
+        // the built parcel's polygon is recorded in world millimetres
+        let o = plot.origin;
+        let world = |polygon: &[[i64; 2]]| -> Vec<[i64; 2]> {
+            polygon.iter().map(|p| [p[0] + o[0], p[1] + o[1]]).collect()
+        };
+        let site = saved(&plot.polygon, &plot.front);
+        assert_eq!(
+            rect_stands_in(&world(&plot.polygon), &site, &need),
+            stands,
+            "{asset}: the larger plot in the old one's joined plot"
+        );
+        // a parcel exactly the old rectangle: the larger one leaves it, the building is cleared
+        let exact = world(&[[0, 0], [w, 0], [w, d], [0, d]]);
+        let site = saved(&[[0, 0], [w, 0], [w, d], [0, d]], &[true, false, false, false]);
+        let old = crate::assets::asset::PlotNeed {
+            width: w,
+            depth: d,
+            ..need
+        };
+        assert!(rect_stands_in(&exact, &site, &old));
+        assert!(!rect_stands_in(&exact, &site, &need), "{asset}: cleared");
+    }
+}
+
+/// The analysis of round P13n (the user's picture of the food factory's rear on piers over a
+/// falling grass slope): each factory on the fixture street with the ground falling behind it
+/// (10 %, 20 % and the generated plot's limit), on its generated plot and on its authored lot
+/// (the zoning lot `tests.rs`' hillside matrices use), the pad's height and the graded ground
+/// against it, metres: at the box's face away from the dock (the food factory's pillars stand on
+/// it) and at the box's back face, at its middle and 1, 2, 4 and 8 m out.
+///
+/// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::industry_tests::factory_rear_ground_record --exact --ignored --nocapture`
+#[test]
+#[ignore = "PARCEL-13 P13n record of the ground behind the factories"]
+fn factory_rear_ground_record() {
+    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::simulation::buildings::allocator::entrance::building_local_xz_pos;
+    use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
+    for asset in FACTORIES {
+        let flat = slope_street(Vector2::ZERO, asset);
+        let entry = flat.allocator.registry.get(asset).unwrap();
+        let Some(Ok(AssetPlots::Industry(plot))) = entry.plots.as_ref().map(|p| p.as_deref()) else {
+            panic!("{asset}: the industry recipe");
+        };
+        let layout = *plot.layout();
+        let [a0, b0, a1, b1] = layout.building();
+        // the face away from the dock, outward along `a`
+        use crate::simulation::parcels::plot::industry::DockFace;
+        let dock_right = layout.docks().any(|d| d.face == DockFace::Right);
+        let (side_a, out) = if dock_right { (a0, -1) } else { (a1, 1) };
+        let rays: [([i64; 2], [i64; 2]); 2] =
+            [([side_a, (b0 + b1) / 2], [out, 0]), ([(a0 + a1) / 2, b1], [0, 1])];
+        let frontage = entry.manifest.building_frontage_forward();
+        for percent in [10u32, 20, 27] {
+            let gradient = Vector2::new(0.0, -(percent as f32) / 100.0);
+            for (kind, placed) in [("generated", true), ("authored", false)] {
+                let mut core = slope_street(gradient, asset);
+                let index = if placed {
+                    super::plot_tests::place_generated(
+                        &mut core,
+                        asset,
+                        LandUse::IndustrialLow,
+                        Default::default(),
+                    )
+                } else {
+                    let tangent = super::super::super::BuildingAllocator::sample_tangent_on_edge(
+                        &core.region_graph,
+                        0,
+                        0.5,
+                    );
+                    let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
+                    place_kind_at(&mut core, asset, 0, 0.0, side, None)
+                };
+                let Ok(index) = index else {
+                    eprintln!("P13N_REAR {asset} {kind} falling {percent} %: {index:?}");
+                    continue;
+                };
+                let building = core.allocator.buildings[index].clone();
+                let surface = GradedSurface {
+                    terrain: &core.heightmap,
+                    roadbed: &core.transit_network.roadbed,
+                    sites: &core.allocator,
+                    query_index: None,
+                };
+                let pad = building.support_height_m;
+                let mut line =
+                    format!("P13N_REAR {asset} {kind} falling {percent} %: pad {pad:.2};");
+                for (name, (start, dir)) in ["side", "back"].iter().zip(rays) {
+                    line += &format!(" {name}");
+                    for metres in [0i64, 1, 2, 4, 8] {
+                        let p = [
+                            start[0] + dir[0] * 1000 * metres,
+                            start[1] + dir[1] * 1000 * metres,
+                        ];
+                        let [x, z] = layout.local_m(p);
+                        let w = building_local_xz_pos(&building, [x, 0.0, z], frontage);
+                        let ground = surface.ground_height_at(
+                            f64::from(w.x),
+                            f64::from(w.y),
+                            &mut QueryScratch::default(),
+                        );
+                        line += &format!(" {:.2}", ground - f64::from(pad));
+                    }
+                    line += ";";
+                }
+                eprintln!("{line}");
+            }
+        }
     }
 }

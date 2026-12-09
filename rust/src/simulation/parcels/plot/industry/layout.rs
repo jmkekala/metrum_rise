@@ -9,10 +9,11 @@ use super::super::court::{Court, across, court_depth, court_extent, court_size, 
 use super::super::shops::{
     AISLE_MM, BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_REACH_MM, LANE_MM, ShopSurface,
 };
-use super::super::{
-    BAND_CLEARANCE_MM, DriveSide, PlotForm, REAR_GAP_MM, Refusal, SIDE_GAP_MM, Walk,
+use super::super::{BAND_CLEARANCE_MM, DriveSide, PlotForm, Refusal, SIDE_GAP_MM, Walk};
+use super::{
+    APRON_MM, APRON_REACH_MM, GATE_OFFSET_MM, IndustryInputs, TRUCK_LEAD_MM, TURN_ENVELOPE_MM,
+    back_yard,
 };
-use super::{APRON_REACH_MM, GATE_OFFSET_MM, IndustryInputs, TRUCK_LEAD_MM, TURN_ENVELOPE_MM};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
 
@@ -131,9 +132,10 @@ impl IndustryLayout {
     ///    or beside a front lane on the main door's side); then the court's right end kept at or
     ///    left of the box's right end when the right face has a door, and its left end at or
     ///    right of the box's left end when the left face has one. `R` runs 2 m beyond the least
-    ///    and the greatest of the box, the court, a front lane and each apron's far side
-    ///    ([`APRON_REACH_MM`] from its door); `D` is `Fs + d + 3,000`, or 2 m behind a yard
-    ///    reaching further back.
+    ///    and the greatest of the box with its [`APRON_MM`] apron on each side, the court, a front
+    ///    lane and each side yard's far side ([`APRON_REACH_MM`] from its door); `D` is `Fs + d`,
+    ///    the back yard (`back_yard`) and 2 m, or 2 m behind a side yard reaching further back
+    ///    (round P13n).
     ///
     /// Integers only; O(1). The first rung of the ladder ([`Self::of_form`] at byte 0).
     pub fn make(factory: &IndustryInputs) -> IndustryLayout {
@@ -199,7 +201,8 @@ impl IndustryLayout {
         for [_, lb] in factory.sides.iter().flatten() {
             front_gap = front_gap.max(yard_from + half_envelope + b0 - lb);
         }
-        let (mut lo, mut hi) = (court.min(0), (court + court_w).max(w));
+        // the apron along each side face (a side yard reaches further)
+        let (mut lo, mut hi) = (court.min(-APRON_MM), (court + court_w).max(w + APRON_MM));
         if let Some((l0, l1)) = lane {
             (lo, hi) = (lo.min(l0), hi.max(l1));
         }
@@ -213,7 +216,8 @@ impl IndustryLayout {
         let margin = SIDE_GAP_MM.max(BAND_CLEARANCE_MM);
         let p0 = margin - lo;
         let width = p0 + hi + margin;
-        let mut depth = front_gap + d + REAR_GAP_MM;
+        // the back yard behind the box, and 2 m of land behind it
+        let mut depth = front_gap + d + back_yard(form) + margin;
         for [_, lb] in factory.sides.iter().flatten() {
             depth = depth.max(front_gap + lb - b0 + half_envelope + margin);
         }
@@ -396,25 +400,53 @@ impl IndustryLayout {
         self.doors.iter().flatten().count()
     }
 
-    /// The paved surfaces (step 7) in a fixed order, those of zero area left out: the court's
-    /// (the shop recipe's: each aisle, each column, the front path, the porch); then for each
-    /// dock in [`IndustryLayout::docks`]' order its lane (asphalt, a setback surface over `b in
-    /// [0, RUN]`, on the pad over `[RUN, end]`) and a side face's yard (asphalt on the pad, named
-    /// `apron`). O(columns); writes into `out` (cleared).
+    /// The yard (step 7, round P13n): one rectangle of asphalt on the pad, `[lo, f, hi, E]`,
+    /// from the street side of the court's rows `f` to the back yard's far side `E` (the box's
+    /// back face and `back_yard`), across from the least to the greatest end of every paving
+    /// and of the box with its [`APRON_MM`] apron on each side face. It holds the box itself, so
+    /// every face and every door, stated or not, stands on paving. O(columns).
+    pub fn yard(&self) -> [i64; 4] {
+        let [x0, _, x1, back] = self.building();
+        let (mut lo, mut hi) = (x0 - APRON_MM, x1 + APRON_MM);
+        let [c0, first_row, c1, _] = self.court();
+        (lo, hi) = (lo.min(c0), hi.max(c1));
+        for dock in self.docks() {
+            let [l0, _, l1, _] = dock.lane;
+            let [y0, _, y1, _] = dock.yard.unwrap_or(dock.lane);
+            (lo, hi) = (lo.min(l0).min(y0), hi.max(l1).max(y1));
+        }
+        [lo, first_row, hi, back + back_yard(self.form)]
+    }
+
+    /// The paved surfaces (step 7) in a fixed order, none overlapping, those of zero area left
+    /// out: the setback surfaces over `b in [0, RUN]` (the court's aisles, the shop recipe's,
+    /// then each dock's lane, in [`IndustryLayout::docks`]' order); the asphalt on the pad, named
+    /// `yard`: the union of the court's asphalt on the pad (each aisle, each column, a cross
+    /// aisle), each dock's lane on the pad and side face's turning yard, and the yard
+    /// ([`Self::yard`]), less the concrete, cut by `cover`; the concrete: the front path and the
+    /// porch (the shop recipe's). One connected paved area reaching the street at every gate (the
+    /// user's rule of 2026-12-09). O(columns^2 log columns); writes into `out` (cleared).
     pub fn surfaces(&self, out: &mut Vec<ShopSurface>) {
+        use SiteSurfaceMaterial::Asphalt;
         out.clear();
+        let (mut asphalt, mut concrete) = (vec![self.yard()], Vec::new());
         let mut push = |rect: [i64; 4], material, setback, name| {
-            if rect[0] < rect[2] && rect[1] < rect[3] {
-                out.push(ShopSurface {
-                    rect,
-                    material,
-                    setback,
-                    name,
-                });
+            if rect[0] >= rect[2] || rect[1] >= rect[3] {
+                return;
+            }
+            let surface = ShopSurface {
+                rect,
+                material,
+                setback,
+                name,
+            };
+            match (setback, material) {
+                (true, _) => out.push(surface),
+                (false, Asphalt) => asphalt.push(rect),
+                (false, _) => concrete.push(surface),
             }
         };
         self.court_plan().paving(self.door(), &mut push);
-        use SiteSurfaceMaterial::Asphalt;
         let run = self.run();
         for dock in self.docks() {
             let [l0, _, l1, end] = dock.lane;
@@ -424,6 +456,16 @@ impl IndustryLayout {
                 push(yard, Asphalt, false, "apron");
             }
         }
+        let holes: Vec<[i64; 4]> = concrete.iter().map(|s| s.rect).collect();
+        let mut pieces = Vec::new();
+        cover(&asphalt, &holes, &mut pieces);
+        out.extend(pieces.into_iter().map(|rect| ShopSurface {
+            rect,
+            material: Asphalt,
+            setback: false,
+            name: "yard",
+        }));
+        out.extend(concrete);
     }
 
     /// The door way (step 8, the shop recipe's): along the front path and down the aisle nearest
@@ -437,4 +479,61 @@ impl IndustryLayout {
     pub fn stop_way(&self, i: u8) -> [[i64; 2]; 5] {
         self.court_plan().stop_way(i, self.door())
     }
+}
+
+// The union of the rectangles `paved` less those of `holes`, as rectangles none overlapping, into
+// `out` (cleared), in a fixed order (by `b`, then `a`): cut into slabs at every `b` an edge of
+// either lies on; in each slab the runs along `a` the paved rectangles spanning it cover, joined
+// where they touch, less the holes spanning it; a run carried on from the slab before while its
+// ends are the same. Exact, integers; O(n^2 log n) for `n` rectangles in all (boundary work: a
+// placement, a load or a publication).
+fn cover(paved: &[[i64; 4]], holes: &[[i64; 4]], out: &mut Vec<[i64; 4]>) {
+    out.clear();
+    let mut cuts: Vec<i64> = (paved.iter().chain(holes))
+        .flat_map(|r| [r[1], r[3]])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let spanning = |rects: &[[i64; 4]], b0: i64, b1: i64| -> Vec<(i64, i64)> {
+        let mut spans: Vec<(i64, i64)> = (rects.iter())
+            .filter(|r| r[0] < r[2] && r[1] <= b0 && b1 <= r[3])
+            .map(|r| (r[0], r[2]))
+            .collect();
+        spans.sort_unstable();
+        spans
+    };
+    // the rectangles still growing: [a0, b0, a1, b1]
+    let mut open: Vec<[i64; 4]> = Vec::new();
+    for slab in cuts.windows(2) {
+        let (b0, b1) = (slab[0], slab[1]);
+        let mut runs: Vec<(i64, i64)> = Vec::new();
+        for (a0, a1) in spanning(paved, b0, b1) {
+            match runs.last_mut() {
+                Some(last) if a0 <= last.1 => last.1 = last.1.max(a1),
+                _ => runs.push((a0, a1)),
+            }
+        }
+        for (h0, h1) in spanning(holes, b0, b1) {
+            runs = (runs.into_iter())
+                .flat_map(|(a0, a1)| [(a0, a1.min(h0)), (a0.max(h1), a1)])
+                .filter(|&(a0, a1)| a0 < a1)
+                .collect();
+        }
+        let mut next = Vec::with_capacity(runs.len());
+        for rect in open.drain(..) {
+            if runs.contains(&(rect[0], rect[2])) {
+                next.push([rect[0], rect[1], rect[2], b1]);
+            } else {
+                out.push(rect);
+            }
+        }
+        for &(a0, a1) in &runs {
+            if !next.iter().any(|r| (r[0], r[2]) == (a0, a1)) {
+                next.push([a0, b0, a1, b1]);
+            }
+        }
+        open = next;
+    }
+    out.append(&mut open);
+    out.sort_unstable_by_key(|r| (r[1], r[0]));
 }

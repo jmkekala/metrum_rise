@@ -13615,12 +13615,36 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    must start where the door is, to the bit).
 8. **The border** (world rows; laid at publication as today's yards, kind `low`: the user,
    2026-12-08, the low hedge until a fence is modelled). Built in round P13d
-   ([21.15](#2115-as-built-round-p13d)). For each polygon edge from its smallest vertex:
+   ([21.15](#2115-as-built-round-p13d)). For each row line from the one holding the smallest
+   vertex (`plot/border.rs` `border_lines`; round P13o):
+   - *one row for a line*: an edge under a metre (it holds no row of its own) that goes on in one
+     line with the edge before it (its vertex within the lattice rounding of the line through its
+     two neighbours, `cross^2 <= 2 |e|^2`, going on forwards, the same frontage) is part of that
+     edge's row, or of the edge after it when none goes before it in line: a joined plot's 5 mm
+     seam pieces. Two edges of a metre or more in line stay two rows, split at their vertex, where
+     a neighbour's shared stretch may begin (one row over both breaks the hand-over below: a
+     rebuilt neighbour's pitch no longer meets the handed modules at the vertex);
    - a *street* edge, one on a street edge or a curb return of a block under the parcel (the
      plot's frontage test by geometry, `check::road_edge_flags`, read from the roads as they stand
      when the border is laid): a row on the edge moved 750 inward (the normal's offset rounded to
      the millimetre by an integer square root, halves away from zero, as 18.1's second term); "the
      smallest vertex" is the lowest `x`, then `y`;
+   - *a corner* (round P13o): a run of edges each under a metre (a curb return's chords, which
+     lay nothing) between two rows of a metre or more, one of them a street row, turning left (a
+     convex corner): when both are street rows and the corner of their outer faces (their lines
+     moved 450 in: 750 less the low hedge's half width 300) lies strictly inside the plot, the two
+     rows run on to the corner of their lines and meet there in one joint; otherwise one street
+     row runs straight from the one row's end to the other's start (a chamfer: the hedge cuts the
+     corner as the sidewalk rounds it). The meeting point is the two lines' intersection rounded
+     to the millimetre; the point-in-polygon test is exact. At a square corner the rows meet
+     while the return's radius is at most 1.54 m and are chamfered beyond it (the painted town's
+     2 m return: a chamfer from the east row's end `[-55750, -57000]` to the north row's start
+     `[-57000, -55750]`, 1.77 m). The chamfer is under a metre, and the cut's least piece drops
+     it, only at corners sharper than about 85 degrees whose return radius lies in a narrow band
+     (60 degrees: 0.90 to 1.33 m; 45 degrees: 0.73 to 1.29 m): there the rows' ends stay under a
+     metre apart, the largest gap a corner can still show. A run between a street row and a side
+     line (a street gone beside a corner parcel) is chamfered from the street row's end to the
+     side line's vertex;
    - any other edge: a row on the line, split into stretches; **a stretch is laid unless a
      standing built parcel with a generated plot lies across it**: an edge of that parcel on the
      same line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
@@ -13641,9 +13665,15 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      corners. Each row is laid by `plan_row` with the `YARD_SHARE_M` net against a hedge alongside,
      the border's own rows aside, and a hedge on the row's own line counted only within a quarter
      of a module (`plan_row_beside`: a row meeting a neighbour's end to end at a corner overlaps
-     its corner fill instead of leaving a gap). A border row's end joins only a hedge on its own
-     half of the row (round P13k): a row shorter than two snaps, such as a 1.2 m edge between
-     collinear edges, never has both ends close on one point.
+     its corner fill instead of leaving a gap), and a hedge off the row's line counted only where
+     its module's centre lies across the row's span as given (round P13o: a parallel row 1.2 m
+     off that runs away from this one past a shared corner, its first module reaching past the
+     corner by its joint's fill, took this row's first module). A border row's end joins only a
+     hedge on its own half of the row (round P13k): a row shorter than two snaps, such as a 1.2 m
+     edge between collinear edges, never has both ends close on one point; nor one further out
+     than its own end by more than 5 cm (round P13o: a row's end stands where its line ends, and
+     a hedge crossing the line further on is another plot's, as the food factory's side row 1.2 m
+     past a shop's corner was).
    - **At removal** a yard's modules standing on a side or rear line of a standing built parcel
      with a generated plot (a module's centre within 5 cm of that parcel's edge, running with it,
      within its extent; read from the standing neighbours, since the removed parcel has left the
@@ -13898,6 +13928,21 @@ departure is listed in [21.14](#2114-as-built-round-p13g1) with its numbers.
 generated plots, with no stage that places an authored yard by recipe. The loading doors decide
 the delivery as for shops: no loading door, no dock, the kerb stop.
 
+**Decided (the user, 2026-12-09): the yard is paved front and back, and every door on asphalt.**
+"the asphalt yard of the industrial should be larger. there is lot open green space and i think
+the asphalt should be on the front and the backyard. even if there are no door at the back. also,
+each door should have asphalt"; and of the same yard: "the front- and backyard should be connected
+with the asphalt of course. no asphalt should be island in any building". **The rule (the user's,
+2026-12-09): every paved surface of a factory's plot is part of one connected paved area that
+reaches the street at its gates**: the front yard, the workers' court, the truck's lane and
+turning yard, the back yard and the apron along every face share edges (a shared edge, not a
+touching corner); the front and the back yard are joined along the loading door's side by the
+side yard's whole width (16.475 m from the door, a truck's), along the other side by the apron
+(2,000); no strip of ground narrower than 2,000 (the land the border's hedge stands in) lies
+between two paved pieces. Built in round P13n (step 7 below; the test
+`every_form_of_every_factory_is_paved_as_one_area` holds it on every form of both factories and
+their mirrors).
+
 **Inputs**, each read once (`IndustryInputs::read`):
 
 1. *The building box* `[A0, A1] x [B0, B1]`: 21.3's input 1. `w = A1 - A0`, `d = B1 - B0`.
@@ -13929,7 +13974,10 @@ an aisle 6,000, a column 5,000, at most five rows, the setback run `RUN = 3,750`
 `8,450` (its half 4,225), `min_gate` 4.0 m, the least bay 3.0 by 8.0 m and `turn_at_gate` false;
 from them the apron's reach from its door `APRON_REACH = 8,000 + 4,250 + 4,225 = 16,475` and the
 gate's offset from the door `GATE_OFFSET = 8,000 + 4,250 = 12,250`; 2,000 of land beyond every
-yard (the pad's tie-in inset).
+yard (the pad's tie-in inset). Round P13n's yard: the apron along a side face no side yard
+stands beside `APRON = 2,000`; the back yard `Y_s = max(4,500 - 2,000 s, 2,000)` behind the box
+at the setback run's step `s` (4,500 the truck lane's width; each 2 m step of the run takes 2 m
+of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron's width).
 
 **Steps** (`IndustryLayout::make` for 1 to 3 and 5 to 8, `plot_industry_on` for 4):
 
@@ -13943,9 +13991,10 @@ yard (the pad's tie-in inset).
    main door's side) and a front lane's ends. Then with a right door `x_c = min(x_c, w - court)`,
    with a left door `x_c = max(x_c, 0)`: the court stays in front of the box, off the face an
    apron stands beside. With `lo` the least and `hi` the greatest of `0`, `w`, the court's ends, a
-   front lane's ends, the left door's `x_l - 16,475` and the right door's `x_r + 16,475`: `p0 =
-   2,000 - lo`, `W = p0 + hi + 2,000`, `D = max(Fs + d + 3,000, Fs + b_l - B0 + 4,225 + 2,000` for
-   each side door`)`; the asset's origin `p = p0 - A0`, `q = Fs - B0`. No search.
+   front lane's ends, the left door's `x_l - 16,475` and the right door's `x_r + 16,475`, and the
+   box's ends with the apron, `-2,000` and `w + 2,000` (round P13n): `p0 = 2,000 - lo`, `W = p0 +
+   hi + 2,000`, `D = max(Fs + d + Y_s + 2,000, Fs + b_l - B0 + 4,225 + 2,000` for each side
+   door`)`; the asset's origin `p = p0 - A0`, `q = Fs - B0`. No search.
 4. **The rectangle.** 21.3's step 1 with `W x D`: `rect_fit_room`, `R` centred in its room, the
    odd unit at the frame's high-`t` end; none: `NoFit`.
 5. **The court.** The shop recipe's step 5 (places, their anchors, a car Driveway `aisle` a group).
@@ -13966,12 +14015,29 @@ yard (the pad's tie-in inset).
      The truck backs into the bay from the aisle point and leaves forward the way it came;
    - *on the left face*: the mirror: the bay `[a_l - 8,000, .., a_l, ..]`, forward `+a`, `g = a_l -
      12,250`, the yard `[a_l - 16,475, b - 4,225, A0', b + 4,225]`.
-7. **The paving**, in this order, none overlapping: the court's (the shop recipe's step 7: the
-   aisles, the columns, the front path, the porch); then for each dock in step 6's order its lane
-   (asphalt, a setback surface over `[0, RUN]`, on the pad over `[RUN, end]`, `end` the door's `b`
-   on the front face, `b - 4,225` on a side) and a side face's yard (asphalt on the pad,
-   `apron`). Every pad surface lies at least `RUN` from the street line and 2,000 inside `R`'s
-   sides and back.
+7. **The paving** (round P13n), none overlapping, in this order:
+   - *the setback surfaces*, asphalt over `[0, RUN]`: each court aisle's with its own gate (the
+     shop recipe's), then each dock's lane, in step 6's order;
+   - *the yard*, asphalt on the pad, named `yard`: the union of the court's asphalt on the pad
+     (each aisle over `[RUN, Fs - 1,200]`, or from the cross aisle's back with one gate; each
+     column from its first row; the cross aisle), each dock's lane on the pad (`[RUN, end]`, `end`
+     the door's `b` on the front face, `b - 4,225` on a side), each side face's turning yard, and
+     **the yard rectangle** `[lo, f, hi, E]`: from `f`, the street side of the court's first row
+     (`Fs - 1,250 - 2,500 r`: the run with own gates, behind the cross aisle with one), to `E`,
+     the box's back face and `Y_s`; across from the least to the greatest end of the box with its
+     apron on each side face, the court, the lanes and the side yards (step 3's `lo` and `hi`).
+     It holds the box itself, so every face and every door of the model, stated or not, a door
+     recessed behind the box's face too, opens on asphalt; less the concrete below, cut into
+     rectangles by slabs (`cover`: cut at every `b` an edge lies on; in each slab the runs along
+     `a` the asphalt covers, joined where they touch, less the concrete; a run carried on into the
+     next slab while its ends are the same; ordered by `b`, then `a`);
+   - *the concrete*: the front path and the porch (the shop recipe's).
+
+   Every pad surface lies at least `RUN` from the street line and 2,000 inside `R`'s sides and
+   back. The whole is one connected paved area that reaches the street at the gates (the user's
+   rule above). The ground left: the front strip `[0, RUN]` between the setback ramps (the
+   border's hedge and the ramps), 2,000 of land inside `R`'s sides and back, and with one gate
+   the band from the run to `f` beside the cross aisle and the lane.
 8. **The ways**: the shop recipe's step 8 (along the front path and down the nearest aisle). A
    way's door point is the main entrance's own position, not its millimetre reading (round
    P13g2, as the shop recipe's).
@@ -13982,7 +14048,8 @@ Anchors in a fixed order: the main entrance (the building's own), the car Drivew
 freight Driveways `gate` in step 6's order, the places `0 .. m`, the bays `dock` in the same order.
 
 **Bounds.** Steps 1 to 3, 5, 6 and 8 `O(1)` (the door's aisle `O(g)`, at most two docks); step 7
-`O(c)`; step 4 one `rect_fit_room`, growth's legality test as for houses and shops; step 9 as 21.3's.
+`O(c^2 log c)` (the slabs; boundary work at a placement, a load or a publication, never in
+growth's legality test); step 4 one `rect_fit_room`, growth's legality test as for houses and shops; step 9 as 21.3's.
 No search but step 4's, no retry.
 
 **Floats.** Four reads (the box, the main door, the loading doors, the walls of the walk test) and
@@ -13993,12 +14060,14 @@ recipe's `ShopSite`.
 slope as the shop recipe's above).
 
 **The two factories** (metres; the pad is the hull of the box and every pad surface, 18.3's rule;
-the authored pad is today's `required_flat_support_footprint_local` on the authored lot):
+the authored pad is today's `required_flat_support_footprint_local` on the authored lot; round
+P13n's yard, the first rung; round P13g1's `R` and pad were 53.459 x 43.594 and 49.459 x 36.844
+for the machinery factory, 63.175 x 48.750 and 59.175 x 42.000 for the food factory):
 
-| Factory | Box `w x d` | `m` | Court `c x r` | `Fs` | `R` | Dock | Yard from the face | Pad: generated, authored |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `machinery_factory_1` | 32.968 x 25.594 | 4 | 1 x 4 | 15.000 | 53.459 x 43.594 | right face; door 0.016 outside it, 12.194 behind the front face; gate 12.25 beyond the door | 16.491 x 8.450 | 49.459 x 36.844; 47.984 x 30.000 |
-| `food_processing_factory_1` | 42.600 x 28.250 | 10 | 2 x 5 | 17.500 | 63.175 x 48.750 | left face; door 0.100 outside it, 12.625 behind the front face; gate 12.25 beyond the door | 16.575 x 8.450 | 59.175 x 42.000; 56.300 x 29.425 |
+| Factory | Box `w x d` | `m` | Court `c x r` | `Fs` | `R` | Dock | Side yard from the face | Yard `[lo, f, hi, E]` in `R` | Pad: generated, authored |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `machinery_factory_1` | 32.968 x 25.594 | 4 | 1 x 4 | 15.000 | 55.459 x 47.094 | right face; door 0.016 outside it, 12.194 behind the front face; gate 12.25 beyond the door | 16.491 x 8.450 | 2.000, 3.750, 53.459, 45.094 | 51.459 x 41.344; 47.984 x 30.000 |
+| `food_processing_factory_1` | 42.600 x 28.250 | 10 | 2 x 5 | 17.500 | 65.175 x 52.250 | left face; door 0.100 outside it, 12.625 behind the front face; gate 12.25 beyond the door | 16.575 x 8.450 | 2.000, 3.750, 63.175, 50.250 | 61.175 x 46.500; 56.300 x 29.425 |
 
 **Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
 stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset
@@ -17234,3 +17303,347 @@ grocery's own-gate forms in two pieces (21.4). The doors pack's row house has no
 its facts (the model's ledger holds one ring). A populated day on the doors pack was not run (no
 such fixture exists; every town of the suite registers the frozen pack, which states one door an
 asset, so every town's products are unchanged).
+
+### 21.26 As built: round P13n
+
+**Status (round P13n, 2026-12-09, branch `parcel-13n`, for review; numbered after 21.24, the
+coordinator renumbers at the merge if needed).** A factory's generated plot is paved front and
+back: one rectangle of asphalt from the court's rows over the building to a back yard behind it,
+across the box with a 2 m apron on each side face, the court, the lane and the turning yard; every
+paved surface of the plot one connected area reaching the street at the gate. 21.4's industry
+recipe states the rule (the user's two decisions of 2026-12-09, step 7). Paths are under
+`rust/src/`.
+
+**The user's words (2026-12-09, after playing the build):** "also, the asphalt yard of the
+industrial should be larger. there is lot open green space and i think the asphalt should be on
+the front and the backyard. even if there are no door at the back. also, each door should have
+asphalt"; and "about the factory yard. the front- and backyard should be connected with the
+asphalt of course. no asphalt should be island in any building".
+
+**The analysis, before the change** (the first rung; `factory_yard_record`, debug, run on the
+branch point's code and after; areas in m2; "under the box" is paving inside the building box,
+"green" is `R` less the box and the paving outside it):
+
+| Factory | `R`, m | Paved outside the box | Paved under the box | Green | Pad extent, m | Pad hull |
+| --- | --- | --- | --- | --- | --- | --- |
+| `machinery_factory_1`, before | 53.459 x 43.594 (2,330.5) | 389.0 | 1.8 (porch) | 1,097.8 | 49.459 x 36.844 | 1,665.9 |
+| `machinery_factory_1`, after | 55.459 x 47.094 (2,611.8) | 1,323.1 | 843.8 (the box) | 444.9 | 51.459 x 41.344 | 2,127.5 |
+| `food_processing_factory_1`, before | 63.175 x 48.750 (3,079.8) | 499.1 | 6.2 (porch) | 1,377.2 | 59.175 x 42.000 | 2,277.6 |
+| `food_processing_factory_1`, after | 65.175 x 52.250 (3,405.4) | 1,680.6 | 1,203.5 (the box) | 521.4 | 61.175 x 46.500 | 2,844.6 |
+
+Before, the own-gate form's paving was two islands in grass (the court with its front path, and
+the lane with the turning yard: `paving_parts` 2 on every own-gate form of both factories, 1 on
+the one-gate forms, where the cross aisle joined them); nothing behind the box, nothing beside it
+but the side yard; the pad's back and far side were the box's faces. Doors of the model's facts
+on grass: the machinery factory's `stores` service door on the front face 2.9 m past the court's
+end (its `staff` door stands in the side yard), the food
+factory's `stair` entrance and `west`, `rear`, `front_wing` and `back_wing` service doors and
+its `east_porch` entrance (all but `west` recessed 2.8 to 11.1 m behind the box's faces, between
+its wings and under the upper storey's overhang).
+
+**The picture of the food factory's rear (the user's third picture).** The piers are the model's
+own: four concrete pillars, 0.406 m square, carrying the upper storey over the east end's open
+porch (`tehdas_brick_gable` `build.py`, `PILLAR_*`; the porch holds the `east_porch` entrance
+and windows of the lower floor), standing on the box's face away from the dock. The game puts no
+support under a pad: the box lies inside the pad, and its ground is level. What made them read as
+legs over a slope is the ground beside them: the pad ended at the box's face, and the 1:2 bank
+fell from there. On the fixture street with the ground falling behind the site
+(`factory_rear_ground_record`, the graded ground against the pad's height at the box's face away
+from the dock and at its back face, at the face and 1, 2, 4 and 8 m out, metres):
+
+| Ground falling 20 % across | At the side face, 0 / 1 / 2 / 4 / 8 m | At the back face, 0 / 1 / 2 / 4 / 8 m |
+| --- | --- | --- |
+| Food factory, authored lot | -0.06 / -0.50 / -1.00 / -2.00 / -4.00 | -0.03 / -0.50 / -1.00 / -2.00 / -4.00 |
+| Food factory, generated before | the pad ended at the face, as the authored (not run: the record is this round's) | the same |
+| Food factory, generated now | 0.00 / 0.00 / -0.03 / -1.00 / -3.00 | 0.00 / 0.00 / 0.00 / 0.00 / -1.75 |
+
+The machinery factory reads the same (authored -0.50 at 1 m on both faces; now level for 2 m at
+the side and 4.5 m behind). So the authored site did the same: the generated plot left the rear
+no worse supported than the authored one, and no defect of the support solve was found. Now the
+apron and the back yard are level asphalt at the pad's height: the pillars stand on paving with
+2 m of it beyond them, the porch is paved (the yard holds the box), and the bank starts 2 m out
+at the side and 4.5 m out behind.
+
+**The yard's rule and sizes** (21.4 steps 3 and 7; `plot/industry.rs` `APRON_MM`,
+`BACK_YARD_MM`, `back_yard`; `plot/industry/layout.rs` `IndustryLayout::yard`, `surfaces`,
+`cover`):
+
+- *The yard rectangle* `[lo, f, hi, E]`, asphalt on the pad: from the street side of the court's
+  first row (the run with own gates; behind the 6 m cross aisle with one gate) to the back yard's
+  far side; across from the least to the greatest end of the box with its 2,000 apron on each
+  side face, the court, the lanes and the side yard. It holds the box: every wall and every door,
+  stated in the manifest or not, recessed or not, stands on asphalt.
+- *The apron* 2,000 (`APRON_MM`): a door's landing and more; the side gap's and the pad's tie-in
+  inset's width. On the loading door's side the side yard reaches 16.475 m from the door and the
+  yard runs it back to the back yard, a truck's width and more, so the front and back yards are
+  joined along that side by the side yard's whole width; on the other side by the apron.
+- *The back yard* `Y_s = max(4,500 - 2,000 s, 2,000)`: 4,500 (the truck lane's width) behind the
+  box at the setback run's first step; each 2 m step of the run takes 2 m of it, down to the
+  apron's width (*for review*: 4.5 m starts from the lane's width, as the brief asked; it steps
+  down so the slope ladder's deeper rungs deepen `R` by 1,000 to 2,000 more than before instead of
+  3,500, which keeps the food factory's 7.75 m one-gate rung inside the fixture's parcel and its
+  along-street bar met). The rear gap of 3,000 becomes `Y_s + 2,000`: `R` 3.5 m deeper on the
+  first rung.
+- *The paving*: the setback surfaces as before (each court aisle's with its own gate, each lane's,
+  `[0, RUN]`); the asphalt on the pad, the union of the court's, the lanes', the turning yards' and
+  the yard rectangle, less the concrete, cut into rectangles none overlapping by `cover` (slabs at
+  every `b` an edge lies on, runs along `a` joined where they touch, carried on while their ends
+  hold; six pieces for each factory's first rung), named `yard`; then the front path and the porch,
+  concrete. Before, the court's pieces were named `aisle pad`, `places` and `cross aisle`, the
+  lane's `lane pad` and the turning yard `apron`; nothing reads the names but the tests. The
+  places', the bay's and the Driveways' anchors, the ways and the truck's way are unchanged.
+- *The rule, a test*: `every_form_of_every_factory_is_paved_as_one_area` (`plot/industry/tests.rs`):
+  for every form of both factories and their mirrors, the paving's rectangles joined by shared
+  edges of positive length (a touching corner joins nothing) are one part, the gate's point is
+  paved, and no strip of ground narrower than 2,000 lies between two paved pieces facing each
+  other (the strip's rectangle not covered by paving); it fails on the branch point (two parts on
+  each own-gate form) and passes now.
+- *The ground left*: the front strip `[0, RUN]` between the ramps (the border's hedge and the
+  setback ramps), 2,000 of land inside `R`'s sides and back, and with one gate the band from the
+  run to the court's first row beside the cross aisle and the lane (6 m deep: the climbing
+  street's seam rule, below).
+
+**The proofs.** Every place, the dock, the gates and the truck's way keep their rules: the lot
+proof's stage A geometry on every form of both factories (`every_form_of_every_factory_is_laid_and_proven`,
+now also asserting the box on paving) and the game's proofs on every rung flat and at every limit
+(`every_rung_of_every_factory_stands_flat`, `every_factory_stands_on_its_slopes_and_is_refused_steeper`,
+`every_factory_stands_on_a_generated_plot_flat`): no rule of the court, the dock or the ladder
+changed; the first rung is tried first; the byte's meaning unchanged; format 137.
+
+**The slope limits** (`factory_form_record`, debug, before on the branch point's test binary and
+after; per cent, along / rising across / falling across; the next grade `SetbackRampTooSteep`
+everywhere but where named):
+
+| Form (`R`'s depth before and after, m) | Machinery before | Machinery after | Food before | Food after |
+| --- | --- | --- | --- | --- |
+| Own gates, run 3.75 (first rung; 43.594 / 47.094, 48.750 / 52.250) | 2 / 29 / 29 | 2 / 28 / 28 | 1 / 28 / 28 | 1 / 27 / 27 |
+| One gate, 3.75 (49.594 / 53.094, 54.750 / 58.250) | 10 / 27 / 27 | 10 / 26 / 26 | 8 / 26 / 26 | 8 / 25 / 25 |
+| One gate, 5.75 (51.594 / 53.094, 56.750 / 58.250) | 15 / 27 / 27 | 12 / 27 / 27 | 12 / 26 / 26 | 10 / 25 / 25 |
+| One gate, 7.75 (53.594 / 54.594, 58.750 / 59.750) | 20 / 27 / 27 | 14 / 26 / 26 | 16 / 26 / 26 | 12 / 25 / 25 |
+| One gate, 9.75 (55.594 / 56.594, 60.750 / 61.750) | 25 / 27 / 27 | 16 / 26 / 26 | the fixture's parcel holds none (`NoFit`) | none (`NoFit`) |
+| **The ladder** | **25 / 29 / 29** | **16 / 28 / 28** | **16 / 28 / 28** (across `SiteSupportTieInInvalid`) | **12 / 27 / 27** |
+
+**The bars of round P13t hold**: along, machinery 16 % against its authored 15 %, food 12 %
+against 11 %; across each loses one point (29 to 28 %, 28 to 27 %), within two. What limits them:
+along, the yard's front edge across the whole width behind the cross aisle is the pad's paving
+farthest along the street from the one gate (21.20's road-seam rule: the far end of the yard now
+lies the box's width and its apron from the gate, where the court's far end did before), so
+each 2 m step of the run buys 2 to 2.5 points instead of 5; across, the back yard (4.5 m deeper
+pad at the first rung) is what the falling and rising ground meets first. *What the user gives
+up on a slope*: factories no longer grow on streets climbing more than 16 % (machinery) and 12 %
+(food) where they reached 25 % and 16 %, and on ground falling or rising one point less steeply
+across. *Options not built (for review)*: with one gate the yard in front of the box's far part
+starting at the face less the apron instead of behind the cross aisle (green in front of the far
+part, as before, the along limits nearer round P13t's); or the back yard at the apron's width on
+every rung (the first rung's across limit as before).
+
+**The price list on industrial land** (`the_industry_recipe_price_list`, debug, run on the branch
+point's test binary and after, the pack at `PLOT_PACK`, the benchmark city's roads; the cut in
+force, 21.1 x 27.5 m, grain 2,000 m2; test blocks / city):
+
+| Factory | `R` before, after | Alone | Joined plots, valid | Joined at once | At once, alone or joined |
+| --- | --- | --- | --- | --- | --- |
+| `machinery_factory_1` | 53.459 x 43.594, 55.459 x 47.094 | 114 / 809 to 84 / 568 | 870 / 8,039 to 782 / 7,556 | 381 / 3,028 to 345 / 2,772 | 434 / 3,287 to 384 / 2,938 (-11.5 %, -10.6 %) |
+| `food_processing_factory_1` | 63.175 x 48.750, 65.175 x 52.250 | 48 / 228 to 36 / 161 | 673 / 6,702 to 628 / 6,268 | 305 / 2,443 to 281 / 2,286 | 328 / 2,494 to 299 / 2,320 (-8.8 %, -7.0 %) |
+
+Every layout placed on a parcel or a joined node checked by `check_site` (`failed 0` on all five
+cuts); every joined node took its plot. Industry's profile is unchanged (the smallest recipe
+rectangle is now 55.459 x 47.094 m; 21.14's recommendation, if the profile is put in force from
+the recipes, moves with it).
+
+**A standing factory** built before this round: at a load its layout is the new recipe's on its
+saved rectangle, from the same corner, where the larger `R` still lies in its built parcel (the
+exact `rect_stands_in`, `generated_plot_stands`; 21.3, "A recipe's change and standing plots"),
+else it is broken and cleared by the missing-asset path; no migration. On the fixture street the
+joined plot the book gave round P13t's rectangle holds the machinery factory's new one (it
+changes in place) and not the food factory's (cleared); on a parcel exactly the old rectangle
+both are cleared (`a_factory_built_before_the_yard_stands_where_its_larger_plot_fits`).
+
+**The running game** (`generated_industry_cases.rs`
+`a_painted_town_keeps_its_factories_on_generated_plots_and_supplies_them`, debug, run on the
+branch point's test binary and on this branch): the same factories (food 1 with 10 places,
+machinery 3 with 4), at most 7 cars parked at an hour's end, trucks at the docks food 5 and
+machinery 12, inputs delivered 3 and 9, outputs taken 2 and 3, on both: round P13g2's record
+after round P13s's merge; a save, a load and six hours beside the running game alike, the
+borders checked, an asset reload equal to the bit, 1 and 8 workers equal.
+
+**Changed expectations, with causes** (all the factory's larger plot):
+
+- `plot/industry/tests.rs`: both factories by coordinates (`R`, the box 2 m further in for the
+  machinery factory, every point with it, the yard and its pieces); the plain parcel's table; the
+  front door and no loading door no longer the shop recipe's plot to the bit (the court, the lane,
+  the bay and the ways the same moved by the apron; `R` 4 m wider and 3.5 m deeper); the corner's
+  gates (`R` centred in 8.541 m of room: 59,504.5 and 16,495.5 mm); the joined and larger parcels'
+  centring; `assert_layout` asserts the box on paving where it asserted no paving on the box.
+- `parcel_slot/industry_tests.rs` `LIMITS`: machinery 16 % along (one gate, 9.75 m) and 28 %
+  across, food 12 % along (one gate, 7.75 m) and 27 % across, both next `SetbackRampTooSteep`.
+- `vegetation_api/painted_land/yard_tests.rs` `KINDS`: the factories' across grades 28 and 27 %.
+
+**Found, not fixed (the border's).** Three town tests fail on this branch, each in the border
+check at the food factory's joined plot, which the larger rectangle changed:
+`generated_shop_cases.rs` `the_border_closes_its_corners_at_a_short_back_edge` and
+`a_painted_town_supplies_its_shops_and_factory_through_one_gate` (built id 0, edge 6 of 1.202 m:
+module centres 1.005 m apart, the 5 mm collinear seam edge between the plot's back row and the
+shop land's row on the same line), and `a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them`
+(after the asset reload, built id 0, edge 8: 1.387 m between module centres at the corner where
+that seam meets the plot's back side line). The plot: `[134500, -180000], [195000, -180000],
+[195000, -30000], [170005, -30000], [170005, -65495], [170005, -65505], [135707, -65505],
+[134505, -65505], [134500, -65505]`. The border's rows and joints (`plot/border.rs`,
+`vegetation_api/placement.rs`) are outside this round's scope and not changed; the factory's
+paving lies 2 m and more from that corner.
+
+**What the player sees.** A factory stands in one asphalt yard: the workers' court and the truck
+lane are part of it, the yard runs on round both sides of the building and 4.5 m behind it (less
+on a steep street's deeper forms, at least 2 m), and every door, the recessed ones and the porch
+under the food factory's pillars too, opens on asphalt. Grass is left in the strip along the
+street with the hedge, 2 m inside the hedge on the sides and the back, and on a climbing street a
+6 m band in front of the building beside the cross aisle. To try: paint industrial land with room
+for plots about 56 x 48 m (machinery) and 66 x 53 m (food processing).
+
+**Decided for review.** (1) The yard over the whole box (the building stands on asphalt, so a
+door recessed behind the box's face, five of the food factory's seven, opens on paving with no
+door read). (2) The apron 2 m. (3) The back yard 4.5 m, stepping down 2 m a step of the run to
+2 m. (4) The front yard from the court's first row (behind the cross aisle with one gate). (5)
+The pieces named `yard`. (6) The ground strip of the rule 2 m.
+
+**Left.** The border defect above. The one-gate band of grass in front of the far part (option
+above).
+
+### 21.27 As built: round P13o
+
+**Status (round P13o, 2026-12-09, branch `parcel-13o`, for review; numbered after 21.26, the
+coordinator renumbers at the merge if needed).** The border hedge of a generated plot closes at
+its corners: at a street corner the two street rows meet or are joined by a chamfer across the
+curb return, and the food factory's joined plot (round P13n) keeps its border whole at its 5 mm
+seam corner, so round P13n's three failing town tests pass unchanged. 21.3 step 8 states the
+rules. Authored yards keep their rows to the bit (every change is on a border row's path); the
+save's format is unchanged (only the yard records, as saved today). Paths are under `rust/src/`.
+
+**The user's words (2026-12-09, after playing the build):** "also, some minor thing it the
+hedge. in the corners (especially in the corners next to the sidewalks) there are caps at the
+corners" (gaps), with two pictures of a street corner.
+
+**The causes.**
+
+1. *The open street corner.* A curb return is frontage (21.15), a fan of chords: the painted
+   town's house-block corner parcel `[-55000, -79112], [-55000, -57000], [-55081, -56437],
+   [-55489, -55690], [-56169, -55181], [-57000, -55000], [-99995, -55000], [-99995, -79112]`
+   has a 2 m return in four chords of 0.28 to 0.83 m. Each chord's inset row is under the cut's
+   least piece (1 m) and lays nothing, so the east row ended at `[-55750, -57000]` and the north
+   row began at `[-57000, -55750]`; their join flags found no hedge (the snap reaches 1.25 m and
+   a joint must lie on the row's own line), leaving the end modules' centres `[-55.75, -57.5]`
+   and `[-57.5, -55.75]` 2.475 m apart. Every corner parcel of the painted town showed it.
+2. *The 1.005 m at the seam corner* (round P13n's failure before the reload). The food factory's
+   plot `[134500, -180000], [195000, -180000], [195000, -30000], [170005, -30000], [170005,
+   -65495], [170005, -65505], [135707, -65505], [134505, -65505], [134500, -65505]` has a 5 mm
+   seam piece (edge 7) in line with the 1.202 m edge 6: edge 6's row ended flush at `134505`, the
+   seam laid nothing, and the shop land's row beside it began at `134500`: module centres 1.005 m
+   apart, a 5 mm crack.
+3. *The 1.387 m after the reload* (and the same 1.389 m at the shop's corner before it, which
+   the earlier failure hid). The factory's side row on `x = 134.5` runs south from the seam
+   corner, the shop's on `x = 135.702` north from it, 1.2 m apart; each row's first module
+   stands 0.2 m past the corner by its joint's fill, so the `YARD_SHARE_M` net of whichever was
+   laid second found the other's first module "alongside" (within 2.5 m across, half a module
+   along) and skipped its own first module.
+4. *A joint off the plot* (found by this round's new check): a shop's rear row on `y = -65.5`
+   ending at its corner `[135702, -65500]` found no free end there and joined the factory's side
+   row where its line crosses it, 1.2 m further on at `x = 134.5`: its first module stood on the
+   neighbouring shop's land.
+
+**The rules** (21.3 step 8; `simulation/parcels/plot/border.rs` `border_lines`, which
+`border_stretches` reads; `nodes/simulation_node/vegetation_api/placement.rs` `plan_row_beside`
+and `hedge_alongside`, border rows only):
+
+- *A corner*: a run of edges each under a metre between two rows of a metre or more, one a
+  street row, turning left: two street rows meet at the corner of their lines when the corner of
+  their outer faces (450 mm in) lies strictly inside the plot, else one street row runs straight
+  from the one row's end to the other's start (a chamfer). At the painted town's corners (2 m
+  returns at 90 degrees) the outer corner lies 0.19 m past the return, so they are chamfered:
+  the chamfer `[-55750, -57000]` to `[-57000, -55750]`, 1.77 m, three modules at 45 degrees.
+  A street gone beside a corner (a street row and a side line) is chamfered from the street
+  row's end to the side line's vertex.
+- *A piece in line*: an edge under a metre in line with the edge before it is part of that
+  edge's row (the seam's edge 7 with edge 6: the row from `135707` to `134500`, its centres a
+  module from the shop land's row; edge 4 with edge 3).
+- *The net beside a corner*: a hedge off the row's line counts only where its module's centre
+  lies across the row's span as given.
+- *No joint beyond the row's end*: a border row's end joins nothing further out than its own end
+  by more than 5 cm.
+
+**What a corner may still show.** At a square corner the rows meet for a return radius up to
+1.54 m and are chamfered beyond it; a chamfer is at least a metre for every radius at angles of
+85 degrees and more. At sharper corners a narrow band of radii gives a chamfer under a metre,
+which the cut's least piece drops (60 degrees: 0.90 to 1.33 m; 45 degrees: 0.73 to 1.29 m):
+there the rows' ends stay under a metre apart (centreline to centreline), the largest gap a
+corner can still show. The block cut gives no such corner in the painted towns; the triangle
+town's 60-degree corner parcel has its return between the street and a side line, chamfered.
+
+**Options not built (for review).** A square corner wherever the lines' corner lies inside the
+plot (the brief's first recommendation): at the town's 2 m returns its outer corner stands 0.19 m
+on the sidewalk, up to 0.42 m at a square corner and 0.6 m at 60 degrees near the limit. One row
+over all edges in line (the brief's recommendation for the seam): it breaks the hand-over at a
+vertex where a neighbour's stretch begins (round P13d's row test: a rebuilt house's row on the
+shared line with a pitch that meets the handed modules 1.335 m apart), so only pieces under a
+metre join a row.
+
+**The border check** (`border_cases.rs` `check_borders`, test code): its tolerances unchanged
+(centres at most a module, 1.0 m with 1 mm slack, apart along a side or rear edge; the ends within
+1.6 m of its corners; a module on the line within 5 cm across, running with it at |cos| 0.97;
+cover by a hedge within `YARD_SHARE_M` + 5 cm across; edges under 1 m hold none; two modules
+within a quarter module in one record; street rows 750 mm in within 5 cm, an opening over 1 m
+with paving within 1.6 m of its middle; no module within 0.6 m of the paving, 1 mm slack; a gap
+where `authored_clear` refuses the module at its middle). Two checks added: *the corners*, at
+every corner between two edges of a metre or more (the short edges between them skipped), a chain
+of standing hedge modules each at most a module (1.0 m, 1 mm slack) from the next links the
+modules of the one row within 3 m of the corner to the other's (a corner where a row has no
+module that near is not asked; a break with paving within 1.6 m is an opening); and every module
+of a house's record stands on its parcel (its centre inside the polygon or within 5 cm of it).
+On the branch point's code the corner check fails in five of the six border tests (2.475 m at
+every corner parcel of the painted town) and passes on this branch in every town test at every
+step.
+
+**Tests** (debug, no Godot): `plot/border.rs` tests: the town's square corner chamfered by
+coordinates, a 1 m return meeting at `[-750, 750]`, a 60-degree corner meeting at 0.5 m and
+chamfered at 2 and 5 m, a street and a side line chamfered, the factory's seam pieces in their
+rows (also with the polygon started at a seam). `border_cases.rs`
+`a_corner_house_closes_its_hedge_round_the_curb_return`: the house block's corner parcel (the
+first picture) and its west neighbour, a corner parcel too, built in both orders, the first
+removed and built again, both removed, an asset reload, a save and a load; the triangle town's
+60-degree corner parcel and its east neighbour in both orders, a save and a load, a reload, both
+removed; every border checked after each step. `placement.rs`
+`the_borders_hedge_half_width_is_the_low_modules`. Round P13n's three tests pass unchanged; the
+1 and 8 workers' runs equal in both shop-town tests.
+
+**Proofs** (fresh, 2026-12-09, debug test builds). Debug `cargo test --lib`: 4,174 passed, 0
+failed, 349 ignored (330 s); the parcel module alone 312 passed, 0 failed, 34 ignored (7.9 s).
+The branch point's code with this round's `border_cases.rs`: five of its six tests fail on the
+corner check (2.475 m at the painted town's corner parcels, the street-gone corner at its first
+step) and round P13n's three fail as recorded. Round P13b's probe `site_source_products`
+(`$TEST_BINARY --ignored --exact
+nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 55 and 70 s)
+on the branch point's code and on this branch: 118 of the 126 digests equal (the cell town, the
+zoned city and the populated day on 1 and 8 workers, so authored yards are unchanged to the bit);
+the painted town's hours, yards, save and loaded sites changed (its corner houses' borders),
+equal on 1 and 8 workers. `cargo clippy --all-targets`: 15 warnings, every one in a file this
+round does not touch (the same 15 lines as the branch point's run); `cargo doc --no-deps` no
+`missing_docs`; `cargo check --all-targets` clean. The Godot tests that load a parcel town were
+not run this round.
+
+**Changed expectations, with causes.** `border_cases.rs` `row_of`'s test of a shared line
+compared the count of stretches with the polygon's edges; with seam pieces part of a row the
+count no longer numbers the edges, so it compares the stretches with those laid with no
+neighbour. No other expectation changed.
+
+**What the player sees.** At a street corner the hedge no longer stops short of the curb's
+curve: it turns the corner with a short diagonal run that follows the sidewalk's rounding (at a
+tight return, a square corner); at a factory's or shop's seam corner it is closed.
+
+**Decided for review.** (1) The outer-face test for a square corner, the chamfer otherwise (the
+options above). (2) Only pieces under a metre join the row before them. (3) The net's span and
+the joint's end, for border rows only.
+
+**Left.** The Godot tests that load a painted town or a parcel save (`road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`) were not
+run this round; the coordinator's gate runs them on the merged tree. The narrow-return band at
+sharp corners above. A rounded corner between two side lines (both streets gone) keeps today's
+rows, open by the return's width.

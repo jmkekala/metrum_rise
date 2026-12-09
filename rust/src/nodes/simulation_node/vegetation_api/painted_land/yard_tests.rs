@@ -101,18 +101,19 @@ const KINDS: [(&str, LandUse, f32, f32); 13] = [
         0.02,
         0.30,
     ),
-    // and the factories (round P13g2): `industry_tests.rs`'s
+    // and the factories (round P13g2): `industry_tests.rs`'s; across, the yard's back yard
+    // (round P13n) took a point from each
     (
         "industrial.machinery_factory_1",
         LandUse::IndustrialLow,
         0.02,
-        0.29,
+        0.28,
     ),
     (
         "industrial.food_processing_factory_1",
         LandUse::IndustrialLow,
         0.01,
-        0.28,
+        0.27,
     ),
 ];
 

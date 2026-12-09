@@ -25,7 +25,8 @@ use crate::debug::work::{Work, add as count};
 use crate::simulation::buildings::allocator::yard::{YardHedgeRowWorld, YardKey};
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::plot::border::{
-    BorderScratch, Neighbour, STREET_INSET_MM, border_stretches, frontage_of,
+    BorderLine, BorderScratch, Neighbour, STREET_INSET_MM, border_lines, border_stretches,
+    frontage_of,
 };
 use crate::simulation::parcels::types::Point;
 use brush::HEDGE_LOW_PRESET;
@@ -133,12 +134,12 @@ pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout)
         .take_yard_hedge(key)
         .unwrap_or_default();
     let cut = cut_edges(core, key, &kept);
+    let lines = (!cut.is_empty()).then(|| lines_of(core, key)).flatten();
     let mut laid = Vec::new();
     for row in rows {
-        if !cut.is_empty()
-            && let Some(polygon) = parcel_polygon(core, key)
-            && let Some((edge, _)) = edge_of(polygon, mid_of(&row), along_of(&row), 0.0)
-            && cut.contains(&edge)
+        if let Some(lines) = &lines
+            && let Some(unit) = unit_of(core, key, lines, mid_of(&row), along_of(&row), 0.0)
+            && cut.contains(&unit)
         {
             continue;
         }
@@ -178,6 +179,45 @@ fn parcel_polygon(core: &SimCore, key: YardKey) -> Option<&[Point]> {
     Some(core.parcels.built().get(id)?.polygon.as_slice())
 }
 
+// The row lines of the border of the built parcel of `key` with its frontage as the roads give
+// it now (`border_lines`). `O(b s n)` for the frontage.
+fn lines_of(core: &SimCore, key: YardKey) -> Option<Vec<BorderLine>> {
+    let polygon = parcel_polygon(core, key)?;
+    let mut front = Vec::new();
+    frontage_of(&core.parcels, polygon, &mut front);
+    let mut lines = Vec::new();
+    border_lines(polygon, &front, &mut BorderScratch::default(), &mut lines);
+    Some(lines)
+}
+
+// The row a border module or row at `p` running along `along` (metres) stands on, as the first
+// polygon edge of its line (`BorderLine::edges`, the unit a player's cut keeps): the first of
+// `lines` it runs with whose line holds `p` within `ON_LINE_M`, within the line's extent widened
+// by `reach` at each end; else, for a module laid with another frontage, the line holding the
+// edge `edge_of` finds. `O(n)`.
+fn unit_of(
+    core: &SimCore,
+    key: YardKey,
+    lines: &[BorderLine],
+    p: [f64; 2],
+    along: [f64; 2],
+    reach: f64,
+) -> Option<usize> {
+    let on = lines.iter().find(|line| {
+        against_line(line.from, line.to, p, along).is_some_and(|(t, left, length)| {
+            left.abs() <= ON_LINE_M && (-reach..=length + reach).contains(&t)
+        })
+    });
+    if let Some(line) = on {
+        return Some(line.edges.0);
+    }
+    let polygon = parcel_polygon(core, key)?;
+    let (edge, _) = edge_of(polygon, p, along, reach)?;
+    (lines.iter())
+        .find(|line| line.holds(edge, polygon.len()))
+        .map(|line| line.edges.0)
+}
+
 // A row's middle and direction, metres.
 fn mid_of(row: &YardHedgeRowWorld) -> [f64; 2] {
     let m = (row.from + row.to) * 0.5;
@@ -202,13 +242,14 @@ fn place_of(plant: &Plant) -> ([f64; 2], [f64; 2]) {
 // running along `along` (metres) stands on, and whether on its street line (`STREET_INSET_MM`
 // inside) rather than on the edge: the first edge it runs with whose line or street line holds
 // `p` within `ON_LINE_M`, `p` within the edge's extent widened by `reach` at each end. Rows are
-// laid on those two lines from millimetre ends, so the answer is exact up to `f32` rounding.
-// `O(n)` for the polygon's `n` edges.
+// laid on those two lines from millimetre ends, so the answer is exact up to `f32` rounding. An
+// edge under a metre holds no row of its own (a curb return's chord, a seam piece of a line,
+// round P13o), so none is found on it. `O(n)` for the polygon's `n` edges.
 fn edge_of(polygon: &[Point], p: [f64; 2], along: [f64; 2], reach: f64) -> Option<(usize, bool)> {
     let inset = STREET_INSET_MM as f64 / 1000.0;
     (0..polygon.len()).find_map(|i| {
         let (t, left, length) = against_edge(polygon, i, p, along)?;
-        if !(-reach..=length + reach).contains(&t) {
+        if length < 1.0 || !(-reach..=length + reach).contains(&t) {
             None
         } else if left.abs() <= ON_LINE_M {
             Some((i, false))
@@ -229,7 +270,11 @@ fn against_edge(
     p: [f64; 2],
     along: [f64; 2],
 ) -> Option<(f64, f64, f64)> {
-    let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+    against_line(polygon[i], polygon[(i + 1) % polygon.len()], p, along)
+}
+
+// `against_edge` for the line from `a` to `b` (world millimetres).
+fn against_line(a: Point, b: Point, p: [f64; 2], along: [f64; 2]) -> Option<(f64, f64, f64)> {
     let (ax, az) = (a[0] as f64 / 1000.0, a[1] as f64 / 1000.0);
     let (dx, dz) = ((b[0] - a[0]) as f64 / 1000.0, (b[1] - a[1]) as f64 / 1000.0);
     let length = (dx * dx + dz * dz).sqrt();
@@ -241,17 +286,23 @@ fn against_edge(
     Some((px * ux + pz * uz, ux * pz - uz * px, length))
 }
 
-// The edges of the parcel of `key` the player cut in `kept` (a record `keep_cut` kept): those
-// with a recorded module that no longer stands. `O(m n)` for its `m` modules.
+// The rows of the parcel of `key` the player cut in `kept` (a record `keep_cut` kept): those
+// with a recorded module that no longer stands, each as its line's first edge (`unit_of`).
+// `O(m n)` for its `m` modules.
 fn cut_edges(core: &SimCore, key: YardKey, kept: &[(VegetationCell, Plant)]) -> Vec<usize> {
-    let Some(polygon) = parcel_polygon(core, key) else {
+    let mut missing = (kept.iter())
+        .filter(|(cell, plant)| !core.vegetation_edits.cell(*cell).1.contains(plant))
+        .peekable();
+    if missing.peek().is_none() {
+        return Vec::new();
+    }
+    let Some(lines) = lines_of(core, key) else {
         return Vec::new();
     };
-    let mut cut: Vec<usize> = (kept.iter())
-        .filter(|(cell, plant)| !core.vegetation_edits.cell(*cell).1.contains(plant))
+    let mut cut: Vec<usize> = missing
         .filter_map(|(_, plant)| {
             let (p, along) = place_of(plant);
-            Some(edge_of(polygon, p, along, CUT_REACH_M)?.0)
+            unit_of(core, key, &lines, p, along, CUT_REACH_M)
         })
         .collect();
     cut.sort_unstable();
@@ -289,10 +340,10 @@ pub(super) fn keep_cut(
     if cut.is_empty() {
         return laid;
     }
-    let polygon = parcel_polygon(core, key).expect("a standing built parcel");
+    let lines = lines_of(core, key).expect("a standing built parcel");
     let (kept, rest): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(_, plant)| {
         let (p, along) = place_of(plant);
-        edge_of(polygon, p, along, CUT_REACH_M).is_some_and(|(edge, _)| cut.contains(&edge))
+        unit_of(core, key, &lines, p, along, CUT_REACH_M).is_some_and(|unit| cut.contains(&unit))
     });
     core.vegetation_edits.record_yard_hedge(key, kept);
     rest
@@ -329,14 +380,15 @@ pub(super) fn lay_gaps_beside(
     let book = &core.parcels;
     let mut ids = Vec::new();
     book.built().in_box(book.world(), around, &mut ids);
-    let mut front = Vec::new();
+    let (mut front, mut lines, mut scratch) = (Vec::new(), Vec::new(), BorderScratch::default());
     let beside: Vec<YardKey> = (ids.iter())
         .filter_map(|&id| {
             let index = generated_on(core, id)?;
             let polygon = &book.built().get(id)?.polygon;
             frontage_of(book, polygon, &mut front);
+            border_lines(polygon, &front, &mut scratch, &mut lines);
             (removed.iter())
-                .any(|(_, plant)| beside_a_row(polygon, &front, plant))
+                .any(|(_, plant)| beside_a_row(&lines, plant))
                 .then(|| {
                     let b = &core.allocator.buildings[index];
                     (b.parcel_id.raw(), b.build_generation)
@@ -350,17 +402,14 @@ pub(super) fn lay_gaps_beside(
     }
 }
 
-// Whether the hedge module `plant` stands beside the row of an edge of `polygon` (on the edge
-// for a side or rear edge, `STREET_INSET_MM` inside for a frontage edge, `front`): running with
-// it, its centre within `YARD_SHARE_M` across the row's line and within the edge's extent.
-// `O(n)`.
-fn beside_a_row(polygon: &[Point], front: &[bool], plant: &Plant) -> bool {
+// Whether the hedge module `plant` stands beside one of the border's row `lines`
+// (`border_lines`): running with it, its centre within `YARD_SHARE_M` across the line and
+// within its extent. `O(n)`.
+fn beside_a_row(lines: &[BorderLine], plant: &Plant) -> bool {
     let (p, along) = place_of(plant);
-    let inset = STREET_INSET_MM as f64 / 1000.0;
-    (0..polygon.len()).any(|i| {
-        against_edge(polygon, i, p, along).is_some_and(|(t, left, length)| {
-            let line = if front[i] { inset } else { 0.0 };
-            (0.0..=length).contains(&t) && (left - line).abs() < f64::from(YARD_SHARE_M)
+    lines.iter().any(|line| {
+        against_line(line.from, line.to, p, along).is_some_and(|(t, left, length)| {
+            (0.0..=length).contains(&t) && left.abs() < f64::from(YARD_SHARE_M)
         })
     })
 }
