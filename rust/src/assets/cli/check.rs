@@ -102,7 +102,8 @@ pub(super) fn report(asset: &Asset) -> Value {
 
 /// The building's doors as the manifest's contract states them (`PARCEL-13` round P13f,
 /// `docs/parcels.md` section 21.5): who lays out its site (a recipe on a parcel, or its authored
-/// site), the main entrance, the entrances against the households, and the loading doors a
+/// site), the main entrance, the entrances against the households, the service doors (round
+/// P13m: the other walked doors, which a recipe paves to), and the loading doors a
 /// recipe reads (stated, or read from a `loading_bay`'s far end), each with its plan distance to
 /// the building's outer wall. Null when the document does not export. O(anchors × wall points).
 fn doors_report(asset: &Asset) -> Value {
@@ -120,6 +121,11 @@ fn doors_report(asset: &Asset) -> Value {
         .map(|a| json!({"name": a.name, "position": a.position, "forward": a.forward,
             "wall_m": wall([a.position[0], a.position[2]])}))
         .collect();
+    let service: Vec<Value> = (manifest.walked_doors())
+        .filter(|a| a.anchor_type == crate::assets::AnchorType::ServiceDoor)
+        .map(|a| json!({"name": a.name, "position": a.position, "forward": a.forward,
+            "wall_m": wall([a.position[0], a.position[2]])}))
+        .collect();
     let households = manifest.building.as_ref().map_or(0, |b| b.effective_household_capacity());
     let loading: Vec<Value> = (manifest.loading_doors(5.0))
         .map(|d| json!({"stated": d.stated, "point": d.point, "outward": d.outward,
@@ -131,6 +137,7 @@ fn doors_report(asset: &Asset) -> Value {
             .map(|a| a.name.clone()),
         "entrances": entrances,
         "households": households,
+        "service_doors": service,
         "loading_doors": loading,
     })
 }
@@ -386,6 +393,14 @@ fn doors_text(doors: &Value, out: &mut String) {
             "  entrance '{}': {}",
             entrance["name"].as_str().unwrap_or_default(),
             metres(&entrance["wall_m"])
+        );
+    }
+    for door in doors["service_doors"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "  service door '{}': {}",
+            door["name"].as_str().unwrap_or_default(),
+            metres(&door["wall_m"])
         );
     }
     for door in doors["loading_doors"].as_array().into_iter().flatten() {

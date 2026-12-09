@@ -124,9 +124,9 @@ pub(crate) fn export_issues(
     out
 }
 
-// Each loading door on the building's outer wall within `DOOR_WALL_TOLERANCE_M` (`PARCEL-13`
-// round P13f): a recipe puts the dock in front of it. Nothing for an asset without one.
-// O(loading doors × parts × wall points).
+// Each loading door and service door on the building's outer wall within
+// `DOOR_WALL_TOLERANCE_M` (`PARCEL-13` rounds P13f and P13m): a recipe puts the dock or the path
+// in front of it. Nothing for an asset without one. O(doors × parts × wall points).
 fn loading_door_issues(
     parts: &[Value],
     part_bounds: &[f32],
@@ -134,7 +134,8 @@ fn loading_door_issues(
     labels: &[String],
     issues: &mut Vec<Value>,
 ) {
-    let doors = (anchors.iter().enumerate()).filter(|(_, a)| a["anchor_type"] == "loading_door");
+    let doors = (anchors.iter().enumerate())
+        .filter(|(_, a)| a["anchor_type"] == "loading_door" || a["anchor_type"] == "service_door");
     if doors.clone().next().is_none() {
         return;
     }
@@ -156,7 +157,7 @@ fn loading_door_issues(
         let message = match crate::assets::asset::wall_distance(&placed, [at(0), at(2)]) {
             Some(distance) if distance <= tolerance => continue,
             Some(distance) => format!(
-                "{} stands {distance:.2} m off the building's wall: a loading door is on the wall, within {tolerance} m",
+                "{} stands {distance:.2} m off the building's wall: a door is on the wall, within {tolerance} m",
                 labels[index]
             ),
             None => format!("{} has no building wall to stand on", labels[index]),

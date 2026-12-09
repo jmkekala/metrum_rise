@@ -288,8 +288,8 @@ fn freight(anchor: &Value) -> bool {
     matches!(text(anchor, "vehicle_class"), "" | "freight")
 }
 
-// The doors list: each entrance and loading door (or, with none stated, each freight loading bay
-// read as one), with its checks. O(doors × parts × wall points).
+// The doors list: each entrance, service door and loading door (or, with none stated, each freight
+// loading bay read as one), with its checks. O(doors × parts × wall points).
 fn doors(params: &Value, parts: &[MeshPart]) -> Vec<Value> {
     let anchors = params["anchors"]
         .as_array()
@@ -314,6 +314,11 @@ fn doors(params: &Value, parts: &[MeshPart]) -> Vec<Value> {
             "loading_door" => (
                 "loading_door",
                 format!("Loading door {name}"),
+                xz(&anchor["position"]),
+            ),
+            "service_door" => (
+                "service_door",
+                format!("Service door {name}"),
                 xz(&anchor["position"]),
             ),
             "loading_bay" if !stated && freight(anchor) => (
@@ -849,8 +854,8 @@ fn number_arg(args: &Value, key: &str) -> Result<f64, String> {
 ///   when the asset states none, as `AssetManifest::loading_doors` reads it), paving, planting,
 ///   yard hedge, corner side and the entrance's street. The lot's cells stay (`PARCEL-12`).
 ///
-/// A door is an `entrance` or a `loading_door`. Refused, with the reason, when the edit does not
-/// apply. O(anchors + walls), once an edit.
+/// A door is an `entrance`, a `service_door` or a `loading_door`. Refused, with the reason, when
+/// the edit does not apply. O(anchors + walls), once an edit.
 pub(crate) fn edit(
     params: &Value,
     op: &str,
@@ -869,8 +874,8 @@ pub(crate) fn edit(
             .get(index)
             .ok_or("The selected door no longer exists")?;
         match text(anchor, "anchor_type") {
-            "entrance" | "loading_door" => Ok((index, anchor)),
-            _ => Err("Select an entrance or a loading door".to_owned()),
+            "entrance" | "loading_door" | "service_door" => Ok((index, anchor)),
+            _ => Err("Select an entrance, a service door or a loading door".to_owned()),
         }
     };
     let mut out = DoorEdit {

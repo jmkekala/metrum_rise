@@ -49,6 +49,18 @@ position = [-4.11, 0, 9.0938]
 forward = [0, 0, 1]
 
 [[anchors]]
+type = "service_door"
+name = "staff"
+position = [16.39, 0, -5.2395]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "stores"
+position = [8.39, 0, 9.0938]
+forward = [0, 0, 1]
+
+[[anchors]]
 type = "loading_door"
 name = "loading"
 position = [16.39, 0, -1.5729]

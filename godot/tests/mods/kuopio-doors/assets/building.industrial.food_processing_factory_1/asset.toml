@@ -49,6 +49,30 @@ position = [6.5, 0, 8.125]
 forward = [0, 0, 1]
 
 [[anchors]]
+type = "service_door"
+name = "rear"
+position = [3.5, 0, -3.875]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "west"
+position = [-21, 0, 5.625]
+forward = [-1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "front_wing"
+position = [17.4, 0, 11.525]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "back_wing"
+position = [17.4, 0, -6.075]
+forward = [1, 0, 0]
+
+[[anchors]]
 type = "loading_door"
 name = "loading"
 position = [-21, 0, 0.625]

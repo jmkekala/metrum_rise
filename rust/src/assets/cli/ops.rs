@@ -1135,3 +1135,60 @@ impl Asset {
         }
     }
 }
+
+/// `doors-from-facts`: the doors of the model's facts the asset does not state, by the draft's
+/// rule (`parcel_page::doors_from_facts`: the main entrance, the dwellings' entrances, the
+/// service doors and a workplace's loading doors), each turned by the transform of the part
+/// showing the model, appended to the anchors after those it states (`PARCEL-13` round P13m).
+/// The facts: `source` a sidecar or ledger entry file, or a folder holding
+/// `<model>.model.json` (the model named by a part's LOD0 file, `<model>_lod0.glb`; the model
+/// repository's `buildings/*/*/export/`, searched four folders deep), else the pack's ledger.
+/// O(doors × anchors + the folder's walk).
+pub(super) fn doors_from_facts(asset: &mut Asset, source: Option<&str>) -> Op {
+    let file = match source {
+        Some(path) if std::path::Path::new(path).is_dir() => Some(model_facts_file(asset, path)?),
+        Some(path) => Some(std::path::PathBuf::from(path)),
+        None => None,
+    };
+    let facts = super::footprint::read_facts(asset, file.as_deref().map(|f| f.to_str().unwrap_or_default()))?;
+    let doors = crate::assets::authoring::parcel_page::doors_from_facts(asset.params(), &facts);
+    if doors.is_empty() {
+        return Ok("it states every door of the model's facts".into());
+    }
+    let names: Vec<String> = (doors.iter())
+        .map(|d| format!("{} '{}'", d["anchor_type"].as_str().unwrap_or_default(), d["name"].as_str().unwrap_or_default()))
+        .collect();
+    list(asset.params_mut(), "anchors").extend(doors);
+    Ok(format!("added {} door(s) from the model's facts: {}", names.len(), names.join(", ")))
+}
+
+// The `<model>.model.json` under `folder` for a part's LOD0 file `<model>_lod0.glb`, the first
+// part's that has one; searched breadth first, four folders deep, names in sorted order.
+fn model_facts_file(asset: &Asset, folder: &str) -> Result<std::path::PathBuf, String> {
+    let models: Vec<String> = (asset.params()["mesh_parts"].as_array().into_iter().flatten())
+        .filter_map(|part| part["lods"][0]["file"].as_str())
+        .filter_map(|file| file.strip_suffix("_lod0.glb").map(|m| format!("{m}.model.json")))
+        .collect();
+    let mut level = vec![std::path::PathBuf::from(folder)];
+    for _ in 0..=4 {
+        let mut next = Vec::new();
+        for dir in &level {
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .collect();
+            entries.sort();
+            for path in entries {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    next.push(path);
+                } else if models.contains(&name) {
+                    return Ok(path);
+                }
+            }
+        }
+        level = next;
+    }
+    Err(format!("no {} under {folder}", models.first().map_or("<model>.model.json", String::as_str)))
+}

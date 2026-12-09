@@ -48,6 +48,12 @@ name = "main"
 position = [0.09, 0, 2.24]
 forward = [0, 0, 1]
 
+[[anchors]]
+type = "service_door"
+name = "maintenance"
+position = [1.09, 0, -13.76]
+forward = [0, 0, -1]
+
 [building.appearance]
 default_scheme = "grey_stone"
 spawn = "random_scheme"

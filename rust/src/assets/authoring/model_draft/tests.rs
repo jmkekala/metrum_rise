@@ -1034,7 +1034,11 @@ fn the_draft_declares_the_models_passages_on_its_part() {
                 "width_m": 1.5, "length_m": 4.0, "clear_height_m": 2.2, "through": false}])
     );
     let anchors = params["anchors"].as_array().unwrap();
-    assert!(anchors.iter().all(|a| a["anchor_type"] == "entrance"), "{anchors:?}");
+    // the entrances and, since round P13m, the facts' service doors
+    assert!(
+        (anchors.iter()).all(|a| a["anchor_type"] == "entrance" || a["anchor_type"] == "service_door"),
+        "{anchors:?}"
+    );
     // Without the field the part has no passages, as before.
     let plain = Fixture::new();
     let plain = derive(&plain.inputs(), &plain.mods(), &plain.root).unwrap();

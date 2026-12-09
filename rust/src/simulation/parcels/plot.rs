@@ -26,6 +26,7 @@
 
 pub mod border;
 mod court;
+pub mod door_paths;
 mod form;
 mod house;
 pub mod industry;

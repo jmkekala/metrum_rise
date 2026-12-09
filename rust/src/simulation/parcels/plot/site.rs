@@ -108,6 +108,7 @@ impl PlotLayout {
         }
         let mut rects = Vec::new();
         self.surfaces(&mut rects);
+        self.door_paths(house, &mut rects);
         let surfaces = rects.iter().map(|s| self.surface(s)).collect();
         let way = |points: [[i64; 2]; 4]| -> Box<[[f32; 2]]> {
             points.iter().map(|&p| self.local_m(p)).collect()
@@ -134,6 +135,24 @@ impl PlotLayout {
             door_way,
             stop_ways,
         }
+    }
+
+    /// The paths to the house's other walked doors (round P13m, `door_paths`' rule), appended
+    /// to the layout's surfaces `out` as concrete pad paving named `path`, after them, so a house
+    /// that states one door keeps its surfaces to the bit. O(doors × (surfaces + wall edges)).
+    pub fn door_paths(&self, house: &HouseInputs, out: &mut Vec<PlotSurface>) {
+        if house.paths.is_empty() {
+            return;
+        }
+        let paving: Vec<[i64; 4]> = out.iter().map(|s| s.rect).collect();
+        let origin = self.need().origin;
+        house.paths.pave(
+            origin,
+            self.building(),
+            &paving,
+            |rect| out.push(PlotSurface::path(rect)),
+            |_, _| {},
+        );
     }
 
     // A surface's rectangle in asset-local metres, wound positively in [x, z] (the need's turn

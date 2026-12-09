@@ -100,7 +100,9 @@ func _new_form() -> void:
 		expect(not section.is_visible_in_tree(), "no site section shows")
 	expect(page_view.root.is_visible_in_tree() and page_view.plot_box.visible and not page_view.drop_box.visible, "the page shows its doors and plot, and nothing to drop")
 	expect(_doors("main").size() == 1 and _doors("loading_door").size() == 1, "the main entrance and the loading door are listed")
-	expect(page_view.door_list.item_count == 2, "the doors list holds both")
+	# Its two staff doors from the model's facts (round P13m): service doors, listed too.
+	expect(_doors("service_door").size() == 2, "the two service doors are listed")
+	expect(page_view.door_list.item_count == 4, "the doors list holds all four")
 	var samples: Array = _preview().get("samples", [])
 	expect(samples.size() == 5 and samples.all(func(s): return s["placed"]), "five placed samples: %s" % _preview().get("refusal"))
 	expect(editor._parcel_page._plot._mesh.mesh != null, "the plot is drawn on the model")

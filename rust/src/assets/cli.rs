@@ -80,10 +80,20 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
                                           (mesh: for a model without a sidecar, check by eye), a
                                           free solid's rectangle (part-local) added as a further
                                           ring, or its box again
+  doors-from-facts [--facts FILE|FOLDER]  the doors of the model's facts the asset does not state
+                                          (the draft's rule: dwellings' entrances, service doors,
+                                          a workplace's loading doors), turned by the part showing
+                                          the model; the facts from FILE (a sidecar or ledger
+                                          entry), from the <model>.model.json under FOLDER named
+                                          by a part's LOD0 file, else the pack's ledger
   batch FILE|-                            edit commands one per line (' # ' comments), written once
 
 metrum-asset pack-version <pack folder> [VERSION|major|minor|patch] [--dry-run] [--json]
                                           pack.toml's version shown, set, or one part bumped
+metrum-asset pack-export <pack folder> <destination folder> [--json]
+                                          the game's share archive of the pack
+                                          (<pack id>-<version>.metrum.zip with its checksums and
+                                          .sha256 sidecar), as the editor's export writes it
 metrum-asset plot-needs <pack folder | folder of packs> [--json]
                                           read only: each zoned building's land use, cell lot and
                                           plot need, then each parcel profile's building
@@ -236,6 +246,22 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
             format!("{id}: version {before}\n")
         } else {
             format!("{id}: version {before} -> {after}{}\n", if written { "" } else { " (not written)" })
+        };
+        return Ok((text, 0));
+    }
+    if command == "pack-export" {
+        args.known(&[])?;
+        let [_, pack, destination] = args.positional.as_slice() else {
+            return Err("Usage: pack-export <pack folder> <destination folder>".into());
+        };
+        let (pack, destination) = (std::path::Path::new(pack), std::path::Path::new(destination));
+        let mods = pack.parent().ok_or("the pack folder has no parent folder")?;
+        let id = pack.file_name().ok_or("name the pack folder")?.to_string_lossy();
+        let exported = crate::assets::archive::export(mods, &id, destination, None)?;
+        let text = if args.switch("--json") {
+            format!("{}\n", json!({"archive": exported.path, "sha256": exported.sha256, "version": exported.version}))
+        } else {
+            format!("wrote {} (version {}, SHA-256 {})\n", exported.path.display(), exported.version, exported.sha256)
         };
         return Ok((text, 0));
     }
@@ -508,6 +534,11 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             let r = Rest(rest, "move-surface <asset> SURFACE DX DZ");
             r.exactly(3)?;
             ops::move_surface(asset, r.text(0)?, r.number(1)?, r.number(2)?)
+        }
+        "doors-from-facts" => {
+            args.known(&["--facts"])?;
+            Rest(rest, "doors-from-facts <asset> [--facts FILE|FOLDER]").exactly(0)?;
+            ops::doors_from_facts(asset, args.value("--facts"))
         }
         "add-anchor" => {
             args.known(&fields)?;

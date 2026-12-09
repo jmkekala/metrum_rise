@@ -565,11 +565,13 @@ fn append_anchor_support_points(anchor: &Anchor, lot: LocalLotSupport, points: &
             lot,
             points,
         ),
-        // A loading door is on the wall: the dock in front of it is a generated plot's.
+        // A loading door is on the wall: the dock in front of it is a generated plot's. A service
+        // door has no landing: a generated plot paves its path, an authored site is as authored.
         AnchorType::Driveway
         | AnchorType::Parking
         | AnchorType::LoadingBay
-        | AnchorType::LoadingDoor => {}
+        | AnchorType::LoadingDoor
+        | AnchorType::ServiceDoor => {}
     }
 }
 

@@ -182,7 +182,7 @@ fn add_solid(asset: &mut Asset, index: usize, [a, b]: [[f32; 2]; 2]) -> Result<S
 }
 
 // The sidecar: the named file (a ledger entry or a sidecar), else the pack's ledger of the asset.
-fn read_facts(asset: &Asset, sidecar: Option<&str>) -> Result<Facts, String> {
+pub(super) fn read_facts(asset: &Asset, sidecar: Option<&str>) -> Result<Facts, String> {
     use crate::assets::authoring::model_draft::sidecar;
     if let Some(file) = sidecar {
         let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;

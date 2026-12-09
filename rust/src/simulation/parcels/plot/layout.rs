@@ -47,6 +47,18 @@ pub struct PlotSurface {
     pub name: &'static str,
 }
 
+impl PlotSurface {
+    /// A path to a walked door (round P13m): concrete pad paving named `path`.
+    pub fn path(rect: [i64; 4]) -> PlotSurface {
+        PlotSurface {
+            rect,
+            material: SiteSurfaceMaterial::Concrete,
+            setback: false,
+            name: "path",
+        }
+    }
+}
+
 impl PlotLayout {
     /// Steps 3 to 7 for the plot's `form` (step 3: the building at `a in [S, S + w]`, `b in
     /// [F, F + d]`, the band at `[S + w, S + w + Bd]`, the origin `p = S - A0`, `q = F - B0`;
