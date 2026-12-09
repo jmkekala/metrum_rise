@@ -341,6 +341,11 @@ impl SiteSurfaceEdge {
     }
 }
 
+// The material of every paved piece of a generated plot (`docs/parcels.md` section 21.2): the
+// asphalt the sidewalks are drawn in (`WorldMaterials.site_asphalt_material`), for now the one
+// default; an authored site keeps the materials its manifest states.
+const GENERATED_PAVING: SiteSurfaceMaterial = SiteSurfaceMaterial::Asphalt;
+
 impl SiteSurface {
     /// The surface's edge: the authored one, else a kerb for asphalt and a flush row for
     /// concrete (`RENDER-83`, decision D1).
@@ -352,19 +357,26 @@ impl SiteSurface {
     }
 
     /// A surface made by code rather than read from a manifest: a generated plot's paving
-    /// (`docs/parcels.md` section 21.3), with the material's default edge. O(1).
+    /// (`docs/parcels.md` section 21.3). Every piece is laid in [`GENERATED_PAVING`], so a yard
+    /// is one material that meets the sidewalk without a change of look; `class` is the
+    /// recipe's kind of piece and picks only the edge, the default of that material (a kerb
+    /// round a drive or court, a flush row round a walk or path). O(1).
     pub(crate) fn generated(
-        material: SiteSurfaceMaterial,
+        class: SiteSurfaceMaterial,
         name: &str,
         vertices: Vec<[f32; 2]>,
         setback: bool,
     ) -> SiteSurface {
+        let edge = match class {
+            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
+            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
+        };
         SiteSurface {
-            material,
+            material: GENERATED_PAVING,
             name: name.to_owned(),
             _retired_y_m: IgnoredAny,
             vertices,
-            edge: None,
+            edge: Some(edge),
             setback,
         }
     }

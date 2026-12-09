@@ -13473,6 +13473,17 @@ back, which stays as each recipe sets it (2,000 for the recipe's own paving, a d
 layouts' surfaces by `plot/paved.rs` `every_generated_plot_is_one_paved_area` (houses, shops and
 row houses; the factory's own test is its yard round's).
 
+**One material** (the user, 2026-12-09: "the yards asphalt varies a bit. I would like to default
+for now to the same as the sidewalks. So the yards would blend better"; round P13q,
+[21.29](#2129-as-built-round-p13q)). Every paved piece of a generated plot is laid in the
+sidewalk's asphalt: the site's `asphalt` material, which the terrain draws with the sidewalk's
+textures, scales and tone. Where a recipe below says *concrete* (the porch, the walk, the front
+path, a door's path) it now names the piece's **class**, which picks only its edge: a flush stone
+row, where a drive's, court's or yard's piece takes a raised kerb (`RENDER-83`). One constant
+holds the material (`GENERATED_PAVING`, read by `SiteSurface::generated`, the one place a
+recipe's rectangle becomes a site surface). An authored site (a cell lot's, a player-placed
+building's) keeps the materials its manifest states.
+
 **The explicit rebuild paths** (as built in round P13c, [21.12](#2112-as-built-round-p13c), for
 every recipe since round P13e2). The layouts are made at an asset's registration; a building's
 generated site is its choice's. (1) At placement the slot's choice goes to the building
@@ -17832,3 +17843,31 @@ counts it; a touching corner never does.
 
 **Left.** The factory's arm of the test (one line, above) once round P13n lands. The planting
 strips above for the user's review.
+
+### 21.29 As built: round P13q
+
+One material for a generated plot's paving (2026-12-09, for review; the rule in
+[21.2](#212-the-output-contract)).
+
+**What was seen.** A yard's asphalt already was the sidewalk's: the site's asphalt material and
+the sidewalk's share one texture set, the same scales and the same tone. What varied was the
+second material: every recipe laid its walked pieces (the porch, the walk across the setback, the
+front path of a court, the paths to further doors, a row's porches) in concrete, lighter and of
+another grain, so a yard read as patches and its walk did not meet the sidewalk in one look.
+
+**The change.** `SiteSurface::generated` lays every piece in `GENERATED_PAVING` (asphalt) and
+states the piece's edge outright, the default of the class its recipe names. No recipe file
+changed: rectangles, names, the order of surfaces, the pad, the ramps, the ways, the proofs and
+the price lists are as they were, and so are the edges (their kinds were the classes' defaults
+before and are stated now). The save's format is unchanged (a site is derived at load), so a
+standing building takes the new look at its next load. Nothing in the simulation reads a
+surface's material (the walk plan treats both alike); the terrain's paving class of the changed
+pieces goes from 2 to 1.
+
+**Not changed.** Authored sites; the concrete material itself; the asset editor's surface
+choices. The editor's parcel page previews what the game lays, so its walks draw in asphalt too.
+
+**Decided for review.** (1) The walked pieces keep the flush stone row rather than take the
+asphalt's raised kerb: a kerb 0.12 m high along a 1.2 m walk would be a step at every door.
+(2) One constant rather than a material a recipe or an asset chooses: "default for now"; a
+choice by asset or land use can replace the constant when wanted.
