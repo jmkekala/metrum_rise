@@ -149,6 +149,8 @@ func _document_changed() -> void:
 		thumbnails.load_image(thumbnail_source)
 	if not _capturing:
 		_adapter.render(state)
+	# After rendering, so the parts' bounds are the loaded meshes'.
+	_editor._parcel_page.refresh(state)
 	_preview_yard_hedge()
 	colours.refresh(state)
 	selection_changed()
@@ -252,6 +254,7 @@ func selection_changed() -> void:
 	view.update_context_actions()
 	if view.part_properties == null:
 		return
+	_editor._parcel_page.selection_changed()
 	view.part_properties.visible = _editor._has_selected_mesh_part()
 	view.anchor_properties.visible = _editor._selected_site_anchor_index >= 0
 	view.surface_properties.visible = _editor._selected_site_surface_index >= 0
@@ -297,7 +300,8 @@ func create_asset(selection: Dictionary) -> void:
 		"pack_id": pack["pack_id"], "pack_name": pack.get("display_name", pack["pack_id"]), "pack_author": pack.get("author", ""),
 		"lot_width_cells": 2, "lot_depth_cells": 2, "mesh_parts": [], "anchors": [], "site_surfaces": [], "tags": []}, true)
 	document.reset({"params": data, "sources": [], "origin": {}}, false)
-	_editor._view.show_task("model")
+	# A building a parcel recipe lays out opens on its parcel page, at the top of Site.
+	_editor._view.show_task("site" if _editor._parcel_page.page.get("form") == "generated" else "model")
 	if not str(selection.get("model", "")).is_empty():
 		_editor._on_glb_file_selected(selection["model"])
 

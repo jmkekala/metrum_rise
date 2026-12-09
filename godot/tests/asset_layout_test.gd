@@ -119,7 +119,8 @@ func _run() -> void:
 	picker.hide()
 	_create(editor)
 	await _settle(editor)
-	_expect(editor._view.task_picker.selected == 1, "new asset starts in Model")
+	# A new house is in the parcel recipe's form and opens on its parcel page (`PARCEL-13` P13h).
+	_expect(editor._view.task_picker.selected == editor._view.TASKS.find("site"), "new house starts on its parcel page")
 	_expect(absf(editor._view.inspector.size.x - 420) <= 1, "fresh inspector should be 420, got %s (preferred %s, offset %s)" % [editor._view.inspector.size.x, editor._layout.inspector_width, editor._view._right_split.split_offset])
 	_expect(not editor._view.comparison_button.visible and not editor._view.frame_button.visible, "unavailable preview actions are hidden")
 	_expect(not editor._view.remove_part_button.visible and not editor._view.remove_anchor_button.visible and not editor._view.remove_surface_button.visible, "remove actions need a selection")

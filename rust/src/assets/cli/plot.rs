@@ -167,24 +167,28 @@ fn placed_json(placed: &PlacedSite) -> Value {
 /// front, verdict, refusal?, placed?, choice?, line?, top?, site?}]}`; polygons in the block's
 /// frame from [`ORIGIN`], millimetres.
 pub(super) fn report(asset: &Asset) -> Result<Value, String> {
-    let entry = registered(asset)?;
+    Ok(report_of(&asset.qualified_id(), &registered(asset)?))
+}
+
+// [`report`] of the registered `entry`, named `asset`.
+fn report_of(asset: &str, entry: &AssetEntry) -> Value {
     let mut out = json!({
-        "asset": asset.qualified_id(),
-        "land_use": land_use(&entry).map(|u| format!("{u:?}")),
+        "asset": asset,
+        "land_use": land_use(entry).map(|u| format!("{u:?}")),
         "recipe": Value::Null,
         "refusal": Value::Null,
         "need": Value::Null,
         "samples": [],
     });
-    let plots = match recipe(&entry) {
+    let plots = match recipe(entry) {
         Ok(Some(plots)) => plots,
         Ok(None) => {
             out["refusal"] = json!("its land use has no recipe: it keeps its authored site");
-            return Ok(out);
+            return out;
         }
         Err(words) => {
             out["refusal"] = json!(words);
-            return Ok(out);
+            return out;
         }
     };
     out["recipe"] = json!(format!("{:?}", plots.recipe()).to_lowercase());
@@ -220,7 +224,58 @@ pub(super) fn report(asset: &Asset) -> Result<Value, String> {
         rows.push(row);
     }
     out["samples"] = json!(rows);
+    out
+}
+
+/// The asset editor's plot preview (`PARCEL-13` round P13h, `docs/parcels.md` section 21.6): the
+/// [`report`] of the editor document `state` (`params`, `sources`) with each part's imported
+/// bounds `part_bounds` (six floats a part, as the editor's loaded meshes give them), registered
+/// as the game registers it; each placed sample also carries its parcel in the asset's frame,
+/// `parcel_local` (`[x, z]` metres, the polygon's order), so the editor draws the parcel around
+/// the model. `Err` with the export's words when the document does not export. Read only; once
+/// an edit: O(export + registration + samples × the recipe's `plot_on`).
+pub(crate) fn document_report(state: Value, part_bounds: Vec<f32>) -> Result<Value, String> {
+    let asset = Asset {
+        dir: std::path::PathBuf::new(),
+        state,
+        part_bounds,
+        bounds_errors: Vec::new(),
+        text: String::new(),
+    };
+    let entry = registered(&asset)?;
+    let mut out = report_of(&asset.qualified_id(), &entry);
+    let frontage = entry.manifest.building_frontage_forward();
+    for sample in out["samples"].as_array_mut().into_iter().flatten() {
+        let pose = &sample["placed"]["pose"];
+        let (Some(origin), Some(facing)) = (pair(&pose["origin_mm"]), pair(&pose["facing"])) else {
+            continue;
+        };
+        let facing = godot::prelude::Vector2::new(facing[0] as f32, facing[1] as f32);
+        let (bx, bz) =
+            crate::simulation::buildings::allocator::building_local_xz_basis(facing, frontage);
+        // world = origin + bx x + bz z with (bx, bz) orthonormal, so x and z are the offset's
+        // projections on them; the polygon is in millimetres from the block's origin
+        let local: Vec<[f64; 2]> = (sample["polygon"].as_array().into_iter().flatten())
+            .filter_map(pair)
+            .map(|p| {
+                let d = [
+                    (ORIGIN[0] as f64 + p[0] - origin[0]) / 1000.0,
+                    (ORIGIN[1] as f64 + p[1] - origin[1]) / 1000.0,
+                ];
+                [
+                    d[0] * f64::from(bx.x) + d[1] * f64::from(bx.y),
+                    d[0] * f64::from(bz.x) + d[1] * f64::from(bz.y),
+                ]
+            })
+            .collect();
+        sample["parcel_local"] = json!(local);
+    }
     Ok(out)
+}
+
+// A JSON pair of numbers.
+fn pair(value: &Value) -> Option<[f64; 2]> {
+    Some([value.get(0)?.as_f64()?, value.get(1)?.as_f64()?])
 }
 
 /// The report as text: the recipe, its rectangle, and a line a sample.
@@ -497,6 +552,65 @@ mod tests {
                 report["refusal"],
                 "its land use has no recipe: it keeps its authored site"
             );
+        }
+    }
+
+    /// Bar P13h-2: the editor's preview (`document_report`, from the editor document and its
+    /// parts' imported bounds) on each sample is the game's: `AssetPlots::plot_on` of the asset
+    /// as the game registers it (the doors pack's entries with the frozen models' bounds), for a
+    /// house, a shop with a loading door and one without, and both factories; the row house's
+    /// plot once its recipe has landed, else its words.
+    #[test]
+    fn the_editors_preview_is_the_games() {
+        use crate::nodes::sim::asset_export::manifest_document;
+        use crate::nodes::sim::core::street_scene::{DOORS_PACK, doors_entries};
+        for (pack, manifest, _) in doors_entries().unwrap() {
+            let id = manifest.asset_id.clone();
+            let bounds: Vec<f32> = (manifest.mesh_parts.iter())
+                .flat_map(|part| {
+                    let [lo, hi] = part.imported_bounds.unwrap();
+                    [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
+                })
+                .collect();
+            let mut params = manifest_document(DOORS_PACK, &manifest);
+            (params["pack_name"], params["pack_author"]) = (json!(DOORS_PACK), json!(""));
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../godot/tests/mods/kuopio-doors/assets")
+                .join(&id);
+            let colours = crate::assets::authoring::colours::exported_sources(&params, &dir).unwrap();
+            let state = json!({"params": params, "sources": [], "colour_sources": colours});
+            let report = document_report(state, bounds).unwrap();
+            let qualified = manifest.qualified_id(&pack);
+            let mut registry = AssetRegistry::new();
+            registry.register(&pack, manifest, String::new());
+            let entry = registry.get(&qualified).unwrap();
+            let Some(Ok(plots)) = entry.plots.as_ref() else {
+                assert!(report["refusal"].is_string(), "{id}: {report:#}");
+                assert!(report["samples"].as_array().unwrap().is_empty(), "{id}");
+                continue;
+            };
+            let need = plots.need();
+            let rows = report["samples"].as_array().unwrap();
+            assert_eq!(rows.len(), 5, "{id}");
+            for ((name, polygon, front), row) in samples(need.width, need.depth).iter().zip(rows) {
+                let plot = Plot {
+                    origin: ORIGIN,
+                    polygon,
+                    front,
+                };
+                let mut scratch = RectScratch::default();
+                let on = plots
+                    .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
+                    .unwrap();
+                assert_eq!(row["placed"], placed_json(&on.placed), "{id} {name}");
+                assert_eq!(row["choice"], json!(on.choice.byte()), "{id} {name}");
+                assert_eq!(row["site"], site_json(plots.site(on.choice).unwrap()), "{id} {name}");
+                assert_eq!(
+                    row["parcel_local"].as_array().map(Vec::len),
+                    Some(polygon.len()),
+                    "{id} {name}"
+                );
+            }
         }
     }
 }

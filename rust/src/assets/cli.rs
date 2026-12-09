@@ -16,7 +16,7 @@ mod front;
 mod ops;
 mod pack_version;
 mod plan;
-mod plot;
+pub(crate) mod plot;
 mod plot_needs;
 mod raster;
 #[cfg(test)]

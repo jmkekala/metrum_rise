@@ -917,6 +917,23 @@ each panel only lists and sends input.
   facing -X, where the hand-placed bay stood at `[16, 0, -1.6]` (the 0.1 m field step had rounded
   the door's centre).
 
+### The parcel page (`PARCEL-13` round P13h)
+
+For a building that grows on parcels the editor's work is to say what it is, mark its doors and
+see its plot ([`parcels.md` 21.6 and 21.22](parcels.md#2122-as-built-round-p13h)). The page sits in
+the Site task below the authored site's tools. Rust (`assets/authoring/parcel_page.rs`) decides
+who lays out the site: a spawned building whose land use has a parcel recipe and which states no
+site of its own is in the new form, and the editor hides the authored site's tools for it (the
+Site sections, the yard preview and the Create menu's site entries); a player-placed asset, a
+spawned asset of a land use without a recipe and one that still carries an authored site keep
+them unchanged. The page shows the land use, density, level, households or economy profile and
+the front; the doors (main entrance, one entrance a dwelling, loading doors) with their checks in
+words, edited on the model with the placement gesture and anchor dragging, and by the page's
+commands (Make main entrance, Put on its wall, the fields, Doors from the model's facts); and the
+recipe's plot on the five sample parcels of `metrum-asset plot`, drawn on the model, through one
+call made once a document edit. An asset that still carries an authored site is offered "Drop the
+authored site", one undoable edit. A new house, shop or factory opens on the page.
+
 ### Asset command-line tool (`TOOLS-52`)
 
 Added 2026-12-01 so agents author assets with the editor's own rules instead of editing
