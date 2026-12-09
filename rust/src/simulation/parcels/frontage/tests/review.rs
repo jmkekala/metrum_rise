@@ -5,7 +5,8 @@
 //! `metrum-game query SAVE parcels`), cut again and checked against the save's free parcels;
 //! each oddity the player marked pinned as it stands today (a later round turns each into the
 //! test of its fix); and the sweep's measures, on the town and on the block maker's sets.
-//! Every test here is ignored: a probe, run by hand.
+//! The probes are ignored, run by hand; the tests of round S1's fixes (`fix_a` to `fix_f`,
+//! section 20.24) run with the suite, each failing before its fix.
 
 use super::*;
 use crate::simulation::parcels::blocks::overlay::difference;
@@ -605,6 +606,31 @@ fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i1
     )
 }
 
+// The first edge of `p` that is a slanted side by [`Measures`]: an edge of 3 m or more, not
+// frontage (`flags`), leaving an end of a frontage run more than 10 degrees off square to the
+// frontage edge it leaves. Returns the edge and the frontage edge.
+fn slanted_side_edge(p: &[Point], flags: &[bool]) -> Option<(usize, usize)> {
+    let n = p.len();
+    (0..n).filter(|&i| !flags[i]).find_map(|i| {
+        let e = sub(p[(i + 1) % n], p[i]);
+        let e2 = len2(e);
+        if e2 < 9_000_000 {
+            return None;
+        }
+        // a side line: it leaves an end of a frontage run
+        let j = if flags[(i + n - 1) % n] {
+            (i + n - 1) % n
+        } else if flags[(i + 1) % n] {
+            (i + 1) % n
+        } else {
+            return None;
+        };
+        let g = sub(p[(j + 1) % n], p[j]);
+        let dd = dot(g, e);
+        (dd * dd * 1_000_000 > 30_154 * len2(g) * e2).then_some((i, j))
+    })
+}
+
 /// The measures of one block's cut (see [`Measures`]).
 pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut) -> Measures {
     let mut out = Measures::default();
@@ -659,7 +685,6 @@ pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
             continue;
         }
         let mut slanted_rear = false;
-        let mut slanted_side = false;
         for i in (0..n).filter(|&i| !flags[i]) {
             let (q, r) = (p[i], p[(i + 1) % n]);
             let e = sub(r, q);
@@ -676,24 +701,9 @@ pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
             if k == 0 && far(q) && far(r) && x * x * 1_000_000 > 7_654 * d * d {
                 slanted_rear = true;
             }
-            // a side line: it leaves an end of a frontage run
-            let leaves = if flags[(i + n - 1) % n] {
-                Some((i + n - 1) % n)
-            } else if flags[(i + 1) % n] {
-                Some((i + 1) % n)
-            } else {
-                None
-            };
-            if let Some(j) = leaves {
-                let g = sub(p[(j + 1) % n], p[j]);
-                let dd = dot(g, e);
-                if dd * dd * 1_000_000 > 30_154 * len2(g) * e2 {
-                    slanted_side = true;
-                }
-            }
         }
         out.slanted_rear += u64::from(slanted_rear);
-        out.slanted_side[k] += u64::from(slanted_side);
+        out.slanted_side[k] += u64::from(slanted_side_edge(p, &flags).is_some());
     }
     match unparcelled(block, zoning, cut) {
         Some(pieces) => {
@@ -1116,4 +1126,351 @@ fn row_5_with_the_middle_place_tried() {
             );
         }
     }
+}
+
+// The block point of the world point (`x`, `z`) in metres.
+fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
+    [
+        (x * 1000.0).round() as i64 - block.origin[0],
+        (z * 1000.0).round() as i64 - block.origin[1],
+    ]
+}
+
+// Whether the world point (`x`, `z`) lies strictly inside a free parcel of `cut`.
+fn in_a_free_parcel(block: &RoadBlock, cut: &FrontageCut, x: f64, z: f64) -> bool {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let p = at(block, x, z);
+    (cut.parcels[..cut.free as usize].iter())
+        .any(|q| point_in_polygon(&q.polygon, p) == Place::Inside)
+}
+
+/// Fix A (`PARCEL-22`, section 20.24 rows 2, 8 and parcel 65): no land between the rears of two
+/// rows. The town's slivers between rows (the 30.4 m2 triangle at 81/82 and the three slits of
+/// 0.2 to 0.9 m) are gone, the triangle's land is in a parcel and every parcel is simple.
+#[test]
+fn fix_a_the_rear_lines_of_two_rows_meet() {
+    use crate::simulation::parcels::geom::is_simple;
+    let mut slivers = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for p in &cut.parcels[..cut.free as usize] {
+            assert!(is_simple(&p.polygon), "block {}", t.block.input.key);
+        }
+        let ms = measure(&t.block, &t.zoning, &cut);
+        if ms.slivers.0 > 0 {
+            slivers.push((t.block.input.key, ms.slivers));
+        }
+    }
+    assert!(slivers.is_empty(), "slivers between rows: {slivers:?}");
+    let (t, cut) = town_cut(16_195_475_938_219_044_074);
+    assert!(
+        in_a_free_parcel(&t.block, &cut, 2926.9, -8556.6),
+        "the triangle at 81/82"
+    );
+}
+
+/// Which of the town's free parcels a rule changed (round S1): the drawing's numbers whose key
+/// the cut no longer gives, block by block, with the cut's parcels by count and size (the
+/// keys the cut gives now that the save does not hold, with their areas in m2).
+#[test]
+#[ignore = "the review's probe (round S1)"]
+fn which_of_the_towns_parcels_moved() {
+    let mut first = 0;
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let free = &cut.parcels[..cut.free as usize];
+        let keys: Vec<u64> = (free.iter())
+            .map(|p| free_parcel_key(t.block.input.key, &p.polygon))
+            .collect();
+        let gone: Vec<usize> = (0..t.keys.len())
+            .filter(|&i| !keys.contains(&t.keys[i]))
+            .map(|i| first + i)
+            .collect();
+        let new: Vec<i128> = (free.iter().zip(&keys))
+            .filter(|(_, k)| !t.keys.contains(k))
+            .map(|(p, _)| twice_area(&p.polygon) / 2_000_000)
+            .collect();
+        eprintln!(
+            "S1_MOVED block {}: {} parcels, was {}; changed {gone:?}; new parcels' m2 {new:?}",
+            t.block.input.key,
+            keys.len(),
+            t.keys.len()
+        );
+        first += t.keys.len();
+    }
+}
+
+// The free parcels' land of row 5's block in whole square metres (the land outside the hole).
+const LAND_OF_ROW_5_M2: i128 = 36_430;
+
+/// Fix D (`PARCEL-25`, section 20.24 row 5): a cut that makes more than two pieces is refused
+/// as one that cannot be made, so the box split tries the axis's further places. Parcel 20's
+/// land (19,231 m2 round the hole of row 5) is cut to parcels of the block's size; one leaf
+/// stays over twice the grain, held whole by test 3 of section 8.5: the L of 5,294 m2 south of
+/// the hole, whose hashed place on each axis leaves a piece without the building rectangle (a
+/// refusal that gives the axis's further places up, section 8.3 step 2.3).
+#[test]
+fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(1_504_212_986_709_241_524);
+    let in_the_l = at(&t.block, 3190.0, -8650.0);
+    let mut over = Vec::new();
+    for (i, p) in cut.parcels[..cut.free as usize].iter().enumerate() {
+        let grain = i128::from(cut.cut_of(i).unwrap().profile().greatest_area);
+        let area = twice_area(&p.polygon);
+        if area > 4 * grain {
+            let place = point_in_polygon(&p.polygon, in_the_l);
+            over.push((area / 2_000_000, place == Place::Inside));
+        }
+    }
+    let land: i128 = (cut.parcels[..cut.free as usize].iter())
+        .map(|p| twice_area(&p.polygon))
+        .sum();
+    assert_eq!(cut.free, 15, "parcel 20 was one of 8");
+    assert_eq!(over, [(5_294, true)], "over twice the grain: the L alone");
+    // the block's parcels hold the land they held before the fix, to the square metre
+    assert_eq!(land / 2_000_000, LAND_OF_ROW_5_M2);
+}
+
+/// Fix E (`PARCEL-24` part E, section 20.24 row 4): a band beyond the reach thinner than the
+/// building depth is land of the root. The 11.7 x 95 m strip between parcels 7, 5, 3 and 1 is in
+/// parcels, and no parcel goes round it (no vertex of a parcel inside it); the hole of row 5
+/// (94 x 101 m, deeper than the building) stays in no parcel, to the square metre.
+#[test]
+fn fix_e_the_thin_band_of_row_4_is_in_parcels() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(1_436_720_246_834_396_694);
+    for x in (0..10).map(|k| 3135.0 + 10.0 * k as f64) {
+        assert!(in_a_free_parcel(&t.block, &cut, x, -8758.2), "x {x}");
+    }
+    let band = [
+        at(&t.block, 3133.6, -8767.3),
+        at(&t.block, 3227.6, -8767.3),
+        at(&t.block, 3227.6, -8749.1),
+        at(&t.block, 3133.6, -8749.1),
+    ];
+    for p in &cut.parcels[..cut.free as usize] {
+        assert!(
+            p.polygon
+                .iter()
+                .all(|&v| point_in_polygon(&band, v) == Place::Outside),
+            "a parcel goes round the band: {}",
+            ms(&t.block, &p.polygon)
+        );
+    }
+    let (t, cut) = town_cut(1_504_212_986_709_241_524);
+    let ms5 = measure(&t.block, &t.zoning, &cut);
+    assert_eq!(ms5.enclosed.0, 1);
+    assert_eq!(ms5.enclosed.1.round(), 7_719.0);
+}
+
+/// Fix F (`PARCEL-26`, section 20.24 row 3): needles under a metre leave a large land's
+/// outline. The block of parcel 91 as the save holds it, with the block maker's needle drop
+/// applied to its outline (its land edges), loses the slit (0.6 x 18 m) and the notch (at the
+/// cell's line x = 3072): their land is the parcels', and no parcel of the town has a spike.
+#[test]
+fn fix_f_parcel_91_has_no_slit_and_no_notch() {
+    use crate::simulation::parcels::blocks::needles_dropped;
+    let mut spikes = 0;
+    for mut t in town() {
+        if t.block.input.key == 16_860_431_275_433_979_381 {
+            let input = &mut t.block.input;
+            let land: Vec<bool> = (input.edge_kind.iter())
+                .map(|&k| k == EdgeKind::Land)
+                .collect();
+            let kept = needles_dropped(&input.outline, &land);
+            assert_eq!(
+                input.outline.len() - kept.len(),
+                6,
+                "the slit's four, the notch's two"
+            );
+            input.outline = kept.iter().map(|&i| input.outline[i]).collect();
+            input.edge_kind = kept.iter().map(|&i| input.edge_kind[i]).collect();
+            input.edge_side = kept.iter().map(|&i| input.edge_side[i]).collect();
+            let cut = cut_block(&t.block, &t.zoning).unwrap();
+            assert!(
+                in_a_free_parcel(&t.block, &cut, 3067.81, -8438.20),
+                "the slit"
+            );
+            assert!(
+                in_a_free_parcel(&t.block, &cut, 3070.56, -8463.60),
+                "the notch"
+            );
+        }
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let ms = measure(&t.block, &t.zoning, &cut);
+        spikes += ms.spikes[0] + ms.spikes[1];
+    }
+    assert_eq!(spikes, 0);
+}
+
+/// The town's parcels with a slanted side (round S2, fix G): each with its drawing's number
+/// (`new` where the save holds no such key), area, the slanted edge and the frontage edge it
+/// leaves (world metres) and its angle off square in degrees.
+#[test]
+#[ignore = "the review's probe (round S2)"]
+fn the_slanted_sides_of_the_town() {
+    let mut first = 0;
+    let mut flags = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+            let c = cut.cut_of(index).unwrap();
+            let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+            let p = &parcel.polygon;
+            frontage_flags(copy, p, &mut flags);
+            let Some((i, j)) = slanted_side_edge(p, &flags) else {
+                continue;
+            };
+            let n = p.len();
+            let key = free_parcel_key(t.block.input.key, p);
+            let number = (t.keys.iter().position(|&k| k == key))
+                .map_or("new".to_string(), |x| (first + x).to_string());
+            let (e, g) = (sub(p[(i + 1) % n], p[i]), sub(p[(j + 1) % n], p[j]));
+            let theta = (cross(e, g) as f64)
+                .abs()
+                .atan2(dot(e, g) as f64)
+                .to_degrees();
+            eprintln!(
+                "S2_SLANT block {} parcel {number} ({} m2, {:?}): side {} off square {:.1} deg, leaving {}",
+                t.block.input.key,
+                twice_area(p) / 2_000_000,
+                c.profile().method,
+                ms(&t.block, &[p[i], p[(i + 1) % n]]),
+                (90.0 - theta).abs(),
+                ms(&t.block, &[p[j], p[(j + 1) % n]]),
+            );
+        }
+        first += t.keys.len();
+    }
+}
+
+// A point inside each of parcels 52, 58, 59 and 60 of the drawing (world metres), all in
+// block `11323658880052432725` (rows 6 and 10 of the review).
+const ROW_10_PARCELS: [(usize, f64, f64); 4] = [
+    (52, 3125.0, -9010.0),
+    (58, 3190.0, -8860.0),
+    (59, 3240.0, -8870.0),
+    (60, 3280.0, -8870.0),
+];
+
+// The slanted sides the town keeps after fix G (section 20.24 row 10, round S2's as-built
+// section): the first point of each slanted edge (world metres) and why it is not square.
+const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
+    (
+        3069.8,
+        -8722.2,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3072.5,
+        -8750.7,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3120.2,
+        -8754.6,
+        "row 4: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3165.6,
+        -8531.5,
+        "row 5: the hole cut's line x = 3165.6 (3.6)",
+    ),
+    (
+        3165.6,
+        -8469.4,
+        "row 5: the hole cut's line x = 3165.6 (3.6)",
+    ),
+    (
+        3249.1,
+        -8686.2,
+        "row 5: streets 72.2 degrees apart, square to the east",
+    ),
+    (
+        3243.7,
+        -8663.2,
+        "row 5: streets 72.2 degrees apart, square to the east",
+    ),
+    (
+        3166.1,
+        -8860.9,
+        "row 10: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3163.5,
+        -8834.5,
+        "row 10: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3012.9,
+        -8667.1,
+        "78: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3005.7,
+        -8593.5,
+        "80: streets 79.8 degrees apart, square to the other",
+    ),
+    (
+        3072.0,
+        -8464.6,
+        "91: the block's own edge at the cell line x = 3072",
+    ),
+];
+
+// Whether the block point `p` is the first point of a slanted side the town keeps.
+fn a_named_slanted_side(block: &RoadBlock, p: Point) -> bool {
+    SLANTED_SIDES_LEFT.iter().any(|&(x, z, _)| {
+        let d = sub(p, at(block, x, z));
+        d[0].abs() <= 100 && d[1].abs() <= 100
+    })
+}
+
+/// Fix G (`PARCEL-27`, section 20.24 rows 6 and 10): a piece whose rectangle lies more than 10
+/// degrees off every street edge of `W` or more is cut square to its longest street edge.
+/// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street
+/// (a side 10.2 degrees off its own street where the block's two streets meet at 79.8 degrees
+/// is named), and the town keeps twelve slanted sides (18 after round S1, 13 before it), each
+/// named.
+#[test]
+fn fix_g_cuts_run_square_to_a_street() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(11_323_658_880_052_432_725);
+    let mut flags = Vec::new();
+    for (n, x, z) in ROW_10_PARCELS {
+        let p = at(&t.block, x, z);
+        let i = (0..cut.free as usize)
+            .find(|&i| point_in_polygon(&cut.parcels[i].polygon, p) == Place::Inside)
+            .unwrap_or_else(|| panic!("parcel {n}'s land in no parcel"));
+        let c = cut.cut_of(i).unwrap();
+        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+        let polygon = &cut.parcels[i].polygon;
+        frontage_flags(copy, polygon, &mut flags);
+        if let Some((e, _)) = slanted_side_edge(polygon, &flags) {
+            assert!(
+                a_named_slanted_side(&t.block, polygon[e]),
+                "parcel {n}'s land: {}",
+                ms(&t.block, polygon)
+            );
+        }
+    }
+    let mut left = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for (i, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+            let c = cut.cut_of(i).unwrap();
+            let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+            frontage_flags(copy, &parcel.polygon, &mut flags);
+            if let Some((e, _)) = slanted_side_edge(&parcel.polygon, &flags) {
+                let named = a_named_slanted_side(&t.block, parcel.polygon[e]);
+                left.push((m(&t.block, parcel.polygon[e]), named));
+            }
+        }
+    }
+    assert_eq!(left.len(), SLANTED_SIDES_LEFT.len(), "{left:?}");
+    assert!(
+        left.iter().all(|x| x.1),
+        "a slanted side not named: {left:?}"
+    );
 }

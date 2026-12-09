@@ -353,7 +353,7 @@ fn generated_house_plot_realism_record() {
     let roads = city_blocks("P13D_CITY");
     let blocks: Vec<Block> = (roads.iter())
         .flat_map(|rb| {
-            split_input(rb, profile.method)
+            split_input(rb, &profile)
                 .iter()
                 .filter_map(|input| Block::new(&input.input).ok())
                 .collect::<Vec<_>>()

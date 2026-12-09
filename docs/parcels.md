@@ -792,6 +792,17 @@ vertices inside a 512 m window.
    inside), else 0. As many frames round the cell as the difference asks for are added to
    the contours, counter-clockwise for one more and clockwise for one less. The pieces of
    `Q`'s land in `Q` and in the cells round it are joined by one more overlay.
+
+   **Needles (round S1, fix F, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)).** Each
+   ring of a part, read and labelled, loses its needles thinner than a metre before it is a
+   block: where the ring runs in along an edge, through a tip of edges together shorter than
+   1 m (none at a single vertex) and out along an edge the opposite way (`dot < 0`), with the
+   far end of the shorter of the two within 1 m of the longer one's line, the tip's vertices are
+   dropped and the edge in runs to the edge out's end (the longer one's label): a slit into
+   the land closes, a spike of land is cut off. Only land edges (a cell's line, a rear) take
+   part, so no street edge, side or key moves; a ring the drops would leave not simple keeps
+   them. It is the needle test of 3.10's round F6 with 1 m for the take-out seam's 10 mm.
+   Bound: `O(m^2)` for a ring of `m` vertices at worst and the exact test once where one went.
 4. **Blocks.** Every connected part of the region that has a street edge is a block; a part
    with a hole is cut first ([3.6](#36-land-that-is-no-simple-polygon)).
 5. **Labels.** An outline edge that lies on a chain edge (both ends within the lattice rounding
@@ -936,7 +947,9 @@ for a piece that no line through the middle of its hole could cut on either axis
 closed block one of whose island loops gave no loop; no layout and no block of the benchmark
 city has produced either. A cut costs `O(n log n)` for `n` vertices and the exact test of its
 pieces `O(n^2)`; each cut takes its hole out, or leaves it whole in a piece that the same line
-cannot cut again, so land with `h` holes is cut at most `3 h` times.
+cannot cut again, so land with `h` holes is cut at most `3 h` times. Since round S1 (fix E) a
+hole of a closed block's land out of reach that is thinner than the cut's building depth is
+no hole: it is land of the root ([3.10](#310-deep-blocks-under-the-box-split)) and is not cut.
 
 **Built parcels (round F1b, `holes::cut_holes_keeping`).** A root of the reach rule
 ([3.10](#310-deep-blocks-under-the-box-split)) may hold built parcels, and no cut may run
@@ -1163,6 +1176,18 @@ roots ordered by their smallest side key, then smallest vertex. The strips are a
 whole block: they stop at their own depth. Large land is given as it is: its parts are made by
 reach already.
 
+**A band beyond the reach thinner than a building (round S1, fix E; the user's decision of
+2026-12-09: land beyond the zoning's reach stays in no parcel, only a band thinner than one
+building depth is handed to parcels).** A hole of the land within the reach (land beyond it
+that a part goes round, on no edge of the block's outline) whose smallest rectangle
+([8.2](#82-definitions)) is narrower on its narrow axis than the building depth `D` of the
+cut's profile (`extent^2 < D^2 |u|^2`, exact; industry 27.5 m, shops 32.5 m, the city 15 m)
+is land of that part: the hole is dropped before the parts are read, so a block whose only
+land out of reach is such a band is given whole. A hole of `D` or more stays out of every
+parcel. `split_input` and `split_blocks` take the cut's profile for its `D`; the copy's land of
+20.3, step 2.2 (`frontage_land`) takes the cut's `D`. Bound: `O(h log h + k^2)` a hole of `h`
+vertices and `k` hull points (its smallest rectangle), besides the overlay as before.
+
 So box-split land reaches 60 m from a street in every block, closed or not. Closing a loop of
 roads leaves the depth of the land's parcels where it was; it does not leave the parcels
 themselves: the land's key changes (a part of large land's becomes a closed block's root key)
@@ -1173,7 +1198,7 @@ exactly as before.
 
 **As built (round C2, `blocks/reach.rs`).**
 
-- **The entry.** `parcels::blocks::split_input(block, method)` gives the blocks the split is
+- **The entry.** `parcels::blocks::split_input(block, profile)` gives the blocks the split is
   given for one `RoadBlock`: the block itself (borrowed) for the strips, for large land, for a
   block the early exit passes and for one the reach covers whole; else its roots. The roots are
   `RoadBlock`s in the block's own frame (the block's `origin`), each with its outline, kinds,
@@ -1182,7 +1207,7 @@ exactly as before.
   in their order; the caller keeps the built parcels as `split_block` has it. It is what the
   tests, the price list's city record and the book's free parcels call. Since round W2 the
   paint's cut (`paint/zone.rs`, `cut_painted`) takes the `RoadBlock` and cuts what
-  `parcels::blocks::split_blocks(block, method)` gives, the blocks of `split_input` in the
+  `parcels::blocks::split_blocks(block, profile)` gives, the blocks of `split_input` in the
   split's normal form, which `split_road_block` cuts too; under the box split it keeps each
   root's tree beside its parcels ([19.14](#1914-as-built-round-w2)).
 - **The shapes of a ring.** The shapes of section 3.5, step 2, are made by large land's own
@@ -1864,7 +1889,10 @@ Chosen without the user, most important first. Each can be changed without touch
    takes the land across a line that its own streets reach (decisions 39 and 41).
 4. **A road end in large land gives no plots round its end**; in a closed block it is a dead-end
    side. Reason: an open road end is where the road is drawn on, and plots there would lose
-   their buildings to it. Other option: dead-end plots at every road end.
+   their buildings to it. Other option: dead-end plots at every road end. Beside such a stub the
+   land a cell's aprons leave between them can reach a block of the next cell as slits and
+   spikes under a metre wide; since round S1 (fix F) they leave the outline (3.5, step 3,
+   "Needles").
 5. **Sides run through joints, bends and the far side of a T, and keys are made of node ids
    alone** ([3.9](#39-street-sides-dead-ends-and-keys)). Other option: a side per graph edge,
    with edge ids in the keys; a split of the road would then re-cut the side.
@@ -3798,7 +3826,11 @@ Integers only.
     rear between the two side lines' ends lies beyond the straight line between those ends (none
     more than 0.5 mm short of it), by at least 50 mm somewhere and by at most 3 m, the parcel is
     cut along that straight line and the land beyond is unbuilt, provided the cut parcel still
-    passes.
+    passes. **Round S1 (fix A, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)):** only
+    a rear none of whose edges between the two ends is a wall shared with a strip's face (land
+    of no strip beyond every edge: the growth limit, a standing edge) is cut so. Where the rear
+    meets another face, of another row or of the same side's other rows, it stays on that wall,
+    so the rears of two rows meet and no land lies between them.
 13. **Last resort.** For a group that still fails as a polygon, for the land's edge or against a
     built parcel: (a) at a strip end that is the end of its side (not a closed side) and has no
     side line, a side line square to the side's end edge is drawn there, unless a wall already
@@ -3924,6 +3956,31 @@ are not read.
      on any label.
   4. With `u` the winning turned direction: axis 0 measures `dot(u, x)`, axis 1 measures
      `cross(u, x)`. The *long axis* is axis 0 when its extent is at least axis 1's, else axis 1.
+- **The cut frame of a piece off its streets** (round S2, fix G of
+  [20.24](#2024-review-the-splits-oddities-of-2026-12-09)). A piece about to be cut (8.3 step
+  2.3) is cut in its rectangle's frame unless both of these hold, and then in the frame of its
+  longest street edge:
+  1. it has a *long* street edge (an edge of its outer ring tagged with a street edge of the
+     outline, `|e|^2 >= W^2`) and every long street edge lies more than 10 degrees off both
+     axes of the rectangle. An edge `e` lies within 10 degrees of an axis of the frame of `u`
+     when, with `c = cross(u, e)` and `d = dot(u, e)`,
+     `min(c^2, d^2) x 10^6 <= 31,091 x max(c^2, d^2)` (31,091 millionths is the square of the
+     tangent of 10 degrees). Edges under `W` are not read: the short edges of a curb's curve
+     at a corner turn through every direction between the two streets;
+  2. the longest street edge's frame has more *square frontage* than the rectangle's: the
+     summed rounded lengths of the piece's street edges, short ones included, that lie within
+     10 degrees of an axis of the frame.
+
+  The longest street edge is the longest by `|e|^2`; of equals, the one whose direction turned
+  into the first quadrant has the smallest angle from the x axis; equal turned directions are
+  one frame, and of those an edge along axis 0 goes before one along axis 1, so the choice does
+  not depend on where the ring starts. Its frame: `u` that turned direction, both extents the whole piece's, and attempt 0
+  cuts square to the edge (on the axis along it), attempt 1 along it. The cut places, the snap
+  and the tests are the box split's own; the tests of a piece (8.5) read the piece's own
+  rectangle. Every other piece is cut as before, to the bit. Condition 2 keeps the rectangle of
+  a piece along a curved street, whose 4 m edges lie along the rectangle while its one straight
+  edge does not (measured: round S2's as-built section). `O(n)` a piece more. The strips' re-cut keeps its own frame
+  (7.3 step 14).
 - **Keys.** Root key `mix(block key ^ 0xB0C5)`. Child number `k` of a piece with key `K`:
   `mix(K ^ mix(0x51D + k))`, fixed before any child is cut, so a change in one branch does not
   reseed another. A region with smallest vertex `(x, y)` made from a piece with key `K`:
@@ -3956,7 +4013,11 @@ are not read.
         corner, length or thinness (tests 4 to 6 of section 8.5), because the cut could not be
         made, or because the cut ran through a built parcel; after a refusal by test 1, 2 or 3
         the further places of the axis are given up. The snapped and the hashed line are both
-        always tried. A line equal to one already listed is not listed again;
+        always tried. A line equal to one already listed is not listed again. **Round S1 (fix
+        D, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)):** a candidate that makes
+        more than two pieces and is refused by any test counts as one that could not be made:
+        its refusal never gives the axis up. One of more than two pieces that passes is taken
+        as before;
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
@@ -10186,7 +10247,8 @@ medium and high too.
       (`blocks/reach.rs`, `roots_of`), for large land too when the copy has unzoned curb, with one
       change: where a frontage stops at unzoned curb its apron ends square, with no quarter circle
       (`large.rs`, `street_shapes`, lays one only where the curb goes on in a land edge of the
-      block itself).
+      block itself). Since round S1 (fix E) a band of the copy's land out of reach thinner than
+      the cut's building depth is land of the root, as 3.10 has it; so it is in the claim too.
    3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
@@ -13397,6 +13459,22 @@ needs the user's word; effects measured where said, else estimated):
   7.5-degree chord. Products: strips parcels where a flat rear was cut against another face (the
   three probed blocks 5, the town with bends' 120 slivers; the test blocks' pinned hashes of
   13.1 and 13.3 move there). Bound: as step 12 today, `O(w)` for a rear's `w` wall points. Risk: low.
+
+  *As built (round S1, `PARCEL-22`).* Rule (7.3 step 12): a rear is cut straight only when
+  none of its edges between the two side lines' ends is a wall shared with a strip's face (the
+  edge's twin is a live half-edge with a strip); else the rear stays on the wall. Whose rear:
+  the passing group's own; to which line: the wall it shares, unchanged, in the mesh's lattice
+  points. In the town parcels 41, 43, 82 and 85 changed (keys), the slivers between rows 4
+  (50 m2) to 0, the triangle at 81/82 is in 82; 65 is unchanged: the land beyond its 2.4 m step
+  is unbuilt land of no strip (the growth limit), so the rule as proposed keeps its chord (the
+  proposal's estimate for 65 did not hold). Slanted rears (an upper bound) rise where a rear
+  now follows the neighbour row's wall: the town 13 to 15, the town with bends 144 to 166, the
+  grid town 16 to 19, the benchmark city unchanged (1,506); slivers fall: the town with bends
+  120 (1,163 m2) to 58 (509 m2), the benchmark city's houses 6 (577 m2) to 3 (551 m2), the
+  grid town 4 to 1, the ring road with a road in it 4 to 0, the roundabout 5 to 0. On the 299
+  test blocks 153 of the 224 flat rears were on a shared wall: 89 blocks' strips hashes moved,
+  every count stayed; the joined and built records and nine stored house results were written
+  again from the port's cut (13.1, 13.3, 13.4).
 - **B, a road's tight turn is a bend (rows 1, 2).** Rule: in 7.2's legs, the walk from edge `i`
   goes on to the first edge of at least `W` when every edge before it is shorter than `reach`,
   so a turn of 45 degrees or more over short edges is a bend and parts the legs. Effect
@@ -13405,6 +13483,39 @@ needs the user's word; effects measured where said, else estimated):
   bisector; whether its 32.8 m then hold a parcel was not measured (its face narrows to the
   apex). Products: every house block where one road turns sharply (the town with bends most).
   Bound: as the legs today, `O(n k)`. Risk: moderate.
+
+  *Traced and measured, not built (round S2, `PARCEL-23`).* The trace of `rows::cut_rows` on
+  row 1's block (houses, greatest width 40 m): side 0 is the west curb (129.9 m), the three
+  0.6 m edges of the turn and the south curb (79.7 m), one leg. Group 5, the corner (27.4 m of
+  curb: 18.7 m west, the turn, 6.4 m south), fails the building rectangle; group 6, the south
+  curb's 32.9 m, fails it too: the side line at (2892.2, -8781.4) runs square to the west curb
+  across the one face to (2933.0, -8784.7), so group 6's face is 20.0 m deep against the
+  rectangle's 22 m. Joins: 5 with 6 (60.3 m) is too wide (the joined face does not reach the
+  line `D` in from its diagonal chord, so its curb is measured against 40 m); 5 with 4 passes
+  (parcel 38); 6 with 38 has 86.8 m of curb, over the cap of 80 m. With the cap lifted (60 m)
+  that join is refused by section 6's width rule, as "Not explained" guessed, but not because
+  the extent at `D` is over the greatest width: the extent at `D` in from the 61.9 m diagonal
+  chord is 17.6 m, under `W`, so the rule measures the curb, 86.8 m, against 60 m. Fix B was
+  built as proposed (the walk after `i`, and the walk back from `j`, takes the next edge when
+  the walked edges are together shorter than `reach` and it is `W` or longer) and measured:
+  row 1 is mended (parcel 38 ends on the bisector, a new 801 m2 parcel holds the south curb's
+  32.8 m; the town's zoned unused 1 (658 m2) to 0), but a corner piece between the two legs'
+  side lines and the bisector is a wedge that holds no building rectangle, and its joins round
+  the turn are too wide by the same rule (row 2's corner: 44.3 m at `D`). Row 2's corner is
+  left in no parcel (172 m2) and 81's land becomes a 10-vertex parcel round it: the wall
+  between the legs ends free where the north-east corner's ownership removed the walls at its
+  far end, so the two legs stay one face. On the game's sets, houses whole: the benchmark
+  city's zoned unused 1 (73 m2) to 3 (873 m2), the grid town 4 (4,866 m2) to 6 (7,466 m2), the
+  ring road alone 2 to 3, the roundabout 2 to 3; better on the ring road with a road (2,470 to
+  771 m2) and in slanted sides (4, 2, 2, 2 to 0). Measured as well with two more rules (a joined
+  group round a turn not held to the width at `D`; at an owned corner the wall to another leg's
+  face kept): the town clean, but the benchmark city's zoned unused still 1 to 3 (873 m2) with
+  a new 654 m2 curb sliver, the grid town 4,866 to 5,222 m2, the ring road alone 2 to 3. Not
+  landed: its side effect is worse than what it mends (decided under the user's delegation,
+  2026-12-09 night, for review). Recommended instead: a tight turn parts the street side into
+  two sides, so that step 5's corner ownership cuts the corner as at any other street corner;
+  that moves the sides' keys and boundaries (section 3.9), a block maker's change for a round
+  of its own.
 - **C, land behind another parcel (rows 4, 6, 9).** Rule: test 7 of 8.5, for every piece: at
   most 5 % of its area farther than the reach plus 5 m from its own street frontage (the sweep's
   *behind*), so the split tries its other candidates. Effect not measured (the split's recursion
@@ -13418,6 +13529,25 @@ needs the user's word; effects measured where said, else estimated):
   block's others: 1,579 to 3,157 m2). Products: box-split leaves that stopped after such a
   refusal (part of the oversized counts). Bound: at most three more candidates an axis, each
   `O(n log n + n^2)` as today. Risk: moderate.
+
+  *As built (round S1, `PARCEL-25`).* Rule (8.3 step 2.3): a candidate of more than two pieces
+  that a test refuses is refused as one that cannot be made, so it never gives the axis's
+  further places up; one of more than two pieces that passes is still taken. The proposal's
+  wording (every cut of more than two pieces refused) was built first and replayed: on the test
+  blocks it refused passing cuts and left larger leaves (block `049_060_0234` city 17 parcels
+  to 10, `049_042_0051` city 3 to 1, the trees' pieces 4,356 to 4,346, the locality pin of
+  `the_roots_and_parcels_stay_where_the_keys_stay` 86 to 96), so the smallest rule that does
+  what the proposal meant was built (decided under the user's delegation, 2026-12-09 night,
+  for review). In the town parcel 20 (19,231 m2) is eight parcels of 1,316 to 5,294 m2; the
+  5,294 m2 L south of the hole stays over twice the grain, held whole by test 3 of 8.5 (each
+  axis's hashed place leaves a piece without the building rectangle, which gives the axis up).
+  Its price: three of the eight lie more than 5 % behind their own frontage's reach (the L
+  11 %, 1,525 m2 5 %, 2,267 m2 24 %; the town's *behind* 5 to 8) and two have a slanted side
+  (13 to 15): the hole's C-shaped root is cut across its rectangle, not square to its streets
+  (rows of C and G). Elsewhere: the benchmark city's sets do not move; the town with bends
+  one more parcel under city and industry (industry's oversized 11 to 10); the test blocks
+  city 1,672 to 1,714 parcels, industry 1,468 to 1,511, shops 1,216 to 1,252 (13.2, 13.4
+  written again from the port's cut).
 - **E, a hole thinner than the profile's depth (row 4).** Rule: in 3.10 (and 20.3 step 2.2) land
   beyond the reach that a root goes round and whose smallest rectangle is narrower than the
   profile's `D` (27.5 m for industry) is given to the root, not cut out. Effect, measured on row
@@ -13425,17 +13555,66 @@ needs the user's word; effects measured where said, else estimated):
   no strip, arm or jog; three middle parcels 86 m deep, 24 % of each behind its reach. Products:
   closed blocks 121 m to about 149 m between curbs. Bound: `O(h log h)` per hole. Risk: moderate
   (deeper parcels than 3.10's 60 m).
+
+  *As built (round S1, `PARCEL-24` part E).* Rule (3.10, 3.6, 20.3 step 2.2): a hole of the
+  land within the reach whose smallest rectangle is narrower than the cut's `D` on its narrow
+  axis (`extent^2 < D^2 |u|^2`) is land of the root that goes round it; who takes it: that
+  root, cut by the box split with it (the block is given whole when that was its only land out
+  of reach). A hole of `D` or more stays out: row 5's 94 x 101 m hole is 7,719 m2 in no parcel
+  before and after. In the town row 4's block (parcels 0 to 12, all keys) is 14 parcels of 839
+  to 4,287 m2 with no vertex in the old band, the review's measured run; the town's enclosed
+  land 2 (8,816 m2) to 1 (7,719 m2). Its price, measured: *behind* 8 to 9 (the accepted deep
+  middle parcels), slanted sides 15 to 18 (the whole block cut across its rectangle, row 10's
+  kind, fix G), oversized 6 to 7 (the 4,287 m2 parcel, 2.1 times the grain, one of the deep middle
+  parcels, 49.6 x 86.4 m: held whole by test 1 of 8.5, its cut across leaves a back piece with no
+  frontage and its cut along a piece with 17.7 m, under `W`). The ring road alone gives its thin
+  hole to the root (shops 25 to 26 parcels, industry 31 to 29, its 1,308 m2 enclosed gone; the
+  layouts' record `[0, 0, 1, 2]` to `[0, 1, 0, 0]`); the benchmark city's sets do not move. Two
+  test blocks with a third built that the hole cut gave whole (`8557aaee4b181fb3`,
+  `8c01c0b3091e7234`) are now one root each, and `2b243f640ef0963c`'s hole is land of its root.
 - **F, needles in large land (row 3).** Rule: a large-land block's outline drops spikes and
   notches thinner than 1 m (F6's needle test of `reach::parted` with 1 m for 10 mm) before it is
   stored. Effect: 91 loses the slit and the notch (the town's one spike). Products: blocks of
   large land beside cell lines and road ends; keys unchanged. Bound: `O(m^2)` for `m` land-edge
   vertices. Risk: low; block maker (3.5), not the split.
+
+  *As built (round S1, `PARCEL-26`).* Rule (3.5 step 3, "Needles"): a ring of a part of large
+  land loses each run in, tip under 1 m, out the opposite way whose far end lies within 1 m of
+  the longer edge's line, its land edges only, before it is stored. The proposal's needle test
+  alone (one vertex at the tip, F6's) did not catch row 3's slit, whose tip is three edges
+  (4 mm, 0.63 m and 4 mm), so the tip may be a run of edges under a metre. On row 3's block
+  six vertices go (the slit's four, the notch's two: its 0.64 m slot and the spike beside it),
+  parcel 91 alone changes, the town's spikes 1 to 0 (the block's outline as saved, with the
+  drop applied, in `fix_f_parcel_91_has_no_slit_and_no_notch`: the fixture holds the saved
+  block, so the town's sweep line keeps its spike until a load makes the block again). Keys
+  unchanged. The game's sets of the sweep do not move (no such needle in them).
 - **G, cuts square to the street (rows 6, 10).** Rule: in 8.2 a piece whose smallest rectangle
   runs more than 10 degrees off every street edge of the piece is cut in the frame of its longest
   street edge (as the strips' re-cut is, 7.3 step 14). Effect: the three diagonals become the
   square cuts above (replayed, each passes). Products: box-split land that is no rectangle
   (slanted sides: the town 13, the town with bends 58 under the city cut; the grid city 7).
   Bound: `O(n)` a piece more. Risk: high for the prototype's pinned box-split results.
+
+  *As built (round S2, `PARCEL-27`).* Rule (8.2, "The cut frame of a piece off its streets"):
+  a piece about to be cut whose rectangle lies more than 10 degrees off both axes of every
+  street edge of `W` or more is cut in the frame of its longest street edge, when that frame
+  has more street frontage within 10 degrees of square than the rectangle's. Two departures
+  from the proposal, each replayed: every street edge (the proposal's wording) changed nothing
+  in the town, since the 0.5 m edges of the curb's curve at the L's corner run in every
+  direction, so only edges of `W` or more are read; with that alone the town with bends' slanted
+  sides rose under the city cut 59 to 112 (shops 20 to 55, industry 22 to 76), pieces between a
+  straight street and a curved one (4 m edges) being cut square to the straight edge across the
+  curve, so the frame must also have more square frontage (decided under the user's delegation,
+  2026-12-09 night, for review). In the town the block of rows 6 and 10 changes (parcels 49 to
+  63, again 15 parcels, 1,545 to 6,428 m2); slanted sides 18 to 12, *behind* 9 to 8, oversized 7
+  to 5. The 12 left, each named in `fix_g_cuts_run_square_to_a_street`: seven where the block's
+  two streets meet 10.2 degrees off square (row 4's three, row 10's two, 78 and 80; the cut is
+  square to the other street), two of row 5 where its streets meet 17.8 degrees off square, two
+  on row 5's hole cut line x = 3165.6 (3.6, on the world's axis) and 91's on the cell line
+  x = 3072 (the block's own edge). The benchmark city's slanted sides 7 to 1 under each of city,
+  shops and industry, *behind* unchanged, oversized 1,934 to 1,936, 296 to 294, 245 to 244; the
+  town with bends city 59 to 52, shops 20 to 22, industry 22 to 26 (the rise: pieces where the
+  straight edge still has the more square frontage), oversized 38 to 39, 17 to 16, 10.
 
 **For the user's taste.** (1) Who gets leftover land: the neighbour (A, E, and a failing group
 joining past the curb cap for row 1), nobody (the hover says why), or a park later
@@ -13445,7 +13624,7 @@ uses it). (2) Row 7's 10-degree rear follows its own corner street: recommended 
 (fix A only removes 65's chord). (3) Fix G always or only off the streets by 10 degrees:
 recommended the latter (rectangular land keeps today's parcels).
 
-**Not explained.** Row 1's join with the curb cap lifted (greatest width 60 m) still leaves the
+**Not explained** (traced in round S2: the width rule, see B). Row 1's join with the curb cap lifted (greatest width 60 m) still leaves the
 piece unbuilt: another test of step 10 refuses the joined group, not identified; the likely one
 is section 6's width rule (the joined group's frontage chord runs diagonally round the corner, so
 its extent at `D` in from it exceeds the greatest width). A trace of `rows::cut_rows` would
@@ -13464,6 +13643,207 @@ the two tests and eight probes added; no expectation changed), `simulation::parc
 43 ignored, 6.6 s; clippy's warnings the branch point's 15. Rows:
 `PARCEL-22` (A), `PARCEL-23` (B), `PARCEL-24` (C and E), `PARCEL-25` (D), `PARCEL-26` (F),
 `PARCEL-27` (G).
+
+
+### 20.25 As built: round S1
+
+**Status (round S1, 2026-12-09 night, branch `parcel-split-s1` from `parcel` `d37e59e68`, for
+review).** Fixes A, D, E and F of 20.24 built, one commit each, each with a test on the town's
+fixture that failed at the branch point (`frontage/tests/review.rs`: `fix_a_...`, `fix_d_...`,
+`fix_e_...`, `fix_f_...`) and the probe `which_of_the_towns_parcels_moved` (the drawing's
+numbers whose key the cut no longer gives). Fixes G, B and C are left to rounds S2 and S3. The
+rules and their numbers are under each fix in 20.24 ("As built"); the amended sections are 7.3
+step 12 (A), 8.3 step 2.3 (D), 3.10, 3.6 and 20.3 step 2.2 (E), 3.5 step 3 and 3.14 decision 4
+(F).
+
+**The town's parcels.** 103 free parcels become 111: A changes 41, 43, 82 and 85; D parcel 20
+(one of 8 to eight of 15 in its block); E row 4's block (13 parcels to 14); F parcel 91 (with
+the block made again; the fixture holds the saved outline). By size, box split: 64 parcels
+(was 56), over twice the grain 7 (was 6: 20 is gone; the 5,294 m2 L of row 5 and the 4,287 m2
+deep middle parcel of row 4 are new, each held whole by a named test of 8.5; the other five,
+three in the block of rows 6 and 10 and two in row 3's, are as before).
+
+**The sweep** (`measure`; strips / box split where two numbers stand; before the branch ->
+after A -> after D -> after E -> after F):
+
+| Set | Spikes | Behind | Slanted rear | Slanted side | Oversized | Slivers | Enclosed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The town | 0/1, 0/1, 0/1, 0/1, 0/0 (F, block made again) | 0/5, 0/5, 0/8, 0/9, 0/9 | 13, 15, 15, 15, 15 | 0/13, 0/13, 0/15, 0/18, 0/18 | 0/6, 0/6, 0/6, 0/7, 0/7 | 4 (50 m2), 0, 0, 0, 0 | 2 (8,816 m2), 2, 2, 1 (7,719 m2), 1 |
+| City, houses whole | 1/0 throughout | 0 | 1,506 throughout | 4/0 | 0 | 6 (577 m2), 3 (551 m2) from A on | 360 throughout |
+| City, industry, city cut, alternate sides | unchanged by every fix (behind 886, 905, 1/64; oversized 245, 1,934, 0/91) | | | | | | |
+| Town with bends, houses whole | 0 | 0 | 144, 166 from A on | 4/0 | 0 | 120 (1,163 m2), 58 (509 m2) from A on | 1 |
+| Town with bends, industry / city cut | 0 | 0/1 | | 0/22 / 0/58, 0/59 from D on | 0/11, 0/10 from D on / 0/38 | 0 | 0 |
+
+The layouts: the ring road alone under shops 25 to 26 parcels and industry 31 to 29 (E), its
+1,308 m2 enclosed gone; the grid town's houses slivers 4 to 1, the roundabout's 5 to 0 (A).
+Measures the user named that rose, with their causes: slanted rears (A: a rear now follows the
+neighbour row's wall instead of a chord that left a sliver), *behind* and slanted sides (D and
+E: the C-shaped root and the whole block of rows 4 and 5 are cut across their rectangles, not
+square to their streets: fixes G and C), oversized one more (E's deep middle parcel). None was
+judged worse than what its fix mends; every fix landed.
+
+**Moved digests and hashes, by fix.** A: `expected.txt`'s houses column on 89 blocks and its
+list (2,913 parcels, `98f496b4937d0672` -> `5e77ec52d15acb13`), nine house results of
+`outputs.txt`, `expected_built_strips.txt` (251 cases), `expected_joined_strips.txt` (171),
+`expected_joined_built.txt` (178), `StripsStats::flat_rears` 224 -> 71, the strips'
+`BUILT_COUNTS`, `MIXED_COUNTS`, the joined `SITE_TOTALS` and `BUILT_SITE_COUNTS`, the box split's
+regions round built strips parcels 231 -> 228. D: `expected.txt`'s box columns on 18 rows and
+lists (city 1,672 -> 1,714 `b2fa5e6d503226b1`, industry 1,468 -> 1,511 `1c0978fdb28a1553`, shops
+1,216 -> 1,252 `0b7606cac05aab03`), `expected_built.txt` (145 cases), `expected_joined_box.txt`
+(48 rows), the box split's `BUILT_COUNTS` `[2,643, 4,188, 9,055, 3,010]`, tree leaves 4,356 ->
+4,477, joined nodes taken (146, 73) -> (154, 76), the joined-built counts, the town with bends'
+layout rows; the fence scenario's hillside moved to the bend's block (its corner block's first
+plot is a corner plot whose setback ramp is too steep on the slope: 1 factory after D, 0 after
+E). E: the layouts' reach record of the ring road, the two test blocks with a third built the
+hole cut gave whole (now one root each), the holed pinned block (one root), the fences' worker
+test on the bend's hillside. F: none. All re-pinned values are the port's own cut, written
+again by scratch writers from the tests' own routines (unchanged rows came out byte for byte).
+
+**The price lists** (`PLOT_PACK` the save's Kuopio copy, the benchmark city's roads, debug
+test build; before -> after): the city's rows of every list unchanged. Test blocks: houses
+recipe cut 2,956 -> 2,955 free, any recipe 2,874 -> 2,873, generated plots placed 50,671 ->
+50,673 (in force) and 51,041 -> 51,025 (recipe); industry 1,468 -> 1,511 free, a factory alone
+83 -> 77, placed 1,638 -> 1,653; shops 1,216 -> 1,252 free, any recipe 1,211 -> 1,246, placed
+4,796 -> 4,917; row houses joined 1,478 -> 1,479 and 1,739 -> 1,740, placed 6,061 -> 6,065.
+
+**Cost.** Bounds as stated in each fix: A none added (`O(w)` a rear as before), D at most the
+axis's three further places more (`O(n log n + n^2)` each, as before), E `O(h log h + k^2)` a
+hole and no overlay more, F `O(m^2)` a ring at worst and one exact test where a needle went.
+Counters on the test blocks: flat rears cut 224 -> 71; the box split's tree pieces 4,356 ->
+4,477 (D's further places taken); on the layouts the ring road's block given whole without its
+two roots (E). The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, the town
+with bends' 42 blocks made and cut by the four profiles; release test builds of the branch
+point and of this round's tip, run base, tip, tip, base in one session under the exclusive
+timing lock, `RAYON_NUM_THREADS=8`, P-cores; 2026-12-09 22:19): the cut of every block, base ->
+tip, city 10.4 -> 11.0 ms (261 -> 265 parcels), industry 10.4 -> 11.0 ms (216 -> 222), shops
+10.2 -> 10.8 ms (170 -> 174), houses 21.7 -> 21.7 ms (422); per block median and 95th
+percentile within 1 % and 5 %; the slowest block, city 691 -> 1,016 us, industry 800 -> 1,157,
+shops 748 -> 1,050 (over 10 %: that block is one D cuts further, its parcels' count and cuts
+rising, about 40 us a parcel as before). Making the blocks from nothing 3.4 ms on one thread,
+unchanged.
+
+**Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
+parcels as saved; the save's format is unchanged. The user's dump, cut again from its blocks:
+free parcels 41, 43, 82, 85 (A), 20 (D), 0 to 12 (E) change keys, and 91 (F) once the block
+maker makes row 3's block again at the load; the others keep their keys. The populated test
+towns' built parcels stay (the suite's save and load scenarios pass).
+
+**Gates** (fresh, this round's tree). The debug test build's suite at fix F's commit: 4,202
+passed, 0 failed, 361 ignored (after fix A 4,199 and 360), `simulation::parcels` 330 passed, 44 ignored, 6.3 s; the suite passed at each
+fix's commit as well (fix E's with its last changed expectation run alone). Determinism: the
+suite's `the_cut_does_not_depend_on_order_workers_or_writing`, the strips' and the box split's
+order-and-threads tests, the store's and the cache's worker tests and the parcel save and load
+scenarios pass; a block's cut reads that block alone (`cut_block` of the block and its zoning).
+`cargo clippy --all-targets`: 15 warnings, none in a file this round touched, the branch
+point's count (two needless borrows this round added in `blocks/tests/reach.rs` removed);
+`cargo doc --no-deps`: no `missing_docs`. Godot, headless in a throwaway profile under the run
+lock (`tools/godot_isolated.py`'s profile, this tree's debug library, no display):
+`road_tool_demolition_test`, `parcel_paint_notice_test`, `road_edit_demolition_test`,
+`placement_demolition_test` (fixtures written by this tree's test build), `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test`: all pass, no
+`SCRIPT ERROR`.
+
+**Decided for review** (under the user's delegation, 2026-12-09 night): fix D's rule narrowed
+to what the proposal meant (above); fix F's tip widened to a run of edges under a metre (the
+proposal's one-vertex test missed row 3's slit); fix E's `D` is the cut's profile's building
+depth (`split_input` and `split_blocks` take the profile, a call-site change in the price lists
+of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenario's hillside
+moved to the bend's block; the review test of F applies the needle drop to the saved outline.
+
+
+### 20.26 As built: round S2
+
+**Status (round S2, 2026-12-09 night, branch `parcel-split-s2` from round S1's `86455f4be`, for
+review).** Fix G of [20.24](#2024-review-the-splits-oddities-of-2026-12-09) built (`PARCEL-27`,
+one commit, its test `fix_g_cuts_run_square_to_a_street` failing at the branch point); fix B
+traced and measured, not landed (`PARCEL-23`: the trace, the three measured forms and the
+recommendation are in 20.24 under B). Fix C is left to round S3. Amended: 8.2 ("The cut frame of
+a piece off its streets"). The probe `the_slanted_sides_of_the_town` lists each slanted side with
+its drawing's number, edge and angle.
+
+**The town's parcels.** G cuts the block of rows 6 and 10 again: the drawing's parcels 49 to 63
+change keys (15 parcels as before, 1,545 to 6,428 m2); no other block moves; 111 free parcels as
+after round S1. The twelve slanted sides left are named in 20.24 under G. Parcel 82's west side
+(round S1's fix A put the 30.4 m2 triangle in it, along the rows' shared wall) is a strips
+parcel's rear, which G does not touch and the sweep does not count as a slanted side; a square
+line there would leave the triangle in no parcel again, and no rule of this round moves it:
+listed for review. Of the three pieces "left by the residential_low cut", only the 658 m2
+beside 38 fronts a street (the south curb's 32.8 m); the 751 m2 piece (block
+`4312218172729734497`) and the 742 m2 piece (row 7's block) front only land edges (39.1 m and
+48.3 m), land of the houses' claim behind the rows' rears, so the sweep counts neither as zoned
+unused and neither is B's.
+
+**The sweep** (`measure`; box split; before the branch point -> after G; strips' columns and the
+layouts other than the town with bends do not move):
+
+| Set | Behind | Slanted side | Oversized | Parcels |
+| --- | --- | --- | --- | --- |
+| The town | 9 -> 8 | 18 -> 12 | 7 -> 5 | 64 -> 64 |
+| City, city cut whole | 905 -> 905 | 7 -> 1 | 1,934 -> 1,936 | 12,043 -> 12,042 |
+| City, shops whole | 586 -> 586 | 7 -> 1 | 296 -> 294 | 9,316 -> 9,314 |
+| City, industry whole | 886 -> 886 | 7 -> 1 | 245 -> 244 | 10,764 -> 10,763 |
+| Town with bends, city / shops / industry | 1 / 1 / 1 unchanged | 59 / 20 / 22 -> 52 / 22 / 26 | 38 / 17 / 10 -> 39 / 16 / 10 | 264 / 173 / 220 -> 261 / 173 / 219 |
+
+Zoned unused, slivers, enclosed land and spikes do not move on any set. G's bar: on the
+benchmark city it lowers slanted sides by 18 and raises neither *behind* (0) nor oversized (net
+-1); on the town with bends slanted sides fall by 1 net (city -7, shops +2, industry +4: pieces
+between a straight street and a curved one whose straight edge still has the more square
+frontage) and oversized by 0 net.
+
+**Moved digests and hashes** (all G's, written again from the port's cut by scratch writers
+from the tests' own routines): `expected.txt`'s box columns (city 73 rows, 1,714 -> 1,718
+parcels, `0fd00409fdf8d245`; industry 62 rows, 1,511 -> 1,508, `e62641da8ccae580`; shops 46 rows,
+1,252 -> 1,251, `413bd9003cad8011`), `expected_built.txt` (534 cases), `expected_joined_box.txt`
+(181 rows), `outputs.txt` (7 box results; the stored parcels 618 -> 619, kinds `[398, 4, 217]`,
+the rectangle audit `(619, 619)`), the box split's `BUILT_COUNTS` `[2,643, 4,190, 9,064, 3,007]`,
+the built strips counts `[120, 390, 407, 226, 0]`, the joined nodes taken `(155, 76)`, the joined
+`BUILT_NODE_COUNTS`, the strips' `MIXED_COUNTS`, and the layouts' town with bends rows (the
+split's `(262, 221, 174)`, the reach rule's `(262, 261), (221, 219), (174, 173)`). `BoxStats`
+gains `street_frames`.
+
+**The price lists** (`PLOT_PACK` the save's Kuopio copy, the benchmark city's roads, debug
+test build; before -> after G): houses and row houses unchanged on every row. Industry, test
+blocks: free 1,511 -> 1,508, a factory alone 77 -> 85, placed 1,653 -> 1,662; the recipe cut
+371 -> 377 free, placed 1,646 -> 1,675; the city: free 10,764 -> 10,763, placed 15,278 ->
+15,283, the recipe cut 2,954 -> 2,952, placed 14,899 -> 14,901. Shops, test blocks: free
+1,252 -> 1,251, any recipe 1,246 -> 1,247, placed 4,917 -> 4,941; the recipe cut 1,941 ->
+1,928 free, placed 6,188 -> 6,222; small shops 1,760 -> 1,780, placed 6,008 -> 6,073; the city:
+free 9,316 -> 9,314, placed 37,119 -> 37,123.
+
+**Cost.** G adds `O(n)` a piece cut (the street edges read for the off test, the longest edge
+and the two square frontages), no overlay and no allocation (the street flags' buffer is the
+split's). Counters: pieces cut in a street frame on the town with bends, city 17, shops 4,
+industry 4. The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, the town
+with bends' 42 blocks made and cut by the four profiles; release test builds of the branch
+point and of G's commit, run base, tip, tip, base in one session under the exclusive timing
+lock, `RAYON_NUM_THREADS=8`, P-cores; 2026-12-10 00:00): the cut of every block, base -> tip,
+city 11.05 -> 11.26 ms (265 -> 262 parcels), industry 11.02 -> 11.09 ms (222 -> 221), shops
+10.80 -> 10.88 ms (174), houses 21.8 -> 21.8 ms (422); the per-block median city 210 -> 221 us
+(the pieces that take a street frame and the frames' two sums), every other median, 95th
+percentile and slowest block within 2 %; no row rises over 10 %. Making the blocks from nothing
+3.4 ms on one thread, unchanged.
+
+**Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
+parcels as saved; the save's format is unchanged. The user's dump: parcels 49 to 63 change
+keys; the populated test towns' built parcels stay (the suite's save and load scenarios pass).
+
+**Gates** (fresh, at G's commit). The debug suite: 4,204 passed, 0 failed, 362 ignored (the
+branch point's 4,202 and 361 with the two tests and the probe added); `simulation::parcels` 332
+passed, 45 ignored, 6.3 s. Determinism: `the_split_does_not_depend_on_order_threads_or_how_the_outline_is_written`
+(twice serially, on four threads forward and reversed, the outline rotated, reversed and
+relabelled) against the new pins, the store's and the cache's worker tests and the parcel save
+and load scenarios pass; G reads the piece alone, so a block's cut reads that block alone.
+`cargo clippy --all-targets`: the warning set equal to the one recorded at the branch point;
+`cargo doc --no-deps`: no `missing_docs`. Godot, headless in a throwaway profile under the run
+lock, this tree's debug library: `road_tool_demolition_test`, `parcel_paint_notice_test`,
+`road_edit_demolition_test`, `placement_demolition_test`, `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test`: all pass, no
+`SCRIPT ERROR`.
+
+**Decided for review** (under the user's delegation, 2026-12-09 night): G reads only street
+edges of `W` or more and switches the frame only when it has more square frontage (both
+replayed, 20.24 under G); its tie rule; fix B not landed, with the recommendation to part a
+street side at a tight turn; parcel 82's diagonal left as fix A made it.
 
 ---
 

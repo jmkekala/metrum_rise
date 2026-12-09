@@ -238,6 +238,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                         claims: &claims,
                         parcels: &taken,
                     },
+                    profile.rect_depth,
                 );
                 if land.reach.is_empty() {
                     claims.push(copy.outline().to_vec());

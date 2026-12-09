@@ -190,7 +190,7 @@ fn reach_of(block: &RoadBlock, record: &CutRecord) -> Option<Vec<Vec<Point>>> {
         origin: block.origin,
         input,
     };
-    let land = frontage_land(&copy, &record.unzoned, &Taken::NOTHING);
+    let land = frontage_land(&copy, &record.unzoned, &Taken::NOTHING, profile.rect_depth);
     (!land.reach.is_empty()).then_some(land.reach)
 }
 
@@ -882,7 +882,7 @@ const GIVEN_WHOLE_WITH_A_THIRD_BUILT: [u64; 4] = [
 #[ignore = "the reach rule with built parcels on every set; run once in release"]
 fn the_reach_rule_with_a_third_built() {
     use crate::simulation::parcels::blocks::split_blocks;
-    use crate::simulation::parcels::types::{Profile, SplitMethod};
+    use crate::simulation::parcels::types::Profile;
     let mut sets: Vec<(String, Vec<RoadBlock>)> = vec![("the 299 test blocks".to_string(), test_blocks())];
     sets.extend(game_blocks().into_iter().map(|(n, b)| (n, b.blocks)));
     let (mut all_partial, mut all_faults) = (0, 0);
@@ -897,8 +897,8 @@ fn the_reach_rule_with_a_third_built() {
                         return ([0; 5], key);
                     };
                     let with = with_a_third_built(block, &first);
-                    let given = split_blocks(&with, SplitMethod::BoxSplit);
-                    let without = split_blocks(block, SplitMethod::BoxSplit);
+                    let given = split_blocks(&with, &Profile::INDUSTRY);
+                    let without = split_blocks(block, &Profile::INDUSTRY);
                     let whole = |g: &[Block], b: &RoadBlock| {
                         g.len() == 1 && g[0].outline() == Block::new(&b.input).unwrap().outline()
                     };
@@ -960,13 +960,13 @@ fn two_cuts_share_area_on_one_survey_block() {
 // Round F1c's two pinned blocks with a third built (bars F1c-1 and F1c-3): the test block whose
 // rezoning on four cuts side by side shared area beside a kept built parcel in round F1b (a
 // crossing on the built parcel's edge, rounded towards the houses parcel along that edge), now
-// clean; and a test block whose hole no line clear of the built parcels cut, now cut with a
+// clean; and a test block whose hole no line clear of the built parcels cut, then cut with a
 // divided built parcel joined whole to one piece, its roots holding every built parcel whole and
-// the kernel's check clean.
+// the kernel's check clean (since round S1, fix E, the hole is land of one root).
 #[test]
 fn the_pinned_blocks_with_a_third_built() {
     use crate::simulation::parcels::blocks::split_blocks;
-    use crate::simulation::parcels::types::{Profile, SplitMethod};
+    use crate::simulation::parcels::types::Profile;
     let blocks = test_blocks();
     let find = |key: u64| blocks.iter().find(|b| b.input.key == key).unwrap();
     let houses = |b: &RoadBlock| {
@@ -979,9 +979,10 @@ fn the_pinned_blocks_with_a_third_built() {
     assert_eq!(t.faults(), 0, "{}", t.line());
     let holed = find(0x2b24_3f64_0ef0_963c);
     let with = houses(holed);
-    let given = split_blocks(&with, SplitMethod::BoxSplit);
-    let whole = Block::new(&with.input).unwrap();
-    assert!(given.len() > 1 || given[0].outline() != whole.outline());
+    // since round S1 (fix E) the hole is thinner than industry's building depth: land of the
+    // root, one root holding every built parcel whole
+    let given = split_blocks(&with, &Profile::INDUSTRY);
+    assert_eq!(given.len(), 1);
     for g in &given {
         assert!(g.built().iter().all(|b| inside_land(g.outline(), &b.polygon)));
         let mut list = crate::simulation::parcels::split_block(g, &Profile::SHOPS);
@@ -1017,23 +1018,25 @@ fn the_mended_roots_give_parcels() {
     }
 }
 
-// The two test blocks the reach rule still gives whole with a third built (bar F1d-4: today's
-// outcome recorded, F1c's options not taken): `8557aaee4b181fb3`, whose hole lies between two
-// arms of one built parcel joined beyond the reach, and `8c01c0b3091e7234`, whose join at a
-// parcel on a corner's curb return gives a ring that is not simple. Both are the hole cut's
-// (section 3.6); a cut of them by frontage gives no parcels for that cut (`NoParcels::Failed`).
+// The two test blocks the reach rule gave whole with a third built (bar F1d-4: the outcome
+// recorded, F1c's options not taken): `8557aaee4b181fb3`, whose hole lies between two arms of
+// one built parcel joined beyond the reach, and `8c01c0b3091e7234`, whose join at a parcel on a
+// corner's curb return gives a ring that is not simple. Both were the hole cut's (section 3.6);
+// a cut of them by frontage gave no parcels for that cut (`NoParcels::Failed`). Since round S1
+// (fix E) both holes are thinner than industry's building depth and are land of the root, which
+// is made: one root each, not the block whole.
 #[test]
 fn two_test_blocks_are_given_whole_with_a_third_built() {
     use crate::simulation::parcels::blocks::split_blocks;
-    use crate::simulation::parcels::types::SplitMethod;
+    use crate::simulation::parcels::types::Profile;
     let blocks = test_blocks();
     for key in [0x8557_aaee_4b18_1fb3, 0x8c01_c0b3_091e_7234] {
         let block = blocks.iter().find(|b| b.input.key == key).unwrap();
         let houses = zoning_by(block, |_, l| vec![(0, l, 0)]);
         let with = with_a_third_built(block, &cut_block(block, &houses).unwrap());
-        let given = split_blocks(&with, SplitMethod::BoxSplit);
+        let given = split_blocks(&with, &Profile::INDUSTRY);
         let whole = Block::new(&with.input).unwrap();
         assert_eq!(given.len(), 1, "{key:016x}");
-        assert_eq!(given[0].outline(), whole.outline(), "{key:016x}");
+        assert_ne!(given[0].outline(), whole.outline(), "{key:016x}");
     }
 }

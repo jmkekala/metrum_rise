@@ -340,7 +340,7 @@ fn the_house_recipe_price_list() {
             .collect();
         let city: Vec<(Block, Point)> = (roads.iter())
             .flat_map(|rb| {
-                split_input(rb, profile.method)
+                split_input(rb, &profile)
                     .iter()
                     .filter_map(|input| Block::new(&input.input).ok())
                     .map(|b| (b, rb.origin))

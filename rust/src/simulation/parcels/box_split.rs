@@ -39,7 +39,8 @@ use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
 use cut::{CutPiece, CutScratch, Ring, TAG_BLOCKED, cut_along_line};
 use regions::{RegionInput, free_regions};
 use shape::{
-    OrientedBox, ShapeScratch, axis_value, frontage_box, is_thin, oriented_box, sharp_corner_at,
+    OrientedBox, ShapeScratch, axis_value, frontage_box, is_thin, off_every_street_edge,
+    oriented_box, sharp_corner_at, square_frontage, street_edge_box,
 };
 
 /// Irregularity in thousandths: at 1,000 the hashed cut lies between 1/4 and 3/4 of the side.
@@ -93,6 +94,9 @@ pub struct BoxStats {
     pub hole_steps: u32,
     /// Built parcels that were themselves a piece of the split tree.
     pub built_leaves: u32,
+    /// Pieces cut in the frame of their longest street edge, their rectangle lying more than
+    /// 10 degrees off every street edge (round S2, fix G).
+    pub street_frames: u32,
 }
 
 /// A block's box split with its tree.
@@ -444,15 +448,26 @@ impl<'a> Split<'a> {
         }
         let mut long = ob.long_axis();
         let mut ob = ob;
+        let ring = &piece.rings[0];
+        self.front.clear();
+        for &t in &ring.tags {
+            let street = self.is_street(t);
+            self.front.push(street);
+        }
         if self.along_frontage {
-            let ring = &piece.rings[0];
-            self.front.clear();
-            for &t in &ring.tags {
-                let street = self.is_street(t);
-                self.front.push(street);
-            }
             if let Some(frame) = frontage_box(&ring.points, &self.front) {
                 (ob, long) = frame;
+            }
+        } else if off_every_street_edge(ob.u, &ring.points, &self.front, self.w) {
+            // a rectangle more than 10 degrees off every street edge of `W` or more of the
+            // piece: the cut runs square to its longest street edge instead (round S2, fix G)
+            // when that edge's frame has more street frontage square to it than the rectangle
+            if let Some(frame) = street_edge_box(&ring.points, &self.front)
+                && square_frontage(frame.0.u, &ring.points, &self.front)
+                    > square_frontage(ob.u, &ring.points, &self.front)
+            {
+                (ob, long) = frame;
+                self.stats.street_frames += 1;
             }
         }
         let mut boxes = Vec::new();
@@ -477,7 +492,10 @@ impl<'a> Split<'a> {
                     continue;
                 };
                 if let Some(why) = self.judge(&kids, &mut boxes) {
-                    given_up |= why != Refusal::Shape;
+                    // a line that meets the piece more than twice makes more than two pieces:
+                    // its refusal is as a cut that cannot be made, so the axis's further places
+                    // are still tried (round S1, fix D)
+                    given_up |= why != Refusal::Shape && kids.len() == 2;
                     continue;
                 }
                 // every built parcel of the parent must share area with exactly one piece

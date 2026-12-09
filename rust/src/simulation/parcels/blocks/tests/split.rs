@@ -246,7 +246,7 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
             5,
             [(26, 0), (25, 0), (20, 0)],
         ),
-        ("a town with bends", 42, [(261, 0), (216, 0), (170, 0)]),
+        ("a town with bends", 42, [(262, 0), (221, 0), (174, 0)]),
     ];
     assert_eq!(got, want);
 }
