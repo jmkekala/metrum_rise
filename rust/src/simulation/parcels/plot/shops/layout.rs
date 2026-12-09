@@ -329,6 +329,62 @@ impl ShopLayout {
         }
     }
 
+    /// The lane joint (step 7a, round P13p, the user's rule of 2026-12-09: one paved area, no
+    /// strip of ground between paved pieces): the strip of [`LANE_GAP_MM`](super::LANE_GAP_MM)
+    /// between the dock lane and the court, asphalt where the two face each other, appended to
+    /// `out` (not cleared) after [`Self::surfaces`]. From the lowest `b` of the court's piece
+    /// beside the lane (a column from its first row; an aisle from the street line with a
+    /// Driveway an aisle, from the cross aisle's back with one gate, the cross aisle itself
+    /// spanning the strip) to the lane's end or the building's face, the nearer; where the
+    /// front path reaches into the strip, its part left out. A setback surface on the street
+    /// side of the run, on the pad beyond. Nothing else moves: `R`, the places, the bay, the
+    /// Driveways and every way stay, and the pad's hull does not grow (the strip lies between
+    /// two pad surfaces). Laid apart from step 7, which the industry recipe calls as it is. None
+    /// without a dock. O(columns).
+    pub fn lane_joint(&self, out: &mut Vec<ShopSurface>) {
+        let Some([l0, _, l1, lb]) = self.lane() else {
+            return;
+        };
+        let court = self.court_plan();
+        let [c0, _, c1, fs] = court.extent();
+        let path = fs - super::super::WALK_WIDTH_MM;
+        let h = super::super::WALK_WIDTH_MM / 2;
+        let ad = self.door()[0];
+        // the strip's ends along a, and the front path's end on the lane's side
+        let (x0, x1, right) = if c0 >= l1 { (l1, c0, true) } else { (c1, l0, false) };
+        let pieces = (0..court.aisles())
+            .map(|g| court.aisle(g))
+            .chain((0..self.columns).map(|k| court.column(k)));
+        let b_lo = pieces
+            .filter(|r| if right { r[0] == x1 } else { r[2] == x0 })
+            .map(|r| r[1])
+            .min()
+            .unwrap_or(path);
+        let b_hi = lb.min(fs);
+        let run = self.run();
+        let top = path.min(b_hi);
+        let tail = if right {
+            [x0, path, c0.min(ad - h), b_hi]
+        } else {
+            [c1.max(ad + h), path, x1, b_hi]
+        };
+        let parts = [
+            ([x0, b_lo, x1, run.min(top)], true),
+            ([x0, b_lo.max(run), x1, top], false),
+            (tail, false),
+        ];
+        for (rect, setback) in parts {
+            if rect[0] < rect[2] && rect[1] < rect[3] {
+                out.push(ShopSurface {
+                    rect,
+                    material: SiteSurfaceMaterial::Asphalt,
+                    setback,
+                    name: "lane joint",
+                });
+            }
+        }
+    }
+
     /// The door way (step 8), made, not searched: the door, the front path's middle line `Fs -
     /// 600` at the door's `a`, the same line at the middle of the aisle nearest the door, and
     /// that aisle's middle on `b = 0`. O(aisles).

@@ -228,7 +228,7 @@ impl DoorPaths {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 // The porch of step 4: the strip `h` wide from a door standing inside the box's face straight to
 // the face; none for a door on or outside it. O(1).

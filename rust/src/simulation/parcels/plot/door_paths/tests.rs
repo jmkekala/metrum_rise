@@ -17,7 +17,7 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 /// The service door of each Kuopio house (`PACK`'s order), as the pack copy of round P13m states
 /// it from the model's facts: the door's point in the need's frame from the asset's origin,
 /// millimetres, and its face.
-const DOORS: [(&str, [i64; 2], Face); 20] = {
+pub(in crate::simulation::parcels::plot) const DOORS: [(&str, [i64; 2], Face); 20] = {
     use Face::{Back as B, Front as F, Left as L, Right as R};
     [
         ("house_1", [105, 10260], B),
@@ -323,12 +323,11 @@ fn with_paths(
 /// models' facts: the kiosk's, barber's, pharmacy's and grocery's staff doors): in every form
 /// each service door has its path, inside `R`, clear of the box but for its porch and of the
 /// other paving, and the paths add no separate piece of paving: the plot's pieces by shared
-/// edges are as many as before them (one, but for a form that is several before this round,
-/// listed).
+/// edges are as many as before them, one in every form since round P13p's lane joint (the
+/// grocery's own-gate forms were two before it).
 #[test]
 fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
     let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
-    let mut record = Vec::new();
     for entry in doors_pack() {
         let id = entry.manifest.asset_id.clone();
         if !id.starts_with("building.commercial") {
@@ -346,6 +345,7 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
             };
             let mut own: Vec<ShopSurface> = Vec::new();
             layout.surfaces(&mut own);
+            layout.lane_joint(&mut own);
             let own: Vec<[i64; 4]> = own.iter().map(|s| s.rect).collect();
             let need = layout.need();
             let building = layout.building();
@@ -376,14 +376,9 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
             let site = plot.site_of(form).unwrap();
             let laid = site.surfaces.iter().filter(|s| s.name == "path").count();
             assert_eq!(laid, rects.len() - own.len(), "{id} {form:?}");
-            if before > 1 {
-                record.push((id.clone(), form.index(), before));
-            }
+            assert_eq!(before, 1, "{id} {form:?}: the paving in pieces");
         }
     }
-    eprintln!(
-        "P13M shop forms in several pieces before the paths (asset, form, pieces): {record:?}"
-    );
 }
 
 /// The user's remark of 2026-12-09 as a rule for every kind: the doors pack's row house states

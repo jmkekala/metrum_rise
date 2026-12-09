@@ -906,6 +906,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13o (2026-12-09, for review; [`parcels.md` 21.27](parcels.md#2127-as-built-round-p13o)):
   the border hedge turns a street corner (a short diagonal across the curb return, or a square
   corner at a tight one) and closes at a joined plot's seam corner; no save change.
+  Round P13p (2026-12-09, for review; [`parcels.md` 21.28](parcels.md#2128-as-built-round-p13p)):
+  a generated plot's paving is one connected area reaching the street with no grass strip under
+  2 m between paved pieces; the pharmacy's and the grocery's 0.6 m between truck lane and court
+  is paved, nothing else moved.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

@@ -22,6 +22,16 @@ use crate::assets::AnchorType;
 pub use super::super::PlotSite as ShopSite;
 
 impl ShopLayout {
+    /// The lane joint ([`ShopLayout::lane_joint`], round P13p) appended to `site`'s surfaces
+    /// after the layout's own, before the paths to the other doors, which take it as paving. A
+    /// shop without a dock keeps its site to the bit. O(columns).
+    pub fn lane_joint_into(&self, site: &mut ShopSite) {
+        let need = self.need();
+        let mut rects = Vec::new();
+        self.lane_joint(&mut rects);
+        (site.surfaces).extend(rects.iter().map(|s| site_surface(&need, s)));
+    }
+
     /// The paths to the shop's walked doors other than its main entrance (round P13m,
     /// `door_paths`' rule: a staff door's path from the front path, the court or the lane along
     /// the building's faces), appended to `site`'s surfaces as concrete pad paving named `path`,
@@ -34,6 +44,7 @@ impl ShopLayout {
         let need = self.need();
         let mut rects = Vec::new();
         self.surfaces(&mut rects);
+        self.lane_joint(&mut rects);
         let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
         let path = |rect| ShopSurface {
             rect,

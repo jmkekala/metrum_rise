@@ -33,6 +33,8 @@ pub mod industry;
 mod inputs;
 mod layout;
 #[cfg(test)]
+mod paved;
+#[cfg(test)]
 mod price;
 #[cfg(test)]
 mod realism;
@@ -95,6 +97,14 @@ pub const COURT_SIDE_REACH_MM: i64 = 3_000;
 /// How far a door may stand inside the wall ring it opens in (a porch's recess, an authored
 /// position a little inside the wall) before the walk test of step 6 starts, millimetres.
 pub const DOOR_RECESS_MM: i64 = 600;
+/// The least strip of ground between two paved pieces of a generated plot (round P13p, the
+/// user's rule of 2026-12-09, `docs/parcels.md` section 21.2): every paved surface of a plot is
+/// part of one connected paved area that reaches the street, joined by shared edges of real
+/// length, and no strip of ground narrower than this lies between two paved pieces; ground
+/// between paving and the building's own walls is not the rule's. The land beyond every yard
+/// (the pad's tie-in inset, [`BAND_CLEARANCE_MM`]), in which the border's hedge stands: the
+/// factory yard's round took the same width. Millimetres.
+pub const GROUND_STRIP_MM: i64 = 2_000;
 /// The fixed constant of the drive side's hash, rule (iii) of step 2.
 pub const DRIVE_SALT: u64 = 0x4452_4956_455F_5349;
 

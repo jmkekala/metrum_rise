@@ -862,3 +862,77 @@ fn a_shops_border_is_the_house_recipes() {
         ([0, 750], [45_000, 750], true)
     );
 }
+
+// One form of a court plot's paving for round P13p's rule ([`super::super::paved`]): the recipe's
+// surfaces, then the doors' paths `paths` lays (round P13m).
+fn paved_form(
+    name: String,
+    layout: &ShopLayout,
+    paths: &crate::simulation::parcels::plot::door_paths::DoorPaths,
+) -> super::super::paved::Paved {
+    let mut rects = Vec::new();
+    layout.surfaces(&mut rects);
+    layout.lane_joint(&mut rects);
+    let mut rects: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+    let own = rects.len();
+    let need = layout.need();
+    let paving = rects.clone();
+    paths.pave(need.origin, layout.building(), &paving, |r| rects.push(r), |_, _| {});
+    super::super::paved::Paved {
+        name,
+        rects,
+        paths: own,
+        building: layout.building(),
+        need,
+    }
+}
+
+/// Round P13p's cases of the shop recipe ([`super::super::paved`]): every shop of the pack and
+/// its mirror (the court on the lane's other side) in every form it takes, and every shop of the
+/// doors pack with the paths to its service doors (round P13m).
+pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::super::paved::Paved>) {
+    use crate::assets::AssetRegistry;
+    use crate::nodes::sim::core::street_scene::doors_entries;
+    use crate::simulation::buildings::allocator::BuildingAllocator;
+    use crate::simulation::parcels::plot::PlotForm;
+    use crate::simulation::parcels::plot::door_paths::DoorPaths;
+    let none = DoorPaths::default();
+    for (i, row) in PACK.iter().enumerate() {
+        let p = pack_shop(i);
+        let mirror = ShopInputs::of(
+            [-p.box_hi[0], p.box_lo[1]],
+            [-p.box_lo[0], p.box_hi[1]],
+            [-p.door[0], p.door[1]],
+            p.places,
+            p.dock.map(|[a, b]| [-a, b]),
+        );
+        for (side, shop) in [("", p), (" mirrored", mirror)] {
+            for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+                if let Some(layout) = ShopLayout::of_form(&shop, form) {
+                    let name = format!("{}{side} form {}", row.0, form.index());
+                    out.push(paved_form(name, &layout, &none));
+                }
+            }
+        }
+    }
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let mut registry = AssetRegistry::new();
+    let mut ids = Vec::new();
+    for (pack, manifest, dir) in doors_entries().expect("the doors pack") {
+        if manifest.asset_id.starts_with("building.commercial") {
+            ids.push(manifest.qualified_id(&pack));
+            registry.register(&pack, manifest, dir);
+        }
+    }
+    for id in ids {
+        let entry = registry.get(&id).expect("registered");
+        let workers = BuildingAllocator::worker_capacity_of(Some(entry), &catalog).unwrap();
+        let plot = ShopPlot::read(entry, workers).expect("served");
+        for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
+            if let Some(layout) = plot.layout_of(form) {
+                let name = format!("doors pack {id} form {}", form.index());
+                out.push(paved_form(name, layout, &plot.paths));
+            }
+        }
+    }
+}
