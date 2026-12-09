@@ -89,10 +89,20 @@ pub(super) fn samples(w: i64, d: i64) -> Vec<(&'static str, Vec<Point>, Vec<bool
 pub(crate) fn pack_entries(
     pack: &std::path::Path,
 ) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
+    pack_entries_of(pack, |_| true)
+}
+
+/// [`pack_entries`] of the asset folders whose names `keep` accepts (a pack copy's buildings,
+/// its props aside: the editor's export takes buildings only).
+pub(crate) fn pack_entries_of(
+    pack: &std::path::Path,
+    keep: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
     let mut folders: Vec<_> = std::fs::read_dir(pack.join("assets"))
         .map_err(|e| format!("{}: {e}", pack.display()))?
         .filter_map(Result::ok)
         .map(|e| e.path())
+        .filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(&keep))
         .collect();
     folders.sort();
     folders

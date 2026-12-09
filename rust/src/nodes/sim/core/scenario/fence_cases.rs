@@ -519,6 +519,57 @@ fn a_factory_beside_a_row_house_fences_the_line_in_every_order() {
     }
 }
 
+/// Bar P13w-6 on the user's pack copy (round P13w): the Kuopio pack copy with the seven fence
+/// pieces drafted by `metrum-asset line-draft` (version 0.3.3) registered alone, each on a street
+/// zoned for its land use: its machinery factory fenced (the family found, every check of the
+/// fence), its house hedged, its row house bare. Reads the copy's folder from `P13W_PACK`;
+/// writes nothing.
+#[test]
+#[ignore = "PARCEL-13 P13w: reads the pack copy"]
+fn the_pack_copy_fences_a_factory_hedges_a_house_and_leaves_a_row_house_bare() {
+    // the buildings as the editor's export writes them (each part's bounds from its model), the
+    // fence pieces as the game's scanner reads them
+    let copy = std::path::PathBuf::from(std::env::var("P13W_PACK").expect("P13W_PACK"));
+    let mut warnings = Vec::new();
+    let scanned = crate::assets::scanner::scan_pack(&copy, &mut warnings).expect("the copy scans");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let buildings = crate::assets::cli::plot::pack_entries_of(&copy, |id| id.starts_with("building.")).unwrap();
+    let mut entries = buildings.clone();
+    for (manifest, dir) in scanned.assets {
+        if manifest.prop_line().is_some() {
+            entries.push(("kuopio".to_owned(), manifest, dir));
+        }
+    }
+    assert_eq!(entries.len() - buildings.len(), 7, "the seven fence pieces");
+    let with = |land: LandUse| {
+        let mut core = street_zoned(&[(land, -75.0, 75.0)]);
+        core.replace_asset_registry(entries.clone());
+        assert!(core.allocator.registry.fence_family().is_some(), "the copy's fence family");
+        core
+    };
+    let mut factory = with(LandUse::IndustrialLow);
+    let (slot, _) = picked(
+        &factory,
+        "kuopio:building.industrial.machinery_factory_1",
+        LandUse::IndustrialLow,
+        [0.0, 30.0],
+    )
+    .expect("a factory");
+    build_all(&mut factory, vec![slot], "copy: the factory");
+    assert_eq!(fenced(&factory).len(), 1, "the factory fenced");
+    assert!(hedges(&factory).1.is_empty(), "no hedge by the factory");
+    for (land, asset, hedged) in [
+        (LandUse::ResidentialLow, "kuopio:building.residential.house_1", true),
+        (LandUse::ResidentialMedium, "kuopio:building.residential.rowhouse_1", false),
+    ] {
+        let mut core = with(land);
+        let (slot, _) = picked(&core, asset, land, [0.0, 30.0]).expect(asset);
+        build_all(&mut core, vec![slot], asset);
+        assert!(fenced(&core).is_empty(), "{asset}: no fence");
+        assert_eq!(!hedges(&core).1.is_empty(), hedged, "{asset}: hedged {hedged}");
+    }
+}
+
 /// Bar P13v-3: without a fence family registered, a factory keeps its hedge: no plan is made,
 /// nothing is published, and the hedge stands as round P13d lays it.
 #[test]
