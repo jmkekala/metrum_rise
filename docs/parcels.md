@@ -17208,6 +17208,15 @@ module's 75 tests 0.02 s. Clippy's warnings equal to the branch point's (15); no
 `placement_demolition_test`, their fixtures written by this build) pass, no `SCRIPT ERROR`, the
 editor tests no `ERROR` line.
 
+**No recipe rectangle grew** (bar P13m-2). A path is laid after a layout is made and never
+moves its need. The price lists (test profile of this branch, the benchmark city's roads): the
+house list run on the pack copy (every house with its back or side door) prints every line equal
+to round P7c's record but the timing; the shop list on the installed pack equal to P7c's. On the
+pack copy the shop list's table check stops at the grocery: its stated loading door (from the
+facts) is served at the box's face, 10 mm behind the bay's far end it read before, so its dock
+and front gap move by 10 mm (`R` 10 mm shallower) — the loading door's contract of round P13f,
+not a path.
+
 **Pieces before the paths** (the user's island rule, recorded, not fixed here): the doors pack's
 grocery on its own gates (forms 0, 4, 8 and 12, the court beside the dock lane with 600 of ground
 between, 21.4) is two pieces before any path; its paths add none. Every other house and shop form
