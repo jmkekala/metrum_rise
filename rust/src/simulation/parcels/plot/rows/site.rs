@@ -20,12 +20,12 @@ pub struct RowSite {
     /// The site. Its anchors in a fixed order, so saved place indices stay stable: the main
     /// entrance, the dwellings' entrances in the manifest's order (each the building's own, as
     /// authored), the car Driveways by aisle (`aisle`), the places `0 .. m`. Its door way is the
-    /// main entrance's; each place's stop way ends at its dwelling's door
-    /// ([`RowLayout::dwelling_of`]).
+    /// main entrance's; each place's stop way ends at the main entrance too (one door a building,
+    /// round P13r2: [`RowLayout::stop_way`]).
     pub site: PlotSite,
     /// Each dwelling entrance's way to the street, by anchor index (`1 .. e`), the door first
-    /// (`AssetEntry::door_way`'s form). The site source has no field for it yet: the wiring
-    /// round's.
+    /// (`AssetEntry::door_way`'s form). No reader: the site source carries one door way, the main
+    /// entrance's, until a household has its own door (round P13r2's follow-up).
     pub entrance_ways: AssetStopWays,
 }
 
@@ -102,7 +102,7 @@ impl RowLayout {
             .map(|i| {
                 let mut way = way(&self.stop_way(i, row));
                 if let Some(last) = way.last_mut() {
-                    *last = door(self.dwelling_of(i, row));
+                    *last = door(0);
                 }
                 (first_place + u32::from(i), way)
             })

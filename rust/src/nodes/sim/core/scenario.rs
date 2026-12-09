@@ -32,6 +32,8 @@ mod generated_plot_cases;
 #[cfg(test)]
 mod generated_industry_cases;
 #[cfg(test)]
+mod generated_row_cases;
+#[cfg(test)]
 mod generated_shop_cases;
 #[cfg(test)]
 mod graded_cases;

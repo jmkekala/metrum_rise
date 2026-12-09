@@ -1016,8 +1016,9 @@ fn a_painted_town_lives_for_weeks() {
 
 // A 2 x 2 house with a freight gate 6 m wide on its front edge at local x `gate_x` and one
 // loading bay in from it (the `ZONE-23` fixture's yard), its walls the part's box `walls`. Of
-// medium density: a house on residential-low land stands on a generated plot (`PARCEL-13`
-// round P13c), so the authored gate is proven on residential-medium land, which has no recipe.
+// high density: a house on residential-low land stands on a generated plot (`PARCEL-13` round
+// P13c) and a house on residential-medium land on a row's (round P13r2), so the authored gate is
+// proven on residential-high land, which has no recipe.
 fn gated_house(name: &str, gate_x: f32) -> String {
     format!(
         r#"
@@ -1027,7 +1028,7 @@ display_name = "Gated"
 [building]
 placement_mode = "zoned_private"
 zone_type = "residential"
-density = "medium"
+density = "high"
 lot_width_cells = 2
 lot_depth_cells = 2
 frontage_forward = [0, 0, -1]
@@ -1102,9 +1103,12 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             .registry
             .register("fixture", manifest, String::new());
     }
-    // the row houses' block, whose land use keeps authored sites (round P13c)
+    // a block north of the grid's middle painted residential high, whose land use keeps
+    // authored sites (round P13r2: residential medium, the row houses' block, has the row-house
+    // recipe)
+    fill(&mut core, LineValue::Land(LandUse::ResidentialHigh), 0.0, 100.0);
     core.adopt_pending_cell_lots();
-    let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, -100.0);
+    let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, 100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
     // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
     for (parcel, &key) in (core.parcels.free_parcels(block).to_vec().iter()).zip(&keys) {

@@ -217,7 +217,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
             (hour, passed) = (now, passed + 1);
             core.adopt_pending_cell_lots();
             hashes.push(hour_hash(core));
-            let [_, shops, _] = generated(core);
+            let [_, shops, ..] = generated(core);
             parked = parked.max(parked_on(core, &shops));
         }
     }
@@ -230,7 +230,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
-    let [_, indices, _] = generated(core);
+    let [_, indices, ..] = generated(core);
     // rebuild path 3: an asset reload makes every shop's plot again at registration, and its
     // pose, site, entrance and way again, to the bit
     // round P13d's border on every generated plot, the shops' among the houses' (before the
