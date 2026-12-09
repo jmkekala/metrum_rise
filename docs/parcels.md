@@ -13459,7 +13459,7 @@ site.
 
 **One paved area** (the user, 2026-12-09, after playing the build: "no asphalt should be island
 in any building", and no "green caps" between a shop's paved front yard; round P13p,
-[21.26](#2126-as-built-round-p13p)). On a generated plot every paved surface, the recipe's own
+[21.28](#2128-as-built-round-p13p)). On a generated plot every paved surface, the recipe's own
 and the paths to the doors, is part of **one connected paved area that reaches the street**:
 two surfaces are joined only by an edge they share over a positive length (or by overlapping),
 never by a touching corner, and some surface starts on `R`'s street line. **No strip of ground
@@ -13467,7 +13467,7 @@ narrower than `GROUND_STRIP_MM` = 2,000** (`plot.rs`, the pad's tie-in inset, th
 border's hedge stands beyond; the factory yard's round took the same width) lies between two
 paved pieces facing each other unless paving covers it whole. Not the rule's: ground between
 paving and the building's own box (a planting strip by a wall is wanted in places; the strips
-under 2,000 are listed for review in 21.26), and the land between the paving and `R`'s sides and
+under 2,000 are listed for review in 21.28), and the land between the paving and `R`'s sides and
 back, which stays as each recipe sets it (2,000 for the recipe's own paving, a door's path inside
 `R`). Every recipe holds it on every form of every asset of the pack: tested in integers on the
 layouts' surfaces by `plot/paved.rs` `every_generated_plot_is_one_paved_area` (houses, shops and
@@ -13686,7 +13686,7 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
-**One paved area** (21.2, round P13p, [21.26](#2126-as-built-round-p13p)): checked on every form
+**One paved area** (21.2, round P13p, [21.28](#2128-as-built-round-p13p)): checked on every form
 of every house of the pack (both drive sides, the own and the joined walk, the four gaps, with
 and without the pack copy's service door and its path): it holds as the steps stand, so no
 rectangle of this recipe changed. The narrow strips that lie on the building box (`house_4`'s
@@ -14139,7 +14139,7 @@ gate).
     houses' back doors stand behind their gardens' fence rings and get no path, and the row is
     served as before.
 
-**One paved area** (21.2, round P13p, [21.26](#2126-as-built-round-p13p)): checked on every form
+**One paved area** (21.2, round P13p, [21.28](#2128-as-built-round-p13p)): checked on every form
 of both row houses of the pack, the doors pack's (six entrances, its back doors' paths) and the
 frozen pack's (the court at either end, every step of the run): it holds as the steps stand (the
 court's aisle and columns side by side, the front path along them and the row, each porch on the
@@ -17275,7 +17275,7 @@ its facts (the model's ledger holds one ring). A populated day on the doors pack
 such fixture exists; every town of the suite registers the frozen pack, which states one door an
 asset, so every town's products are unchanged).
 
-### 21.26 As built: round P13p
+### 21.28 As built: round P13p
 
 **Status (round P13p, 2026-12-09, branch `parcel-13p`, for review).** The user played the build
 and gave two rules: in a shop's front yard "unnecessary green caps" between the asphalt (the

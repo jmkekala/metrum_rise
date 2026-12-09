@@ -900,7 +900,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   paved path round the building to its court, drive or front path on a generated plot, none
   through the model's own walls or fences; one-door assets unchanged; a pack copy with every door
   for the user to import.
-  Round P13p (2026-12-09, for review; [`parcels.md` 21.26](parcels.md#2126-as-built-round-p13p)):
+  Round P13p (2026-12-09, for review; [`parcels.md` 21.28](parcels.md#2128-as-built-round-p13p)):
   a generated plot's paving is one connected area reaching the street with no grass strip under
   2 m between paved pieces; the pharmacy's and the grocery's 0.6 m between truck lane and court
   is paved, nothing else moved.
