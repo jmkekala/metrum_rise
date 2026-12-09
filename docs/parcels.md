@@ -13483,6 +13483,39 @@ needs the user's word; effects measured where said, else estimated):
   bisector; whether its 32.8 m then hold a parcel was not measured (its face narrows to the
   apex). Products: every house block where one road turns sharply (the town with bends most).
   Bound: as the legs today, `O(n k)`. Risk: moderate.
+
+  *Traced and measured, not built (round S2, `PARCEL-23`).* The trace of `rows::cut_rows` on
+  row 1's block (houses, greatest width 40 m): side 0 is the west curb (129.9 m), the three
+  0.6 m edges of the turn and the south curb (79.7 m), one leg. Group 5, the corner (27.4 m of
+  curb: 18.7 m west, the turn, 6.4 m south), fails the building rectangle; group 6, the south
+  curb's 32.9 m, fails it too: the side line at (2892.2, -8781.4) runs square to the west curb
+  across the one face to (2933.0, -8784.7), so group 6's face is 20.0 m deep against the
+  rectangle's 22 m. Joins: 5 with 6 (60.3 m) is too wide (the joined face does not reach the
+  line `D` in from its diagonal chord, so its curb is measured against 40 m); 5 with 4 passes
+  (parcel 38); 6 with 38 has 86.8 m of curb, over the cap of 80 m. With the cap lifted (60 m)
+  that join is refused by section 6's width rule, as "Not explained" guessed, but not because
+  the extent at `D` is over the greatest width: the extent at `D` in from the 61.9 m diagonal
+  chord is 17.6 m, under `W`, so the rule measures the curb, 86.8 m, against 60 m. Fix B was
+  built as proposed (the walk after `i`, and the walk back from `j`, takes the next edge when
+  the walked edges are together shorter than `reach` and it is `W` or longer) and measured:
+  row 1 is mended (parcel 38 ends on the bisector, a new 801 m2 parcel holds the south curb's
+  32.8 m; the town's zoned unused 1 (658 m2) to 0), but a corner piece between the two legs'
+  side lines and the bisector is a wedge that holds no building rectangle, and its joins round
+  the turn are too wide by the same rule (row 2's corner: 44.3 m at `D`). Row 2's corner is
+  left in no parcel (172 m2) and 81's land becomes a 10-vertex parcel round it: the wall
+  between the legs ends free where the north-east corner's ownership removed the walls at its
+  far end, so the two legs stay one face. On the game's sets, houses whole: the benchmark
+  city's zoned unused 1 (73 m2) to 3 (873 m2), the grid town 4 (4,866 m2) to 6 (7,466 m2), the
+  ring road alone 2 to 3, the roundabout 2 to 3; better on the ring road with a road (2,470 to
+  771 m2) and in slanted sides (4, 2, 2, 2 to 0). Measured as well with two more rules (a joined
+  group round a turn not held to the width at `D`; at an owned corner the wall to another leg's
+  face kept): the town clean, but the benchmark city's zoned unused still 1 to 3 (873 m2) with
+  a new 654 m2 curb sliver, the grid town 4,866 to 5,222 m2, the ring road alone 2 to 3. Not
+  landed: its side effect is worse than what it mends (decided under the user's delegation,
+  2026-12-09 night, for review). Recommended instead: a tight turn parts the street side into
+  two sides, so that step 5's corner ownership cuts the corner as at any other street corner;
+  that moves the sides' keys and boundaries (section 3.9), a block maker's change for a round
+  of its own.
 - **C, land behind another parcel (rows 4, 6, 9).** Rule: test 7 of 8.5, for every piece: at
   most 5 % of its area farther than the reach plus 5 m from its own street frontage (the sweep's
   *behind*), so the split tries its other candidates. Effect not measured (the split's recursion
@@ -13591,7 +13624,7 @@ uses it). (2) Row 7's 10-degree rear follows its own corner street: recommended 
 (fix A only removes 65's chord). (3) Fix G always or only off the streets by 10 degrees:
 recommended the latter (rectangular land keeps today's parcels).
 
-**Not explained.** Row 1's join with the curb cap lifted (greatest width 60 m) still leaves the
+**Not explained** (traced in round S2: the width rule, see B). Row 1's join with the curb cap lifted (greatest width 60 m) still leaves the
 piece unbuilt: another test of step 10 refuses the joined group, not identified; the likely one
 is section 6's width rule (the joined group's frontage chord runs diagonally round the corner, so
 its extent at `D` in from it exceeds the greatest width). A trace of `rows::cut_rows` would
@@ -13716,6 +13749,101 @@ proposal's one-vertex test missed row 3's slit); fix E's `D` is the cut's profil
 depth (`split_input` and `split_blocks` take the profile, a call-site change in the price lists
 of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenario's hillside
 moved to the bend's block; the review test of F applies the needle drop to the saved outline.
+
+
+### 20.NN As built: round S2
+
+**Status (round S2, 2026-12-09 night, branch `parcel-split-s2` from round S1's `86455f4be`, for
+review).** Fix G of [20.24](#2024-review-the-splits-oddities-of-2026-12-09) built (`PARCEL-27`,
+one commit, its test `fix_g_cuts_run_square_to_a_street` failing at the branch point); fix B
+traced and measured, not landed (`PARCEL-23`: the trace, the three measured forms and the
+recommendation are in 20.24 under B). Fix C is left to round S3. Amended: 8.2 ("The cut frame of
+a piece off its streets"). The probe `the_slanted_sides_of_the_town` lists each slanted side with
+its drawing's number, edge and angle.
+
+**The town's parcels.** G cuts the block of rows 6 and 10 again: the drawing's parcels 49 to 63
+change keys (15 parcels as before, 1,545 to 6,428 m2); no other block moves; 111 free parcels as
+after round S1. The twelve slanted sides left are named in 20.24 under G. Parcel 82's west side
+(round S1's fix A put the 30.4 m2 triangle in it, along the rows' shared wall) is a strips
+parcel's rear, which G does not touch and the sweep does not count as a slanted side; a square
+line there would leave the triangle in no parcel again, and no rule of this round moves it:
+listed for review. Of the three pieces "left by the residential_low cut", only the 658 m2
+beside 38 fronts a street (the south curb's 32.8 m); the 751 m2 piece (block
+`4312218172729734497`) and the 742 m2 piece (row 7's block) front only land edges (39.1 m and
+48.3 m), land of the houses' claim behind the rows' rears, so the sweep counts neither as zoned
+unused and neither is B's.
+
+**The sweep** (`measure`; box split; before the branch point -> after G; strips' columns and the
+layouts other than the town with bends do not move):
+
+| Set | Behind | Slanted side | Oversized | Parcels |
+| --- | --- | --- | --- | --- |
+| The town | 9 -> 8 | 18 -> 12 | 7 -> 5 | 64 -> 64 |
+| City, city cut whole | 905 -> 905 | 7 -> 1 | 1,934 -> 1,936 | 12,043 -> 12,042 |
+| City, shops whole | 586 -> 586 | 7 -> 1 | 296 -> 294 | 9,316 -> 9,314 |
+| City, industry whole | 886 -> 886 | 7 -> 1 | 245 -> 244 | 10,764 -> 10,763 |
+| Town with bends, city / shops / industry | 1 / 1 / 1 unchanged | 59 / 20 / 22 -> 52 / 22 / 26 | 38 / 17 / 10 -> 39 / 16 / 10 | 264 / 173 / 220 -> 261 / 173 / 219 |
+
+Zoned unused, slivers, enclosed land and spikes do not move on any set. G's bar: on the
+benchmark city it lowers slanted sides by 18 and raises neither *behind* (0) nor oversized (net
+-1); on the town with bends slanted sides fall by 1 net (city -7, shops +2, industry +4: pieces
+between a straight street and a curved one whose straight edge still has the more square
+frontage) and oversized by 0 net.
+
+**Moved digests and hashes** (all G's, written again from the port's cut by scratch writers
+from the tests' own routines): `expected.txt`'s box columns (city 73 rows, 1,714 -> 1,718
+parcels, `0fd00409fdf8d245`; industry 62 rows, 1,511 -> 1,508, `e62641da8ccae580`; shops 46 rows,
+1,252 -> 1,251, `413bd9003cad8011`), `expected_built.txt` (534 cases), `expected_joined_box.txt`
+(181 rows), `outputs.txt` (7 box results; the stored parcels 618 -> 619, kinds `[398, 4, 217]`,
+the rectangle audit `(619, 619)`), the box split's `BUILT_COUNTS` `[2,643, 4,190, 9,064, 3,007]`,
+the built strips counts `[120, 390, 407, 226, 0]`, the joined nodes taken `(155, 76)`, the joined
+`BUILT_NODE_COUNTS`, the strips' `MIXED_COUNTS`, and the layouts' town with bends rows (the
+split's `(262, 221, 174)`, the reach rule's `(262, 261), (221, 219), (174, 173)`). `BoxStats`
+gains `street_frames`.
+
+**The price lists** (`PLOT_PACK` the save's Kuopio copy, the benchmark city's roads, debug
+test build; before -> after G): houses and row houses unchanged on every row. Industry, test
+blocks: free 1,511 -> 1,508, a factory alone 77 -> 85, placed 1,653 -> 1,662; the recipe cut
+371 -> 377 free, placed 1,646 -> 1,675; the city: free 10,764 -> 10,763, placed 15,278 ->
+15,283, the recipe cut 2,954 -> 2,952, placed 14,899 -> 14,901. Shops, test blocks: free
+1,252 -> 1,251, any recipe 1,246 -> 1,247, placed 4,917 -> 4,941; the recipe cut 1,941 ->
+1,928 free, placed 6,188 -> 6,222; small shops 1,760 -> 1,780, placed 6,008 -> 6,073; the city:
+free 9,316 -> 9,314, placed 37,119 -> 37,123.
+
+**Cost.** G adds `O(n)` a piece cut (the street edges read for the off test, the longest edge
+and the two square frontages), no overlay and no allocation (the street flags' buffer is the
+split's). Counters: pieces cut in a street frame on the town with bends, city 17, shops 4,
+industry 4. The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, the town
+with bends' 42 blocks made and cut by the four profiles; release test builds of the branch
+point and of G's commit, run base, tip, tip, base in one session under the exclusive timing
+lock, `RAYON_NUM_THREADS=8`, P-cores; 2026-12-10 00:00): the cut of every block, base -> tip,
+city 11.05 -> 11.26 ms (265 -> 262 parcels), industry 11.02 -> 11.09 ms (222 -> 221), shops
+10.80 -> 10.88 ms (174), houses 21.8 -> 21.8 ms (422); the per-block median city 210 -> 221 us
+(the pieces that take a street frame and the frames' two sums), every other median, 95th
+percentile and slowest block within 2 %; no row rises over 10 %. Making the blocks from nothing
+3.4 ms on one thread, unchanged.
+
+**Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
+parcels as saved; the save's format is unchanged. The user's dump: parcels 49 to 63 change
+keys; the populated test towns' built parcels stay (the suite's save and load scenarios pass).
+
+**Gates** (fresh, at G's commit). The debug suite: 4,204 passed, 0 failed, 362 ignored (the
+branch point's 4,202 and 361 with the two tests and the probe added); `simulation::parcels` 332
+passed, 45 ignored, 6.3 s. Determinism: `the_split_does_not_depend_on_order_threads_or_how_the_outline_is_written`
+(twice serially, on four threads forward and reversed, the outline rotated, reversed and
+relabelled) against the new pins, the store's and the cache's worker tests and the parcel save
+and load scenarios pass; G reads the piece alone, so a block's cut reads that block alone.
+`cargo clippy --all-targets`: the warning set equal to the one recorded at the branch point;
+`cargo doc --no-deps`: no `missing_docs`. Godot, headless in a throwaway profile under the run
+lock, this tree's debug library: `road_tool_demolition_test`, `parcel_paint_notice_test`,
+`road_edit_demolition_test`, `placement_demolition_test`, `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test`: all pass, no
+`SCRIPT ERROR`.
+
+**Decided for review** (under the user's delegation, 2026-12-09 night): G reads only street
+edges of `W` or more and switches the frame only when it has more square frontage (both
+replayed, 20.24 under G); its tie rule; fix B not landed, with the recommendation to part a
+street side at a tight turn; parcel 82's diagonal left as fix A made it.
 
 ---
 
