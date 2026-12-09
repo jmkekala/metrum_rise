@@ -1,0 +1,44 @@
+asset_id = "prop.boundary.verkkoaita_panel"
+display_name = "Verkkoaita Panel"
+tags = ["fence", "verkkoaita", "bay"]
+
+[[lods]]
+file = "verkkoaita_panel_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "verkkoaita_panel_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "verkkoaita_panel_lod2.glb"
+distance_min_m = 100.0
+distance_max_m = 300.0
+
+[[lods]]
+file = "verkkoaita_panel_lod3.glb"
+distance_min_m = 300.0
+
+[prop]
+category = "boundary"
+bounding_size_m = [2.5, 2.0226, 0.0424]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.line]
+family = "verkkoaita"
+role = "bay"
+pitch_m = 2.5
+scale_x = [0.8, 1.2]
+shear_max = 0.15
+post_diameter_m = 0.066
+variants = ["galvanised", "green", "black"]
+
+[prop.line.cutout]
+file = "verkkoaita_panel_cutout_albedo_galvanised.png"
+alpha_cutoff = 0.33
+coverage = 0.1797
+texels_per_m = [460.8, 460.8]
+cell_m = [0.0694, 0.0694]

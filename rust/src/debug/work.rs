@@ -141,11 +141,15 @@ pub(crate) enum Work {
     BorderModules,
     /// Hedge modules a removed yard handed to a standing neighbour's record.
     BorderHandedOver,
+    /// Fences of industrial plots planned (`PARCEL-13` round P13v).
+    FencePlans,
+    /// Plots whose fence rows were built on the ground (a plan, a ground change or a load).
+    FenceRows,
 }
 
 /// Number of [`Work`] counters.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::BorderHandedOver as usize + 1;
+pub(crate) const WORK_COUNT: usize = Work::FenceRows as usize + 1;
 
 #[cfg(test)]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
@@ -306,6 +310,8 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "border_plans",
     "border_modules",
     "border_handed_over",
+    "fence_plans",
+    "fence_rows",
 ];
 
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for

@@ -149,6 +149,10 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
             continue;
         }
         let b = &core.allocator.buildings[index];
+        // a fenced plot's border is the fence's tests' (round P13v, `fence_cases`)
+        if core.lot_fences.holds((b.parcel_id.raw(), b.build_generation)) {
+            continue;
+        }
         let polygon = &core.parcels.built().get(id).unwrap().polygon;
         frontage_of(&core.parcels, polygon, &mut front);
         let frontage = site.asset.manifest.building_frontage_forward();
@@ -230,8 +234,24 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
             // A stretch the row leaves where the game refuses a module (`authored_clear`: an
             // authored neighbour's site or its graded ground reaching the line, round P13e2):
             // the low hedge's module at the gap's middle, running with the edge, is refused.
+            // a stretch a standing fenced plot's bay covers is that plot's (round P13v)
+            let fenced = |t: f64| {
+                let p = [a[0] + u[0] * t, a[1] + u[1] * t];
+                (core.lot_fences.plans.values()).any(|plot| {
+                    plot.plan.bays.iter().any(|bay| {
+                        let (f, g) = (m(bay.from), m(bay.to));
+                        let d = [g[0] - f[0], g[1] - f[1]];
+                        let l2 = d[0] * d[0] + d[1] * d[1];
+                        let s = (((p[0] - f[0]) * d[0] + (p[1] - f[1]) * d[1]) / l2).clamp(0.0, 1.0);
+                        (p[0] - f[0] - d[0] * s).hypot(p[1] - f[1] - d[1] * s) <= 0.05
+                    })
+                })
+            };
             let refused = |t0: f64, t1: f64| {
                 let t = (t0 + t1) / 2.0;
+                if fenced(t) {
+                    return true;
+                }
                 template.is_some_and(|plant| {
                     let at = [(a[0] + u[0] * t) as f32, (a[1] + u[1] * t) as f32];
                     let yaw = (-u[1]).atan2(u[0]) as f32;
@@ -511,7 +531,7 @@ fn row_of<const N: usize>(
     // P13o: edges in one line are one row, so they need not number the polygon's edges)
     let shares = |a: &[Point], b: &[Point]| {
         let (mut out, mut alone) = (Vec::new(), Vec::new());
-        let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b }];
+        let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b, fenced: false }];
         let mut scratch = Default::default();
         let front = vec![false; a.len()];
         for (nbs, out) in [(&n[..], &mut out), (&[][..], &mut alone)] {

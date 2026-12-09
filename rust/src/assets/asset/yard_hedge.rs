@@ -352,6 +352,18 @@ pub fn cut_row(
     length: f32,
     blocked: impl Fn(f32) -> bool,
     corners: [bool; 2],
+    piece: impl FnMut(f32, f32, bool, bool),
+) {
+    cut_row_least(length, MIN_PIECE_M, blocked, corners, piece);
+}
+
+/// [`cut_row`] keeping every open piece of at least `least` metres: the fence's cut (round
+/// P13v) keeps its short pieces for its own rule. `O(L / SAMPLE_M)` calls of `blocked`.
+pub fn cut_row_least(
+    length: f32,
+    least: f32,
+    blocked: impl Fn(f32) -> bool,
+    corners: [bool; 2],
     mut piece: impl FnMut(f32, f32, bool, bool),
 ) {
     let samples = (length / SAMPLE_M).round().max(1.0) as usize;
@@ -365,7 +377,7 @@ pub fn cut_row(
                     length * first as f32 / samples as f32,
                     length * (i - 1) as f32 / samples as f32,
                 );
-                if s1 - s0 >= MIN_PIECE_M {
+                if s1 - s0 >= least {
                     piece(
                         s0,
                         s1,

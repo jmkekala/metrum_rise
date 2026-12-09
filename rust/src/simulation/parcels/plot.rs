@@ -28,6 +28,7 @@ pub mod border;
 #[cfg(test)]
 pub(crate) mod corner_tests;
 mod court;
+pub mod fence;
 pub mod door_paths;
 mod form;
 mod house;
@@ -55,7 +56,7 @@ pub use form::{
 pub use house::HousePlot;
 pub use inputs::HouseInputs;
 pub use layout::PlotLayout;
-pub use recipe::{AssetPlots, PlotChoice, PlotOn, PlotRefusal, PlotsKey, RECIPES, Recipe};
+pub use recipe::{AssetPlots, BorderKind, PlotChoice, PlotOn, PlotRefusal, PlotsKey, RECIPES, Recipe};
 pub use site::PlotSite;
 
 use super::geom::{cross, dot, inside_land, sub};

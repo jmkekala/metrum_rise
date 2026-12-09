@@ -85,6 +85,9 @@ pub struct AssetRegistry {
     /// Density → (zone, footprint, level) → sorted qualified_ids of zoned-private assets without
     /// an `asset_set`. Density is the outer key so lookups borrow the manifest's string.
     unfamilied_tiers: HashMap<String, HashMap<UnfamiliedTier, Vec<String>>>,
+    /// The qualified ids of props laid along a line (`[prop.line]`, `PARCEL-13` round P13v),
+    /// sorted: the fence families' pieces ([`Self::fence_family`]).
+    line_props: std::collections::BTreeSet<String>,
 }
 
 /// Level-change pool key for assets outside any upgrade family.
@@ -223,6 +226,12 @@ impl AssetRegistry {
                     ids.sort_unstable();
                 }
             }
+        }
+
+        if manifest.prop_line().is_some() {
+            self.line_props.insert(qid.clone());
+        } else {
+            self.line_props.remove(&qid);
         }
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
@@ -464,6 +473,32 @@ impl AssetRegistry {
         }
         self.upgrade_index.clear();
         self.unfamilied_tiers.clear();
+        self.line_props.clear();
+    }
+
+    /// The fence family a generated industrial plot's border is laid from (`docs/parcels.md`
+    /// section 21.3, step 8, round P13v): of the families the registered line props make
+    /// (`family_of`: a bay, a half bay, a post, gates), the one holding the lowest qualified id;
+    /// `None` when none is registered, and the plot keeps its hedge. O(line props log line props).
+    pub(crate) fn fence_family(&self) -> Option<crate::assets::LineFamily> {
+        let mut by_family: std::collections::BTreeMap<&str, Vec<(&str, &AssetManifest)>> =
+            std::collections::BTreeMap::new();
+        for id in &self.line_props {
+            let Some(entry) = self.entries.get(id) else {
+                continue;
+            };
+            if let Some(line) = entry.manifest.prop_line() {
+                by_family
+                    .entry(line.family.as_str())
+                    .or_default()
+                    .push((id.as_str(), &entry.manifest));
+            }
+        }
+        // the ids are visited sorted, so each family's first member is its lowest id
+        (by_family.values())
+            .filter_map(|members| Some((members[0].0, crate::assets::family_of(members)?)))
+            .min_by(|a, b| a.0.cmp(b.0))
+            .map(|(_, family)| family)
     }
 
     /// Revision of asset registration/removal, including replacement of an existing manifest.

@@ -9,10 +9,11 @@
 use super::{BuildingAllocator, Site};
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
-    AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, plan_yard_hedge,
-    structure_footprint,
+    AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, cut_row_least,
+    plan_yard_hedge, structure_footprint,
 };
 use crate::simulation::parcels::plot::border::BorderStretch;
+use crate::simulation::parcels::plot::fence::{FenceDriveway, FencePiece};
 use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
@@ -57,6 +58,9 @@ pub(crate) enum YardEvent {
     /// on its built parcel's border (`docs/parcels.md` section 21.3, step 8), planned when the
     /// yards are published, where the parcel book is read.
     Border(YardKey),
+    /// The fence of the industrial plot of the key is planned again, as it stands, with no
+    /// neighbour's border laid again: a load (`PARCEL-13` round P13v; fences are not saved).
+    Fence(YardKey),
     /// A zoned building was removed.
     Removed(YardKey),
 }
@@ -316,11 +320,96 @@ impl BuildingAllocator {
         building_idx: usize,
         stretches: &[BorderStretch],
     ) -> Vec<YardHedgeRowWorld> {
+        let mut rows = Vec::new();
+        self.border_cuts(building_idx, stretches, None, |_, from, to, join_from, join_to| {
+            rows.push(YardHedgeRowWorld {
+                from,
+                to,
+                join_from,
+                join_to,
+            })
+        });
+        rows
+    }
+
+    /// The fence's pieces of the plot at `building_idx` (round P13v): [`Self::border_rows`]'
+    /// cut on `stretches`, every open piece kept however short, each in millimetres on its
+    /// stretch (the stretch's own ends exact, a cut's end its offset along the stretch rounded
+    /// to the millimetre), in order. `O(L / 0.25 x V)`.
+    pub(crate) fn fence_pieces(&self, building_idx: usize, stretches: &[BorderStretch]) -> Vec<FencePiece> {
+        let mut pieces = Vec::new();
+        let mut cuts = Vec::new();
+        self.border_cuts(building_idx, stretches, Some(&mut cuts), |_, _, _, _, _| {});
+        for (line, s0, s1) in cuts {
+            let stretch = &stretches[line];
+            let e = [stretch.to[0] - stretch.from[0], stretch.to[1] - stretch.from[1]];
+            let length = ((e[0] as f64).powi(2) + (e[1] as f64).powi(2)).sqrt();
+            let point = |s: f32, end: [i64; 2]| {
+                let t = f64::from(s) * 1000.0 / length;
+                if t >= 1.0 - 1e-9 {
+                    return end;
+                }
+                [
+                    stretch.from[0] + (e[0] as f64 * t).round() as i64,
+                    stretch.from[1] + (e[1] as f64 * t).round() as i64,
+                ]
+            };
+            let from = if s0 <= 0.0 { stretch.from } else { point(s0, stretch.to) };
+            pieces.push(FencePiece {
+                from,
+                to: point(s1, stretch.to),
+                line,
+            });
+        }
+        pieces
+    }
+
+    /// The site's Driveways of the building at `building_idx` in world millimetres as the fence
+    /// reads them (round P13v): point, forward (a thousandth of a metre a unit) and width.
+    /// O(anchors).
+    pub(crate) fn fence_driveways(&self, building_idx: usize) -> Vec<FenceDriveway> {
         let Some(building) = self.buildings.get(building_idx) else {
             return Vec::new();
         };
         let Some(site) = self.sites().site_of(building) else {
             return Vec::new();
+        };
+        let frontage = site.asset.manifest.building_frontage_forward();
+        let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+        (site.anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::Driveway)
+            .filter_map(|a| {
+                let at = building_local_xz_pos(building, a.position, frontage);
+                let ahead = building_local_xz_pos(
+                    building,
+                    [a.position[0] + a.forward[0], 0.0, a.position[2] + a.forward[2]],
+                    frontage,
+                );
+                Some(FenceDriveway {
+                    at: [mm(at.x), mm(at.y)],
+                    forward: [mm(ahead.x - at.x), mm(ahead.y - at.y)],
+                    width: mm(a.width_m?),
+                })
+            })
+            .collect()
+    }
+
+    // The cut of `stretches` on the site of the building at `building_idx`: each open piece to
+    // `emit` with its stretch's index, its world ends and its join flags; with `cuts`, every
+    // piece however short also recorded there as (stretch, start, end) metres along it, and
+    // `cut_row`'s least piece otherwise.
+    fn border_cuts(
+        &self,
+        building_idx: usize,
+        stretches: &[BorderStretch],
+        mut cuts: Option<&mut Vec<(usize, f32, f32)>>,
+        mut emit: impl FnMut(usize, Vector2, Vector2, bool, bool),
+    ) {
+        let Some(building) = self.buildings.get(building_idx) else {
+            return;
+        };
+        let Some(site) = self.sites().site_of(building) else {
+            return;
         };
         let frontage = site.asset.manifest.building_frontage_forward();
         let (surfaces, structures) = yard_shapes(&site);
@@ -346,8 +435,7 @@ impl BuildingAllocator {
         let metres = |p: [i64; 2]| {
             Vector2::new((p[0] as f64 / 1000.0) as f32, (p[1] as f64 / 1000.0) as f32)
         };
-        let mut rows = Vec::new();
-        for stretch in stretches {
+        for (index, stretch) in stretches.iter().enumerate() {
             let (from, to) = (metres(stretch.from), metres(stretch.to));
             let span = to - from;
             let length = span.length();
@@ -356,21 +444,18 @@ impl BuildingAllocator {
             }
             let along = span / length;
             let point = |s: f32| from + along * s;
-            cut_row(
-                length,
-                |s| lot.near_paving_or_walls(local(point(s))),
-                [stretch.join_from, stretch.join_to],
-                |s0, s1, join_from, join_to| {
-                    rows.push(YardHedgeRowWorld {
-                        from: point(s0),
-                        to: point(s1),
-                        join_from,
-                        join_to,
-                    })
-                },
-            );
+            let blocked = |s| lot.near_paving_or_walls(local(point(s)));
+            let corners = [stretch.join_from, stretch.join_to];
+            match cuts.as_deref_mut() {
+                Some(cuts) => cut_row_least(length, 1.0e-3, blocked, corners, |s0, s1, _, _| {
+                    // a piece reaching the stretch's end keeps its exact end
+                    cuts.push((index, s0, if s1 >= length { f32::INFINITY } else { s1 }))
+                }),
+                None => cut_row(length, blocked, corners, |s0, s1, join_from, join_to| {
+                    emit(index, point(s0), point(s1), join_from, join_to)
+                }),
+            }
         }
-        rows
     }
 
     /// The hedged edges of the lot of the building at `building_idx`, other than its front,
@@ -416,6 +501,40 @@ impl BuildingAllocator {
                 meets_road(&strip)
             })
             .collect()
+    }
+
+    /// Queues the fence of every building on a generated plot whose recipe's border is the fence,
+    /// while a fence family is registered: a load, since fences are not saved (`PARCEL-13` round
+    /// P13v). A plot whose yard record holds a hedge (`has_hedge`: a save made without the fence
+    /// family) lays its border again (its removal, then its border, so the hedge goes and the
+    /// borders beside it leave the line); any other plans its fence alone (`YardEvent::Fence`),
+    /// with no neighbour's border laid again. O(buildings).
+    pub(crate) fn queue_loaded_fences(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
+        use crate::simulation::parcels::plot::BorderKind;
+        if self.registry.fence_family().is_none() {
+            return;
+        }
+        let mut events = Vec::new();
+        for building in &self.buildings {
+            let Some(site) = self.sites().site_of(building) else {
+                continue;
+            };
+            let fenced = site.is_generated()
+                && (site.asset.plots.as_ref()).is_some_and(|plots| {
+                    plots.as_ref().is_ok_and(|p| p.recipe().border() == BorderKind::Fence)
+                });
+            if !fenced {
+                continue;
+            }
+            let key = (building.parcel_id.raw(), building.build_generation);
+            if has_hedge(key) {
+                events.push(YardEvent::Removed(key));
+                events.push(YardEvent::Border(key));
+            } else {
+                events.push(YardEvent::Fence(key));
+            }
+        }
+        self.pending_yards.extend(events);
     }
 
     /// Queues the border of the building at `building_idx` on its generated plot to be laid

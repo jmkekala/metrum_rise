@@ -917,6 +917,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   street, never on the chord of a frontage run round a corner; every drive, aisle, lane and walk
   ends within 1.25 m of the street edge or the plot is refused; a tilted plot of an older save is
   cleared the day after loading.
+  Round P13v (2026-12-09, for review; [`parcels.md` 21.31](parcels.md#2131-as-built-round-p13v)): an
+  industrial plot's border is a steel fence planned from the registered fence family, gates at
+  its truck lane and aisles; render rows only, not yet drawn.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

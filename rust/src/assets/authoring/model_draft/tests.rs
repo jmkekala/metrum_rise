@@ -692,6 +692,7 @@ fn the_stale_report_names_each_difference_and_its_editor_field() {
         id: "grey".into(),
         albedo: format!("{NAME}_albedo_grey.png"),
         sha256: "1".repeat(64),
+        cutout: None,
     });
     let manifest = hand_manifest(
         [-3.0, 0.0, 1.58],

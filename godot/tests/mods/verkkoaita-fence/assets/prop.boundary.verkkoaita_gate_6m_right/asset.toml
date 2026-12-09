@@ -1,0 +1,49 @@
+asset_id = "prop.boundary.verkkoaita_gate_6m_right"
+display_name = "Verkkoaita Gate 6m Right"
+tags = ["fence", "verkkoaita", "gate"]
+
+[[lods]]
+file = "verkkoaita_gate_6m_right_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "verkkoaita_gate_6m_right_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "verkkoaita_gate_6m_right_lod2.glb"
+distance_min_m = 100.0
+distance_max_m = 300.0
+
+[[lods]]
+file = "verkkoaita_gate_6m_right_lod3.glb"
+distance_min_m = 300.0
+
+[prop]
+category = "boundary"
+bounding_size_m = [8.4, 2.09, 0.23]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.line]
+family = "verkkoaita"
+role = "gate"
+pitch_m = 6.066
+scale_x = [1.0, 1.0]
+shear_max = 0.0
+post_diameter_m = 0.066
+variants = ["galvanised", "green", "black"]
+
+[prop.line.gate]
+opening_m = 6.0
+hand = "right"
+park_m = 8.42
+
+[prop.line.cutout]
+file = "verkkoaita_gate_6m_right_cutout_albedo_galvanised.png"
+alpha_cutoff = 0.33
+coverage = 0.1797
+texels_per_m = [460.8, 460.8]
+cell_m = [0.0694, 0.0694]
