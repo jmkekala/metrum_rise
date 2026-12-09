@@ -217,7 +217,7 @@ fn the_shipped_assets_price_list() {
         // each block as the split is given it: a deep closed block's roots under the box split
         // (`docs/parcels.md` section 3.10); the count of blocks stays the count of blocks
         let given: Vec<Block> = (city.iter())
-            .flat_map(|b| split_input(b, profile.method).into_owned())
+            .flat_map(|b| split_input(b, &profile).into_owned())
             .map(|b| Block::new(&b.input).expect("a valid game block"))
             .collect();
         let mut t = given
@@ -548,7 +548,7 @@ fn the_shipped_assets_sites_alone_and_joined() {
             .map(|road_block| {
                 let mut sites = Vec::new();
                 let mut parcels = Vec::new();
-                for input in split_input(road_block, profile.method).iter() {
+                for input in split_input(road_block, &profile).iter() {
                     let Ok(block) = Block::new(&input.input) else {
                         continue;
                     };

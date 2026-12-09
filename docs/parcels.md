@@ -936,7 +936,9 @@ for a piece that no line through the middle of its hole could cut on either axis
 closed block one of whose island loops gave no loop; no layout and no block of the benchmark
 city has produced either. A cut costs `O(n log n)` for `n` vertices and the exact test of its
 pieces `O(n^2)`; each cut takes its hole out, or leaves it whole in a piece that the same line
-cannot cut again, so land with `h` holes is cut at most `3 h` times.
+cannot cut again, so land with `h` holes is cut at most `3 h` times. Since round S1 (fix E) a
+hole of a closed block's land out of reach that is thinner than the cut's building depth is
+no hole: it is land of the root ([3.10](#310-deep-blocks-under-the-box-split)) and is not cut.
 
 **Built parcels (round F1b, `holes::cut_holes_keeping`).** A root of the reach rule
 ([3.10](#310-deep-blocks-under-the-box-split)) may hold built parcels, and no cut may run
@@ -1163,6 +1165,18 @@ roots ordered by their smallest side key, then smallest vertex. The strips are a
 whole block: they stop at their own depth. Large land is given as it is: its parts are made by
 reach already.
 
+**A band beyond the reach thinner than a building (round S1, fix E; the user's decision of
+2026-12-09: land beyond the zoning's reach stays in no parcel, only a band thinner than one
+building depth is handed to parcels).** A hole of the land within the reach (land beyond it
+that a part goes round, on no edge of the block's outline) whose smallest rectangle
+([8.2](#82-definitions)) is narrower on its narrow axis than the building depth `D` of the
+cut's profile (`extent^2 < D^2 |u|^2`, exact; industry 27.5 m, shops 32.5 m, the city 15 m)
+is land of that part: the hole is dropped before the parts are read, so a block whose only
+land out of reach is such a band is given whole. A hole of `D` or more stays out of every
+parcel. `split_input` and `split_blocks` take the cut's profile for its `D`; the copy's land of
+20.3, step 2.2 (`frontage_land`) takes the cut's `D`. Bound: `O(h log h + k^2)` a hole of `h`
+vertices and `k` hull points (its smallest rectangle), besides the overlay as before.
+
 So box-split land reaches 60 m from a street in every block, closed or not. Closing a loop of
 roads leaves the depth of the land's parcels where it was; it does not leave the parcels
 themselves: the land's key changes (a part of large land's becomes a closed block's root key)
@@ -1173,7 +1187,7 @@ exactly as before.
 
 **As built (round C2, `blocks/reach.rs`).**
 
-- **The entry.** `parcels::blocks::split_input(block, method)` gives the blocks the split is
+- **The entry.** `parcels::blocks::split_input(block, profile)` gives the blocks the split is
   given for one `RoadBlock`: the block itself (borrowed) for the strips, for large land, for a
   block the early exit passes and for one the reach covers whole; else its roots. The roots are
   `RoadBlock`s in the block's own frame (the block's `origin`), each with its outline, kinds,
@@ -1182,7 +1196,7 @@ exactly as before.
   in their order; the caller keeps the built parcels as `split_block` has it. It is what the
   tests, the price list's city record and the book's free parcels call. Since round W2 the
   paint's cut (`paint/zone.rs`, `cut_painted`) takes the `RoadBlock` and cuts what
-  `parcels::blocks::split_blocks(block, method)` gives, the blocks of `split_input` in the
+  `parcels::blocks::split_blocks(block, profile)` gives, the blocks of `split_input` in the
   split's normal form, which `split_road_block` cuts too; under the box split it keeps each
   root's tree beside its parcels ([19.14](#1914-as-built-round-w2)).
 - **The shapes of a ring.** The shapes of section 3.5, step 2, are made by large land's own
@@ -10194,7 +10208,8 @@ medium and high too.
       (`blocks/reach.rs`, `roots_of`), for large land too when the copy has unzoned curb, with one
       change: where a frontage stops at unzoned curb its apron ends square, with no quarter circle
       (`large.rs`, `street_shapes`, lays one only where the curb goes on in a land edge of the
-      block itself).
+      block itself). Since round S1 (fix E) a band of the copy's land out of reach thinner than
+      the cut's building depth is land of the root, as 3.10 has it; so it is in the claim too.
    3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
@@ -13468,6 +13483,23 @@ needs the user's word; effects measured where said, else estimated):
   no strip, arm or jog; three middle parcels 86 m deep, 24 % of each behind its reach. Products:
   closed blocks 121 m to about 149 m between curbs. Bound: `O(h log h)` per hole. Risk: moderate
   (deeper parcels than 3.10's 60 m).
+
+  *As built (round S1, `PARCEL-24` part E).* Rule (3.10, 3.6, 20.3 step 2.2): a hole of the
+  land within the reach whose smallest rectangle is narrower than the cut's `D` on its narrow
+  axis (`extent^2 < D^2 |u|^2`) is land of the root that goes round it; who takes it: that
+  root, cut by the box split with it (the block is given whole when that was its only land out
+  of reach). A hole of `D` or more stays out: row 5's 94 x 101 m hole is 7,719 m2 in no parcel
+  before and after. In the town row 4's block (parcels 0 to 12, all keys) is 14 parcels of 839
+  to 4,287 m2 with no vertex in the old band, the review's measured run; the town's enclosed
+  land 2 (8,816 m2) to 1 (7,719 m2). Its price, measured: *behind* 8 to 9 (the accepted deep
+  middle parcels), slanted sides 15 to 18 (the whole block cut across its rectangle, row 10's
+  kind, fix G), oversized 6 to 7 (the 4,287 m2 parcel, 2.1 times the grain, one of the deep middle
+  parcels, 49.6 x 86.4 m: held whole by test 1 of 8.5, its cut across leaves a back piece with no
+  frontage and its cut along a piece with 17.7 m, under `W`). The ring road alone gives its thin
+  hole to the root (shops 25 to 26 parcels, industry 31 to 29, its 1,308 m2 enclosed gone; the
+  layouts' record `[0, 0, 1, 2]` to `[0, 1, 0, 0]`); the benchmark city's sets do not move. Two
+  test blocks with a third built that the hole cut gave whole (`8557aaee4b181fb3`,
+  `8c01c0b3091e7234`) are now one root each, and `2b243f640ef0963c`'s hole is land of its root.
 - **F, needles in large land (row 3).** Rule: a large-land block's outline drops spikes and
   notches thinner than 1 m (F6's needle test of `reach::parted` with 1 m for 10 mm) before it is
   stored. Effect: 91 loses the slit and the notch (the town's one spike). Products: blocks of

@@ -666,13 +666,14 @@ fn published(core: &SimCore) -> (u64, ChunkBits) {
     (publication.revision, rows)
 }
 
-/// The fences' plans, rows and revision alike on one worker and on eight: the corner block
-/// filled with factories, the rows built.
+/// The fences' plans, rows and revision alike on one worker and on eight: the bend's block on
+/// the hillside filled with factories, the rows built (the corner block's since round S1 holds no
+/// factory on the slope, `factories_fence_a_corner_a_bend_and_a_hillside`).
 #[test]
 fn the_fences_are_alike_on_one_worker_and_on_eight() {
     let run = || {
-        let mut core = block_world(Vector2::new(0.05, 0.03), &CORNER_LOOP, (0.0, 0.0));
-        fill_with_factories(&mut core, [0.0, 0.0], "workers");
+        let mut core = block_world(Vector2::new(0.05, 0.03), &BEND_LOOP, (60.0, -40.0));
+        fill_with_factories(&mut core, [60.0, -40.0], "workers");
         while core.lot_fences.has_dirty() {
             core.build_lot_fences();
         }

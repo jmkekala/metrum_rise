@@ -57,6 +57,7 @@ use super::large::{
     street_shapes,
 };
 use super::overlay::{Shape, difference, intersection};
+use crate::simulation::parcels::box_split::shape::{ShapeScratch, oriented_box};
 use super::{APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock};
 use std::borrow::Cow;
 
@@ -109,19 +110,21 @@ pub(super) struct ReachCounters {
     pub(super) overlays: u64,
 }
 
-/// The blocks the split is given for `block` cut by `method` (`docs/parcels.md` section 3.10):
+/// The blocks the split is given for `block` cut by `profile` (`docs/parcels.md` section 3.10):
 /// the block itself, or, for a closed block under the box split whose land reaches past its
 /// streets' reach, its roots, each in the block's own frame (the same `origin`), with its key,
 /// edge kinds, sides and the built parcels it holds.
 ///
 /// The block itself for the strips, for large land, for a block the early exit passes and for
-/// one the overlay finds wholly within the reach. The cost is stated at `reach::roots_of`:
-/// nothing for the strips and large land, `O(n)` for the early exit.
-pub fn split_input(block: &RoadBlock, method: SplitMethod) -> Cow<'_, [RoadBlock]> {
-    if method == SplitMethod::Strips || block.land != BlockLand::Closed {
+/// one the overlay finds wholly within the reach. Land beyond the reach that a root goes round
+/// and that is narrower than the profile's building depth `D` is land of the root (round S1,
+/// fix E). The cost is stated at `reach::roots_of`: nothing for the strips and large land,
+/// `O(n)` for the early exit.
+pub fn split_input<'a>(block: &'a RoadBlock, profile: &Profile) -> Cow<'a, [RoadBlock]> {
+    if profile.method == SplitMethod::Strips || block.land != BlockLand::Closed {
         return Cow::Borrowed(std::slice::from_ref(block));
     }
-    match roots_of(block, &mut ReachCounters::default()) {
+    match roots_of(block, profile.rect_depth, &mut ReachCounters::default()) {
         Some(roots) => Cow::Owned(roots),
         None => Cow::Borrowed(std::slice::from_ref(block)),
     }
@@ -135,7 +138,7 @@ pub fn split_input(block: &RoadBlock, method: SplitMethod) -> Cow<'_, [RoadBlock
 /// The cost of [`split_input`] and the split's on each block it gives.
 pub fn split_road_block(block: &RoadBlock, profile: &Profile) -> Vec<Parcel> {
     let mut parcels = Vec::new();
-    for given in split_blocks(block, profile.method) {
+    for given in split_blocks(block, profile) {
         parcels.extend(split_block(&given, profile));
     }
     parcels
@@ -147,8 +150,8 @@ pub fn split_road_block(block: &RoadBlock, profile: &Profile) -> Vec<Parcel> {
 /// refuses is left out, as [`split_road_block`] leaves it.
 ///
 /// The cost of [`split_input`] and `O(n + s log s)` for each block it gives.
-pub fn split_blocks(block: &RoadBlock, method: SplitMethod) -> Vec<Block> {
-    (split_input(block, method).iter())
+pub fn split_blocks(block: &RoadBlock, profile: &Profile) -> Vec<Block> {
+    (split_input(block, profile).iter())
         .filter_map(|input| Block::new(&input.input).ok())
         .collect()
 }
@@ -171,13 +174,19 @@ pub fn split_blocks(block: &RoadBlock, method: SplitMethod) -> Vec<Block> {
 /// thinning, `O(r^2)` for the exact test of each root of `r` vertices and the hole cut's cost
 /// ([`cut_holes`]) for a root with a hole; `O(b (m + v))` for `b` built parcels of `v`
 /// vertices; `O(r)` to round a root's crossings inward and `O(n r)` to put back the outline's
-/// vertices its outer ring left inside (section 20.12, 2).
-pub(super) fn roots_of(block: &RoadBlock, counters: &mut ReachCounters) -> Option<Vec<RoadBlock>> {
+/// vertices its outer ring left inside (section 20.12, 2); `O(h log h + k^2)` for each hole of
+/// `h` vertices and `k` hull points, to tell whether it is thinner than `thin` (round S1, fix E:
+/// such land beyond the reach is land of the root that goes round it, not cut out).
+pub(super) fn roots_of(
+    block: &RoadBlock,
+    thin: i64,
+    counters: &mut ReachCounters,
+) -> Option<Vec<RoadBlock>> {
     if surely_covered(&block.input) {
         counters.early_exits += 1;
         return None;
     }
-    match reach_land(block, Lay::REACH, &Taken::NOTHING, counters).given {
+    match reach_land(block, Lay::reach(thin), &Taken::NOTHING, counters).given {
         Given::Roots(roots) => Some(roots),
         Given::Whole | Given::Failed(_) => None,
     }
@@ -238,7 +247,9 @@ pub(in crate::simulation::parcels) struct FrontageLand {
 /// steps 2.2 and 2.3): the copy's land within the reach of its street edges as section 3.10
 /// has it, with square ends where a frontage stops at unzoned curb (`unzoned`, one flag per
 /// edge of the copy's outline: a land edge that is a street edge of the block not zoned with
-/// this cut), less what `taken` names, the earlier cuts'. A copy of large land is worked so only
+/// this cut), less what `taken` names, the earlier cuts'. Land beyond the reach that a root goes
+/// round and that is narrower than `thin` (the cut's building depth `D`) is land of the root
+/// (round S1, fix E). A copy of large land is worked so only
 /// when it has unzoned curb or something is taken; a copy with neither is given as section 3.10
 /// gives the block, byte for byte.
 ///
@@ -255,6 +266,7 @@ pub(in crate::simulation::parcels) fn frontage_land(
     block: &RoadBlock,
     unzoned: &[bool],
     taken: &Taken,
+    thin: i64,
 ) -> FrontageLand {
     let counters = &mut ReachCounters::default();
     let any_unzoned = unzoned.contains(&true);
@@ -265,11 +277,12 @@ pub(in crate::simulation::parcels) fn frontage_land(
                 reach: Vec::new(),
             };
         }
-        return reach_land(block, Lay::REACH, taken, counters);
+        return reach_land(block, Lay::reach(thin), taken, counters);
     }
     let lay = Lay {
         depth: APRON_DEPTH_MM,
         unzoned,
+        thin,
     };
     reach_land(block, lay, taken, counters)
 }
@@ -286,7 +299,11 @@ pub(in crate::simulation::parcels) fn claim_shapes(
     depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
-    let lay = Lay { depth, unzoned };
+    let lay = Lay {
+        depth,
+        unzoned,
+        thin: 0,
+    };
     ring_shapes(input, lay, out, &mut ReachCounters::default());
     let p = &input.outline;
     let n = p.len();
@@ -312,18 +329,25 @@ pub(in crate::simulation::parcels) fn claim_shapes(
 }
 
 // How the shapes of a block's ring are laid: how deep, and which land edges are unzoned curb,
-// at which a frontage stops square (no quarter circle). Empty `unzoned`: none.
+// at which a frontage stops square (no quarter circle). Empty `unzoned`: none. And how narrow a
+// hole of the land within the reach (land beyond it that a root goes round) must be to be land
+// of the root (`thin`: its smallest rectangle narrower than this; 0, none; round S1, fix E).
 #[derive(Clone, Copy)]
 struct Lay<'a> {
     depth: i64,
     unzoned: &'a [bool],
+    thin: i64,
 }
 
 impl Lay<'_> {
-    const REACH: Lay<'static> = Lay {
-        depth: APRON_DEPTH_MM,
-        unzoned: &[],
-    };
+    // The reach rule of section 3.10, holes narrower than `thin` given to the root.
+    fn reach(thin: i64) -> Lay<'static> {
+        Lay {
+            depth: APRON_DEPTH_MM,
+            unzoned: &[],
+            thin,
+        }
+    }
 
     fn unzoned(&self, edge: usize) -> bool {
         self.unzoned.get(edge).copied().unwrap_or(false)
@@ -376,6 +400,8 @@ fn reach_land(
     let Some(mut region) = intersection(origin, std::slice::from_ref(outline), &shapes) else {
         return fail(counters, DefectCause::LandOutOfRange);
     };
+    let mut scratch = ShapeScratch::default();
+    fill_thin_holes(&mut region, lay.thin, &mut scratch);
     let mut parts = read_parts(&region, &pieces);
     if is_whole(&parts, n) && !taking {
         return whole(counters);
@@ -447,6 +473,7 @@ fn reach_land(
                 return fail(counters, DefectCause::LandOutOfRange);
             };
             region = again;
+            fill_thin_holes(&mut region, lay.thin, &mut scratch);
             parts = read_parts(&region, &pieces);
             if is_whole(&parts, n) && !taking {
                 return whole(counters);
@@ -500,6 +527,28 @@ fn reach_land(
         }
     }
     unreachable!("the second pass returns")
+}
+
+// Round S1, fix E (`docs/parcels.md` section 3.10): a hole of the land within the reach is land
+// beyond the reach that a part goes round; one whose smallest rectangle (section 8.2) is
+// narrower than `thin` on its narrow axis (`extent^2 < thin^2 |u|^2`, exact) is land of the
+// part: the hole is dropped, so the band goes to the root's parcels. A hole of `thin` or more
+// stays out of reach, in no parcel. `O(h log h + k^2)` for a hole of `h` vertices and `k` hull
+// points.
+fn fill_thin_holes(region: &mut [Shape], thin: i64, scratch: &mut ShapeScratch) {
+    if thin <= 0 {
+        return;
+    }
+    for shape in region {
+        shape.holes.retain(|hole| {
+            let Some(b) = oriented_box(hole, scratch) else {
+                return true;
+            };
+            let narrow = (b.hi[0] - b.lo[0]).min(b.hi[1] - b.lo[1]);
+            let thin = i128::from(thin);
+            narrow * narrow >= thin * thin * len2(b.u)
+        });
+    }
 }
 
 // Every ring of an overlay's result, outer rings and holes.

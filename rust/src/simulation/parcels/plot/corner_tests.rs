@@ -386,7 +386,7 @@ fn one_street_sweep_on_the_benchmark_city() {
             .collect();
         let city: Vec<(Block, Point)> = (roads.iter())
             .flat_map(|rb| {
-                split_input(rb, profile.method)
+                split_input(rb, &profile)
                     .iter()
                     .filter_map(|input| Block::new(&input.input).ok())
                     .map(|b| (b, rb.origin))

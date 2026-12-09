@@ -1222,3 +1222,35 @@ fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
     // the block's parcels hold the land they held before the fix, to the square metre
     assert_eq!(land / 2_000_000, LAND_OF_ROW_5_M2);
 }
+
+/// Fix E (`PARCEL-24` part E, section 20.24 row 4): a band beyond the reach thinner than the
+/// building depth is land of the root. The 11.7 x 95 m strip between parcels 7, 5, 3 and 1 is in
+/// parcels, and no parcel goes round it (no vertex of a parcel inside it); the hole of row 5
+/// (94 x 101 m, deeper than the building) stays in no parcel, to the square metre.
+#[test]
+fn fix_e_the_thin_band_of_row_4_is_in_parcels() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(1_436_720_246_834_396_694);
+    for x in (0..10).map(|k| 3135.0 + 10.0 * k as f64) {
+        assert!(in_a_free_parcel(&t.block, &cut, x, -8758.2), "x {x}");
+    }
+    let band = [
+        at(&t.block, 3133.6, -8767.3),
+        at(&t.block, 3227.6, -8767.3),
+        at(&t.block, 3227.6, -8749.1),
+        at(&t.block, 3133.6, -8749.1),
+    ];
+    for p in &cut.parcels[..cut.free as usize] {
+        assert!(
+            p.polygon
+                .iter()
+                .all(|&v| point_in_polygon(&band, v) == Place::Outside),
+            "a parcel goes round the band: {}",
+            ms(&t.block, &p.polygon)
+        );
+    }
+    let (t, cut) = town_cut(1_504_212_986_709_241_524);
+    let ms5 = measure(&t.block, &t.zoning, &cut);
+    assert_eq!(ms5.enclosed.0, 1);
+    assert_eq!(ms5.enclosed.1.round(), 7_719.0);
+}

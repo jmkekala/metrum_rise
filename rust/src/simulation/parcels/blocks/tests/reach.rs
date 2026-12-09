@@ -10,7 +10,7 @@ use super::super::super::hash::block_hash;
 use super::super::super::slab_check;
 use super::super::super::split_block;
 use super::super::super::types::{
-    BlockInput, BuiltParcel, Parcel, Profile, SplitMethod, StreetSide,
+    BlockInput, BuiltParcel, Parcel, Profile, StreetSide,
 };
 use super::super::lattice;
 use super::super::reach::{ReachCounters, roots_of, split_input, split_road_block};
@@ -18,6 +18,10 @@ use super::holes::{FOUR_STREETS_ROADS, assert_order_free, layout_of, square_bloc
 use super::split::{BOX_PROFILES, split_layouts};
 use super::*;
 use std::borrow::Cow;
+
+// The building depth the reach rule's tests give a thin hole to the root with: industry's, the
+// box split's deepest rectangle in force (round S1, fix E).
+const THIN: i64 = Profile::INDUSTRY.rect_depth;
 
 // The one closed block of a layout.
 fn the_closed_block(blocks: &RoadBlocks) -> RoadBlock {
@@ -126,7 +130,7 @@ fn check_roots(block: &RoadBlock, roots: &[RoadBlock]) {
 // checks; returns them in the block's frame.
 fn cut_and_checked(block: &RoadBlock, profile: &Profile) -> Vec<Parcel> {
     let mut all = Vec::new();
-    for given in split_input(block, profile.method).iter() {
+    for given in split_input(block, &profile).iter() {
         let b = Block::new(&given.input).expect("the split accepts the block");
         let parcels = split_block(&b, profile);
         let v = check_parcels(&b, profile, &parcels);
@@ -146,7 +150,7 @@ fn a_block_of_100_m_is_given_whole_without_an_overlay() {
     let block = the_closed_block(&square(100.0, |_, _| {}).blocks());
     assert_eq!(kinds(&block), "c4 s1 c4 s1 c4 s1 c4 s1");
     let mut counters = ReachCounters::default();
-    assert_eq!(roots_of(&block, &mut counters), None);
+    assert_eq!(roots_of(&block, THIN, &mut counters), None);
     assert_eq!(
         counters,
         ReachCounters {
@@ -155,7 +159,7 @@ fn a_block_of_100_m_is_given_whole_without_an_overlay() {
         }
     );
     for (_, profile) in BOX_PROFILES {
-        let given = split_input(&block, profile.method);
+        let given = split_input(&block, &profile);
         assert!(matches!(given, Cow::Borrowed(_)));
         assert!(std::ptr::eq(&given[0], &block));
         let whole = split_block(&Block::new(&block.input).unwrap(), &profile);
@@ -172,7 +176,7 @@ fn a_block_of_100_m_is_given_whole_without_an_overlay() {
 fn a_block_of_400_m_gives_roots_that_reach_60_5_m_from_every_street() {
     let block = the_closed_block(&square(400.0, |_, _| {}).blocks());
     let mut counters = ReachCounters::default();
-    let roots = roots_of(&block, &mut counters).expect("a deep block is trimmed");
+    let roots = roots_of(&block, THIN, &mut counters).expect("a deep block is trimmed");
     assert_eq!(
         counters,
         ReachCounters {
@@ -241,7 +245,7 @@ fn a_deep_block_with_a_dead_end_road_reaches_round_the_road() {
     );
     assert!(block.input.sides.iter().any(|s| s.dead_end));
     let mut counters = ReachCounters::default();
-    let roots = roots_of(&block, &mut counters).expect("trimmed");
+    let roots = roots_of(&block, THIN, &mut counters).expect("trimmed");
     check_roots(&block, &roots);
     assert!(
         roots
@@ -277,7 +281,7 @@ fn a_side_that_is_no_street_gives_no_reach() {
     let block = the_closed_block(&l.blocks());
     assert_eq!(block.input.sides.len(), 3, "{}", kinds(&block));
     let mut counters = ReachCounters::default();
-    let roots = roots_of(&block, &mut counters).expect("trimmed");
+    let roots = roots_of(&block, THIN, &mut counters).expect("trimmed");
     check_roots(&block, &roots);
     // the union, and one overlay for each of the eight chords of the two curb returns
     assert_eq!((counters.trimmed, counters.overlays), (1, 9));
@@ -312,14 +316,14 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
             for block in &blocks.blocks {
                 let whole = Block::new(&block.input).unwrap();
                 if block.land == BlockLand::Closed
-                    && let Some(roots) = roots_of(block, &mut counters)
+                    && let Some(roots) = roots_of(block, THIN, &mut counters)
                 {
                     check_roots(block, &roots);
                 }
                 for (index, (_, profile)) in BOX_PROFILES.iter().enumerate() {
                     let before = split_block(&whole, profile);
                     let after = cut_and_checked(block, profile);
-                    if matches!(split_input(block, profile.method), Cow::Borrowed(_)) {
+                    if matches!(split_input(block, &profile), Cow::Borrowed(_)) {
                         assert_eq!(block_hash(&after), block_hash(&before), "{name}");
                     }
                     parcels[index].0 += before.len();
@@ -328,7 +332,7 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
                 // the strips: the block as it is
                 let houses = Profile::HOUSES;
                 assert!(matches!(
-                    split_input(block, SplitMethod::Strips),
+                    split_input(block, &Profile::HOUSES),
                     Cow::Borrowed(_)
                 ));
                 assert_eq!(
@@ -350,8 +354,8 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         ),
         (
             "a ring road alone",
-            [0, 0, 1, 2],
-            [(28, 28), (29, 31), (26, 25)],
+            [0, 1, 0, 0],
+            [(28, 28), (29, 29), (26, 26)],
         ),
         ("a grid town", [4, 0, 0, 0], [(34, 34), (32, 32), (29, 29)]),
         (
@@ -418,7 +422,7 @@ fn the_roots_do_not_depend_on_the_order_of_work() {
         let roots = |blocks: &RoadBlocks| -> Vec<Vec<RoadBlock>> {
             closed_blocks(blocks)
                 .into_iter()
-                .filter_map(|b| roots_of(b, &mut ReachCounters::default()))
+                .filter_map(|b| roots_of(b, THIN, &mut ReachCounters::default()))
                 .collect()
         };
         let want = roots(&assert_order_free(&mut layout(false), &world, seed));
@@ -449,12 +453,12 @@ fn built(block: &RoadBlock, x0: f64, z0: f64, x1: f64, z1: f64) -> BuiltParcel {
 #[test]
 fn built_parcels_beyond_the_reach_join_the_land_of_their_root() {
     let block = the_closed_block(&square(400.0, |_, _| {}).blocks());
-    let bare = roots_of(&block, &mut ReachCounters::default()).unwrap();
+    let bare = roots_of(&block, THIN, &mut ReachCounters::default()).unwrap();
 
     // within the reach: the same roots, the parcel given to the one it lies in
     let mut within = block.clone();
     within.input.built = vec![built(&block, 300.0, 5.0, 320.0, 40.0)];
-    let roots = roots_of(&within, &mut ReachCounters::default()).unwrap();
+    let roots = roots_of(&within, THIN, &mut ReachCounters::default()).unwrap();
     assert_eq!(roots.len(), bare.len());
     for (got, was) in roots.iter().zip(&bare) {
         assert_eq!(got.input.outline, was.input.outline);
@@ -468,7 +472,7 @@ fn built_parcels_beyond_the_reach_join_the_land_of_their_root() {
     let core = built(&block, 250.0, 250.0, 270.0, 270.0);
     beyond.input.built = vec![deep.clone(), core.clone()];
     let mut counters = ReachCounters::default();
-    let roots = roots_of(&beyond, &mut counters).unwrap();
+    let roots = roots_of(&beyond, THIN, &mut counters).unwrap();
     assert_eq!(counters.overlays, 2);
     check_roots(&beyond, &roots);
     let holding: Vec<&RoadBlock> = roots
@@ -575,22 +579,22 @@ pub(super) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
     let mut counters = ReachCounters::default();
     let mut vertices = 0;
     for block in &closed {
-        if let Some(roots) = roots_of(block, &mut counters) {
+        if let Some(roots) = roots_of(block, THIN, &mut counters) {
             check_roots(block, &roots);
             vertices += block.input.outline.len();
         }
     }
     let all_us = best_us(|| {
         for block in &closed {
-            std::hint::black_box(roots_of(block, &mut ReachCounters::default()));
+            std::hint::black_box(roots_of(block, THIN, &mut ReachCounters::default()));
         }
     });
     let trimmed: Vec<&&RoadBlock> = (closed.iter())
-        .filter(|b| matches!(split_input(b, SplitMethod::BoxSplit), Cow::Owned(_)))
+        .filter(|b| matches!(split_input(b, &Profile::INDUSTRY), Cow::Owned(_)))
         .collect();
     let trimmed_us = best_us(|| {
         for block in &trimmed {
-            std::hint::black_box(roots_of(block, &mut ReachCounters::default()));
+            std::hint::black_box(roots_of(block, THIN, &mut ReachCounters::default()));
         }
     });
     let mut faults = 0;
@@ -601,7 +605,7 @@ pub(super) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
         for block in &blocks.blocks {
             let whole = split_block(&Block::new(&block.input).unwrap(), &profile);
             let mut cut = Vec::new();
-            let given = split_input(block, profile.method);
+            let given = split_input(block, &profile);
             for input in given.iter() {
                 let b = Block::new(&input.input).unwrap();
                 let parcels = split_block(&b, &profile);
@@ -678,7 +682,7 @@ fn the_reach_rule_on_the_deep_blocks_timed() {
         // the block with a road in it is two closed blocks, the two pieces of its hole cut
         for block in closed_blocks(&blocks) {
             let us = best_us(|| {
-                std::hint::black_box(roots_of(block, &mut ReachCounters::default()));
+                std::hint::black_box(roots_of(block, THIN, &mut ReachCounters::default()));
             });
             eprintln!(
                 "PARCEL06_REACH_BLOCK {name}: {} vertices, roots of the block {us:.1} us",
@@ -778,7 +782,7 @@ fn the_reach_rules_products_recorded() {
         let (mut parcels, mut outside) = ([0usize; 3], [0usize; 3]);
         for (index, block) in blocks.iter().enumerate() {
             let land = block.input.outline.clone();
-            let roots = match split_input(block, SplitMethod::BoxSplit) {
+            let roots = match split_input(block, &Profile::INDUSTRY) {
                 Cow::Owned(roots) => roots,
                 Cow::Borrowed(_) => Vec::new(),
             };
