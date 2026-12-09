@@ -3582,6 +3582,15 @@ The test is exact and uses integers only.
   search runs over the run's own extent too, in that edge's frame. A run edge on the line of the
   edge searched before it, running the same way, is passed over. A polygon that is frontage all
   round is one run from its first vertex and has no chord.
+- **A generated plot stands along one street** (round P13u, `rect_fit_room`, read by the
+  recipes alone; the split, the checker, the price lists' authored needs and the authored sites
+  keep `rect_fit` above, bit for bit). A run *turns* when one of its edges does not run with its
+  chord within 26.57 degrees (`dot > 0` and `2 |cross| <= dot`). A run that turns offers no chord
+  and none of its edges under 5 m (a curb return's chords, a street's short pieces round a
+  corner), only its edges of 5 m or more, each searched as above. A run that does not turn is
+  searched as above. Such a run turns at most 53.13 degrees end to end, and a circular one sags
+  off its chord by at most 0.118 of the chord; a run round a street corner of more than 53.13
+  degrees always turns. Cost: `O(f)` more a run for the test, never more searches.
 - **At a dead end.** Along each polygon edge of 1 m or more, at `h0 = 0`, over the polygon's
   extent. An edge on the line of the edge searched before it, running the same way, is passed
   over.
@@ -13498,8 +13507,11 @@ target's size) where that lies inside the built parcel by the exact test, and th
 that layout's pose (`level_change_pose`, read in `level_change_target`); else the target is
 refused and the building stands as it is; (5) at removal the choice goes with the building (an
 undo gives it back with it). A plot that no longer stands at a load or a reload (its asset's
-recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, or its
-resized rectangle leaves the built parcel by the exact test) takes the missing-asset path. A road edit makes none: the plot stands as
+recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, its
+resized rectangle leaves the built parcel by the exact test, or (round P13u) its saved frame is
+the chord of a run of the built parcel's polygon that turns, `saved_frame_stands`) takes the
+missing-asset path, and the day's cleanup clears it (a broken building on a built parcel is
+cleared as one whose asset is gone). A road edit makes none: the plot stands as
 placed, and only the attachment follows the road (R1). Each path then runs what a placement runs
 today: `rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways,
 the parking site hooks, the lot rows' marks. The feasibility cache's key gains the choice (21.3
@@ -13558,6 +13570,14 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    end. None: the asset does not take the parcel (`NoFit`), as today; another asset may. This is
    growth's legality test, one search an asset's need, run anyway (19.21). A dead-end parcel is
    tried at its frontage, its cap, as any parcel (the user, 21.8 question 4).
+   **One street** (round P13u, [21.30](#2130-as-built-round-p13u)): `R` stands along one street,
+   never on the chord of a frontage run that goes round a street corner (section 6's generated
+   plots' rule). **The guard**: every street end of a setback surface (a drive, an aisle, a lane,
+   a walk; each vertex on `R`'s street line) lies within `STREET_END_REACH_MM` = 1,250 of the
+   plot's street edge (its nearest frontage edge, exact in integers), else the plot is refused
+   (`DrivewayOffStreet`, at the first rung, whose street ends the other rungs keep or drop): the
+   street row 750 in is then cut across the whole street end (it comes within 600 of it), and
+   the verge tuck paves the rest to the road. The same rule for every recipe.
    **The front gap** (round P13s, [21.18](#2118-as-built-round-p13s)). The plot stands deeper in
    the same place: `R` keeps its start and street side and grows back to `D = F + d + K`. The
    *depth's room* `rect_depth_room(polygon, R)` is the greatest depth at which `W` by that depth
@@ -13671,7 +13691,10 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      (60 degrees: 0.90 to 1.33 m; 45 degrees: 0.73 to 1.29 m): there the rows' ends stay under a
      metre apart, the largest gap a corner can still show. A run between a street row and a side
      line (a street gone beside a corner parcel) is chamfered from the street row's end to the
-     side line's vertex;
+     side line's vertex. A concave corner (round P13u: the outside of a road's bend, the run
+     turning right, the return bulging into the plot) takes the meeting alone, when both rows are
+     street rows and the meeting lies ahead on both; a chamfer there would cross the return into
+     the road, so otherwise the gap stays;
    - any other edge: a row on the line, split into stretches; **a stretch is laid unless a
      standing built parcel with a generated plot lies across it**: an edge of that parcel on the
      same line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
@@ -13764,7 +13787,7 @@ converted in the same function.
 | Plain parcel, 23 by 40 m | `R` (17.701 by 23.080 m) centred: 2.6495 m of lawn at each side; drive side by hash; a hedge all round, open at the drive and the walk; 16.92 m of rear lawn. |
 | Corner parcel | The strips' corner parcel holds its curb return: turning frontage edges on one side put the drive on the other (step 2 ii); the side street's edges are frontage, so their row stands 750 inside. A side door outranks the corner (rule i). |
 | Dead-end parcel | Tested at its cap, a drive wide (5 to 27 m): `R` (16 to 21 m wide) fits few caps; the rest stay empty, as 18.8 question 7. A flag variant (a drive strip from the cap to a building found by `rect_any`) is a later recipe (question 4). |
-| Curved frontage | `R` on the run's chord or an edge's line (section 6); the Driveway's point within 4 m of its road (`DrivewayOffStreet`); the drive's paving runs on across the verge (`front_gap_at`, measured on `R`); the street rows follow each curb edge. |
+| Curved frontage | `R` on the run's chord while no edge of the run turns more than 26.57 degrees off it, else on one of its edges of 5 m or more (section 6, round P13u); every setback surface's street end within 1,250 mm of the street edge, else `DrivewayOffStreet` (the Driveway's 4 m from its road stays too); the drive's paving runs on across the verge (`front_gap_at`, measured on `R`); the street rows follow each curb edge and open across every street end. |
 | Joined plot | One polygon (section 10); the same steps. A turned variant (21.08 m wide) asks for one where no single parcel holds it. |
 | Parcel much larger than `R` | `R` at its place, the border on the whole polygon, the rest open planting. |
 | Just large enough | `S` and `C` are minimums, nothing narrower is tried: the walls 2 m from one side line, the band 2 m from the other. |
@@ -17871,3 +17894,114 @@ choices. The editor's parcel page previews what the game lays, so its walks draw
 asphalt's raised kerb: a kerb 0.12 m high along a 1.2 m walk would be a step at every door.
 (2) One constant rather than a material a recipe or an asset chooses: "default for now"; a
 choice by asset or land use can replace the constant when wanted.
+
+### 21.30 As built: round P13u
+
+A plot stands along one street (2026-12-09, for review; the rule in section 6 and 21.3 step 1).
+
+**What the user saw.** A house at a corner of the save of 2026-12-09 "does not connect to the
+road and the opening in the hedge is on the wrong position". Building 14 (`house_1_right`, form
+byte 4) on a corner parcel of 2,300 m2 whose frontage is one run of 19 edges: the street edge of
+16.3 m from `(-2026.082, 9143.915)`, a curb return of 17 chords round the outside of the road's
+bend (the run turns right, the return bulging into the parcel), and 2.3 m of the street beyond,
+to `(-2003.769, 9137.604)`.
+
+**The cause, confirmed.** `rect_fit_room` tried the run's chord first: `(22313, -6311)` from the
+run's first vertex, 15.8 degrees off the street, at the lowest height of a run vertex that held
+`R`, 5.616 m (the top of the return's fan). The save holds exactly that rectangle (`along`
+24,444,337, `across` 130,221,921). On it the Driveway's mouth stood 3,825 mm inside the street
+edge (the drive's far street corner 4,315 mm); `DrivewayOffStreet` measures the Driveway alone
+against 4 m and let it pass. The street row 750 mm in passed 3 m in front of the drive's end,
+nearer no paving than 600 mm, so it had no opening there. The verge tuck did not pave the gap:
+`lot_front_gaps` reads `R`'s two front ends and middle, and the far end lay 4,966 mm from the
+street edge, over `MAX_FRONT_GAP_M`, so it read 0; the parabola through 1.876, 1.531 and 0 m gives
+0.6 to 1.9 m at the drive, not 3.8. The opening at the return was the border's: each of the 17
+chords is under a metre and lays no row of its own (the cut drops it), and the corner rule
+closed only convex corners, so the hedge stopped at the 16.3 m row's end `[550167, 441582]`
+(block frame; world `(-2009.833, 9145.582)`) and began again at `[556735, 435992]`
+(`(-2003.265, 9139.992)`), 8.6 m apart.
+
+**The rule, and why not the other.** (b), in the kernel's file but for generated plots alone:
+a run that turns (an edge more than 26.57 degrees off its chord: `2 |cross| > dot` or `dot <= 0`)
+offers no chord and no edge under 5 m, only its edges of 5 m or more. The dump's run turns (its
+last return chords and the 2.3 m piece run 66 to 79 degrees off the chord), so its 16.3 m edge is
+the frame. (a), cutting the run at curb returns by the block's kinds, does not see this corner:
+the corner is the outside of a road's bend, whose samples the block maker marks `Street` on one
+street side (section 3.8: the side runs on through a bend; the same for a T's far side), not
+`CurbReturn`; and a cut run is searched only over its own extent, so `R` (21.08 m) could no
+longer hang over the land beyond the 16.3 m edge (21.92 m of the run's extent along it) and this
+parcel would hold no `house_1_right`. 20.2's rule 1 (45 degrees) was not tight enough: at a
+symmetric 90-degree corner both legs lie exactly 45 degrees off the chord. With 26.57 degrees a
+circular run that keeps its chord turns at most 53.13 degrees and sags off its chord by at most
+0.118 of it (2.95 m over 25 m). A single curb return chord of 5 m or more is still a frame (the
+rows' test corner of 8.5 m; a sampled return's chords are under a metre); left as a limit.
+
+**The guard.** `STREET_END_REACH_MM` = 1,250 (750 to the street row, 600 the cut's reach, 100 for
+the site's `f32` metres and the curb as sampled): at placement every setback surface's vertex on
+`R`'s street line must lie within it of the plot's nearest frontage edge (`street_end_gap`, exact
+integers, `O(v n)`), else `DrivewayOffStreet` (the first rung's surfaces; the ladder's other rungs
+keep or drop street ends, never move them). Within it the row is cut across the whole street end
+and the verge tuck paves the rest. Measured on the first rung of every level-1 asset of the Kuopio
+pack (0.3.1 copy of the save) on the kernel's curved block `in_r060_s1` and on a bend of 30 m
+radius (`bend_block`, 2 m chords, the land inside and outside the bend): farthest street end after
+the rule 827 mm (curved block, houses), 739 (inside, houses), 1,209 (outside, houses), 257 (rows),
+0 (factories); the shops are refused on 2 of 24 plots inside the bend (5,056 mm: `R` on a long edge
+at a run vertex's height behind the return) and 1 of 18 outside (1,296 mm).
+
+**Standing buildings.** A building saved on a chord of a run that turns does not stand at a load
+or an asset reload (`saved_frame_stands`, `O(n)` on the built parcel's polygon: the saved anchor a
+vertex, the direction an edge from it, or a chord over edges none of which turns; an edge frame
+cannot be told from a return chord without the roads, so it stands) and takes the missing-asset
+path, broken; the day's cleanup now clears a broken building on a built parcel as one whose asset
+is gone (`compatibility_expired`, `lifecycle.rs`: before, such a building stood broken for ever,
+as its asset was still registered). On the dump (`metrum-game query dump.sqlite buildings|parcels
+--packs mods --at +25`): building 14 loads broken (`places=0`), is gone after the day with its
+built parcel, and growth puts `house_1_left` on the same parcel (built 26, generation 1) facing
+`(0.0563, -0.998)`, square to the 16.3 m street. Clearing was chosen over keeping (the brief).
+
+**The sweep** (`corner_tests::one_street_sweep_on_the_benchmark_city`, ignored; and
+`every_generated_plot_of_the_painted_town_stands_along_its_street`, a test). Every level-1 asset
+with a recipe on every free parcel cut with its recipe's profile in force, first rung, before ->
+after. Benchmark city: houses (10 assets) 184,398 -> 184,388 plots, chords over a turning run 48
+-> 0, Driveways over 1,250 mm from the street edge 29 -> 0 (farthest street end 3,805 -> 1,144
+mm); shops 37,119 plots, turning chords 23 -> 0, frames off every edge of 5 m by more than 26.57
+degrees 12 -> 0, Driveways over 20 -> 0 (farthest 27.5 m -> 233 mm); factories 729 -> 727, 3 ->
+0, 4 -> 0; row houses 457, none before or after. Painted town: 71 -> 69 plots (34 -> 32 on
+corner parcels), turning chords 7 -> 0, off a long edge 3 -> 0, Driveways over 7 -> 0 (farthest
+8.8 m -> 1 mm). Frames with no frontage edge of 5 m (a curved street in short chords): 20 house
+plots on `in_r060_s1` and 10 outside the 30 m bend, on their run's chord, as meant; the curved
+block loses 10 of 30 house plots and its 5 shop plots (runs that turn more than 53 degrees with
+no long edge).
+
+**What changed outside generated plots.** The split's products: none (`rect_fit` is unchanged
+and the split never calls `rect_fit_room`; every pinned digest passes). Authored sites: none
+(`place_site` reads `rect_fit`; the guard and the border are a generated plot's). The price lists
+(the debug test build, `PLOT_PACK` the save's Kuopio copy, before -> after; authored and profile columns unchanged
+everywhere): houses' parcels holding each recipe on the city 20,652 -> 20,650, any recipe on the
+test blocks 2,843 -> 2,832 (cut with the smallest recipe 2,888 -> 2,874); shops on the test
+blocks 1,216 -> 1,211 (the city unchanged); machinery factory alone on the city 568 -> 566;
+row houses' joined plots placed on the test blocks 1,478 -> 1,469 and 1,739 -> 1,726, on the
+city 17,039 -> 17,037 and 18,594 -> 18,593. The joined plots (section 10, the kernel's
+`rect_fit`) still offer a node whose run turns, which the recipe then refuses (`NoFit`): the
+price lists' checks that the tree's leaves and joined plots equal the recipe's placements now
+count that difference instead of failing (71 shop and 10 factory nodes on all lists).
+
+**Changed expectations.** `plot/rows/tests.rs` `a_corner_puts_the_court_away_from_the_junction`:
+row house 2 on the side street's edge `(0, -54000)` where it stood on the chord `(70000,
+-60000)`. `parcel_road_cases/take_cost.rs` `PRODUCTS`: the town's corner parcels at the grid's
+outer bends (built parcels 3 and 5) stand on their edges of 24.8 and 25.5 m, not on chords.
+
+**What the user will see.** Corner houses square to one street with their drive and walk running
+to the curb and the hedge open there; the hedge closed round the outside of a bend; a tilted
+house of an older save gone the day after loading, a new one grown in its place.
+
+**Decided for review.** (1) 26.57 degrees (`2 |cross| <= dot`) as the turn. (2) The guard at
+1,250 mm rather than paving the border's cut from the tucked world paving (which would keep more
+curved plots, at the cost of the yard reading the roads). (3) The concave corner's meeting, which
+closes the return of the user's picture (a hedge corner 3.3 m behind a 5.4 m return). (4) A
+broken building on a built parcel cleared by the day's cleanup.
+
+**Bounds.** The fit: `O(f)` a run for the turn test, at most the searches of before (`O(n log n)`
+each), no allocation once the scratch has grown; growth's scan counts unchanged in kind (each
+parcel one fit an asset's need). The guard `O(v n)` at placement only; `saved_frame_stands` `O(n)`
+at a load.

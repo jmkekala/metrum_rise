@@ -668,9 +668,10 @@ fn a_corner_puts_the_court_away_from_the_junction() {
     let land = placed(&polygon, &front, &doors_row());
     assert_eq!(land.placed.rect.dir, [0, -54_000]);
     assert_eq!(land.layout.end(), DriveSide::Right);
-    // the smaller row house 2 stands on the run's chord (section 6), every check passed
+    // the smaller row house 2 too (round P13u): the run turns round the corner, so its chord,
+    // on which it stood before, is no frame; the side street's edge is the first long edge
     let land = placed(&polygon, &front, &pack_row("rowhouse_2"));
-    assert_eq!(land.placed.rect.dir, [70_000, -60_000]);
+    assert_eq!(land.placed.rect.dir, [0, -54_000]);
 }
 
 #[test]

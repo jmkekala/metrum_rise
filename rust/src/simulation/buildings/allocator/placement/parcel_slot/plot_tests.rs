@@ -398,6 +398,52 @@ fn generated_plot_slope_record() {
     }
 }
 
+/// Bar P13u-2 on the painted town's land (round P13u, a plot stands along one street): every
+/// level-1 asset of the stock with generated plots on every free parcel of a land use with its
+/// recipe: no frame off its street (`corner_tests::Sweep`), printed with the corner plots and
+/// the Driveways' and street ends' farthest distances from the street edge.
+#[test]
+fn every_generated_plot_of_the_painted_town_stands_along_its_street() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::place::Plot;
+    use crate::simulation::parcels::plot::Recipe;
+    use crate::simulation::parcels::plot::corner_tests::{Sweep, sweep_plot};
+    use crate::simulation::parcels::rect::RectScratch;
+    use crate::simulation::parcels::types::Block;
+    let mut core = super::tests::painted_town();
+    core.adopt_pending_cell_lots();
+    let registry = &core.allocator.registry;
+    let assets: Vec<_> = (registry.qualified_ids())
+        .filter_map(|id| {
+            let entry = registry.get(id)?;
+            let level = entry.manifest.building.as_ref()?.level;
+            let plots = entry.plots.as_ref()?.as_ref().ok()?;
+            (level == 1).then_some(&**plots)
+        })
+        .collect();
+    let (mut scratch, mut front, mut sweep) = (RectScratch::default(), Vec::new(), Sweep::default());
+    let book = &core.parcels;
+    for (key, free) in book.painted_blocks() {
+        let road_block = book.store().block(key).unwrap();
+        let whole = Block::new(&road_block.input).unwrap();
+        for i in 0..free.cut.free as usize {
+            let Some(recipe) = free.cut.land_use[i].and_then(Recipe::of_land_use) else {
+                continue;
+            };
+            let polygon = &free.cut.parcels[i].polygon;
+            frontage_flags(&whole, polygon, &mut front);
+            let plot = Plot { origin: road_block.origin, polygon, front: &front };
+            for plots in assets.iter().filter(|plots| plots.recipe() == recipe) {
+                let streets = &road_block.input;
+                sweep_plot(&plot, plots, streets, free.keys[i], &mut scratch, &mut sweep);
+            }
+        }
+    }
+    eprintln!("P13U_SWEEP painted town {sweep:?}");
+    assert!(sweep.plots > 0);
+    assert_eq!((sweep.turning_chord, sweep.not_along), (0, 0), "{sweep:?}");
+}
+
 /// Bar P13s-1 on the painted town's land (the grid town of `tests::painted_town`: its block of
 /// houses and the large land west of the grid): every free residential-low parcel's plot for
 /// `house_1`, its street side found under its rectangle; one street side, one line (each plot at

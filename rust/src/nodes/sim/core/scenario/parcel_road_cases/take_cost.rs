@@ -146,10 +146,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // `3763844a4dc721d7` and `d895c63c46a97a4e`); the two undos still give the same bytes. Round
 // P13s recorded them again: the houses stand at their street sides' lines with a court each
 // (P13d's were `cc78992eef3b7211`, `746a87835c91f3f2` and `d0adebb690ec281e`); the two undos
-// still give the same bytes.
+// still give the same bytes. Round P13u recorded them again: the house block's corner parcels
+// at the grid's outer bends (built parcels 3 and 5: a frontage run round the bend, which turns)
+// stand along one street, on its edge of 24.8 m and 25.5 m, where the run's chord stood them
+// tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`).
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x2820c67e528daf57, 0xd784c7431018b7f6),
-    ("widening", 0xa47708abdc1fcfe7, 0xd784c7431018b7f6),
+    ("stroke", 0x0148ff2ad8b685b1, 0xd9784dd136d20711),
+    ("widening", 0x0e4029f7c8d6b7b5, 0xd9784dd136d20711),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -439,3 +442,4 @@ fn parcel_take_record_on_the_benchmark_city() {
     }
     crate::debug::work::set_city_checks(true);
 }
+

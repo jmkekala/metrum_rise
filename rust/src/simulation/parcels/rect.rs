@@ -24,6 +24,24 @@ type Frame = (i128, i128);
 const LONG_EDGE_MM: i128 = 5_000;
 // At a dead end the rectangle may stand on the line of any polygon edge of 1 m or more.
 const DEAD_END_EDGE_MM: i128 = 1_000;
+// A generated plot stands along one street (round P13u): a frontage run's chord is its frame
+// only while every edge of the run runs with the chord within the angle whose tangent is
+// `1 / STRAIGHT_RUN`, `dot > 0` and `STRAIGHT_RUN |cross| <= dot` (26.57 degrees). Such a run
+// turns at most 53.13 degrees end to end, so a circular one sags off its chord by at most
+// `tan(13.28 deg) / 2 = 0.118` of the chord; a run that holds a street corner of more than
+// 53.13 degrees always turns.
+const STRAIGHT_RUN: i128 = 2;
+
+// Which frames a frontage run offers (`docs/parcels.md` section 6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Frames {
+    // Section 6 as the split and the authored sites read it: the run's chord, then its edges.
+    Run,
+    // A generated plot (round P13u): as `Run` for a run that does not turn; for a run that
+    // turns, its edges of `LONG_EDGE_MM` or more alone, never its chord nor a curb return's
+    // chords.
+    OneStreet,
+}
 
 /// A building rectangle found in a polygon, in the frame it was searched in.
 ///
@@ -299,21 +317,51 @@ pub fn rect_fit(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<FoundRect> {
-    rect_fit_room(polygon, front, w, d, scratch).map(|(found, _)| found)
+    fit_at_street(polygon, front, (w, d), Frames::Run, scratch).map(|(found, _)| found)
 }
 
-/// [`rect_fit`] with the room the rectangle found stands in: the last whole start `room` along
-/// its frame's direction, in frame units, such that the rectangle fits at every whole start in
-/// `found.along ..= room` at the same height (the gap of the one search that found it, within the
-/// run's extent). The rectangle found is the same as [`rect_fit`]'s, bit for bit.
+/// The generated plots' fit (`docs/parcels.md` section 21.3, step 1; round P13u: a plot stands
+/// along one street): [`rect_fit`]'s searches, except that a frontage run that *turns* (some
+/// edge of it does not run with its chord within 26.57 degrees, `dot > 0` and
+/// `2 |cross| <= dot`) offers neither its chord nor its edges under 5 m as a frame, only its
+/// edges of 5 m or more, each searched as [`rect_fit`] searches it. A run that goes round a
+/// street corner is two streets, not one curved one; a curb return's chords are never a frame.
+/// On a run that does not turn the rectangle found is [`rect_fit`]'s, bit for bit.
 ///
-/// A generated plot stands centred in this room (`docs/parcels.md` section 21.3, step 1). The
-/// cost of [`rect_fit`].
+/// With it the room the rectangle found stands in: the last whole start `room` along its
+/// frame's direction, in frame units, such that the rectangle fits at every whole start in
+/// `found.along ..= room` at the same height (the gap of the one search that found it, within
+/// the run's extent). A generated plot stands centred in this room.
+///
+/// The cost of [`rect_fit`] and `O(f)` for the turn test of a run of `f` edges; no allocation
+/// once `scratch` has grown.
 pub fn rect_fit_room(
     polygon: &[Point],
     front: &[bool],
     w: i64,
     d: i64,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    fit_at_street(polygon, front, (w, d), Frames::OneStreet, scratch)
+}
+
+// Whether some edge of the run of `len` edges from vertex `s` does not run with the run's
+// `chord` within the angle of `STRAIGHT_RUN`: whether the run *turns* (round P13u). `O(len)`.
+pub(super) fn run_turns(polygon: &[Point], s: usize, len: usize, chord: Point) -> bool {
+    let m = polygon.len();
+    (0..len).any(|j| {
+        let e = sub(polygon[(s + j + 1) % m], polygon[(s + j) % m]);
+        let (k, c) = (dot(chord, e), cross(chord, e));
+        k <= 0 || STRAIGHT_RUN * c.abs() > k
+    })
+}
+
+// The searches at the street of section 6, with the frames `frames` allows.
+fn fit_at_street(
+    polygon: &[Point],
+    front: &[bool],
+    (w, d): (i64, i64),
+    frames: Frames,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
     let m = polygon.len();
@@ -333,15 +381,28 @@ pub fn rect_fit_room(
         }
         let a = polygon[s];
         let chord = sub(polygon[(s + len) % m], a);
-        let on_chord = Heights::RunVertices { floor: i128::MIN };
-        if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, w, d, scratch) {
-            return Some(r);
+        // a run that turns offers only its long edges (`Frames::OneStreet`); a polygon that is
+        // frontage all round has no chord and is searched as before
+        let one_street = frames == Frames::OneStreet
+            && len2(chord) != 0
+            && run_turns(polygon, s, len, chord);
+        if !one_street {
+            let on_chord = Heights::RunVertices { floor: i128::MIN };
+            if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, w, d, scratch) {
+                return Some(r);
+            }
         }
         let mut prev: Option<(Point, Point)> = None;
         for j in 0..len {
             let (ea, eb) = (polygon[(s + j) % m], polygon[(s + j + 1) % m]);
             let u = sub(eb, ea);
-            if len2(u) == 0 || (len2(chord) != 0 && cross(chord, u) == 0 && dot(chord, u) > 0) {
+            if len2(u) == 0
+                || (one_street && len2(u) < LONG_EDGE_MM * LONG_EDGE_MM)
+                || (!one_street
+                    && len2(chord) != 0
+                    && cross(chord, u) == 0
+                    && dot(chord, u) > 0)
+            {
                 continue;
             }
             if repeats(prev, ea, u) {
