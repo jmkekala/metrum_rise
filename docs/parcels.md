@@ -13751,7 +13751,7 @@ of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenar
 moved to the bend's block; the review test of F applies the needle drop to the saved outline.
 
 
-### 20.NN As built: round S2
+### 20.26 As built: round S2
 
 **Status (round S2, 2026-12-09 night, branch `parcel-split-s2` from round S1's `86455f4be`, for
 review).** Fix G of [20.24](#2024-review-the-splits-oddities-of-2026-12-09) built (`PARCEL-27`,
