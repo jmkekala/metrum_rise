@@ -15,11 +15,13 @@
 //! 2. **The front gap** `Fs`: the court's depth; the front dock lane's least length; each side
 //!    door far enough back that its yard starts at the setback run.
 //! 3. **Across**: the court centred on the building (or beside a front lane), kept off the face
-//!    a side apron stands on; `R` the hull of the building, the court, the lanes and the aprons
-//!    with 2 m at each side.
+//!    a side apron stands on; `R` the hull of the building with an apron on each side face, the
+//!    court, the lanes and the side yards, with 2 m at each side, and the back yard behind.
 //! 4. **The rectangle** ([`plot_industry_on`]): `R` by [`rect_fit_room`], centred in its room.
 //! 5. to 8. **The court, the docks, the paving and the ways** ([`IndustryLayout`]), made from
-//!    the asset alone.
+//!    the asset alone. The paving is one connected area (round P13n, the user's rule): the court,
+//!    the lanes and the turning yard joined by the yard, one rectangle of asphalt from the court's
+//!    rows to the back yard over the box and its aprons.
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
 //! 10. **The land left over** takes the open planting: nothing here.
 //!
@@ -61,6 +63,22 @@ pub const APRON_REACH_MM: i64 = super::shops::BAY_LENGTH_MM + TRUCK_LEAD_MM + TU
 /// From a side door's gate to the door along `a`: the bay and the lead, so the gate stands on the
 /// aisle point's line and the truck's way in is straight to it, millimetres.
 pub const GATE_OFFSET_MM: i64 = super::shops::BAY_LENGTH_MM + TRUCK_LEAD_MM;
+/// The asphalt apron along a side face no side yard stands beside (round P13n, the user's "each
+/// door should have asphalt"): its width from the building box's face, millimetres. The yard
+/// also covers the box itself, so a door recessed behind a face opens on paving too.
+pub const APRON_MM: i64 = 2_000;
+/// The back yard's depth behind the building box at the setback run's first step (round P13n, the
+/// user's "the asphalt should be on the front and the backyard. even if there are no door at the
+/// back"): the truck lane's width, millimetres. Each step of the run takes [`super::GAP_STEP_MM`]
+/// of it, down to [`APRON_MM`] (`back_yard`).
+pub const BACK_YARD_MM: i64 = super::shops::LANE_MM;
+
+/// The back yard's depth in `form`: [`BACK_YARD_MM`] less [`super::GAP_STEP_MM`] a step of the
+/// setback run, at least [`APRON_MM`], so a rung of the slope ladder deepens `R` by its longer
+/// run less what the back yard gives up (round P13n). O(1).
+pub(crate) fn back_yard(form: super::PlotForm) -> i64 {
+    (BACK_YARD_MM - super::GAP_STEP_MM * i64::from(form.step())).max(APRON_MM)
+}
 
 /// Why a factory's plot is not made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

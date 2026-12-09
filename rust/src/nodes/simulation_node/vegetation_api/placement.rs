@@ -597,8 +597,11 @@ pub(super) fn plan_row(
 /// rows closer than `share_across_m` (a notched parcel's) do not take each other's place; and
 /// a hedge on the row's own line takes a module's place only within a quarter of a module
 /// along (the same plan's module), so a row meeting a neighbour's end to end at a corner,
-/// where that row's corner fill reaches past the line, overlaps it instead of leaving a gap.
-/// `O(row length x border)` more.
+/// where that row's corner fill reaches past the line, overlaps it instead of leaving a gap;
+/// and a hedge off the row's line counts only where its module's centre lies across the row's
+/// own span, between `from` and `to` as given (round P13o): a parallel row 1.2 m off that runs
+/// away from this one at a corner, its first module reaching past the corner by the joint's
+/// fill, leaves this row's first module standing. `O(row length x border)` more.
 pub(super) fn plan_row_beside(
     core: &impl HedgeSite,
     preset: &BrushPreset,
@@ -609,11 +612,17 @@ pub(super) fn plan_row_beside(
     border: Option<&[(VegetationCell, Plant)]>,
 ) -> Vec<(VegetationCell, Plant)> {
     let line = share_across_m.and((to - from).try_normalized());
+    // the row's span as given, before its joints move its ends
+    let given = border.map(|own| (own, from, to));
     // A border's row end joins only a hedge on its own half of the row (round P13k): a row
     // shorter than two snaps (a 1.2 m edge between collinear edges) otherwise finds the other
     // end's joint within reach and both ends close on one point, a row of one module where
-    // two stood. Authored yards' and the tool's rows keep the joint as it was.
-    let own_half = |end: Vector2, other: Vector2| border.map(|_| ((end + other) * 0.5, end - other));
+    // two stood. Nor beyond its own end (round P13o). Authored yards' and the tool's rows keep
+    // the joint as it was.
+    let own_half = |end: Vector2, other: Vector2| {
+        let out = (end - other).try_normalized().unwrap_or_default();
+        border.map(|_| ((end + other) * 0.5, end, out))
+    };
     let join_at = |pos: Vector2, enabled: bool, other: Vector2| {
         enabled
             .then(|| hedge_join(core, pos, line, own_half(pos, other)))
@@ -673,7 +682,7 @@ pub(super) fn plan_row_beside(
                 variant,
             };
             let taken = match share_across_m {
-                Some(across) => hedge_alongside(core, &plant, across, border),
+                Some(across) => hedge_alongside(core, &plant, across, given),
                 None => module_taken(core, &plant, cell_m),
             };
             (core.hedge_clear(&plant) && !taken).then_some((cell, plant))
@@ -768,13 +777,17 @@ fn for_each_hedge(
 // free when it stands outside every other module's body, which excludes the inner faces of a row
 // and the ends already buried in a joint. O(k^2) in the k modules
 // within a few metres of `pos`; the earliest of equally near candidates wins, so the result
-// follows cell and storage order deterministically. With `half`, a point and an outward
-// direction, only a joint strictly ahead of that point counts (a border row's own half).
+// follows cell and storage order deterministically. With `half`, the row's middle, the end and
+// the outward direction, only a joint strictly ahead of the middle counts (a border row's own
+// half), and none further out than the end by more than `HEDGE_FACE_TOLERANCE_M` (round P13o: a
+// border row's end stands where its line ends, at a polygon vertex, a corner of two rows or a
+// seam; a hedge crossing its line further on, such as a parallel row's first module 1.2 m off
+// past a parcel's corner, is another plot's).
 fn hedge_join(
     core: &impl HedgeSite,
     pos: Vector2,
     line: Option<Vector2>,
-    half: Option<(Vector2, Vector2)>,
+    half: Option<(Vector2, Vector2, Vector2)>,
 ) -> Option<HedgeJoin> {
     let reach = HEDGE_SNAP_M + HEDGE_MODULE_M * 0.5;
     let mut end: Option<(f32, HedgeJoin)> = None;
@@ -782,7 +795,9 @@ fn hedge_join(
     let keep = |best: &mut Option<(f32, HedgeJoin)>, at: Vector2, module: &HedgeModule| {
         let distance = at.distance_squared_to(pos);
         if distance <= HEDGE_SNAP_M * HEDGE_SNAP_M
-            && half.is_none_or(|(middle, out)| (at - middle).dot(out) > 0.0)
+            && half.is_none_or(|(middle, end, out)| {
+                (at - middle).dot(out) > 0.0 && (at - end).dot(out) <= HEDGE_FACE_TOLERANCE_M
+            })
             && best.as_ref().is_none_or(|(d, _)| distance < *d)
         {
             *best = Some((
@@ -850,14 +865,17 @@ fn module_taken(core: &impl HedgeSite, plant: &Plant, cell_m: f32) -> bool {
 }
 
 // Whether any hedge module facing the same way as `plant` stands within half a module of it
-// along the row and within `across_m` across it. With `border` (`plan_row_beside`) the modules
-// of that border aside, and one on the row's own line counted only within a quarter of a
-// module along. Visits the canopy cells around it.
+// along the row and within `across_m` across it. With `border` (`plan_row_beside`: that
+// border's modules and the row's span as given) the border's own modules aside, one on the
+// row's own line counted only within a quarter of a module along, and one off the line only
+// while its centre lies across the span, not beyond either end. Visits the canopy cells around
+// it.
+#[allow(clippy::type_complexity)]
 fn hedge_alongside(
     core: &impl HedgeSite,
     plant: &Plant,
     across_m: f32,
-    border: Option<&[(VegetationCell, Plant)]>,
+    border: Option<(&[(VegetationCell, Plant)], Vector2, Vector2)>,
 ) -> bool {
     let reach = (HEDGE_MODULE_M * 0.5).max(across_m);
     let pos = Vector2::new(plant.x, plant.z);
@@ -866,9 +884,15 @@ fn hedge_alongside(
     for_each_hedge(core, pos, reach, |other_plant, other| {
         let offset = other.centre - pos;
         let across = offset.dot(along.orthogonal()).abs();
+        let beyond = |(_, from, to): (&[(VegetationCell, Plant)], Vector2, Vector2)| {
+            let span = to - from;
+            let t = (other.centre - from).dot(span);
+            t < 0.0 || t > span.length_squared()
+        };
         let within = match border {
-            Some(own) if own.iter().any(|(_, mine)| mine == other_plant) => 0.0,
+            Some((own, ..)) if own.iter().any(|(_, mine)| mine == other_plant) => 0.0,
             Some(_) if across < HEDGE_FACE_TOLERANCE_M => HEDGE_MODULE_M * 0.25,
+            Some(b) if beyond(b) => 0.0,
             _ => HEDGE_MODULE_M * 0.5,
         };
         found |= other.along.dot(along).abs() >= HEDGE_COLLINEAR_COS
@@ -1069,5 +1093,18 @@ mod tests {
             }
             assert!(range.0 < 0.05 && range.1 > 0.95);
         }
+    }
+
+    // The border's corner rule keeps the low hedge's outer face on the plot by its half width
+    // (round P13o): the module this file lays.
+    #[test]
+    fn the_borders_hedge_half_width_is_the_low_modules() {
+        use crate::simulation::parcels::plot::border::HEDGE_HALF_WIDTH_MM;
+        let plant = preset(brush::HEDGE_LOW_PRESET).unwrap().sample()[0];
+        let module = HedgeModule::of(&plant).unwrap();
+        assert_eq!(
+            (module.half_width * 1000.0).round() as i64,
+            HEDGE_HALF_WIDTH_MM
+        );
     }
 }

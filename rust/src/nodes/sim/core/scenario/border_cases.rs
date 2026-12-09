@@ -278,6 +278,21 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
                 shared += on.len();
             }
         }
+        check_corners(&modules, polygon, &front, &paving, name, id);
+        // every module of the house's record stands on its parcel: inside it or on its line
+        // (round P13o: no corner joint on the sidewalk)
+        let ring: Vec<Point2> = polygon.iter().map(|&p| m(p)).collect();
+        for (p, _, key) in &modules {
+            if *key == (b.parcel_id.raw(), b.build_generation) {
+                assert!(
+                    to_polygon(*p, &ring) <= 0.05,
+                    "{name}: built id {id}: a module off its parcel at {p:?}; polygon {polygon:?}; modules near {:?}",
+                    (modules.iter())
+                        .filter(|(q, ..)| (q[0] - p[0]).hypot(q[1] - p[1]) < 3.0)
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
         // no module of any record within 0.6 m of the house's paving
         for (p, _, _) in &modules {
             for ring in &paving {
@@ -289,6 +304,97 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
         }
     }
     (openings, shared)
+}
+
+// The corners of a house's border (round P13o, the user's pictures of 2026-12-09): at every
+// corner between two edges that carry a row (a metre or more; the short edges between them,
+// a curb return's chords or a seam piece, carry none), the two rows meet: from the modules of
+// the one row near the corner a chain of standing hedge modules, each centre at most a module
+// from the next (the gap rule along one row), reaches the other row's, within 3 m of the
+// corner's ends. A corner where either row has no module that near (cut at the paving) is not
+// asked; a chain broken where paving lies within 1.6 m of the break is an opening.
+fn check_corners(
+    modules: &[(Point2, Point2, (u64, u32))],
+    polygon: &[Point],
+    front: &[bool],
+    paving: &[Vec<Point2>],
+    name: &str,
+    id: u64,
+) {
+    let m = |p: Point| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0];
+    let n = polygon.len();
+    let length = |i: usize| {
+        let (a, c) = (m(polygon[i]), m(polygon[(i + 1) % n]));
+        (c[0] - a[0]).hypot(c[1] - a[1])
+    };
+    let rowed: Vec<usize> = (0..n).filter(|&i| length(i) >= 1.0).collect();
+    let distance = |p: Point2, q: Point2| (p[0] - q[0]).hypot(p[1] - q[1]);
+    for (k, &i) in rowed.iter().enumerate() {
+        let j = rowed[(k + 1) % rowed.len()];
+        let (p, q) = (m(polygon[(i + 1) % n]), m(polygon[j]));
+        let middle = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
+        let reach = distance(p, q) / 2.0 + 3.0;
+        let near: Vec<(Point2, Point2)> = (modules.iter())
+            .filter(|(c, ..)| distance(*c, middle) <= reach)
+            .map(|&(c, along, _)| (c, along))
+            .collect();
+        // the modules of edge `e`'s row near the corner: running with it, on its row's line
+        let row = |e: usize| -> Vec<usize> {
+            let (a, c) = (m(polygon[e]), m(polygon[(e + 1) % n]));
+            let l = length(e);
+            let u = [(c[0] - a[0]) / l, (c[1] - a[1]) / l];
+            let line = if front[e] { 0.75 } else { 0.0 };
+            (0..near.len())
+                .filter(|&x| {
+                    let (centre, along) = near[x];
+                    let q = [centre[0] - a[0], centre[1] - a[1]];
+                    (along[0] * u[0] + along[1] * u[1]).abs() >= 0.97
+                        && ((u[0] * q[1] - u[1] * q[0]) - line).abs() <= 0.05
+                })
+                .collect()
+        };
+        let (from, to) = (row(i), row(j));
+        if from.is_empty() || to.is_empty() {
+            continue;
+        }
+        let mut reached = vec![false; near.len()];
+        let mut stack = from.clone();
+        for &x in &from {
+            reached[x] = true;
+        }
+        while let Some(x) = stack.pop() {
+            for y in 0..near.len() {
+                if !reached[y] && distance(near[x].0, near[y].0) <= 1.0 + 1e-3 {
+                    reached[y] = true;
+                    stack.push(y);
+                }
+            }
+        }
+        if to.iter().any(|&y| reached[y]) {
+            continue;
+        }
+        // the break: the nearest pair across it
+        let (x, y) = (0..near.len())
+            .filter(|&x| reached[x])
+            .flat_map(|x| {
+                (0..near.len())
+                    .filter(|&y| !reached[y])
+                    .map(move |y| (x, y))
+            })
+            .min_by(|a, b| {
+                distance(near[a.0].0, near[a.1].0).total_cmp(&distance(near[b.0].0, near[b.1].0))
+            })
+            .unwrap();
+        let (x, y) = (near[x].0, near[y].0);
+        let mid = [(x[0] + y[0]) / 2.0, (x[1] + y[1]) / 2.0];
+        assert!(
+            paving.iter().any(|ring| to_polygon(mid, ring) <= 1.6),
+            "{name}: built id {id}: the rows of edges {i} and {j} do not meet: {:.3} m from {:?} to {:?}; polygon {polygon:?}",
+            distance(x, y),
+            x,
+            y
+        );
+    }
 }
 
 // The yard records and every hedge module standing (sorted), for comparing two games.
@@ -401,20 +507,24 @@ fn row_of<const N: usize>(
                 .collect()
         })
         .collect();
+    // a neighbour takes a stretch: the stretches differ from those with no neighbour (round
+    // P13o: edges in one line are one row, so they need not number the polygon's edges)
     let shares = |a: &[Point], b: &[Point]| {
-        let mut out = Vec::new();
+        let (mut out, mut alone) = (Vec::new(), Vec::new());
         let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b }];
         let mut scratch = Default::default();
         let front = vec![false; a.len()];
-        crate::simulation::parcels::plot::border::border_stretches(
-            a,
-            &front,
-            1,
-            &n,
-            &mut scratch,
-            &mut out,
-        );
-        out.len() != a.len()
+        for (nbs, out) in [(&n[..], &mut out), (&[][..], &mut alone)] {
+            crate::simulation::parcels::plot::border::border_stretches(
+                a,
+                &front,
+                1,
+                nbs,
+                &mut scratch,
+                out,
+            );
+        }
+        out != alone
     };
     let centre = |p: &[Point]| {
         let s = p
@@ -970,4 +1080,123 @@ fn across_the_seam(core: &SimCore) -> [[f64; 2]; 2] {
         }
     }
     best.map(|b| b.expect("a shop parcel and a house parcel at the seam").1)
+}
+
+// A triangle of streets on the flat grid world, its corner at (-60, -40) of 60 degrees, the
+// block painted with houses.
+fn triangle_town() -> SimCore {
+    use crate::simulation::parcels::book::tests::{commit, fill};
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    let mut core = SimCore {
+        treasury: crate::nodes::sim::core::CityTreasury::new(1.0e9),
+        ..SimCore::new(crate::simulation::core::config::WorldConfig::new(
+            1024.0, 1024.0, 40.0, 10.0,
+        ))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    let corners = [(-60.0, -40.0), (100.0, -40.0), (0.0, 63.923)];
+    for k in 0..3 {
+        commit(&mut core, corners[k], corners[(k + 1) % 3]);
+    }
+    core.adopt_pending_cell_lots();
+    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    fill(
+        &mut core,
+        LineValue::Land(LandUse::ResidentialLow),
+        13.0,
+        -5.0,
+    );
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// The modules of the yard record of the house of `handle` running at an angle to both axes (a
+// chamfer's, at a corner of two streets on the axes), within 3 m of `at`.
+fn chamfer_near(core: &SimCore, handle: u64, at: [f64; 2]) -> Vec<[f32; 2]> {
+    let (key, ..) = border_of(core, index_of(core, handle).unwrap());
+    let laid = core.vegetation_edits.yard_record(key)[0]
+        .cloned()
+        .unwrap_or_default();
+    (laid.iter())
+        .filter(|(_, p)| p.yaw.cos().abs() < 0.97 && p.yaw.sin().abs() < 0.97)
+        .map(|(_, p)| [p.x, p.z])
+        .filter(|p| (f64::from(p[0]) - at[0]).hypot(f64::from(p[1]) - at[1]) < 3.0)
+        .collect()
+}
+
+/// Round P13o (the user's pictures of 2026-12-09): the corner houses' hedges close round the
+/// curb return. The painted town's house block's north-east corner parcel (a square corner, its
+/// sidewalk's back edge rounded with a 2 m return of four chords under a metre) and its west
+/// neighbour (a corner parcel too, sharing the line at x = -99.995 m), built in both orders, the
+/// first removed and built again, both removed; the triangle town's 60-degree corner parcel (its
+/// return between the street and a side line) and its east neighbour, in both orders; an asset
+/// reload; after every step every border whole and every corner closed (`check_borders`), the
+/// chamfer standing; the hedges equal after a save and a load.
+#[test]
+fn a_corner_house_closes_its_hedge_round_the_curb_return() {
+    for (s, order) in [[0usize, 1], [1, 0]].into_iter().enumerate() {
+        let mut core = painted_town();
+        let at = [[-56.0, -56.0], [-120.0, -60.0]];
+        let mut handles = [0u64; 2];
+        for k in order {
+            handles[k] = build(&mut core, HOUSE, at[k]);
+            check_borders(&core, &format!("square {s} built {k}"));
+        }
+        let chamfer = chamfer_near(&core, handles[0], [-56.4, -56.4]);
+        eprintln!("P13O square corner {s}: chamfer modules {chamfer:?}");
+        assert!(chamfer.len() >= 2, "{s}: the chamfer round the return");
+        let path = temp(&format!("p13o-square{s}"));
+        let loaded = save_and_load(&mut core, &path);
+        std::fs::remove_file(path).unwrap();
+        assert_hedges_equal(&core, &loaded, "p13o square");
+        reload(&mut core);
+        check_borders(&core, &format!("square {s} reloaded"));
+        assert_eq!(
+            chamfer_near(&core, handles[0], [-56.4, -56.4]),
+            chamfer,
+            "{s}: reloaded"
+        );
+        let first = order[0];
+        remove(&mut core, handles[first]);
+        check_borders(&core, &format!("square {s} removed {first}"));
+        handles[first] = build(&mut core, HOUSE, at[first]);
+        check_borders(&core, &format!("square {s} built {first} again"));
+        for k in order {
+            remove(&mut core, handles[k]);
+            check_borders(&core, &format!("square {s} removed {k} at the end"));
+        }
+        assert_eq!(hedges(&core).1.len(), 0, "{s}: no hedge left");
+    }
+    for (s, order) in [[0usize, 1], [1, 0]].into_iter().enumerate() {
+        let mut core = triangle_town();
+        // the parcel at the 60-degree corner, and the parcel east of it
+        let at = [[-20.0, -25.0], [40.0, -25.0]];
+        let mut handles = [0u64; 2];
+        for k in order {
+            handles[k] = build(&mut core, HOUSE, at[k]);
+            check_borders(&core, &format!("acute {s} built {k}"));
+        }
+        let (key, polygon, front) = border_of(&core, index_of(&core, handles[0]).unwrap());
+        let laid = core.vegetation_edits.yard_record(key)[0].cloned().unwrap();
+        let near: Vec<[f32; 3]> = (laid.iter())
+            .filter(|(_, p)| (p.x + 49.0).hypot(p.z + 34.0) < 3.0)
+            .map(|(_, p)| [p.x, p.z, p.yaw])
+            .collect();
+        eprintln!(
+            "P13O acute corner {s}: polygon {polygon:?} front {front:?} modules near the return {near:?}"
+        );
+        let path = temp(&format!("p13o-acute{s}"));
+        let loaded = save_and_load(&mut core, &path);
+        std::fs::remove_file(path).unwrap();
+        assert_hedges_equal(&core, &loaded, "p13o acute");
+        reload(&mut core);
+        check_borders(&core, &format!("acute {s} reloaded"));
+        for k in order {
+            remove(&mut core, handles[k]);
+            check_borders(&core, &format!("acute {s} removed {k}"));
+        }
+        assert_eq!(hedges(&core).1.len(), 0, "{s}: no hedge left");
+    }
 }
