@@ -175,7 +175,7 @@ fn every_test_block_gives_the_prototypes_sites() {
 /// Over the 299 test blocks, per rectangle: chosen groups, every valid group, parcels that
 /// carry the rectangle alone at their side and leg, windows over the cap, parcels in which the
 /// rectangle fits by section 6. The prototype's `join9` and `fit9` print the same sums.
-const SITE_TOTALS: [[u32; 5]; 2] = [[1_055, 1_775, 2, 51, 24], [905, 1_533, 0, 38, 9]];
+const SITE_TOTALS: [[u32; 5]; 2] = [[1_055, 1_775, 2, 51, 24], [906, 1_534, 0, 40, 9]];
 
 // ---------------------------------------------------------------------------------------------
 // The prototype's results: the box split's tree on every test block, with twelve wanted
@@ -431,7 +431,7 @@ fn joined_plots_of_the_strips_built_give_the_prototypes_cut() {
 /// that are new. Then every valid group built alone: cases, plots, and the same three.
 const BUILT_SITE_COUNTS: [[u32; 10]; 2] = [
     [256, 1_055, 699, 699, 0, 1_775, 1_775, 27_646, 27_646, 0],
-    [254, 905, 847, 847, 0, 1_533, 1_533, 23_829, 23_829, 0],
+    [254, 906, 846, 846, 0, 1_534, 1_534, 23_836, 23_836, 0],
 ];
 
 // Writes the cases of `joined_plots_of_the_strips_built_give_the_prototypes_cut` for the

@@ -5,7 +5,8 @@
 //! `metrum-game query SAVE parcels`), cut again and checked against the save's free parcels;
 //! each oddity the player marked pinned as it stands today (a later round turns each into the
 //! test of its fix); and the sweep's measures, on the town and on the block maker's sets.
-//! Every test here is ignored: a probe, run by hand.
+//! The probes are ignored, run by hand; the tests of round S1's fixes (`fix_a` to `fix_f`,
+//! section 20.24) run with the suite, each failing before its fix.
 
 use super::*;
 use crate::simulation::parcels::blocks::overlay::difference;
@@ -1115,5 +1116,77 @@ fn row_5_with_the_middle_place_tried() {
                 ms(&t.block, &p.polygon)
             );
         }
+    }
+}
+
+// The block point of the world point (`x`, `z`) in metres.
+fn at(block: &RoadBlock, x: f64, z: f64) -> Point {
+    [
+        (x * 1000.0).round() as i64 - block.origin[0],
+        (z * 1000.0).round() as i64 - block.origin[1],
+    ]
+}
+
+// Whether the world point (`x`, `z`) lies strictly inside a free parcel of `cut`.
+fn in_a_free_parcel(block: &RoadBlock, cut: &FrontageCut, x: f64, z: f64) -> bool {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let p = at(block, x, z);
+    (cut.parcels[..cut.free as usize].iter())
+        .any(|q| point_in_polygon(&q.polygon, p) == Place::Inside)
+}
+
+/// Fix A (`PARCEL-22`, section 20.24 rows 2, 8 and parcel 65): no land between the rears of two
+/// rows. The town's slivers between rows (the 30.4 m2 triangle at 81/82 and the three slits of
+/// 0.2 to 0.9 m) are gone, the triangle's land is in a parcel and every parcel is simple.
+#[test]
+fn fix_a_the_rear_lines_of_two_rows_meet() {
+    use crate::simulation::parcels::geom::is_simple;
+    let mut slivers = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for p in &cut.parcels[..cut.free as usize] {
+            assert!(is_simple(&p.polygon), "block {}", t.block.input.key);
+        }
+        let ms = measure(&t.block, &t.zoning, &cut);
+        if ms.slivers.0 > 0 {
+            slivers.push((t.block.input.key, ms.slivers));
+        }
+    }
+    assert!(slivers.is_empty(), "slivers between rows: {slivers:?}");
+    let (t, cut) = town_cut(16_195_475_938_219_044_074);
+    assert!(
+        in_a_free_parcel(&t.block, &cut, 2926.9, -8556.6),
+        "the triangle at 81/82"
+    );
+}
+
+/// Which of the town's free parcels a rule changed (round S1): the drawing's numbers whose key
+/// the cut no longer gives, block by block, with the cut's parcels by count and size (the
+/// keys the cut gives now that the save does not hold, with their areas in m2).
+#[test]
+#[ignore = "the review's probe (round S1)"]
+fn which_of_the_towns_parcels_moved() {
+    let mut first = 0;
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let free = &cut.parcels[..cut.free as usize];
+        let keys: Vec<u64> = (free.iter())
+            .map(|p| free_parcel_key(t.block.input.key, &p.polygon))
+            .collect();
+        let gone: Vec<usize> = (0..t.keys.len())
+            .filter(|&i| !keys.contains(&t.keys[i]))
+            .map(|i| first + i)
+            .collect();
+        let new: Vec<i128> = (free.iter().zip(&keys))
+            .filter(|(_, k)| !t.keys.contains(k))
+            .map(|(p, _)| twice_area(&p.polygon) / 2_000_000)
+            .collect();
+        eprintln!(
+            "S1_MOVED block {}: {} parcels, was {}; changed {gone:?}; new parcels' m2 {new:?}",
+            t.block.input.key,
+            keys.len(),
+            t.keys.len()
+        );
+        first += t.keys.len();
     }
 }

@@ -3798,7 +3798,11 @@ Integers only.
     rear between the two side lines' ends lies beyond the straight line between those ends (none
     more than 0.5 mm short of it), by at least 50 mm somewhere and by at most 3 m, the parcel is
     cut along that straight line and the land beyond is unbuilt, provided the cut parcel still
-    passes.
+    passes. **Round S1 (fix A, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)):** only
+    a rear none of whose edges between the two ends is a wall shared with a strip's face (land
+    of no strip beyond every edge: the growth limit, a standing edge) is cut so. Where the rear
+    meets another face, of another row or of the same side's other rows, it stays on that wall,
+    so the rears of two rows meet and no land lies between them.
 13. **Last resort.** For a group that still fails as a polygon, for the land's edge or against a
     built parcel: (a) at a strip end that is the end of its side (not a closed side) and has no
     side line, a side line square to the side's end edge is drawn there, unless a wall already
@@ -13397,6 +13401,22 @@ needs the user's word; effects measured where said, else estimated):
   7.5-degree chord. Products: strips parcels where a flat rear was cut against another face (the
   three probed blocks 5, the town with bends' 120 slivers; the test blocks' pinned hashes of
   13.1 and 13.3 move there). Bound: as step 12 today, `O(w)` for a rear's `w` wall points. Risk: low.
+
+  *As built (round S1, `PARCEL-22`).* Rule (7.3 step 12): a rear is cut straight only when
+  none of its edges between the two side lines' ends is a wall shared with a strip's face (the
+  edge's twin is a live half-edge with a strip); else the rear stays on the wall. Whose rear:
+  the passing group's own; to which line: the wall it shares, unchanged, in the mesh's lattice
+  points. In the town parcels 41, 43, 82 and 85 changed (keys), the slivers between rows 4
+  (50 m2) to 0, the triangle at 81/82 is in 82; 65 is unchanged: the land beyond its 2.4 m step
+  is unbuilt land of no strip (the growth limit), so the rule as proposed keeps its chord (the
+  proposal's estimate for 65 did not hold). Slanted rears (an upper bound) rise where a rear
+  now follows the neighbour row's wall: the town 13 to 15, the town with bends 144 to 166, the
+  grid town 16 to 19, the benchmark city unchanged (1,506); slivers fall: the town with bends
+  120 (1,163 m2) to 58 (509 m2), the benchmark city's houses 6 (577 m2) to 3 (551 m2), the
+  grid town 4 to 1, the ring road with a road in it 4 to 0, the roundabout 5 to 0. On the 299
+  test blocks 153 of the 224 flat rears were on a shared wall: 89 blocks' strips hashes moved,
+  every count stayed; the joined and built records and nine stored house results were written
+  again from the port's cut (13.1, 13.3, 13.4).
 - **B, a road's tight turn is a bend (rows 1, 2).** Rule: in 7.2's legs, the walk from edge `i`
   goes on to the first edge of at least `W` when every edge before it is shorter than `reach`,
   so a turn of 45 degrees or more over short edges is a bend and parts the legs. Effect

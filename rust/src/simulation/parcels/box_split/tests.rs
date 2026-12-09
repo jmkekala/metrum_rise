@@ -407,7 +407,7 @@ fn built_strips_parcels_stand_in_a_block_cut_by_the_box_split() {
     }
     // 40 blocks, three box profiles: 130 built strips parcels in each cut, none of them a piece
     // of the box split's tree, so every one goes through the region step
-    assert_eq!(counts, [120, 390, 392, 231, 0]);
+    assert_eq!(counts, [120, 390, 392, 228, 0]);
 }
 
 // ---------------------------------------------------------------------------------------------

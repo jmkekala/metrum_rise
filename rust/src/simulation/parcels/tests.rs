@@ -973,7 +973,7 @@ fn the_expected_results_are_whole_and_their_list_hashes_are_the_prototypes() {
     }
     let lists: Vec<(u32, u64)> = exp.lists.iter().map(|l| (l.parcels, l.hash)).collect();
     let want = [
-        (2_913, 0x98f4_96b4_937d_0672),
+        (2_913, 0x5e77_ec52_d15a_cb13),
         (1_672, 0x22bf_c6e0_63e5_5eb7),
         (1_468, 0x5939_bb87_f510_5848),
         (1_216, 0x8a8a_307f_6249_be5f),

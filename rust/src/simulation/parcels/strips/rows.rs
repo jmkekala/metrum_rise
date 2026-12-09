@@ -1395,7 +1395,10 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
 
     // Step 12, flat rears: where the rear between a parcel's two side lines bulges away from
     // the street by 50 mm to 3 m, the parcel is cut straight from one side line's end to the
-    // other's (the land beyond stays unbuilt), if it still passes every test.
+    // other's (the land beyond stays unbuilt), if it still passes every test. Only a rear whose
+    // every edge has land of no strip beyond it (the growth limit, a standing edge) is cut so
+    // (round S1, fix A): at a wall shared with another strip's face the row behind ends on that
+    // wall, and a straight cut would leave land between the two rows' rears in no parcel.
     for gi in 0..groups.len() {
         if res[gi].0 != Verdict::Pass {
             continue;
@@ -1421,7 +1424,19 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
         let mut h = m.next[a];
         let mut steps = 0;
         let (mut ok, mut far, mut count) = (true, 0.0f64, 0);
+        // the land beyond the rear's edge `e` is in a strip's face: the wall is shared
+        let shared = |e: usize| {
+            let t = m.twin[e];
+            t != NONE && !m.dead[t] && m.strip[t] != NONE
+        };
+        if shared(b) {
+            continue;
+        }
         while h != b && steps < m.len() {
+            if shared(h) {
+                ok = false;
+                break;
+            }
             let x = m.p(m.to[h]);
             let beyond = -fcross(fsub(q0, q1), fsub(x, q1)) / l;
             if beyond < -0.5 {
