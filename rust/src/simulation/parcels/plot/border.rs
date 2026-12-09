@@ -163,7 +163,8 @@ fn ahead(p: Point, q: Point, d: Point) -> bool {
 ///   the plot, the two rows run on to the corner of their lines and meet there; otherwise one
 ///   street row runs straight from the one row's end to the other's start (a chamfer, under a
 ///   metre only at corners sharper than about 85 degrees whose return is narrow, where the cut's
-///   least piece drops it).
+///   least piece drops it). Turning right (a concave corner, the outside of a road's bend, round
+///   P13u), two street rows meet at the corner of their lines; there is no chamfer.
 ///
 /// `O(n)` for the polygon's `n` edges, and `O(n)` more for each curb return's inside test; no
 /// allocation once `scratch` and `out` have grown.
@@ -274,7 +275,11 @@ fn corner(polygon: &[Point], runs: &mut [Run], i: usize, s: usize, j: usize) {
     let r = runs.len();
     let (a, c) = (runs[i], runs[j]);
     let (da, dc) = (sub(a.b, a.a), sub(c.b, c.a));
-    if cross(da, dc) <= 0 {
+    let turn = cross(da, dc);
+    // a concave corner (round P13u: the outside of a road's bend, the return bulging into the
+    // plot) takes the meeting of two street rows alone; a chamfer there would cut across the
+    // return into the road, so a side line beside it keeps its gap
+    if turn == 0 || (turn < 0 && !(a.street && c.street)) {
         return;
     }
     let shorts = (j + r - s) % r;
@@ -296,6 +301,9 @@ fn corner(polygon: &[Point], runs: &mut [Run], i: usize, s: usize, j: usize) {
         runs[i].to = x;
         runs[j].from = x;
         drop(runs, 0);
+        return;
+    }
+    if turn < 0 {
         return;
     }
     // the chamfer: one street row from the one row's end to the other's start, standing for

@@ -25,6 +25,8 @@
 //! ([`Recipe`], [`AssetPlots`], [`PlotChoice`]), the shop recipe the second row.
 
 pub mod border;
+#[cfg(test)]
+pub(crate) mod corner_tests;
 mod court;
 pub mod door_paths;
 mod form;
@@ -299,6 +301,116 @@ pub fn drive_side(
             }
         }
     }
+}
+
+/// How far a setback surface's street end may lie from the plot's street edge on a generated
+/// plot, millimetres (round P13u, `docs/parcels.md` section 21.3 step 1, the guard): the street
+/// row of the border stands [`border::STREET_INSET_MM`] (750) inside the street edge and is cut
+/// where it comes within 600 mm of the plot's paving (`yard_hedge::SURFACE_CLEAR_M`), so a street
+/// end at most 1,350 mm off the edge has the row open across its whole width; 100 mm are kept
+/// for the f32 metres of the site and the curb as the block samples it. Within it the verge
+/// tuck (`site/derive.rs`) paves the rest to the road. `DrivewayOffStreet`'s 4 m, tightened for
+/// a generated plot.
+pub const STREET_END_REACH_MM: i64 = 1_250;
+
+/// The farthest a street end of a setback surface (a drive, an aisle, a lane, a walk) of the
+/// generated `site` lies from the street edge of `plot`, rounded up to the millimetre: each
+/// vertex of a setback surface on `R`'s street line (`b = 0` in the layout's frame of `need`,
+/// `R` being `rect`), placed in the block's frame (rounded to the millimetre), measured to the
+/// nearest frontage edge of the plot. 0 for a site with no setback surface. What the guard
+/// compares with [`STREET_END_REACH_MM`] (round P13u).
+///
+/// `O(v n)` for the surfaces' `v` vertices and the plot's `n` edges; no allocation.
+pub fn street_end_gap(
+    plot: &Plot<'_>,
+    rect: &FoundRect,
+    need: &PlotNeed,
+    site: &PlotSite,
+) -> i64 {
+    let [fx, fz] = need.front.map(i64::from);
+    let (u, l2) = (rect.dir, crate::simulation::parcels::geom::len2(rect.dir));
+    let m = plot.polygon.len();
+    let mut worst = 0;
+    let vertices = (site.surfaces.iter())
+        .filter(|surface| surface.setback)
+        .flat_map(|surface| surface.vertices.iter());
+    for v in vertices {
+        // the asset-local point back in the layout's frame, PlotLayout::local_mm inverted
+        let [x, z] = v.map(|c| (f64::from(c) * 1000.0).round() as i64);
+        let (a, b) = (x * fz - z * fx + need.origin[0], -x * fx - z * fz + need.origin[1]);
+        if b.abs() > 1 {
+            continue;
+        }
+        // `a` runs against the frame's direction from R's high end; `b = 0` is R's street line
+        let t = rect.along + rect.width - frame_units(a, l2);
+        let h = rect.across;
+        let num = [
+            t * u[0] as i128 - h * u[1] as i128,
+            t * u[1] as i128 + h * u[0] as i128,
+        ];
+        let p = [
+            rect.anchor[0] + super::place::nearest_over(num[0], l2) as i64,
+            rect.anchor[1] + super::place::nearest_over(num[1], l2) as i64,
+        ];
+        let gap = (0..m)
+            .filter(|&i| plot.front[i])
+            .map(|i| segment_distance(p, plot.polygon[i], plot.polygon[(i + 1) % m]))
+            .min()
+            .unwrap_or(i64::MAX);
+        worst = worst.max(gap);
+    }
+    worst
+}
+
+// The least whole `r >= 0` with `r^2 >= a^2 l2`, the frame's size of `a` millimetres (as
+// `rect_fit` sizes its rectangle); a negative `a` mirrored.
+fn frame_units(a: i64, l2: i128) -> i128 {
+    let v = (i128::from(a) * i128::from(a) * l2) as u128;
+    let r = crate::simulation::parcels::geom::isqrt(v);
+    let r = (if r * r < v { r + 1 } else { r }) as i128;
+    if a < 0 { -r } else { r }
+}
+
+// The distance from `p` to the segment `a b`, rounded up to the millimetre. Exact in `i128`.
+fn segment_distance(p: Point, a: Point, b: Point) -> i64 {
+    use crate::simulation::parcels::geom::{isqrt, len2};
+    let (e, q) = (sub(b, a), sub(p, a));
+    let (l2, t) = (len2(e), dot(e, q));
+    let d2 = if t <= 0 || l2 == 0 {
+        len2(q)
+    } else if t >= l2 {
+        len2(sub(p, b))
+    } else {
+        // the square of the distance to the line, rounded up
+        let c = cross(e, q);
+        (c * c + l2 - 1) / l2
+    };
+    let r = isqrt(d2 as u128);
+    (if r * r < d2 as u128 { r + 1 } else { r }) as i64
+}
+
+/// Whether the saved rectangle `saved` of a generated plot stands on a frame the round P13u
+/// rule gives on its land `polygon` (world millimetres, counter-clockwise; the built parcel's):
+/// the frame's anchor is a vertex of the polygon, and its direction is either the edge from it
+/// or the chord from it to a later vertex over edges none of which turns against the chord
+/// (`rect_fit_room`'s test). A chord over a run that turns (a rectangle stood on the chord round
+/// a street corner before round P13u) does not stand: the building takes the missing-asset path
+/// at a load or an asset reload (21.2's rebuild paths 2 and 3). An edge frame is not told apart
+/// from a curb return's chord without the roads, so it stands. `O(n)` for the polygon's `n`
+/// vertices; no allocation.
+pub fn saved_frame_stands(polygon: &[Point], saved: &SavedSite) -> bool {
+    let n = polygon.len();
+    let anchor = [
+        saved.anchor[0] + saved.block_origin[0],
+        saved.anchor[1] + saved.block_origin[1],
+    ];
+    let Some(k) = polygon.iter().position(|&p| p == anchor) else {
+        return false;
+    };
+    let Some(len) = (1..n).find(|&len| sub(polygon[(k + len) % n], anchor) == saved.dir) else {
+        return false;
+    };
+    len == 1 || !super::rect::run_turns(polygon, k, len, saved.dir)
 }
 
 /// Whether the rectangle `saved` makes for `need` lies inside the land `polygon` (world

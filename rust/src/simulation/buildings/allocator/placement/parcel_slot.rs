@@ -609,7 +609,16 @@ pub(super) fn parcel_pose(
         ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
             match plots.plot_on(plot, &block.input, key, generation, scratch) {
-                Some(on) => (Some(on.placed), Some(on.choice), (on.line, on.top, on.room)),
+                Some(on) => {
+                    // the guard (round P13u): every setback surface's street end at its street
+                    // edge, so its paving runs on to the road and the border opens across it;
+                    // the first rung's surfaces, whose street ends the ladder's other rungs keep
+                    // or drop
+                    if street_end_off(plots, plot, &on.placed.rect, on.choice) {
+                        return Err(ParcelSlotRejection::DrivewayOffStreet);
+                    }
+                    (Some(on.placed), Some(on.choice), (on.line, on.top, on.room))
+                }
                 None => (None, None, (0, 0, 0)),
             }
         }
@@ -633,6 +642,22 @@ pub(super) fn parcel_pose(
         top,
         room,
     })
+}
+
+// Whether a setback surface of `choice`'s layout ends further than `STREET_END_REACH_MM` from
+// the street edge of `plot` when `R` stands at `rect` (`docs/parcels.md` section 21.3 step 1,
+// round P13u). `O(v n)` for the site's setback vertices and the plot's edges; no allocation.
+fn street_end_off(
+    plots: &AssetPlots,
+    plot: &Plot<'_>,
+    rect: &crate::simulation::parcels::rect::FoundRect,
+    choice: PlotChoice,
+) -> bool {
+    use crate::simulation::parcels::plot::{STREET_END_REACH_MM, street_end_gap};
+    let (Some(site), Some(need)) = (plots.site(choice), plots.layout_need(choice)) else {
+        return false;
+    };
+    street_end_gap(plot, rect, &need, site) > STREET_END_REACH_MM
 }
 
 // The street attachment of a rectangle placed in a block whose origin is `origin` (section
@@ -801,8 +826,8 @@ impl BuildingAllocator {
 /// and 3 of `docs/parcels.md` section 21.2, rounds P13c and P13e2): it has a plot choice, its
 /// asset's recipe serves it and keeps that choice, the recipe is the built parcel's land use's,
 /// and the recipe rectangle its layout gives on the saved rectangle lies inside the built parcel
-/// (`rect_stands_in`, the exact test; 21.3, "A recipe's change and standing plots"). `O(v)` for
-/// the parcel's `v` vertices.
+/// (`rect_stands_in`, the exact test; 21.3, "A recipe's change and standing plots") on a frame
+/// along one street (`saved_frame_stands`, round P13u). `O(v)` for the parcel's `v` vertices.
 pub(crate) fn generated_plot_stands(
     building: &crate::simulation::buildings::allocator::Building,
     book: &ParcelBook,
@@ -822,6 +847,7 @@ pub(crate) fn generated_plot_stands(
         return false;
     };
     crate::simulation::parcels::plot::rect_stands_in(&record.polygon, site, &need)
+        && crate::simulation::parcels::plot::saved_frame_stands(&record.polygon, site)
 }
 
 impl BuildingAllocator {

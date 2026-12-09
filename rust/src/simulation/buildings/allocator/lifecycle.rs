@@ -449,6 +449,11 @@ impl BuildingAllocator {
                 live(b.edge_idx) && b.side_road.is_none_or(|road| live(road.edge_idx()));
             if !edge_ok || !graph.takes_buildings(b.edge_idx, b.side) {
                 None
+            } else if b.broken && matches!(b.parcel_id.kind(), LandKind::Built(_)) {
+                // a generated plot that no longer stands at a load or an asset reload (21.2's
+                // rebuild paths 2 and 3; round P13u's tilted plots) takes the missing-asset path
+                // to its end: cleared as a building whose asset is gone
+                None
             } else {
                 match placed_building_asset(
                     &self.registry,

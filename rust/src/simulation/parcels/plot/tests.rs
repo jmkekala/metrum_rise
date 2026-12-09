@@ -168,7 +168,7 @@ fn pack_house(i: usize) -> HouseInputs {
     HouseInputs::of([0, 1], lo, hi, door, face, 1)
 }
 
-fn house(name: &str) -> HouseInputs {
+pub(super) fn house(name: &str) -> HouseInputs {
     pack_house(PACK.iter().position(|row| row.0 == name).expect("a house"))
 }
 
