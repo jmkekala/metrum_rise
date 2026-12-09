@@ -13405,7 +13405,7 @@ numbers in [21.14](#2114-as-built-round-p13g1) for the wiring round's slope test
 
 Written in round P13r1 ([21.21](#2121-as-built-round-p13r1), the candidates and the choice with
 their numbers); built as pure code in `simulation/parcels/plot/rows.rs`; wired in round P13r2
-([21.22](#2122-as-built-round-p13r2)): residential medium's row of `RECIPES`, every row house
+([21.23](#2123-as-built-round-p13r2)): residential medium's row of `RECIPES`, every row house
 grown on a parcel stands on its generated plot. Residential medium shares the houses' profile (section 5), so a row house takes a
 joined plot of two or three house parcels along one street (section 10.2) or, rarely, one wide
 parcel. One recipe rectangle `R`, found by section 6's test, and fixed steps in it, in the shop
@@ -13660,7 +13660,7 @@ P13b ([21.11](#2111-as-built-round-p13b)), P13c ([21.12](#2112-as-built-round-p1
 P13e2 [21.16](#2116-as-built-round-p13e2)), P13f ([21.19](#2119-as-built-round-p13f)), P13g in two
 (P13g1 [21.14](#2114-as-built-round-p13g1), P13g2 [21.17](#2117-as-built-round-p13g2)), P13s
 ([21.18](#2118-as-built-round-p13s)), P13t ([21.20](#2120-as-built-round-p13t)), P13r1
-([21.21](#2121-as-built-round-p13r1)) and P13r2 ([21.22](#2122-as-built-round-p13r2)). With P13r2
+([21.21](#2121-as-built-round-p13r1)) and P13r2 ([21.23](#2123-as-built-round-p13r2)). With P13r2
 **every spawning kind has its recipe**: houses, row houses, shops and factories grown on a parcel
 stand on generated plots. Not built: P13h (the editor's page and preview).
 
@@ -15902,7 +15902,7 @@ the houses beside it.
 **Left.** The wiring (above). The other row-house shapes (a terrace, a court behind for a row
 with a rear access road) wait for models.
 
-### 21.22 As built: round P13r2
+### 21.23 As built: round P13r2
 
 **Status (round P13r2, 2026-12-09, branch `parcel-13r2`, for review).** Every residential-medium
 building that grows on a parcel stands on a generated plot: the row-house recipe of
