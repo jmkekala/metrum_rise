@@ -13457,6 +13457,22 @@ hour's work (round P13b, [21.11](#2111-as-built-round-p13b): a candidate's door 
 the demand pass's supply rows, growth's placement checks) allocate nothing more for a generated
 site.
 
+**One paved area** (the user, 2026-12-09, after playing the build: "no asphalt should be island
+in any building", and no "green caps" between a shop's paved front yard; round P13p,
+[21.26](#2126-as-built-round-p13p)). On a generated plot every paved surface, the recipe's own
+and the paths to the doors, is part of **one connected paved area that reaches the street**:
+two surfaces are joined only by an edge they share over a positive length (or by overlapping),
+never by a touching corner, and some surface starts on `R`'s street line. **No strip of ground
+narrower than `GROUND_STRIP_MM` = 2,000** (`plot.rs`, the pad's tie-in inset, the land the
+border's hedge stands beyond; the factory yard's round took the same width) lies between two
+paved pieces facing each other unless paving covers it whole. Not the rule's: ground between
+paving and the building's own box (a planting strip by a wall is wanted in places; the strips
+under 2,000 are listed for review in 21.26), and the land between the paving and `R`'s sides and
+back, which stays as each recipe sets it (2,000 for the recipe's own paving, a door's path inside
+`R`). Every recipe holds it on every form of every asset of the pack: tested in integers on the
+layouts' surfaces by `plot/paved.rs` `every_generated_plot_is_one_paved_area` (houses, shops and
+row houses; the factory's own test is its yard round's).
+
 **The explicit rebuild paths** (as built in round P13c, [21.12](#2112-as-built-round-p13c), for
 every recipe since round P13e2). The layouts are made at an asset's registration; a building's
 generated site is its choice's. (1) At placement the slot's choice goes to the building
@@ -13670,6 +13686,13 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
+**One paved area** (21.2, round P13p, [21.26](#2126-as-built-round-p13p)): checked on every form
+of every house of the pack (both drive sides, the own and the joined walk, the four gaps, with
+and without the pack copy's service door and its path): it holds as the steps stand, so no
+rectangle of this recipe changed. The narrow strips that lie on the building box (`house_4`'s
+notch between the court and a side door's porch, 0.90 m; between a back door's porch in its
+recess and its path, 0.85 m) are the model's and listed for review.
+
 **Bounds.** Step 2 (ii) is `O(n)` for the polygon's `n` edges; step 1's depth's room `O(n)` and
 its street's line `O(n + m)` for the block's `m` vertices; the ladder at most five rungs at
 placement, each one pose and one site solve (round P13s); step 8 is `O(n k + s log s)` for
@@ -13775,7 +13798,7 @@ length); at most `ROWS_MAX = 5` rows a column; the setback run `RUN = 3,750` (21
 over `SETBACK_MIN_RUN_M`); the front room 1,250 (the car's square into the last row reaches
 2,425 past the row's middle, 1,175 past its end) holding the front path 1,200 wide; the dock lane
 4,500 (a freight Driveway over the truck's `min_gate` of 4,000) and 600 between the lane and the
-court; the bay 3,500 by 8,000 (the truck's least bay 3,000 by 8,000); the dock reach 17,000 (the
+court (paved since round P13p, step 7a); the bay 3,500 by 8,000 (the truck's least bay 3,000 by 8,000); the dock reach 17,000 (the
 truck's lead of 4,250 to its approach, its lead of 4,250 before the bay, the bay, and 500, so
 its way in is one straight line); the rear gap 3,000.
 
@@ -13819,6 +13842,16 @@ its way in is one straight line); the rear gap 3,000.
    600, a_d + 600] x [Fs, b_d]` when the door stands behind the face; the lane asphalt, a setback
    surface over `[0, RUN]` and on the pad over `[RUN, b_door]`. Every pad surface lies at least
    `RUN` from the street line and 2,000 inside `R`'s sides and back.
+
+   7a. **The lane joint** (round P13p, 21.2's one paved area; `ShopLayout::lane_joint`, laid
+   into the site after step 7 and before step 11's paths, which take it as paving; step 7 stays
+   as the industry recipe calls it): the 600 between the lane and the court, asphalt, where the
+   two face each other: from the lowest `b` of the court's piece beside the lane (a column from
+   its first row; an aisle from `b = 0` with a Driveway an aisle, from the cross aisle's back
+   with one gate, the cross aisle itself spanning the strip) to `min(b_door, Fs)`, less the front
+   path's part where it reaches into the strip; a setback surface over `[0, RUN]`, on the pad
+   beyond. The court stays where it stood: `R`, the places, the bay, the Driveways and the ways
+   do not move, and the pad's hull does not grow.
 8. **The ways**, made, not searched. Door way: the door, `(a_d, Fs - 600)`, `(m*, Fs - 600)`,
    `(m*, 0)`, `m*` the middle of the aisle nearest the door along `a` (the lower on a tie): along
    the front path and down the aisle. Stop way of place `i`: its middle, its aisle's middle at the
@@ -13830,7 +13863,8 @@ its way in is one straight line); the rear gap 3,000.
 10. **The land left over**: 21.3's step 9.
 11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
     walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's
-    rule, from the front path, the court, the lane or a path laid before it, made after the
+    rule, from the front path, the court, the lane, the lane joint (step 7a) or a path laid
+    before it, made after the
     layout's own paving into the site (`ShopLayout::door_paths`, made with the forms at
     registration). A shop that states one door lays none.
 
@@ -13838,7 +13872,7 @@ Anchors in a fixed order, so saved place and dock indices stay stable: the main 
 building's own), the car Driveways by aisle, the freight Driveway, the places `0 .. m`, the
 loading bay.
 
-**Bounds.** Steps 1 to 3 and 5, 6 and 8 `O(1)` (the door's aisle `O(g)`); step 7 `O(c)`; step 4
+**Bounds.** Steps 1 to 3 and 5, 6 and 8 `O(1)` (the door's aisle `O(g)`); steps 7 and 7a `O(c)`; step 4
 one `rect_fit_room`, growth's legality test as for houses; step 9 as 21.3's. No search but step
 4's, no retry.
 
@@ -14104,6 +14138,12 @@ gate).
     are step 6's), so a door inside the model's fenced garden gets none: both shipped row
     houses' back doors stand behind their gardens' fence rings and get no path, and the row is
     served as before.
+
+**One paved area** (21.2, round P13p, [21.26](#2126-as-built-round-p13p)): checked on every form
+of both row houses of the pack, the doors pack's (six entrances, its back doors' paths) and the
+frozen pack's (the court at either end, every step of the run): it holds as the steps stand (the
+court's aisle and columns side by side, the front path along them and the row, each porch on the
+path), so no rectangle of this recipe changed.
 
 Anchors in a fixed order, so saved place indices stay stable: the main entrance, the other
 entrances as the manifest states them (each the building's own, cloned), the car Driveway
@@ -17234,3 +17274,148 @@ grocery's own-gate forms in two pieces (21.4). The doors pack's row house has no
 its facts (the model's ledger holds one ring). A populated day on the doors pack was not run (no
 such fixture exists; every town of the suite registers the frozen pack, which states one door an
 asset, so every town's products are unchanged).
+
+### 21.26 As built: round P13p
+
+**Status (round P13p, 2026-12-09, branch `parcel-13p`, for review).** The user played the build
+and gave two rules: in a shop's front yard "unnecessary green caps" between the asphalt (the
+pharmacy: a strip of grass about half a metre wide between its truck bay and its parking court,
+the bay's whole length), and of every kind "no asphalt should be island in any building". Both
+are one rule, stated once in 21.2 (**one paved area**) and held by every recipe but the
+factory's, whose yard is its own round's (`P13n`, not landed here). Paths are under `rust/src/`.
+
+**The rule in integers** (`simulation/parcels/plot/paved.rs`, a test module; the width
+`GROUND_STRIP_MM` = 2,000 in `plot.rs`). On a layout's surfaces in `R`'s frame, the recipe's own
+and the doors' paths of round P13m: (1) the pieces by union-find, two rectangles joined by an edge
+shared over a positive length or by an overlap, never by a corner: one piece; (2) some surface on
+the street line `b = 0`; (3) for every two surfaces facing each other along `a` or `b` (their
+extents across overlapping) with ground between under 2,000, the strip paved whole by the union of
+the surfaces (the exact cover test of the shop tests); a strip lying on the building box is the
+model's and is listed, not failed; (4) the hedge's strip: the recipe's own surfaces 2,000 inside
+`R`'s sides and back, a door's path inside `R`. Strips under 2,000 between a surface and the
+building box are listed for review. Cases: the twenty Kuopio houses in every form each takes,
+with one door and with the pack copy's service door and its path (416); the five shops of the
+pack and their mirrors (the court on the lane's other side) in every form (56), the doors pack's
+four shops with their staff doors' paths (20); both row houses of the pack, the doors pack's and
+the frozen pack's in every form (32); 524 in all, 0.15 s in debug. **The factory's arm** is one
+line in `every_generated_plot_is_one_paved_area` once round P13n has landed,
+`super::industry::tests::paved_forms(&mut cases);`, with a `paved_forms` beside its own test of
+one paved area, as `shops/tests.rs` has it.
+
+**What failed the rule at the branch point** (`c2e28c67e`, 104 faults, all of the docked shops;
+in `R`'s frame, metres):
+
+| Building | Forms | The gap |
+| --- | --- | --- |
+| `pharmacy_1` (pack, and mirrored) | own gates 0, 4, 8, 12 | two pieces (the lane apart from the court); 0.60 m of ground from the court's first row (8.31) to the lane's end (17.00), 8.69 m long, beside the lane's whole bay |
+| `pharmacy_1` (pack, and mirrored) | one gate 2, 6, 10, 14 | one piece by the cross aisle; 0.60 m of ground beside the lane from the cross aisle's back to its end, 8.69 m |
+| `grocery_store_1` (pack, doors pack) | own gates | two pieces; 0.60 m from the first row (3.75) to the lane's end (17.49), 13.74 m |
+| `grocery_store_1` (pack, doors pack) | one gate | 0.60 m from the cross aisle's back to the lane's end, 13.74 m |
+| `grocery_store_1` mirrored (its last group's aisle next to the lane) | own gates | two pieces; 0.60 m from the street line, beside both ramps, to the lane's end |
+
+Every house and row-house form, the kiosk, the barber, the salon and the doors pack's pharmacy
+(its stated doors hold no loading door: no lane) held the rule already; nothing of theirs changed.
+
+**Why the 0.6 m was there.** The design's outline gave the lane an allotment of 5.1 m for its
+4.5 m (`5,100 - 4,500`, round P13e1 rule 4), kept as `LANE_GAP_MM`. No proof needs it: the
+truck's corridors (2.6 m) and its bay (3.5 m) lie inside the lane, every place's corridors and
+squares inside the court (round P13e1's tests, on paving and clear of the box and the other
+bays), the Driveways stand on the street line 2.25 m and more apart, the kerb edging leaves no
+kerb where paving meets paving (`RENDER-83`'s rule 1), and the border's hedge runs on the parcel's
+edges, never between the lane and the court.
+
+**The fix: the lane joint** (21.4 step 7a, `ShopLayout::lane_joint`). The strip is paved, asphalt,
+where the lane and the court face each other (a setback surface on the street side of the run, on
+the pad beyond; the front path's part left out where it reaches into the strip). Paved rather
+than the court moved flush: moving it would narrow the pharmacy's `R` by 0.6 m (its court is the
+widest piece on its side), change the price list and move every place, while paving moves
+nothing. The joint is laid into the site after the layout's step 7, before the paths, which take
+it as paving, because the industry recipe calls step 7 as it is (a factory with a front loading
+door takes the shop's surfaces to the bit, `a_door_on_the_front_face_takes_the_shop_recipes_dock_lane`,
+in `plot/industry*`, which this round leaves alone); round P13n replaces that factory's yard. On
+the pharmacy (pack, form 0) the joint is `[12.43, 8.31, 13.03, 15.86]` and `[12.43, 15.86, 13.03,
+17.00]`; the grocery `[9.25, 3.75, 9.85, 16.30]` and `[9.25, 16.30, 9.85, 17.49]`. The paths of the
+doors pack's shops are the same rectangles with the joint as without it in every form (compared
+once in the test of round P13m, then folded into it).
+
+**Planting strips by the walls, for review** (narrower than 2,000, between paving and the
+building box, or on the box between two paved pieces; none changed):
+
+| Building | Where | Width |
+| --- | --- | --- |
+| `pharmacy_1` (installed pack) | the lane's end and the joint to the front face: its loading door read 60 mm in front of the face | 0.06 m over 5.1 m |
+| `grocery_store_1` (pack) | the same, its door 10 mm in front of the face | 0.01 m over 5.1 m |
+| `house_4`, `house_4_right` and their level 2s | on the box, in the L's notch: between a side door's court and its porch | 0.90 m (level 2s 0.897) over 3.0 m, every form |
+| the same four, with the pack copy's back door | on the box: between the back door's porch in its 1.74 m recess and its path up the right face | 0.85 m over 1.74 m |
+| `house_4_left` and its level 2, with the pack copy's front service door | on the box: between the drive's pad along the left face and that door's porch in the notch | 0.85 m over 1.74 m |
+| `barber_1` (doors pack) | on the box: beside its staff door's porch and its path | 0.85 m over 1.39 m |
+
+**Slope limits** (round P13m's `door_path_slope_record`, whole per cents along, rising, falling;
+debug test build of this branch with the joint laid and with it left out, the same binary
+otherwise, both run fresh on 2026-12-09; the installed pack read in place, read only, and round
+P13m's pack copy with every door):
+
+| Shop | Pack | Before | After |
+| --- | --- | --- | --- |
+| `pharmacy_1` | installed | 30, 30, 30 | 30, 30, 30 |
+| `grocery_store_1` | installed | 19, 30, 30 | 19, 30, 30 |
+| `pharmacy_1` | pack copy | 30, 30, 30 | 30, 30, 30 |
+| `grocery_store_1` | pack copy | 19, 29, 29 | 19, 29, 29 |
+
+The joint lies between two pad surfaces (the lane's and the court's), so the pad's hull does not
+grow, and no ramp is added on any pack form (the court beside the lane starts at the setback run
+or behind it); only a mirrored grocery's own-gate forms gain a 0.6 m ramp between two ramps of the
+same run. Every shop stays over its authored limit (along: the pharmacy's 11 %, the grocery's
+18 %, 21.20).
+
+**No recipe rectangle grew.** `ShopLayout`'s need is made by the same steps 1 to 3; the joint
+is laid after it. The shop price list (`the_shop_recipe_price_list`, the installed pack, the
+benchmark city's roads, the debug test build of this branch) prints every line equal to round
+P13m's record but the timing. No cost on any slope: the next grades' refusals are the same
+(`SetbackRampTooSteep` along; across the pharmacy's ramps, the grocery's tie-in on the installed
+pack and its ramps on the pack copy). Round P13b's probe `site_source_products` (`$TEST_BINARY
+--ignored --exact nodes::sim::core::scenario::site_source_cases::site_source_products
+--nocapture`, 1 and 8 workers) gives its 126 digests equal to round P13m's record (both towns'
+hours, parking, docks, sites and saves; the towns register the frozen pack, whose shops' plots
+the joint does not reach in those towns), and the two painted-town shop tests of the suite
+(`a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them`,
+`a_painted_town_supplies_its_shops_and_factory_through_one_gate`: deliveries at the docks and
+the kerb stop, parking, a save and a load, 1 and 8 workers) pass unchanged.
+
+**Tests** (debug, no Godot): `plot/paved.rs` `every_generated_plot_is_one_paved_area` (the 524
+cases above; 104 faults at the branch point, none after; prints the strips by the walls) and
+`the_rule_by_coordinates`; `door_paths/tests.rs`
+`every_shop_of_the_doors_pack_has_a_path_to_each_service_door` takes the joint as paving and now
+asserts one piece in every form (it recorded the grocery's own-gate forms as two pieces).
+
+**Changed expectations, with causes.** The shop test of round P13m above (its record of two
+pieces is now an assertion of one: the joint). The site of every docked shop gains the joint's
+surfaces (named `lane joint`) after its own and before its paths; anchors, ways, places, the bay
+and the pad unchanged. Save format 137 unchanged: a standing docked shop re-laid at a load from
+its saved rectangle and byte gains the joint in place, as a recipe's change does (21.3).
+
+**Gate (2026-12-09, debug `cargo test --lib`, fresh).** 4,173 passed, 0 failed, 349 ignored
+(the branch point's 4,171 with this round's two tests); the plot module's 77 tests 0.02 s.
+Every place and dock proven by the game's lot proof and dock proof on every form of every pack
+shop by the suite's placement tests on the sites with the joint (`shop_tests.rs`
+`every_rung_of_every_shop_stands_flat`, `every_shop_stands_on_its_slopes_and_is_refused_steeper`). Clippy's
+warnings equal to round P13m's record at its tip (15, none in `parcels/`; not re-run at the
+branch point, whose code differs from that tip by documents and ignored tests only); no
+`missing_docs`; `cargo check --all-targets` clean. Godot, headless in a throwaway profile under
+the run lock (`tools/godot_isolated.py`, no display): the four parcel-town tests
+(`road_tool_demolition_test`, `parcel_paint_notice_test`, `road_edit_demolition_test`,
+`placement_demolition_test`, their fixtures written by this build) and `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test` pass, no
+`SCRIPT ERROR` (the town tests' `ERROR` lines are the test pack's missing textures, as in round
+P13m's run).
+
+**Decided for review.** (1) The width `GROUND_STRIP_MM` = 2,000, the factory round's, in
+`plot.rs`. (2) The strip paved, not the court moved flush (above). (3) The joint laid into the
+site apart from step 7, so the factory's shared step 7 stays to the bit until its yard round
+lands; when it has, the joint can move into `ShopLayout::surfaces`. (4) Strips on the building box
+listed with the wall strips, not failed: the box holds the model's walls and notches. (5) An edge
+shared over a positive length counts as a join ("real length"), as the factory round's test
+counts it; a touching corner never does.
+
+**Left.** The factory's arm of the test (one line, above) once round P13n lands. The planting
+strips above for the user's review.
