@@ -301,8 +301,8 @@ fn placed(polygon: &[Point], front: &[bool], factory: &IndustryInputs) -> Indust
 
 // Every point inside `R`; the setback surfaces on the street line and at least
 // `SETBACK_MIN_RUN_M` long, the pad's paving at least the setback run in and 2 m inside `R`'s
-// sides and back; no two surfaces overlapping; no paving on the box but the porch; the lot
-// proof's geometry.
+// sides and back; no two surfaces overlapping; the box on paving (round P13n: every face and
+// every door, stated or not, on the yard); the lot proof's geometry.
 fn assert_layout(layout: &IndustryLayout) {
     let need = layout.need();
     for p in frame_points(layout) {
@@ -324,15 +324,12 @@ fn assert_layout(layout: &IndustryLayout) {
                 && s.rect[3] <= need.depth - 2_000;
             assert!(inside, "{} {:?} within 2 m of R's side", s.name, s.rect);
         }
-        assert!(
-            s.name == "porch" || !overlaps(s.rect, layout.building()),
-            "{} on the building",
-            s.name
-        );
         for t in &rects[k + 1..] {
             assert!(!overlaps(s.rect, t.rect), "{} meets {}", s.name, t.name);
         }
     }
+    let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+    assert!(covered(layout.building(), &paving), "the box off the paving");
     assert_proof_geometry(layout);
 }
 
@@ -356,7 +353,7 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
     let expected: [Row; 2] = [
         (
             "food_processing_factory_1",
-            (63_175, 48_750),
+            (65_175, 52_250),
             17_500,
             (2, 5),
             31_875,
@@ -365,12 +362,12 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
         ),
         (
             "machinery_factory_1",
-            (53_459, 43_594),
+            (55_459, 47_094),
             15_000,
             (1, 4),
-            12_984,
+            14_984,
             DockFace::Right,
-            47_234,
+            49_234,
         ),
     ];
     let (polygon, front) = (rectangle(90_000, 80_000), street_first(4));
@@ -412,55 +409,59 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
 #[test]
 fn the_machinery_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("machinery_factory_1"));
-    // the box's left end 2 m in, the court centred on it: one column and its aisle
-    assert_eq!(layout.building(), [2_000, 15_000, 34_968, 40_594]);
-    assert_eq!(layout.court(), [12_984, 3_750, 23_984, 15_000]);
-    assert_eq!(layout.aisle(0), [17_984, 0, 23_984, 15_000]);
-    assert_eq!(layout.place(0), ([12_984, 11_250, 17_984, 13_750], 0));
-    assert_eq!(layout.place_anchor(0), ([17_984, 12_500], -1));
-    assert_eq!(layout.place(3), ([12_984, 3_750, 17_984, 6_250], 0));
-    assert_eq!(layout.driveway(0), ([20_984, 0], 6_000));
+    // the box's left end 4 m in (its 2 m apron and 2 m of land), the court centred on it: one
+    // column and its aisle
+    assert_eq!(layout.building(), [4_000, 15_000, 36_968, 40_594]);
+    assert_eq!(layout.court(), [14_984, 3_750, 25_984, 15_000]);
+    assert_eq!(layout.aisle(0), [19_984, 0, 25_984, 15_000]);
+    assert_eq!(layout.place(0), ([14_984, 11_250, 19_984, 13_750], 0));
+    assert_eq!(layout.place_anchor(0), ([19_984, 12_500], -1));
+    assert_eq!(layout.place(3), ([14_984, 3_750, 19_984, 6_250], 0));
+    assert_eq!(layout.driveway(0), ([22_984, 0], 6_000));
     // the main door 1.5 m behind the face, its walk along the face to the aisle
-    assert_eq!(layout.door(), [14_384, 16_500]);
+    assert_eq!(layout.door(), [16_384, 16_500]);
     assert_eq!(
         layout.door_way(),
         [
-            [14_384, 16_500],
-            [14_384, 14_400],
-            [20_984, 14_400],
-            [20_984, 0]
+            [16_384, 16_500],
+            [16_384, 14_400],
+            [22_984, 14_400],
+            [22_984, 0]
         ]
     );
     assert_eq!(
         layout.stop_way(0),
         [
-            [15_484, 12_500],
-            [20_984, 12_500],
-            [20_984, 14_400],
-            [14_384, 14_400],
-            [14_384, 16_500]
+            [17_484, 12_500],
+            [22_984, 12_500],
+            [22_984, 14_400],
+            [16_384, 14_400],
+            [16_384, 16_500]
         ]
     );
-    // the right apron: the loading door 16 mm outside the box's face; the bay square to the
+    // the right side yard: the loading door 16 mm outside the box's face; the bay square to the
     // wall, the aisle point 12.25 m out level with the door, the gate on its line
     let docks: Vec<IndustryDock> = layout.docks().collect();
     assert_eq!(
         docks,
         [IndustryDock {
             face: DockFace::Right,
-            door: [34_984, 27_194],
-            gate: [47_234, 0],
-            lane: [44_984, 0, 49_484, 22_969],
-            yard: Some([34_968, 22_969, 51_459, 31_419]),
-            bay: [34_984, 25_444, 42_984, 28_944],
-            entry: [42_984, 27_194],
+            door: [36_984, 27_194],
+            gate: [49_234, 0],
+            lane: [46_984, 0, 51_484, 22_969],
+            yard: Some([36_968, 22_969, 53_459, 31_419]),
+            bay: [36_984, 25_444, 44_984, 28_944],
+            entry: [44_984, 27_194],
             forward: [-1, 0],
-            approach: [47_234, 4_250],
-            aisle_point: [47_234, 27_194],
+            approach: [49_234, 4_250],
+            aisle_point: [49_234, 27_194],
         }]
     );
-    // the apron's far side 2 m inside R; the yard's width from the face 16.491 m
-    assert_eq!(layout.need().width - 2_000, 51_459);
+    // the side yard's far side 2 m inside R; the yard from the court's rows (at the run) over
+    // the box and its left apron to the back yard, 4.5 m behind the box
+    assert_eq!(layout.need().width - 2_000, 53_459);
+    assert_eq!(layout.yard(), [2_000, 3_750, 53_459, 45_094]);
+    assert_eq!(layout.need().depth - 2_000, 45_094);
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
     let named: Vec<(&str, [i64; 4], bool)> =
@@ -468,14 +469,16 @@ fn the_machinery_factory_by_coordinates() {
     assert_eq!(
         named,
         [
-            ("aisle", [17_984, 0, 23_984, 3_750], true),
-            ("aisle pad", [17_984, 3_750, 23_984, 13_800], false),
-            ("places", [12_984, 3_750, 17_984, 13_800], false),
-            ("front path", [12_984, 13_800, 23_984, 15_000], false),
-            ("porch", [13_784, 15_000, 14_984, 16_500], false),
-            ("lane", [44_984, 0, 49_484, 3_750], true),
-            ("lane pad", [44_984, 3_750, 49_484, 22_969], false),
-            ("apron", [34_968, 22_969, 51_459, 31_419], false),
+            ("aisle", [19_984, 0, 25_984, 3_750], true),
+            ("lane", [46_984, 0, 51_484, 3_750], true),
+            ("yard", [2_000, 3_750, 53_459, 13_800], false),
+            ("yard", [2_000, 13_800, 14_984, 15_000], false),
+            ("yard", [25_984, 13_800, 53_459, 15_000], false),
+            ("yard", [2_000, 15_000, 15_784, 16_500], false),
+            ("yard", [16_984, 15_000, 53_459, 16_500], false),
+            ("yard", [2_000, 16_500, 53_459, 45_094], false),
+            ("front path", [14_984, 13_800, 25_984, 15_000], false),
+            ("porch", [15_784, 15_000, 16_984, 16_500], false),
         ]
     );
     assert_layout(&layout);
@@ -484,7 +487,7 @@ fn the_machinery_factory_by_coordinates() {
 #[test]
 fn the_food_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("food_processing_factory_1"));
-    // the left apron 16.575 m wide from the box's face sets R's left side
+    // the left side yard 16.575 m wide from the box's face sets R's left side
     assert_eq!(layout.building(), [18_575, 17_500, 61_175, 45_750]);
     assert_eq!(layout.court(), [31_875, 3_750, 47_875, 17_500]);
     assert_eq!(layout.door(), [46_375, 22_625]);
@@ -504,6 +507,13 @@ fn the_food_factory_by_coordinates() {
             aisle_point: [6_225, 30_125],
         }]
     );
+    // the yard from the court's rows (at the run) over the box and its right apron to the back
+    // yard, 4.5 m behind the box
+    assert_eq!(layout.yard(), [2_000, 3_750, 63_175, 50_250]);
+    assert_eq!(
+        (layout.need().width, layout.need().depth),
+        (65_175, 52_250)
+    );
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
     let named: Vec<(&str, [i64; 4], bool)> =
@@ -512,14 +522,15 @@ fn the_food_factory_by_coordinates() {
         named,
         [
             ("aisle", [36_875, 0, 42_875, 3_750], true),
-            ("aisle pad", [36_875, 3_750, 42_875, 16_300], false),
-            ("places", [31_875, 3_750, 36_875, 16_300], false),
-            ("places", [42_875, 3_750, 47_875, 16_300], false),
+            ("lane", [3_975, 0, 8_475, 3_750], true),
+            ("yard", [2_000, 3_750, 63_175, 16_300], false),
+            ("yard", [2_000, 16_300, 31_875, 17_500], false),
+            ("yard", [47_875, 16_300, 63_175, 17_500], false),
+            ("yard", [2_000, 17_500, 45_775, 22_625], false),
+            ("yard", [46_975, 17_500, 63_175, 22_625], false),
+            ("yard", [2_000, 22_625, 63_175, 50_250], false),
             ("front path", [31_875, 16_300, 47_875, 17_500], false),
             ("porch", [45_775, 17_500, 46_975, 22_625], false),
-            ("lane", [3_975, 0, 8_475, 3_750], true),
-            ("lane pad", [3_975, 3_750, 8_475, 25_900], false),
-            ("apron", [2_000, 25_900, 18_575, 34_350], false),
         ]
     );
     assert_eq!(
@@ -615,7 +626,8 @@ fn doors_on_both_side_faces_take_an_apron_each() {
 #[test]
 fn a_door_on_the_front_face_takes_the_shop_recipes_dock_lane() {
     // the machinery factory with its loading door on the front face instead, 7.4 m left of its
-    // main door: the plot is the shop recipe's, to the bit
+    // main door: the court, the lane, the bay and the ways are the shop recipe's, moved by the
+    // apron on the box's left (round P13n); the paving is the factory's yard
     let m = factory("machinery_factory_1").main;
     let door = [-20_000, m.box_lo[1]];
     let f = IndustryInputs::of(
@@ -633,7 +645,10 @@ fn a_door_on_the_front_face_takes_the_shop_recipes_dock_lane() {
         Some(door),
     ));
     let layout = IndustryLayout::make(&f);
-    assert_eq!(layout.need(), shop.need());
+    let dx = layout.building()[0] - shop.building()[0];
+    let r = |x: [i64; 4]| [x[0] + dx, x[1], x[2] + dx, x[3]];
+    let p = |x: [i64; 2]| [x[0] + dx, x[1]];
+    assert_eq!(dx, 2_000, "the lane lies within the box's span: the apron sets R's left side");
     assert_eq!(
         (
             layout.building(),
@@ -641,21 +656,24 @@ fn a_door_on_the_front_face_takes_the_shop_recipes_dock_lane() {
             layout.door(),
             layout.door_way()
         ),
-        (shop.building(), shop.court(), shop.door(), shop.door_way())
+        (
+            r(shop.building()),
+            r(shop.court()),
+            p(shop.door()),
+            shop.door_way().map(p)
+        )
     );
     let dock = layout.docks().next().expect("a dock");
     assert_eq!(dock.face, DockFace::Front);
-    assert_eq!(Some(dock.lane), shop.lane());
-    assert_eq!(Some(dock.entry), shop.bay_anchor());
-    assert_eq!(Some(dock.door), shop.loading_door());
+    assert_eq!(Some(dock.lane), shop.lane().map(r));
+    assert_eq!(Some(dock.entry), shop.bay_anchor().map(p));
+    assert_eq!(Some(dock.door), shop.loading_door().map(p));
     assert_eq!(dock.yard, None);
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    layout.surfaces(&mut a);
-    shop.surfaces(&mut b);
-    assert_eq!(a, b);
+    // R 2 m wider on each side (the aprons) and deeper by the back yard less the rear gap's 1 m
+    let (need, shop_need) = (layout.need(), shop.need());
     assert_eq!(
-        format!("{:?}", layout.to_site(&f)),
-        format!("{:?}", shop.to_site(&f.main))
+        (need.width - shop_need.width, need.depth - shop_need.depth),
+        (4_000, 3_500)
     );
     placed(&rectangle(60_000, 60_000), &street_first(4), &f);
 }
@@ -665,9 +683,13 @@ fn a_factory_without_a_loading_door_has_no_dock() {
     let m = factory("food_processing_factory_1").main;
     let f = IndustryInputs::of(m.box_lo, m.box_hi, m.door, m.places, [None; 3]);
     let layout = IndustryLayout::make(&f);
-    // the shop recipe's plot: the court centred, the goods at the kerb stop
+    // the shop recipe's court, centred on the box, the goods at the kerb stop; the box 2 m
+    // further in (its apron)
     let shop = ShopLayout::make(&ShopInputs::of(m.box_lo, m.box_hi, m.door, m.places, None));
-    assert_eq!(layout.need(), shop.need());
+    let dx = layout.building()[0] - shop.building()[0];
+    assert_eq!(dx, 2_000);
+    let c = shop.court();
+    assert_eq!(layout.court(), [c[0] + dx, c[1], c[2] + dx, c[3]]);
     assert_eq!((layout.dock_count(), layout.docks().count()), (0, 0));
     assert!(
         (layout.to_site(&f).anchors.iter()).all(|a| a.vehicle_class.as_deref() != Some("freight"))
@@ -828,15 +850,16 @@ fn a_corner_parcel_puts_the_gate_where_the_door_puts_it() {
         assert!(x.abs() < 1e-6, "the gate on the side street's line: {x}");
         gates.push((dock.face, y));
     }
-    // R centred in its 10.541 m of room. The right apron's gate stands 11.4955 m from the
-    // run's far end, away from the junction; the left apron's (the mirror) 17.4955 m from the
-    // front street's curb line, its 4.5 m kerb cut ending 9.2455 m past the curb return. On a
-    // corner just large enough (no room) the cut would end 3.975 m past `R`'s side: 2 m of
-    // margin, the apron's 4.225 m beyond the gate's line, less half the cut.
+    // R centred in its 8.541 m of room (round P13n: 2 m wider, the apron on the box's far
+    // side). The right side yard's gate stands 10.4955 m from the run's far end, away from the
+    // junction; the left side yard's (the mirror) 16.4955 m from the front street's curb line,
+    // its 4.5 m kerb cut ending 8.2455 m past the curb return. On a corner just large enough (no
+    // room) the cut would end 3.975 m past `R`'s side: 2 m of margin, the yard's 4.225 m beyond
+    // the gate's line, less half the cut.
     assert_eq!(gates[0].0, DockFace::Right);
-    assert!((gates[0].1 - 58_504.5).abs() < 0.01, "{gates:?}");
+    assert!((gates[0].1 - 59_504.5).abs() < 0.01, "{gates:?}");
     assert_eq!(gates[1].0, DockFace::Left);
-    assert!((gates[1].1 - 17_495.5).abs() < 0.01, "{gates:?}");
+    assert!((gates[1].1 - 16_495.5).abs() < 0.01, "{gates:?}");
 }
 
 #[test]
@@ -858,7 +881,7 @@ fn a_joined_plot_holds_the_food_factory_no_single_parcel_holds() {
     let mut front = vec![false; joined.len()];
     front[..2].fill(true);
     let land = placed(&joined, &front, &food);
-    assert_eq!(land.placed.rect.along, (80_000 - 63_175) * 80_000 / 2);
+    assert_eq!(land.placed.rect.along, (80_000 - 65_175) * 80_000 / 2);
 }
 
 #[test]
@@ -868,7 +891,7 @@ fn a_much_larger_parcel_takes_r_centred_in_its_room() {
         &street_first(4),
         &factory("machinery_factory_1"),
     );
-    assert_eq!(land.placed.rect.along, (150_000 - 53_459) * 150_000 / 2);
+    assert_eq!(land.placed.rect.along, (150_000 - 55_459) * 150_000 / 2);
 }
 
 #[test]
@@ -1063,4 +1086,179 @@ fn a_factorys_border_is_the_house_recipes() {
         (out[0].from, out[0].to, out[0].street),
         ([0, 750], [60_000, 750], true)
     );
+}
+
+// The least strip of ground kept between two paved pieces: the land beyond every yard (the pad's
+// tie-in inset), in which the border's hedge stands.
+const GROUND_STRIP_MM: i64 = 2_000;
+
+// The length two rectangles share: their common edge's, `i64::MAX` when they overlap, 0 when they
+// meet at a corner or not at all.
+fn shared(r: [i64; 4], s: [i64; 4]) -> i64 {
+    let common = |k: usize| r[k + 2].min(s[k + 2]) - r[k].max(s[k]);
+    match (common(0), common(1)) {
+        (a, b) if a > 0 && b > 0 => i64::MAX,
+        (0, b) if b > 0 => b,
+        (a, 0) if a > 0 => a,
+        _ => 0,
+    }
+}
+
+// The number of connected parts of `paving`: two rectangles are joined when they share an edge
+// of positive length or overlap; a touching corner joins nothing. Union-find, O(n^2).
+fn paving_parts(paving: &[[i64; 4]]) -> usize {
+    let mut root: Vec<usize> = (0..paving.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    for i in 0..paving.len() {
+        for j in i + 1..paving.len() {
+            if shared(paving[i], paving[j]) > 0 {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a] = b;
+            }
+        }
+    }
+    (0..paving.len()).filter(|&i| find(&mut root, i) == i).count()
+}
+
+// A strip of ground narrower than `GROUND_STRIP_MM` between two paved pieces facing each other
+// (their extents across overlapping), not all paved by others: the first found, else `None`.
+fn narrow_ground(paving: &[[i64; 4]]) -> Option<([i64; 4], [i64; 4])> {
+    for &r in paving {
+        for &s in paving {
+            for k in 0..2 {
+                let o = 1 - k;
+                let (c0, c1) = (r[o].max(s[o]), r[o + 2].min(s[o + 2]));
+                let gap = s[k] - r[k + 2];
+                if c1 <= c0 || gap <= 0 || gap >= GROUND_STRIP_MM {
+                    continue;
+                }
+                let mut strip = [0; 4];
+                (strip[k], strip[k + 2], strip[o], strip[o + 2]) = (r[k + 2], s[k], c0, c1);
+                if !covered(strip, paving) {
+                    return Some((r, s));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The user's rule (2026-12-09, 21.4 "Industry", the yard): a factory's paving is one connected
+/// area that reaches the street at its gates, and no strip of ground narrower than the hedge's
+/// strip lies between two paved pieces; for every form of both pack factories (every rung of the
+/// slope ladder) and their mirrors.
+#[test]
+fn every_form_of_every_factory_is_paved_as_one_area() {
+    for (i, row) in PACK.iter().enumerate() {
+        for f in [pack_factory(i), mirror(&pack_factory(i))] {
+            for byte in 0..=u8::MAX {
+                let form = super::super::PlotForm::from_byte(byte);
+                let Some(layout) = form.and_then(|form| IndustryLayout::of_form(&f, form)) else {
+                    continue;
+                };
+                let mut rects = Vec::new();
+                layout.surfaces(&mut rects);
+                let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+                let name = format!("{} byte {byte}", row.0);
+                assert_eq!(paving_parts(&paving), 1, "{name}: one paved area");
+                assert_eq!(narrow_ground(&paving), None, "{name}: a narrow strip of ground");
+                for dock in layout.docks() {
+                    let gate = [dock.gate[0] - 1, 0, dock.gate[0] + 1, 1];
+                    assert!(covered(gate, &paving), "{name}: the paving at the gate");
+                }
+            }
+        }
+    }
+}
+
+// The pad's convex hull area, mm2: the building box and every surface on the pad (18.3's rule),
+// by the monotone chain in integers.
+fn pad_area(layout: &IndustryLayout, rects: &[super::super::shops::ShopSurface]) -> i128 {
+    let mut points: Vec<[i64; 2]> = corners(layout.building()).to_vec();
+    for s in rects.iter().filter(|s| !s.setback) {
+        points.extend(corners(s.rect));
+    }
+    points.sort_unstable();
+    points.dedup();
+    let cross = |o: [i64; 2], a: [i64; 2], b: [i64; 2]| {
+        i128::from(a[0] - o[0]) * i128::from(b[1] - o[1])
+            - i128::from(a[1] - o[1]) * i128::from(b[0] - o[0])
+    };
+    let chain = |points: &mut dyn Iterator<Item = [i64; 2]>| {
+        let mut half: Vec<[i64; 2]> = Vec::new();
+        for p in points {
+            while half.len() >= 2 && cross(half[half.len() - 2], half[half.len() - 1], p) <= 0 {
+                half.pop();
+            }
+            half.push(p);
+        }
+        half.pop();
+        half
+    };
+    let mut hull = chain(&mut points.iter().copied());
+    hull.extend(chain(&mut points.iter().rev().copied()));
+    let n = hull.len();
+    (0..n)
+        .map(|k| {
+            let (p, q) = (hull[k], hull[(k + 1) % n]);
+            i128::from(p[0]) * i128::from(q[1]) - i128::from(q[0]) * i128::from(p[1])
+        })
+        .sum::<i128>()
+        .abs()
+        / 2
+}
+
+/// The record of round P13n: for every form of both pack factories, `R`, the paved area outside
+/// the building box and under it, the green (unpaved) area of `R` outside the box, the pad's
+/// extent and its hull's area, and the number of paved parts, m2 to the cm2.
+///
+/// `$TEST_BINARY simulation::parcels::plot::industry::tests::factory_yard_record --exact --ignored --nocapture`
+#[test]
+#[ignore = "PARCEL-13 P13n record of the factories' yards"]
+fn factory_yard_record() {
+    let m2 = |a: i128| a as f64 / 1e6;
+    for (i, row) in PACK.iter().enumerate() {
+        let f = pack_factory(i);
+        for byte in 0..=u8::MAX {
+            let form = super::super::PlotForm::from_byte(byte);
+            let Some(layout) = form.and_then(|form| IndustryLayout::of_form(&f, form)) else {
+                continue;
+            };
+            let mut rects = Vec::new();
+            layout.surfaces(&mut rects);
+            let need = layout.need();
+            let k = layout.building();
+            let area = |r: [i64; 4]| i128::from(r[2] - r[0]) * i128::from(r[3] - r[1]);
+            let under = |r: [i64; 4]| {
+                let c = [r[0].max(k[0]), r[1].max(k[1]), r[2].min(k[2]), r[3].min(k[3])];
+                if c[0] < c[2] && c[1] < c[3] { area(c) } else { 0 }
+            };
+            let paved: i128 = rects.iter().map(|s| area(s.rect)).sum();
+            let paved_under: i128 = rects.iter().map(|s| under(s.rect)).sum();
+            let lot = i128::from(need.width) * i128::from(need.depth);
+            let green = lot - area(k) - (paved - paved_under);
+            let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+            eprintln!(
+                "P13N_YARD {} byte {byte} {:?}: R {}x{} paved {:.2} under the box {:.2} green \
+                 {:.2} pad {:?} hull {:.2} parts {} surfaces {}",
+                row.0,
+                form.map(|f| (f.walk(), f.step())),
+                need.width,
+                need.depth,
+                m2(paved - paved_under),
+                m2(paved_under),
+                m2(green),
+                super::price::generated_pad(&layout),
+                m2(pad_area(&layout, &rects)),
+                paving_parts(&paving),
+                rects.len(),
+            );
+        }
+    }
 }
