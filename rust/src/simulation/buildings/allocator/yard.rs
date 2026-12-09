@@ -418,6 +418,15 @@ impl BuildingAllocator {
             .collect()
     }
 
+    /// Queues the border of the building at `building_idx` on its generated plot to be laid
+    /// again (its removal, then its border, as a level change does): a road edit moved the
+    /// frontage its border was laid with (`docs/parcels.md` section 21.3, step 8, round P13k).
+    /// `O(1)`.
+    pub(crate) fn queue_border_again(&mut self, building_idx: usize, zone_cell_m: f32) {
+        self.queue_yard_removal(building_idx);
+        self.queue_yard(building_idx, zone_cell_m);
+    }
+
     // Queues the removal of a zoned building's yard. SimCore ignores a yard it laid no hedge for.
     pub(super) fn queue_yard_removal(&mut self, building_idx: usize) {
         if let Some(building) = self.buildings.get(building_idx)

@@ -260,8 +260,9 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
             for w in cover.windows(2) {
                 assert!(
                     w[1] - w[0] <= 1.0 + 1e-3 || refused(w[0], w[1]),
-                    "{name}: built id {id} edge {i} gap at {}",
-                    w[0]
+                    "{name}: built id {id} edge {i} of {length} gap from {} to {}; polygon {polygon:?}; cover {cover:?}",
+                    w[0],
+                    w[1]
                 );
             }
             for w in on.windows(2) {
@@ -588,6 +589,330 @@ fn a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house() {
             &format!("mixed {s}"),
         );
     }
+}
+
+// An asset reload (`docs/parcels.md` 21.15 path 5): every standing plot made again and every
+// border laid again, by ascending id; published.
+pub(super) fn reload(core: &mut SimCore) {
+    let registry = &core.allocator.registry;
+    let entries: Vec<_> = (registry.qualified_ids())
+        .map(|id| {
+            let entry = registry.get(id).unwrap();
+            (
+                entry.pack_id.clone(),
+                entry.manifest.clone(),
+                entry.asset_dir.clone(),
+            )
+        })
+        .collect();
+    core.replace_asset_registry(entries);
+    core.adopt_pending_cell_lots();
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+}
+
+// The index of the building of `handle`, while it stands.
+fn index_of(core: &SimCore, handle: u64) -> Option<usize> {
+    (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
+}
+
+// The yard key, the built parcel's polygon and its frontage as the roads give it now, of the
+// house at `index` on its generated plot.
+fn border_of(core: &SimCore, index: usize) -> ((u64, u32), Vec<Point>, Vec<bool>) {
+    let b = &core.allocator.buildings[index];
+    let LandKind::Built(id) = b.parcel_id.kind() else {
+        panic!("a house on a built parcel");
+    };
+    let polygon = core.parcels.built().get(id).unwrap().polygon.clone();
+    let mut front = Vec::new();
+    frontage_of(&core.parcels, &polygon, &mut front);
+    ((b.parcel_id.raw(), b.build_generation), polygon, front)
+}
+
+// The place of the hedge module `p` against edge `i` of `polygon`: along it from its start and
+// left of it (inside), metres, when it runs with the edge.
+fn against_edge(polygon: &[Point], i: usize, p: &AuthoredPlant) -> Option<(f64, f64, f64)> {
+    let m = |q: Point| [q[0] as f64 / 1000.0, q[1] as f64 / 1000.0];
+    let (a, c) = (m(polygon[i]), m(polygon[(i + 1) % polygon.len()]));
+    let d = [c[0] - a[0], c[1] - a[1]];
+    let length = (d[0] * d[0] + d[1] * d[1]).sqrt();
+    let u = [d[0] / length, d[1] / length];
+    let yaw = f64::from(p.yaw);
+    if (yaw.cos() * u[0] - yaw.sin() * u[1]).abs() < 0.97 {
+        return None;
+    }
+    let q = [f64::from(p.x) - a[0], f64::from(p.z) - a[1]];
+    Some((q[0] * u[0] + q[1] * u[1], u[0] * q[1] - u[1] * q[0], length))
+}
+
+// Every hedge module standing, as plants with their cells.
+fn standing_hedge(core: &SimCore) -> Vec<(VegetationCell, AuthoredPlant)> {
+    let mut out = Vec::new();
+    for cell in core.vegetation_edits.sorted_cells() {
+        for plant in core.vegetation_edits.cell(cell).1 {
+            if crate::nodes::simulation_node::vegetation_api::is_hedge(plant) {
+                out.push((cell, *plant));
+            }
+        }
+    }
+    out
+}
+
+// Publishes what a road edit left: the book and the lots adopted, the yards and the entrances.
+fn publish_edit(core: &mut SimCore) {
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+    core.adopt_pending_cell_lots();
+    core.publish_pending_building_site_changes();
+}
+
+/// Round P13k, defect 3 (21.15's road that meets a side line): the house block's north street
+/// bulldozed beside its north-east corner house, which is attached to the east street: the
+/// removal does not move its attachment, and its north edge, no longer a street side, moves its
+/// row from 750 mm in onto the line; every border whole; the hedges the same after a save and a
+/// load.
+#[test]
+fn a_side_street_removed_moves_the_corner_houses_row_onto_its_line() {
+    let mut core = painted_town();
+    let handles = [build(&mut core, HOUSE, [-56.0, -56.0])];
+    check_borders(&core, "built");
+    let before: Vec<_> = (handles.iter())
+        .map(|&h| {
+            let i = index_of(&core, h).unwrap();
+            let b = &core.allocator.buildings[i];
+            (
+                border_of(&core, i).2,
+                (b.edge_idx, b.side, b.frontage_t.to_bits()),
+            )
+        })
+        .collect();
+    let north = crate::simulation::parcels::book::tests::edge_between(
+        &core,
+        (-150.0, -50.0),
+        (-50.0, -50.0),
+    );
+    assert!(
+        core.bulldoze_road_edge_for_test(north),
+        "the north street bulldozed"
+    );
+    publish_edit(&mut core);
+    let mut moved = 0;
+    for (k, &handle) in handles.iter().enumerate() {
+        let Some(index) = index_of(&core, handle) else {
+            continue;
+        };
+        let (key, polygon, front) = border_of(&core, index);
+        let b = &core.allocator.buildings[index];
+        let attachment = (b.edge_idx, b.side, b.frontage_t.to_bits());
+        let laid = core.vegetation_edits.yard_record(key)[0]
+            .cloned()
+            .unwrap_or_default();
+        // the edges that were street sides and are side lines now (a curb return's chords
+        // under a metre lay nothing)
+        let long = |i: usize| {
+            let (a, c) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+            ((c[0] - a[0]) as f64).hypot((c[1] - a[1]) as f64) >= 3000.0
+        };
+        for i in (0..polygon.len()).filter(|&i| before[k].0[i] && !front[i] && long(i)) {
+            let at = |line: f64| {
+                (laid.iter())
+                    .filter_map(|(_, p)| against_edge(&polygon, i, p))
+                    .filter(|&(t, left, length)| {
+                        (left - line).abs() <= 0.05 && t >= 0.0 && t <= length
+                    })
+                    .count()
+            };
+            eprintln!(
+                "P13K road: house {k} edge {i}: attachment kept {}, modules on the line {}, 750 mm in {}",
+                attachment == before[k].1,
+                at(0.0),
+                at(0.75)
+            );
+            assert_eq!(at(0.75), 0, "house {k} edge {i}: no row left 750 mm in");
+            assert!(at(0.0) > 0, "house {k} edge {i}: its row on the line");
+            moved += usize::from(attachment == before[k].1);
+        }
+    }
+    assert!(moved > 0, "the corner house's attachment stayed");
+    check_borders(&core, "the side street removed");
+    let path = temp("p13k-road");
+    let loaded = save_and_load(&mut core, &path);
+    std::fs::remove_file(path).unwrap();
+    assert_hedges_equal(&core, &loaded, "p13k road");
+}
+
+/// Round P13k, defect 4 (21.15's border the player cut): a module the player removed from the
+/// middle of a house's side or rear row stays removed when the border is laid again (an asset
+/// reload, twice), no row is laid beside what is left of that edge, and every hedge module
+/// standing belongs to a yard record; the hedges the same after a save and a load.
+#[test]
+fn a_border_the_player_cut_stays_cut_when_it_is_laid_again() {
+    use crate::nodes::simulation_node::vegetation_api::{plant_at, remove_target};
+    let mut core = painted_town();
+    let [at] = row_of(&core, [-100.0, -100.0], [HOUSE]).expect("a house parcel");
+    let handle = build(&mut core, HOUSE, at);
+    let index = index_of(&core, handle).unwrap();
+    let (key, polygon, front) = border_of(&core, index);
+    let laid = core.vegetation_edits.yard_record(key)[0].cloned().unwrap();
+    // a module in the middle of a side or rear row, at least 3 m from its edge's ends
+    let (edge, cut) = (0..polygon.len())
+        .filter(|&i| !front[i])
+        .find_map(|i| {
+            (laid.iter()).find_map(|(_, p)| {
+                let (t, left, length) = against_edge(&polygon, i, p)?;
+                (left.abs() <= 0.05 && t >= 3.0 && t <= length - 3.0).then_some((i, *p))
+            })
+        })
+        .expect("a side or rear row");
+    core.allocator
+        .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
+    let (target, _) = plant_at(&core, Vector2::new(cut.x, cut.z)).expect("the module");
+    assert_eq!(target.plant, cut, "the player picks the module");
+    assert!(remove_target(&mut core, target), "the player cuts it");
+    // the modules running with the cut edge within `YARD_SHARE_M` of its line
+    let beside = |core: &SimCore| -> Vec<(VegetationCell, AuthoredPlant)> {
+        let mut out: Vec<_> = (standing_hedge(core).into_iter())
+            .filter(|(_, p)| {
+                against_edge(&polygon, edge, p).is_some_and(|(t, left, length)| {
+                    left.abs() < 2.5 && t >= -0.6 && t <= length + 0.6
+                })
+            })
+            .collect();
+        out.sort_by_key(|(c, p)| (c.x, c.z, p.x.to_bits(), p.z.to_bits()));
+        out
+    };
+    let left = beside(&core);
+    for step in ["reloaded", "reloaded twice"] {
+        reload(&mut core);
+        assert_eq!(
+            beside(&core),
+            left,
+            "{step}: the cut edge as the player left it"
+        );
+        let records = hedges(&core).0;
+        let recorded: std::collections::BTreeSet<_> = records
+            .iter()
+            .flat_map(|(_, m)| m.iter().copied())
+            .collect();
+        let unrecorded = (hedges(&core).1.iter())
+            .filter(|m| !recorded.contains(m))
+            .count();
+        assert_eq!(
+            unrecorded, 0,
+            "{step}: every hedge module standing is a yard's"
+        );
+    }
+    let path = temp("p13k-cut");
+    let loaded = save_and_load(&mut core, &path);
+    std::fs::remove_file(path).unwrap();
+    assert_hedges_equal(&core, &loaded, "p13k cut");
+}
+
+/// Round P13k, defect 5 (21.15's authored neighbour within 2.5 m): an authored yard's hedge (a
+/// zoning lot's yard event, laid by `plan_row` as every authored yard's) standing 1 m outside a
+/// house parcel's side or rear line when the house is built: the house's row leaves the net's
+/// gap beside it, one hedge on the line while both stand; when the authored yard goes, the gap
+/// is laid by the same event path; every border whole; the hedges the same after a save and a
+/// load.
+#[test]
+fn an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap() {
+    use crate::assets::asset::YardHedgeKind;
+    use crate::simulation::buildings::allocator::yard::{YardEvent, YardHedgeRowWorld};
+    let mut core = painted_town();
+    let [at] = row_of(&core, [-100.0, -100.0], [HOUSE]).expect("a house parcel");
+    // the house's parcel and its longest side or rear edge, read from a first build
+    let handle = build(&mut core, HOUSE, at);
+    let (_, polygon, front) = border_of(&core, index_of(&core, handle).unwrap());
+    remove(&mut core, handle);
+    let m = |q: Point| Vector2::new(q[0] as f32 / 1000.0, q[1] as f32 / 1000.0);
+    let n = polygon.len();
+    let edge = (0..n)
+        .filter(|&i| !front[i])
+        .max_by_key(|&i| {
+            let d = [
+                polygon[(i + 1) % n][0] - polygon[i][0],
+                polygon[(i + 1) % n][1] - polygon[i][1],
+            ];
+            d[0] * d[0] + d[1] * d[1]
+        })
+        .unwrap();
+    let (a, c) = (m(polygon[edge]), m(polygon[(edge + 1) % n]));
+    let u = (c - a).normalized();
+    // 1 m outside the line (right of it: the polygon is counter-clockwise), its middle 8 m
+    let out = Vector2::new(u.y, -u.x);
+    let middle = (a + c) * 0.5 + out * 1.0;
+    let authored = (LandId::from_raw(0x5EED).raw(), 0);
+    assert!(matches!(
+        LandId::from_raw(authored.0).kind(),
+        LandKind::Zoning(_)
+    ));
+    core.allocator.pending_yards.push(YardEvent::Placed {
+        key: authored,
+        hedge: Some(YardHedgeKind::Low),
+        rows: vec![YardHedgeRowWorld {
+            from: middle - u * 4.0,
+            to: middle + u * 4.0,
+            join_from: true,
+            join_to: true,
+        }],
+        planting: Vec::new(),
+    });
+    core.publish_pending_building_site_changes();
+    let neighbour = core.vegetation_edits.yard_record(authored)[0].map_or(0, Vec::len);
+    assert!(neighbour >= 7, "the authored hedge laid: {neighbour}");
+    let handle = build(&mut core, HOUSE, at);
+    let index = index_of(&core, handle).unwrap();
+    let (key, polygon, _) = border_of(&core, index);
+    let on_line = |core: &SimCore| {
+        let laid = core.vegetation_edits.yard_record(key)[0]
+            .cloned()
+            .unwrap_or_default();
+        (laid.iter())
+            .filter_map(|(_, p)| against_edge(&polygon, edge, p))
+            .filter(|&(t, left, length)| left.abs() <= 0.05 && t >= 0.0 && t <= length)
+            .count()
+    };
+    let gapped = on_line(&core);
+    // one hedge on the line while both stand: no module of the house's row within the authored
+    // row's span, less half a module at each end
+    let span = |core: &SimCore| {
+        let laid = core.vegetation_edits.yard_record(authored)[0]
+            .cloned()
+            .unwrap_or_default();
+        (laid.iter())
+            .filter_map(|(_, p)| against_edge(&polygon, edge, p).map(|(t, ..)| t))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
+                (lo.min(t), hi.max(t))
+            })
+    };
+    let (lo, hi) = span(&core);
+    let doubled = (core.vegetation_edits.yard_record(key)[0]
+        .into_iter()
+        .flatten())
+    .filter_map(|(_, p)| against_edge(&polygon, edge, p))
+    .filter(|&(t, left, _)| left.abs() <= 0.05 && t > lo + 0.5 && t < hi - 0.5)
+    .count();
+    assert_eq!(
+        doubled, 0,
+        "no module beside the authored hedge while it stands"
+    );
+    core.allocator
+        .pending_yards
+        .push(YardEvent::Removed(authored));
+    core.publish_pending_building_site_changes();
+    let closed = on_line(&core);
+    eprintln!(
+        "P13K authored: the house's modules on the line {gapped} beside the hedge, {closed} after it went"
+    );
+    assert!(closed >= gapped + 7, "the gap laid: {gapped} then {closed}");
+    check_borders(&core, "the authored hedge gone");
+    let path = temp("p13k-authored");
+    let loaded = save_and_load(&mut core, &path);
+    std::fs::remove_file(path).unwrap();
+    assert_hedges_equal(&core, &loaded, "p13k authored");
 }
 
 // A blank world with one street along x from -80 to 80 m, its north side zoned by two frontage
