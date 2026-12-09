@@ -233,15 +233,9 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     let [_, indices, ..] = generated(core);
     // rebuild path 3: an asset reload makes every shop's plot again at registration, and its
     // pose, site, entrance and way again, to the bit
-    // round P13d's border on every generated plot, the shops' among the houses' (before the
-    // reload: a reload lays every border again in another order, and where two rows meet end to
-    // end on one line the joint may leave a hole under a module's length, 21.16)
-    // (not with one gate: the grocery's deeper plot then stands on a parcel whose back has an
-    // edge of 1.2 m, where the corner joint of round P13d's border leaves 1.4 m between module
-    // centres; the border's rule and its check are not this round's, `docs/parcels.md` 21.20)
-    if joined.is_none() {
-        super::border_cases::check_borders(core, "the shops' town");
-    }
+    // round P13d's border on every generated plot, the shops' among the houses', before the
+    // reload and after it, which lays every border again in another order (round P13k)
+    super::border_cases::check_borders(core, "the shops' town");
     let before = plot_products(core, &indices);
     let registry = &core.allocator.registry;
     let entries: Vec<_> = (registry.qualified_ids())
@@ -260,6 +254,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     core.publish_parking_sites();
     assert_eq!(generated(core)[1], indices, "the reload");
     assert_eq!(plot_products(core, &indices), before, "the reload");
+    super::border_cases::check_borders(core, "the shops' town reloaded");
     let mut shops = Vec::new();
     for index in indices {
         let asset = core.allocator.buildings[index].asset_id.clone();
@@ -347,6 +342,31 @@ fn a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them() {
         "the kiosk's stock at its kerb"
     );
     assert_eq!(one, eight, "1 and 8 workers");
+}
+
+/// Round P13k, defect 1 (21.20's corner joint at a short edge): the grocery, the pharmacy and the
+/// food factory set in their one-gate form on the painted town, whose deeper plots stand on
+/// parcels with an edge of about 1.2 m at the back, keep every border whole, before and after an
+/// asset reload.
+#[test]
+fn the_border_closes_its_corners_at_a_short_back_edge() {
+    use crate::simulation::parcels::plot::Walk;
+    let mut town = GrowthScenario::painted_town();
+    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+        .unwrap_or_else(|error| panic!("{error}"));
+    town.core.replace_asset_registry(entries);
+    let core = &mut town.core;
+    let form = Some((Walk::Joined, 0));
+    let food = super::generated_industry_cases::FACTORIES[1];
+    force_in(core, food, LandUse::IndustrialLow, form);
+    for asset in [SHOPS[3], SHOPS[2]] {
+        force_in(core, asset, LandUse::CommercialLow, form);
+    }
+    core.adopt_pending_cell_lots();
+    core.publish_pending_building_site_changes();
+    super::border_cases::check_borders(core, "one gate");
+    super::border_cases::reload(core);
+    super::border_cases::check_borders(core, "one gate, reloaded");
 }
 
 /// Round P13t, bars P13t-3 and P13t-4 in the running game: the grocery, the pharmacy and the food

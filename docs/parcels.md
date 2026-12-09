@@ -13061,7 +13061,9 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      corners. Each row is laid by `plan_row` with the `YARD_SHARE_M` net against a hedge alongside,
      the border's own rows aside, and a hedge on the row's own line counted only within a quarter
      of a module (`plan_row_beside`: a row meeting a neighbour's end to end at a corner overlaps
-     its corner fill instead of leaving a gap).
+     its corner fill instead of leaving a gap). A border row's end joins only a hedge on its own
+     half of the row (round P13k): a row shorter than two snaps, such as a 1.2 m edge between
+     collinear edges, never has both ends close on one point.
    - **At removal** a yard's modules standing on a side or rear line of a standing built parcel
      with a generated plot (a module's centre within 5 cm of that parcel's edge, running with it,
      within its extent; read from the standing neighbours, since the removed parcel has left the
@@ -13070,6 +13072,21 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      hedge stands on a shared line, built and removed in any order, with no state beyond the yard
      records. A house laying its border again hands nothing to itself. Today's `YARD_SHARE_M`
      test in `plan_row` stays as the net against an authored neighbour's hedge.
+   - **A border laid again** (its building standing: a level change, an asset reload, a road
+     edit, a neighbour's hedge gone) keeps what the player cut (round P13k): every recorded
+     module of an edge with a module the player removed stays recorded, standing or not, and
+     nothing is laid on that edge until the building is rebuilt; the other edges go and are laid
+     again, never beside a surviving module (the `YARD_SHARE_M` net). A removal whose building
+     went keeps today's all-or-nothing rule.
+   - **A hedge gone beside a border** (a yard removed with its building, an authored one or a
+     border's own rows, round P13k): the standing houses on generated plots whose rows one of
+     its modules stood beside (running with an edge's row line, within `YARD_SHARE_M` across it
+     and within the edge's extent, where the net took a module) lay their borders again, so the
+     net's gap closes when the hedge that made it goes.
+   - **A road edit's frontage** (round P13k): the houses on generated plots on the blocks the
+     road edits changed (`ParcelBook::take_road_changed_blocks`) whose records hold a module on
+     an edge's line where the edge is frontage now, or on its street line where it is not, lay
+     their borders again, whether or not their attachment moved.
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
@@ -13079,13 +13096,16 @@ placement, each one pose and one site solve (round P13s); step 8 is `O(n k + s l
 the `k` edges of the neighbours found and the `s` overlaps (each edge is tested against every
 neighbour edge; both are small), with `O(c log B)` for the index's `c` cells, `O(b s n)` for the
 frontage against the `b` blocks under the parcel, the rows' cut today's `O(L / 0.25 x V)` a row
-and one `plan_row` a row; a removal's hand-over `O(m k)` for its `m` modules;
+and one `plan_row` a row; a removal's hand-over `O(m k)` for its `m` modules, and the
+cut edges' `O(m n)`; a hedge gone beside borders `O(c log B)` to find the parcels near its modules
+and `O(m n)` tests each; a road edit's frontage `O(1)` with no block changed, else the parcels on
+the changed blocks, each its frontage and `O(m n)` tests;
 every other step `O(1)`. No search but step 1's, no retry but the ladder's bounded rungs. Growth
 runs step 1 for each candidate, as today, and the ladder where its first rung is refused for the
 slope; steps 2 to 7 run for the chosen asset at placement and at a load; step 8 at a
-placement, a removal, a level change, an undo, an asset reload and a road edit that moved the
-house's attachment, never in a tick or a frame; a load restores the saved records and plans
-nothing.
+placement, a removal, a level change, an undo, an asset reload, a road edit that moved the
+house's attachment or its frontage, and a hedge's removal beside it, never in a tick or a frame;
+a load restores the saved records and plans nothing.
 
 **Floats.** Three reads (the model's box and the door, above, and step 6's walls, rounded to the
 millimetre) and one conversion out:
@@ -14780,8 +14800,9 @@ The realism record's houses picked by a hash among those that fit, not by growth
 attachment leaves that row as laid. A house whose border the player cut keeps the rest when it is
 refreshed (today's all-or-nothing removal), so a refresh can lay a second row beside the remainder.
 An authored neighbour's hedge within 2.5 m keeps the net's gap on the generated house's line, and
-when that neighbour goes the gap stays (the hand-over reads lines exactly). The fence, garage and
-yard props wait for models. The front gap stays 6 m (the recommendation above).
+when that neighbour goes the gap stays (the hand-over reads lines exactly). *Answered by round
+P13k ([21.24](#2124-as-built-round-p13k)): defects 3, 4 and 5.* The fence, garage and yard props
+wait for models. The front gap stays 6 m (the recommendation above).
 
 ### 21.16 As built: round P13e2
 
@@ -14999,7 +15020,8 @@ which lays every border again in another order, the kiosk's rear row met the bar
 on one line and left a 0.19 m hole at the joint (centres 1.188 m apart; the join of `plan_row`,
 round P13d's "joints meeting neighbours' rows laid in another order").
 
-**Left.** The joint hole after a reload (above). The slope limits along the street (decided for
+**Left.** The joint hole after a reload (above; *answered by round P13k,
+[21.24](#2124-as-built-round-p13k), defect 2*). The slope limits along the street (decided for
 review 5). The hair salon's proofs in the game (not in the frozen pack; its plot was proven by
 round P13e1's geometry only).
 
@@ -15739,7 +15761,8 @@ docked one, four used by no ladder: own gates at longer runs), so a forced form 
 expansion; about 4 sites more an asset. (6) No level change of a shop or factory is tested: the
 frozen pack has no level-2 shop or factory (the path is the house's, by `layout_need`).
 
-**Left.** The border's 1.2 m corner hole (above, for the border's owner). A level change and a road
+**Left.** The border's 1.2 m corner hole (above, for the border's owner; *answered by round
+P13k, [21.24](#2124-as-built-round-p13k), defect 1*). A level change and a road
 edit beside a shop or factory in one gate are covered by the shared paths, not by a test of their
 own. The demand pass's supply rows propose the first rung's door (as for houses).
 
@@ -16267,3 +16290,121 @@ save and load.
 
 **Left.** The dwelling doors made real (above). The row's slope limits across are a point or two
 under the authored lots'.
+
+### 21.24 As built: round P13k
+
+**Status (round P13k, 2026-12-09, branch `parcel-13k`): built, for review.** The five defects of
+the border hedge that rounds P13d, P13e2 and P13t recorded are closed, each reproduced by a test
+that fails on the branch point (`parcel` at `e323c5c74`) and passes after. Authored yards keep
+their rows to the bit (the joint rule below applies to border rows only; the other two paths do
+nothing where no generated plot stands); the save's format is unchanged (only the yard records,
+as saved today). Paths are under `rust/src/`.
+
+**The defects, their causes and fixes.**
+
+1. *The 1.4 m gap at a 1.2 m edge* (21.20). The "1.2 m edge" is not a notch: it is a vertex
+   between two collinear edges at the back of a joined plot (the one-gate grocery's parcel,
+   `[90146, -65500] -> [134500, -65500] -> [135702, -65500]`), and the border lays a row on each
+   edge. Cause: the short row's two ends were each joined by `hedge_join` within its 1.25 m snap,
+   and the far end found the first row's end face 1.202 m behind it, so both ends closed on one
+   point and the row became one module where two stood, leaving 0.4 m bare between module faces.
+   Fix: a border row's end joins only a hedge strictly on its own half of the row
+   (`placement.rs` `plan_row_beside`, `hedge_join`'s `half`); authored yards and the hedge tool
+   keep the joint as it was. Test: `generated_shop_cases.rs`
+   `the_border_closes_its_corners_at_a_short_back_edge` (the three one-gate plots set, every
+   border checked before and after an asset reload); the town test's skip is removed.
+2. *The 0.19 m hole after an asset reload* (21.16). A consequence of defect 1, fixed once: the
+   kiosk's rear row and the barber's are the same line split by the barber's 1.2 m collinear
+   edge; laid again in ascending id, the long row's end snapped across the short edge to the
+   neighbour's face and the short row collapsed onto it, leaving 1.188 m between module centres
+   (built id 17 edge 0 on the branch point). Test: the shops' town test
+   (`a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them` and the one-gate run)
+   checks every border before and after its reload; it fails on the branch point at the reload.
+3. *A road that meets a side line* (21.15). Cause: the border is laid again only when the road
+   edit moves the house's attachment or front verges (`rederive_parcel_attachments`), but a
+   frontage edge's row stands 750 mm in by the frontage read when it was laid, and a road that
+   comes to or goes from a side line changes that frontage alone. Fix: the parcel book keeps the
+   keys of the blocks its road updates changed (`ParcelBook::take_road_changed_blocks`, taken once
+   at each adoption, cleared at a load); `yard_border::follow_frontage` (called from
+   `adopt_parcel_book`) reads the built parcels on those blocks, and each house on a generated
+   plot whose record holds a module on an edge's line where the edge is frontage now, or 750 mm
+   in where it is not, is queued to lay its border again (`BuildingAllocator::queue_border_again`,
+   its removal then its border, as a level change). Test: `border_cases.rs`
+   `a_side_street_removed_moves_the_corner_houses_row_onto_its_line` (the house block's
+   north-east corner house, attached to the east street; the north street bulldozed; its
+   attachment unchanged; its north row moved from 750 mm in onto the line; borders whole; the
+   hedges equal after a save and a load).
+4. *A border the player cut* (21.15). Cause: a refresh (a level change, an asset reload, a road
+   edit) removed a yard's hedge all or nothing, so a border with one module cut was left whole
+   and unrecorded while the border was laid again on its line. Fix (`yard_border::keep_cut`, from
+   `placement.rs` `remove_yard`): while the building stands, every recorded module of an edge with
+   a module the player removed stays recorded, standing or not; `lay_border` lays nothing on such
+   an edge and records the kept modules with the new ones; the other edges go and are laid
+   again, never beside a surviving module (the net). What the player cut stays cut until the
+   building is rebuilt. The yard records allow exactly this: a record lists what the yard laid,
+   so a module recorded and not standing is one the player removed; nothing else is known, so a
+   cut edge is kept whole rather than partly re-laid. A removal whose building went keeps today's
+   all-or-nothing rule. Test: `a_border_the_player_cut_stays_cut_when_it_is_laid_again` (a
+   module cut from the middle of a house's side or rear row through the player's own removal,
+   `plant_at` and `remove_target`; two asset reloads; the cut edge's hedge as the player left it,
+   every standing module recorded; the hedges equal after a save and a load).
+5. *An authored neighbour's hedge within 2.5 m* (21.15). Cause: the `YARD_SHARE_M` net skips a
+   border module beside a standing parallel hedge, which is right while both stand, but nothing
+   lays the module when that hedge goes, since the hand-over reads exactly shared lines only.
+   Fix (`yard_border::lay_gaps_beside`, from `remove_yard`): when a yard's hedge goes with its
+   building (an authored yard, or a border's own rows), each standing house on a generated plot
+   whose rows one of its modules stood beside (running with an edge's row line, within
+   `YARD_SHARE_M` across it, within the edge's extent) lays its border again by the refresh path;
+   nothing while the removed yard's building stands. Test:
+   `an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap` (an authored yard's row,
+   by a zoning lot's yard event, 1 m outside a house parcel's rear line; no house module beside
+   it while both stand; 37 of the line's modules then 45 when it goes; borders whole; the
+   hedges equal after a save and a load).
+
+**The border check's tolerances, unchanged** (`border_cases.rs` `check_borders`): centres at most
+a module (1.0 m, 1 mm slack) apart along a side or rear edge; the ends within 1.6 m of its corners;
+a module on the line within 5 cm across, running with it at |cos| 0.97; cover by a hedge within
+`YARD_SHARE_M` + 5 cm across; edges under 1 m hold none; two modules within a quarter module in
+one record; street rows 750 mm in within 5 cm, an opening over 1 m with paving within 1.6 m of its
+middle; no module within 0.6 m of the paving (1 mm slack); a gap where `authored_clear` refuses the
+module at its middle. Its gap message now names both ends of the gap and the polygon.
+
+**Cost.** Border work only at the events above, for the parcels they touch: a refresh's cut edges
+`O(m n)`; a hedge gone `O(c log B)` to find the parcels near its modules and, for each, its frontage
+and `O(m n)` tests; a road edit's frontage `O(1)` with no block changed, else the parcels on the
+changed blocks with their frontage and `O(m n)` tests of each record. Nothing in a tick or a frame;
+an idle publication plans nothing (asserted by round P13d's row test, which passes unchanged).
+
+**Proofs** (fresh, 2026-12-09, debug test build of this branch). The five tests above fail on the
+branch point's code with this round's tests (1: built id 1 edge 1, a gap from 0 to 1.402 m; 2: the
+shops' town after its reload, built id 17 edge 0, 1.188 m; 3: the north row still 750 mm in; 4:
+the cut edge's hedge changed by the reload, its remainder unrecorded; 5: 37 modules on the line
+before and after) and pass on the branch. `cargo test --lib`: 4,159 passed, 0 failed, 347 ignored
+(317 s); no existing expectation changed. Round P13b's probe `site_source_products` (`$TEST_BINARY
+--ignored --exact nodes::sim::core::scenario::site_source_cases::site_source_products
+--nocapture`, 47 s) on the branch point's code and on this branch: all 126 digests equal (the cell
+town, the painted town, the zoned city and the populated day, 1 and 8 workers; the yards among
+them), so authored yards and every border the towns grow are unchanged to the bit. `cargo clippy
+--all-targets` gives the branch point's warning set; `cargo doc --no-deps` no `missing_docs`. The
+Godot tests that load a parcel town were not run this round (below).
+
+**Decided for review.** (1) The joint's own-half rule for border rows only: authored yards and the
+hedge tool keep today's joint, so their rows stay to the bit; the rule is right for them too, and
+extending it is one argument. (2) Collinear edges kept as separate rows: merging them into one
+row was the other fix for defects 1 and 2; it changes every joined plot's border and was not
+needed once the joint keeps to its half. (3) The road edit's path reads the book's changed blocks
+(a list the book keeps and hands over once, not saved) and the frontage stated by each record's
+modules; the other option, laying again every house the edit's attachment repair visits, costs
+the edit's 512 m chunks and moves plants at every house there. (4) A cut edge kept whole, the
+player's cut never laid again by a refresh; the other option, laying the cut edge's stretches
+whose modules all stand, needs the stretch a module was laid in, which the records do not hold.
+(5) A hedge gone lays again the whole border of each house it stood beside (the refresh path, its
+joints may move a little), not only the missing modules.
+
+**Left.** The Godot tests that load a painted town or a parcel save (`road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`) were not run:
+the round's worktree has no LFS content and no imported project, and the coordinator's gate runs
+them on the merged tree. The mirror of defect 5, an authored yard placed after a generated
+house keeping the net's gap when the house goes, is the authored yard's rule and unchanged. A
+removal whose building went keeps today's all-or-nothing rule, so a house the player cut is
+bulldozed with its whole hedge left standing as the player's.

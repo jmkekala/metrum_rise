@@ -127,6 +127,9 @@ struct Contents {
     lines: FrontageLines,
     built: BuiltParcels,
     free: FreeParcels,
+    // the keys of the blocks the store's updates changed since the last take, for the border
+    // of a generated plot whose frontage a road edit moved (round P13k)
+    road_changed: Vec<u64>,
 }
 
 impl Contents {
@@ -134,6 +137,7 @@ impl Contents {
     // builds then check the store and the cache against blocks and cuts from nothing.
     fn after_update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem, world: &WorldFrame) {
         (self.free).after_roads(&self.store, &self.lines, &self.built, world);
+        (self.road_changed).extend_from_slice(self.store.changed_keys());
         #[cfg(all(test, debug_assertions))]
         {
             let want = check_store(&self.store, graph, roadbed, world);
@@ -150,6 +154,7 @@ impl Contents {
             lines,
             built,
             free,
+            ..
         } = self;
         free.after_lines(keys, store, lines, built, world);
         #[cfg(all(test, debug_assertions))]
@@ -279,6 +284,7 @@ impl ParcelBook {
                 lines: FrontageLines::new(world),
                 built: BuiltParcels::default(),
                 free: FreeParcels::new(world),
+                road_changed: Vec::new(),
             }),
             job: None,
             marks: RebuiltOwners::default(),
@@ -574,6 +580,20 @@ impl ParcelBook {
         self.contents_mut().free.take_changes()
     }
 
+    /// The keys of the blocks the road edits made new or changed since the last call (each
+    /// once a call, ascending, without repeats), for the borders of generated plots whose
+    /// frontage moved (`docs/parcels.md` section 21.3, step 8, round P13k); the list is
+    /// emptied. Empty while a job holds the contents. `O(k log k)` for the `k` keys.
+    pub fn take_road_changed_blocks(&mut self) -> Vec<u64> {
+        let Some(contents) = self.contents.as_mut() else {
+            return Vec::new();
+        };
+        let mut keys = std::mem::take(&mut contents.road_changed);
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+
     /// Records a built parcel (round G1's placement; hand-made parcels in round W2's tests) and
     /// returns its id: the painted blocks whose land it shares area with are cut again at once,
     /// with it kept (section 9). Adopt first. `O(k (log B + v n))` to find its blocks, and
@@ -762,9 +782,12 @@ impl ParcelBook {
             lines,
             built,
             free,
+            road_changed,
         } = contents;
         free.after_load(&keys, store, lines, built, &world);
         free.take_changes();
+        // a load lays no border: the saved yard records hold the hedges
+        road_changed.clear();
         #[cfg(all(test, debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
     }
