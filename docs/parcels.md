@@ -13566,7 +13566,7 @@ the two tests and eight probes added; no expectation changed), `simulation::parc
 `PARCEL-27` (G).
 
 
-### 20.NN As built: round S1
+### 20.25 As built: round S1
 
 **Status (round S1, 2026-12-09 night, branch `parcel-split-s1` from `parcel` `d37e59e68`, for
 review).** Fixes A, D, E and F of 20.24 built, one commit each, each with a test on the town's
