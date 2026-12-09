@@ -7,7 +7,7 @@
 //! street, `b` back from its street line.
 
 use super::super::court::Court;
-use super::super::shops::ShopSurface;
+use super::super::shops::{SETBACK_RUN_MM, ShopSurface};
 use super::super::{BAND_CLEARANCE_MM, DriveSide, PlotForm, SIDE_GAP_MM, WALK_WIDTH_MM};
 use super::{RowInputs, RowRefusal};
 use crate::assets::SiteSurfaceMaterial;
@@ -153,6 +153,10 @@ impl RowLayout {
             columns: self.columns,
             rows: self.rows,
             front_gap: self.front_gap(),
+            // the court's first form (round P13t): the least setback run, the aisle's own
+            // Driveway on the street (a row's court has one aisle, so one gate)
+            run: SETBACK_RUN_MM,
+            lane: None,
         }
     }
 
