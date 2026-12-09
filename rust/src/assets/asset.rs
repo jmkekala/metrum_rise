@@ -9,6 +9,7 @@
 mod appearance;
 mod building;
 mod character;
+mod doors;
 pub(crate) mod geometry;
 mod model;
 pub(crate) mod passage;
@@ -24,6 +25,7 @@ pub use building::{
     BuildingData, BuildingExtractorData, BuildingFieldData, CornerSide, PlacementMode, ZoneClass,
 };
 pub use character::{ArchetypeFamily, CharacterData, SkinVariant};
+pub use doors::{DOOR_WALL_TOLERANCE_M, LoadingDoor, MAIN_ENTRANCE, wall_distance};
 pub use model::{
     Anchor, AnchorStreet, AnchorType, AssetClass, AssetManifest, BayStand, LodEntry, MeshPart, PASSAGE_EAVES_MARGIN_M,
     Passage, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SnapMode, TerrainBehavior,

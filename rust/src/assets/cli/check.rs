@@ -96,6 +96,42 @@ pub(super) fn report(asset: &Asset) -> Value {
         "foot_ways": found.foot_ways,
         "bounds": asset.part_bounds.chunks(6).collect::<Vec<_>>(),
         "bounds_errors": asset.bounds_errors,
+        "doors": doors_report(asset),
+    })
+}
+
+/// The building's doors as the manifest's contract states them (`PARCEL-13` round P13f,
+/// `docs/parcels.md` section 21.5): who lays out its site (a recipe on a parcel, or its authored
+/// site), the main entrance, the entrances against the households, and the loading doors a
+/// recipe reads (stated, or read from a `loading_bay`'s far end), each with its plan distance to
+/// the building's outer wall. Null when the document does not export. O(anchors × wall points).
+fn doors_report(asset: &Asset) -> Value {
+    let Ok(entry) = super::plot::registered(asset) else {
+        return Value::Null;
+    };
+    let manifest = &entry.manifest;
+    let wall = |p: [f32; 2]| crate::assets::asset::wall_distance(&manifest.mesh_parts, p);
+    let site = match entry.plots.as_ref() {
+        Some(Ok(plots)) => json!(format!("generated on a parcel by the {:?} recipe", plots.recipe())),
+        Some(Err(refusal)) => json!(format!("the recipe refuses it: {}", refusal.words())),
+        None => json!("authored: its land use has no recipe"),
+    };
+    let entrances: Vec<Value> = (manifest.entrances())
+        .map(|a| json!({"name": a.name, "position": a.position, "forward": a.forward,
+            "wall_m": wall([a.position[0], a.position[2]])}))
+        .collect();
+    let households = manifest.building.as_ref().map_or(0, |b| b.effective_household_capacity());
+    let loading: Vec<Value> = (manifest.loading_doors(5.0))
+        .map(|d| json!({"stated": d.stated, "point": d.point, "outward": d.outward,
+            "width_m": d.width_m, "wall_m": wall(d.point)}))
+        .collect();
+    json!({
+        "site": site,
+        "main": crate::simulation::buildings::allocator::main_entrance_anchor(&manifest.anchors)
+            .map(|a| a.name.clone()),
+        "entrances": entrances,
+        "households": households,
+        "loading_doors": loading,
     })
 }
 
@@ -319,12 +355,51 @@ pub(super) fn text(report: &Value) -> String {
             let _ = writeln!(out, "  setback '{name}' (tool rule, not an editor check): {}", warning.as_str().unwrap_or_default());
         }
     }
+    doors_text(&report["doors"], &mut out);
     super::front::text(&report["front"], &mut out);
     super::foot_ways::text(report, &mut out);
     for error in list("bounds_errors") {
         let _ = writeln!(out, "  model: {}", error.as_str().unwrap_or_default());
     }
     out
+}
+
+// The doors' lines (round P13f).
+fn doors_text(doors: &Value, out: &mut String) {
+    use std::fmt::Write as _;
+    if doors.is_null() {
+        return;
+    }
+    let metres = |v: &Value| v.as_f64().map_or("no wall".to_owned(), |m| format!("{m:.2} m off the wall"));
+    let _ = writeln!(out, "  site: {}", doors["site"].as_str().unwrap_or_default());
+    let entrances = doors["entrances"].as_array().cloned().unwrap_or_default();
+    let _ = writeln!(
+        out,
+        "  doors: {} entrance(s) for {} household(s), main '{}'",
+        entrances.len(),
+        doors["households"],
+        doors["main"].as_str().unwrap_or("none")
+    );
+    for entrance in &entrances {
+        let _ = writeln!(
+            out,
+            "  entrance '{}': {}",
+            entrance["name"].as_str().unwrap_or_default(),
+            metres(&entrance["wall_m"])
+        );
+    }
+    for door in doors["loading_doors"].as_array().into_iter().flatten() {
+        let p = &door["point"];
+        let _ = writeln!(
+            out,
+            "  loading door at ({:.2}, {:.2}), {:.2} m wide, {}{}",
+            p[0].as_f64().unwrap_or(0.0),
+            p[1].as_f64().unwrap_or(0.0),
+            door["width_m"].as_f64().unwrap_or(0.0),
+            metres(&door["wall_m"]),
+            if door["stated"] == true { "" } else { " (read from a loading_bay)" }
+        );
+    }
 }
 
 fn route_text(route: &Value) -> String {

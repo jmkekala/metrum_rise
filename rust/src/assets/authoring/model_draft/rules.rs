@@ -4,7 +4,7 @@
 //! deterministic functions of the sidecar, the tiers' material names and the role inputs.
 //! None reads the clock or an existing asset. All are O(tiers + variants + doors).
 
-use super::sidecar::{Door, Facts, Role};
+use super::sidecar::{Door, DoorKind, Facts, Role};
 use crate::assets::asset::validation::ZONE_CELL_M;
 use serde_json::{Value, json};
 
@@ -82,6 +82,64 @@ pub(crate) fn entrance(part: [f64; 3], door: &Door) -> Value {
         "position": [part[0] + door.position[0], 0.0, part[2] + door.position[2]],
         "forward": door.facing,
     })
+}
+
+/// R4 for the other doors (`PARCEL-13` round P13f, `docs/parcels.md` section 21.5): the
+/// entrances of a building of several dwellings (`dwellings` over one), each `entrance` door but
+/// the main one, named by its door id, up to one a dwelling; and a workplace's loading doors, each
+/// `vehicle` door at least a truck's width ([`crate::assets::asset::validation::min_loading_door_width_m`]),
+/// on its wall plane at ground level, facing out of the wall, with the door's width. A home's
+/// vehicle door is a garage, which no recipe reads yet (21.5): none is written. Returns the
+/// anchors and the ids of vehicle doors too narrow to load at. O(doors).
+pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Value>, Vec<String>) {
+    let on_wall = |door: &Door| [part[0] + door.position[0], 0.0, part[2] + door.position[2]];
+    let mut anchors = Vec::new();
+    let dwellings = facts.dwellings as usize;
+    if dwellings > 1 {
+        let entrances = (facts.doors.iter()).filter(|d| d.kind == DoorKind::Entrance && !d.main);
+        for door in entrances.take(dwellings - 1) {
+            anchors.push(json!({
+                "anchor_type": "entrance",
+                "name": door.id,
+                "position": on_wall(door),
+                "forward": door.facing,
+            }));
+        }
+    }
+    let mut narrow = Vec::new();
+    if role.zone_type != "residential" {
+        let least = f64::from(crate::assets::asset::validation::min_loading_door_width_m());
+        for door in facts.doors.iter().filter(|d| d.kind == DoorKind::Vehicle) {
+            if door.width_m < least {
+                narrow.push(door.id.clone());
+                continue;
+            }
+            anchors.push(json!({
+                "anchor_type": "loading_door",
+                "name": door.id,
+                "position": on_wall(door),
+                "forward": door.facing,
+                "width_m": door.width_m,
+            }));
+        }
+    }
+    (anchors, narrow)
+}
+
+/// The recipe that will lay out a drafted building's site on a parcel of its land use
+/// (`simulation/parcels/plot/recipe.rs` `RECIPES`), `None` for a land use without one, whose site
+/// the owner authors in the editor. A draft writes no site either way: it is how the report and
+/// the acceptance check tell a generated site from one still to author. O(recipes).
+pub(crate) fn recipe(role: &Role) -> Option<crate::simulation::parcels::plot::Recipe> {
+    use crate::simulation::parcels::land_use::LandUse;
+    let zone = match role.zone_type.as_str() {
+        "residential" => crate::assets::ZoneClass::Residential,
+        "commercial" => crate::assets::ZoneClass::Commercial,
+        "industrial" => crate::assets::ZoneClass::Industrial,
+        _ => return None,
+    };
+    let land_use = LandUse::of(zone, &role.density)?;
+    crate::simulation::parcels::plot::Recipe::of_land_use(land_use)
 }
 
 /// R5 for housing: 0.8 × the wall-plate area per dwelling, to the nearest 10 m² (halves
@@ -246,6 +304,8 @@ pub(crate) fn params(
             "lods": lods,
         }],
         "anchors": [entrance(position, facts.main_entrance()?)],
+        // The draft writes no site (no Driveway, parking, loading bay, surface or yard): a land
+        // use with a recipe generates it on a parcel, and the owner authors one for any other.
         "site_surfaces": [],
         "appearance": appearance(facts, part_name, materials),
     });
@@ -269,6 +329,8 @@ pub(crate) fn params(
     if facts.passages.as_ref().is_some_and(|p| !p.is_empty()) {
         params["mesh_parts"][0]["passages"] = json!(facts.part_passages());
     }
+    let (doors, _) = other_doors(facts, role, position);
+    params["anchors"].as_array_mut().into_iter().for_each(|a| a.extend(doors.iter().cloned()));
     // The model's wall ring on the same part (`BUILD-06`): its walls are the model's, not its box.
     params["mesh_parts"][0]["footprint"] = json!(facts.part_footprint());
     Ok(params)

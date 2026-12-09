@@ -91,16 +91,21 @@ pub(crate) fn check(mods: &Path, pack_id: &str, asset_id: &str, engine: &Engine)
     let directory = Path::new(&directory);
     check_lods(&manifest, &mut outcome);
     match (engine.bounds)(&mut manifest, directory) {
-        Ok(()) => check_fit(&manifest, &mut outcome),
+        Ok(()) => {
+            check_fit(&manifest, &mut outcome);
+            check_loading_doors(&manifest, &mut outcome);
+        }
         Err(error) => outcome.failures.push(format!("bounds import: {error}")),
     }
     check_colours(&manifest, directory, engine, &mut outcome);
     check_stock(&manifest, pack_id, &registry, &mut outcome);
     check_ledger(&manifest, &pack, &mut outcome);
     // A workplace: its profile supplies the workers, and an older asset may still carry its own.
+    // A land use with a recipe generates its places on a parcel (`PARCEL-13` round P13f).
     if manifest.building.as_ref().is_some_and(|building| {
         building.economy_profile.is_some() || building.worker_capacity.is_some_and(|w| w > 0)
-    }) && !manifest
+    }) && recipe_of(&manifest).is_none()
+        && !manifest
             .anchors
             .iter()
             .any(|anchor| anchor.anchor_type == AnchorType::Parking)
@@ -110,6 +115,34 @@ pub(crate) fn check(mods: &Path, pack_id: &str, asset_id: &str, engine: &Engine)
             .push("a workplace without a parking anchor: add parking in the editor (Q3)".into());
     }
     outcome
+}
+
+// The recipe of the land use a zoned building is drafted for, as `rules::recipe` reads a role.
+fn recipe_of(manifest: &AssetManifest) -> Option<crate::simulation::parcels::plot::Recipe> {
+    let building = manifest.building.as_ref()?;
+    let land_use = crate::simulation::parcels::land_use::LandUse::of(
+        building.zone_type?,
+        building.density_key().unwrap_or("low"),
+    )?;
+    crate::simulation::parcels::plot::Recipe::of_land_use(land_use)
+}
+
+// Each stated loading door on the building's outer wall (`PARCEL-13` round P13f).
+fn check_loading_doors(manifest: &AssetManifest, outcome: &mut Outcome) {
+    let tolerance = crate::assets::asset::DOOR_WALL_TOLERANCE_M;
+    for anchor in (manifest.anchors.iter()).filter(|a| a.anchor_type == AnchorType::LoadingDoor) {
+        let point = [anchor.position[0], anchor.position[2]];
+        match crate::assets::asset::wall_distance(&manifest.mesh_parts, point) {
+            Some(distance) if distance <= tolerance => {}
+            Some(distance) => outcome.failures.push(format!(
+                "loading_door '{}' stands {distance:.2} m off the building's wall (at most {tolerance} m)",
+                anchor.name
+            )),
+            None => outcome
+                .failures
+                .push(format!("loading_door '{}': no part has a box to stand on", anchor.name)),
+        }
+    }
 }
 
 fn check_lods(manifest: &AssetManifest, outcome: &mut Outcome) {

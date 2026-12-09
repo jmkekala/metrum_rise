@@ -570,6 +570,7 @@ fn anchor_type_key(anchor_type: AnchorType) -> &'static str {
         AnchorType::Driveway => "driveway",
         AnchorType::Parking => "parking",
         AnchorType::LoadingBay => "loading_bay",
+        AnchorType::LoadingDoor => "loading_door",
     }
 }
 
@@ -1447,6 +1448,51 @@ mod tests {
         assert_eq!(validated_tomls(&again).unwrap().0, toml);
         data["anchors"][2].as_object_mut().unwrap().remove("exit");
         assert!(validate_asset_params_internal(&data.to_string()).contains("route_out without an exit"));
+    }
+
+    // `PARCEL-13` round P13f: a dwelling's entrance and a loading door go to the TOML, come back
+    // in the editor's load JSON and export the same again; the main entrance is still the one.
+    #[test]
+    fn round_trip_keeps_dwelling_entrances_and_loading_doors() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.doors")).unwrap();
+        data["anchors"].as_array_mut().unwrap().extend([
+            serde_json::json!({"anchor_type": "entrance", "name": "unit_2", "position": [4.0, 0.0, 2.0],
+                "forward": [0.0, 0.0, 1.0]}),
+            serde_json::json!({"anchor_type": "loading_door", "name": "goods", "position": [-5.0, 0.0, 0.0],
+                "forward": [-1.0, 0.0, 0.0], "width_m": 3.2}),
+        ]);
+        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
+        let (toml, _) = validated_tomls(&params).unwrap();
+        assert!(toml.contains("type = \"loading_door\"\nname = \"goods\"\nposition = [-5, 0, 0]\nforward = [-1, 0, 0]\nwidth_m = 3.2\n"), "{toml}");
+        let manifest = AssetManifest::from_str(&toml).unwrap();
+        assert_eq!(manifest.entrances().count(), 2);
+        let main = crate::simulation::buildings::allocator::main_entrance_anchor(&manifest.anchors);
+        assert_eq!(main.map(|a| a.position), Some([0.0, 0.0, 2.0]));
+        assert_eq!(manifest.anchors[2].anchor_type, AnchorType::LoadingDoor);
+        let mut registry = crate::assets::registry::AssetRegistry::new();
+        registry.register("test-pack", manifest, String::new());
+        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
+            &registry,
+            "test-pack:building.residential.doors",
+        ))
+        .unwrap();
+        assert_eq!(loaded["anchors"][2]["anchor_type"], "loading_door");
+        let mut again = data.clone();
+        again["anchors"] = loaded["anchors"].clone();
+        let again: ExportParams = serde_json::from_value(again).unwrap();
+        assert_eq!(validated_tomls(&again).unwrap().0, toml);
+        // A seventh entrance on six households, and a loading door narrower than a truck.
+        let mut seven = data.clone();
+        for k in 0..6 {
+            seven["anchors"].as_array_mut().unwrap().push(serde_json::json!({"anchor_type": "entrance",
+                "name": format!("u{k}"), "position": [0.0, 0.0, 1.0], "forward": [0.0, 0.0, 1.0]}));
+        }
+        assert!(validate_asset_params_internal(&seven.to_string()).contains("at most one a dwelling"));
+        data["anchors"][2]["width_m"] = serde_json::json!(2.0);
+        assert!(validate_asset_params_internal(&data.to_string()).contains("a loading door needs a width"));
+        data["household_capacity"] = serde_json::json!(1);
+        assert!(validate_asset_params_internal(&data.to_string()).contains("several dwellings"));
     }
 
     // `PARK-23`: a loading bay a truck backs into goes to the TOML as `stand = "tail_in"`, comes

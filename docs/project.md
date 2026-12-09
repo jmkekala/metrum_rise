@@ -870,7 +870,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   factories grown on painted industrial land stand on generated plots (a workers' court in front,
   a truck lane and turning yard to the side loading door, the low hedge on the border); save
   format 137 kept; houses, shops, cell lots and explicit sites unchanged.
-  Round P13t (2026-12-09, for review; [`parcels.md` 21.19](parcels.md#2119-as-built-round-p13t)):
+  Round P13f (2026-12-09, for review; [`parcels.md` 21.19](parcels.md#2119-as-built-round-p13f)):
+  a building's manifest states its loading doors (`loading_door`) and one entrance a dwelling; a
+  draft takes them from the model's facts and writes no site; `metrum-asset plot` shows an asset's
+  generated plot on sample parcels; every manifest of today reads as before.
+  Round P13t (2026-12-09, for review; [`parcels.md` 21.20](parcels.md#2120-as-built-round-p13t)):
   on a climbing street a shop's or a factory's cars share the truck's gate and its plot stands
   further back; every one now reaches its authored lot's grade along the street (16 to 31 %);
   kept in the building's byte (format 137); level land unchanged.

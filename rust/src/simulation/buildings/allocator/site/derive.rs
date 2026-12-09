@@ -565,7 +565,11 @@ fn append_anchor_support_points(anchor: &Anchor, lot: LocalLotSupport, points: &
             lot,
             points,
         ),
-        AnchorType::Driveway | AnchorType::Parking | AnchorType::LoadingBay => {}
+        // A loading door is on the wall: the dock in front of it is a generated plot's.
+        AnchorType::Driveway
+        | AnchorType::Parking
+        | AnchorType::LoadingBay
+        | AnchorType::LoadingDoor => {}
     }
 }
 

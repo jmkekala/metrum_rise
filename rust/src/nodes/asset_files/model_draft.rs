@@ -781,7 +781,7 @@ mod tests {
     }
 
     #[test]
-    fn a_workplace_needs_a_profile_and_passes_with_a_parking_warning() {
+    fn a_workplace_needs_a_profile_and_a_shop_is_asked_for_no_parking() {
         let mut fixture = Fixture::new();
         fixture.sidecar["dwellings"] = json!(0);
         // A model defect the check reports: a main door 1.9375 m high on a 0.375 m plinth. A
@@ -822,8 +822,10 @@ mod tests {
         role["asset_id"] = json!("building.commercial.grocery");
         let (exit, report) = run_fixture(&fixture, role, false);
         assert_eq!(exit, 0, "{report:#}");
+        // Commercial low has the shop recipe: its places are generated on a parcel, so no
+        // parking is asked of the draft (`PARCEL-13` round P13f).
         assert!(
-            report["acceptance"]["warnings"]
+            !report["acceptance"]["warnings"]
                 .to_string()
                 .contains("parking")
         );
@@ -842,6 +844,32 @@ mod tests {
         assert!(!published.contains("worker_capacity"), "{published}");
     }
 
+    // `PARCEL-13` rounds P13f and P13g2: a draft for industrial land, which has a recipe, says its
+    // site is generated, writes none, and is asked for no parking.
+    #[test]
+    fn an_industrial_draft_writes_no_site_and_is_asked_for_no_parking() {
+        let mut fixture = Fixture::new();
+        fixture.sidecar["dwellings"] = json!(0);
+        fixture.sidecar["doors"][0]["height_m"] = json!(2.1);
+        fixture.write_sidecar();
+        let mut role = fixture.role();
+        role["zone_type"] = json!("industrial");
+        role["asset_id"] = json!("building.industrial.works");
+        role["economy_profile"] = json!("food_processor_basic");
+        let (exit, report) = run_fixture(&fixture, role, false);
+        assert_eq!(exit, 0, "{report:#}");
+        assert!(report["draft"]["site"].as_str().unwrap().starts_with("generated"), "{report:#}");
+        assert!(!report["acceptance"]["warnings"].to_string().contains("parking"), "{report:#}");
+        let published = fs::read_to_string(
+            fixture.root.join("copy").join(PACK).join("assets/building.industrial.works/asset.toml"),
+        )
+        .unwrap();
+        let manifest = crate::assets::AssetManifest::from_str(&published).unwrap();
+        assert!(manifest.site_surfaces.is_empty(), "{published}");
+        assert!(manifest.anchors.iter().all(|a| a.anchor_type == crate::assets::AnchorType::Entrance
+            || a.anchor_type == crate::assets::AnchorType::LoadingDoor), "{published}");
+    }
+
     #[test]
     fn check_runs_the_acceptance_check_on_the_existing_asset_and_writes_nothing() {
         let mut fixture = Fixture::new();
@@ -855,19 +883,20 @@ mod tests {
         let (exit, report) = run_with(&fixture, role.clone(), false, json!({"check": true}));
         assert_eq!((exit, report["status"].as_str()), (1, Some("refused")), "{report:#}");
         assert!(report["error"].as_str().unwrap().contains("nothing to check"));
-        // Drafted into the copy, the workplace warns that it has no parking.
+        // Drafted into the copy, the shop (commercial low, the shop recipe's: `PARCEL-13` round
+        // P13f) is not asked for parking: its places are generated on a parcel.
         assert_eq!(run_fixture(&fixture, role.clone(), false).0, 0);
         let copy = fixture.root.join("copy");
         let before = snapshot(&copy);
         let (exit, report) = run_with(&fixture, role.clone(), false, json!({"check": true}));
         assert_eq!((exit, report["status"].as_str()), (0, Some("checked")), "{report:#}");
-        assert!(report["acceptance"]["warnings"].to_string().contains("parking"), "{report:#}");
+        assert!(!report["acceptance"]["warnings"].to_string().contains("parking"), "{report:#}");
         let summary = report["summary"].as_str().unwrap();
-        assert!(summary.contains("warn: a workplace without a parking anchor"), "{summary}");
+        assert!(!summary.contains("warn: a workplace without a parking anchor"), "{summary}");
         assert!(summary.contains("nothing was written") && !summary.contains("dry run"), "{summary}");
         assert_eq!(report["doors"][0]["id"], "front");
         assert_eq!(snapshot(&copy), before, "a check writes nothing");
-        // The author adds parking in the editor: the warning clears.
+        // Parking the author adds in the editor is read on a cell lot and warns of nothing.
         let manifest = copy.join(PACK).join("assets/building.commercial.grocery/asset.toml");
         let mut text = fs::read_to_string(&manifest).unwrap();
         text.push_str("\n[[anchors]]\ntype = \"parking\"\nname = \"staff\"\nposition = [7.5, 0, 9]\nforward = [0, 0, -1]\nwidth_m = 2.5\nlength_m = 5\nvehicle_class = \"car\"\n");

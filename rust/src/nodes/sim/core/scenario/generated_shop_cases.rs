@@ -238,7 +238,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     // end on one line the joint may leave a hole under a module's length, 21.16)
     // (not with one gate: the grocery's deeper plot then stands on a parcel whose back has an
     // edge of 1.2 m, where the corner joint of round P13d's border leaves 1.4 m between module
-    // centres; the border's rule and its check are not this round's, `docs/parcels.md` 21.19)
+    // centres; the border's rule and its check are not this round's, `docs/parcels.md` 21.20)
     if joined.is_none() {
         super::border_cases::check_borders(core, "the shops' town");
     }
