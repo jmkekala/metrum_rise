@@ -260,6 +260,21 @@ pub(crate) fn doors_entries() -> Result<Vec<Entry>, String> {
         .collect()
 }
 
+/// The Kuopio pack's second row house (0.3.1, `kuopio:building.residential.rowhouse_2`), which
+/// the frozen pack does not hold: its manifest as the pack ships it (`rowhouse_2.toml`, a copy)
+/// with its part's LOD0 bounds read from its model, so the row-house recipe's tests in the game
+/// (`PARCEL-13` round P13r2) grow both row houses of the pack. One entrance for four dwellings
+/// (the old form).
+#[cfg(test)]
+pub(crate) fn kuopio_rowhouse_2() -> Entry {
+    let mut manifest: AssetManifest =
+        toml::from_str(include_str!("rowhouse_2.toml")).expect("the row house's manifest");
+    manifest.validate().expect("a valid manifest");
+    // `rivitalo_brick_gable_lod0.glb`'s accessor bounds (one node, no transform)
+    manifest.mesh_parts[0].imported_bounds = Some([[-15.69, 0.0, -7.72], [15.69, 8.8475, 7.72]]);
+    ("kuopio".to_owned(), manifest, String::new())
+}
+
 /// The frozen asset `asset` (unqualified), its parts' bounds set.
 #[cfg(test)]
 pub(crate) fn test_pack_manifest(asset: &str) -> AssetManifest {

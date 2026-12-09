@@ -286,12 +286,8 @@ fn assert_ways_reach_their_doors(layout: &RowLayout, row: &RowInputs, walls: &[V
         } else {
             way[way.len() - 1]
         };
-        let expected = if door_first {
-            layout.door(k, row)
-        } else {
-            let i = (k - row.entrances()) as u8;
-            layout.door(layout.dwelling_of(i, row), row)
-        };
+        // one door a building (round P13r2): every stop way ends at the main door
+        let expected = layout.door(if door_first { k } else { 0 }, row);
         assert_eq!(door, expected, "way {k} ends at its door");
         for (n, leg) in way.windows(2).enumerate() {
             let (mut p, mut q) = (leg[0], leg[1]);
@@ -544,8 +540,8 @@ fn the_doors_pack_row_house_by_coordinates() {
             [25_280, 10_000],
             [30_780, 10_000],
             [30_780, 11_900],
-            [35_780, 11_900],
-            [35_780, 14_551]
+            [23_780, 11_900],
+            [23_780, 14_551]
         ]
     );
     // the paving: 143.3 m2 of asphalt (22.5 of it the aisle's ramp), 40.3 + 14.8 of concrete
@@ -717,7 +713,20 @@ fn the_layout_is_made_again_from_its_saved_form_to_the_bit() {
         assert_eq!(layout.saved(), byte);
         assert_eq!(RowLayout::from_saved(byte, &row), Ok(layout));
     }
-    for byte in [2, 4, 16, 0xFF] {
+    // the ladder's forms (round P13r2): the run's step in bits 2 and 3, `R` 2 m deeper a step,
+    // as wide, the box and the doors as much further back; the joined walk's bit is refused
+    let first = RowLayout::make(&row, DriveSide::Right);
+    for byte in [4, 5, 8, 9, 12, 13] {
+        let layout = RowLayout::from_saved(byte, &row).expect("a form of the ladder");
+        assert_eq!(layout.saved(), byte);
+        let deeper = 2_000 * i64::from(byte >> 2);
+        let (need, at) = (layout.need(), first.need());
+        assert_eq!((need.width, need.depth), (at.width, at.depth + deeper));
+        assert_eq!(layout.front_gap(), first.front_gap() + deeper);
+        assert_eq!(layout.door(0, &row)[1], first.door(0, &row)[1] + deeper);
+        assert_eq!(layout.court()[1], first.court()[1] + deeper);
+    }
+    for byte in [2, 3, 6, 15, 16, 0xFF] {
         assert_eq!(RowLayout::from_saved(byte, &row), Err(RowRefusal::BadSaved));
     }
     // on a plot: R from the saved site, the pose again
@@ -828,10 +837,8 @@ fn to_site_gives_the_layout_in_the_manifests_types_inside_its_lot() {
         assert_eq!(site.stop_ways.len(), m);
         for (i, (index, way)) in site.stop_ways.iter().enumerate() {
             assert_eq!(*index as usize, e + 1 + i);
-            assert_eq!(
-                *way.last().unwrap(),
-                door(layout.dwelling_of(i as u8, &row))
-            );
+            // one door a building (round P13r2): every place's way ends at the main door
+            assert_eq!(*way.last().unwrap(), door(0));
             assert!(way.iter().all(|&p| inside(p)));
             assert!(way.windows(2).all(|w| w[0] != w[1]));
             assert!(way.len() <= crate::assets::asset::validation::MAX_ROUTE_POINTS);

@@ -596,7 +596,19 @@ fn generated_factory_scan_record_on_the_benchmark_city() {
     eprintln!("P13G2 junction (asset, poses, refused at the junction, placed): {tally:?}");
 }
 
-// The scan record of rounds P13c, P13e2 and P13g2 on `land_use` (zone slot `zone`), the city
+/// The record of `PARCEL-13` round P13r2 (`docs/parcels.md` section 21.4a), round P13c's method
+/// on row-house land: the residential zone slot's scan on the 30k benchmark city, every block
+/// painted residential medium, the row houses on generated plots: free parcels, row-house
+/// candidates offered, assets tried and poses placed on single parcels, distinct authored needs
+/// and generated keys. Run by hand:
+/// `$TEST_BINARY ...generated_row_scan_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-13 round P13r2 on the 30k benchmark city"]
+fn generated_row_scan_record_on_the_benchmark_city() {
+    scan_record(LandUse::ResidentialMedium, ZoneType::Residential, "P13R2");
+}
+
+// The scan record of rounds P13c, P13e2, P13g2 and P13r2 on `land_use` (zone slot `zone`), the city
 // returned.
 fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use super::ScanCounts;

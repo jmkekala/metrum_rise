@@ -82,6 +82,7 @@ fn recipe_name(recipe: Recipe) -> &'static str {
         Recipe::House => "house",
         Recipe::Shop => "shop",
         Recipe::Industry => "industry",
+        Recipe::Row => "row house",
     }
 }
 

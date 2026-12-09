@@ -207,11 +207,18 @@ mod tests {
         assert_eq!(houses["in_force"]["rect_mm"], json!([h.rect_width, h.rect_depth]));
         assert!(text(&report).lines().count() > assets.len());
         // Round P13f: the recipe rectangles where the LFS models are checked out (house_1's of
-        // section 21.10, 17.701 by 23.080 m); none for a land use without a recipe.
+        // section 21.10, 17.701 by 23.080 m); none for a land use without a recipe (no spawning
+        // kind of the frozen pack since round P13r2).
         let row = |id: &str| assets.iter().find(|a| a["asset"] == id).unwrap()["recipe"].clone();
         if !row("kuopio-test:building.residential.house_1")["rect_mm"].is_null() {
             assert_eq!(row("kuopio-test:building.residential.house_1")["rect_mm"], json!([17_701, 23_080]));
         }
-        assert!(row("kuopio-test:building.residential.rowhouse_1").is_null());
+        // round P13r2: the row house's (21.4a's table, 40.781 by 29.626 m)
+        if !row("kuopio-test:building.residential.rowhouse_1")["rect_mm"].is_null() {
+            assert_eq!(
+                row("kuopio-test:building.residential.rowhouse_1")["rect_mm"],
+                json!([40_781, 29_626])
+            );
+        }
     }
 }

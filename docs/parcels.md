@@ -13404,9 +13404,9 @@ numbers in [21.14](#2114-as-built-round-p13g1) for the wiring round's slope test
 ### 21.4a The row-house recipe (residential medium)
 
 Written in round P13r1 ([21.21](#2121-as-built-round-p13r1), the candidates and the choice with
-their numbers); built as pure code in `simulation/parcels/plot/rows.rs`, nothing wired: the row
-houses keep their authored sites in the game until a wiring round adds the recipe's row to
-`RECIPES`. Residential medium shares the houses' profile (section 5), so a row house takes a
+their numbers); built as pure code in `simulation/parcels/plot/rows.rs`; wired in round P13r2
+([21.23](#2123-as-built-round-p13r2)): residential medium's row of `RECIPES`, every row house
+grown on a parcel stands on its generated plot. Residential medium shares the houses' profile (section 5), so a row house takes a
 joined plot of two or three house parcels along one street (section 10.2) or, rarely, one wide
 parcel. One recipe rectangle `R`, found by section 6's test, and fixed steps in it, in the shop
 recipe's frame and integers (21.4: `a` along the street from `R`'s left street corner seen from
@@ -13480,13 +13480,18 @@ gate).
 7. **The places dealt to the dwellings** (*for review*): the doors in order of their `a` from the
    court's end of the row (descending with the court on the right, ascending on the left; no two
    share an `a`, input 2), place `i` to the `(i mod e)`-th of them, `e` the entrances. With one entrance
-   every place is the main door's.
+   every place is the main door's. **Not read while the game has one door a building** (round
+   P13r2, step 8): `RowLayout::dwelling_of` gives it for the round that makes a household's door
+   the game's.
 8. **The ways**, made, not searched. Each door's way to the street (the main door's is the door
    way): the door, `(a_j, Fs - 600)` on the front path's middle line, the aisle's middle on that
    line, the aisle's middle on `b = 0`. Stop way of place `i`: its middle, the aisle's middle at
-   the place's middle `b`, the aisle's middle at `Fs - 600`, `(a_j, Fs - 600)`, the door `j` it is
-   dealt to. A point equal to the one before it is left out at the conversion; a way's door point
-   is its entrance anchor's own position (round P13c's rule).
+   the place's middle `b`, the aisle's middle at `Fs - 600`, `(a_0, Fs - 600)`, **the main door**
+   (round P13r2: the entrance cache, the walk plan and the yard ways know one door a building, so
+   every place's way ends where the walkers go; the other doors are paved to, step 6, and their
+   ways to the street are made, `RowSite::entrance_ways`, but nothing reads them). A point equal
+   to the one before it is left out at the conversion; a way's door point is its entrance anchor's
+   own position (round P13c's rule).
 9. **The border**: 21.3's step 8 unchanged (`border_stretches`) on the joined plot's polygon.
 10. **The land left over**: 21.3's step 9 (open planting), the land behind the row included.
 
@@ -13502,13 +13507,24 @@ steps 1 to 3, 5, 7 and 8 `O(1)` (the doors' order is read once); step 6 `O(c + e
 **Floats.** Three reads (the box, the entrances, the walls of the walk test; a way's door end
 takes its anchor's own position) and one conversion out, `RowLayout::to_site`, millimetres to
 `f64` metres to `f32`, into `RowSite`: the house recipe's `PlotSite` (the lot, the anchors, the
-surfaces, the main door's way, the stop ways by anchor index) and each other entrance's way to
-the street by anchor index (`entrance_ways`, which no site reader takes yet).
+surfaces, the main door's way, the stop ways by anchor index, each ending at the main door) and
+each other entrance's way to the street by anchor index (`entrance_ways`, which no site reader
+takes until a household has its own door).
 
-**Saved.** The court's end in the house recipe's byte of `PlotChoice` (round P13e2): 0 right, 1
-left, `PlotChoice::side` (`PlotForm::of_side`); no other value is taken (`BadSaved`), so the save
-needs no format step. Everything else is made again from the built parcel's rectangle and the
-asset.
+**Forms on a slope** (round P13r2, `AssetPlots::ladder`, `climb`). The row's ladder is the
+court ladder of a building without a dock (21.4, round P13t): its first rung today's layout (the
+setback run `RUN = 3,750`), then the run 2,000 longer a rung up to 9,750, the court at the first
+rung's end on every rung. A longer run deepens the court, the front gap `Fs` and `R` by the same
+2,000 a step and moves nothing else along `a`: `R` is as wide on every rung (growth's legality
+rectangle and pose are the first rung's), and a rung deeper than the parcel's depth's room
+(`rect_depth_room` at `R`'s start) is not tried. A rung is passed over only for the slope's two
+refusals (`SetbackRampTooSteep`, `SiteSupportTieInInvalid`), as for houses, shops and factories.
+The row has one gate already, so no form joins anything (the walk's bit is never set).
+
+**Saved.** The form in the house recipe's byte of `PlotChoice` (round P13e2): the court's end in
+bit 0 (0 right, 1 left, as the drive side), the setback run's step in bits 2 and 3 (round P13r2),
+the walk's bit 1 never set (`BadSaved`); the first rung's bytes are 0 and 1, so the save needs no
+format step. Everything else is made again from the built parcel's rectangle and the asset.
 
 **The two row houses** (metres; Kuopio 0.3.1, one entrance each; the doors pack's row house 1
 states six):
@@ -13537,7 +13553,7 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 | Land use: `zone_type`, `density` | stated | `parcel_slot.rs` `parcel_profile_id` (legality); `parking/trips.rs` `owns_car` |
 | `level`, `asset_set` | stated | `lifecycle.rs` `level_change_target` (wealth); `AssetRegistry` `upgrade_index` |
 | The main entrance (an `entrance` anchor, `main`) | stated, or drafted from the sidecar's main door | `entrance.rs` `main_entrance_anchor`, `site_door_position`; each recipe's inputs (`HouseInputs`, `ShopInputs`, `IndustryInputs::read`: a shop's and a factory's must open on the front face) |
-| One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | the row-house recipe (21.4a, built pure in round P13r1, not wired: a front path to every door, the places dealt to them); an authored site's pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
+| One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | the row-house recipe (21.4a, wired in round P13r2: a front path and a porch to every door; every place's way to the main door while the game has one door a building, 21.23); the pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
 | Loading doors (anchor type `loading_door`, round P13f: position on the wall at ground level, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors; a manifest stating none has each freight `loading_bay` read as a door at its far end (`AssetManifest::loading_doors`) | the shop recipe's dock lane and the industry recipe's lane or side apron (21.4), one dock a door; a stated door in a recess behind the face it opens on is served at that face |
 | The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
 | `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
@@ -13556,6 +13572,17 @@ facing its first frontage run, 18.1). With the last recipe (for spawned assets; 
 keep them): `driveway`, `parking`, `loading_bay` anchors with `route_in`, `route_out`, `exit`,
 `stand` (steps 3 and 5, 21.4); `site_surfaces` (steps 4 and 6); `yard_hedge` (step 8);
 `yard_planting` (the open planting).
+
+**Every spawning kind has its recipe (round P13r2).** Houses (residential low), row houses
+(residential medium), shops (commercial low) and factories (the three industrial densities) all
+stand on generated plots when they grow on a parcel; no spawning kind of the Kuopio pack, the
+frozen pack or the doors pack lacks one (residential high and commercial medium and high have no
+recipe and no shipped asset). A spawned asset still carries its authored site: the lot cells, the
+`driveway`, `parking` and `loading_bay` anchors with their routes, exits and stands, the
+`site_surfaces`, `yard_hedge` and `yard_planting`, and a corner asset's `corner_side`. **Only cell
+lots read them** (and a land use without a recipe, which no shipped spawning asset takes), until
+`PARCEL-12` removes the cell lots; on a parcel none of it is read, only the box, the doors, the
+loading doors, the households or workers, the land use and the front (the table above).
 
 **Today's manifests read unedited**: the box from the model's bounds, the main entrance as it is,
 a loading door read from each `loading_bay` anchor as its far end (position plus forward times
@@ -13630,6 +13657,20 @@ Each two to three hours for one agent. Timing levels as `CLAUDE.md` defines them
 | P13f | The contract: `loading_door`, the draft from the sidecar, `metrum-asset plot`, validation of a spawned asset's doors. | `assets/asset/`, `model_draft/`, `assets/cli/`, `nodes/sim/asset_export.rs` | P13a | Every shipped asset reads the same doors from both forms; the tool's plot equals the game's | none | no |
 | P13g | Industry: the side apron. | `parcels/plot/industry.rs` | P13e | Both factories on parcels, flat and sloped; docks proven; freight delivered | R | plays |
 | P13h | The editor: a spawned asset's page and the preview on sample parcels. | the editor files of 21.6 marked P13h | P13f | The preview's layout equals the game's on the samples; the shell unchanged | none | tries the editor |
+| P13s | The house's street's line and ladder of forms on a slope (added 2026-12-08). | `plot/form.rs`, `parcel_slot.rs` `climb` | P13c | Every house at its limits with the ladder; level land unchanged | R | plays |
+| P13t | The ladder of shops and factories: one gate, longer setback runs (added 2026-12-08). | `plot/court.rs`, `plot/form.rs` `court_ladder` | P13e, P13g | Every shop and factory at its limits; the first rung to the bit | R | plays |
+| P13r1 | The row-house recipe (residential medium), pure, with its price list (added 2026-12-09). | `plot/rows.rs`, `plot/rows/` | P13e | Both row houses by coordinates, stage A of the lot proof | none | no |
+| P13r2 | The row houses on parcels take their generated plots; one door a building; the row's ladder (added 2026-12-09). | `plot/recipe.rs`, `plot/rows*`, the general path | P13r1, P13t | Both row houses, old and new form, by the game's lot proof flat and on slopes; a populated day | R | plays |
+
+**Where they stand (round P13r2).** Built, each for review: P13a ([21.10](#2110-as-built-round-p13a)),
+P13b ([21.11](#2111-as-built-round-p13b)), P13c ([21.12](#2112-as-built-round-p13c)), P13d
+([21.15](#2115-as-built-round-p13d)), P13e in two rounds (P13e1 [21.13](#2113-as-built-round-p13e1),
+P13e2 [21.16](#2116-as-built-round-p13e2)), P13f ([21.19](#2119-as-built-round-p13f)), P13g in two
+(P13g1 [21.14](#2114-as-built-round-p13g1), P13g2 [21.17](#2117-as-built-round-p13g2)), P13s
+([21.18](#2118-as-built-round-p13s)), P13t ([21.20](#2120-as-built-round-p13t)), P13r1
+([21.21](#2121-as-built-round-p13r1)) and P13r2 ([21.23](#2123-as-built-round-p13r2)). With P13r2
+**every spawning kind has its recipe**: houses, row houses, shops and factories grown on a parcel
+stand on generated plots. Not built: P13h (the editor's page and preview).
 
 **Order:** P13a and P13b side by side; P13c (first playable, about six hours of wall time after the
 start); then P13d beside P13e; P13f beside P13g; P13h last. `PARCEL-12` (on the user's word only)
@@ -16024,3 +16065,205 @@ need them until `PARCEL-12`). (10) The proofs shown are the editor's drive-in ch
 **Not built.** Renaming a dwelling's entrance from the page (the rename command still refuses
 every entrance). A picture of the page (no stills for the user this round). A timed measurement of
 the page call.
+
+### 21.23 As built: round P13r2
+
+**Status (round P13r2, 2026-12-09, branch `parcel-13r2`, for review).** Every residential-medium
+building that grows on a parcel stands on a generated plot: the row-house recipe of
+[21.4a](#214a-the-row-house-recipe-residential-medium), wired through round P13e2's general path
+(21.16) as one more row; the court in front of one end of the row with one gate, the front path
+along the row to every door, the low hedge on the plot's border. With it **every spawning kind of
+the packs stands on generated plots** (21.5, 21.7). Houses, shops and factories stand as built;
+cell lots and explicit sites keep their authored sites to the bit; the save stays format 137.
+Numbered after round P13r1's 21.21; the coordinator renumbers at the merge if needed. Paths are
+under `rust/src/`.
+
+**The row** (round P13e2's path, nothing of it copied):
+
+| Thing | Where |
+| --- | --- |
+| The row | `plot/recipe.rs` `RECIPES`: `(ResidentialMedium, Recipe::Row)` (residential medium shares the houses' cut, section 5). |
+| The variant | `AssetPlots::Row(RowPlot)` with its read, need, layout need and site (by the form's byte), key (`PlotsKey::Row`, the first rung's need: the court's end moves nothing of the pose, 21.4a step 3, and is the plot's choice) and `plot_on` (`plot_row_on`: `PlotOn` with its choice the court's end, `line` and `top` 0, `room` the depth's room); `PlotRefusal::Row(RowRefusal)`, its words as `query lots` gives them. |
+| An asset's plots | `plot/rows/plot.rs` `RowPlot`: the inputs and, for each form the row takes (both ends at each of the four runs: eight), the layout and its site, made once at registration (`AssetPlots::read`, which an asset reload runs again). |
+| The byte | `PlotChoice::row(form)`: the court's end in bit 0 (0 right, 1 left), the run's step in bits 2 and 3, the walk's bit never set; 0 and 1 are round P13r1's bytes and the first rung. |
+| The ladder | `AssetPlots::ladder`: `court_ladder(false)` turned to the first rung's end, each rung within the depth's room; `climb` unchanged. `Forced` (tests) forces a row's end and one rung. |
+| The tool's joined plot | `street_scene.rs` `place_on_free_land` (the agent tools' `"joined": true`) asked the asset's authored need (40 x 30 m); its joined plot did not hold the recipe rectangle (40.78 m). It asks the land use's need (`parcel_need`), as growth does. |
+
+**One door a building** (21.21's trap 1, as built). The game has one door a building: the
+entrance cache holds one entrance a building, the walk plan one way from it, and a yard way is
+read as running between a place and its building's door. So **every place's stop way ends at the
+main entrance** (`RowLayout::stop_way`, the door's own position bit for bit, as `walk_ways.rs`'
+assertion demands), along the front path to the main door's `a` and up its porch. The other doors
+are paved to (the front path over every door and a porch at each, 21.4a step 6) and their ways to
+the street are made (`RowSite::entrance_ways`) but nothing reads them; `RowLayout::dwelling_of`
+keeps the dealing of 21.4a step 7 for later. A row house of the old form (one entrance) is
+unchanged by this; the doors pack's (six) walks all its households to its main door. **What making
+the dwelling doors real needs** (not built): a household's door in the entrance cache (an entrance
+a dwelling: the cache's one `BuildingEntrance` a building becomes one a door, with the door a
+household lives behind derived from its place among the building's households, so nothing is
+saved); the walk plan's way from each door (`RowSite::entrance_ways` is that way, made); a
+place's stop way to its dealt door (`dwelling_of`, made) and the yard ways' check read as "the
+place and its household's door"; the trips that start or end at home take the household's door.
+The pad already gives every entrance anchor its landing (`site/derive.rs`).
+
+**The proofs, real.** Both row houses of the Kuopio pack in the old form (the frozen pack's row
+house 1; the pack's row house 2, a copy of its 0.3.1 manifest with its model's bounds,
+`street_scene/rowhouse_2.toml`) and the doors pack's row house 1 in the new form (six entrances)
+placed on the hillside fixture street's residential-medium land (the joined plot the book gives
+their recipe rectangles) pass `check_row` (`parcel_slot/row_tests.rs`): `check_generated_plot`
+(the site generated, every place proven by the game's `lot_proof`, row house 1 6, row house 2 4,
+the doors pack's 6, no rejection, the entrance on its own road and side with walking lanes, the
+door way and every stop way inside the lot, the lot inside its built parcel), every stop way ending
+at the main entrance to the bit, every entrance of the asset in the site, and the kerb stop at the
+door (`kerb_stop_entrance`, where a drop-off car or a delivery to a home stops) on the door's road
+and side in front of the plot's own lot. Flat with the court at either end and at every limit
+below. **No rule of the recipe was fixed**: the proofs pass with 21.4a as written (the verge's
+support under the aisle's gate legs, the walls and the junction rule among them).
+
+**Slope limits** (`generated_row_slope_record`, debug, 21 s with the authored lots; the steepest
+whole per cent, the next refused; 18.3's fixture street; the authored lot by the same street at
+the hillside matrices' place):
+
+| Row house | Along: first rung, ladder (run) | Across, rising and falling: first rung | Authored lot along, across |
+| --- | --- | --- | --- |
+| `rowhouse_1` (frozen, one entrance) | 11, **27** (9.75 m) | 33 | 8, 35 |
+| `rowhouse_2` (Kuopio 0.3.1, one entrance) | 11, **28** (9.75 m) | 34 | 10, 34 |
+| `rowhouse_1` (doors pack, six entrances) | 11, **27** (9.75 m) | 33 | (no authored site) |
+
+Each single run along: 11, 17, 23 and 27 or 28 % at 3.75, 5.75, 7.75 and 9.75 m; the next grade
+is `SetbackRampTooSteep` throughout. The first rung already reaches each authored limit along the
+street (11 against 8 and 10 %): the court's one aisle is the row's only ramp, as the kiosk's (21.16:
+11 %). **The row's arm in `climb` is built anyway** (decided for review 1): on level land nothing
+changes (the first rung to the bit, the pure tests assert byte 0 and 1's layouts), and up a
+hillside it takes the row from 11 to 27 and 28 %, beside the houses' 30 and the shops' 31 %, so a
+row house is not the one kind left off a street of 12 to 27 %. Across, the longer runs lose a
+point or two (32 to 33 %), so the first rung is the limit there, one or two points under the
+authored lots'.
+
+**Growth on joined plots** (by counters, no timing; `generated_row_scan_record_on_the_benchmark_city`,
+debug, 4 min 36 s with the probe; 19.21's method: the 30,000-resident benchmark city, every
+block painted residential medium, the residential zone slot's scan; the frozen pack's row house
+1, the one row asset of the city's stock). Painted blocks 630, free parcels 4,406; row-house
+candidates offered on parcels 282; the scan on single parcels: 4,406 parcels, 4,406 assets tried,
+4,406 poses (1.00 a parcel), no ladder rung beyond the first (the city is level). Before and
+after alike in needs and poses: one distinct authored need before (40 x 30 m), one distinct
+generated key after (`R` 40.781 x 29.626 m), so one pose a parcel either way (the scan poses each
+distinct need once a parcel; not rerun on the base); each pose is one `rect_fit_room` and the
+attachment, as a `rect_fit` and the attachment were, and a parcel that holds no row alone asks the
+book for the joined plot of the need (10.2), now the recipe rectangle, as authored row houses
+did. The joined plots that hold a row house at once are round P13r1's price
+list: 9,266 for row house 1 (authored 9,474), 9,915 for row house 2.
+
+**No allocation added to the hour's work** (P13r2-6), by reading: the readers in the hour's work
+are `demand_site_entrance_reusing` (`Site::generated` borrows; the layout need is integers) and
+growth's checks (`AssetPlots::plot_on`: `plot_row_on`, one `rect_fit_room` in the scan's reused
+scratch, the court's end `O(n)`, `RowLayout::make` integers; the depth's room `O(n)`; the ladder
+an array). `RowPlot::read` runs once per asset at registration: `O(parts + anchors + entrances x
+wall points + places)`, eight sites.
+
+**The running game** (`generated_row_cases.rs`
+`a_painted_town_keeps_its_row_houses_on_generated_plots`, debug): the painted town with the row
+houses' registry (the frozen stock, its kiosk, the Kuopio row house 2 and the doors pack's row
+house) and the food factory set first (round P13g2's jobs), grown 12 hours (one row house 1 grew
+on the town's residential-medium block), every row house of the packs not grown then set on that
+land (row house 2 and the doors pack's), observed 24 hours, saved, loaded and run 6 hours beside
+the running game (`continue_alike`: the same city hour by hour and the same save bytes, a second
+save after the load byte-equal), the borders checked, an asset reload (every row house's choice,
+pose, site client, entrance and way equal to the bit), each row house by `check_row`. At every hour
+the row houses and only they of residential-medium land have generated sites. At the end: row
+house 1 6 places (byte 1, the court on the left), row house 2 4 (byte 1), the doors pack's 6 (byte
+0); 5 households living in them; at most 2 residents' cars parked in the courts at an hour's end;
+the walkers' way from the main door laid for each (`walk_ways`). On 1 worker and on 8: equal in everything
+(the hour hashes, the row houses, the cars, the households).
+
+**The border** (`a_row_house_keeps_one_hedge_on_each_line_it_shares_with_a_row_or_a_house`): a row
+house on a joined plot lays the low hedge on its plot's border by round P13d's path unchanged,
+open where its aisle's paving crosses the street row. Two rows side by side on a street zoned for
+row houses (row house 1 and 2, row house 2 and the doors pack's, each pair in both orders), 90
+modules on the shared line; a row and a house side by side where the street's row-house land meets
+its house land (residential low and medium share the houses' cut, so one cut and the line shared
+exactly, where the cut put the seam), in both orders, 66 and 96 modules on the shared line; every
+border checked after each build and removal; the records and the hedge equal after a save and a
+load; no hedge left.
+
+**The save** stays format 137: a row's byte is 0 or 1 on level land, and 4, 5, 8, 9, 12 or 13
+on the ladder's longer runs (a house's bytes of the same bits). A second save after a load is
+byte-equal (the town test).
+
+**Products to the bit** (P13r2-5). Round P13b's probe `site_source_products` (126 digests; `$TEST_BINARY
+--ignored --exact nodes::sim::core::scenario::site_source_cases::site_source_products
+--nocapture`), 1 and 8 workers, on this branch against round P13s's record (the last round to run
+it; rounds P13t and P13r1 changed nothing on level land or in the game): the cell town's 16
+digests a run (its sites, yards, save and second save among them), the parking fixture's zoned
+city's 12 and the populated city's 19 equal, so authored sites are unchanged to the bit; 14 of
+the painted town's 16 changed (buildings, docks, entrances, freight gates, hours, loaded sites,
+lot edges, parking counts, places, rejections, save, sites, walk ways, yards), since its row
+houses now stand on generated plots; its construction and its second save after a load equal; 1
+and 8 workers equal for every digest. The house, shop and factory tests pass unchanged.
+
+**Gate** (fresh, 2026-12-09, this branch): debug `cargo test --lib` 4,150 passed, 0 failed, 349 ignored (5 min 32 s); the row houses' slot
+tests (`row_tests.rs`, five and an ignored record) and the pure recipe's (`plot/rows/tests.rs`,
+13) and the module's others, 21 tests in 0.66 s; `cargo clippy --all-targets` with the warning set of the branch point (13 sites,
+none new); `cargo doc --no-deps` without `missing_docs`. The Godot tests that load a parcel town
+(`road_tool_demolition_test`, `parcel_paint_notice_test`, `road_edit_demolition_test`,
+`placement_demolition_test`), their fixtures written by this build, each through
+`tools/godot_isolated.py` in a throwaway profile, headless, under the run lock: all pass, no
+`SCRIPT ERROR`.
+
+**Changed expectations, with causes** (none of a cell lot or an explicit site, none of houses',
+shops' or factories' tests):
+
+- `plot/rows/tests.rs`: every stop way ends at the main door (one door a building); the bytes of
+  the ladder's runs (4, 5, 8, 9, 12, 13) are taken, each 2 m deeper a step, and 2, 3, 6, 15 refused.
+- `parcel_slot/doors_tests.rs`: the doors pack's row house stands on its generated plot, 6 places
+  (was no site, its land use without a recipe).
+- `assets/cli/plot.rs`: the doors pack's row house has the row recipe; the tool's plot on each
+  sample is the game's (was "its land use has no recipe"). `plot_needs.rs`: row house 1's recipe
+  rectangle, 40,781 x 29,626 (was none).
+- `game_cli/tests.rs` `a_scene_builds_a_row_house_on_a_joined_plot`: unchanged; it failed until
+  the tool's joined plot asked the land use's need (above).
+- `vegetation_api/painted_land/yard_tests.rs`: round P13e2 had moved the authored-yard tests onto
+  residential-medium copies of the houses; residential medium now has a recipe, so **their home
+  is residential-high land** (no recipe, the city centre's cut) with high-density copies. The
+  city centre's box split holds four of those houses in the grid town's block, so the grid town
+  places four there and four on the large land west of the grid; its lots stand further apart
+  than `YARD_SHARE_M`, so the neighbours' test no longer finds two authored yards meeting (it
+  checks the hedges never double; a shared side on parcels is the generated border's, `border_cases.rs`).
+  `KINDS`: row house 1's grades are the generated plot's (27 % along, 33 % across; was its lot's
+  8 and 35 %). The growing painted town lays no authored yard (every building on a generated
+  plot; was the row houses').
+- `parcel_life_cases.rs` `freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel`:
+  the gated house is of high density on a block painted residential high (was medium density on
+  the row houses' block).
+- `generated_plot_cases.rs` `generated` gives a fourth list, the row houses; the shops' and
+  factories' tests read their lists by position. `shop_tests.rs`: the row is no court building of
+  the shops' rung check.
+
+**Decided for review.**
+
+1. The row's ladder is built though the first rung meets both authored limits along the street
+   (11 % against 8 and 10 %); options: drop the arm (one match arm in `AssetPlots::ladder`; the
+   row then stops at 11 %), or keep it (27 and 28 %, built).
+2. One door a building: every place's way to the main door, the other doors paved and their ways
+   made but unread (the brief's rule); `dwelling_of` kept for the follow-up.
+3. The authored-yard tests' new home is residential high (above), and their side-sharing check
+   is dropped there, since no land use with the houses' cut is left without a recipe.
+4. Row house 2 enters the tests as a copy of the Kuopio pack's 0.3.1 manifest with its model's
+   LOD0 bounds (`street_scene/rowhouse_2.toml`), not frozen with the pack (the frozen pack holds
+   row house 1 only); the doors pack's row house is registered without the rest of its pack, so
+   the towns' houses, shops and factories are the frozen pack's.
+5. A smaller medium-density house (none in the shipped packs; item 1 of the brief): one with a
+   front door is served by the row recipe (one place, a court of one column, 11 x 7.5 m); one with
+   its door on a side face is refused `SideDoor`, in words, and grows on no residential-medium
+   parcel (`the_row_house_recipe_serves_the_packs_row_houses`). Nothing changed for it.
+
+**What the player sees.** Row houses grown on painted row-house land (residential medium) stand on
+two joined house parcels, in a low hedge on the plot's border, behind an asphalt court of places
+at one end of the row entered by one 6 m aisle from the street, with a concrete path along the
+whole face of the row and a porch at each door of a row house that has them; residents park in the
+court and walk to the main door. Up a hillside the court stands further back behind a longer
+drive. To try: paint row-house land along a street on flat ground and on a slope of 10 to 25 %;
+save and load.
+
+**Left.** The dwelling doors made real (above). The row's slope limits across are a point or two
+under the authored lots'.

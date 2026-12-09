@@ -1,0 +1,116 @@
+asset_id = "building.residential.rowhouse_2"
+display_name = "Rowhouse 2"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "residential"
+density = "medium"
+lot_width_cells = 4
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+household_capacity = 4
+flat_size_m2 = 100
+
+[[mesh_parts]]
+name = "rivitalo_brick_gable_lod0.glb"
+position = [0.87600625, 0, -0.9575505]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-14.91, -0.88], [-12.81, -0.88], [-12.81, 0.52], [-11.51, 0.52], [-11.51, -0.88], [-5.31, -0.88], [-5.31, 0.52], [-4.01, 0.52], [-4.01, -0.88], [2.19, -0.88], [2.19, 0.52], [3.49, 0.52], [3.49, -0.88], [9.69, -0.88], [9.69, 0.52], [10.99, 0.52], [10.99, -0.88], [15.09, -0.88], [15.09, 7.12], [-14.91, 7.12]],
+    [[-7.46, -7.72], [-7.36, -7.72], [-7.36, -0.88], [-7.46, -0.88]],
+    [[0.04, -7.72], [0.14, -7.72], [0.14, -0.88], [0.04, -0.88]],
+    [[7.54, -7.72], [7.64, -7.72], [7.64, -0.88], [7.54, -0.88]],
+    [[-14.95, -7.72], [-14.85, -7.72], [-14.85, -0.88], [-14.95, -0.88]],
+    [[15.03, -7.72], [15.13, -7.72], [15.13, -0.88], [15.03, -0.88]],
+    [[-14.95, -7.72], [15.13, -7.72], [15.13, -7.64], [-14.95, -7.64]],
+]
+
+[[mesh_parts.lods]]
+file = "rivitalo_brick_gable_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "rivitalo_brick_gable_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "rivitalo_brick_gable_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "rivitalo_brick_gable_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [4.85, 0, 6.45]
+forward = [0, 0, 1]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "asphalt"
+vertices = [[-14.06, 5.55], [15.96, 5.68], [16.05, 11.31], [-14.05, 11.31]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "walk"
+setback = true
+vertices = [[3.77, 10.99], [5.78, 11.04], [5.8, 15], [3.76, 15]]
+
+[building.appearance]
+default_scheme = "brown"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown"
+name = "Brown"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_brick_gable_lod0.glb"
+materials = ["rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable"]
+albedo = "colours/rivitalo_brick_gable_albedo_brown.png"
+
+[[building.appearance.schemes]]
+id = "green"
+name = "Green"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_brick_gable_lod0.glb"
+materials = ["rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable"]
+albedo = "colours/rivitalo_brick_gable_albedo_green.png"
+
+[[building.appearance.schemes]]
+id = "grey"
+name = "Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_brick_gable_lod0.glb"
+materials = ["rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable"]
+albedo = "colours/rivitalo_brick_gable_albedo_grey.png"
+
+[[building.appearance.schemes]]
+id = "ochre"
+name = "Ochre"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_brick_gable_lod0.glb"
+materials = ["rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable"]
+albedo = "colours/rivitalo_brick_gable_albedo_ochre.png"
+
+[[building.appearance.schemes]]
+id = "red"
+name = "Red"
+
+[[building.appearance.schemes.overrides]]
+part = "rivitalo_brick_gable_lod0.glb"
+materials = ["rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable", "rivitalo_brick_gable"]
+albedo = "colours/rivitalo_brick_gable_albedo_red.png"

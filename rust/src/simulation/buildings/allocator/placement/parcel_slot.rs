@@ -62,6 +62,8 @@ mod industry_tests;
 #[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
+pub(crate) mod row_tests;
+#[cfg(test)]
 pub(crate) mod shop_tests;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -462,9 +464,10 @@ impl ParcelPose {
 }
 
 // What a test forces of a generated plot (`plot_tests.rs`, `shop_tests.rs`,
-// `industry_tests.rs`): a house's drive side, its street's line (still limited by the depth's
-// room), or one form tried alone in place of the ladder (a shop's or a factory's: its walk the
-// gate, round P13t).
+// `industry_tests.rs`, `row_tests.rs`): a house's drive side or a row's court end, a house's
+// street's line (still limited by the depth's room), or one form tried alone in place of the
+// ladder (a shop's or a factory's: its walk the gate, round P13t; a row's: its run's step at its
+// end, round P13r2).
 #[derive(Clone, Copy, Default)]
 pub(super) struct Forced {
     pub(super) side: Option<DriveSide>,
@@ -481,6 +484,20 @@ impl Forced {
         need: &ParcelNeed<'_>,
         pose: &mut ParcelPose,
     ) -> Result<Option<PlotChoice>, ParcelSlotRejection> {
+        if let (ParcelNeed::Generated(plots @ AssetPlots::Row(_)), Some(first)) =
+            (need, pose.choice.and_then(PlotChoice::form))
+            && (self.side.is_some() || self.only.is_some())
+        {
+            let side = self.side.unwrap_or(first.side());
+            let (walk, step) = self.only.unwrap_or((Walk::Own, 0));
+            let choice = PlotChoice::row(PlotForm::new(side, walk, step));
+            if self.only.is_none() {
+                pose.on_choice(plots, choice);
+                return Ok(None);
+            }
+            let held = plots.layout_need(choice).is_some_and(|need| need.depth <= pose.room);
+            return held.then_some(Some(choice)).ok_or(ParcelSlotRejection::NoFit);
+        }
         if let (ParcelNeed::Generated(plots), Some((walk, step))) = (need, self.only)
             && matches!(plots, AssetPlots::Shop(_) | AssetPlots::Industry(_))
         {
@@ -509,9 +526,10 @@ impl Forced {
     }
 }
 
-// The ladder of a generated plot (`docs/parcels.md` sections 21.18 and 21.4): `rung` on `pose`
-// at each rung of `AssetPlots::ladder` in order (a house's `plot::ladder`, round P13s; a shop's
-// or a factory's `plot::court_ladder` within its depth's room, round P13t), the first answer
+// The ladder of a generated plot (`docs/parcels.md` sections 21.18, 21.4 and 21.4a): `rung` on
+// `pose` at each rung of `AssetPlots::ladder` in order (a house's `plot::ladder`, round P13s; a
+// shop's, a factory's or a row house's `plot::court_ladder` within its depth's room, rounds P13t
+// and P13r2), the first answer
 // that is not a refusal of the slope taken (the support solve's `SetbackRampTooSteep` and
 // `SiteSupportTieInInvalid`, the two the ground's grade gives; any other refusal, a junction or
 // a neighbour, is the plot's answer as before). Then, for a house, the least form: where the

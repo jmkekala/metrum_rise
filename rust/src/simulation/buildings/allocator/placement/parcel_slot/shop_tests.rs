@@ -238,7 +238,7 @@ pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&s
         let docked = match plots {
             AssetPlots::Shop(shop) => shop.docked(),
             AssetPlots::Industry(factory) => factory.docked(),
-            AssetPlots::House(_) => unreachable!(),
+            AssetPlots::House(_) | AssetPlots::Row(_) => unreachable!(),
         };
         let first = court_on_slope(asset, land_use, Vector2::ZERO, Forced::default())
             .unwrap_or_else(|why| panic!("{asset}: {why}"));
