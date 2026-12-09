@@ -40,7 +40,9 @@ pub enum Recipe {
     Row,
 }
 
-/// What stands on a generated plot's border (`docs/parcels.md` section 21.3, step 8).
+/// What stands on a generated plot's border (`docs/parcels.md` section 21.3, step 8). On a line
+/// two plots share the stronger kind stands, once: the fence over the hedge over none (round
+/// P13w).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BorderKind {
     /// The low hedge (round P13d).
@@ -48,13 +50,17 @@ pub enum BorderKind {
     /// The registered fence family's steel fence (round P13v); the hedge while no fence family
     /// is registered (`AssetRegistry::fence_family`).
     Fence,
+    /// No border at all (round P13w, the user: the row houses "do not need it"): the plot lays
+    /// nothing and holds no line, so a hedged or fenced neighbour lays every line it shares
+    /// with it.
+    Bare,
 }
 
 /// The land uses with a recipe, the recipe each takes and its border's kind: the one place this
 /// is said. A land use not listed keeps its assets' authored sites (18.1).
 pub const RECIPES: [(LandUse, Recipe, BorderKind); 6] = [
     (LandUse::ResidentialLow, Recipe::House, BorderKind::Hedge),
-    (LandUse::ResidentialMedium, Recipe::Row, BorderKind::Hedge),
+    (LandUse::ResidentialMedium, Recipe::Row, BorderKind::Bare),
     (LandUse::CommercialLow, Recipe::Shop, BorderKind::Hedge),
     (LandUse::IndustrialLow, Recipe::Industry, BorderKind::Fence),
     (LandUse::IndustrialMedium, Recipe::Industry, BorderKind::Fence),

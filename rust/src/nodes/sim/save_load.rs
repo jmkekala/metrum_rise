@@ -338,11 +338,12 @@ impl SimCore {
         self.agents
             .rebuild_stranded_walkers(&self.transit_network, &self.region_graph);
         // The fences of industrial plots are render data, not saved: every one planned again
-        // from the loaded plots at the next publication (`PARCEL-13` round P13v).
+        // from the loaded plots at the next publication (`PARCEL-13` round P13v); a row house's
+        // hedge of a save made before goes (round P13w).
         self.lot_fences.clear();
         let edits = &self.vegetation_edits;
         self.allocator
-            .queue_loaded_fences(|key| edits.yard_record(key)[0].is_some_and(|laid| !laid.is_empty()));
+            .queue_loaded_borders(|key| edits.yard_record(key)[0].is_some_and(|laid| !laid.is_empty()));
     }
 
     fn refresh_loaded_demand_state_and_log(&mut self) {

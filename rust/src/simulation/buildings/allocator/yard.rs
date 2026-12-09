@@ -214,7 +214,8 @@ impl BuildingAllocator {
         if building.parcel_id.is_none() {
             return;
         }
-        // A generated plot lays no yard of its asset: its hedge stands on its parcel's border.
+        // A generated plot lays no yard of its asset: its hedge stands on its parcel's border
+        // (none for a row house, round P13w: `lay_border` lays nothing there).
         if site.is_generated() {
             let key = (building.parcel_id.raw(), building.build_generation);
             self.pending_yards.push(YardEvent::Border(key));
@@ -503,35 +504,43 @@ impl BuildingAllocator {
             .collect()
     }
 
-    /// Queues the fence of every building on a generated plot whose recipe's border is the fence,
-    /// while a fence family is registered: a load, since fences are not saved (`PARCEL-13` round
-    /// P13v). A plot whose yard record holds a hedge (`has_hedge`: a save made without the fence
-    /// family) lays its border again (its removal, then its border, so the hedge goes and the
-    /// borders beside it leave the line); any other plans its fence alone (`YardEvent::Fence`),
-    /// with no neighbour's border laid again. O(buildings).
-    pub(crate) fn queue_loaded_fences(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
+    /// Queues at a load the borders of the buildings on generated plots whose border is not the
+    /// hedge (`docs/parcels.md` section 21.3, step 8):
+    ///
+    /// - the fence, while a fence family is registered (`PARCEL-13` round P13v): fences are not
+    ///   saved. A plot whose yard record holds a hedge (`has_hedge`: a save made without the fence
+    ///   family) lays its border again (its removal, then its border, so the hedge goes and the
+    ///   borders beside it leave the line); any other plans its fence alone (`YardEvent::Fence`),
+    ///   with no neighbour's border laid again;
+    /// - none (round P13w, the row houses): a plot whose record holds a hedge (a save made before)
+    ///   has it removed, whole, and the borders it stood beside laid again, so they take the
+    ///   lines it held (`YardEvent::Removed` of a standing bare plot).
+    ///
+    /// O(buildings).
+    pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
-        if self.registry.fence_family().is_none() {
-            return;
-        }
+        let fenced = self.registry.fence_family().is_some();
         let mut events = Vec::new();
         for building in &self.buildings {
             let Some(site) = self.sites().site_of(building) else {
                 continue;
             };
-            let fenced = site.is_generated()
-                && (site.asset.plots.as_ref()).is_some_and(|plots| {
-                    plots.as_ref().is_ok_and(|p| p.recipe().border() == BorderKind::Fence)
-                });
-            if !fenced {
-                continue;
-            }
+            let border = (site.asset.plots.as_ref())
+                .and_then(|plots| plots.as_ref().ok())
+                .filter(|_| site.is_generated())
+                .map(|plots| plots.recipe().border());
             let key = (building.parcel_id.raw(), building.build_generation);
-            if has_hedge(key) {
-                events.push(YardEvent::Removed(key));
-                events.push(YardEvent::Border(key));
-            } else {
-                events.push(YardEvent::Fence(key));
+            match border {
+                Some(BorderKind::Fence) if fenced => {
+                    if has_hedge(key) {
+                        events.push(YardEvent::Removed(key));
+                        events.push(YardEvent::Border(key));
+                    } else {
+                        events.push(YardEvent::Fence(key));
+                    }
+                }
+                Some(BorderKind::Bare) if has_hedge(key) => events.push(YardEvent::Removed(key)),
+                _ => {}
             }
         }
         self.pending_yards.extend(events);

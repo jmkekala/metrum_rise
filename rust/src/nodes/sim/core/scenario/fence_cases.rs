@@ -472,6 +472,53 @@ fn a_factory_beside_a_house_holds_the_line_in_both_orders() {
     }
 }
 
+/// Round P13w's precedence (the fence over the hedge over none): a factory beside a row house,
+/// built in both orders and removed in both: the factory's fence closes every line, the one it
+/// shares with the row included, and no hedge stands anywhere (the row lays none).
+#[test]
+fn a_factory_beside_a_row_house_fences_the_line_in_every_order() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::ROW;
+    let machinery = FACTORIES[0];
+    for factory_first in [true, false] {
+        for factory_removed_first in [true, false] {
+            let name = format!(
+                "row seam, the factory first {factory_first}, removed first {factory_removed_first}"
+            );
+            let mut core = street_zoned(&[
+                (LandUse::IndustrialLow, -60.0, 0.0),
+                (LandUse::ResidentialMedium, 0.0, 75.0),
+            ]);
+            core.replace_asset_registry(crate::simulation::buildings::allocator::row_entries());
+            with_fence(&mut core);
+            let factory = |core: &SimCore| {
+                picked(core, machinery, LandUse::IndustrialLow, [-30.0, 30.0]).expect("a factory")
+            };
+            let row = |core: &SimCore| {
+                picked(core, ROW, LandUse::ResidentialMedium, [30.0, 30.0]).expect("a row")
+            };
+            let (f, r) = if factory_first {
+                let slot = factory(&core).0;
+                let f = build_all(&mut core, vec![slot], &name)[0];
+                let slot = row(&core).0;
+                (f, build_all(&mut core, vec![slot], &name)[0])
+            } else {
+                let slot = row(&core).0;
+                let r = build_all(&mut core, vec![slot], &name)[0];
+                let slot = factory(&core).0;
+                (build_all(&mut core, vec![slot], &name)[0], r)
+            };
+            assert_eq!(fenced(&core).len(), 1, "{name}: one fence");
+            assert!(hedges(&core).1.is_empty(), "{name}: no hedge");
+            let order = if factory_removed_first { [f, r] } else { [r, f] };
+            for (k, handle) in order.into_iter().enumerate() {
+                remove(&mut core, handle, &format!("{name}: removed {k}"));
+                assert!(hedges(&core).1.is_empty(), "{name}: no hedge after removal {k}");
+            }
+            assert!(core.lot_fences.plans.is_empty(), "{name}: no fence left");
+        }
+    }
+}
+
 /// Bar P13v-3: without a fence family registered, a factory keeps its hedge: no plan is made,
 /// nothing is published, and the hedge stands as round P13d lays it.
 #[test]
