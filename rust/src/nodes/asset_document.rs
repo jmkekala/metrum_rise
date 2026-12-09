@@ -114,6 +114,27 @@ impl AssetAuthoringDocument {
         commands::prepare(self.core.data(), &action.to_string(), &targets, &args)
     }
 
+    /// The parcel page of the current document (`PARCEL-13` round P13h, `parcel_page::page`):
+    /// who lays out its site, what it is, its doors with their checks in words, the doors of the
+    /// model's facts it does not state, the authored site it may drop, and its recipe's plot on
+    /// the five sample parcels in the asset's frame. `part_bounds` is six floats a mesh part (the
+    /// editor's loaded meshes' imported bounds); `pack` the folder holding the asset's model
+    /// draft ledger, empty for none. The one bridge call of the page, made once a document edit,
+    /// never per frame: O(doors × walls + export + registration + 5 × the recipe's `plot_on`).
+    #[func]
+    pub fn parcel_page(&self, part_bounds: PackedFloat32Array, pack: GString) -> VarDictionary {
+        let text = godot::classes::Json::stringify(&self.core.data().to_variant()).to_string();
+        let state = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        let page = crate::assets::authoring::parcel_page::page(
+            &state,
+            part_bounds.as_slice(),
+            std::path::Path::new(&pack.to_string()),
+        );
+        godot::classes::Json::parse_string(&GString::from(page.to_string().as_str()))
+            .try_to()
+            .unwrap_or_default()
+    }
+
     /// Replace the document and discard old history, preserving unknown metadata.
     #[func(gd_self)]
     pub fn reset(

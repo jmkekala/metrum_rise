@@ -121,6 +121,9 @@ func _site() -> void:
 	v.number_field(advanced, "min_zone_depth_cells", "Minimum zoned depth (cells)", 65535)
 	_access(v.site_sections[1])
 	_surfaces(v.site_sections[2])
+	# A building that grows on parcels: what it is, its doors and its plot (`PARCEL-13` P13h),
+	# below the authored site's tools, which an asset in the new form does not show.
+	e._parcel_page.build(v, box)
 	v.show_site(0)
 
 func _access(box: Control) -> void:

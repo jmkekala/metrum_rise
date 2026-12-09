@@ -170,6 +170,11 @@ func _create_menu(ground: Variant) -> void:
 	if entrance >= 0:
 		_item(menu, "Select main entrance", "entrance_select", {"index": entrance})
 	else: _item(menu, "Main entrance", "create", {"kind": "entrance"}, valid, reason)
+	# A building whose parcel recipe lays out its plot takes doors, not an authored site.
+	var add: Dictionary = editor._parcel_page.page.get("add", {})
+	if add.get("entrance", false): _item(menu, "Dwelling entrance", "create", {"kind": "entrance"}, valid, reason)
+	if add.get("loading_door", false): _item(menu, "Loading door", "create", {"kind": "loading_door"}, valid, reason)
+	if not editor._view.authored_site_tools: return
 	for entry in [["Driveway", "driveway"], ["Parking space", "parking"], ["Loading bay", "loading_bay"]]:
 		_item(menu, entry[0], "create", {"kind": entry[1]}, valid, reason)
 	var yards := _submenu(menu, "Yard surface")

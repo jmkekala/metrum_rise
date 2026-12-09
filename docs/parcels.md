@@ -13463,21 +13463,29 @@ plot` gives the same as JSON and as `plan` images.
 Player-placed assets keep their authored sites, so **most site tools stay**: they stop being shown
 for a spawned asset once `PARCEL-12` removes the cell lots that read its authored site.
 
+**As built (round P13h, 21.22).** The page is in the editor: what the building is, its doors with
+their checks in words, its plot on the five samples (one bridge call into the same Rust as
+`metrum-asset plot`, with the editor's own drive-in check on a straight street for each place and
+dock, not the game's `lot_proof`, which needs the world), and for an asset that still carries an
+authored site one explicit edit that drops it. The site tools are hidden already now for a
+spawned asset in the new form (its land use has a recipe and it states no site), and stay for
+every other asset.
+
 | File (lines) | Stays, goes or changes | When |
 | --- | --- | --- |
-| `godot/scripts/editors/asset_editor.gd` (2,149), `editor_view.gd` (498), `task_panels.gd` (267), `authoring_session.gd` (671) | change: a spawned asset's page (doors, capacities, economy, land use, level, the preview) | round P13h |
-| `document_adapter.gd` (137) | changes: projects a generated plot too | P13h |
+| `godot/scripts/editors/asset_editor.gd` (2,149), `editor_view.gd` (498), `task_panels.gd` (267), `authoring_session.gd` (671) | changed little (round P13h, built): the parcel page sits in the Site task below the authored site's tools (`task_panels.gd`), `editor_view.gd` shows or hides those tools as the page says, the session asks for the page once a document change and opens a new asset of a recipe's land use on it; the page is three new files, `parcel_page.gd` (controller), `parcel_page_view.gd` (view) and `plot_preview.gd` (the plot drawn on the model) | P13h (built, 21.22) |
+| `document_adapter.gd` (137) | stays: the generated plot is no part of the document, so `plot_preview.gd` draws it with the preview's own primitives and colours, beside the document's projection | P13h (built) |
 | `asset_browser.gd` (175), `library_actions.gd` (134), `pack_dialogs.gd` (214), `creation_dialog.gd` (158), `thumbnail_capture.gd` (145), `thumbnail_frame.gd` (71), `preview_lod.gd` (122), `preview_materials.gd` (106), `colour_schemes.gd` (517), `mesh_part.gd` (125), `mesh_pick_geometry.gd` (48), `workspace_layout.gd` (133), `editor_spacing.gd` (55), `preview_geometry.gd` (36), `preview_panel.gd` (300), `model_draft.gd` (23), `../mesh_import_dialog.gd` (625), `passage_panel.gd` (157) | stay: the shell, the model, looks, passages | |
-| `asset_selection.gd` (443), `asset_picker.gd` (319), `context_actions.gd` (425), `context_menus.gd` (302), `picking_overlay.gd` (50) | stay (explicit sites; door marking on a spawned asset) | |
-| `surface_panel.gd` (124), `route_panel.gd` (331), `door_bay_panel.gd` (81), `site_move_panel.gd` (48) | stay for explicit assets; hidden for spawned ones | `PARCEL-12` |
-| `yard_preview.gd` (72), `street_panel.gd` (61) | go: zoned-only yards and corner assets, replaced by the preview | `PARCEL-12` |
-| `assets/authoring.rs` (806) | changes: a spawned preset holds no site | P13h |
+| `asset_selection.gd` (443), `asset_picker.gd` (319), `context_actions.gd` (425), `context_menus.gd` (302), `picking_overlay.gd` (50) | stay (explicit sites; door marking on a spawned asset: the page places a door with `context_actions.gd`'s placement gesture and picks it as any anchor); `context_menus.gd`'s Create offers the doors the page offers and the authored site's entries only where its tools show | P13h (built) |
+| `surface_panel.gd` (124), `route_panel.gd` (331), `door_bay_panel.gd` (81), `site_move_panel.gd` (48) | stay for explicit assets and for spawned assets that carry an authored site; hidden for a spawned asset in the new form (P13h, built); hidden for every spawned asset | `PARCEL-12` |
+| `yard_preview.gd` (72), `street_panel.gd` (61) | hidden for the new form (P13h, built); go: zoned-only yards and corner assets, replaced by the preview | `PARCEL-12` |
+| `assets/authoring.rs` (806) | one line (the new module): its New asset presets already held no site (tested); the page's rules are the new `authoring/parcel_page.rs`, `edits.rs` knows a `loading_door` | P13h (built) |
 | `assets/authoring/corner.rs` (194) | goes | `PARCEL-12` |
 | `site_move.rs` (253), `surface_edit.rs` (90), `door_bay.rs` (160) | stay for explicit assets | |
 | `export_issues.rs` (279) | changes: no lot checks for a spawned asset | `PARCEL-12` |
 | `document.rs` (219), `edits.rs` (95), `files.rs` (984), `colours.rs` (374), `glb_bounds.rs` (348) | stay (`glb_bounds` gives the box) | |
 | `model_draft.rs` (290) with `rules.rs` (275), `sidecar.rs` (739), `acceptance.rs` (366), `report.rs` (641), `vehicle.rs` (652) | changed: a draft writes one entrance a dwelling and a workplace's loading doors from the sidecar, and no site (it never wrote one); its report says whether a recipe lays its site out, and the acceptance check asks no parking of it then | P13f (built) |
-| `nodes/asset_document.rs` (255), `nodes/asset_document/commands.rs` (859) | change: door commands, the preview call | P13h |
+| `nodes/asset_document.rs` (255), `nodes/asset_document/commands.rs` (859) | changed (built): the page's one call `parcel_page`, the `door` command (`mark_main`, `set`, `to_wall`, `from_facts`, `drop_site`) and `create` of a dwelling's entrance and a `loading_door` | P13h |
 | `nodes/sim/asset_export.rs` (2,239) | writes `loading_door` and the dwellings' entrances (built); stops writing lot cells for spawned assets | P13f (built), `PARCEL-12` |
 | `parking/validation/editor.rs` (1,217), `editor/propose.rs` (430), `buildings/walk_plan/document.rs` (322) | stay for explicit assets; the preview proves a spawned asset's plot with the game's `lot_proof` | |
 | `nodes/simulation_node/vegetation_api/yard_preview.rs` (314) | goes (zoned yards) | `PARCEL-12` |
@@ -15568,3 +15576,159 @@ frozen pack has no level-2 shop or factory (the path is the house's, by `layout_
 **Left.** The border's 1.2 m corner hole (above, for the border's owner). A level change and a road
 edit beside a shop or factory in one gate are covered by the shared paths, not by a test of their
 own. The demand pass's supply rows propose the first rung's door (as for houses).
+
+### 21.22 As built: round P13h
+
+**Status (round P13h, 2026-12-09, branch `parcel-13h`, for review; numbered 21.22 since round
+P13r1 holds 21.21 on its branch).** The asset editor's page for a building that grows on parcels:
+what it is, its doors, its plot on the five sample parcels of `metrum-asset plot`, and, for an
+asset that still carries an authored site, one explicit edit that drops it. Every decision is in
+Rust (`assets/authoring/parcel_page.rs`); the scripts read and draw. Nothing of an authored site
+is removed from the manifest's types and no shipped or test asset is changed.
+
+**Who lays out the site** (`parcel_page::form`). A building the player places, or an asset that
+is no zoned building: *placed*, the page is not shown. A spawned building whose land use has no
+recipe (`RECIPES`): *no recipe*, the authored site's tools apply. A spawned building whose land use
+has a recipe: *generated* (the new form) when it states no site of its own (no Driveway, parking
+place, loading bay, paving, planting, yard hedge, corner side or entrance street: the lot's cells
+are not counted, every spawned asset keeps them until `PARCEL-12`), else *authored* (every asset of
+the installed packs today). The authored site's tools (the Site task's three sections with the
+surfaces, access points, routes, door bays, site move and street control, the yard preview button
+and the Create menu's site entries) are hidden for the new form only; for every other asset they
+stay as they were.
+
+**The page** sits in the Site task below the authored site's tools; for the new form it is the
+task's only content. From the top:
+
+- A line saying who lays out the site, in Rust's words ("On a parcel the shop recipe lays out its
+  plot from what it is and its doors." and the like).
+- *What it is*: the land use in words, "Change asset type…" (the existing conversion), density,
+  level, households (homes) or the economy profile (workplaces) with its workers read from the
+  catalog, the front ("Front: the model's +Z side faces the street.") and "Set front from view"
+  (the existing tool). Each field writes through the document's `set_parameter`.
+- *Doors*: lines about the doors together (no main entrance; entrances against dwellings; "No
+  loading door: its goods are delivered at the kerb."), "Add dwelling entrance" (only while a
+  dwelling has none) and "Add loading door" (workplaces), the list of doors (the main entrance,
+  each dwelling's entrance, each loading door, or with none stated each freight loading bay read
+  as one), and for the selected door its checks ("On the building's wall.", "1.20 m off the
+  building's wall: …", "2.00 m wide: a truck's tail needs at least 2.6 m."), "Make main entrance",
+  "Put on its wall", "Delete door" and its X, Z, facing and width. A failing door is red in the
+  list. "Doors from the model's facts" shows only where the pack's model draft ledger holds doors
+  the asset does not state, with a line naming them.
+- *Plot on a parcel*: the recipe rectangle ("Its plot needs W × D m (the recipe rectangle).", its numbers), or the refusal in
+  words ("No plot until it exports: …", "The recipe refuses it: …"); "Show the plot on the model"
+  (on by default for the new form, off for an asset with an authored site, whose drawing it would
+  overlap); one button a sample (Plain, Corner, Curved street, Just large enough, Much larger); a
+  line a sample (places, docks, paved surfaces, or its refusal) and under it the drive-in check's
+  verdict.
+- *Authored site* (the authored form only): what dropping it removes, what a lot of whole cells
+  then does with the asset ("…its door on the street, its cars and its goods at the kerb.", round
+  P13f's cell-lot test), and "Drop the authored site".
+
+**Calls.** The page's one bridge call is `AssetAuthoringDocument.parcel_page(part_bounds, pack)`
+(`parcel_page::page`): the form, the lines, the doors with their checks
+(`AssetManifest`'s rules: `wall_distance` within `DOOR_WALL_TOLERANCE_M`, the freight body's width),
+the facts' offer (`model_draft::rules::entrance` and `other_doors`, the draft's rule, on the
+ledger), and the preview: `assets/cli/plot.rs` `document_report` (the tool's `report` on the
+editor document and the loaded meshes' bounds, registered as the game registers it, each sample's
+parcel turned into the asset's frame). Edits: the document's `prepare_edit("door", …)`
+(`parcel_page::edit`: `mark_main`, `set`, `to_wall`, `from_facts`, `drop_site`), `create` of an
+`entrance` (a dwelling's, `parcel_page::new_door`) and a `loading_door`, the existing `delete`,
+and `set_parameter`. Each is one undo step. The scripts compute nothing of the game: the
+controller (`parcel_page.gd`) passes the selection and the values typed, the view
+(`parcel_page_view.gd`) fills controls, `plot_preview.gd` draws the sample Rust gives.
+
+**What is recomputed when.** The page is made once a document change (`authoring_session.gd`
+`_document_changed`, after the projection is rendered so the parts' bounds are the loaded
+meshes'), never per frame or on pointer motion: a door dragged on the model is a projection until
+the drag is confirmed, then one document edit and one page. Its cost is bounded by the asset, not
+the city: the export and registration of one asset (its walls and recipe plots made once), five
+`plot_on` calls on parcels of at most 13 vertices, the editor's lot check on each placed sample
+(O(places² × gates + overlay work)), the doors' wall distances (O(doors × wall points)) and one
+ledger read. Choosing another sample or turning the drawing on redraws one mesh from the last
+page, without a bridge call. Not timed (no timed measurement this round).
+
+**Proofs.** The game proves a placed plot against its real street (`parking::lots::lot_proof`),
+which needs the world. The page runs the editor's own drive-in check (`editor_lot_payload`, the
+game's proofs on a straight street flush with the lot) on each generated site with `R` recentred
+and its front edge as the street's; for the doors pack every place and dock of every sample
+passes it. It is the check the editor can make alone, labelled as such.
+
+**Reused.** The document and its history, `prepare_edit`'s command path, the placement gesture
+(`context_actions.gd` `begin_placement`) and anchor picking and dragging, the existing delete,
+conversion, front and parameter commands, the session's choice lists, the preview's drawing
+primitives and colours, the tool's report and samples, the draft's door rules, the lot check.
+
+**Doors from the facts and dropping the authored site.** "Doors from the model's facts" adds the
+doors the draft's rule writes from the ledger that the asset does not state (by type and name),
+turned by the transform of the part showing the model, at 0.1 mm. "Drop the authored site"
+deletes the Driveways, parking places and loading bays (a freight bay kept as a `loading_door` at
+its far end, facing back along it, with its width, where the asset states no loading door, as
+`AssetManifest::loading_doors` reads it, so the plot on a parcel is the one the asset had),
+empties the paving and planting and removes the yard hedge, its edges, the corner side and the
+entrance's street. Never applied by itself; it changes the document only, so a pack on disk
+changes only through the editor's normal export of that document.
+
+**Tests.** Rust (`authoring/parcel_page/tests.rs`, `cli/plot.rs`): the forms; the page of the
+doors pack's grocery (doors, five placed samples, each `R` inside its parcel in the asset's frame);
+a door moved moves the dock in the preview and undoes; add, mark main, set, put on its wall; the
+facts' doors (the frozen grocery and row house, the doors drafted into the doors pack); dropping
+the frozen grocery's site (one edit, the new form, the plot unchanged, undone); the presets of the
+three land uses with a recipe hold no site; the drive-in check passes the doors pack's plots and
+fails a place moved into the building; a document stating no front is checked with the default
++Z (an editor draft before its front is set panicked the lot check: found by the editor tests); and
+`the_editors_preview_is_the_games`: on each sample the preview's placement, choice and site equal
+`AssetPlots::plot_on` of the asset as the game registers it, for the house, the shop with a loading
+door (grocery) and without (pharmacy, barber, kiosk), both factories and the level-2 house; the
+row house's land use has no recipe on this branch, so its report is the refusal (rerun at the
+merge with round P13r1). Godot (`godot/tests/asset_parcel_page_test.gd`, headless, in the gate's
+asset list): the doors pack's grocery opens in the new form with no site tool shown and its page,
+doors and five samples, the plot drawn; a loading door added with the page's gesture and put on its
+wall changes the previewed plot, a typed width fails the width check, three undos restore the
+document and the plot; the frozen grocery keeps its tools beside the page, takes its goods door from
+the facts and drops its site as one edit that undoes, tools back; a player-placed asset keeps the
+tools without the page; a new house opens on the page.
+
+**Gate (2026-12-09, debug `cargo test --lib`, `$TEST_BINARY`).** 4,142 passed, 0 failed, 346
+ignored; the page's and preview's 11 tests 0.02 s. The 16 asset editor tests of the gate's list
+with this one, headless in throwaway profiles, three times each: all passed, no `ERROR` or
+`SCRIPT ERROR` line. Clippy's warnings equal to the branch point's (15); no `missing_docs`.
+
+**Changed expectations, with causes.** `asset_layout_test.gd`: a new residential asset opens on
+its parcel page (Site), not in Model (item 5 of the round: a new house is in the new form). No
+other editor test changed.
+
+**Files** (lines before and after): `nodes/asset_document.rs` 255 → 276;
+`nodes/asset_document/commands.rs` 859 → 964; `assets/cli/plot.rs` 502 → 616 (the
+`document_report` and its test); `assets/cli.rs`, `assets/authoring.rs` one line each;
+`assets/authoring/edits.rs` 95 → 98 (the loading door's kind); new
+`assets/authoring/parcel_page.rs` (989) and its `tests.rs` (495); `asset_editor.gd` 2,149 → 2,151;
+`editor_view.gd` 498 → 511; `task_panels.gd` 267 → 270; `authoring_session.gd` 671 → 675;
+`context_menus.gd` 302 → 307; new `parcel_page.gd` (145), `parcel_page_view.gd` (255), `plot_preview.gd`
+(92) and `godot/tests/asset_parcel_page_test.gd` (165); `asset_layout_test.gd` one expectation; `run.sh`
+the new test in the asset list.
+
+**What stays for `PARCEL-12`.** With the cell lots gone, every spawned asset is in the new form
+once its authored site is dropped (by the page's edit or a pack refresh): the Site task's sections,
+the route panel, door bays, site move, the street control and the yard preview then go for spawned
+assets, and with the last recipe the manifest's `driveway`, `parking`, `loading_bay` anchors,
+`site_surfaces`, `yard_hedge`, `yard_planting`, `corner_side`, the entrance's `street` and the lot
+cells (21.5's "Fields that go"). The page's `authored` form and its drop then go too.
+
+**Decided for review** (every choice of layout and wording is the user's to judge in the editor).
+(1) The page lives in the Site task (below the authored tools; alone for the new form) rather than
+a task of its own: no new picker entry, and the existing tests' task indices stay. (2) The wording
+of every line above. (3) A new house, shop or factory opens on the Site task (the page), not Model.
+(4) "Show the plot on the model" on by default for the new form, off for an asset with an authored
+site. (5) The plot drawn with the preview's own colours, the parcel's street edges as a broad grey
+band, the recipe rectangle dashed blue, ways green. (6) A dwelling's new entrance is named
+`dwelling`, `dwelling 2`, …; a new loading door `loading door`, 3 m wide, facing the front. (7) A
+new door starts at the main entrance and follows the pointer (the placement gesture); "Put on its
+wall" is a separate action, never applied by itself. (8) "Add loading door" for workplaces only (a
+home's is read by no recipe). (9) Dropping the authored site keeps the lot cells (the cell lots
+need them until `PARCEL-12`). (10) The proofs shown are the editor's drive-in check, not the game's
+`lot_proof`. (11) The page's fields edit the document at once, one undo step a change.
+
+**Not built.** Renaming a dwelling's entrance from the page (the rename command still refuses
+every entrance). A picture of the page (no stills for the user this round). A timed measurement of
+the page call.
