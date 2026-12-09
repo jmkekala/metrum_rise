@@ -34,7 +34,7 @@ mod plot;
 mod price;
 mod site;
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
 
 pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};

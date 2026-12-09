@@ -67,6 +67,17 @@ fn factory(name: &str) -> IndustryInputs {
     )
 }
 
+/// The recipe rectangle `W x D` of each factory of [`PACK`], by name: what the landing cut's
+/// record reads (`docs/parcels.md` section 20.28).
+pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
+    (0..PACK.len())
+        .map(|i| {
+            let need = IndustryLayout::make(&pack_factory(i)).need();
+            (PACK[i].0, need.width, need.depth)
+        })
+        .collect()
+}
+
 /// The pack's factories as read from the pack equal [`PACK`].
 pub(super) fn assert_pack_table(factories: &[super::price::PackFactory]) {
     assert_eq!(factories.len(), PACK.len());

@@ -41,7 +41,7 @@ mod plot;
 mod price;
 mod site;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use inputs::IndustryInputs;
 pub use layout::{DockFace, IndustryDock, IndustryLayout};
