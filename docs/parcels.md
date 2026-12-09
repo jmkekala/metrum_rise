@@ -13375,7 +13375,7 @@ numbers in [21.14](#2114-as-built-round-p13g1) for the wiring round's slope test
 
 ### 21.4a The row-house recipe (residential medium)
 
-Written in round P13r1 ([21.20](#2120-as-built-round-p13r1), the candidates and the choice with
+Written in round P13r1 ([21.21](#2121-as-built-round-p13r1), the candidates and the choice with
 their numbers); built as pure code in `simulation/parcels/plot/rows.rs`, nothing wired: the row
 houses keep their authored sites in the game until a wiring round adds the recipe's row to
 `RECIPES`. Residential medium shares the houses' profile (section 5), so a row house takes a
@@ -13386,7 +13386,7 @@ the street, `b` back from `R`'s street line). The shop recipe's court, front pat
 paving are called as they are (`plot/court.rs`); the house recipe's rectangle search, centring and
 drive side (21.3 steps 1 and 2) are called for the rectangle and the court's end.
 
-**The form chosen** (candidate (a2) of 21.20): **a court at one end of the row, in front of it**,
+**The form chosen** (candidate (a2) of 21.21): **a court at one end of the row, in front of it**,
 entered by one car Driveway; a front path along the row's face joins every dwelling's door to
 the court; the land behind the row is left to the open planting (fence, garage and yard models
 come later; the row's own model already holds its back gardens inside its box).
@@ -13491,7 +13491,7 @@ states six):
 | `rowhouse_1`, doors pack (6 entrances) | 36.780 x 15.126 | 6 | 2 x 3 | 12.500 | 40.780 x 29.626 | 22.780 to 38.780 | 143.3 (22.5); path 40.3, porches 14.8 | 36.78 x 23.88 | 1 |
 | `rowhouse_2` | 31.381 x 15.441 | 4 | 2 x 2 | 10.000 | 35.381 x 27.441 | 17.381 to 33.381, aisle 22.381 to 28.381 | 103.3 (22.5); path 19.2, porch 0.4 | 31.38 x 21.69 | 1 |
 
-The cases of the tests ([21.20](#2120-as-built-round-p13r1)): a plain joined plot of two 23 by
+The cases of the tests ([21.21](#2121-as-built-round-p13r1)): a plain joined plot of two 23 by
 40 m house parcels (neither holds `R` alone): `R` centred, 2.6 m and 5.3 m of lawn at each side; a
 corner: row house 1's `R` along the side street, the court at the end away from the junction
 (row house 2, smaller, stands on the corner run's chord, section 6); a much larger plot: `R`
@@ -15490,7 +15490,7 @@ in a recess served at its face, and a stated door's width not capped by the bay.
 vehicle door not drafted (a garage). (5) The test pack beside the frozen one, with copies of its
 models.
 
-### 21.20 As built: round P13r1
+### 21.21 As built: round P13r1
 
 **Status (round P13r1, 2026-12-09, branch `parcel-13r1`, for review).** The row-house recipe
 designed with numbers and built as pure code (numbered after round P13f's 21.19; the coordinator

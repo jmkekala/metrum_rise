@@ -875,7 +875,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   draft takes them from the model's facts and writes no site; `metrum-asset plot` shows an asset's
   generated plot on sample parcels; every manifest of today reads as before.
   Round P13r1 (2026-12-09, for review; [`parcels.md` 21.4a](parcels.md#214a-the-row-house-recipe-residential-medium)
-  and [21.20](parcels.md#2120-as-built-round-p13r1)): the row-house recipe designed and built as
+  and [21.21](parcels.md#2121-as-built-round-p13r1)): the row-house recipe designed and built as
   pure code, not wired: a court of places in front of one end of the row with one gate, a front
   path to every dwelling's door; both row houses stand on joined plots of house land about as
   often as their authored lots.
