@@ -18,6 +18,7 @@ pub(crate) mod export_issues;
 pub(crate) mod files;
 pub(crate) mod glb_bounds;
 pub(crate) mod model_draft;
+pub(crate) mod parcel_page;
 pub(crate) mod site_move;
 pub(crate) mod surface_edit;
 

@@ -31,6 +31,7 @@ const SiteMovePanel = preload("res://scripts/editors/asset_editor/site_move_pane
 const DoorBayPanel = preload("res://scripts/editors/asset_editor/door_bay_panel.gd")
 const StreetPanel = preload("res://scripts/editors/asset_editor/street_panel.gd")
 const SurfacePanel = preload("res://scripts/editors/asset_editor/surface_panel.gd")
+const ParcelPage = preload("res://scripts/editors/asset_editor/parcel_page.gd")
 
 const PANEL_GAP := EditorSpacing.CONTROL_GAP
 # A loading bay's note: it publishes no dock, but the asset still exports.
@@ -76,6 +77,7 @@ var _site_move := SiteMovePanel.new()
 var _door_bays := DoorBayPanel.new()
 var _streets := StreetPanel.new()
 var _surface_vertices := SurfacePanel.new()
+var _parcel_page := ParcelPage.new()
 
 @onready var sim: SimulationNode = $SimulationNode
 

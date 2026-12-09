@@ -883,6 +883,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   pure code, not wired: a court of places in front of one end of the row with one gate, a front
   path to every dwelling's door; both row houses stand on joined plots of house land about as
   often as their authored lots.
+  Round P13h (2026-12-09, for review; [`parcels.md` 21.22](parcels.md#2122-as-built-round-p13h)):
+  the asset editor's Site task shows, for a building that grows on parcels, what it is, its doors
+  with their checks and its plot on five sample parcels; the authored site's tools show only for
+  assets that still carry a site, which can drop it in one undoable edit.
   Round P13r2 (2026-12-09, for review; [`parcels.md` 21.23](parcels.md#2123-as-built-round-p13r2)):
   row houses grown on painted row-house land stand on generated plots (the court at one end, the
   front path, the low hedge), so every spawning kind now does; residents walk to the main door;

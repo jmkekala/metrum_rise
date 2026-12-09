@@ -97,6 +97,9 @@ var anchor_properties: Control
 var surface_properties: Control
 var site_picker: OptionButton
 var site_sections: Array[Control] = []
+## Whether the authored site's tools show (`PARCEL-13` round P13h): false for an asset whose
+## parcel recipe lays out its plot and which states no site; the parcel page decides from Rust.
+var authored_site_tools := true
 var advanced_groups: Dictionary = {}
 var undo_button: Button
 var redo_button: Button
@@ -371,8 +374,18 @@ func show_task(id: String) -> void:
 func show_site(index: int) -> void:
 	site_picker.select(index)
 	for i in site_sections.size():
-		site_sections[i].visible = i == index
+		site_sections[i].visible = authored_site_tools and i == index
 	_editor._selection.context_changed()
+
+## Shows or hides the authored site's tools: the site sections and their picker, and the yard
+## preview. Unchanged for every asset but one a parcel recipe alone lays out.
+func set_authored_site_tools(shown: bool) -> void:
+	if shown == authored_site_tools:
+		return
+	authored_site_tools = shown
+	site_picker.visible = shown
+	yard_preview_button.visible = shown
+	show_site(site_picker.selected)
 
 func reveal_field(section: String, field: String) -> void:
 	show_task(section)

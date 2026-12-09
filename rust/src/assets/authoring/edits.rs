@@ -12,6 +12,8 @@ pub(crate) enum ObjectKind {
     Driveway,
     Parking,
     Loading,
+    // A building's loading door (`PARCEL-13` round P13f): a door on its wall, not a site's bay.
+    LoadingDoor,
     Yard,
 }
 
@@ -24,6 +26,7 @@ impl ObjectKind {
             ("anchor", "driveway") => Some(Self::Driveway),
             ("anchor", "parking") => Some(Self::Parking),
             ("anchor", "loading_bay") => Some(Self::Loading),
+            ("anchor", "loading_door") => Some(Self::LoadingDoor),
             _ => None,
         }
     }
@@ -31,7 +34,7 @@ impl ObjectKind {
     pub(crate) fn rotates(self) -> bool {
         matches!(
             self,
-            Self::Mesh | Self::Entrance | Self::Parking | Self::Loading
+            Self::Mesh | Self::Entrance | Self::Parking | Self::Loading | Self::LoadingDoor
         )
     }
 
