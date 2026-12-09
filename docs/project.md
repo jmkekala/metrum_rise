@@ -895,10 +895,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the border hedge has no hole at a short collinear edge or after an asset reload, follows a road
   that comes to or goes from a side line, keeps what the player cut, and closes the gap an
   authored neighbour's hedge left when that hedge goes; no save change.
-  Round P13n (2026-12-09, for review; [`parcels.md` 21.25](parcels.md#2125-as-built-round-p13n)):
+  Round P13n (2026-12-09, for review; [`parcels.md` 21.26](parcels.md#2126-as-built-round-p13n)):
   a factory stands in one connected asphalt yard, paved in front, round both sides and 4.5 m
   behind, every door on asphalt; plots 2 to 4 m larger, slope limits 16 and 12 % along.
-  Round P13o (2026-12-09, for review; [`parcels.md` 21.26](parcels.md#2126-as-built-round-p13o)):
+  Round P13o (2026-12-09, for review; [`parcels.md` 21.27](parcels.md#2127-as-built-round-p13o)):
   the border hedge turns a street corner (a short diagonal across the curb return, or a square
   corner at a tight one) and closes at a joined plot's seam corner; no save change.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done

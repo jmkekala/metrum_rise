@@ -17078,7 +17078,7 @@ house keeping the net's gap when the house goes, is the authored yard's rule and
 removal whose building went keeps today's all-or-nothing rule, so a house the player cut is
 bulldozed with its whole hedge left standing as the player's.
 
-### 21.25 As built: round P13n
+### 21.26 As built: round P13n
 
 **Status (round P13n, 2026-12-09, branch `parcel-13n`, for review; numbered after 21.24, the
 coordinator renumbers at the merge if needed).** A factory's generated plot is paved front and
@@ -17283,9 +17283,9 @@ The pieces named `yard`. (6) The ground strip of the rule 2 m.
 **Left.** The border defect above. The one-gate band of grass in front of the far part (option
 above).
 
-### 21.26 As built: round P13o
+### 21.27 As built: round P13o
 
-**Status (round P13o, 2026-12-09, branch `parcel-13o`, for review; numbered after 21.25, the
+**Status (round P13o, 2026-12-09, branch `parcel-13o`, for review; numbered after 21.26, the
 coordinator renumbers at the merge if needed).** The border hedge of a generated plot closes at
 its corners: at a street corner the two street rows meet or are joined by a chamfer across the
 curb return, and the food factory's joined plot (round P13n) keeps its border whole at its 5 mm
