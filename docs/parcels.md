@@ -13325,7 +13325,7 @@ the Rust count, the shader's and the script's must move together; the looks tabl
 them). A fill vertex's code 16 and above is a previewed parcel.
 
 
-### 20.NN Review: the split's oddities of 2026-12-09
+### 20.24 Review: the split's oddities of 2026-12-09
 
 **Status (round Q1, 2026-12-09, branch `parcel-q1`, analysis only).** The user zoned a town of
 ten blocks (no buildings: 28 frontage lines, 103 free parcels), marked eight kinds of odd shapes
