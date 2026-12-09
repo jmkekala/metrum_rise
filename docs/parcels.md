@@ -8887,7 +8887,10 @@ taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_SAVE
 | the zoned blocks cut | 0.00 | **203.82** | 0.00; 26.27 |
 
 The save is six to seven times round S1's in both columns, the parcel writer unchanged: the
-save's time is its `fsync`s, now on the disk rather than in memory. The zoned load's cut is the
+save's time is its `fsync`s, now on the disk rather than in memory. Shown by running the record
+once more the same morning with the scratch save in memory as round S1 had it (the same build,
+cores and lock, five samples): the save whole 496.4 ms bare and 441.0 ms zoned, the load
+2,067.8 and 2,251.2 ms: the save has not grown since round S1. The zoned load's cut is the
 whole city's frontage cut from its lines (round F2: 224 to 259 ms as one step on eight workers,
 20.15), where S1 cut the painted blocks; the lines' tables are 3 % of the paint's bytes and are
 read in 1.1 ms against 82 ms.
