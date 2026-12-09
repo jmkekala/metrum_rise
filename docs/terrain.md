@@ -12831,6 +12831,10 @@ uses these subcommands, not per-round scripts:
 tools/stream_benchmark.py series --input-label 30k --out "$ARTIFACTS" --save <populated_city_30000.sqlite> \
     --ctl-library <control .so> --ctl-scripts <control godot/scripts> --library <branch .so> [--phases ...]
 tools/stream_benchmark.py compare "$ARTIFACTS" 30k kuopio        # the verdict table per input
+# One build with and without a pack (PARCEL-13 P13w): the rows' pack folders, every pack enabled,
+# and a nearer base pose (pitch, radians; orbit distance, metres) for what stands within 500 m:
+tools/stream_benchmark.py series --input-label fence --out "$ARTIFACTS" --save <save> --ctl-library <.so> \
+    --library <the same .so> --ctl-mods <packs without> --mods <packs with> --phases still --pitch -0.35 --distance 150
 # Settle-point digests (untimed: `run --digests` or `series --digests`), one run a side:
 tools/stream_benchmark.py digests "$ARTIFACTS/30k-ctl-dig.metrics.json" "$ARTIFACTS/30k-br-dig.metrics.json"
 tools/stream_benchmark.py stills capture --label s30-ctl1 --out "$ARTIFACTS/stills" --save <...> \

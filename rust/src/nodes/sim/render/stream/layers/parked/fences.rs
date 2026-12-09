@@ -381,7 +381,7 @@ mod tests {
                 // the material's band: the instance's own distance
                 let starts = fence_tier_starts(if piece == 0 { 0.066 } else { 0.0424 }, 4);
                 let end = starts.get(tier + 1).copied().unwrap_or(FENCE_DRAW_DISTANCE_M);
-                for pose in multimesh.rows[..count * 16].chunks_exact(16) {
+                for pose in multimesh.rows[..count * 16].as_chunks::<16>().0 {
                     let e = ((pose[3] - eye[0]).powi(2) + (pose[7] - eye[1]).powi(2) + (pose[11] - eye[2]).powi(2)).sqrt();
                     if e >= starts[tier] && e < end {
                         drawn += TRIANGLES[piece][tier];
