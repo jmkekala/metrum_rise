@@ -757,23 +757,24 @@ fn generated_sweep_full() {
     assert_eq!(all, SWEEP_FULL, "{all:?}");
 }
 
-/// The full sweep's counts, as recorded.
+/// The full sweep's counts, as recorded: on the houses' rectangle of 18 x 22 m since round P7c
+/// (2026-12-09; the counts of 14 x 18 m were 573,875 cuts and 9,065,561 parcels).
 const SWEEP_FULL: SweepCounts = SweepCounts {
     cases: 300_000,
     skipped: 2_777,
-    cuts: 573_875,
-    parcels: 9_065_561,
-    built: 1_759_971,
+    cuts: 567_550,
+    parcels: 8_152_506,
+    built: 1_584_087,
     checker_faults: 0,
     slab_faults: 0,
     built_pairs: 0,
     skeleton_failed: 0,
-    flagged: 594,
-    dead_end_parcels: 67,
-    lost: 2_046_960,
-    regions: 167_489,
-    dropped: 40_959,
-    recut: 23_300,
+    flagged: 756,
+    dead_end_parcels: 75,
+    lost: 1_828_678,
+    regions: 145_200,
+    dropped: 37_482,
+    recut: 17_110,
 };
 
 // Writes generated cases for the prototype, in the form of `write_case`, and beside them (the

@@ -3148,6 +3148,18 @@ test blocks; 20,731, 9,194 and 10,640 in the city).
 | Of them, built all at once (sharing no parcel) | 889 | 9,387 |
 | On the cut from the assets (20 x 20 m): valid, built at once | 1,247, 761 | 17,826, 9,561 |
 
+*Note of 2026-12-09 (round P7c): the tables above are round P7a's, of 14 x 18 m and of the
+blocks before round C1.* Run fresh on the cut in force (the release test build of branch
+`parcel-07c` at its branch point `06feb606b`, the Kuopio pack 0.3.1 read where it is, the command
+above with `PARCEL07_PACK` naming it): houses in force, 18 x 22 m since round P7b, 2,913 free
+parcels on the test blocks of which 2,398 hold a shipped house's cell lot (82 %; residential
+medium alone 10), and 20,652 in the city of which 16,829 (81 %; none); the row houses' lot on that
+cut 1,479 valid joined plots, 879 at once (city 17,378 and 9,474). The other rows did not move with
+the houses' cut; their city counts moved with round C1's large land, as round 11a's record below
+already shows: houses from the assets 2,591 / 20,031, shops in force 1,216 / 9,316, shops from
+the assets 4,314 / 30,177, industry in force 1,468 holding 170 / 10,764 holding 1,242, industry
+from the assets 471 / 3,877, the row houses on the cut from the assets 1,247, 761 / 18,018, 9,660.
+
 Read plainly, with the cell lots as the needs:
 
 - **Houses.** With the rectangle in force, about a third of the house parcels of the test blocks
@@ -3202,6 +3214,18 @@ house stands at the cap of 2 and fits only away from the street on 59; 20 x 30 m
 row houses: 0 and 8. The single-parcel counts agree with the list above (houses 2,249 + 59 =
 2,308, the row houses 1 + 8 = 9: the list took a dead-end parcel anywhere); the city's parcel
 counts are today's blocks (round C1 changed large land since the list above was run).
+
+*Note of 2026-12-09 (round P7c): the houses' three rows above are of 14 x 18 m.* Run fresh on the
+cut in force since round P7b (18 x 22 m; the build and command of the note above, with
+`--exact` and the test's full name), test blocks / city: free parcels 2,913 / 20,652; 20 x 20 m
+alone 2,329 / 16,829, joined valid 137 / 1,034, joined at once 117 / 860, plots at once 2,433 /
+17,592; 20 x 30 m alone 1,742 / 16,307, joined valid 161 / 1,035, joined at once 132 / 860, plots
+at once 1,871 / 17,167; the row houses' 40 x 30 m alone 3 / 0, joined valid 1,479 / 17,378, joined
+at once 879 / 9,474, plots at once 882 / 9,474. Of the 73 dead-end parcels a 20 x 20 m house
+stands at the cap of 1 and fits only away from the street on 69; 20 x 30 m: 1 and 27; the row
+houses: 0 and 7. The shops' and industry's rows are as above, count for count. Every pose held
+(145,948 checked, none failed; every valid joined plot took its pose), the greatest distances as
+above (1.40 mm, 0.28 mm, 0.71 mm).
 
 Read plainly:
 
@@ -3295,6 +3319,115 @@ case of the default suite, 1 and 8 workers equal, and `a_block_zoned_whole_is_to
 house cuts (`generated_sweep_full`, the joined sweeps, `cost_record`, section 5.2's price lists,
 the split benchmark's houses row) were not re-run in this round; their recorded numbers are of
 14 x 18 m.
+
+**Answered by round P7c (2026-12-09, branch `parcel-07c` from `parcel` at `06feb606b`).** Every
+ignored test of `simulation/parcels/`, of `parcel_slot` and of the scenario and record cases that
+concern parcels was listed (53: 6 pinned sweeps, 13 property records, 13 timed records and
+beside them the split benchmark, 16 records that only print, 5 writers of cases for the
+prototype) and every one
+that asserts something was run once in one release test build (`cargo test --release --lib
+--no-run`, about 21 minutes; each test as `$TEST_BINARY --exact --ignored --nocapture <name>`
+with `PARCEL_BLOCKS_CITY`, `PARCEL_CITY_ROADS` naming `$ARTIFACTS/city30k.roads`, `PARCEL_KUOPIO`
+set and `PLOT_PACK`, `PARCEL07_PACK` naming the Kuopio pack 0.3.1 where it is). To tell a number
+of the cut from anything else, the same tree was built a second time with `Profile::HOUSES` alone
+set back to 14 x 18 m in a scratch copy: that build gives the old pinned and recorded numbers
+count for count (the two sweeps below; the price lists of 5.2, 5.3 and 21.10, the city's counts
+as round C1 left them), and the failing count of the reach rule below as round F1c recorded it.
+
+The list (names under `simulation::parcels::` unless written longer; T: holds a time):
+
+- *Pinned sweeps:* `box_split::tests::generated_sweep_full`, `strips::tests::generated_sweep_full`,
+  `joined::tests::generated_sweep_full_box`, `joined::tests::generated_sweep_full_strips`,
+  `rect_audit::rectangle_audit_full`, `tests::audit_sweep_full`.
+- *Property records:* `frontage::tests::records::every_block_zoned_whole_is_todays_block`,
+  `frontage::tests::sweeps::the_sweeps_of_section_20_12`, `..::the_reach_rule_with_a_third_built`,
+  `price_list::the_shipped_assets_sites_alone_and_joined`, the four recipe price lists
+  (`plot::price`, `plot::shops::price`, `plot::industry::price`, `plot::rows::price`), the store's
+  `a_street_through_a_block_of_the_benchmark_city_is_local`,
+  `a_street_out_of_the_benchmark_citys_edge_is_local` and `a_bridge_whose_two_mouths_meet_links`,
+  `nodes::sim::core::scenario::parcel_life_cases::a_pack_changed_under_a_saved_city_continues_alike_and_grows_again`
+  and `..::a_painted_town_lives_for_weeks`.
+- *Timed records (T):* `cost_record::cost_on_large_generated_blocks`; `blocks::tests::split::`
+  `the_town_with_bends_split_and_timed`, `the_benchmark_citys_blocks_split_and_timed`,
+  `the_kuopio_reference_saves_blocks_split_and_timed`; `blocks::tests::city::the_benchmark_citys_blocks_from_nothing`;
+  `blocks::tests::reach::the_reach_rule_on_the_deep_blocks_timed`;
+  `frontage::tests::records::the_cost_of_one_two_and_three_cuts`;
+  `book::tests::free_parcels_record_on_the_benchmark_city`; `parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city`;
+  `parcel_slot::tests::parcel_placement_record_on_the_benchmark_city`;
+  `simulation::save::parcels::tests::parcel_save_record_on_the_benchmark_city`;
+  `nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city`;
+  `nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city`; beside them the
+  split benchmark (`benches/parcel_split_benchmark.rs`).
+- *Records that only print:* `price_list::the_shipped_assets_price_list`,
+  `plot::realism::generated_house_plot_realism_record`, `blocks::tests::reach::the_reach_rules_products_recorded`,
+  `parcel_slot::growth_tests::generated_{plot,shop,factory,row}_scan_record_on_the_benchmark_city`,
+  `parcel_slot::plot_tests::generated_plot_slope_record`, `parcel_slot::shop_tests::generated_shop_slope_record`
+  and `shop_form_record`, `parcel_slot::industry_tests::generated_factory_slope_record` and
+  `factory_form_record`, `parcel_slot::row_tests::generated_row_slope_record`,
+  `parcel_slot::tests::lots_and_parcels_on_the_same_ground_record`,
+  `nodes::sim::core::scenario::site_source_cases::site_source_products`,
+  `nodes::sim::core::populated_city::land_record::land_record`.
+- *Writers for the prototype:* `write_the_built_cases_for_the_prototype` and
+  `write_generated_cases_for_the_prototype` of `box_split::tests` and `strips::tests`,
+  `joined::tests::write_the_joined_cases_for_the_prototype`.
+
+(`parcel_slot` is `simulation::buildings::allocator::placement::parcel_slot`. Not listed: the old
+cell zoning's `simulation::zoning::parcels::store::tests::benchmark_road_parcel_removal_locality`
+and the two benchmarks of `zoning::tests::maintenance`.) Only the timed records hold a time a
+document quotes; the price lists also print their wall time, which no table states as a bar.
+
+Re-recorded, each because it counts cuts of house land (2):
+
+| Test | What it pins | Cause |
+| --- | --- | --- |
+| `strips::tests::generated_sweep_full` | `SWEEP_FULL`: 567,550 cuts, 8,152,506 free parcels, 1,584,087 built carried (was 573,875, 9,065,561, 1,759,971), its other counters (13.3) | the sweep cuts every case with `Profile::HOUSES` |
+| `joined::tests::generated_sweep_full_strips` | `SWEEP_FULL_STRIPS`: 839,870 requests, 705,091 cuts, 14,048,410 free parcels (was 948,209, 734,402, 15,305,811), its other counters (13.4) | the houses' cut, and its first request rectangle is the houses' own (`STRIP_RECTS[0]`) |
+
+Both keep their property checks unchanged and clean: no fault by the kernel's checker or by the
+separate check, no built pair, no skeleton failed, no other parcel changed. Passing with their
+counts as recorded: the box split's sweep and its joined plots' sweep, the rectangle audit, the
+audit of the exact tests, every block zoned whole is today's block (the four list hashes, the
+layouts, the town with bends, the benchmark city, Kuopio), the sweeps of 20.12 (faults 0 on every
+set), the five price lists' checks (every layout placed held, every joined plot placed), the
+store's two locality checks on the benchmark city, the pack change under a saved city, the
+painted town's three weeks, and the timed records' assertions (run once each, times not read;
+the timed records are the coordinator's).
+
+Failing, not re-recorded, reported (3, none in a rule of the split or a recipe):
+
+- `frontage::tests::sweeps::the_reach_rule_with_a_third_built`: 4 test blocks given whole with a
+  third of their houses built, where its assertion wants none. Round F1c's open finding (20.14,
+  F1c-3 and F1d step 4): it failed on 2 blocks (`8557aaee4b181fb3`, `8c01c0b3091e7234`, pinned by
+  `two_test_blocks_are_given_whole_with_a_third_built`, which passes) and the 14 x 18 m build
+  still gives those 2; on 18 x 22 m the built third differs and two more blocks are given whole,
+  `f85d9f9168f9059f` (round F1b's list of roots not simple once built parcels joined them) and
+  `1d7c18516d7c5ccf`. No built parcel is held in part and no root has a fault.
+- `shop_tests::generated_shop_slope_record` (round P13e2's) panics building its fixture street:
+  since round P13t's ladder a shop holds 25 % along the street, so the search asks for 38 %,
+  which the street itself refuses (`slope_street`'s `expect`); `shop_form_record` (P13t) measures
+  the shops' limits and passes.
+- `industry_tests::generated_factory_slope_record` (round P13g2's) asserts the byte 0 at 25 %
+  along; since round P13t the ladder gives a factory there the byte 14. `factory_form_record`
+  passes.
+
+And as before, `blocks::tests::store::a_bridge_whose_two_mouths_meet_links` shows the open
+roadbed defect of 3.14 (seven `CornerSharedByChains`).
+
+The records that only print were run and the tables that state the cut in force brought up to
+them: 5.2 (both price lists, a dated note under each), 13.3 to 13.5 (dated notes), 19.21 (the
+scan's counts), 21.10 (the house recipe on 18 x 22 m). Round P13a's to P13r2's other records
+(the slope records of houses and row houses, the scans of 21.12, 21.16, 21.17 and 21.23, the
+shops', industry's and row houses' price lists, the realism record) were run on the cut in force
+already and give their recorded counts. The writers of cases for the prototype were not run (no
+assertion; round P7b ran the prototype on the new values).
+
+*Run record of round P7c* (on the final sources, debug test profile unless said): `cargo test
+--lib` 4,161 pass, none fail, 349 ignored; `simulation::parcels` and its namesakes 306 pass, 33
+ignored, 20.0 s beside another round's builds; no default test's expectation changed. The two
+re-recorded sweeps pass with their new constants in the debug test build as well. `cargo clippy
+--all-targets`: the branch point's set of warnings; `cargo doc --no-deps`: no missing
+documentation; `cargo check --all-targets` clean. The timed records' commands are kept for the
+timing session; no time in this document was changed.
 
 **Run record** (2026-12-08, debug test profile, on the final sources). `cargo test --lib`: 4,061
 pass, none fail, 334 ignored (the same counts as at the branch point); `simulation::parcels`
@@ -4643,6 +4776,19 @@ an earlier parcel, or a new parcel of a region fails the block's own final tests
 parcels were cut again; 594 cuts had a flagged side and gave 67 parcels at a dead end. About
 330 s on all cores.
 
+*Note of 2026-12-09 (round P7c): the row above is of the houses' 14 x 18 m.* On the rectangle in
+force since round P7b (18 x 22 m) the sweep gives, and the code now pins (`SWEEP_FULL`):
+
+| Cases | Skipped by the generator | Cuts | Free parcels | Built parcels carried | Cuts with a fault: checker, separate check |
+| --- | --- | --- | --- | --- | --- |
+| 300,000 | 2,777 | 567,550 | 8,152,506 | 1,584,087 | **0, 0** |
+
+No skeleton failed; 1,828,678 parcels of free cuts given up, 145,200 regions cut again, 37,482
+passing parcels dropped at the output, 17,110 large parcels cut again, 756 cuts with a flagged
+side giving 75 parcels at a dead end. Release test build of branch `parcel-07c` at its branch
+point `06feb606b`, 325 s on all cores beside other work. The same tree built with `Profile::HOUSES`
+alone set back to 14 x 18 m gives the row above count for count (section 5.3, round P7c).
+
 The port was also set against the prototype on generated cases: seed 71, cases 0 to 2,999,
 every cut written out as a prototype fixture (the ignored test
 `write_generated_cases_for_the_prototype` of `strips/tests.rs`) and hashed by the prototype with
@@ -4933,6 +5079,18 @@ split's sweep the output's exact tests were put to all 4,211,299 pieces above le
 which the profile's own rectangle fits, and refused none. About 305 s (box split) and 500 s
 (strips) on all cores.
 
+*Note of 2026-12-09 (round P7c): the strips' row above is of the houses' 14 x 18 m* (its first
+request rectangle is the houses' own). On the rectangle in force since round P7b (18 x 22 m) the
+strips' sweep gives, and the code now pins (`SWEEP_FULL_STRIPS`): 100,000 cases, 871 skipped,
+839,870 requests, 352,532 took one parcel, 253,430 a joined plot (16,847 of three parcels),
+233,908 found nothing, 705,091 cuts, 14,048,410 free parcels, faults **0, 0**, other parcels
+that changed **0**, 43,405 cases ended with no free parcel left (a plot found in 72.1 % of the
+requests). Release test build of branch `parcel-07c` at its branch point `06feb606b`, 560 s on
+all cores beside other work. The same tree built with
+`Profile::HOUSES` alone set back to 14 x 18 m gives the strips' row above count for count
+(section 5.3, round P7c). The box split's row holds as it stands: its
+sweep passes in the same build with every count above (255 s).
+
 **Pieces of a region.** Every case above starts from a block with nothing built off its cut,
 so no region is made. To see what a region does, the generated cases of sections 13.2 and 13.3
 were taken after their edit, where built parcels no longer fit the cut, and every free piece
@@ -5021,6 +5179,19 @@ frame budget.
 
 *Note of 2026-12-08 (round P7b):* the houses' rows below cut 14 x 18 m (3,348 parcels on the test
 blocks); with 18 x 22 m the test blocks give 2,913. Not measured again ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)).
+
+*Note of 2026-12-09 (round P7c):* the counts on 18 x 22 m, run fresh in the release test build of
+branch `parcel-07c` at its branch point `06feb606b` (times not read; the timed rows wait for a
+timing session). The large generated blocks (`cost_on_large_generated_blocks`): houses 439
+blocks, 10,773 free parcels (12,214 below); houses with a third built 426 blocks, 3,601 built
+parcels, 7,048 free (431, 4,083 and 8,053 below); the box split's six rows count as below. The
+split benchmark's houses rows on the test blocks (`--passes houses 1`, `--passes houses_built 1`,
+the release bench build of the same tree): 2,913 parcels, and 2,012 free with a third built
+(2,316 below). The
+generated sweeps of the run record below: the box split's and the box split's joined plots pass
+with their counts; the strips' now pin 567,550 cuts and 8,152,506 free parcels, the strips'
+joined plots 705,091 cuts and 14,048,410 free parcels, no other parcel changed (sections 13.3
+and 13.4 have the rows); no fault by the kernel's checker or by the separate check in any.
 
 **No result changed.** After every change the default suite of the module passed, and with it
 every pinned product: the 1,196 block results and four list hashes of `expected.txt`
@@ -8244,6 +8415,13 @@ after the city was painted solves every pose (47 ms, once). A first run interlea
 showed that a scan of another book prunes the painted book's cached solves, so every painted
 sample was cold (43.9 ms); the record above runs them as a game does. No F-level session was run
 (the orchestrator's).
+
+*Note of 2026-12-09 (round P7c): the counts above are of the houses' 14 x 18 m cut and of
+authored sites.* Run once on the tree of branch `parcel-07c` (its branch point `06feb606b`: the
+houses' 18 x 22 m cut, generated plots), release, times not read: 4,406 free parcels, 4,406 lots
+and parcels read and 3,317 house candidates offered (round P13c's count, 21.12); commercial 1,647
+free lots, as above. The milliseconds above are of the old tree and wait for a
+timing session.
 
 **Decided for review.**
 
@@ -13869,6 +14047,25 @@ allocates nothing per parcel (its flags, the search's buffers and the taken flag
 | Hold the profile's 14 x 18 m rectangle | 3,247 (97.0 %) | 20,753 (100 %) |
 | Since round P7b, cut with 18 x 22 m: hold some recipe | 2,843 of 2,913 (the 70 others dead ends) | 20,652 of 20,652 |
 | Dead-end parcels holding a recipe at their cap | 2 to 3 a house | none |
+
+*Note of 2026-12-09 (round P7c): the first table above is of the 14 x 18 m cut.* The same record
+run fresh on the cut in force since round P7b, 18 x 22 m (release test build of branch
+`parcel-07c` at its branch point `06feb606b`; 2,913 free parcels on the test blocks, 73 of them
+dead ends, and 20,652 in the city; every layout checked, 50,895 and 368,796, none failed):
+
+| Houses (Kuopio), cut 18 x 22 m | Recipe alone: test blocks / city | Authored alone | Recipe joined: valid, at once | Recipe at once, alone or joined |
+| --- | --- | --- | --- | --- |
+| `house_1`, `_level_2` | 2,781 / 20,652 | 1,742 / 16,307 | 0, 0 / 0, 0 | 2,781 / 20,652 |
+| `house_2`, `_level_2` | 2,777 (2,776) / 20,652 | 1,742 / 16,307 | 0, 0 / 0, 0 | 2,777 (2,776) / 20,652 |
+| `house_3`, `_level_2` | 2,804 / 20,652 | 1,742 / 16,307 | 0, 0 / 0, 0 | 2,804 / 20,652 |
+| `house_4`, `_level_2`, `_left`, `_right` and theirs (6) | 2,842 / 20,652 | 1,742 / 16,307; 2,329 / 16,829 | 0, 0 / 0, 0 | 2,842 / 20,652 |
+| `house_1_left`, `_right` and theirs (4) | 2,095 / 14,779 | 2,329 / 16,829 | 266, 207 / 2,078, 1,606 | 2,273 / 16,197 |
+| `house_3_left`, `_right` and theirs (4) | 2,185 / 15,464 | 2,329 / 16,829 | 211, 168 / 1,642, 1,303 | 2,333 / 16,620 |
+
+Some house's recipe: 2,843 of 2,913 and 20,652 of 20,652 (the 70 others dead ends), as the set's
+row above says; some authored need 2,329 and 16,829; dead-end parcels holding a recipe at their
+cap 1 to 3 a house. The second cut of question 6 below (17.70 x 21.44 m) gives the counts it
+states.
 
 **Question 6 on these numbers.** The smallest recipe rectangle by section 5.2's rule (area, then
 width, then depth) is `house_4_right`'s, 17.70 x 21.44 m. Cut with it as the houses' building
