@@ -43,7 +43,7 @@ use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::{
-    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotsKey, Recipe, Walk, ladder,
+    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotsKey, Recipe, Walk,
 };
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
@@ -135,6 +135,37 @@ impl BuildingAllocator {
             (zoning, graph, road_surface, terrain),
             catalog,
             Forced::default(),
+        )
+    }
+
+    /// `resolve_parcel_slot` with a shop's or a factory's form `only` (its gates' walk and its
+    /// run's step) tried alone in place of its ladder (round P13t's scenario cases): `NoFit`
+    /// where the asset does not take the form or the parcel's depth's room does not hold it.
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn resolve_parcel_slot_in_form(
+        &self,
+        asset_id: &str,
+        plot: &PlotToBuild,
+        block: &RoadBlock,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        road_surface: &RoadbedSystem,
+        terrain: &TerrainSystem,
+        catalog: &RuntimeEconomyCatalog,
+        only: (Walk, u8),
+    ) -> Result<ParcelSlot, ParcelSlotRejection> {
+        let force = Forced {
+            only: Some(only),
+            ..Forced::default()
+        };
+        self.resolve_parcel_slot_on(
+            asset_id,
+            plot,
+            block,
+            (zoning, graph, road_surface, terrain),
+            catalog,
+            force,
         )
     }
 
@@ -393,8 +424,8 @@ pub(crate) fn parcel_need(entry: &AssetEntry, land_use: LandUse) -> Option<Parce
 
 // Where an asset's need stands on a plot and the street it is attached to (sections 18.1 and
 // 18.2): the pose in floats, the road edge, side and place along it, and a generated plot's
-// choice with, for a recipe with a ladder (the houses'), its street's line and its depth's top
-// step (21.18).
+// choice with what its ladder climbs from: a house's street's line and its depth's top step
+// (21.18), a shop's or a factory's depth's room (round P13t).
 #[derive(Clone, Copy)]
 pub(super) struct ParcelPose {
     pub(super) placed: PlacedSite,
@@ -406,6 +437,7 @@ pub(super) struct ParcelPose {
     pub(super) frontage_t: f32,
     line: u8,
     top: u8,
+    room: i64,
 }
 
 impl ParcelPose {
@@ -427,8 +459,10 @@ impl ParcelPose {
     }
 }
 
-// What a test forces of a house's plot (`plot_tests.rs`): its drive side, its street's line
-// (still limited by the depth's room), or one form tried alone in place of the ladder.
+// What a test forces of a generated plot (`plot_tests.rs`, `shop_tests.rs`,
+// `industry_tests.rs`): a house's drive side, its street's line (still limited by the depth's
+// room), or one form tried alone in place of the ladder (a shop's or a factory's: its walk the
+// gate, round P13t).
 #[derive(Clone, Copy, Default)]
 pub(super) struct Forced {
     pub(super) side: Option<DriveSide>,
@@ -438,12 +472,20 @@ pub(super) struct Forced {
 
 impl Forced {
     // Applies the forced side and line to a house's pose; the form tried alone, when one is
-    // forced (`NoFit` when its gap is past the depth's room). Nothing for an authored need.
+    // forced (`NoFit` when its gap is past the depth's room, or a court plot's form is not taken
+    // or deeper than the room). Nothing for an authored need.
     fn apply(
         self,
         need: &ParcelNeed<'_>,
         pose: &mut ParcelPose,
     ) -> Result<Option<PlotChoice>, ParcelSlotRejection> {
+        if let (ParcelNeed::Generated(plots), Some((walk, step))) = (need, self.only)
+            && matches!(plots, AssetPlots::Shop(_) | AssetPlots::Industry(_))
+        {
+            let choice = PlotChoice::court(PlotForm::new(DriveSide::Right, walk, step));
+            let held = plots.layout_need(choice).is_some_and(|need| need.depth <= pose.room);
+            return held.then_some(Some(choice)).ok_or(ParcelSlotRejection::NoFit);
+        }
         let (ParcelNeed::Generated(plots @ AssetPlots::House(_)), Some(form)) =
             (need, pose.choice.and_then(PlotChoice::form))
         else {
@@ -465,18 +507,19 @@ impl Forced {
     }
 }
 
-// The ladder of a generated plot whose recipe has one, the houses' (`docs/parcels.md` section
-// 21.18; another recipe's plots take one call): `rung` on `pose` at each rung
-// of `plot::ladder` in order, the first answer that is not a refusal of the slope taken (the
-// support solve's `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, the two the ground's
-// grade gives; any other refusal, a junction or a neighbour, is the plot's answer as before
-// round P13s). Then the least form: where the ladder stood above 6 m and its answer is a refusal
-// that a shallower plot can escape (the slope's, across the street, or a standing pad's, an
-// overlap or a neighbour's height), the own walk at 6 m once, so no parcel that holds a house at
-// the least gap loses it to its street's line. `pose` is left at the rung answered. The first
-// rung is `pose` as given, so a plot the first passes, or refuses for anything else, costs
-// nothing more; at most `LADDER_RUNGS + 1` calls. An authored need, or `only` (a choice tried
-// alone), one call.
+// The ladder of a generated plot (`docs/parcels.md` sections 21.18 and 21.4): `rung` on `pose`
+// at each rung of `AssetPlots::ladder` in order (a house's `plot::ladder`, round P13s; a shop's
+// or a factory's `plot::court_ladder` within its depth's room, round P13t), the first answer
+// that is not a refusal of the slope taken (the support solve's `SetbackRampTooSteep` and
+// `SiteSupportTieInInvalid`, the two the ground's grade gives; any other refusal, a junction or
+// a neighbour, is the plot's answer as before). Then, for a house, the least form: where the
+// ladder stood above 6 m and its answer is a refusal that a shallower plot can escape (the
+// slope's, across the street, or a standing pad's, an overlap or a neighbour's height), the own
+// walk at 6 m once, so no parcel that holds a house at the least gap loses it to its street's
+// line (a court plot's first rung is its least, so it needs none). `pose` is left at the rung
+// answered. The first rung is `pose` as given, so a plot the first passes, or refuses for
+// anything else, costs nothing more; at most `LADDER_RUNGS + 1` calls. An authored need, or
+// `only` (a choice tried alone), one call.
 pub(super) fn climb<T>(
     need: &ParcelNeed<'_>,
     pose: &mut ParcelPose,
@@ -490,24 +533,23 @@ pub(super) fn climb<T>(
         pose.on_choice(plots, only);
         return rung(pose);
     }
-    let (AssetPlots::House(house), Some(form)) = (plots, choice.form()) else {
-        return rung(pose);
-    };
     use DemandSpawnPlacementRejection::{
         NeighborSiteHeightConflict, SetbackRampTooSteep, SiteSupportTieInInvalid,
     };
     use ParcelSlotRejection::{Overlaps, Site};
-    let face = house.inputs.face();
     let mut answer = Err(Site(SetbackRampTooSteep));
-    for (k, next) in ladder(face, form.side(), pose.line, pose.top).enumerate() {
+    for (k, next) in plots.ladder(choice, (pose.line, pose.top, pose.room)).enumerate() {
         if k > 0 {
-            pose.on_choice(plots, PlotChoice::house(next));
+            pose.on_choice(plots, next);
         }
         answer = rung(pose);
         if !matches!(answer, Err(Site(SetbackRampTooSteep | SiteSupportTieInInvalid))) {
             break;
         }
     }
+    let (AssetPlots::House(_), Some(form)) = (plots, choice.form()) else {
+        return answer;
+    };
     let shallower = matches!(
         answer,
         Err(Overlaps
@@ -543,12 +585,12 @@ pub(super) fn parcel_pose(
     graph: &RegionGraph,
     scratch: &mut RectScratch,
 ) -> Result<ParcelPose, ParcelSlotRejection> {
-    let (placed, choice, line, top) = match need {
-        ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, 0, 0),
+    let (placed, choice, (line, top, room)) = match need {
+        ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
             match plots.plot_on(plot, &block.input, key, generation, scratch) {
-                Some(on) => (Some(on.placed), Some(on.choice), on.line, on.top),
-                None => (None, None, 0, 0),
+                Some(on) => (Some(on.placed), Some(on.choice), (on.line, on.top, on.room)),
+                None => (None, None, (0, 0, 0)),
             }
         }
     };
@@ -569,6 +611,7 @@ pub(super) fn parcel_pose(
         frontage_t,
         line,
         top,
+        room,
     })
 }
 

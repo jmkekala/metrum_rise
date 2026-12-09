@@ -161,7 +161,7 @@ fn assert_proof_geometry(layout: &IndustryLayout) {
         f64::from(car.turn_envelope) * 1000.0,
     );
     let lead = (f64::from(car.lead) * 1000.0) as i64;
-    for g in 0..layout.aisles() {
+    for g in (0..layout.aisles()).filter(|_| !layout.joined()) {
         let (at, width) = layout.driveway(g);
         assert!(width as f32 >= car.min_gate * 1000.0);
         let approach = [at[0], lead];
@@ -184,6 +184,19 @@ fn assert_proof_geometry(layout: &IndustryLayout) {
         assert!((r[3] - r[1]) as f32 >= car.min_bay[0] * 1000.0, "place {i}");
         clear(r, &others, "a place");
         let centre = [anchor[0] + sign * (r[2] - r[0]) / 2, anchor[1]];
+        // one gate (round P13t): the place's own route from the dock's gate, every leg's
+        // corridor and the square at every bend on paving and clear
+        if let Some(route) = layout.route_in(i) {
+            let gate = docks[0].gate[0];
+            let points = [[[gate, -1]].as_slice(), &route, &[centre]].concat();
+            for leg in points.windows(2) {
+                clear(corridor(leg[0], leg[1], cw, cr), &others, "a leg of the own route");
+            }
+            for &bend in &route {
+                clear(square(bend, env), &others, "a bend of the own route");
+            }
+            continue;
+        }
         let aisle_point = [anchor[0] - sign * lead, anchor[1]];
         let approach = [layout.driveway(g).0[0], lead];
         clear(
@@ -882,6 +895,37 @@ fn just_large_enough_and_one_millimetre_less() {
                 on(&rectangle(w, d), &street_first(4), &f),
                 Err(IndustryRefusal::NoFit)
             );
+        }
+    }
+}
+
+/// Round P13t: every form of every pack factory is laid within `R`, its paving apart and 2 m
+/// inside `R` on the pad, every place and the dock proven by the lot proof's geometry (with one
+/// gate, each place by its own route through the dock's lane); each ladder's rungs are as wide as
+/// the first and no shallower than the rung before; every form's byte gives its layout again.
+#[test]
+fn every_form_of_every_factory_is_laid_and_proven() {
+    use super::super::{DriveSide, PlotForm, court_ladder};
+    for i in 0..PACK.len() {
+        let f = pack_factory(i);
+        let first = IndustryLayout::make(&f);
+        assert_eq!(IndustryLayout::of_form(&f, PlotForm::of_side(DriveSide::Right)), Some(first));
+        for byte in 0..=u8::MAX {
+            let form = PlotForm::from_byte(byte);
+            let Some(layout) = form.and_then(|form| IndustryLayout::of_form(&f, form)) else {
+                assert!(IndustryLayout::from_saved(byte, &f).is_err(), "{i} {byte}");
+                continue;
+            };
+            assert_eq!(IndustryLayout::from_saved(byte, &f), Ok(layout));
+            assert_layout(&layout);
+            assert_eq!(layout.joined(), byte & 2 != 0, "{i} {byte}");
+            assert_eq!(layout.need().width, first.need().width, "{i} {byte}: no wider");
+        }
+        let mut depth = 0;
+        for form in court_ladder(first.dock_count() == 1).into_iter().flatten() {
+            let need = IndustryLayout::of_form(&f, form).unwrap().need();
+            assert!(need.depth >= depth, "{i} {form:?}");
+            depth = need.depth;
         }
     }
 }

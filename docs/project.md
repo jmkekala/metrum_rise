@@ -870,6 +870,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   factories grown on painted industrial land stand on generated plots (a workers' court in front,
   a truck lane and turning yard to the side loading door, the low hedge on the border); save
   format 137 kept; houses, shops, cell lots and explicit sites unchanged.
+  Round P13t (2026-12-09, for review; [`parcels.md` 21.19](parcels.md#2119-as-built-round-p13t)):
+  on a climbing street a shop's or a factory's cars share the truck's gate and its plot stands
+  further back; every one now reaches its authored lot's grade along the street (16 to 31 %);
+  kept in the building's byte (format 137); level land unchanged.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

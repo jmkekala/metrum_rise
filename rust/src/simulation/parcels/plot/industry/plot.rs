@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A factory asset's generated plot, made once per asset (`docs/parcels.md` sections 21.4 and
-//! 21.17): the recipe's inputs, the one layout and its site in the manifest's types. A factory's
-//! layout chooses nothing, so it depends on the asset alone; it is made at the asset's
-//! registration (`AssetPlots::read`, which an asset reload runs again) and every factory on a
-//! generated plot borrows it.
+//! A factory asset's generated plots, made once per asset (`docs/parcels.md` sections 21.4 and
+//! 21.17): the recipe's inputs, the layout of each form it takes (round P13t: the setback run's
+//! step, and one gate for a factory with one dock) and its site in the manifest's types. A
+//! layout depends on the asset and the form alone; they are made at the asset's registration
+//! (`AssetPlots::read`, which an asset reload runs again) and every factory on a generated plot
+//! borrows its form's.
 
 use super::{IndustryInputs, IndustryLayout, IndustryRefusal};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
-use crate::simulation::parcels::plot::PlotSite;
+use crate::simulation::parcels::plot::{COURT_FORMS, DriveSide, PlotForm, PlotSite};
 
-/// A factory asset's generated plot: its inputs, its layout and the expanded site.
+/// A factory asset's generated plots: its inputs and, for each form it takes, the layout and its
+/// expanded site, indexed by [`PlotForm::index`]` / 2` (the right side's forms; on the heap).
 #[derive(Clone, Debug)]
 pub struct IndustryPlot {
     /// The recipe's inputs of the asset.
     pub inputs: IndustryInputs,
-    layout: IndustryLayout,
-    site: PlotSite,
+    forms: Box<[Option<(IndustryLayout, PlotSite)>; COURT_FORMS]>,
 }
 
 impl IndustryPlot {
@@ -25,35 +26,64 @@ impl IndustryPlot {
     /// site. An asset with a loading door on each side face is refused
     /// ([`IndustryRefusal::TwoSideDocks`]): the recipe lays a yard and a gate for each, but the
     /// game's dock proof (`dock_ways`) proves one arrival gate a building, so the second dock
-    /// would be rejected after placement (21.14 rule 8). `O(parts + anchors + wall points +
-    /// places)`, once per asset; allocates the site.
+    /// would be rejected after placement (21.14 rule 8). Then the layout and its site of each
+    /// form the factory takes ([`IndustryLayout::of_form`]). `O(parts + anchors + wall points +
+    /// places)`, once per asset; allocates the sites.
     pub fn read(entry: &AssetEntry, workers: u32) -> Result<IndustryPlot, IndustryRefusal> {
         let inputs = IndustryInputs::read(entry, workers)?;
         if inputs.sides.iter().all(Option::is_some) {
             return Err(IndustryRefusal::TwoSideDocks);
         }
-        let layout = IndustryLayout::make(&inputs);
-        let site = layout.to_site(&inputs);
+        let forms = std::array::from_fn(|i| {
+            let layout = IndustryLayout::of_form(&inputs, PlotForm::of_index(2 * i))?;
+            Some((layout, layout.to_site(&inputs)))
+        });
         Ok(IndustryPlot {
             inputs,
-            layout,
-            site,
+            forms: Box::new(forms),
         })
     }
 
-    /// The layout. O(1).
+    // The layout and site of `form`, when the factory takes it.
+    fn of(&self, form: PlotForm) -> Option<&(IndustryLayout, PlotSite)> {
+        (form.side() == DriveSide::Right)
+            .then(|| self.forms[form.index() / 2].as_ref())
+            .flatten()
+    }
+
+    // The first rung's layout and site, which every factory takes.
+    fn first(&self) -> &(IndustryLayout, PlotSite) {
+        self.forms[0].as_ref().expect("every factory takes the first rung")
+    }
+
+    /// The layout of the first rung, round P13g2's. O(1).
     pub fn layout(&self) -> &IndustryLayout {
-        &self.layout
+        &self.first().0
     }
 
-    /// The expanded site, made once. O(1).
+    /// The layout of `form`; `None` for a form the factory does not take. O(1).
+    pub fn layout_of(&self, form: PlotForm) -> Option<&IndustryLayout> {
+        self.of(form).map(|(layout, _)| layout)
+    }
+
+    /// The expanded site of the first rung, made once. O(1).
     pub fn site(&self) -> &PlotSite {
-        &self.site
+        &self.first().1
     }
 
-    /// The layout's need: growth's rectangle `W x D` and the pose's origin in it. O(1).
+    /// The expanded site of `form`, made once; `None` as [`Self::layout_of`]. O(1).
+    pub fn site_of(&self, form: PlotForm) -> Option<&PlotSite> {
+        self.of(form).map(|(_, site)| site)
+    }
+
+    /// Whether the factory has one dock, so its ladder joins its cars to the dock's gate. O(1).
+    pub fn docked(&self) -> bool {
+        self.layout().dock_count() == 1
+    }
+
+    /// The first rung's need: growth's rectangle `W x D` and the pose's origin in it. O(1).
     pub fn need(&self) -> PlotNeed {
-        self.layout.need()
+        self.layout().need()
     }
 }
 

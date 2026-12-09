@@ -264,7 +264,7 @@ fn assert_proof_geometry(layout: &ShopLayout) {
         f64::from(car.turn_envelope) * 1000.0,
     );
     let lead = (f64::from(car.lead) * 1000.0) as i64;
-    for g in 0..layout.aisles() {
+    for g in (0..layout.aisles()).filter(|_| !layout.joined()) {
         let (at, width) = layout.driveway(g);
         assert!(width as f32 >= car.min_gate * 1000.0);
         let approach = [at[0], lead];
@@ -285,6 +285,19 @@ fn assert_proof_geometry(layout: &ShopLayout) {
         clear(r, Some(k), "a place");
         let half = (r[2] - r[0]) / 2;
         let centre = [anchor[0] + sign * half, anchor[1]];
+        // one gate (round P13t): the place's own route from the lane's gate, every leg's
+        // corridor and the square at every bend on paving and clear
+        if let Some(route) = layout.route_in(i) {
+            let gate = layout.lane().map(|l| (l[0] + l[2]) / 2).expect("one gate is a lane's");
+            let points = [[[gate, -1]].as_slice(), &route, &[centre]].concat();
+            for leg in points.windows(2) {
+                clear(corridor(leg[0], leg[1], cw, cr), Some(k), "a leg of the own route");
+            }
+            for &bend in &route {
+                clear(square(bend, env), Some(k), "a bend of the own route");
+            }
+            continue;
+        }
         let aisle_point = [anchor[0] - sign * lead, anchor[1]];
         let approach = [layout.driveway(g).0[0], lead];
         clear(
@@ -663,6 +676,36 @@ fn a_joined_plot_holds_the_grocery_no_single_parcel_holds() {
     assert_eq!(land.placed.rect.along, (44_000 - 39_000) * 44_000 / 2);
 }
 
+/// Round P13t: every form of every pack shop is laid within `R`, its paving apart and 2 m inside
+/// `R` on the pad, every place and the dock proven by the lot proof's geometry (with one gate,
+/// each place by its own route through the lane); each ladder's rungs are as wide as the first
+/// and no shallower than the rung before, and the first is round P13e2's layout.
+#[test]
+fn every_form_of_every_shop_is_laid_and_proven() {
+    use super::super::{DriveSide, PlotForm, court_ladder};
+    for i in 0..PACK.len() {
+        let s = pack_shop(i);
+        let first = ShopLayout::make(&s);
+        assert_eq!(ShopLayout::of_form(&s, PlotForm::of_side(DriveSide::Right)), Some(first));
+        for byte in (0..16u8).step_by(2) {
+            let form = super::super::PlotForm::from_byte(byte).unwrap();
+            let Some(layout) = ShopLayout::of_form(&s, form) else {
+                assert!(s.dock.is_none() && byte & 2 != 0, "{i} {byte}");
+                continue;
+            };
+            assert_layout(&layout);
+            assert_eq!(layout.joined(), byte & 2 != 0, "{i} {byte}");
+            assert_eq!(layout.need().width, first.need().width, "{i} {byte}: no wider");
+        }
+        let mut depth = 0;
+        for form in court_ladder(s.dock.is_some()).into_iter().flatten() {
+            let need = ShopLayout::of_form(&s, form).unwrap().need();
+            assert!(need.depth >= depth, "{i} {form:?}");
+            depth = need.depth;
+        }
+    }
+}
+
 #[test]
 fn the_layout_is_made_again_from_its_saved_form_to_the_bit() {
     for i in 0..PACK.len() {
@@ -674,8 +717,20 @@ fn the_layout_is_made_again_from_its_saved_form_to_the_bit() {
             ShopLayout::from_saved(1, &s),
             Err(super::super::Refusal::BadSaved)
         );
+        // round P13t: every form's byte gives its layout again; a left side's byte is refused
+        for byte in 0..=u8::MAX {
+            let form = super::super::PlotForm::from_byte(byte);
+            match form.and_then(|form| ShopLayout::of_form(&s, form)) {
+                Some(layout) => {
+                    assert_eq!(layout.saved(), byte);
+                    assert_eq!(ShopLayout::from_saved(byte, &s), Ok(layout));
+                }
+                None => assert!(ShopLayout::from_saved(byte, &s).is_err(), "{byte}"),
+            }
+        }
     }
-    assert_eq!(std::mem::size_of::<ShopLayout>(), 60);
+    // round P13t: the form (3 bytes) after the layout's fields
+    assert_eq!(std::mem::size_of::<ShopLayout>(), 64);
     // on a plot: R from the saved site, the pose again
     let land = placed(
         &rectangle(45_000, 50_000),
