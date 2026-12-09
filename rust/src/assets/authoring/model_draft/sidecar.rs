@@ -51,6 +51,59 @@ pub(crate) struct Facts {
     /// leaves the parts' passages as authored; present, empty included, it is the whole list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) passages: Option<Vec<SidecarPassage>>,
+    /// A piece of a line (`PARCEL-13` round P13v): a fence's bay, post or gate, which
+    /// `metrum-asset line-draft` drafts as a prop (`model_draft/line.rs`). Absent on a building.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) line: Option<SidecarLine>,
+    /// The cutout material's tile, carried into the prop's `[prop.line.cutout]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cutout: Option<SidecarCutout>,
+}
+
+/// The facts' `line` block: the piece's role and its joints (round P13v).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidecarLine {
+    /// `bay`, `post` or `gate`.
+    pub(crate) role: String,
+    pub(crate) pitch_m: f64,
+    pub(crate) joints_x: Vec<f64>,
+    pub(crate) joint_rule: String,
+    pub(crate) post_diameter_m: f64,
+    pub(crate) scale_x: [f64; 2],
+    pub(crate) shear_max: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gate: Option<SidecarGate>,
+}
+
+/// The facts' `gate` block of a gate piece. Every key is read so the reader stays strict.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidecarGate {
+    pub(crate) kind: String,
+    pub(crate) opening_m: f64,
+    pub(crate) edges_x: [f64; 2],
+    /// `+x` (a right hand) or `-x` (a left hand).
+    pub(crate) leaf_side: String,
+    pub(crate) inner_side: String,
+    pub(crate) state: String,
+    pub(crate) leaf_m: f64,
+    pub(crate) leaf_top_m: f64,
+    pub(crate) park_x: [f64; 2],
+}
+
+/// The facts' `cutout` block. Every key is read so the reader stays strict.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidecarCutout {
+    pub(crate) file: String,
+    pub(crate) alpha_cutoff: f64,
+    pub(crate) coverage: f64,
+    pub(crate) texels_per_m: [f64; 2],
+    pub(crate) cell_px: [u32; 2],
+    pub(crate) cell_m: [f64; 2],
 }
 
 /// A lane through the model, in the sidecar's frame: the fields of a mesh part's passage
@@ -168,6 +221,9 @@ pub(crate) struct Textures {
     pub(crate) normal: FileRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) emission: Option<FileRef>,
+    /// A cutout material's ORM map (a fence's chain link, round P13v).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cutout_orm: Option<FileRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -176,6 +232,9 @@ pub(crate) struct Variant {
     pub(crate) id: String,
     pub(crate) albedo: String,
     pub(crate) sha256: String,
+    /// The variant's cutout albedo (a fence's chain link, round P13v).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cutout: Option<FileRef>,
 }
 
 /// The role inputs of one wanted asset: what the sidecar cannot say (`TOOLS-33` "Draft command").
@@ -250,6 +309,7 @@ impl Facts {
             Some(&self.textures.orm),
             Some(&self.textures.normal),
             self.textures.emission.as_ref(),
+            self.textures.cutout_orm.as_ref(),
         ];
         files.extend(
             textures
@@ -261,6 +321,11 @@ impl Facts {
             self.variants
                 .iter()
                 .map(|variant| (variant.albedo.as_str(), variant.sha256.as_str())),
+        );
+        files.extend(
+            (self.variants.iter())
+                .filter_map(|variant| variant.cutout.as_ref())
+                .map(|file| (file.file.as_str(), file.sha256.as_str())),
         );
         files.push((self.preview.file.as_str(), self.preview.sha256.as_str()));
         files

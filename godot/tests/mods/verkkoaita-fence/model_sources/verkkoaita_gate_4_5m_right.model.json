@@ -1,0 +1,39 @@
+{
+  "schema": "metrum-model-facts",
+  "version": 4,
+  "name": "verkkoaita_gate_4_5m_right",
+  "path": "props/boundary/verkkoaita_gate_4_5m_right",
+  "source": {"commit": "5fc3050d903e434c557849103257ecb5e200aa02", "dirty": false, "blender": "5.3.0"},
+  "license": "CC-BY-4.0",
+  "bounds": {"min": [0.02, 0.0, -0.275], "max": [6.32, 2.09, -0.045]},
+  "footprint": [
+    [0.09, -0.275],
+    [1.72, -0.275],
+    [1.72, -0.045],
+    [0.09, -0.045]
+  ],
+  "storeys": [],
+  "dwellings": 0,
+  "doors": [],
+  "line": {"role": "gate", "pitch_m": 4.566, "joints_x": [0.033, -4.533], "joint_rule": "post", "post_diameter_m": 0.066, "scale_x": [1.0, 1.0], "shear_max": 0.0, "gate": {"kind": "cantilever_slide", "opening_m": 4.5, "edges_x": [0.0, -4.5], "leaf_side": "+x", "inner_side": "-z", "state": "open", "leaf_m": 6.3, "leaf_top_m": 2.0, "park_x": [0.0, 6.32]}},
+  "lods": [
+    {"file": "verkkoaita_gate_4_5m_right_lod0.glb", "triangles": 148, "sha256": "58938ee43a622eb50b35041ce9192fd6c6e5ec9a74ca4b25a49e97c73e17d7c2"},
+    {"file": "verkkoaita_gate_4_5m_right_lod1.glb", "triangles": 112, "sha256": "113cfa1b0d6610a926034a39f81d3ba3a5225740582ee616500e1b7e8961e794"},
+    {"file": "verkkoaita_gate_4_5m_right_lod2.glb", "triangles": 72, "sha256": "08739923ccbdd1c0049891197e693a34e6b3a59e0b81b4914eb54a513a40a3f2"},
+    {"file": "verkkoaita_gate_4_5m_right_lod3.glb", "triangles": 44, "sha256": "07feeccde680df9f660a9b6a825f45c3a8ae0dfbaf0d0ecc3e905e71fea0a6c6"}
+  ],
+  "textures": {
+    "orm": {"file": "verkkoaita_gate_4_5m_right_orm.png", "sha256": "a3d5446aa9aae37b3c91cd46ea9cb63ab00534cea34ccf40734b6eaff57cf634"},
+    "normal": {"file": "verkkoaita_gate_4_5m_right_normal.png", "sha256": "1f4edede069dc628e062d3f51e70f6c09429a7afdc6e1218436b0b44d6119b1d"},
+    "cutout_orm": {"file": "verkkoaita_gate_4_5m_right_cutout_orm.png", "sha256": "4bcbe9e3b7f18dae75c45aae8a908e68ae76bec2a1fa435191948883006dc2b5"}
+  },
+  "cutout": {"file": "verkkoaita_gate_4_5m_right_cutout_albedo_galvanised.png", "alpha_cutoff": 0.33, "coverage": 0.1797, "texels_per_m": [460.8, 460.8], "cell_px": [32, 32], "cell_m": [0.0694, 0.0694]},
+  "variants": [
+    {"id": "galvanised", "albedo": "verkkoaita_gate_4_5m_right_albedo_galvanised.png", "sha256": "ab100e656bd62b92ff0e0942357da882fe93919a02ee52fa85a41335c065cf2f", "cutout": {"file": "verkkoaita_gate_4_5m_right_cutout_albedo_galvanised.png", "sha256": "5f70e9ceeabf36d73f543f4bbe1b5a73189cae73df0b839970de2bfeb4867241"}},
+    {"id": "green", "albedo": "verkkoaita_gate_4_5m_right_albedo_green.png", "sha256": "2c6980ec597cd5b945c6b39335022d18f7030aec0dda897f970b4c6f166b9f75", "cutout": {"file": "verkkoaita_gate_4_5m_right_cutout_albedo_green.png", "sha256": "dc4ec1175881ded58102a39dbda55dd4aea4dc4a857d9a1277df1340990c9300"}},
+    {"id": "black", "albedo": "verkkoaita_gate_4_5m_right_albedo_black.png", "sha256": "174f130e679ecd34105b11ffd4540c6f9cc25073ab2d11005514b82a0f246b5f", "cutout": {"file": "verkkoaita_gate_4_5m_right_cutout_albedo_black.png", "sha256": "6408184a467a2bb453294beddf252de5947978ac29035557c2c54f542c71eaf2"}}
+  ],
+  "default_variant": "galvanised",
+  "preview": {"file": "../preview.png", "sha256": "7268be492d8254e07da229b02309861e8270f06c7a3add464098550723d46a2f"},
+  "hero": false
+}

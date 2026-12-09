@@ -420,6 +420,10 @@ pub struct PropData {
     pub snap_mode: SnapMode,
     /// How the prop interacts with terrain geometry.
     pub terrain_behavior: TerrainBehavior,
+    /// The prop's place in a line (`[prop.line]`, `PARCEL-13` round P13v): a fence's bay, post
+    /// or gate. Absent for a free-standing prop.
+    #[serde(default)]
+    pub line: Option<super::line::PropLine>,
 }
 
 // ── Top-level AssetManifest ───────────────────────────────────────────────────

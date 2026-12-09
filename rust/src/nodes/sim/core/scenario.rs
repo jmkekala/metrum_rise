@@ -30,6 +30,8 @@ mod freight_yard_cases;
 #[cfg(test)]
 mod generated_plot_cases;
 #[cfg(test)]
+mod fence_cases;
+#[cfg(test)]
 mod generated_industry_cases;
 #[cfg(test)]
 mod generated_row_cases;

@@ -13747,6 +13747,30 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      road edits changed (`ParcelBook::take_road_changed_blocks`) whose records hold a module on
      an edge's line where the edge is frontage now, or on its street line where it is not, lay
      their borders again, whether or not their attachment moved.
+   - **The fence** (round P13v, [21.31](#2131-as-built-round-p13v)): a plot whose recipe's
+     border is the fence (the recipes' table, `plot/recipe.rs` `RECIPES`: the industry recipe;
+     every other recipe the hedge) lays the registered fence family's steel fence instead of the
+     hedge while `AssetRegistry::fence_family` offers one (the family holding the lowest
+     qualified id when several); with none it keeps its hedge, to the bit. It stands on the
+     hedge's lines (`plot/border.rs` `fence_stretches`: the same rows, corners and bends), but a
+     street row and a side row meeting at a vertex run on or stop to the corner of their lines
+     (the side row's stub toward the sidewalk, which a hedge's joint closes, is not laid). It
+     is cut at the paving and the walls by the hedge's sampled test, every piece kept however
+     short (`cut_row_least`), and planned in integers by `plot/fence.rs` `plan_fence`: the
+     gates, the short pieces, the bays at one scale a piece, a post on every joint, corner and
+     end, once (the rules there). **A shared line** is the fenced plot's whatever the ids: a
+     hedge plot leaves a stretch to a fenced neighbour (within the land uses' 5 mm seam too,
+     `SEAM_MM`) as to a neighbour of lower id; a fenced plot leaves one only to a fenced
+     neighbour of lower id. When a fence comes or goes (a fenced plot planned for the first
+     time, removed, or no longer fenced at an asset reload) the borders of the standing plots
+     whose boxes touch it are laid again, by ascending id, with no relay further: a hedge leaves
+     or takes back the line. At a hedge's removal no module is handed to a fenced neighbour, a
+     fenced plot laying its border again hands its old hedge to no one, and the modules on a
+     fenced neighbour's edge are taken away whatever the player cut. The fence is planned at the
+     border's events and at a load (it is not saved: `YardEvent::Fence`, no relay), kept in the
+     fences' store (`nodes/sim/core/lot_fences.rs`) and drawn from rows by 512 m chunk under a
+     revision (`get_lot_fences`), built on the visible ground when the plan changes or the
+     ground under it does. Render data only: format 137 unchanged.
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
@@ -14109,7 +14133,9 @@ of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron'
 8. **The ways**: the shop recipe's step 8 (along the front path and down the nearest aisle). A
    way's door point is the main entrance's own position, not its millimetre reading (round
    P13g2, as the shop recipe's).
-9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
+9. **The border**: 21.3's step 8 (`border_stretches`); since round P13v the fence while a fence
+   family is registered (`fence_stretches`, `plot/fence.rs`): its gates at the truck lane (4,500)
+   and the court's aisles (6,000), [21.31](#2131-as-built-round-p13v).
 10. **The land left over**: 21.3's step 9.
 
 Anchors in a fixed order: the main entrance (the building's own), the car Driveways by aisle, the
@@ -14319,6 +14345,23 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 entrance and each service door, the facts' `entrance` and ground-storey `service` doors. Not
 walked doors, so not stated: a loading door (a truck's), an upstairs door (the facts' `balcony`,
 or any door the facts put on an upper storey) and a row house's shed door (the facts' `store`).
+
+**The border's pieces** (round P13v, [21.31](#2131-as-built-round-p13v)). A fence is a family of
+prop assets, each with a `[prop.line]` block mirroring its model's facts (`assets/asset/line.rs`
+`PropLine`): `family`, `role` (`bay`, `post` or `gate`), `pitch_m` (joint to joint; 0 a post; a
+gate's opening plus a post diameter), `scale_x`, `shear_max`, `post_diameter_m`, `variants` (the
+default first; a row's variant code indexes it), a gate's `[prop.line.gate]` (`opening_m`,
+`hand` `right` or `left`, `park_m`: the leaf's reach from its edge plane), and the cutout tile
+`[prop.line.cutout]` (`file`, `alpha_cutoff`, `coverage`, `texels_per_m`, `cell_m`), carried for
+the renderer and read by nothing in the game. A family makes a fence (`family_issues`) with one
+bay, one half bay of half its pitch and the same scale range, one post, the diameters and
+variants alike, and `3 lo <= 2 hi` (every length of two half pitches or more closes at one
+scale). `metrum-asset line-draft <pack> <model folder | folder of models>` drafts each model
+whose facts hold a `line` block as `prop.boundary.<model>` (the facts' `line` and `cutout` read
+by the building draft's strict reader, every hash checked; the tiers, maps and variant albedos
+copied, each with a `keep` import file; the sidecar under the pack's `model_sources/`), and
+`metrum-asset check` on a line piece reports the contract: the model's bounds against its pitch
+(a bay's X extent, a post's plan, a gate's leaf against `park_m`) and its family's issues.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -18005,3 +18048,105 @@ broken building on a built parcel cleared by the day's cleanup.
 each), no allocation once the scratch has grown; growth's scan counts unchanged in kind (each
 parcel one fit an asset's need). The guard `O(v n)` at placement only; `saved_frame_stands` `O(n)`
 at a load.
+
+### 21.31 As built: round P13v
+
+**Status (2026-12-09, for review): an industrial plot's border is a steel fence** (the user: "industrial
+building parcel needs a industrial steel fence around it"; decided with the user since: every
+industrial plot is fenced, the gates stay open, the hedge's lines are a fair first place). This
+round builds the contract, the plan in integers, the events and the render data; the next draws
+it. Amended: 21.3 step 8 (the fence), 21.4's industry step 9, 21.5 (the border's pieces).
+
+**The contract** (21.5). A prop's `[prop.line]` (`assets/asset/line.rs`): family, role (bay,
+post, gate), pitch, scale range, greatest shear, post diameter, variants, a gate's opening, hand
+and reach, the cutout tile carried for the renderer. `AssetRegistry::fence_family` keeps the
+line props' ids and offers the valid family holding the lowest qualified id. `metrum-asset
+line-draft` drafts the pieces from the models' facts (the building draft's `Facts` reader gains
+the facts' `line`, `cutout`, `cutout_orm` and variant cutouts, each hashed); `metrum-asset
+check` on a piece checks its bounds against its pitch and its family (`family_issues`).
+
+**The test pack** `godot/tests/mods/verkkoaita-fence`, beside `kuopio-doors` rather than in it,
+so every test of today (the frozen pack, the doors pack, the towns) registers no fence and stands
+to the bit, and a fence test registers it on top: the panel, the half panel, the post and the
+four gate pieces (seven, the gates added for the leaves' counts), drafted by the tool from the
+model folders with their four tiers and textures (4.9 MB), the facts under `model_sources/`;
+`the_fence_pack_is_the_draft_of_its_facts` proves each manifest is the draft of its facts.
+
+**The plan's rules** (`plot/fence.rs`, millimetres, no search):
+
+1. The lines: the border's (`fence_stretches`), a street row and a side row meeting at a vertex
+   running on or stopping at the corner of their lines; a stretch left only to a fenced
+   neighbour of lower id.
+2. The cut: the hedge's sampled test at the paving and the walls (0.6 m, 0.25 m samples), every
+   piece kept; a piece's ends its offsets along the stretch rounded to the millimetre, a
+   stretch's own ends exact.
+3. Gates: a Driveway whose width is a gate's opening (4,500 the truck lane, 6,000 a court aisle),
+   its axis square to a stretch within 1 %, crossing an opening of the cut no wider than its
+   width and 1,700, moves the opening's two posts to the paving's edges, a post radius (33)
+   outside. The leaf parks on the side away from the nearer end of the stretch (backward on a
+   tie: a right gate; forward: a left one; -Z, the yard side, inward), where the piece on that
+   side runs straight for its reach less a radius; it is laid where the ground under it (its
+   edge, middle and far end) varies 100 mm or less (`LEAF_LEVEL_M`); else the opening stands
+   open with its two posts. Other openings (a walk, a path, a wider mouth) take no leaf.
+4. Short pieces: a piece no one scale closes (under 1,000; 1,500 to 2,000) loses the post it
+   shares with a neighbour running on in one line (the previous first) until it closes; else it
+   stands open between its two posts.
+5. Bays: `k` half pitches at one scale `s = L / 1,250 k`, of `floor(L / 1,250)` and one more the
+   one with `s` nearest 1 (the fewer on a tie: 3,000 is one bay); `k / 2` bays then the half
+   when `k` is odd; joints the piece's points at their share of `k`, rounded to the millimetre.
+6. Posts: every piece end and joint once; pieces meeting at a corner share it.
+7. Height (rows, not plan): each post plumb on the visible ground; a bay's shear its posts'
+   rise over its run up to 0.15; steeper, sheared 0.15 with its low end on the ground, the
+   step at the high post (`a_bay_is_sheared_up_to_its_greatest_and_steps_beyond`: on 30 % ground
+   a 2.5 m bay's high end stands 0.375 m below its post's ground).
+
+**What a short piece does, and the greatest opening left.** A piece under 1 m or of 1.5 to 2 m
+joins its neighbour in one line where one meets it at a shared post (a seam piece, an edge split
+at a vertex in line); else it stands open between its two posts: the greatest such opening is
+under 2.0 m (a strip between two gates' posts, 2,000 of ground less two radii: 1,934). A corner
+whose chamfer the cut drops leaves its rows' ends under a metre apart (21.3's corner rule).
+
+**The shared line.** A fenced plot lays every line it shares, whatever the ids; two fenced plots
+lay it once, the lower id; a hedge plot lays none on it, across the 5 mm seam too. A fence
+coming or going lays the touching borders again (no further relay); a load plans every fence
+with no relay. Tested in every order of two factories and of a factory beside a house: one
+border on the line, the other's fence or hedge taking it back at a removal.
+
+**The row** (`nodes/sim/core/lot_fences.rs`, 16 floats, the paving edges' shape): a row-major
+3 x 4 transform (a bay's X its joints' span over its pitch: scale and shear; Y up; Z the
+horizontal normal; a gate's X the parking direction for a right hand, its reverse for a left),
+then the piece code (0 post, 1 bay, 2 half, 3 + the gate's index in the family's gates by
+opening, right first), the variant (0, the default), two zeros. Published by 512 m chunk under a
+revision (`get_lot_fences`, as `get_lot_edges`).
+
+**Counts** (both factories of the frozen pack on the plot the book gives each on a street zoned
+for industry; `two_factories_share_one_fence_in_every_order`): alone 101 bays, 4 halves, 107
+posts, 2 gate openings, 2 leaves (the truck lane's 4.5 m and the court aisle's 6 m); side by
+side 181 bays, 6 halves, 192 posts, 4 leaves (machinery first), 180, 7, 192, 4 (food first).
+Triangles of one plot alone, near (tier 0) 101 x 40 + 4 x 40 + 107 x 118 + 148 + 180 = 17,154;
+far (tier 3) 101 x 20 + 4 x 20 + 107 x 12 + 2 x 44 = 3,472: the posts are three quarters of the
+near count.
+
+**Bounds.** Planning one plot: `O(n k + s log s)` for the stretches, the cut's `O(L / 0.25 x V)`,
+`O(p + d p)` for the plan's `p` pieces and `d` Driveways and `O(p^2)` at worst for the merges;
+the rows `O(posts + bays + gates)` height reads. A city's publish: nothing when no plot is
+marked; else at most 2,048 posts' worth of plots a snapshot, in parallel, and the changed chunks'
+rows. Planned only at the border's events (a placement, a removal, a level change, an undo, an
+asset reload, a road edit's frontage, a fence coming or going beside it) and at a load; an idle
+publication plans and republishes nothing (tested by the store's revision; the work counters
+`fence_plans` and `fence_rows` count it). No allocation in a tick; nothing saved.
+
+**Changed expectations.** None: every test of today registers no fence family. `check_borders`
+skips a fenced plot and counts a hedge plot's line covered where a fence's bay stands on it.
+
+**Decided for review.** The gate pieces in the test pack (seven pieces, not three). One leaf
+side by rule, no fall back to the other side. The leaf's level tolerance 100 mm. The fence on
+the hedge's lines, 750 mm in from the street. The tiers' camera bands of the draft (0, 30, 100,
+300 m), the next round's to set. A fence beside an authored yard hedge (no generated plot) is
+not checked for doubling.
+
+**For the next round.** Rows: `get_lot_fences(epoch, revision)`, 16 floats; the family's ids in
+`AssetRegistry::fence_family` (bay, half, post, gates by opening and hand), the tiers and
+textures in the asset folders, the cutout facts in `[prop.line.cutout]`. Not done here: the
+hillside's slopes, a corner parcel and a bend in the running game (tested in the plan's unit
+tests on straight runs only), 1 and 8 workers compared, the Godot tests of the painted town.

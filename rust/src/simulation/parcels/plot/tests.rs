@@ -705,11 +705,11 @@ fn a_shared_side_line_is_hedged_once_in_either_build_order() {
     };
     // P first (id 1), then Q (id 2) with P beside it
     let p1 = rows(&p, 1, &[], &mut scratch);
-    let q2 = rows(&q, 2, &[Neighbour { id: 1, polygon: &p }], &mut scratch);
+    let q2 = rows(&q, 2, &[Neighbour { id: 1, polygon: &p, fenced: false }], &mut scratch);
     let first = shared(&p1, &q2);
     // Q first (id 1), then P (id 2) with Q beside it
     let q1 = rows(&q, 1, &[], &mut scratch);
-    let p2 = rows(&p, 2, &[Neighbour { id: 1, polygon: &q }], &mut scratch);
+    let p2 = rows(&p, 2, &[Neighbour { id: 1, polygon: &q, fenced: false }], &mut scratch);
     let second = shared(&q1, &p2);
     // the 30 m both have: once; Q's last 10 m: Q's own, joined at its corner only
     let covered =
@@ -723,7 +723,7 @@ fn a_shared_side_line_is_hedged_once_in_either_build_order() {
         && !r.join_to));
     // a neighbour of higher id takes nothing away
     assert_eq!(
-        rows(&p, 1, &[Neighbour { id: 2, polygon: &q }], &mut scratch),
+        rows(&p, 1, &[Neighbour { id: 2, polygon: &q, fenced: false }], &mut scratch),
         p1
     );
     // the street row: edge 0 moved 750 mm in, from the smallest vertex

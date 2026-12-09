@@ -40,23 +40,41 @@ pub enum Recipe {
     Row,
 }
 
-/// The land uses with a recipe, and the recipe each takes: the one place this is said. A land
-/// use not listed keeps its assets' authored sites (18.1).
-pub const RECIPES: [(LandUse, Recipe); 6] = [
-    (LandUse::ResidentialLow, Recipe::House),
-    (LandUse::ResidentialMedium, Recipe::Row),
-    (LandUse::CommercialLow, Recipe::Shop),
-    (LandUse::IndustrialLow, Recipe::Industry),
-    (LandUse::IndustrialMedium, Recipe::Industry),
-    (LandUse::IndustrialHigh, Recipe::Industry),
+/// What stands on a generated plot's border (`docs/parcels.md` section 21.3, step 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BorderKind {
+    /// The low hedge (round P13d).
+    Hedge,
+    /// The registered fence family's steel fence (round P13v); the hedge while no fence family
+    /// is registered (`AssetRegistry::fence_family`).
+    Fence,
+}
+
+/// The land uses with a recipe, the recipe each takes and its border's kind: the one place this
+/// is said. A land use not listed keeps its assets' authored sites (18.1).
+pub const RECIPES: [(LandUse, Recipe, BorderKind); 6] = [
+    (LandUse::ResidentialLow, Recipe::House, BorderKind::Hedge),
+    (LandUse::ResidentialMedium, Recipe::Row, BorderKind::Hedge),
+    (LandUse::CommercialLow, Recipe::Shop, BorderKind::Hedge),
+    (LandUse::IndustrialLow, Recipe::Industry, BorderKind::Fence),
+    (LandUse::IndustrialMedium, Recipe::Industry, BorderKind::Fence),
+    (LandUse::IndustrialHigh, Recipe::Industry, BorderKind::Fence),
 ];
 
 impl Recipe {
     /// The recipe of `land_use`'s buildings, or `None` for a land use without one. O(rows).
     pub fn of_land_use(land_use: LandUse) -> Option<Recipe> {
         (RECIPES.iter())
-            .find(|(use_, _)| *use_ == land_use)
-            .map(|&(_, recipe)| recipe)
+            .find(|(use_, _, _)| *use_ == land_use)
+            .map(|&(_, recipe, _)| recipe)
+    }
+
+    /// The border's kind of the recipe's plots: the table's, which gives one kind a recipe.
+    /// O(rows).
+    pub fn border(self) -> BorderKind {
+        (RECIPES.iter())
+            .find(|(_, recipe, _)| *recipe == self)
+            .map_or(BorderKind::Hedge, |&(_, _, border)| border)
     }
 
     /// The recipe that serves `entry`'s kind: a zoned building (`ZonedPrivate`) whose zone type

@@ -24,10 +24,13 @@ use super::*;
 use crate::debug::work::{Work, add as count};
 use crate::simulation::buildings::allocator::yard::{YardHedgeRowWorld, YardKey};
 use crate::simulation::buildings::allocator::{LandId, LandKind};
+use crate::nodes::sim::core::lot_fences::{FencedPlot, chunk_of};
+use crate::simulation::parcels::plot::BorderKind;
 use crate::simulation::parcels::plot::border::{
     BorderLine, BorderScratch, Neighbour, STREET_INSET_MM, border_lines, border_stretches,
-    frontage_of,
+    fence_stretches, frontage_of,
 };
+use crate::simulation::parcels::plot::fence::{FenceNumbers, FencePlan, plan_fence as plan_fence_mm};
 use crate::simulation::parcels::types::Point;
 use brush::HEDGE_LOW_PRESET;
 use placement::{YARD_SHARE_M, plan_row_beside};
@@ -45,6 +48,194 @@ fn generated_on(core: &SimCore, id: u64) -> Option<usize> {
     let index = core.allocator.building_handles.resolve(handle)?;
     let site = core.allocator.site_of(index)?;
     site.is_generated().then_some(index)
+}
+
+// The fence family when the plot of the building at `index` is fenced (round P13v): a generated
+// plot whose recipe's border is the fence, while the registry offers a family; else `None` and
+// the plot keeps the hedge. O(line props).
+fn fence_family_of(core: &SimCore, index: usize) -> Option<crate::assets::LineFamily> {
+    let site = core.allocator.site_of(index)?;
+    let plots = site.asset.plots.as_ref()?.as_ref().ok()?;
+    if !site.is_generated() || plots.recipe().border() != BorderKind::Fence {
+        return None;
+    }
+    core.allocator.registry.fence_family()
+}
+
+/// Plans the fence of the plot of `key` when it is fenced (round P13v, `docs/parcels.md`
+/// section 21.3, step 8) and keeps it in the fences' store; whether it is. Its lines are the
+/// border's (`fence_stretches`: a line left only to a fenced neighbour of lower id), cut at the
+/// paving as the hedge's (every piece kept), and the plan's rules (`plot/fence.rs`) with the
+/// site's Driveways. A plot no longer fenced (its family gone at an asset reload) drops a plan
+/// it held. With `relay`, a fence that came or went has the borders beside it laid again, so a
+/// hedge leaves the line the fence holds or takes it back; a load plans with no relay.
+/// `O(n k + s log s)` for the stretches, the cut's `O(L / 0.25 x V)`, the plan's `O(p + d p)`,
+/// and the borders laid again beside a fence that came or went.
+pub(super) fn plan_fence(core: &mut SimCore, key: YardKey, relay: bool, layout: &PatchLayout) -> bool {
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return false;
+    };
+    let Some(index) = generated_on(core, id)
+        .filter(|&index| core.allocator.buildings[index].build_generation == key.1)
+    else {
+        return false;
+    };
+    let Some(family) = fence_family_of(core, index) else {
+        let was = core.lot_fences.plans.get(&key.0).map(|p| p.box_mm);
+        if core.lot_fences.remove(key)
+            && relay
+            && let Some(around) = was
+        {
+            relay_beside(core, key, around, layout);
+        }
+        return false;
+    };
+    count(Work::FencePlans, 1);
+    let book = &core.parcels;
+    let built = book.built();
+    let Some(record) = built.get(id) else {
+        return false;
+    };
+    let polygon = &record.polygon;
+    let mut front = Vec::new();
+    frontage_of(book, polygon, &mut front);
+    let own = polygon_box(polygon);
+    let mut ids = Vec::new();
+    built.in_box(book.world(), own, &mut ids);
+    let neighbours: Vec<Neighbour<'_>> = (ids.iter())
+        .filter(|&&other| other != id)
+        .filter_map(|&other| {
+            let record = built.get(other)?;
+            let index = generated_on(core, other)?;
+            boxes_touch(own, polygon_box(&record.polygon)).then_some(Neighbour {
+                id: other,
+                polygon: &record.polygon,
+                fenced: fence_family_of(core, index).is_some(),
+            })
+        })
+        .collect();
+    let mut stretches = Vec::new();
+    fence_stretches(
+        polygon,
+        &front,
+        id,
+        &neighbours,
+        &mut BorderScratch::default(),
+        &mut stretches,
+    );
+    let pieces = core.allocator.fence_pieces(index, &stretches);
+    let lines: Vec<(Point, Point)> = stretches.iter().map(|s| (s.from, s.to)).collect();
+    let driveways = core.allocator.fence_driveways(index);
+    let numbers = FenceNumbers {
+        pitch: family.pitch_mm,
+        scale: family.scale_permille,
+        radius: family.post_radius_mm,
+        gates: (family.gates.iter()).map(|g| (g.0, g.2)).collect(),
+    };
+    let mut plan = FencePlan::default();
+    plan_fence_mm(&pieces, &lines, &driveways, &numbers, &mut plan);
+    let metres = |v: i64| (v as f64 / 1000.0) as f32;
+    let reach = 1_000; // a parked leaf stands up to 0.3 m off the line, a bay's ends on it
+    let plot = FencedPlot {
+        generation: key.1,
+        front,
+        chunk: chunk_of([(own[0] + own[2]) / 2, (own[1] + own[3]) / 2]),
+        pitch_mm: family.pitch_mm,
+        shear_permille: family.shear_permille,
+        gate_codes: (family.gates.iter())
+            .map(|g| (g.0, g.1 == crate::assets::GateHand::Right))
+            .collect(),
+        bounds: [own[0] - reach, own[1] - reach, own[2] + reach, own[3] + reach].map(metres),
+        box_mm: own,
+        plan,
+    };
+    if core.lot_fences.insert(key, plot) && relay {
+        relay_beside(core, key, own, layout);
+    }
+    true
+}
+
+// The borders of the standing plots on generated plots whose boxes touch `around` (world
+// millimetres), but the plot of `key`, laid again by ascending id (round P13v): a fence came or
+// went beside them. Their own fences come with no relay, so it ends there.
+fn relay_beside(core: &mut SimCore, key: YardKey, around: [i64; 4], layout: &PatchLayout) {
+    let book = &core.parcels;
+    let mut ids = Vec::new();
+    book.built().in_box(book.world(), around, &mut ids);
+    ids.sort_unstable();
+    let beside: Vec<YardKey> = (ids.iter())
+        .filter_map(|&id| {
+            let record = book.built().get(id)?;
+            let index = generated_on(core, id)?;
+            let b = &core.allocator.buildings[index];
+            boxes_touch(around, polygon_box(&record.polygon))
+                .then_some((b.parcel_id.raw(), b.build_generation))
+        })
+        .filter(|&to| to != key)
+        .collect();
+    for to in beside {
+        placement::remove_yard(core, to, layout);
+        if !plan_fence(core, to, false, layout) {
+            lay_hedge(core, to, layout);
+        }
+    }
+}
+
+/// At a removal (`YardEvent::Removed`): the fence of the plot of `key` goes when its building
+/// went, and the borders beside it are laid again, so a hedge takes back the line the fence
+/// held or a fenced neighbour of higher id lays it (round P13v). Nothing while the building
+/// stands: the border laid again replaces the plan. O(1), and the borders laid again.
+pub(super) fn drop_fence(core: &mut SimCore, key: YardKey, layout: &PatchLayout) {
+    if !core.lot_fences.holds(key) || yard_stands(core, key) {
+        return;
+    }
+    let around = core.lot_fences.plans[&key.0].box_mm;
+    core.lot_fences.remove(key);
+    relay_beside(core, key, around, layout);
+}
+
+/// Of the hedge modules `laid` of the yard of `key`, those on an edge of a standing fenced plot
+/// (round P13v: the fence holds every line it shares) are taken away where they stand; the rest
+/// is returned. `O(c log B)` to find the plots near the modules, `O(m n)` tests.
+pub(super) fn clear_fenced_lines(
+    core: &mut SimCore,
+    key: YardKey,
+    laid: Vec<(VegetationCell, Plant)>,
+    layout: &PatchLayout,
+) -> Vec<(VegetationCell, Plant)> {
+    if laid.is_empty() || core.lot_fences.plans.is_empty() {
+        return laid;
+    }
+    let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+    let around = (laid.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, (_, p)| {
+        let (x, z) = (mm(p.x), mm(p.z));
+        [b[0].min(x), b[1].min(z), b[2].max(x), b[3].max(z)]
+    });
+    let book = &core.parcels;
+    let mut ids = Vec::new();
+    book.built().in_box(book.world(), around, &mut ids);
+    let fenced: Vec<Vec<Point>> = (ids.iter())
+        .filter_map(|&id| {
+            let index = generated_on(core, id)?;
+            let b = &core.allocator.buildings[index];
+            let to = (b.parcel_id.raw(), b.build_generation);
+            (to != key && core.lot_fences.holds(to))
+                .then(|| book.built().get(id).map(|r| r.polygon.clone()))
+                .flatten()
+        })
+        .collect();
+    if fenced.is_empty() {
+        return laid;
+    }
+    let (gone, rest): (Vec<_>, Vec<_>) = laid
+        .into_iter()
+        .partition(|(_, plant)| fenced.iter().any(|polygon| on_an_edge(polygon, plant)));
+    for &(cell, plant) in &gone {
+        core.vegetation_edits.remove_added(cell, |other| {
+            (*other == plant).then(|| layout.key(plant.x, plant.z))
+        });
+    }
+    rest
 }
 
 // The box of a polygon, world millimetres: `[least x, least y, greatest x, greatest y]`.
@@ -90,11 +281,12 @@ fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
         .filter(|&&other| other != id)
         .filter_map(|&other| {
             let record = built.get(other)?;
-            (boxes_touch(own, polygon_box(&record.polygon)) && generated_on(core, other).is_some())
-                .then_some(Neighbour {
-                    id: other,
-                    polygon: &record.polygon,
-                })
+            let index = generated_on(core, other)?;
+            boxes_touch(own, polygon_box(&record.polygon)).then_some(Neighbour {
+                id: other,
+                polygon: &record.polygon,
+                fenced: fence_family_of(core, index).is_some(),
+            })
         })
         .collect();
     let mut stretches = Vec::new();
@@ -122,6 +314,15 @@ fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
 /// hedge already standing within `YARD_SHARE_M` across (a neighbour's, or one handed to it) is
 /// not laid again; the border's own rows do not count (`plan_row_beside`). Nothing when no such house stands.
 pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout) {
+    // an industrial plot's border is the fence while a fence family is registered (round P13v)
+    if plan_fence(core, key, true, layout) {
+        return;
+    }
+    lay_hedge(core, key, layout);
+}
+
+// The hedge of `lay_border`.
+fn lay_hedge(core: &mut SimCore, key: YardKey, layout: &PatchLayout) {
     let (Some(rows), Some(preset)) = (border_rows(core, key), preset(HEDGE_LOW_PRESET)) else {
         return;
     };
@@ -469,6 +670,14 @@ pub(crate) fn follow_frontage(core: &mut SimCore) {
         .filter_map(|id| {
             let index = generated_on(core, id)?;
             let b = &core.allocator.buildings[index];
+            let polygon = &book.built().get(id)?.polygon;
+            // a fence planned with another frontage than the roads give now (round P13v)
+            if let Some(plot) = (core.lot_fences.plans.get(&b.parcel_id.raw()))
+                .filter(|p| p.generation == b.build_generation)
+            {
+                frontage_of(book, polygon, &mut front);
+                return (plot.front != front).then_some(index);
+            }
             let laid = core
                 .vegetation_edits
                 .yard_record((b.parcel_id.raw(), b.build_generation))[0]?;
@@ -502,6 +711,14 @@ pub(super) fn hand_over(
     if laid.is_empty() || !matches!(LandId::from_raw(key.0).kind(), LandKind::Built(_)) {
         return laid;
     }
+    // a fenced plot laying its border again hands its old hedge to no one: its fence holds
+    // every line it shares (round P13v)
+    if let LandKind::Built(id) = LandId::from_raw(key.0).kind()
+        && generated_on(core, id).is_some_and(|i| fence_family_of(core, i).is_some())
+        && yard_stands(core, key)
+    {
+        return laid;
+    }
     let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
     let around = (laid.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, (_, p)| {
         let (x, z) = (mm(p.x), mm(p.z));
@@ -516,6 +733,10 @@ pub(super) fn hand_over(
         .filter_map(|&id| {
             let record = built.get(id)?;
             let index = generated_on(core, id)?;
+            // a fenced neighbour lays its own lines: no hedge is handed to it
+            if fence_family_of(core, index).is_some() {
+                return None;
+            }
             let b = &core.allocator.buildings[index];
             Some((
                 (b.parcel_id.raw(), b.build_generation),

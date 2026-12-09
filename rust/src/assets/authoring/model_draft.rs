@@ -7,6 +7,7 @@
 //! Runs once per draft command, never in a simulation or rendering path.
 
 pub(crate) mod acceptance;
+pub(crate) mod line;
 pub(crate) mod report;
 pub(crate) mod rules;
 pub(crate) mod sidecar;

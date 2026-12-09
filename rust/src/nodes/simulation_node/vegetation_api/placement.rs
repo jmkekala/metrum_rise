@@ -492,6 +492,10 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             }
             // A house on a generated plot: its hedge on its parcel's border (round P13d).
             YardEvent::Border(key) => super::yard_border::lay_border(core, key, &layout),
+            // A loaded industrial plot's fence (round P13v): fences are not saved.
+            YardEvent::Fence(key) => {
+                super::yard_border::plan_fence(core, key, false, &layout);
+            }
             YardEvent::Removed(key) => remove_yard(core, key, &layout),
         }
     }
@@ -511,8 +515,11 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
             });
         }
     };
+    // a fenced plot gone takes its fence with it, and the borders beside it close the line
+    super::yard_border::drop_fence(core, key, layout);
     if let Some(laid) = core.vegetation_edits.take_yard_hedge(key) {
         let laid = super::yard_border::hand_over(core, key, laid);
+        let laid = super::yard_border::clear_fenced_lines(core, key, laid, layout);
         let laid = super::yard_border::keep_cut(core, key, laid);
         if (laid.iter()).all(|(cell, plant)| core.vegetation_edits.cell(*cell).1.contains(plant)) {
             remove(core, &laid);

@@ -337,6 +337,10 @@ impl SimCore {
         // And the stranded walkers' set and report, from their saved bits (`ROAD-74`).
         self.agents
             .rebuild_stranded_walkers(&self.transit_network, &self.region_graph);
+        // The fences of industrial plots are render data, not saved: every one planned again
+        // from the loaded plots at the next publication (`PARCEL-13` round P13v).
+        self.lot_fences.clear();
+        self.allocator.queue_loaded_fences();
     }
 
     fn refresh_loaded_demand_state_and_log(&mut self) {

@@ -29,6 +29,7 @@ pub use asset::{
     LodEntry, MeshPart, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SkinVariant,
     SnapMode, TerrainBehavior, VehicleClass, VehicleData, VehicleFamily, ZoneClass,
 };
+pub use asset::{GateHand, LineFamily, LineRole, PropLine, family_issues, family_of};
 pub use asset::{
     BodyClass, DoorRow, DoorSide, LampGroup, Side, VEHICLE_TIERS, VehicleDoor, VehicleLamp,
     VehiclePaint, VehicleVariant, VehicleWheel,

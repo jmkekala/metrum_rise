@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The steel fence on an industrial plot's border in the running game (`PARCEL-13` round P13v,
+//! `docs/parcels.md` section 21.3, step 8), by coordinates: both factories of the frozen pack
+//! with the fence test pack registered (`godot/tests/mods/verkkoaita-fence`), on a street zoned
+//! for industry (each on the joined plot the book gives it) and beside a house across the land
+//! uses' seam, built and removed in both orders: the chain closed but for the openings, every
+//! scale within the family's range, one post at every joint, no bay on paving, on a road or off
+//! its plot, one border on every shared line; the plans the same after a save and a load and
+//! after an asset reload; planned only at the border's events. Without the fence pack every
+//! hedge stands as before (bar P13v-3: the suites of rounds P13d to P13u, unchanged).
+
+use super::border_cases::{check_borders, hedges, reload};
+use super::generated_industry_cases::{
+    FACTORIES, at_the_seam, build, picked, shares, street_zoned,
+};
+use super::save_cases::save_and_load;
+use super::*;
+use crate::assets::AssetManifest;
+use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, FencedPlot};
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::types::Point;
+
+macro_rules! fence_pack {
+    ($($id:literal),* $(,)?) => {
+        [$(($id, include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../godot/tests/mods/verkkoaita-fence/assets/",
+            $id,
+            "/asset.toml"
+        )))),*]
+    };
+}
+
+// The fence test pack's manifests.
+const FENCE_PACK: [(&str, &str); 7] = fence_pack!(
+    "prop.boundary.verkkoaita_gate_4_5m_left",
+    "prop.boundary.verkkoaita_gate_4_5m_right",
+    "prop.boundary.verkkoaita_gate_6m_left",
+    "prop.boundary.verkkoaita_gate_6m_right",
+    "prop.boundary.verkkoaita_panel",
+    "prop.boundary.verkkoaita_panel_half",
+    "prop.boundary.verkkoaita_post",
+);
+
+/// Registers the fence test pack's pieces beside the core's assets.
+pub(super) fn with_fence(core: &mut SimCore) {
+    for (_, text) in FENCE_PACK {
+        let manifest: AssetManifest = text.parse().unwrap();
+        core.allocator
+            .registry
+            .register("verkkoaita-fence", manifest, String::new());
+    }
+    assert!(core.allocator.registry.fence_family().is_some());
+}
+
+/// What the fences of a city hold: bays, half bays, posts, leaves, gate openings, pieces
+/// standing open, free ends (posts one bay ends at).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct FenceCounts {
+    pub bays: usize,
+    pub halves: usize,
+    pub posts: usize,
+    pub leaves: usize,
+    pub openings: usize,
+    pub open: usize,
+    pub free_ends: usize,
+}
+
+fn m(p: Point) -> [f64; 2] {
+    [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0]
+}
+
+fn to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l2 = d[0] * d[0] + d[1] * d[1];
+    let t = if l2 > 0.0 {
+        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p[0] - a[0] - d[0] * t).hypot(p[1] - a[1] - d[1] * t)
+}
+
+fn to_ring(p: [f64; 2], ring: &[[f64; 2]]) -> f64 {
+    (0..ring.len())
+        .map(|i| to_segment(p, ring[i], ring[(i + 1) % ring.len()]))
+        .fold(f64::MAX, f64::min)
+}
+
+fn inside(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
+    let mut c = false;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+        {
+            c = !c;
+        }
+    }
+    c
+}
+
+// The standing fenced plots: built id, building index, plan.
+fn fenced(core: &SimCore) -> Vec<(u64, usize, &FencedPlot)> {
+    let mut out: Vec<(u64, usize, &FencedPlot)> = (core.allocator.parcel_buildings.iter())
+        .filter_map(|(&id, &handle)| {
+            let index = core.allocator.building_handles.resolve(handle)?;
+            let b = &core.allocator.buildings[index];
+            let plot = core.lot_fences.plans.get(&b.parcel_id.raw())?;
+            (plot.generation == b.build_generation).then_some((id, index, plot))
+        })
+        .collect();
+    out.sort_by_key(|f| f.0);
+    out
+}
+
+/// Bars P13v-1 and P13v-2 on every fenced plot of `core`, by coordinates; the counts.
+/// - every bay's scale within 0.8 to 1.2 (its length over its pitch, a millimetre's rounding
+///   allowed) and both its joints posts of the plan; the posts once;
+/// - every free end (a post one bay ends at) a gate opening's post, an open piece's end, a
+///   post within 1.0 m of the plot's paving or walls (the cut's opening), a post on a line a
+///   fenced neighbour of lower id holds, or within 1.0 m of another free end (a corner's gap
+///   under a metre);
+/// - no bay point (five along it) inside the paving, on a road, or off its parcel by more than
+///   2 mm; no hedge module standing on a bay's line (one border on a shared line).
+pub(super) fn check_fences(core: &SimCore, name: &str) -> FenceCounts {
+    let mut n = FenceCounts::default();
+    let all = fenced(core);
+    // each hedge module's centre and direction
+    let hedge: Vec<([f64; 2], [f64; 2])> = (core.vegetation_edits.sorted_cells().into_iter())
+        .flat_map(|cell| core.vegetation_edits.cell(cell).1.to_vec())
+        .filter(crate::nodes::simulation_node::vegetation_api::is_hedge)
+        .map(|p| {
+            let yaw = f64::from(p.yaw);
+            ([f64::from(p.x), f64::from(p.z)], [yaw.cos(), -yaw.sin()])
+        })
+        .collect();
+    for &(id, index, plot) in &all {
+        let plan = &plot.plan;
+        let polygon: Vec<[f64; 2]> = core
+            .parcels
+            .built()
+            .get(id)
+            .unwrap()
+            .polygon
+            .iter()
+            .map(|&p| m(p))
+            .collect();
+        let site = &core.allocator.building_sites[index];
+        let paving: Vec<Vec<[f64; 2]>> = (site.surfaces.iter())
+            .map(|s| {
+                s.vertices_world
+                    .iter()
+                    .map(|v| [f64::from(v.x), f64::from(v.y)])
+                    .collect()
+            })
+            .collect();
+        let walls: Vec<Vec<[f64; 2]>> = (site.yard_walls())
+            .map(|w| w.iter().map(|v| [f64::from(v.x), f64::from(v.y)]).collect())
+            .collect();
+        let mut sorted = plan.posts.clone();
+        sorted.dedup();
+        assert_eq!(sorted.len(), plan.posts.len(), "{name}: {id}: a post twice");
+        n.posts += plan.posts.len();
+        n.leaves += plan.gates.len();
+        n.openings += plan.openings.len();
+        n.open += plan.open.len();
+        let mut degree = vec![0usize; plan.posts.len()];
+        for bay in &plan.bays {
+            let unit = if bay.half { 1.25 } else { 2.5 };
+            let (a, b) = (m(bay.from), m(bay.to));
+            let s = (b[0] - a[0]).hypot(b[1] - a[1]) / unit;
+            assert!(
+                (0.8 - 0.0015..=1.2 + 0.0015).contains(&s),
+                "{name}: {id}: a bay at scale {s}: {bay:?}"
+            );
+            for end in [bay.from, bay.to] {
+                let k = plan.posts.binary_search(&end);
+                assert!(k.is_ok(), "{name}: {id}: a joint with no post {end:?}");
+                degree[k.unwrap()] += 1;
+            }
+            for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                assert!(
+                    inside(p, &polygon) || to_ring(p, &polygon) <= 0.002,
+                    "{name}: {id}: a bay off its plot at {p:?}"
+                );
+                assert!(
+                    !paving.iter().any(|ring| inside(p, ring)),
+                    "{name}: {id}: a bay on the paving at {p:?}"
+                );
+                assert!(
+                    core.transit_network
+                        .roadbed
+                        .grounded_height_at(p[0] as f32, p[1] as f32)
+                        .is_none(),
+                    "{name}: {id}: a bay on a road at {p:?}"
+                );
+            }
+            // no hedge module running with the bay within 0.3 m of it
+            let run = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let dir = [(b[0] - a[0]) / run, (b[1] - a[1]) / run];
+            let beside: Vec<_> = (hedge.iter())
+                .filter(|(h, along)| {
+                    (along[0] * dir[0] + along[1] * dir[1]).abs() >= 0.97
+                        && to_segment(*h, a, b) < 0.3
+                })
+                .collect();
+            assert!(
+                beside.is_empty(),
+                "{name}: {id}: a hedge beside the fence: {beside:?}"
+            );
+            n.bays += usize::from(!bay.half);
+            n.halves += usize::from(bay.half);
+        }
+        let opening_posts: Vec<Point> = (plan.openings.iter()).flat_map(|o| [o.0, o.1]).collect();
+        let open_ends: Vec<Point> = (plan.open.iter()).flat_map(|o| [o.0, o.1]).collect();
+        let free: Vec<[f64; 2]> = (plan.posts.iter().zip(&degree))
+            .filter(|(p, d)| **d == 1 && !opening_posts.contains(p) && !open_ends.contains(p))
+            .map(|(p, _)| m(*p))
+            .collect();
+        for (k, p) in free.iter().enumerate() {
+            let near_paving = paving
+                .iter()
+                .chain(&walls)
+                .any(|ring| to_ring(*p, ring) <= 1.0);
+            let held = all.iter().any(|&(other, _, _)| {
+                other < id && {
+                    let ring: Vec<[f64; 2]> = core
+                        .parcels
+                        .built()
+                        .get(other)
+                        .unwrap()
+                        .polygon
+                        .iter()
+                        .map(|&q| m(q))
+                        .collect();
+                    to_ring(*p, &ring) <= 0.005
+                }
+            });
+            let corner = (free.iter().enumerate())
+                .any(|(j, q)| j != k && (q[0] - p[0]).hypot(q[1] - p[1]) <= 1.0);
+            assert!(
+                near_paving || held || corner,
+                "{name}: {id}: a free end at {p:?} with no paving, neighbour or corner by it"
+            );
+        }
+        n.free_ends += free.len();
+        // the rows: three per post, bay and leaf at most, each of FENCE_STRIDE floats
+        assert!(plot.chunk.0.abs() < 1_000, "{name}: {id}: chunk");
+    }
+    n
+}
+
+// Builds every one of `slots` in order, checking borders and fences; their handles.
+fn build_all(
+    core: &mut SimCore,
+    slots: Vec<crate::simulation::buildings::allocator::ParcelSlot>,
+    name: &str,
+) -> Vec<u64> {
+    (slots.into_iter().enumerate())
+        .map(|(k, slot)| {
+            let (handle, _) = build(core, slot, &format!("{name} built {k}"));
+            let counts = check_fences(core, &format!("{name} built {k}"));
+            eprintln!("P13V fence {name} built {k}: {counts:?}");
+            handle
+        })
+        .collect()
+}
+
+fn remove(core: &mut SimCore, handle: u64, name: &str) {
+    let index = (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
+        .expect("standing");
+    assert!(core.bulldoze_building(index));
+    core.adopt_pending_cell_lots();
+    core.publish_pending_building_site_changes();
+    check_borders(core, name);
+    check_fences(core, name);
+}
+
+// Every plan of the core, by parcel: comparable across a save and a load or a reload.
+fn plans(core: &SimCore) -> Vec<(u64, crate::simulation::parcels::plot::fence::FencePlan)> {
+    let mut out: Vec<_> = (core.lot_fences.plans.iter())
+        .map(|(&k, p)| (k, p.plan.clone()))
+        .collect();
+    out.sort_by_key(|p| p.0);
+    out
+}
+
+/// Bars P13v-1, P13v-2 and P13v-4: both factories side by side on a street zoned for industry,
+/// in both orders, each on the joined plot the book gives it: each fenced all round but for its
+/// openings, the line they share fenced once (by the lower id), whoever stood first; the
+/// plans the same after a save and a load, after an asset reload, and an idle publication plans
+/// nothing; removed in both orders the other's fence takes the line back.
+#[test]
+fn two_factories_share_one_fence_in_every_order() {
+    let [machinery, food] = FACTORIES;
+    let at = [0.0, 30.0];
+    for (first, second) in [(machinery, food), (food, machinery)] {
+        let name = format!(
+            "{} then {}",
+            first.rsplit('.').next().unwrap(),
+            second.rsplit('.').next().unwrap()
+        );
+        let mut core = street_zoned(&[(LandUse::IndustrialLow, -75.0, 75.0)]);
+        with_fence(&mut core);
+        let (slot, a) = picked(&core, first, LandUse::IndustrialLow, at).expect("the first");
+        let handles_a = build_all(&mut core, vec![slot], &format!("{name} a"));
+        let (slot, b) = picked(&core, second, LandUse::IndustrialLow, at).expect("the second");
+        assert!(shares(&a, &b), "{name}: the plots share a line");
+        let handles_b = build_all(&mut core, vec![slot], &format!("{name} b"));
+        assert_eq!(
+            hedges(&core).1.len(),
+            0,
+            "{name}: no hedge on a fenced street"
+        );
+        let counts = check_fences(&core, &name);
+        eprintln!("P13V fence {name} both: {counts:?}");
+        // the shared line once: no two bays of different plots overlap along one line
+        let all = fenced(&core);
+        assert_eq!(all.len(), 2);
+        let instances: usize = all
+            .iter()
+            .map(|f| f.2.plan.posts.len() + f.2.plan.bays.len())
+            .sum();
+        for bay in &all[1].2.plan.bays {
+            let mid = m([(bay.from[0] + bay.to[0]) / 2, (bay.from[1] + bay.to[1]) / 2]);
+            assert!(
+                !all[0]
+                    .2
+                    .plan
+                    .bays
+                    .iter()
+                    .any(|o| to_segment(mid, m(o.from), m(o.to)) < 0.05),
+                "{name}: two fences at {mid:?}"
+            );
+        }
+        // idle: nothing planned, nothing marked, nothing republished (the store's revision; the
+        // work counters are the process's, shared with the tests running beside this one)
+        core.build_lot_fences();
+        let (kept, revision) = (plans(&core), core.lot_fences.publication().revision);
+        core.publish_pending_building_site_changes();
+        assert!(
+            core.allocator.pending_yards.is_empty() && !core.lot_fences.has_dirty(),
+            "{name}: idle"
+        );
+        core.build_lot_fences();
+        assert_eq!(
+            (plans(&core), core.lot_fences.publication().revision),
+            (kept, revision),
+            "{name}: idle"
+        );
+        // the rows published: every plot's in its chunk
+        core.build_lot_fences();
+        let publication = core.lot_fences.publication();
+        let floats: usize = publication.chunks.values().map(|c| c.len()).sum();
+        assert_eq!(floats % FENCE_STRIDE, 0);
+        assert!(
+            floats / FENCE_STRIDE >= instances,
+            "{name}: {floats} floats for {instances}"
+        );
+        // a save and a load: the same plans
+        let path = std::env::temp_dir().join(format!(
+            "metrum-p13v-{}-{}.sqlite",
+            name.replace(' ', "-"),
+            std::process::id()
+        ));
+        let mut loaded = save_and_load(&mut core, &path);
+        std::fs::remove_file(path).unwrap();
+        loaded.publish_pending_building_site_changes();
+        assert_eq!(
+            plans(&loaded),
+            plans(&core),
+            "{name}: the plans after a load"
+        );
+        // an asset reload: the same plans
+        let kept = plans(&core);
+        reload(&mut core);
+        assert_eq!(plans(&core), kept, "{name}: the plans after a reload");
+        check_fences(&core, &format!("{name} reloaded"));
+        // removed in both orders: the one left lays the whole line again
+        let (one, two) = if first == machinery {
+            (handles_a[0], handles_b[0])
+        } else {
+            (handles_b[0], handles_a[0])
+        };
+        let mut again = core;
+        remove(&mut again, one, &format!("{name} removed one"));
+        assert_eq!(fenced(&again).len(), 1);
+        let left = check_fences(&again, &format!("{name} one left"));
+        eprintln!("P13V fence {name} one left: {left:?}");
+        remove(&mut again, two, &format!("{name} removed two"));
+        assert!(again.lot_fences.plans.is_empty(), "{name}: no fence left");
+    }
+}
+
+/// Bar P13v-2: a factory beside a house across the land uses' seam, built in both orders: the
+/// fence holds the line they share, the house lays no hedge on it; the factory removed, the
+/// house's hedge takes the line back; the house removed and rebuilt beside the fence, it lays
+/// none there again.
+#[test]
+fn a_factory_beside_a_house_holds_the_line_in_both_orders() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::HOUSE;
+    let machinery = FACTORIES[0];
+    let zoned = || {
+        let mut core = street_zoned(&[
+            (LandUse::IndustrialLow, -60.0, 0.0),
+            (LandUse::ResidentialLow, 0.0, 75.0),
+        ]);
+        with_fence(&mut core);
+        core
+    };
+    let industry = [-30.0, 30.0];
+    for factory_first in [true, false] {
+        let name = format!("house seam, the factory first {factory_first}");
+        let mut core = zoned();
+        let (factory, plot) =
+            picked(&core, machinery, LandUse::IndustrialLow, industry).expect("the factory's plot");
+        let (house, at_seam) =
+            at_the_seam(&core, HOUSE, LandUse::ResidentialLow).expect("a house beside it");
+        let _ = (plot, at_seam);
+        let handles = if factory_first {
+            let f = build_all(&mut core, vec![factory], &name)[0];
+            let (house, _) =
+                at_the_seam(&core, HOUSE, LandUse::ResidentialLow).expect("the house again");
+            let h = build_all(&mut core, vec![house], &name)[0];
+            [f, h]
+        } else {
+            let h = build_all(&mut core, vec![house], &name)[0];
+            let (factory, _) = picked(&core, machinery, LandUse::IndustrialLow, industry)
+                .expect("the factory again");
+            let f = build_all(&mut core, vec![factory], &name)[0];
+            [f, h]
+        };
+        let hedge_with = hedges(&core).1.len();
+        // the house removed and built again beside the fence
+        remove(&mut core, handles[1], &format!("{name}: the house removed"));
+        let (house, _) =
+            at_the_seam(&core, HOUSE, LandUse::ResidentialLow).expect("the house again");
+        let h = build_all(&mut core, vec![house], &format!("{name}: the house again"))[0];
+        // its own border again (its form may differ: a module more or less), none on the seam
+        eprintln!(
+            "P13V fence {name}: house hedge {hedge_with}, again {}",
+            hedges(&core).1.len()
+        );
+        // the factory removed: the house's border is laid again, the seam's line closed
+        remove(
+            &mut core,
+            handles[0],
+            &format!("{name}: the factory removed"),
+        );
+        assert!(core.lot_fences.plans.is_empty());
+        remove(&mut core, h, &format!("{name}: the house removed"));
+        assert_eq!(hedges(&core).1.len(), 0, "{name}: nothing left");
+    }
+}
+
+/// Bar P13v-3: without a fence family registered, a factory keeps its hedge: no plan is made,
+/// nothing is published, and the hedge stands as round P13d lays it.
+#[test]
+fn without_a_fence_family_a_factory_keeps_its_hedge() {
+    let mut core = street_zoned(&[(LandUse::IndustrialLow, -75.0, 75.0)]);
+    let (slot, _) =
+        picked(&core, FACTORIES[0], LandUse::IndustrialLow, [0.0, 30.0]).expect("a plot");
+    build_all(&mut core, vec![slot], "no fence");
+    assert!(core.lot_fences.plans.is_empty() && !core.lot_fences.has_dirty());
+    assert!(!hedges(&core).1.is_empty(), "the hedge stands");
+    core.build_lot_fences();
+    assert!(core.lot_fences.publication().chunks.is_empty());
+}

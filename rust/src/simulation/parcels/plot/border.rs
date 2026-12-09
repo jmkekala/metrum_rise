@@ -25,6 +25,10 @@ pub const STREET_INSET_MM: i64 = 750;
 /// on the plot.
 pub const HEDGE_HALF_WIDTH_MM: i64 = 300;
 
+// How far a fenced neighbour's edge may stand off a line and still hold it, millimetres: the
+// land uses' 5 mm seam (section 20.3) with room for the lattice's rounding.
+const SEAM_MM: i128 = 10;
+
 // The least row the border lays, millimetres: a piece of a row shorter than this is dropped
 // (`cut_row`'s least piece), so a frontage chord under it (a curb return's) lays nothing.
 const LEAST_ROW_MM: i64 = 1_000;
@@ -78,6 +82,9 @@ pub struct Neighbour<'a> {
     pub id: u64,
     /// Its polygon, counter-clockwise.
     pub polygon: &'a [Point],
+    /// Whether its border is the fence (round P13v): it lays every line it shares, whatever
+    /// the ids, but a line shared with a fenced neighbour of lower id.
+    pub fenced: bool,
 }
 
 /// Reused buffers of [`border_stretches`] and [`border_lines`].
@@ -123,9 +130,9 @@ fn inset(e: Point, d: i64) -> Point {
     ]
 }
 
-// Where the line through `p` along `dp` meets the line through `q` along `dq`, rounded to the
-// nearest millimetre; `None` for parallel lines.
-fn meet(p: Point, dp: Point, q: Point, dq: Point) -> Option<Point> {
+/// Where the line through `p` along `dp` meets the line through `q` along `dq`, rounded to the
+/// nearest millimetre; `None` for parallel lines. O(1).
+pub(crate) fn meet(p: Point, dp: Point, q: Point, dq: Point) -> Option<Point> {
     let (mut num, mut den) = (cross(sub(q, p), dq), cross(dp, dq));
     if den == 0 {
         return None;
@@ -139,8 +146,8 @@ fn meet(p: Point, dp: Point, q: Point, dq: Point) -> Option<Point> {
     ])
 }
 
-// Whether `q` lies strictly ahead of `p` along `d`.
-fn ahead(p: Point, q: Point, d: Point) -> bool {
+/// Whether `q` lies strictly ahead of `p` along `d`. O(1).
+pub(crate) fn ahead(p: Point, q: Point, d: Point) -> bool {
     dot(sub(q, p), d) > 0
 }
 
@@ -342,7 +349,6 @@ pub fn border_stretches(
     scratch: &mut BorderScratch,
     out: &mut Vec<BorderStretch>,
 ) {
-    out.clear();
     let mut lines = std::mem::take(&mut scratch.lines);
     lines_into(
         polygon,
@@ -351,7 +357,79 @@ pub fn border_stretches(
         &mut scratch.runs,
         &mut lines,
     );
-    for line in &lines {
+    stretches_of(&lines, id, false, neighbours, &mut scratch.taken, out);
+    scratch.lines = lines;
+}
+
+/// The fence's stretches (round P13v): [`border_lines`], then where a street row and a side or
+/// rear row meet at a polygon vertex they run on, or stop, to the corner of their lines (the
+/// side row's piece between the vertex and the street row, which a hedge's joint closes, would
+/// stand as a stub toward the sidewalk), when that corner lies strictly inside the side row and
+/// ahead on the street row; then [`border_stretches`]' rule for a plot of `id` whose border is
+/// the fence: a stretch is left only to a fenced neighbour of lower id. `O(n k + s log s)` as
+/// [`border_stretches`].
+pub fn fence_stretches(
+    polygon: &[Point],
+    front: &[bool],
+    id: u64,
+    neighbours: &[Neighbour<'_>],
+    scratch: &mut BorderScratch,
+    out: &mut Vec<BorderStretch>,
+) {
+    let mut lines = std::mem::take(&mut scratch.lines);
+    lines_into(
+        polygon,
+        front,
+        &mut scratch.edges,
+        &mut scratch.runs,
+        &mut lines,
+    );
+    let n = lines.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (a, b) = (lines[i], lines[j]);
+        if n < 2 || a.street == b.street || a.to == b.from {
+            continue;
+        }
+        let (da, db) = (sub(a.to, a.from), sub(b.to, b.from));
+        let Some(x) = meet(a.from, da, b.from, db) else {
+            continue;
+        };
+        let fits = if a.street {
+            ahead(a.from, x, da) && ahead(b.from, x, db) && ahead(x, b.to, db)
+        } else {
+            ahead(a.from, x, da) && ahead(x, a.to, da) && ahead(x, b.to, db)
+        };
+        if fits {
+            lines[i].to = x;
+            lines[j].from = x;
+        }
+    }
+    stretches_of(&lines, id, true, neighbours, &mut scratch.taken, out);
+    scratch.lines = lines;
+}
+
+// The stretches of `lines` for the plot of `id` (fenced or not) against its `neighbours`: a
+// street line whole; any other line less each overlap with an edge of a neighbour that takes
+// it, on the same line running the other way. A hedge plot leaves a line to a fenced
+// neighbour or to one of lower id; a fenced plot only to a fenced neighbour of lower id.
+fn stretches_of(
+    lines: &[BorderLine],
+    id: u64,
+    fenced: bool,
+    neighbours: &[Neighbour<'_>],
+    taken: &mut Vec<(i128, i128)>,
+    out: &mut Vec<BorderStretch>,
+) {
+    out.clear();
+    let takes = |nb: &&Neighbour<'_>| {
+        if fenced {
+            nb.fenced && nb.id < id
+        } else {
+            nb.fenced || nb.id < id
+        }
+    };
+    for line in lines {
         let (a, b) = (line.from, line.to);
         if line.street {
             out.push(BorderStretch {
@@ -365,17 +443,27 @@ pub fn border_stretches(
         }
         let e = sub(b, a);
         let l2 = len2(e);
-        let taken = &mut scratch.taken;
         taken.clear();
         let on_line = |p: Point| {
             let c = cross(e, sub(p, a));
             c * c <= 2 * l2
         };
-        for nb in neighbours.iter().filter(|nb| nb.id < id) {
+        for nb in neighbours.iter().filter(takes) {
             let m = nb.polygon.len();
+            // a fenced neighbour's line counts across the land uses' 5 mm seam too (20.3), so
+            // no hedge or second fence stands 5 mm beside its fence (round P13v)
+            let near = |p: Point| {
+                let c = cross(e, sub(p, a));
+                c * c <= SEAM_MM * SEAM_MM * l2
+            };
             for k in 0..m {
                 let (c, d) = (nb.polygon[k], nb.polygon[(k + 1) % m]);
-                if dot(sub(d, c), e) >= 0 || !on_line(c) || !on_line(d) {
+                let held = if nb.fenced {
+                    near(c) && near(d)
+                } else {
+                    on_line(c) && on_line(d)
+                };
+                if dot(sub(d, c), e) >= 0 || !held {
                     continue;
                 }
                 let (tc, td) = (dot(sub(c, a), e), dot(sub(d, a), e));
@@ -407,7 +495,6 @@ pub fn border_stretches(
             cur = cur.max(hi);
         }
     }
-    scratch.lines = lines;
 }
 
 /// The frontage of a built parcel's polygon (world millimetres) as the border reads it when it

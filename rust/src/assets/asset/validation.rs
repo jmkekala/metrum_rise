@@ -324,6 +324,9 @@ impl AssetManifest {
                 self.asset_id
             )));
         }
+        if let Some(line) = self.prop_line() {
+            line.validate(&self.asset_id)?;
+        }
 
         Ok(())
     }
