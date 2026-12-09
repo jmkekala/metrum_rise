@@ -974,9 +974,9 @@ fn the_expected_results_are_whole_and_their_list_hashes_are_the_prototypes() {
     let lists: Vec<(u32, u64)> = exp.lists.iter().map(|l| (l.parcels, l.hash)).collect();
     let want = [
         (2_913, 0x5e77_ec52_d15a_cb13),
-        (1_672, 0x22bf_c6e0_63e5_5eb7),
-        (1_468, 0x5939_bb87_f510_5848),
-        (1_216, 0x8a8a_307f_6249_be5f),
+        (1_714, 0xb2fa_5e6d_5032_26b1),
+        (1_511, 0x1c09_78fd_b28a_1553),
+        (1_252, 0x0b76_06ca_c05a_ab03),
     ];
     assert_eq!(lists, want);
     // a block with no parcels has the hash of an empty text

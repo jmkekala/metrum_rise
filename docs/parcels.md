@@ -3960,7 +3960,11 @@ are not read.
         corner, length or thinness (tests 4 to 6 of section 8.5), because the cut could not be
         made, or because the cut ran through a built parcel; after a refusal by test 1, 2 or 3
         the further places of the axis are given up. The snapped and the hashed line are both
-        always tried. A line equal to one already listed is not listed again;
+        always tried. A line equal to one already listed is not listed again. **Round S1 (fix
+        D, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)):** a candidate that makes
+        more than two pieces and is refused by any test counts as one that could not be made:
+        its refusal never gives the axis up. One of more than two pieces that passes is taken
+        as before;
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
@@ -13438,6 +13442,25 @@ needs the user's word; effects measured where said, else estimated):
   block's others: 1,579 to 3,157 m2). Products: box-split leaves that stopped after such a
   refusal (part of the oversized counts). Bound: at most three more candidates an axis, each
   `O(n log n + n^2)` as today. Risk: moderate.
+
+  *As built (round S1, `PARCEL-25`).* Rule (8.3 step 2.3): a candidate of more than two pieces
+  that a test refuses is refused as one that cannot be made, so it never gives the axis's
+  further places up; one of more than two pieces that passes is still taken. The proposal's
+  wording (every cut of more than two pieces refused) was built first and replayed: on the test
+  blocks it refused passing cuts and left larger leaves (block `049_060_0234` city 17 parcels
+  to 10, `049_042_0051` city 3 to 1, the trees' pieces 4,356 to 4,346, the locality pin of
+  `the_roots_and_parcels_stay_where_the_keys_stay` 86 to 96), so the smallest rule that does
+  what the proposal meant was built (decided under the user's delegation, 2026-12-09 night,
+  for review). In the town parcel 20 (19,231 m2) is eight parcels of 1,316 to 5,294 m2; the
+  5,294 m2 L south of the hole stays over twice the grain, held whole by test 3 of 8.5 (each
+  axis's hashed place leaves a piece without the building rectangle, which gives the axis up).
+  Its price: three of the eight lie more than 5 % behind their own frontage's reach (the L
+  11 %, 1,525 m2 5 %, 2,267 m2 24 %; the town's *behind* 5 to 8) and two have a slanted side
+  (13 to 15): the hole's C-shaped root is cut across its rectangle, not square to its streets
+  (rows of C and G). Elsewhere: the benchmark city's sets do not move; the town with bends
+  one more parcel under city and industry (industry's oversized 11 to 10); the test blocks
+  city 1,672 to 1,714 parcels, industry 1,468 to 1,511, shops 1,216 to 1,252 (13.2, 13.4
+  written again from the port's cut).
 - **E, a hole thinner than the profile's depth (row 4).** Rule: in 3.10 (and 20.3 step 2.2) land
   beyond the reach that a root goes round and whose smallest rectangle is narrower than the
   profile's `D` (27.5 m for industry) is given to the root, not cut out. Effect, measured on row

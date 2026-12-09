@@ -477,7 +477,10 @@ impl<'a> Split<'a> {
                     continue;
                 };
                 if let Some(why) = self.judge(&kids, &mut boxes) {
-                    given_up |= why != Refusal::Shape;
+                    // a line that meets the piece more than twice makes more than two pieces:
+                    // its refusal is as a cut that cannot be made, so the axis's further places
+                    // are still tried (round S1, fix D)
+                    given_up |= why != Refusal::Shape && kids.len() == 2;
                     continue;
                 }
                 // every built parcel of the parent must share area with exactly one piece

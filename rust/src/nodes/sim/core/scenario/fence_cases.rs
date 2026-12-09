@@ -605,7 +605,10 @@ const BEND_LOOP: [(f32, f32); 6] = [
 /// each block on the plots the book gives them: every fence closed but for its openings and its
 /// short pieces, every scale in range, every post once, no bay on paving, a road or off its plot
 /// (`check_fences` after every build); the corners and the concave meetings counted; on the
-/// hillside the rows' shear and the leaves the level test lays.
+/// hillside the rows' shear and the leaves the level test lays. The hillside is the bend's
+/// block since round S1 (`docs/parcels.md` 20.24, fixes D and E): the corner block's industry
+/// cut changed, and the first plot the book gives on it is a corner plot whose setback ramp is
+/// too steep on the slope, so no factory stood there.
 #[test]
 fn factories_fence_a_corner_a_bend_and_a_hillside() {
     for (name, slope, corners, inside) in [
@@ -614,8 +617,8 @@ fn factories_fence_a_corner_a_bend_and_a_hillside() {
         (
             "hillside",
             Vector2::new(0.05, 0.03),
-            &CORNER_LOOP[..],
-            (0.0, 0.0),
+            &BEND_LOOP[..],
+            (60.0, -40.0),
         ),
     ] {
         let mut core = block_world(slope, corners, inside);

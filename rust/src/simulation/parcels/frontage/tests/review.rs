@@ -1190,3 +1190,35 @@ fn which_of_the_towns_parcels_moved() {
         first += t.keys.len();
     }
 }
+
+// The free parcels' land of row 5's block in whole square metres (the land outside the hole).
+const LAND_OF_ROW_5_M2: i128 = 36_430;
+
+/// Fix D (`PARCEL-25`, section 20.24 row 5): a cut that makes more than two pieces is refused
+/// as one that cannot be made, so the box split tries the axis's further places. Parcel 20's
+/// land (19,231 m2 round the hole of row 5) is cut to parcels of the block's size; one leaf
+/// stays over twice the grain, held whole by test 3 of section 8.5: the L of 5,294 m2 south of
+/// the hole, whose hashed place on each axis leaves a piece without the building rectangle (a
+/// refusal that gives the axis's further places up, section 8.3 step 2.3).
+#[test]
+fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let (t, cut) = town_cut(1_504_212_986_709_241_524);
+    let in_the_l = at(&t.block, 3190.0, -8650.0);
+    let mut over = Vec::new();
+    for (i, p) in cut.parcels[..cut.free as usize].iter().enumerate() {
+        let grain = i128::from(cut.cut_of(i).unwrap().profile().greatest_area);
+        let area = twice_area(&p.polygon);
+        if area > 4 * grain {
+            let place = point_in_polygon(&p.polygon, in_the_l);
+            over.push((area / 2_000_000, place == Place::Inside));
+        }
+    }
+    let land: i128 = (cut.parcels[..cut.free as usize].iter())
+        .map(|p| twice_area(&p.polygon))
+        .sum();
+    assert_eq!(cut.free, 15, "parcel 20 was one of 8");
+    assert_eq!(over, [(5_294, true)], "over twice the grain: the L alone");
+    // the block's parcels hold the land they held before the fix, to the square metre
+    assert_eq!(land / 2_000_000, LAND_OF_ROW_5_M2);
+}
