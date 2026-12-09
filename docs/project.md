@@ -910,6 +910,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   a generated plot's paving is one connected area reaching the street with no grass strip under
   2 m between paved pieces; the pharmacy's and the grocery's 0.6 m between truck lane and court
   is paved, nothing else moved.
+  Round P13q (2026-12-09, for review; [`parcels.md` 21.29](parcels.md#2129-as-built-round-p13q)):
+  a generated plot's paving is one material, the sidewalk's asphalt (its walks and paths were
+  concrete); edges, sizes and the save unchanged.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

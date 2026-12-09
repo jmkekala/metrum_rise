@@ -653,8 +653,15 @@ fn to_site_gives_the_layout_in_the_manifests_types_inside_its_lot() {
                 // pointing in: against the +Z frontage
                 assert_eq!(a.forward, [-0.0, 0.0, -1.0]);
             }
+            // one material (round P13q): every piece is laid in the sidewalk's asphalt, a
+            // walked piece keeping its flush row and a driven one its kerb
+            use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
             for s in &site.surfaces {
                 assert!(s.vertices.iter().all(|&p| inside(p)));
+                assert_eq!(s.material, SiteSurfaceMaterial::Asphalt, "{} {}", row.0, s.name);
+                let walked = matches!(s.name.as_str(), "porch" | "walk" | "path");
+                let edge = if walked { SiteSurfaceEdge::Flush } else { SiteSurfaceEdge::Kerb };
+                assert_eq!(s.edge_kind(), edge, "{} {}", row.0, s.name);
             }
             for way in site
                 .door_way
