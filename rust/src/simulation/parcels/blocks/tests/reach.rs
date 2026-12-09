@@ -130,7 +130,7 @@ fn check_roots(block: &RoadBlock, roots: &[RoadBlock]) {
 // checks; returns them in the block's frame.
 fn cut_and_checked(block: &RoadBlock, profile: &Profile) -> Vec<Parcel> {
     let mut all = Vec::new();
-    for given in split_input(block, &profile).iter() {
+    for given in split_input(block, profile).iter() {
         let b = Block::new(&given.input).expect("the split accepts the block");
         let parcels = split_block(&b, profile);
         let v = check_parcels(&b, profile, &parcels);
@@ -323,7 +323,7 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
                 for (index, (_, profile)) in BOX_PROFILES.iter().enumerate() {
                     let before = split_block(&whole, profile);
                     let after = cut_and_checked(block, profile);
-                    if matches!(split_input(block, &profile), Cow::Borrowed(_)) {
+                    if matches!(split_input(block, profile), Cow::Borrowed(_)) {
                         assert_eq!(block_hash(&after), block_hash(&before), "{name}");
                     }
                     parcels[index].0 += before.len();

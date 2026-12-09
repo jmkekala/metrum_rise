@@ -920,6 +920,11 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13v (2026-12-09, for review; [`parcels.md` 21.31](parcels.md#2131-as-built-round-p13v)): an
   industrial plot's border is a steel fence planned from the registered fence family, gates at
   its truck lane and aisles; render rows only, not yet drawn.
+  Round S1 (2026-12-09 night, for review; [`parcels.md` 20.24](parcels.md#2024-review-the-splits-oddities-of-2026-12-09)):
+  four of the review's fixes built: rows' rears meet (no slivers between rows), a cut of more
+  than two pieces never gives its axis up (parcel 20 cut to the grain), a band beyond the reach
+  thinner than a building is the root's land, and needles under a metre leave large land's
+  outline; fixes G, B and C wait for rounds S2 and S3.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

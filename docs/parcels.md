@@ -13565,6 +13565,112 @@ the two tests and eight probes added; no expectation changed), `simulation::parc
 `PARCEL-22` (A), `PARCEL-23` (B), `PARCEL-24` (C and E), `PARCEL-25` (D), `PARCEL-26` (F),
 `PARCEL-27` (G).
 
+
+### 20.NN As built: round S1
+
+**Status (round S1, 2026-12-09 night, branch `parcel-split-s1` from `parcel` `d37e59e68`, for
+review).** Fixes A, D, E and F of 20.24 built, one commit each, each with a test on the town's
+fixture that failed at the branch point (`frontage/tests/review.rs`: `fix_a_...`, `fix_d_...`,
+`fix_e_...`, `fix_f_...`) and the probe `which_of_the_towns_parcels_moved` (the drawing's
+numbers whose key the cut no longer gives). Fixes G, B and C are left to rounds S2 and S3. The
+rules and their numbers are under each fix in 20.24 ("As built"); the amended sections are 7.3
+step 12 (A), 8.3 step 2.3 (D), 3.10, 3.6 and 20.3 step 2.2 (E), 3.5 step 3 and 3.14 decision 4
+(F).
+
+**The town's parcels.** 103 free parcels become 111: A changes 41, 43, 82 and 85; D parcel 20
+(one of 8 to eight of 15 in its block); E row 4's block (13 parcels to 14); F parcel 91 (with
+the block made again; the fixture holds the saved outline). By size, box split: 64 parcels
+(was 56), over twice the grain 7 (was 6: 20 is gone; the 5,294 m2 L of row 5 and the 4,287 m2
+deep middle parcel of row 4 are new, each held whole by a named test of 8.5; the other five,
+three in the block of rows 6 and 10 and two in row 3's, are as before).
+
+**The sweep** (`measure`; strips / box split where two numbers stand; before the branch ->
+after A -> after D -> after E -> after F):
+
+| Set | Spikes | Behind | Slanted rear | Slanted side | Oversized | Slivers | Enclosed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The town | 0/1, 0/1, 0/1, 0/1, 0/0 (F, block made again) | 0/5, 0/5, 0/8, 0/9, 0/9 | 13, 15, 15, 15, 15 | 0/13, 0/13, 0/15, 0/18, 0/18 | 0/6, 0/6, 0/6, 0/7, 0/7 | 4 (50 m2), 0, 0, 0, 0 | 2 (8,816 m2), 2, 2, 1 (7,719 m2), 1 |
+| City, houses whole | 1/0 throughout | 0 | 1,506 throughout | 4/0 | 0 | 6 (577 m2), 3 (551 m2) from A on | 360 throughout |
+| City, industry, city cut, alternate sides | unchanged by every fix (behind 886, 905, 1/64; oversized 245, 1,934, 0/91) | | | | | | |
+| Town with bends, houses whole | 0 | 0 | 144, 166 from A on | 4/0 | 0 | 120 (1,163 m2), 58 (509 m2) from A on | 1 |
+| Town with bends, industry / city cut | 0 | 0/1 | | 0/22 / 0/58, 0/59 from D on | 0/11, 0/10 from D on / 0/38 | 0 | 0 |
+
+The layouts: the ring road alone under shops 25 to 26 parcels and industry 31 to 29 (E), its
+1,308 m2 enclosed gone; the grid town's houses slivers 4 to 1, the roundabout's 5 to 0 (A).
+Measures the user named that rose, with their causes: slanted rears (A: a rear now follows the
+neighbour row's wall instead of a chord that left a sliver), *behind* and slanted sides (D and
+E: the C-shaped root and the whole block of rows 4 and 5 are cut across their rectangles, not
+square to their streets: fixes G and C), oversized one more (E's deep middle parcel). None was
+judged worse than what its fix mends; every fix landed.
+
+**Moved digests and hashes, by fix.** A: `expected.txt`'s houses column on 89 blocks and its
+list (2,913 parcels, `98f496b4937d0672` -> `5e77ec52d15acb13`), nine house results of
+`outputs.txt`, `expected_built_strips.txt` (251 cases), `expected_joined_strips.txt` (171),
+`expected_joined_built.txt` (178), `StripsStats::flat_rears` 224 -> 71, the strips'
+`BUILT_COUNTS`, `MIXED_COUNTS`, the joined `SITE_TOTALS` and `BUILT_SITE_COUNTS`, the box split's
+regions round built strips parcels 231 -> 228. D: `expected.txt`'s box columns on 18 rows and
+lists (city 1,672 -> 1,714 `b2fa5e6d503226b1`, industry 1,468 -> 1,511 `1c0978fdb28a1553`, shops
+1,216 -> 1,252 `0b7606cac05aab03`), `expected_built.txt` (145 cases), `expected_joined_box.txt`
+(48 rows), the box split's `BUILT_COUNTS` `[2,643, 4,188, 9,055, 3,010]`, tree leaves 4,356 ->
+4,477, joined nodes taken (146, 73) -> (154, 76), the joined-built counts, the town with bends'
+layout rows; the fence scenario's hillside moved to the bend's block (its corner block's first
+plot is a corner plot whose setback ramp is too steep on the slope: 1 factory after D, 0 after
+E). E: the layouts' reach record of the ring road, the two test blocks with a third built the
+hole cut gave whole (now one root each), the holed pinned block (one root), the fences' worker
+test on the bend's hillside. F: none. All re-pinned values are the port's own cut, written
+again by scratch writers from the tests' own routines (unchanged rows came out byte for byte).
+
+**The price lists** (`PLOT_PACK` the save's Kuopio copy, the benchmark city's roads, debug
+test build; before -> after): the city's rows of every list unchanged. Test blocks: houses
+recipe cut 2,956 -> 2,955 free, any recipe 2,874 -> 2,873, generated plots placed 50,671 ->
+50,673 (in force) and 51,041 -> 51,025 (recipe); industry 1,468 -> 1,511 free, a factory alone
+83 -> 77, placed 1,638 -> 1,653; shops 1,216 -> 1,252 free, any recipe 1,211 -> 1,246, placed
+4,796 -> 4,917; row houses joined 1,478 -> 1,479 and 1,739 -> 1,740, placed 6,061 -> 6,065.
+
+**Cost.** Bounds as stated in each fix: A none added (`O(w)` a rear as before), D at most the
+axis's three further places more (`O(n log n + n^2)` each, as before), E `O(h log h + k^2)` a
+hole and no overlay more, F `O(m^2)` a ring at worst and one exact test where a needle went.
+Counters on the test blocks: flat rears cut 224 -> 71; the box split's tree pieces 4,356 ->
+4,477 (D's further places taken); on the layouts the ring road's block given whole without its
+two roots (E). The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, the town
+with bends' 42 blocks made and cut by the four profiles; release test builds of the branch
+point and of this round's tip, run base, tip, tip, base in one session under the exclusive
+timing lock, `RAYON_NUM_THREADS=8`, P-cores; 2026-12-09 22:19): the cut of every block, base ->
+tip, city 10.4 -> 11.0 ms (261 -> 265 parcels), industry 10.4 -> 11.0 ms (216 -> 222), shops
+10.2 -> 10.8 ms (170 -> 174), houses 21.7 -> 21.7 ms (422); per block median and 95th
+percentile within 1 % and 5 %; the slowest block, city 691 -> 1,016 us, industry 800 -> 1,157,
+shops 748 -> 1,050 (over 10 %: that block is one D cuts further, its parcels' count and cuts
+rising, about 40 us a parcel as before). Making the blocks from nothing 3.4 ms on one thread,
+unchanged.
+
+**Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
+parcels as saved; the save's format is unchanged. The user's dump, cut again from its blocks:
+free parcels 41, 43, 82, 85 (A), 20 (D), 0 to 12 (E) change keys, and 91 (F) once the block
+maker makes row 3's block again at the load; the others keep their keys. The populated test
+towns' built parcels stay (the suite's save and load scenarios pass).
+
+**Gates** (fresh, this round's tree). The debug test build's suite at fix F's commit: 4,202
+passed, 0 failed, 361 ignored (after fix A 4,199 and 360), `simulation::parcels` 330 passed, 44 ignored, 6.3 s; the suite passed at each
+fix's commit as well (fix E's with its last changed expectation run alone). Determinism: the
+suite's `the_cut_does_not_depend_on_order_workers_or_writing`, the strips' and the box split's
+order-and-threads tests, the store's and the cache's worker tests and the parcel save and load
+scenarios pass; a block's cut reads that block alone (`cut_block` of the block and its zoning).
+`cargo clippy --all-targets`: 15 warnings, none in a file this round touched, the branch
+point's count (two needless borrows this round added in `blocks/tests/reach.rs` removed);
+`cargo doc --no-deps`: no `missing_docs`. Godot, headless in a throwaway profile under the run
+lock (`tools/godot_isolated.py`'s profile, this tree's debug library, no display):
+`road_tool_demolition_test`, `parcel_paint_notice_test`, `road_edit_demolition_test`,
+`placement_demolition_test` (fixtures written by this tree's test build), `paint_tool_test`,
+`parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test`: all pass, no
+`SCRIPT ERROR`.
+
+**Decided for review** (under the user's delegation, 2026-12-09 night): fix D's rule narrowed
+to what the proposal meant (above); fix F's tip widened to a run of edges under a metre (the
+proposal's one-vertex test missed row 3's slit); fix E's `D` is the cut's profile's building
+depth (`split_input` and `split_blocks` take the profile, a call-site change in the price lists
+of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenario's hillside
+moved to the bend's block; the review test of F applies the needle drop to the saved outline.
+
 ---
 
 ## 21. Generated plots (`PARCEL-13`)
