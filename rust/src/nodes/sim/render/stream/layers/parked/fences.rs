@@ -15,8 +15,11 @@
 //! near triangles, thus take their far tiers sooner than the bays (66 mm against 42 mm: 7.7,
 //! 15.4 and 30.9 m against 5.0, 9.9 and 19.8 m). The near tiers (all but the last) are split by
 //! cell of the chunk ([`FENCE_NEAR_CELLS`] a side), so their detailed meshes are shaded only for
-//! the cells round the camera; the last tier draws a chunk as one batch a piece, to
-//! [`FENCE_DRAW_DISTANCE_M`].
+//! the cells round the camera; the last tier by larger cells ([`FENCE_FAR_CELLS`]), to
+//! [`FENCE_DRAW_DISTANCE_M`], so no batch is drawn beyond 681 m. Budget of 100 fenced factories
+//! (`a_hundred_fenced_factories_hold_the_budget`, every batch taken as in view): from 40 m above
+//! them 140 draw calls, 0.52 M triangles submitted and 0.34 M rasterized; from 150 m 120, 0.34 M
+//! and 0.33 M; from the whole-town view (700 m) none.
 //!
 //! Costs: a chunk's install `O(rows x tiers)` copied (the cars' rule: each tier holds the
 //! chunk's pieces), nothing a frame; no allocation once the groups' buffers have grown.
@@ -35,6 +38,10 @@ pub(crate) const FENCE_TIERS: u32 = 4;
 pub(crate) const FENCE_VARIANTS: u32 = 4;
 /// Cells a side the near tiers split a chunk into: 128 m cells, the parked cars' `NEAR_CELLS`.
 pub(crate) const FENCE_NEAR_CELLS: u16 = super::NEAR_CELLS;
+/// Cells a side the last tier splits a chunk into: 256 m cells, so a batch's reach (181 m) ends
+/// its range by 681 m and the whole-town view draws none (a chunk-wide batch reaches 362 m and
+/// would submit its pieces, collapsed, to 862 m).
+pub(crate) const FENCE_FAR_CELLS: u16 = 2;
 /// Pixels a member one metre thick covers per metre of distance on a 1080-line view of 60
 /// degrees: `1080 / (2 tan 30)`.
 pub(crate) const FENCE_PIXELS_PER_M_AT_1M: f32 = 935.307;
@@ -62,9 +69,9 @@ pub(crate) fn fence_tier_starts(member_m: f32, tiers: usize) -> Vec<f32> {
 }
 
 /// The cells a side a tier's bucket splits a chunk into: [`FENCE_NEAR_CELLS`] for every tier
-/// but the last of `tiers`, 1 (the chunk as one batch) for the last.
+/// but the last of `tiers`, [`FENCE_FAR_CELLS`] for the last.
 pub(crate) fn fence_cells(tier: u32, tiers: u32) -> u16 {
-    if tier + 1 < tiers { FENCE_NEAR_CELLS } else { 1 }
+    if tier + 1 < tiers { FENCE_NEAR_CELLS } else { FENCE_FAR_CELLS }
 }
 
 /// A chunk's fence rows grouped by piece and variant, kept for the groups' capacity.
@@ -222,7 +229,7 @@ mod tests {
         assert!(near(post[1], 7.72) && near(post[2], 15.43) && near(post[3], 30.87), "{post:?}");
         assert!(near(bay[1], 4.96) && near(bay[2], 9.91) && near(bay[3], 19.83), "{bay:?}");
         assert_eq!(fence_tier_starts(0.066, 2).len(), 2);
-        assert_eq!((fence_cells(0, 4), fence_cells(2, 4), fence_cells(3, 4)), (4, 4, 1));
+        assert_eq!((fence_cells(0, 4), fence_cells(2, 4), fence_cells(3, 4)), (4, 4, 2));
     }
 
     /// The fence test pack's catalogue: seven pieces by code (the post, the bay, the half bay,
@@ -269,6 +276,129 @@ mod tests {
             }
         }
         assert!((pieces[0].starts[3] - 30.87).abs() < 0.01 && (pieces[1].starts[3] - 19.83).abs() < 0.01);
+    }
+
+    // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls
+    // an instance batch (surfaces: the post one, every other piece its frame and its chain link).
+    const TRIANGLES: [[u64; 4]; 7] = [
+        [118, 62, 28, 12],
+        [40, 24, 24, 20],
+        [40, 24, 24, 20],
+        [148, 112, 72, 44],
+        [148, 112, 72, 44],
+        [180, 104, 72, 44],
+        [180, 104, 72, 44],
+    ];
+    const SURFACES: [u64; 7] = [1, 2, 2, 2, 2, 2, 2];
+
+    // One factory's fence about as round P13v counts one (there 105 bays and halves, 107 posts,
+    // 2 leaves), as rows: a 75 by 52.5 m plot's ring of 102 bays (the last four half bays), a
+    // post at every joint, two leaves (codes 3 and 5) on the street side, from `(x, z)`.
+    fn factory(x: f32, z: f32, rows: &mut Vec<f32>) {
+        let corners = [[0.0, 0.0], [75.0, 0.0], [75.0, 52.5], [0.0, 52.5]];
+        let mut joints = Vec::new();
+        for side in 0..4 {
+            let (a, b): ([f32; 2], [f32; 2]) = (corners[side], corners[(side + 1) % 4]);
+            let n = ((b[0] - a[0]).abs() + (b[1] - a[1]).abs()) / 2.5;
+            for k in 0..n as usize {
+                let t = k as f32 / n;
+                joints.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        let n = joints.len();
+        for (i, p) in joints.iter().enumerate() {
+            rows.extend_from_slice(&[
+                1.0, 0.0, 0.0, x + p[0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z + p[1], 0.0, 0.0, 0.0, 0.0,
+            ]);
+            let q = joints[(i + 1) % n];
+            let mid = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
+            let piece = if i + 4 >= n { 2.0 } else { 1.0 };
+            rows.extend_from_slice(&[
+                1.0, 0.0, 0.0, x + mid[0], 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z + mid[1], piece, 0.0, 0.0, 0.0,
+            ]);
+        }
+        for (piece, along) in [(3.0, 20.0), (5.0, 50.0)] {
+            rows.extend_from_slice(&[
+                1.0, 0.0, 0.0, x + along, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z, piece, 0.0, 0.0, 0.0,
+            ]);
+        }
+    }
+
+    /// Bar P13w-3: the budget of 100 fenced factories (10,200 bays and half bays, 10,200 posts,
+    /// 200 leaves on a 10 by 10 grid of plots, 800 by 575 m) seen from above the grid's middle at
+    /// 40 m and 150 m and from the whole-town view at 700 m, every batch taken as in view (the
+    /// frustum ignored: the worst case), through the layer itself: the batches whose range holds
+    /// the camera's distance are drawn (draw calls: their surfaces), each submits its every
+    /// instance's triangles (the vertex work), and each instance rasterizes its own tier's.
+    #[test]
+    fn a_hundred_fenced_factories_hold_the_budget() {
+        let mut layer = ParkedLayer::lot_fences();
+        for piece in 0..7u32 {
+            let member = if piece == 0 { 0.066 } else { 0.0424 };
+            let starts = fence_tier_starts(member, 4);
+            for tier in 0..FENCE_TIERS {
+                let end = starts.get(tier as usize + 1).copied().unwrap_or(FENCE_DRAW_DISTANCE_M);
+                let bounds = if piece == 0 {
+                    Aabb { position: [-0.033, 0.0, -0.033], size: [0.066, 2.06, 0.066] }
+                } else {
+                    PIECE_BOUNDS
+                };
+                layer.register(fence_bucket(piece, 0, tier), piece * 4 + tier, bounds, [starts[tier as usize], end], fence_cells(tier, 4));
+            }
+        }
+        let mut chunks: std::collections::BTreeMap<(i32, i32), Vec<f32>> = Default::default();
+        for j in 0..10 {
+            for i in 0..10 {
+                let (x, z) = (-400.0 + 80.0 * i as f32, -287.5 + 57.5 * j as f32);
+                let key = (((x + 37.5) / 512.0).floor() as i32, ((z + 26.25) / 512.0).floor() as i32);
+                factory(x, z, chunks.entry(key).or_default());
+            }
+        }
+        let instances: usize = chunks.values().map(|r| r.len() / 16).sum();
+        assert_eq!(instances, 100 * (2 * 102 + 2));
+        let mut backend = Recorder::new();
+        let mut groups = FenceGroups::default();
+        for (&key, rows) in &chunks {
+            groups.split(rows, |bucket| layer.has_mesh(bucket));
+            assert!(layer.install(&mut backend, key, groups.buckets()));
+        }
+        let mut seen = Vec::new();
+        for height in [40.0f32, 150.0, 700.0] {
+            let eye = [0.0, height, 0.0];
+            let (mut calls, mut submitted, mut drawn) = (0u64, 0u64, 0u64);
+            for (_, instance) in backend.visible(Scenario::Main) {
+                let multimesh = &backend.multimeshes[&instance.base];
+                let mesh = multimesh.mesh.unwrap();
+                let (piece, tier) = ((mesh / 4) as usize, (mesh % 4) as usize);
+                let c = multimesh.aabb.center();
+                let d = ((c[0] - eye[0]).powi(2) + (c[1] - eye[1]).powi(2) + (c[2] - eye[2]).powi(2)).sqrt();
+                if d < instance.range[0] || d >= instance.range[1] {
+                    continue;
+                }
+                let count = multimesh.visible_count.unwrap_or(multimesh.capacity) as usize;
+                calls += SURFACES[piece];
+                submitted += count as u64 * TRIANGLES[piece][tier];
+                // the material's band: the instance's own distance
+                let starts = fence_tier_starts(if piece == 0 { 0.066 } else { 0.0424 }, 4);
+                let end = starts.get(tier + 1).copied().unwrap_or(FENCE_DRAW_DISTANCE_M);
+                for pose in multimesh.rows[..count * 16].chunks_exact(16) {
+                    let e = ((pose[3] - eye[0]).powi(2) + (pose[7] - eye[1]).powi(2) + (pose[11] - eye[2]).powi(2)).sqrt();
+                    if e >= starts[tier] && e < end {
+                        drawn += TRIANGLES[piece][tier];
+                    }
+                }
+            }
+            eprintln!(
+                "P13W budget: camera {height} m above the middle: draw calls {calls}, triangles submitted {submitted}, rasterized {drawn}"
+            );
+            seen.push((calls, submitted, drawn));
+        }
+        // the budget held (a pass: the main view; a shadow cascade the batches it reaches): at
+        // 40 m at most 160 draw calls, 0.6 M triangles submitted and 0.4 M rasterized; at 150 m
+        // 140 calls and 0.4 M submitted; the whole-town view draws nothing (past 500 m)
+        assert!(seen[0].0 <= 160 && seen[0].1 <= 600_000 && seen[0].2 <= 400_000, "{seen:?}");
+        assert!(seen[1].0 <= 140 && seen[1].1 <= 400_000, "{seen:?}");
+        assert_eq!(seen[2], (0, 0, 0), "{seen:?}");
     }
 
     /// Every row is an instance of its piece's and variant's every registered tier, and of no
