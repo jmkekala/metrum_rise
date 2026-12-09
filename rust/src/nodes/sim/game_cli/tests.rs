@@ -465,7 +465,7 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
     assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
 }
 
-// The review of 2026-12-09 (`docs/parcels.md` 20.NN, round Q1): the parcels query gives a row
+// The review of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the parcels query gives a row
 // per zoned block, with its outline, edge kinds, zoning and the input a test cuts again, and a
 // row per piece of its land in no parcel, with its reason; here the large land north of the
 // street zoned whole by the Block click: the land behind the houses' 40 m (within the reach,

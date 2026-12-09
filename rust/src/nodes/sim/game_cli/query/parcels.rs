@@ -10,7 +10,7 @@
 //! the zoned ones and the built parcels. `--box` keeps the lines and parcels whose bounds meet
 //! the box. `O(L p + P v)` for the `L` lines of `p` points and the `P` parcels of `v` vertices.
 //!
-//! The review of 2026-12-09 (`docs/parcels.md` 20.NN): a row per zoned block (`kind` `block`: its
+//! The review of 2026-12-09 (`docs/parcels.md` 20.24): a row per zoned block (`kind` `block`: its
 //! land, its outline in world metres with each edge's kind and street side, its sides, its
 //! zoning per side, and per cut the land the kernel was given and why it gave no parcel; and its
 //! `input` in the block's integer frame, enough to cut it again in a test) and per piece of its

@@ -811,7 +811,7 @@ fn write_generated_cases_for_the_prototype() {
 }
 
 /// The walls of the strips' first growth on `block` under `profile`, for the review of
-/// 2026-12-09 (`docs/parcels.md` 20.NN, round Q1): each wall once, its two ends in the block's
+/// 2026-12-09 (`docs/parcels.md` 20.24, round Q1): each wall once, its two ends in the block's
 /// millimetres and the outline edges whose faces lie on either side of it (`NONE` for none).
 /// Every street edge moves, and every run of curb returns beside one, as `rows::cut_rows`
 /// grows the skeleton before any shallow stretch gives up. A probe's reader only.

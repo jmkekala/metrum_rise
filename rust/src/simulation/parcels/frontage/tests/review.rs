@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The review of the split's oddities of 2026-12-09 (`docs/parcels.md` 20.NN, round Q1): the
+//! The review of the split's oddities of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the
 //! player's zoned town as a fixture (its ten zoned blocks' inputs and zoning, written by
 //! `metrum-game query SAVE parcels`), cut again and checked against the save's free parcels;
 //! each oddity the player marked pinned as it stands today (a later round turns each into the
@@ -469,7 +469,7 @@ fn why_the_box_split_stopped() {
     }
 }
 
-/// The review's measures of one cut block (section 20.NN), every count exact in integers. Per
+/// The review's measures of one cut block (section 20.24), every count exact in integers. Per
 /// free parcel, against its cut's copy and profile:
 ///
 /// - `spikes`: a vertex whose nearest vertices before and after at least 1 m away lie within
