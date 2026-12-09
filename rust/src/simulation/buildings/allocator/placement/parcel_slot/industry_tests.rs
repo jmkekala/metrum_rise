@@ -105,38 +105,6 @@ fn every_rung_of_every_factory_stands_flat() {
     super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow, &unheld);
 }
 
-/// The record of each factory's steepest grade on a generated plot, along the street and rising
-/// and falling across it, by bisection over whole per cents up to 50 %, with the next grade's
-/// refusal (what limits it).
-///
-/// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::industry_tests::generated_factory_slope_record --exact --ignored --nocapture`
-#[test]
-#[ignore = "PARCEL-13 P13g2 record of the factories' slope limits on generated plots"]
-fn generated_factory_slope_record() {
-    for asset in FACTORIES {
-        let mut line = format!("P13G2 slope {asset}:");
-        for (name, direction) in [
-            ("along", Vector2::new(1.0, 0.0)),
-            ("rising", Vector2::new(0.0, 1.0)),
-            ("falling", Vector2::new(0.0, -1.0)),
-        ] {
-            let verdict = |percent: u32| on_slope(asset, direction * (percent as f32 / 100.0));
-            let (mut lo, mut hi) = (0u32, 51u32);
-            while hi - lo > 1 {
-                let mid = (lo + hi) / 2;
-                if verdict(mid).is_ok() {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            let next = verdict(lo + 1).err().unwrap_or_default();
-            line += &format!(" {name} {lo} % (next: {next});");
-        }
-        eprintln!("{line}");
-    }
-}
-
 /// The record of round P13t for the factories (`shop_tests::court_form_record`).
 ///
 /// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::industry_tests::factory_form_record --exact --ignored --nocapture`

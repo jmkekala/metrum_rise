@@ -66,7 +66,11 @@ fn steepest<T>(most: u32, verdict: impl Fn(u32) -> Result<T, String>) -> (u32, R
 /// `land_use`, each single form it takes (the gates' walk, the setback run's step) and the
 /// ladder, the steepest whole per cent along the street and rising and falling across it, the
 /// next grade's refusal, the form the ladder takes at its limit, and each form's recipe
-/// rectangle's depth. Prints one line a form.
+/// rectangle's depth. Prints one line a form. It replaced rounds P13e2's and P13g2's slope
+/// records (`generated_shop_slope_record`, `generated_factory_slope_record`, removed in round
+/// P7d): the first rung's line (`Some((Own, 0))`) is what they measured before the ladder, the
+/// ladder's line (`None`) what placement takes since, each stopping at the fixture street's own
+/// limit along it.
 pub(super) fn court_form_record(assets: &[&str], land_use: LandUse) {
     for &asset in assets {
         let core = slope_street(Vector2::ZERO, asset);
@@ -263,38 +267,6 @@ pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&s
             assert_eq!(taken, form, "{asset}");
             assert_eq!((places, docks), (first.0, first.1), "{asset} {form:?}");
         }
-    }
-}
-
-/// The record of each shop's steepest grade on a generated plot, along the street and rising
-/// and falling across it, by bisection over whole per cents up to 50 %, with the next grade's
-/// refusal.
-///
-/// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::shop_tests::generated_shop_slope_record --exact --ignored --nocapture`
-#[test]
-#[ignore = "PARCEL-13 P13e2 record of the shops' slope limits on generated plots"]
-fn generated_shop_slope_record() {
-    for asset in SHOPS {
-        let mut line = format!("P13E2 slope {asset}:");
-        for (name, direction) in [
-            ("along", Vector2::new(1.0, 0.0)),
-            ("rising", Vector2::new(0.0, 1.0)),
-            ("falling", Vector2::new(0.0, -1.0)),
-        ] {
-            let verdict = |percent: u32| on_slope(asset, direction * (percent as f32 / 100.0));
-            let (mut lo, mut hi) = (0u32, 51u32);
-            while hi - lo > 1 {
-                let mid = (lo + hi) / 2;
-                if verdict(mid).is_ok() {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            let next = verdict(lo + 1).err().unwrap_or_default();
-            line += &format!(" {name} {lo} % (next: {next});");
-        }
-        eprintln!("{line}");
     }
 }
 
