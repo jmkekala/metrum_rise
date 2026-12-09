@@ -282,8 +282,13 @@ fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
         .yard_record((b.parcel_id.raw(), b.build_generation))
         .map(|laid| laid.cloned().unwrap_or_default());
     // a generated plot lays its border on its parcel's polygon (round P13d), not on its lot:
-    // `border_cases::check_borders` proves it
-    let border = site.is_generated();
+    // `border_cases::check_borders` proves it; a row house's border is none (round P13w)
+    let bare = (site.asset.plots.as_ref())
+        .and_then(|plots| plots.as_ref().ok())
+        .is_some_and(|plots| {
+            plots.recipe().border() == crate::simulation::parcels::plot::BorderKind::Bare
+        });
+    let border = site.is_generated() && !bare;
     assert_eq!(
         !hedge.is_empty(),
         site.yard_hedge.is_some() || border,

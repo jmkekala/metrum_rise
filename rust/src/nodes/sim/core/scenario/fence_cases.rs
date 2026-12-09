@@ -472,6 +472,104 @@ fn a_factory_beside_a_house_holds_the_line_in_both_orders() {
     }
 }
 
+/// Round P13w's precedence (the fence over the hedge over none): a factory beside a row house,
+/// built in both orders and removed in both: the factory's fence closes every line, the one it
+/// shares with the row included, and no hedge stands anywhere (the row lays none).
+#[test]
+fn a_factory_beside_a_row_house_fences_the_line_in_every_order() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::ROW;
+    let machinery = FACTORIES[0];
+    for factory_first in [true, false] {
+        for factory_removed_first in [true, false] {
+            let name = format!(
+                "row seam, the factory first {factory_first}, removed first {factory_removed_first}"
+            );
+            let mut core = street_zoned(&[
+                (LandUse::IndustrialLow, -60.0, 0.0),
+                (LandUse::ResidentialMedium, 0.0, 75.0),
+            ]);
+            core.replace_asset_registry(crate::simulation::buildings::allocator::row_entries());
+            with_fence(&mut core);
+            let factory = |core: &SimCore| {
+                picked(core, machinery, LandUse::IndustrialLow, [-30.0, 30.0]).expect("a factory")
+            };
+            let row = |core: &SimCore| {
+                picked(core, ROW, LandUse::ResidentialMedium, [30.0, 30.0]).expect("a row")
+            };
+            let (f, r) = if factory_first {
+                let slot = factory(&core).0;
+                let f = build_all(&mut core, vec![slot], &name)[0];
+                let slot = row(&core).0;
+                (f, build_all(&mut core, vec![slot], &name)[0])
+            } else {
+                let slot = row(&core).0;
+                let r = build_all(&mut core, vec![slot], &name)[0];
+                let slot = factory(&core).0;
+                (build_all(&mut core, vec![slot], &name)[0], r)
+            };
+            assert_eq!(fenced(&core).len(), 1, "{name}: one fence");
+            assert!(hedges(&core).1.is_empty(), "{name}: no hedge");
+            let order = if factory_removed_first { [f, r] } else { [r, f] };
+            for (k, handle) in order.into_iter().enumerate() {
+                remove(&mut core, handle, &format!("{name}: removed {k}"));
+                assert!(hedges(&core).1.is_empty(), "{name}: no hedge after removal {k}");
+            }
+            assert!(core.lot_fences.plans.is_empty(), "{name}: no fence left");
+        }
+    }
+}
+
+/// Bar P13w-6 on the user's pack copy (round P13w): the Kuopio pack copy with the seven fence
+/// pieces drafted by `metrum-asset line-draft` (version 0.3.3) registered alone, each on a street
+/// zoned for its land use: its machinery factory fenced (the family found, every check of the
+/// fence), its house hedged, its row house bare. Reads the copy's folder from `P13W_PACK`;
+/// writes nothing.
+#[test]
+#[ignore = "PARCEL-13 P13w: reads the pack copy"]
+fn the_pack_copy_fences_a_factory_hedges_a_house_and_leaves_a_row_house_bare() {
+    // the buildings as the editor's export writes them (each part's bounds from its model), the
+    // fence pieces as the game's scanner reads them
+    let copy = std::path::PathBuf::from(std::env::var("P13W_PACK").expect("P13W_PACK"));
+    let mut warnings = Vec::new();
+    let scanned = crate::assets::scanner::scan_pack(&copy, &mut warnings).expect("the copy scans");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let buildings = crate::assets::cli::plot::pack_entries_of(&copy, |id| id.starts_with("building.")).unwrap();
+    let mut entries = buildings.clone();
+    for (manifest, dir) in scanned.assets {
+        if manifest.prop_line().is_some() {
+            entries.push(("kuopio".to_owned(), manifest, dir));
+        }
+    }
+    assert_eq!(entries.len() - buildings.len(), 7, "the seven fence pieces");
+    let with = |land: LandUse| {
+        let mut core = street_zoned(&[(land, -75.0, 75.0)]);
+        core.replace_asset_registry(entries.clone());
+        assert!(core.allocator.registry.fence_family().is_some(), "the copy's fence family");
+        core
+    };
+    let mut factory = with(LandUse::IndustrialLow);
+    let (slot, _) = picked(
+        &factory,
+        "kuopio:building.industrial.machinery_factory_1",
+        LandUse::IndustrialLow,
+        [0.0, 30.0],
+    )
+    .expect("a factory");
+    build_all(&mut factory, vec![slot], "copy: the factory");
+    assert_eq!(fenced(&factory).len(), 1, "the factory fenced");
+    assert!(hedges(&factory).1.is_empty(), "no hedge by the factory");
+    for (land, asset, hedged) in [
+        (LandUse::ResidentialLow, "kuopio:building.residential.house_1", true),
+        (LandUse::ResidentialMedium, "kuopio:building.residential.rowhouse_1", false),
+    ] {
+        let mut core = with(land);
+        let (slot, _) = picked(&core, asset, land, [0.0, 30.0]).expect(asset);
+        build_all(&mut core, vec![slot], asset);
+        assert!(fenced(&core).is_empty(), "{asset}: no fence");
+        assert_eq!(!hedges(&core).1.is_empty(), hedged, "{asset}: hedged {hedged}");
+    }
+}
+
 /// Bar P13v-3: without a fence family registered, a factory keeps its hedge: no plan is made,
 /// nothing is published, and the hedge stands as round P13d lays it.
 #[test]

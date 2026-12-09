@@ -153,6 +153,21 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
         if core.lot_fences.holds((b.parcel_id.raw(), b.build_generation)) {
             continue;
         }
+        // a row house lays no border and holds no hedge (round P13w): its neighbours' checks
+        // cover the lines it shares with them
+        let bare = (site.asset.plots.as_ref())
+            .and_then(|plots| plots.as_ref().ok())
+            .is_some_and(|plots| {
+                plots.recipe().border() == crate::simulation::parcels::plot::BorderKind::Bare
+            });
+        if bare {
+            let key = (b.parcel_id.raw(), b.build_generation);
+            assert!(
+                core.vegetation_edits.yard_record(key)[0].is_none_or(|laid| laid.is_empty()),
+                "{name}: built id {id}: a row house holds a hedge"
+            );
+            continue;
+        }
         let polygon = &core.parcels.built().get(id).unwrap().polygon;
         frontage_of(&core.parcels, polygon, &mut front);
         let frontage = site.asset.manifest.building_frontage_forward();

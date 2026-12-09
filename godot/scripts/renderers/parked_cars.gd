@@ -15,10 +15,13 @@
 ## registered here, and each frame one call asks whether the paint changed (nothing to do when
 ## not); changed chunks go to the stream node, which draws one batch a parking chunk. The lots'
 ## paving edges (`RENDER-83`) go the same way: one edge piece mesh (`WorldMaterials.lot_edge_mesh`)
-## registered here, one question a frame, one batch a chunk.
+## registered here, one question a frame, one batch a chunk. The industrial plots' steel fences
+## (`PARCEL-13` round P13w) have a renderer of their own (`lot_fences.gd`), made here at a pack load
+## only while a fence family is registered: without one there is no node and no call a frame.
 extends Node3D
 
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
+const LotFences := preload("res://scripts/renderers/lot_fences.gd")
 @onready var simulation_node: Node = $"../SimulationNode"
 @onready var _stream: Node = get_node_or_null("../StreamNode")
 var _resources := VehicleResources.new()
@@ -34,6 +37,7 @@ var _paint_revision := 0
 var _edge_mesh: ArrayMesh
 var _edge_epoch := -1
 var _edge_revision := 0
+var _fences: Node3D = null
 
 func _ready() -> void:
 	_resources.lamps_enabled = false
@@ -75,6 +79,30 @@ func follow_vehicle_catalogue(wanted: int) -> void:
 	_meshes.clear()
 	_versions.clear()
 	_full = true
+	_follow_fences()
+
+# The fence renderer follows the fence family at a pack load (the vehicle catalogue's revision
+# moves with every registry replaced): made with the family's pieces, or freed when none is
+# registered, its slots and meshes with it.
+func _follow_fences() -> void:
+	if _stream == null or not simulation_node.has_method("get_lot_fence_catalogue"):
+		return
+	var catalogue: Dictionary = simulation_node.get_lot_fence_catalogue()
+	if _fences != null:
+		if int(catalogue["revision"]) == _fences.catalogue_revision:
+			return
+		_fences.free()
+		_fences = null
+	if (catalogue["pieces"] as Array).is_empty():
+		return
+	_fences = LotFences.new()
+	_fences.name = "LotFences"
+	add_child(_fences)
+	_fences.configure(simulation_node, _stream, catalogue)
+
+## The fence renderer, or null while no fence family is registered (tests).
+func fences() -> Node3D:
+	return _fences
 
 func needs_full_publication() -> bool:
 	return _full
@@ -92,6 +120,8 @@ func apply_publication(payload: Dictionary) -> void:
 		_epoch = epoch
 		_paint_epoch = -1
 		_edge_epoch = -1
+		if _fences != null:
+			_fences.reset_epoch()
 	if payload["full"]:
 		_full = false
 	# Motion vectors (TAA, FSR 2) keep a buffer's previous upload: reused slots take fresh storage.
