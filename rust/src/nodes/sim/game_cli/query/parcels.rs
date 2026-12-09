@@ -9,10 +9,22 @@
 //! on it). The summary counts the lines, the zoned blocks (`painted_blocks`), the free parcels,
 //! the zoned ones and the built parcels. `--box` keeps the lines and parcels whose bounds meet
 //! the box. `O(L p + P v)` for the `L` lines of `p` points and the `P` parcels of `v` vertices.
+//!
+//! The review of 2026-12-09 (`docs/parcels.md` 20.NN): a row per zoned block (`kind` `block`: its
+//! land, its outline in world metres with each edge's kind and street side, its sides, its
+//! zoning per side, and per cut the land the kernel was given and why it gave no parcel; and its
+//! `input` in the block's integer frame, enough to cut it again in a test) and per piece of its
+//! land in no parcel (`kind` `unparcelled`, by [`unparcelled`]: its outline, area, perimeter,
+//! boundary on the block's outline and the reason). Their cost: the reader's two overlays a
+//! block.
 
 use super::super::stage::land_use_name;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::parcels::types::Point;
+use crate::simulation::parcels::blocks::{BlockLand, RoadBlock};
+use crate::simulation::parcels::frontage::{
+    BlockZoning, FrontageCut, Leftover, NoParcels, unparcelled,
+};
+use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, Point};
 use serde_json::{Value, json};
 
 // An outline in world metres, and whether its bounds meet `area`.
@@ -73,6 +85,38 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
             }
         }
     }
+    let mut blocks = 0usize;
+    for (key, entry) in book.painted_blocks() {
+        let Some(block) = book.store().block(key) else {
+            continue;
+        };
+        let o = block.origin;
+        let world = |p: &[Point]| -> Vec<Point> {
+            p.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect()
+        };
+        let (outline, meets) = outline(&world(&block.input.outline), area);
+        if !meets {
+            continue;
+        }
+        blocks += 1;
+        rows.push(block_row(key, block, &entry.zoning, &entry.cut, outline, &world));
+        for piece in unparcelled(block, &entry.zoning, &entry.cut).unwrap_or_default() {
+            let why = match piece.why {
+                Leftover::Left(c) => format!("left by the {} cut", land_use_name(c.least())),
+                Leftover::ZonedNotGiven => "zoned frontage, given to no cut".to_owned(),
+                Leftover::Unzoned => "unzoned frontage".to_owned(),
+                Leftover::Behind => "behind the zoned land".to_owned(),
+            };
+            let (f, m) = (piece.fronts, |mm: i64| mm as f64 / 1000.0);
+            let width = piece.twice_area as f64 / 1000.0 / piece.perimeter_mm.max(1) as f64;
+            rows.push(json!({"kind": "unparcelled", "block": key, "why": why,
+                "polygon": outline_of(&world(&piece.outer)), "holes": piece.holes.len(),
+                "area": piece.twice_area as f64 / 2.0e6, "perimeter": m(piece.perimeter_mm),
+                "mean_width": width,
+                "fronts": {"zoned": m(f.zoned_mm), "unzoned": m(f.unzoned_mm),
+                    "curb_return": m(f.curb_return_mm), "land": m(f.land_mm)}}));
+        }
+    }
     let built = book.built();
     for (id, record) in built.iter() {
         let (polygon, meets) = outline(&record.polygon, area);
@@ -88,6 +132,71 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
     }
     let summary = json!({"lines": book.lines().len(),
         "painted_blocks": book.painted_block_count(), "free_parcels": free,
-        "zoned": zoned, "built_parcels": built.len()});
+        "zoned": zoned, "built_parcels": built.len(), "blocks": blocks});
     (rows, summary)
+}
+
+fn outline_of(polygon: &[Point]) -> Value {
+    outline(polygon, None).0
+}
+
+// A zoned block's row: its land, its outline with each edge's kind and side, its sides, its
+// zoning, its cuts (the land each gave the kernel, in world metres, and why it gave no parcel),
+// and its input in the block's integer frame.
+fn block_row(
+    key: u64,
+    block: &RoadBlock,
+    zoning: &BlockZoning,
+    cut: &FrontageCut,
+    outline: Value,
+    world: &dyn Fn(&[Point]) -> Vec<Point>,
+) -> Value {
+    let input = &block.input;
+    let kind = |k: EdgeKind| match k {
+        EdgeKind::Land => "land",
+        EdgeKind::Street => "street",
+        EdgeKind::CurbReturn => "curb_return",
+    };
+    let edges: Vec<Value> = (input.edge_kind.iter().zip(&input.edge_side))
+        .map(|(&k, &s)| {
+            let side = (k == EdgeKind::Street && s != NO_SIDE).then_some(s);
+            json!({"kind": kind(k), "side": side})
+        })
+        .collect();
+    let sides: Vec<Value> = (input.sides.iter())
+        .map(|s| json!({"start_key": s.start_key, "end_key": s.end_key, "dead_end": s.dead_end}))
+        .collect();
+    let zoned: Vec<Value> = (zoning.sides.iter())
+        .map(|pieces| {
+            let pieces: Vec<Value> = (pieces.iter())
+                .map(|z| json!([z.start, z.end, z.value.code()]))
+                .collect();
+            json!(pieces)
+        })
+        .collect();
+    let cuts: Vec<Value> = (cut.cuts.iter())
+        .map(|record| {
+            let parts: Vec<Value> = (cut.parts.iter().filter(|p| p.cut == record.cut))
+                .map(|p| outline_of(&world(p.block.outline())))
+                .collect();
+            let no_parcels = record.no_parcels.map(|n| match n {
+                NoParcels::Taken => "taken".to_owned(),
+                NoParcels::TooSmall => "too_small".to_owned(),
+                NoParcels::Failed(cause) => format!("failed: {cause:?}"),
+            });
+            json!({"cut": land_use_name(record.cut.least()),
+                "zoned_m": record.zoned_mm as f64 / 1000.0, "given": parts,
+                "no_parcels": no_parcels})
+        })
+        .collect();
+    let land = match block.land {
+        BlockLand::Closed => json!("closed"),
+        BlockLand::Large { cell } => json!({"large": [cell.0, cell.1]}),
+    };
+    json!({"kind": "block", "block": key, "land": land, "outline": outline, "edges": edges,
+        "sides": sides, "zoning": zoned, "cuts": cuts,
+        "input": {"origin": block.origin, "outline": input.outline,
+            "kinds": input.edge_kind.iter().map(|&k| k as u8).collect::<Vec<u8>>(),
+            "edge_sides": input.edge_side,
+            "built": input.built.iter().map(|b| &b.polygon).collect::<Vec<_>>()}})
 }

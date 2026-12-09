@@ -11,15 +11,18 @@
 //!
 //! - [`lines`](FrontageLines): the lines, their order and their index by world cell;
 //! - [`match_block`]: which street edges of a block the lines zone, and with what;
-//! - [`cut_block`]: the cut of a block by its zoning.
+//! - [`cut_block`]: the cut of a block by its zoning;
+//! - [`unparcelled`]: the land of a zoned block in no parcel, and why (a reader for the tools).
 
 mod cut;
+mod leftover;
 mod lines;
 mod matching;
 #[cfg(test)]
 mod tests;
 
 pub use cut::{Cut, CutPart, CutRecord, FrontageCut, NoParcels, cut_block};
+pub use leftover::{Fronts, Leftover, Unparcelled, unparcelled};
 pub use lines::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue};
 pub use matching::{
     BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, side_lengths,
