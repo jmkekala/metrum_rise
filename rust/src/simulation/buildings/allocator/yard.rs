@@ -503,11 +503,18 @@ impl BuildingAllocator {
             .collect()
     }
 
-    /// Queues the fence of every building on a generated plot whose recipe's border is the fence
-    /// (`YardEvent::Fence`), planned at the next publication with no neighbour's border laid
-    /// again: a load, since fences are not saved (`PARCEL-13` round P13v). O(buildings).
-    pub(crate) fn queue_loaded_fences(&mut self) {
+    /// Queues the fence of every building on a generated plot whose recipe's border is the fence,
+    /// while a fence family is registered: a load, since fences are not saved (`PARCEL-13` round
+    /// P13v). A plot whose yard record holds a hedge (`has_hedge`: a save made without the fence
+    /// family) lays its border again (its removal, then its border, so the hedge goes and the
+    /// borders beside it leave the line); any other plans its fence alone (`YardEvent::Fence`),
+    /// with no neighbour's border laid again. O(buildings).
+    pub(crate) fn queue_loaded_fences(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
+        if self.registry.fence_family().is_none() {
+            return;
+        }
+        let mut events = Vec::new();
         for building in &self.buildings {
             let Some(site) = self.sites().site_of(building) else {
                 continue;
@@ -516,11 +523,18 @@ impl BuildingAllocator {
                 && (site.asset.plots.as_ref()).is_some_and(|plots| {
                     plots.as_ref().is_ok_and(|p| p.recipe().border() == BorderKind::Fence)
                 });
-            if fenced {
-                let key = (building.parcel_id.raw(), building.build_generation);
-                self.pending_yards.push(YardEvent::Fence(key));
+            if !fenced {
+                continue;
+            }
+            let key = (building.parcel_id.raw(), building.build_generation);
+            if has_hedge(key) {
+                events.push(YardEvent::Removed(key));
+                events.push(YardEvent::Border(key));
+            } else {
+                events.push(YardEvent::Fence(key));
             }
         }
+        self.pending_yards.extend(events);
     }
 
     /// Queues the border of the building at `building_idx` on its generated plot to be laid

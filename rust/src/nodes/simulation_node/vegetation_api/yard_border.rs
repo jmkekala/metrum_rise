@@ -181,6 +181,18 @@ fn relay_beside(core: &mut SimCore, key: YardKey, around: [i64; 4], layout: &Pat
     }
 }
 
+/// Whether the plot of `key` stands, of that build, on a generated plot whose border is the fence
+/// now (round P13v). O(line props).
+pub(super) fn fenced_and_standing(core: &SimCore, key: YardKey) -> bool {
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return false;
+    };
+    generated_on(core, id).is_some_and(|index| {
+        core.allocator.buildings[index].build_generation == key.1
+            && fence_family_of(core, index).is_some()
+    })
+}
+
 /// At a removal (`YardEvent::Removed`): the fence of the plot of `key` goes when its building
 /// went, and the borders beside it are laid again, so a hedge takes back the line the fence
 /// held or a fenced neighbour of higher id lays it (round P13v). Nothing while the building
@@ -535,6 +547,11 @@ pub(super) fn keep_cut(
     let standing = (generated_on(core, id))
         .is_some_and(|index| core.allocator.buildings[index].build_generation == key.1);
     if !standing {
+        return laid;
+    }
+    // a hedge of a plot fenced now goes whole, cut or not: its fence takes the border (round
+    // P13v, a save made without the fence family)
+    if fenced_and_standing(core, key) {
         return laid;
     }
     let cut = cut_edges(core, key, &laid);

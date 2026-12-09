@@ -13767,7 +13767,9 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      or takes back the line. At a hedge's removal no module is handed to a fenced neighbour, a
      fenced plot laying its border again hands its old hedge to no one, and the modules on a
      fenced neighbour's edge are taken away whatever the player cut. The fence is planned at the
-     border's events and at a load (it is not saved: `YardEvent::Fence`, no relay), kept in the
+     border's events and at a load (it is not saved: `YardEvent::Fence`, no relay; a fenced plot whose
+     record holds a hedge, a save made without the fence family, lays its border again, its hedge
+     going whole), kept in the
      fences' store (`nodes/sim/core/lot_fences.rs`) and drawn from rows by 512 m chunk under a
      revision (`get_lot_fences`), built on the visible ground when the plan changes or the
      ground under it does. Render data only: format 137 unchanged.
@@ -18145,8 +18147,39 @@ the hedge's lines, 750 mm in from the street. The tiers' camera bands of the dra
 300 m), the next round's to set. A fence beside an authored yard hedge (no generated plot) is
 not checked for doubling.
 
+**The fixtures in the running game** (`factories_fence_a_corner_a_bend_and_a_hillside`: both
+factories filling a block on the plots the book gives them, `check_fences` after every build):
+
+| Fixture | Factories | Bays, halves, posts | Leaves of openings | Open pieces, greatest opening | Street corners fenced |
+| --- | --- | --- | --- | --- | --- |
+| Corner block, 220 by 140 m, flat | 3 | 332, 13, 353 | 6 of 6 | 0, none | 1 convex (its curb return) |
+| Outside of a bend (an L block, its inner corner the road's bend) | 4 | 328, 16, 356 | 8 of 8 | 1, 1,563 mm | 2 convex, 3 concave |
+| Hillside, the corner block on 5 % by 3 % | 3 | 340, 10, 355 | 0 of 3 (the level test: the street rows climb 5 %, 0.32 m over a leaf) | 0, none | 1 convex |
+
+On the hillside 10 of 350 bays stand at the greatest shear (0.15), their low end on the ground and
+the step at the high post (the graded pads' edges); none steeper. **1 and 8 workers**: the corner
+block on the hillside built in a pool of one and of eight, the plans, every chunk's rows (as bits)
+and the store's revision equal (`the_fences_are_alike_on_one_worker_and_on_eight`). **A save made
+without the fence family** (as before this round), loaded with it: its factories' hedges go whole,
+their fences are planned and the borders beside them laid again; the plans equal those of the
+same factories built with the fence from the start, and no hedge module left (0 and 0); loaded
+without the family nothing is queued (`a_save_made_without_the_fence_loads_fenced`). **Idle**: by
+the city's own store (no pending yard event, no plot marked, the revision and every plan
+unchanged after a publication and a row build), so independent of the tests running beside it.
+
+**A city of 100 factories in view** (one factory as above, 105 bays and halves, 107 posts, 2
+leaves): 10,500 bays, 10,700 posts, 200 leaves, 21,400 instances; triangles by tier 1,715,400
+(tier 0), 937,000 (tier 1), 566,000 (tier 2), 347,200 (tier 3); the posts 74 %, 71 %, 53 % and 37 %
+of them. A post tier of fewer triangles, or the posts merged into the bays far off, decides the
+near count.
+
+**Godot** (2026-12-09, this branch's debug library, headless in throwaway profiles under the run
+lock, `tools/godot_isolated.py`): `road_tool_demolition_test`, `parcel_paint_notice_test`,
+`road_edit_demolition_test`, `placement_demolition_test` (their fixtures written by this build),
+`paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test`,
+`parcel_zoning_face_test`, `building_asset_reload_test`: all pass, no `SCRIPT ERROR` (the town
+tests' `ERROR` lines are the test pack's missing textures, as in earlier rounds).
+
 **For the next round.** Rows: `get_lot_fences(epoch, revision)`, 16 floats; the family's ids in
 `AssetRegistry::fence_family` (bay, half, post, gates by opening and hand), the tiers and
-textures in the asset folders, the cutout facts in `[prop.line.cutout]`. Not done here: the
-hillside's slopes, a corner parcel and a bend in the running game (tested in the plan's unit
-tests on straight runs only), 1 and 8 workers compared, the Godot tests of the painted town.
+textures in the asset folders, the cutout facts in `[prop.line.cutout]`.

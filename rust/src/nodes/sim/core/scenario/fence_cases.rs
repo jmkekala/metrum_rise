@@ -65,6 +65,9 @@ pub(super) struct FenceCounts {
     pub openings: usize,
     pub open: usize,
     pub free_ends: usize,
+    /// The greatest opening not at the paving or a gate: a piece standing open, or a corner's
+    /// gap between two free ends, millimetres.
+    pub greatest_open_mm: i64,
 }
 
 fn m(p: Point) -> [f64; 2] {
@@ -247,6 +250,18 @@ pub(super) fn check_fences(core: &SimCore, name: &str) -> FenceCounts {
             );
         }
         n.free_ends += free.len();
+        for (a, b) in &plan.open {
+            let l = ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64).round() as i64;
+            n.greatest_open_mm = n.greatest_open_mm.max(l);
+        }
+        for (k, p) in free.iter().enumerate() {
+            for q in &free[k + 1..] {
+                let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+                if d <= 1.0 {
+                    n.greatest_open_mm = n.greatest_open_mm.max((d * 1000.0).round() as i64);
+                }
+            }
+        }
         // the rows: three per post, bay and leaf at most, each of FENCE_STRIDE floats
         assert!(plot.chunk.0.abs() < 1_000, "{name}: {id}: chunk");
     }
@@ -469,4 +484,306 @@ fn without_a_fence_family_a_factory_keeps_its_hedge() {
     assert!(!hedges(&core).1.is_empty(), "the hedge stands");
     core.build_lot_fences();
     assert!(core.lot_fences.publication().chunks.is_empty());
+}
+
+// A blank world sloping `slope`, a loop of streets through `corners` (each side one stroke),
+// the block inside painted for low industry, the stock and the fence pack registered.
+fn block_world(slope: Vector2, corners: &[(f32, f32)], inside: (f32, f32)) -> SimCore {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
+    use crate::simulation::parcels::frontage::LineValue;
+    let mut core = blank_world(|c| plane(c, slope));
+    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    for k in 0..corners.len() {
+        let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
+        add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
+    }
+    core.adopt_pending_cell_lots();
+    crate::simulation::parcels::book::tests::fill(
+        &mut core,
+        LineValue::Land(LandUse::IndustrialLow),
+        inside.0,
+        inside.1,
+    );
+    core.adopt_pending_cell_lots();
+    with_fence(&mut core);
+    core
+}
+
+// Fills the block holding `at` with factories, the two of the pack in turn (the other when one
+// no longer fits), each on the plot the book gives it, checking the borders and the fences after
+// each; the handles and the counts at the end.
+fn fill_with_factories(core: &mut SimCore, at: [f32; 2], name: &str) -> (Vec<u64>, FenceCounts) {
+    let mut handles = Vec::new();
+    for k in 0..8 {
+        let slot = (0..2).find_map(|j| {
+            picked(core, FACTORIES[(k + j) % 2], LandUse::IndustrialLow, at).map(|(s, _)| s)
+        });
+        let Some(slot) = slot else {
+            break;
+        };
+        handles.extend(build_all(core, vec![slot], &format!("{name} {k}")));
+    }
+    let counts = check_fences(core, name);
+    (handles, counts)
+}
+
+// The fenced plots' street corners: (convex, concave) vertices between two frontage edges of a
+// metre or more turning more than 30 degrees, counted over the polygons.
+fn street_corners(core: &SimCore) -> (usize, usize) {
+    let (mut convex, mut concave) = (0, 0);
+    for (id, _, plot) in fenced(core) {
+        let polygon = &core.parcels.built().get(id).unwrap().polygon;
+        let n = polygon.len();
+        // the long frontage edges' directions, in polygon order
+        let dirs: Vec<[f64; 2]> = (0..n)
+            .filter(|&i| plot.front[i])
+            .map(|i| {
+                let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+                [(b[0] - a[0]) as f64, (b[1] - a[1]) as f64]
+            })
+            .filter(|d| d[0].hypot(d[1]) >= 1_000.0)
+            .collect();
+        for w in dirs.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let cos = (a[0] * b[0] + a[1] * b[1]) / (a[0].hypot(a[1]) * b[0].hypot(b[1]));
+            if cos < 30f64.to_radians().cos() {
+                if a[0] * b[1] - a[1] * b[0] > 0.0 {
+                    convex += 1;
+                } else {
+                    concave += 1;
+                }
+            }
+        }
+    }
+    (convex, concave)
+}
+
+// Every fenced plot's rows as published: (bays, steepest shear, sheared to the greatest, leaves
+// laid, leaves planned) over the city.
+fn row_numbers(core: &mut SimCore) -> (usize, f32, usize, usize, usize) {
+    use crate::nodes::sim::core::lot_fences::{PIECE_BAY, PIECE_GATE, PIECE_HALF};
+    while core.lot_fences.has_dirty() {
+        core.build_lot_fences();
+    }
+    let (mut bays, mut steepest, mut stepped, mut leaves) = (0, 0f32, 0, 0);
+    for chunk in core.lot_fences.publication().chunks.values() {
+        for row in chunk.rows().chunks(FENCE_STRIDE) {
+            let piece = row[12];
+            if piece == PIECE_BAY || piece == PIECE_HALF {
+                bays += 1;
+                let shear = (row[4] / row[0].hypot(row[8])).abs();
+                steepest = steepest.max(shear);
+                stepped += usize::from(shear >= 0.15 - 1e-4);
+            } else if piece >= PIECE_GATE {
+                leaves += 1;
+            }
+        }
+    }
+    let planned = fenced(core).iter().map(|f| f.2.plan.gates.len()).sum();
+    (bays, steepest, stepped, leaves, planned)
+}
+
+// The block of the corner fixture: a 220 by 140 m loop of streets.
+const CORNER_LOOP: [(f32, f32); 4] = [
+    (-110.0, -70.0),
+    (110.0, -70.0),
+    (110.0, 70.0),
+    (-110.0, 70.0),
+];
+// The bend fixture: an L-shaped loop whose inner corner at (0, 0) is the outside of the road's
+// bend for the land beside it (the return bulging into the block).
+const BEND_LOOP: [(f32, f32); 6] = [
+    (-110.0, -80.0),
+    (110.0, -80.0),
+    (110.0, 80.0),
+    (0.0, 80.0),
+    (0.0, 0.0),
+    (-110.0, 0.0),
+];
+
+/// Bar P13v-1 on a corner block, the outside of a bend and a hillside, both factories filling
+/// each block on the plots the book gives them: every fence closed but for its openings and its
+/// short pieces, every scale in range, every post once, no bay on paving, a road or off its plot
+/// (`check_fences` after every build); the corners and the concave meetings counted; on the
+/// hillside the rows' shear and the leaves the level test lays.
+#[test]
+fn factories_fence_a_corner_a_bend_and_a_hillside() {
+    for (name, slope, corners, inside) in [
+        ("corner", Vector2::ZERO, &CORNER_LOOP[..], (0.0, 0.0)),
+        ("bend", Vector2::ZERO, &BEND_LOOP[..], (60.0, -40.0)),
+        (
+            "hillside",
+            Vector2::new(0.05, 0.03),
+            &CORNER_LOOP[..],
+            (0.0, 0.0),
+        ),
+    ] {
+        let mut core = block_world(slope, corners, inside);
+        let (handles, counts) = fill_with_factories(&mut core, [inside.0, inside.1], name);
+        let (convex, concave) = street_corners(&core);
+        let (bays, steepest, stepped, leaves, planned) = row_numbers(&mut core);
+        eprintln!(
+            "P13V fixture {name}: {} factories, {counts:?}; street corners convex {convex}, \
+             concave {concave}; rows: {bays} bays, steepest shear {steepest:.3}, {stepped} at the \
+             greatest, leaves {leaves} of {planned}",
+            handles.len()
+        );
+        assert!(handles.len() >= 2, "{name}: factories on the block");
+        assert_eq!(bays, counts.bays + counts.halves, "{name}: a row a bay");
+        assert!(steepest <= 0.15 + 1e-4, "{name}: shear {steepest}");
+        match name {
+            "corner" => assert!(convex >= 1, "{name}: a fenced corner"),
+            "bend" => assert!(
+                concave >= 1,
+                "{name}: a fenced plot round the bend's outside"
+            ),
+            _ => assert!(
+                leaves < planned,
+                "{name}: the level test refuses a leaf on the slope"
+            ),
+        }
+        if name != "hillside" {
+            assert_eq!(
+                leaves, planned,
+                "{name}: every planned leaf stands on the flat"
+            );
+        }
+    }
+}
+
+// The rows of every chunk, as bits, and the store's revision.
+// Each chunk's rows as bits.
+type ChunkBits = Vec<((i32, i32), Vec<u32>)>;
+
+fn published(core: &SimCore) -> (u64, ChunkBits) {
+    let publication = core.lot_fences.publication();
+    let rows = (publication.chunks.iter())
+        .map(|(&k, c)| (k, c.rows().iter().map(|v| v.to_bits()).collect()))
+        .collect();
+    (publication.revision, rows)
+}
+
+/// The fences' plans, rows and revision alike on one worker and on eight: the corner block
+/// filled with factories, the rows built.
+#[test]
+fn the_fences_are_alike_on_one_worker_and_on_eight() {
+    let run = || {
+        let mut core = block_world(Vector2::new(0.05, 0.03), &CORNER_LOOP, (0.0, 0.0));
+        fill_with_factories(&mut core, [0.0, 0.0], "workers");
+        while core.lot_fences.has_dirty() {
+            core.build_lot_fences();
+        }
+        (plans(&core), published(&core))
+    };
+    let one = super::generated_plot_cases::in_pool(1, run);
+    let eight = super::generated_plot_cases::in_pool(8, run);
+    assert!(!one.0.is_empty());
+    assert_eq!(one, eight, "1 and 8 workers");
+}
+
+/// A parcel save made without the fence family (as before round P13v), loaded with it: its
+/// factories fenced after the load (their hedges gone, the borders beside them laid again), the
+/// plans equal to those of the same factories built with the fence family from the start; and
+/// with no fence family the load plans nothing.
+#[test]
+fn a_save_made_without_the_fence_loads_fenced() {
+    let at = [0.0, 0.0];
+    let world = |fence: bool| {
+        let mut core = block_world(Vector2::ZERO, &CORNER_LOOP, (0.0, 0.0));
+        if !fence {
+            // the stock alone: unregister the fence by registering the stock again from nothing
+            let registry = &core.allocator.registry;
+            let entries: Vec<_> = (registry.qualified_ids())
+                .filter(|id| !id.starts_with("verkkoaita-fence:"))
+                .map(|id| {
+                    let e = registry.get(id).unwrap();
+                    (e.pack_id.clone(), e.manifest.clone(), e.asset_dir.clone())
+                })
+                .collect();
+            core.replace_asset_registry(entries);
+        }
+        core
+    };
+    let mut old = world(false);
+    assert!(old.allocator.registry.fence_family().is_none());
+    for k in 0..3 {
+        let Some((slot, _)) = picked(&old, FACTORIES[k % 2], LandUse::IndustrialLow, at) else {
+            break;
+        };
+        build(&mut old, slot, &format!("old {k}"));
+    }
+    assert!(old.lot_fences.plans.is_empty() && !hedges(&old).1.is_empty());
+    let path = std::env::temp_dir().join(format!("metrum-p13v-old-{}.sqlite", std::process::id()));
+    super::save_cases::save(&mut old, &path);
+    // loaded with the stock and the fence pack
+    let mut loaded = super::GrowthScenario::starter_town();
+    let mut entries: Vec<_> = {
+        let registry = &old.allocator.registry;
+        (registry.qualified_ids())
+            .map(|id| {
+                let e = registry.get(id).unwrap();
+                (e.pack_id.clone(), e.manifest.clone(), e.asset_dir.clone())
+            })
+            .collect()
+    };
+    for (_, text) in FENCE_PACK {
+        entries.push((
+            "verkkoaita-fence".into(),
+            text.parse().unwrap(),
+            String::new(),
+        ));
+    }
+    loaded.core.replace_asset_registry(entries);
+    loaded
+        .core
+        .load_game_internal(path.to_str().unwrap())
+        .unwrap();
+    // and without the fence pack: nothing queued, nothing planned
+    let mut plain = super::GrowthScenario::starter_town();
+    plain.core.replace_asset_registry({
+        let registry = &old.allocator.registry;
+        (registry.qualified_ids())
+            .map(|id| {
+                let e = registry.get(id).unwrap();
+                (e.pack_id.clone(), e.manifest.clone(), e.asset_dir.clone())
+            })
+            .collect::<Vec<_>>()
+    });
+    plain
+        .core
+        .load_game_internal(path.to_str().unwrap())
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(
+        plain.core.allocator.pending_yards.is_empty(),
+        "no fence family: nothing queued"
+    );
+    let mut loaded = loaded.core;
+    loaded.publish_pending_building_site_changes();
+    check_borders(&loaded, "loaded fenced");
+    let counts = check_fences(&loaded, "loaded fenced");
+    // fresh: the same factories built with the fence family from the start
+    let mut fresh = world(true);
+    for k in 0..3 {
+        let Some((slot, _)) = picked(&fresh, FACTORIES[k % 2], LandUse::IndustrialLow, at) else {
+            break;
+        };
+        build(&mut fresh, slot, &format!("fresh {k}"));
+    }
+    eprintln!(
+        "P13V old save loaded fenced: {counts:?}; hedge modules {} (fresh {})",
+        hedges(&loaded).1.len(),
+        hedges(&fresh).1.len()
+    );
+    assert!(!loaded.lot_fences.plans.is_empty());
+    assert_eq!(
+        plans(&loaded),
+        plans(&fresh),
+        "loaded fenced = built fenced"
+    );
+    assert_eq!(
+        hedges(&loaded).1.len(),
+        hedges(&fresh).1.len(),
+        "the same hedge left"
+    );
 }

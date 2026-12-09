@@ -340,7 +340,9 @@ impl SimCore {
         // The fences of industrial plots are render data, not saved: every one planned again
         // from the loaded plots at the next publication (`PARCEL-13` round P13v).
         self.lot_fences.clear();
-        self.allocator.queue_loaded_fences();
+        let edits = &self.vegetation_edits;
+        self.allocator
+            .queue_loaded_fences(|key| edits.yard_record(key)[0].is_some_and(|laid| !laid.is_empty()));
     }
 
     fn refresh_loaded_demand_state_and_log(&mut self) {
