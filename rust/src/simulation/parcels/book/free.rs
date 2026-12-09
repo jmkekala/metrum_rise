@@ -528,6 +528,44 @@ impl FreeParcels {
     pub(super) fn counters(&self) -> FreeCounters {
         self.counters
     }
+
+    /// The kernel's trial of a lot (`docs/parcels.md` section 20.28, rule 6): the entry of the
+    /// zoned block `key` cut with the lot `lot` (in the block's frame) built after the built
+    /// parcels of `built`, when that cut keeps every other free parcel of the entry to the bit
+    /// and holds the rest `rest` of the free parcel at place `parcel` in its new free parcels
+    /// (`lot::lot_cut_stands`); `None` when it does not, or the block has no entry. Writes
+    /// nothing: the caller installs the entry ([`Self::install_entry`]) with the built parcel
+    /// recorded. One cut of the block.
+    pub(super) fn trial_lot(
+        &self,
+        key: u64,
+        store: &BlockStore,
+        built: &BuiltParcels,
+        world: &WorldFrame,
+        (lot, parcel, rest): (&[Point], usize, &[Point]),
+    ) -> Option<FreeBlock> {
+        let entry = self.blocks.get(&key)?;
+        let block = store.block(key)?;
+        let with = with_built_and(block, built, world, Some(lot));
+        let cut = cut_block(&with, &entry.zoning)?;
+        let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
+        if !super::super::lot::lot_cut_stands(before, parcel, after, rest) {
+            return None;
+        }
+        let keys = after.iter().map(|p| free_parcel_key(key, &p.polygon)).collect();
+        Some(FreeBlock {
+            origin: block.origin,
+            zoning: entry.zoning.clone(),
+            cut,
+            keys,
+        })
+    }
+
+    /// Puts the entry `entry` of the block `key` in place as a cut of [`Self::after_built`]
+    /// would: a lot's trial that stands is the block's cut (no second cut). `O(k log K + t)`.
+    pub(super) fn install_entry(&mut self, key: u64, entry: FreeBlock) {
+        self.install(vec![(key, Decision::Entry(Box::new(entry)), FreeCounters::default())]);
+    }
 }
 
 // The entry a block with `zoning` gets: none without a land use, else its cut with the built
@@ -593,6 +631,18 @@ pub fn entry_from_nothing(
 /// (the built parcels' cell index), each of `v` vertices tested against the outline of `n`,
 /// and the cost of [`taken_in_block`].
 pub(super) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
+    with_built_and(block, built, world, None)
+}
+
+// [`with_built`] with the built parcel `next` (in the block's frame) after those of `built`: the
+// block as it is cut once `next` is recorded under the next id (a lot's trial, section 20.28
+// rule 6). The same cost.
+fn with_built_and(
+    block: &RoadBlock,
+    built: &BuiltParcels,
+    world: &WorldFrame,
+    next: Option<&[Point]>,
+) -> RoadBlock {
     let mut block = block.clone();
     let b = world_bounds(&block.input.outline, block.origin);
     let mut ids = Vec::new();
@@ -608,6 +658,11 @@ pub(super) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldF
         if polygons_overlap(&block.input.outline, &polygon) {
             block.input.built.push(BuiltParcel { polygon });
         }
+    }
+    if let Some(next) = next {
+        block.input.built.push(BuiltParcel {
+            polygon: next.to_vec(),
+        });
     }
     let taken = taken_in_block(&block, built, world, b);
     block.input.built.extend(taken);

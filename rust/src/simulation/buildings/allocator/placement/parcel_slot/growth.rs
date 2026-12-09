@@ -18,10 +18,18 @@
 //! need fits it; else the plot the picking rule gives the need in the parcel's block now, when
 //! that plot's first parcel is still this one. Anything else is gone: the spawn is refused as
 //! `ParcelUnavailable`, as a retired lot's is (section 15, row 15: free parcels are previews).
+//!
+//! **A lot at a landing** (`PARCEL-28`, `docs/parcels.md` section 20.28). A shop or a factory
+//! on one free parcel stands on the lot `parcels::lot::landing_lot` cuts of it, when there is
+//! one and the pose stands on it ([`landing_pose`]); else on the whole parcel. The scan, the
+//! queued spawn's plot ([`landing_plot`]), the alternative and the proposed site's pose all go
+//! through it, so they agree. At the spawn's minute the book's trial decides
+//! (`ParcelBook::add_built_lot`): a refused lot is resolved again on the whole parcel.
 
 use super::super::super::geometry::frontage_side_offset_m;
 use super::{
-    NeedKey, ParcelNeed, ParcelPose, ParcelSlotRejection, climb, parcel_need, parcel_pose, plot_of,
+    NeedKey, ParcelNeed, ParcelPose, ParcelSlot, ParcelSlotRejection, climb, lot_need,
+    parcel_need, parcel_pose, plot_of,
 };
 use crate::assets::asset::PlotNeed;
 use crate::simulation::buildings::allocator::placement::{
@@ -41,8 +49,10 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
 use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::frontage::Cut;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::lot::{LotScratch, landing_lot};
 use crate::simulation::parcels::plot::PlotChoice;
 use crate::simulation::parcels::place::{Plot, place_site};
 use crate::simulation::parcels::rect::RectScratch;
@@ -92,6 +102,85 @@ pub(crate) fn free_land_plot(
     book.plot_to_build(found.block, &plot, land_use)
 }
 
+/// The plot a building with `need` lands on from the free land `key` (module documentation, a
+/// lot at a landing): the lot [`landing_pose`] cuts of the free parcel `key`, with the rest it
+/// leaves (`PlotToBuild::rest`), when rule 1 applies and the pose stands on the lot; else
+/// [`free_land_plot`]'s plot. Adopt first. [`free_land_plot`]'s cost, and for a shop or a
+/// factory on one parcel [`landing_pose`]'s.
+pub(crate) fn landing_plot(
+    book: &ParcelBook,
+    key: u64,
+    need: &ParcelNeed<'_>,
+    graph: &RegionGraph,
+    lot: &mut LotScratch,
+    scratch: &mut RectScratch,
+) -> Option<PlotToBuild> {
+    let mut plot = free_land_plot(book, key, &need.rect(), scratch)?;
+    if lot_need(need).is_none() || plot.key != key || plot.parcels.len() != 1 {
+        return Some(plot);
+    }
+    let Some(block) = book.store().block(plot.block) else {
+        return Some(plot);
+    };
+    let Ok(whole) = Block::new(&block.input) else {
+        return Some(plot);
+    };
+    let on = Plot {
+        origin: plot.origin,
+        polygon: &plot.polygon,
+        front: &plot.front,
+    };
+    let land = (plot.key, plot.generation);
+    let (on_lot, _) = landing_pose(need, &on, land, block, &whole, plot.land_use, graph, lot, scratch);
+    if on_lot {
+        plot.polygon.clone_from(&lot.lot);
+        plot.front.clone_from(&lot.lot_front);
+        plot.rest = Some(lot.rest.clone());
+    }
+    Some(plot)
+}
+
+/// The pose of `need` on the free parcel `plot` (its whole polygon and street flags) of
+/// `road_block` (in normal form `whole`), zoned `land_use` (`docs/parcels.md` section 20.28,
+/// rules 1 to 5): for a shop or a factory, on the lot `landing_lot` cuts of the parcel for the
+/// recipe rectangle, when it finds one and `parcel_pose` stands on it (`true`, the lot and its
+/// rest left in `lot`); else on the whole parcel as before (`false`). What the scan, a queued
+/// spawn's plot, the alternative and the proposed site's pose share, so they agree. Bound: the
+/// lot function's (one rectangle fit, and per end one clip and three fits) and one or two poses;
+/// no allocation beyond the scratches' and the clip's result. Nothing more for any other need.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn landing_pose(
+    need: &ParcelNeed<'_>,
+    plot: &Plot<'_>,
+    land: (u64, u32),
+    road_block: &crate::simulation::parcels::blocks::RoadBlock,
+    whole: &Block,
+    land_use: LandUse,
+    graph: &RegionGraph,
+    lot: &mut LotScratch,
+    scratch: &mut RectScratch,
+) -> (bool, Result<ParcelPose, ParcelSlotRejection>) {
+    if let Some(r) = lot_need(need) {
+        let profile = Cut::of(land_use).profile();
+        #[cfg(test)]
+        ScanCounts::add_lot(false);
+        let cut = landing_lot(whole, plot.polygon, plot.front, &profile, (r.width, r.depth), lot);
+        if cut.is_ok() {
+            let on = Plot {
+                origin: plot.origin,
+                polygon: &lot.lot,
+                front: &lot.lot_front,
+            };
+            if let Ok(pose) = parcel_pose(need, &on, land, road_block, graph, scratch) {
+                #[cfg(test)]
+                ScanCounts::add_lot(true);
+                return (true, Ok(pose));
+            }
+        }
+    }
+    (false, parcel_pose(need, plot, land, road_block, graph, scratch))
+}
+
 // The request growth asks a block's joined plot with: the need's rectangle, keyed by the
 // block's key, so the scan and a later read of the same land ask the same thing.
 fn joined_request(need: &PlotNeed, block: u64) -> PlotRequest {
@@ -125,6 +214,8 @@ struct Scratch {
     state: Vec<u8>,
     // the asset id of the placement being tried
     asset: String,
+    // the lot function's buffers (a lot at a landing)
+    lot: LotScratch,
 }
 
 // The best asset found for a land so far: its place among the profile's candidates, its
@@ -335,7 +426,17 @@ impl BuildingAllocator {
                     Some((_, pose)) => *pose,
                     None => {
                         let land = (land, generation);
-                        let pose = parcel_pose(&need, &plot, land, road_block, graph, &mut s.rect);
+                        let (_, pose) = landing_pose(
+                            &need,
+                            &plot,
+                            land,
+                            road_block,
+                            &whole,
+                            use_,
+                            graph,
+                            &mut s.lot,
+                            &mut s.rect,
+                        );
                         s.poses.push((need_key, pose));
                         pose
                     }
@@ -570,16 +671,49 @@ impl BuildingAllocator {
         let land_use = (book.free_parcel(key).and_then(|found| found.land_use))
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
         let need = parcel_need(entry, land_use)
-            .ok_or(DemandSpawnPlacementRejection::AssetUnavailable)?
-            .rect();
-        let plot = free_land_plot(book, key, &need, &mut RectScratch::default())
+            .ok_or(DemandSpawnPlacementRejection::AssetUnavailable)?;
+        let mut scratch = RectScratch::default();
+        let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
+        let rect = need.rect();
+        let ground = (zoning, graph, road_surface, terrain);
+        let slot = self.spawn_slot(book, &plot, action, applicant_seed, ground, catalog)?;
+        if plot.rest.is_none() {
+            return Ok(self.place_on_parcel(book, slot, catalog, tuning));
+        }
+        // a lot (section 20.28): the book's trial decides; a refusal builds the whole parcel,
+        // resolved again as today
+        if let Some(index) = self.place_on_lot(book, slot, &plot, catalog, tuning) {
+            return Ok(index);
+        }
+        let whole = free_land_plot(book, key, &rect, &mut scratch)
+            .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
+        let slot = self.spawn_slot(book, &whole, action, applicant_seed, ground, catalog)?;
+        Ok(self.place_on_parcel(book, slot, catalog, tuning))
+    }
+
+    // The slot of the queued spawn `action` on `plot`, every check of a placement on a parcel,
+    // its applicant stream seeded with `applicant_seed` or the plot's key.
+    fn spawn_slot(
+        &self,
+        book: &ParcelBook,
+        plot: &PlotToBuild,
+        action: &DemandSpawnAction,
+        applicant_seed: Option<u64>,
+        (zoning, graph, road_surface, terrain): (
+            &ZoningSystem,
+            &RegionGraph,
+            &RoadbedSystem,
+            &TerrainSystem,
+        ),
+        catalog: &RuntimeEconomyCatalog,
+    ) -> Result<ParcelSlot, DemandSpawnPlacementRejection> {
         let block = (book.store().block(plot.block))
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
         let mut slot = self
             .resolve_parcel_slot(
                 &action.asset_id,
-                &plot,
+                plot,
                 block,
                 zoning,
                 graph,
@@ -591,7 +725,7 @@ impl BuildingAllocator {
         if let Some(seed) = applicant_seed {
             slot.key = seed;
         }
-        Ok(self.place_on_parcel(book, slot, catalog, tuning))
+        Ok(slot)
     }
 
     /// A legal alternative to a rejected project on the same free land (19.16 site 8): the
@@ -622,6 +756,7 @@ impl BuildingAllocator {
         let generation = book.built().releases(found.block);
         let block = book.store().block(found.block)?;
         let mut scratch = RectScratch::default();
+        let mut lot = LotScratch::default();
         let mut asset = String::new();
         let mut best = None;
         for (ci, candidate) in candidates.candidates.iter().enumerate() {
@@ -633,7 +768,7 @@ impl BuildingAllocator {
             else {
                 continue;
             };
-            let Some(plot) = free_land_plot(book, key, &need.rect(), &mut scratch) else {
+            let Some(plot) = landing_plot(book, key, &need, graph, &mut lot, &mut scratch) else {
                 continue;
             };
             let land = (plot.key, plot.generation);
@@ -692,7 +827,7 @@ impl BuildingAllocator {
         let land_use = book.free_parcel(key)?.land_use?;
         let need = parcel_need(self.registry.get(asset_id)?, land_use)?;
         let mut scratch = RectScratch::default();
-        let plot = free_land_plot(book, key, &need.rect(), &mut scratch)?;
+        let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)?;
         let block = book.store().block(plot.block)?;
         let land = (plot.key, plot.generation);
         let pose = parcel_pose(&need, &plot_of(&plot), land, block, graph, &mut scratch).ok()?;
@@ -784,6 +919,11 @@ pub(crate) struct ScanCounts {
     /// Rungs of a house's ladder tried beyond the first (round P13s): each one more pose and
     /// site solve where the setback ramp refused the one before.
     pub(crate) rungs: u64,
+    /// Lots asked of the lot function (`PARCEL-28`): a shop's or a factory's distinct need on
+    /// one parcel, each one rectangle fit and per end one clip and three fits.
+    pub(crate) lots: u64,
+    /// Of those, poses placed on the lot cut (the rest go to the whole parcel).
+    pub(crate) on_lots: u64,
 }
 
 #[cfg(test)]
@@ -801,13 +941,15 @@ impl ScanCounts {
     pub(crate) fn stop() -> ScanCounts {
         use std::sync::atomic::Ordering::SeqCst;
         scan_counts::ON.store(false, SeqCst);
-        let [parcels, assets, poses, rungs] =
+        let [parcels, assets, poses, rungs, lots, on_lots] =
             scan_counts::COUNTS.each_ref().map(|c| c.load(SeqCst));
         ScanCounts {
             parcels,
             assets,
             poses,
             rungs,
+            lots,
+            on_lots,
         }
     }
 
@@ -826,6 +968,14 @@ impl ScanCounts {
             scan_counts::COUNTS[3].fetch_add(rungs, Relaxed);
         }
     }
+
+    // One lot asked (`on_lot` false), or one pose placed on a lot (`on_lot` true).
+    fn add_lot(on_lot: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if scan_counts::ON.load(Relaxed) {
+            scan_counts::COUNTS[4 + usize::from(on_lot)].fetch_add(1, Relaxed);
+        }
+    }
 }
 
 // The counts of `ScanCounts`, switched on by a record.
@@ -833,6 +983,5 @@ impl ScanCounts {
 mod scan_counts {
     use std::sync::atomic::{AtomicBool, AtomicU64};
     pub(super) static ON: AtomicBool = AtomicBool::new(false);
-    pub(super) static COUNTS: [AtomicU64; 4] =
-        [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+    pub(super) static COUNTS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 }

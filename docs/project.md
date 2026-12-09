@@ -933,6 +933,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   fix G built: a box-split piece whose rectangle runs off its streets is cut square to its
   longest street edge (the town's slanted sides 18 to 12, the benchmark city's 7 to 1); fix B
   traced and measured, not landed (it leaves corner wedges in no parcel); fix C waits for S3.
+  `PARCEL-28` round P28 (2026-12-10 night, for review; [`parcels.md` 20.29](parcels.md#2029-as-built-round-p28)):
+  a shop or a factory growing on one free parcel takes a lot of the profile's size cut off one
+  end when the cut passes its tests and the kernel's trial, leaving the rest free for the next
+  landing; released lots join again; the benchmark city's shops 9,314 to 11,502; no save change.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

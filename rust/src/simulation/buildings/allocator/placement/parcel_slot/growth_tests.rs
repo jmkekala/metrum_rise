@@ -8,7 +8,6 @@ use super::tests::{HOUSE, KIOSK, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{
     BuildingSiteEnvironment, DemandSpawnPlacementRejection, LandId, LandKind, free_land_available,
-    free_land_plot,
 };
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSpawnCandidatesByUse};
 use crate::simulation::parcels::book::tests::fill;
@@ -18,7 +17,7 @@ use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::zoning::ZoneType;
 
 // The hour's scan of the town, as a zone slot's setup makes it (every zone at once).
-fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
+pub(super) fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
     core.adopt_pending_cell_lots();
     core.transit_network
         .roadbed
@@ -44,18 +43,20 @@ fn key_of(action: &DemandSpawnAction) -> u64 {
     }
 }
 
-// The land's plot as a placement would read it now.
+// The land's plot as a placement would read it now: a shop's or a factory's lot where one is
+// cut (`PARCEL-28`).
 fn plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>> {
     // a house on residential-low land reads its recipe rectangle (`PARCEL-13` round P13c)
     let land_use = core.parcels.free_parcel(key_of(action))?.land_use?;
     let need = (core.allocator.registry.get(&action.asset_id))
         .and_then(|entry| super::parcel_need(entry, land_use))
-        .unwrap()
-        .rect();
-    let plot = free_land_plot(
+        .unwrap();
+    let plot = super::growth::landing_plot(
         &core.parcels,
         key_of(action),
         &need,
+        &core.region_graph,
+        &mut crate::simulation::parcels::lot::LotScratch::default(),
         &mut RectScratch::default(),
     )?;
     let origin = plot.origin;
@@ -69,7 +70,7 @@ fn plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>>
 
 // A queued spawn at its minute, as the game executes it (`execute_seeded_demand_spawn_action`
 // through the book), its applicant stream seeded with its land.
-fn execute(
+pub(super) fn execute(
     core: &mut SimCore,
     action: &DemandSpawnAction,
 ) -> Result<usize, DemandSpawnPlacementRejection> {
@@ -687,7 +688,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         "{label} scan: painted blocks {}, free parcels {free}, candidates offered {} (on \
          parcels {} {by_asset:?}); \
          single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
-         ladder rungs beyond the first {}; \
+         ladder rungs beyond the first {}, lots asked {} (posed on the lot {}); \
          assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
         core.parcels.painted_block_count(),
         offered.len(),
@@ -697,6 +698,8 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         counts.poses,
         counts.poses as f64 / counts.parcels.max(1) as f64,
         counts.rungs,
+        counts.lots,
+        counts.on_lots,
         assets[&profile].candidates.len(),
         authored.len(),
         generated.len(),

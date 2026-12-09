@@ -2,13 +2,18 @@
 
 //! The landing cut's record (`PARCEL-28`, `docs/parcels.md` section 20.28): the design's
 //! numbers. A town or a set of blocks is grown to full at the kernel's level, one landing at a
-//! time in a fixed hashed order, under five rules: the whole parcel taken (today); the parcel
+//! time in a fixed hashed order, under six rules: the whole parcel taken (today); the parcel
 //! trimmed to a part as wide as the building's rectangle whenever the rest still passes the
 //! kernel's own test of a parcel, and that only when the part takes under half the parcel; the
 //! design's rule, the part a lot of the profile's size that is a parcel itself, and that under
-//! half only. Each landing is checked against the block cut again with the part built (every
-//! other free parcel as it was, the rest's land in free parcels), and at the end every building
-//! is released alone and its land looked for in the free parcels.
+//! half only; and the game's rule (round P28), the design's lot with the kernel's trial (rule 6)
+//! after it, a refused lot landing on the whole parcel. Each landing is checked against the
+//! block cut again with the part built (every other free parcel as it was, the rest's land in
+//! free parcels), and at the end every building is released alone and its land looked for in
+//! the free parcels.
+//!
+//! Since round P28 the design's rule (`Rule::Lot`) calls the game's own lot function
+//! (`parcels::lot::landing_lot`); `trim` stays for the other rules.
 //!
 //! The record places recipe rectangles by `rect_fit_room` alone (no site solve, no street
 //! attachment, no guard of the street end): the price lists' level, an upper bound of what the
@@ -22,6 +27,7 @@ use crate::simulation::parcels::box_split::cut::{CutScratch, Ring, TAG_CUT, cut_
 use crate::simulation::parcels::check::{frontage_flags, frontage_length};
 use crate::simulation::parcels::geom::{cross, dot, isqrt, len2, sub, twice_area};
 use crate::simulation::parcels::hash::mix;
+use crate::simulation::parcels::lot::{LotRefusal, LotScratch, landing_lot, lot_cut_stands};
 use crate::simulation::parcels::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room};
 use crate::simulation::parcels::types::{BuiltParcel, Profile};
 use rayon::prelude::*;
@@ -40,6 +46,9 @@ enum Rule {
     // profile's, so that it is a parcel by the kernel's test when it stands free alone
     Lot,
     LotUnderHalf,
+    // the game's rule: the lot as `Lot`, then the kernel's trial (rule 6), whose refusal takes
+    // the whole parcel
+    LotTried,
 }
 
 // Why a landing's parcel was not trimmed, by the low end's reason.
@@ -56,6 +65,19 @@ struct Scratch {
     cut: CutScratch,
     flags: Vec<bool>,
     rest_flags: Vec<bool>,
+    lot: LotScratch,
+}
+
+// The record's reason for the lot function's refusal: the lot not a parcel and the building off
+// its lot are one reason here, as the record counted them before the function.
+fn reason_of(why: LotRefusal) -> usize {
+    match why {
+        LotRefusal::NoRoom => NO_ROOM,
+        LotRefusal::NotTwoPieces => NOT_TWO,
+        LotRefusal::NotSquare => NOT_SQUARE,
+        LotRefusal::RestNoParcel => REST_FAILS,
+        LotRefusal::LotNoParcel | LotRefusal::BuildingOff => PLOT_OFF,
+    }
 }
 
 // The recipe rectangles a land use's buildings ask for: the pack's shops and factories as the
@@ -157,7 +179,7 @@ fn trim(
                 return Err(REST_FAILS);
             }
             // a lot is a parcel by the kernel's test too: it stands when it is freed alone
-            if matches!(rule, Rule::Lot | Rule::LotUnderHalf) {
+            if rule == Rule::LotUnderHalf {
                 frontage_flags(whole, &part, &mut s.rest_flags);
                 if frontage_length(&part, &s.rest_flags) < w
                     || rect_fit(&part, &s.rest_flags, w, d, &mut s.rect).is_none()
@@ -205,6 +227,10 @@ struct Run {
     rest_split: u64,
     rest_other: u64,
     rest_parcels: u64,
+    // lots the kernel's trial refused (`Rule::LotTried`)
+    trial_refused: u64,
+    moved_whole: u64,
+    moved_on_rest: u64,
     // free parcels that hold the largest building's rectangle before the first landing and
     // after a quarter, a half and three quarters of the block's landings
     largest: [u64; 4],
@@ -242,6 +268,9 @@ impl Run {
         self.rest_split += o.rest_split;
         self.rest_other += o.rest_other;
         self.rest_parcels += o.rest_parcels;
+        self.trial_refused += o.trial_refused;
+        self.moved_whole += o.moved_whole;
+        self.moved_on_rest += o.moved_on_rest;
         for k in 0..4 {
             self.largest[k] += o.largest[k];
         }
@@ -334,9 +363,20 @@ fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Opti
         let polygon = cut.parcels[i].polygon.clone();
         frontage_flags(&whole, &polygon, &mut s.flags);
         let front = s.flags.clone();
-        let lot = matches!(rule, Rule::Lot | Rule::LotUnderHalf);
+        let lot = rule == Rule::LotUnderHalf;
         let trimmed = if rule == Rule::Whole {
             None
+        } else if matches!(rule, Rule::Lot | Rule::LotTried) {
+            // the design's rule: the game's own lot function (rules 2 to 4)
+            run.clips += 1;
+            let (_, w, d) = needs[asset];
+            match landing_lot(&whole, &polygon, &front, &profile, (w, d), &mut s.lot) {
+                Ok(high) => Some((s.lot.lot.clone(), s.lot.rest.clone(), high)),
+                Err(why) => {
+                    run.refused[reason_of(why)] += 1;
+                    None
+                }
+            }
         } else {
             run.clips += 1;
             // the rectangle the line is drawn by: the building's, or the lot's
@@ -369,6 +409,27 @@ fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Opti
                 }
             }
         };
+        // rule 6: the block cut with the lot built must keep every other free parcel and hold
+        // the rest in free parcels, else the whole parcel is taken
+        let trimmed = match trimmed {
+            Some((part, rest, high)) if rule == Rule::LotTried => {
+                let mut trial = block.clone();
+                trial.input.built.push(BuiltParcel {
+                    polygon: part.clone(),
+                });
+                let stands = cut_block(&trial, zoning).is_some_and(|t| {
+                    lot_cut_stands(
+                        &cut.parcels[..cut.free as usize],
+                        i,
+                        &t.parcels[..t.free as usize],
+                        &rest,
+                    )
+                });
+                run.trial_refused += u64::from(!stands);
+                stands.then_some((part, rest, high))
+            }
+            trimmed => trimmed,
+        };
         run.landings += 1;
         run.by_asset[asset] += 1;
         let built = match &trimmed {
@@ -396,7 +457,11 @@ fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Opti
         let after: BTreeSet<Vec<Point>> = (next.parcels[..next.free as usize].iter())
             .map(|p| p.polygon.clone())
             .collect();
-        run.others_moved += u64::from(!before.is_subset(&after));
+        let moved = !before.is_subset(&after);
+        run.others_moved += u64::from(moved);
+        // of those, whole-parcel landings, and landings on a parcel of an earlier rest
+        run.moved_whole += u64::from(moved && trimmed.is_none());
+        run.moved_on_rest += u64::from(moved && rests.contains(&key));
         if let Some((_, local, _)) = &trimmed {
             let new: Vec<&Vec<Point>> = after.difference(&before).collect();
             let rest2: i128 = new.iter().map(|p| twice_area(p)).sum();
@@ -485,7 +550,7 @@ fn print(set: &str, u: LandUse, rule: Rule, r: &Run) {
         "P28 {set} | {u:?} | {rule:?}: blocks {} frontage {:.0} m parcels {} landings {} ({:.2} per 100 m) \
          built {:.0} m2 | cuts low {} high {} of them on a rest {} | not cut: no room {} not two \
          pieces {} not square {} rest fails {} over half {} plot off its part {} | cut again: others moved {} rest \
-         lost {} rest in part {} rest split {} rest not to the bit {} rest parcels {} | largest fits at 0/25/50/75 %: {:?} | clips {} \
+         lost {} rest in part {} rest split {} rest not to the bit {} rest parcels {} trial refused {} others moved at a whole parcel {} on a rest's parcel {} | largest fits at 0/25/50/75 %: {:?} | clips {} \
          | released alone {}: land in no parcel {} in parcels in part {} | {}",
         r.blocks,
         r.frontage_mm as f64 / 1e3,
@@ -508,6 +573,9 @@ fn print(set: &str, u: LandUse, rule: Rule, r: &Run) {
         r.rest_split,
         r.rest_other,
         r.rest_parcels,
+        r.trial_refused,
+        r.moved_whole,
+        r.moved_on_rest,
         r.largest,
         r.clips,
         r.released,
@@ -528,12 +596,13 @@ const USES: [LandUse; 3] = [
     LandUse::CommercialLow,
     LandUse::IndustrialLow,
 ];
-const RULES: [Rule; 5] = [
+const RULES: [Rule; 6] = [
     Rule::Whole,
     Rule::Always,
     Rule::UnderHalf,
     Rule::Lot,
     Rule::LotUnderHalf,
+    Rule::LotTried,
 ];
 
 /// The player's town of 2026-12-09 grown to full under each rule.

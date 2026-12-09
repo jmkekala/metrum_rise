@@ -4128,6 +4128,14 @@ Rules that hold for both methods:
   under the strips, or before a street was removed) is in its root whole and never moves. A
   built parcel within the reach changes no root. One in land that no street reaches is in no
   root and is kept as saved (round C2).
+- **A lot cut at a landing** (`PARCEL-28`, [section 20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28),
+  as built in [20.29](#2029-as-built-round-p28)): a shop or a factory built on one free parcel of
+  the box split may take a lot, a built parcel that is only part of that free parcel. The kernel
+  needs no new rule for it: the leaf that holds the lot goes to the region step (9.2 (b)), and
+  the rest of the parcel comes back as free parcels of that region. The game keeps a lot only
+  when the block cut with it keeps every other free parcel to the bit and holds the rest in its
+  new free parcels; else the whole parcel is built. A lot released joins the free land beside it
+  in its leaf; all lots of a leaf released give that leaf's parcel back byte for byte.
 
 ### 9.1 Strips
 
@@ -4219,7 +4227,9 @@ root.
 ## 10. Joined plots
 
 A larger building may take several neighbouring free parcels (decision of 2026-12-04). A joined
-plot becomes one built parcel like any other.
+plot becomes one built parcel like any other. A joined plot is always taken whole: the lot of a
+landing ([section 20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28), rule 1) is cut only of
+a single free parcel.
 
 ### 10.1 Box split
 
@@ -6695,6 +6705,14 @@ candidate's edge, side and place are its attachment's by projection (18.2), not 
 street edge; a joined plot's candidate names the free key of the plot's first parcel, and at its
 minute the plot is found again by the asset's need; no block is ever stale (W2); the order gained
 a parcel's place along its edge, which is 0 for every lot.
+
+**As built (round P28, [20.29](#2029-as-built-round-p28)):** a shop or a factory on one free
+parcel stands on the lot `parcels::lot::landing_lot` cuts of it, when there is one and its pose
+stands on it: in step 1's scan, at step 4's minute (`landing_plot`), in a rejected project's
+alternative and in the proposed site's pose. At step 4 the book records the lot only when the
+kernel's trial stands (`ParcelBook::add_built_lot`: the block cut once with the lot, every other
+free parcel unchanged, the rest held); its cut is the block's, so a lot costs the one cut a
+landing costs. A refused trial resolves the spawn again on the whole parcel, as before.
 
 **A building removed** (clearance, demolition, expired compatibility, a road's take): the
 removal's `VacatedLot` path calls `ParcelBook::release(id)` for a built parcel: the record goes,
@@ -13847,8 +13865,8 @@ street side at a tight turn; parcel 82's diagonal left as fix A made it.
 
 ### 20.28 Design: a parcel cut at a landing (PARCEL-28)
 
-**Status (design round, 2026-12-09 night, branch `parcel-28-design`): designed and measured, not
-built; for the user's review.** Number 20.27 is kept for round S3's as-built section. The
+**Status (design round, 2026-12-09 night, branch `parcel-28-design`): designed and measured;
+built by round P28 ([20.29](#2029-as-built-round-p28)); for the user's review.** Number 20.27 is kept for round S3's as-built section. The
 measure is the ignored record `the_landing_cut_on_the_town` and
 `the_landing_cut_on_the_game_sets` (`simulation/parcels/frontage/tests/landing.rs`; run with
 `cargo test --lib the_landing_cut_on_the -- --ignored --nocapture`, `PARCEL_CITY_ROADS` naming
@@ -14079,6 +14097,109 @@ change):
   its scratch has grown; no extra block cut at a passing landing.
 - P28-7. The debug suite whole with zero failed; the Godot parcel tests headless; clippy equal
   to a baseline recorded at the branch point; no `missing_docs`.
+
+### 20.29 As built: round P28
+
+**Status (round P28, 2026-12-10 night, branch `parcel-28`): built, for the user's review.** The
+rule of 20.28 runs in the game for shops and factories that growth lands on one free parcel.
+
+**Where it lives.**
+
+- `simulation/parcels/lot.rs`: `landing_lot(whole, polygon, front, profile, need, scratch) ->
+  Result<bool, LotRefusal>`, rules 2 to 4 exactly (the cut rectangle by `rect_fit_room`, the low
+  end then the high end, the line 2 mm beyond the rectangle square to the frame, the tests in
+  the order of 20.28, the building's rectangle on the lot per end), writing the lot, its street
+  flags and the rest into the caller's `LotScratch`; `rest_in_parcels` and `lot_cut_stands`, the
+  trial's comparison. Its unit tests are one hand-made parcel per reason (`lot/tests.rs`).
+- The book (`book.rs`, `book/free.rs`): `add_built_lot` runs rule 6. The block is cut once with
+  the lot as the newest built parcel (`FreeBlocks::trial_lot`); when every other free parcel is
+  the polygon it was and the new ones hold the rest (`lot_cut_stands`), that cut becomes the
+  block's cache (`install_entry`) and the lot the built record; else nothing changes and the
+  call returns `None`. The landing costs one block cut whether the trial stands or not, as a
+  whole-parcel landing does (`after_built`).
+- Growth (`parcel_slot/growth.rs`): `landing_plot` is the one door to a landing's plot. It
+  takes `free_land_plot`'s plot and, under rule 1 (`AssetPlots::Shop` or `Industry`, one free
+  parcel), replaces it with the lot when `landing_lot` finds one and the building's pose stands
+  on it (`landing_pose`); else the whole parcel. The scan's single-parcel candidates,
+  `execute_parcel_spawn`, `parcel_spawn_alternative` and `free_land_pose` (the entrance
+  preview) all go through it, so candidate, execution and preview give the same lot and pose.
+  At execution a plot with a rest goes to `place_on_lot`; a refused trial finds the whole
+  parcel's plot again and places there (`place_on_parcel`, today's path).
+- Not changed: the kernel, the profiles, the save (a lot is an ordinary built parcel; the rest
+  comes back at every cut), joined plots, houses and row houses, authored sites, player
+  placement, `lot_verdicts.rs` (its diagnostic rows read the whole parcel) and the bridge's
+  calls of `free_land_plot`.
+
+**The record with the game's function** (`landing.rs`; `Rule::Lot` now calls `landing_lot`, and
+a new `Rule::LotTried` applies the trial the book applies; `trim` stays for the other rules).
+Shops, then factories:
+
+| Set | Whole | Lot | Cuts (low, high) | On a rest | Lot, after the trial | Trial refused |
+|---|---|---|---|---|---|---|
+| The user's town, shops | 8 | 10 | 1, 1 | 1 | 10 | 0 |
+| The town with bends, shops | 172 | 199 | 26, 1 | 0 | 199 | 0 |
+| The benchmark city, shops | 9,314 | 11,505 | 2,068, 0 | 122 | 11,502 | 4 |
+| The town with bends, factories | 10 | 10 | 0, 0 | 0 | 10 | 0 |
+| The benchmark city, factories | 566 | 567 | 14, 0 | 1 | 567 | 0 |
+
+The `Whole` and `Lot` lines are the design round's to the character (bar P28-3 met exactly).
+Under `LotTried` rest lost and rest in part are 0 on every set, and land in no parcel after a
+single release is 0 on every set and land use the rule covers (the user's town's houses keep
+their 1, a whole-parcel case outside rule 1). Others moved is 0 on every set but two: the
+benchmark city's shops 6, every one a whole-parcel landing on a free parcel of a rest's region
+(the caveat of section 9 and risk 3 of 20.28: a later landing that is not cut, or not a shop,
+reshapes the rest's other parcel); and the user's town's factories 1, which is today's (the
+`Whole` line has it too). The trial refused 4 of 2,066 cuts on the city and none elsewhere.
+On the town with bends a kiosk's first landing on each of 173 shop parcels finds a lot on 33;
+no room 118, not two pieces 1, not square 6, the rest no parcel 12, the lot no parcel 3,
+the building off its lot 0 (`landing_flow.rs`).
+
+**Tests in the game's flow** (each fails at the branch point): `parcel_slot/lot_tests.rs` on the
+painted town (`painted_town`): a kiosk on the shop parcel at block `(100, -100)` stands on the
+lot `[97328,397239] [120680,397239] [120680,457000] [97328,457000]` with an 8-vertex rest; the
+lots released join and give the free cut back in both orders; a save and load of a town with
+lots equals the live state; a level change on a lot follows today's rule; a refused trial (a
+test hook) lands on the whole parcel; the same hour on 1 and 8 workers. The game's fixtures
+have no parcel wide enough for two lots, so the second cut and the join are shown on the
+user's town's widest shop parcel (114 m) by the book's own cut (`frontage/tests/landing_flow.rs`):
+a lot at the low end, a second at the rest's high end, both trials standing, either release
+order back to the free cut's parcels and keys.
+
+**Cost.** The scan's counters on the benchmark city (`generated_shop_scan_record_...` and
+`generated_factory_scan_record_...`), before and after: shops 1,827 parcels, 7,308 assets tried
+and 7,308 poses both times, now with 7,308 lots asked of which 1,028 poses stand on a lot;
+factories 2,248, 4,496 and 4,496 both times, 4,496 lots asked, 32 on a lot. Every shop or
+factory pose asks one lot, so the lot work is one call per pose already placed. The counters
+show the repeat 20.28 foresaw: the kiosk and the barber share the cut rectangle (both under the
+profile's 23.35 x 32.5 m), so about one shop lot in four repeats the parcel's last; the
+one-entry (cut rectangle, lot) cache is not built in this round (left for a later one, since
+the building test per end makes the cached lot depend on the building). The junction tally
+moved by the poses on lots: pharmacies placed 1,176 to 1,174, groceries 637 to 638 (refused at
+the junction 15 to 14); factories unchanged. Bound: per lot asked one
+rectangle fit on the parcel and per end tried one clip (`O(n log n + n^2)` for the parcel's `n`
+vertices) and three rectangle fits on the pieces; the trial is the one block cut a landing
+already costs plus `O((F + G) log F)` over the block's free parcels. The lot function allocates
+nothing once its scratch has grown except the clip's result (`cut_along_line` returns its
+pieces as new rings, section 8.4, outside this round's scope): bar P28-6's "no allocation" is
+not met to the letter.
+
+**Moved expectations.** `growth_tests::plot_now` and `shop_tests::junction_tally_on` read the
+landing's plot through `landing_plot` (a shop's pose is on its lot now). No pinned digest,
+price list or hash moved: the debug suite passes whole (4,227 passed, 0 failed, 365 ignored),
+and houses, row houses and the cell zoning take no lot (bar P28-5).
+
+**Decided under the user's delegation, 2026-12-10 night, for review.**
+
+1. A lot is kept only when the building's pose stands on it; else the landing takes the whole
+   parcel (the smallest rule: no new candidate kind).
+2. The building's rectangle is tested per end (an end whose lot does not hold the building is
+   refused and the other end tried), as the record's `trim` measured it.
+3. `Rule::LotTried` added to the record beside `Lot`, so the trial's numbers are measured by
+   the record and not only by the game.
+4. A test-only hook (`BookTestHooks::refuse_lots`) forces a refused trial; no runtime switch.
+5. Others moved 6 on the city is reported, not fixed: the trial guards cuts, and a whole-parcel
+   landing on a rest's region behaves as every region landing does today (section 9). A fix
+   would be the trial at every landing on a region parcel, a design change for the user.
 
 ---
 
