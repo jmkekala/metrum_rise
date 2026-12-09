@@ -228,9 +228,58 @@ pub fn ladder(
         .chain((line + 1..=top).map(move |step| PlotForm::new(side, longer, step)))
 }
 
+/// The most rungs of a court plot's ladder ([`court_ladder`]).
+pub const COURT_LADDER_RUNGS: usize = 5;
+/// The forms a court plot (a shop's or a factory's, round P13t) may take: the right side's
+/// forms, every walk and step; [`PlotForm::index`]` / 2` is below it.
+pub const COURT_FORMS: usize = PlotForm::COUNT / 2;
+
+/// The ladder of a court plot (a shop's or a factory's, `docs/parcels.md` section 21.4, round
+/// P13t), in order, the first that the site's ramp and support tests pass taken: today's layout
+/// (each aisle its car Driveway, the dock lane its freight gate, the setback run 3,750); for a
+/// building with one dock, its cars joined to the truck's gate at the same run, then at each
+/// longer run, 2 m at a time; for one without, each longer run with its own Driveways. A form
+/// is the house's of the right side: [`Walk::Joined`] the one gate, the step the run's. Every
+/// rung's recipe rectangle is `R`'s width, deeper or as deep as the rung before; the caller
+/// skips the rungs deeper than the parcel's depth's room. At most [`COURT_LADDER_RUNGS`]; O(1).
+pub fn court_ladder(docked: bool) -> [Option<PlotForm>; COURT_LADDER_RUNGS] {
+    let walk = if docked { Walk::Joined } else { Walk::Own };
+    let first = docked as u8;
+    std::array::from_fn(|k| {
+        let k = k as u8;
+        match k {
+            0 => Some(PlotForm::new(DriveSide::Right, Walk::Own, 0)),
+            _ if k - first <= MAX_GAP_STEP => {
+                Some(PlotForm::new(DriveSide::Right, walk, k - first))
+            }
+            _ => None,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_court_ladder_is_fixed_and_bounded() {
+        let rungs = |docked| -> Vec<(Walk, i64)> {
+            (court_ladder(docked).into_iter().flatten())
+                .map(|f| (f.walk(), f.gap_mm()))
+                .collect()
+        };
+        use Walk::{Joined as J, Own as O};
+        assert_eq!(
+            rungs(true),
+            [(O, 6_000), (J, 6_000), (J, 8_000), (J, 10_000), (J, 12_000)]
+        );
+        assert_eq!(rungs(false), [(O, 6_000), (O, 8_000), (O, 10_000), (O, 12_000)]);
+        for docked in [false, true] {
+            let first = court_ladder(docked)[0].unwrap();
+            assert_eq!(first.byte(), 0, "the first rung reads as round P13e2's byte");
+            assert!(court_ladder(docked).iter().flatten().all(|f| f.side() == DriveSide::Right));
+        }
+    }
 
     #[test]
     fn a_form_round_trips_its_byte_and_the_old_bytes_read_as_the_own_walk_at_six_metres() {

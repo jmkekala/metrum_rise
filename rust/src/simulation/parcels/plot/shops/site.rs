@@ -42,7 +42,8 @@ impl ShopLayout {
         let lot = site_lot(&need);
         let inward = local_dir(&need, [0, 1]);
         let docked = self.lane().is_some();
-        let aisles = self.aisles();
+        // with one gate (round P13t) the aisles have no Driveway: the cars come in by the lane's
+        let aisles = if self.joined() { 0 } else { self.aisles() };
         let mut anchors = Vec::with_capacity(
             1 + usize::from(aisles) + usize::from(self.places()) + 2 * usize::from(docked),
         );
@@ -75,14 +76,11 @@ impl ShopLayout {
             let forward = local_dir(&need, [sign, 0]);
             let size = (super::super::PLACE_WIDTH_MM, Some(PLACE_LENGTH_MM));
             let p = self.local_m(at);
-            anchors.push(site_anchor(
-                AnchorType::Parking,
-                "",
-                p,
-                forward,
-                size,
-                "car",
-            ));
+            let mut place = site_anchor(AnchorType::Parking, "", p, forward, size, "car");
+            if let Some(route) = self.route_in(i) {
+                place.route_in = route.iter().map(|&at| self.local_m(at)).collect();
+            }
+            anchors.push(place);
         }
         if let Some(at) = self.bay_anchor() {
             let size = (BAY_WIDTH_MM, Some(BAY_LENGTH_MM));
@@ -109,7 +107,10 @@ impl ShopLayout {
                 (first_place + u32::from(i), way)
             })
             .collect();
-        let mut door_way = way(&self.door_way());
+        let mut door_way = match self.lane_way() {
+            Some(rest) => way(&[self.door_way().as_slice(), &rest].concat()),
+            None => way(&self.door_way()),
+        };
         if let Some(first) = door_way.first_mut() {
             *first = door;
         }

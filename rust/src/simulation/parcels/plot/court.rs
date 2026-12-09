@@ -13,23 +13,41 @@
 use super::inputs::turn;
 use super::shops::{AISLE_MM, COLUMN_MM, FRONT_ROOM_MM, LANE_GAP_MM, LANE_MM, ROWS_MAX};
 use super::shops::{SETBACK_RUN_MM, ShopSurface};
-use super::{PLACE_WIDTH_MM, WALK_WIDTH_MM};
+use super::{GAP_STEP_MM, PLACE_WIDTH_MM, PlotForm, WALK_WIDTH_MM};
 use crate::assets::asset::PlotNeed;
 use crate::assets::{Anchor, AnchorType, SiteSurface, SiteSurfaceMaterial};
+
+// How far off the lane's middle a car of a court with one gate turns into the cross aisle,
+// toward the court: its turning square's half (2,425) less the lane's half (2,250) is 175, so
+// the square stays on the lane and the cross aisle, never on the land beyond the lane.
+const TURN_OFFSET_MM: i64 = 250;
 
 // `ceil(x / y)` for positive integers.
 pub(super) fn ceil_div(x: i64, y: i64) -> i64 {
     (x + y - 1) / y
 }
 
-/// A court placed in `R`: its left edge, its columns and rows, and the front gap `Fs` (from
-/// `R`'s street line to the building's front face) its rows end before.
+/// A court placed in `R`: its left edge, its columns and rows, the front gap `Fs` (from `R`'s
+/// street line to the building's front face) its rows end before, the setback run of its form,
+/// and, for a form with one gate (round P13t), the dock lane's middle `a` its cars come in by.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Court {
     pub(super) left: i64,
     pub(super) columns: u8,
     pub(super) rows: u8,
     pub(super) front_gap: i64,
+    /// The setback run: the ramps' length from the street line to the pad ([`SETBACK_RUN_MM`]
+    /// at a form's least step).
+    pub(super) run: i64,
+    /// One gate: the lane's middle `a`; the cross aisle joins it to the court's aisles, which
+    /// have no Driveway of their own. `None`: each aisle has its car Driveway on the street.
+    pub(super) lane: Option<i64>,
+}
+
+/// The setback run of a court plot's form (round P13t): [`SETBACK_RUN_MM`] and
+/// `GAP_STEP_MM` more a step. O(1).
+pub(super) fn form_run(form: PlotForm) -> i64 {
+    SETBACK_RUN_MM + GAP_STEP_MM * i64::from(form.step())
 }
 
 /// Step 1: `c = ceil(m / ROWS_MAX)` columns, `r = ceil(m / c)` rows, for `m >= 1` places. O(1).
@@ -40,12 +58,19 @@ pub(super) fn court_size(places: u8) -> (i64, i64) {
 }
 
 /// A court's width, `5,000 c + 6,000 ceil(c / 2)`, and depth, the setback run, the rows and the
-/// front room. O(1).
+/// front room, at the least run of the first rung ([`court_depth`] at any form). O(1).
 pub(super) fn court_extent(columns: i64, rows: i64) -> (i64, i64) {
     (
         COLUMN_MM * columns + AISLE_MM * ceil_div(columns, 2),
         SETBACK_RUN_MM + PLACE_WIDTH_MM * rows + FRONT_ROOM_MM,
     )
+}
+
+/// A court's depth in a form (round P13t): the form's setback run, the cross aisle (6,000)
+/// with one gate, the rows and the front room; [`court_extent`]'s at the first rung. O(1).
+pub(super) fn court_depth(rows: i64, form: PlotForm, joined: bool) -> i64 {
+    let cross = if joined { AISLE_MM } else { 0 };
+    form_run(form) + cross + PLACE_WIDTH_MM * rows + FRONT_ROOM_MM
 }
 
 /// Step 3's rule across, from the box's left end (`x = a - p0`): with a loading door on the
@@ -99,22 +124,60 @@ impl Court {
         self.columns.div_ceil(2)
     }
 
-    /// Aisle `g` across the whole depth it is paved: `[a0, 0, a0 + 6,000, Fs]`. O(1).
+    /// Aisle `g` across the whole depth it is paved: `[a0, 0, a0 + 6,000, Fs]`; with one gate
+    /// from the cross aisle's back, `run + 6,000`. O(1).
     pub(super) fn aisle(&self, g: u8) -> [i64; 4] {
         let (x, _) = self.group_of(2 * g);
-        [x + COLUMN_MM, 0, x + COLUMN_MM + AISLE_MM, self.front_gap]
+        let b0 = if self.lane.is_some() { self.run + AISLE_MM } else { 0 };
+        self.flip([x + COLUMN_MM, b0, x + COLUMN_MM + AISLE_MM, self.front_gap])
+    }
+
+    // With one gate and the lane on the court's left, the court is laid mirrored (round P13t):
+    // its groups then run from the lane outward on either side, a last odd group's aisle next to
+    // the lane, so the aisle farthest from the gate, and the cross aisle to it, stand as near
+    // the gate as the court allows. `r` reflected about the court's middle when so. O(1).
+    fn flip(&self, r: [i64; 4]) -> [i64; 4] {
+        if self.lane.is_some_and(|lane| lane < self.left) {
+            let [c0, _, c1, _] = self.extent();
+            [c0 + c1 - r[2], r[1], c0 + c1 - r[0], r[3]]
+        } else {
+            r
+        }
+    }
+
+    /// With one gate, the cross aisle: `[a0, run, a1, run + 6,000]` on the pad, from the lane's
+    /// side nearest the court (`LANE_MM` wide, centred on its middle) to the far side of the
+    /// aisle farthest from it; `None` with a Driveway an aisle. O(aisles).
+    pub(super) fn cross_aisle(&self) -> Option<[i64; 4]> {
+        let lane = self.lane?;
+        let aisles = (0..self.aisles()).map(|g| self.aisle(g));
+        let (a0, a1) = if lane < self.left {
+            (lane + LANE_MM / 2, aisles.map(|a| a[2]).max()?)
+        } else {
+            (aisles.map(|a| a[0]).min()?, lane - LANE_MM / 2)
+        };
+        Some([a0, self.run, a1, self.run + AISLE_MM])
+    }
+
+    // With one gate, the cross aisle's middle line `b` and the point a car turns at in the lane:
+    // `TURN_OFFSET_MM` off the lane's middle toward the court, so the car's turning square
+    // (4,850) stays on the lane and the cross aisle (the lane is 4,500 wide).
+    fn lane_turn(&self) -> Option<[i64; 2]> {
+        let lane = self.lane?;
+        let toward = if lane < self.left { 1 } else { -1 };
+        Some([lane + toward * TURN_OFFSET_MM, self.run + AISLE_MM / 2])
     }
 
     /// Column `k` of places: `[a0, first row, a0 + 5,000, Fs - FRONT_ROOM]`. O(1).
     pub(super) fn column(&self, k: u8) -> [i64; 4] {
         let (x, right) = self.group_of(k);
         let a0 = if right { x + COLUMN_MM + AISLE_MM } else { x };
-        [
+        self.flip([
             a0,
             self.first_row(),
             a0 + COLUMN_MM,
             self.front_gap - FRONT_ROOM_MM,
-        ]
+        ])
     }
 
     /// Place `i`: column `i / r`, row `i % r` counted from the building outward; `(rect,
@@ -140,7 +203,7 @@ impl Court {
     }
 
     /// Aisle `g`'s car Driveway: on `b = 0` at the aisle's middle, pointing in, 6,000 wide;
-    /// `([a, b], width)`. O(1).
+    /// `([a, b], width)`. A form with one gate lays none (its caller's choice). O(1).
     pub(super) fn driveway(&self, g: u8) -> ([i64; 2], i64) {
         let [a0, _, a1, _] = self.aisle(g);
         ([(a0 + a1) / 2, 0], AISLE_MM)
@@ -155,11 +218,12 @@ impl Court {
     }
 
     /// The court's paving (step 7) in a fixed order, passed to `push(rect, material, setback,
-    /// name)`: each aisle (asphalt, a setback surface over `b in [0, RUN]`, on the pad over
-    /// `[RUN, Fs - 1,200]`); each column (asphalt on the pad from its first row to `Fs -
-    /// 1,200`); the front path (concrete on the pad, `b in [Fs - 1,200, Fs]`, over the court's
-    /// width and on to the door's walk); the porch (concrete, 1,200 wide, from the face to a
-    /// door standing behind it). O(columns).
+    /// name)`: each aisle (asphalt, a setback surface over `b in [0, run]`, on the pad over
+    /// `[run, Fs - 1,200]`; with one gate the cross aisle first, asphalt on the pad, and each
+    /// aisle on the pad from its back); each column (asphalt on the pad from its first row to
+    /// `Fs - 1,200`); the front path (concrete on the pad, `b in [Fs - 1,200, Fs]`, over the
+    /// court's width and on to the door's walk); the porch (concrete, 1,200 wide, from the face
+    /// to a door standing behind it). O(columns).
     pub(super) fn paving(
         &self,
         door: [i64; 2],
@@ -168,10 +232,15 @@ impl Court {
         use SiteSurfaceMaterial::{Asphalt, Concrete};
         let fs = self.front_gap;
         let path = fs - WALK_WIDTH_MM;
+        if let Some(cross) = self.cross_aisle() {
+            push(cross, Asphalt, false, "cross aisle");
+        }
         for g in 0..self.aisles() {
-            let [a0, _, a1, _] = self.aisle(g);
-            push([a0, 0, a1, SETBACK_RUN_MM], Asphalt, true, "aisle");
-            push([a0, SETBACK_RUN_MM, a1, path], Asphalt, false, "aisle pad");
+            let [a0, b0, a1, _] = self.aisle(g);
+            if self.lane.is_none() {
+                push([a0, 0, a1, self.run], Asphalt, true, "aisle");
+            }
+            push([a0, b0.max(self.run), a1, path], Asphalt, false, "aisle pad");
         }
         for k in 0..self.columns {
             let [a0, b0, a1, _] = self.column(k);
@@ -190,11 +259,33 @@ impl Court {
 
     /// The door way (step 8), made, not searched: the door, the front path's middle line `Fs -
     /// 600` at the door's `a`, the same line at the middle of the aisle nearest the door, and
-    /// that aisle's middle on `b = 0`. O(aisles).
+    /// that aisle's middle on `b = 0`; with one gate, on the cross aisle's middle line, the way
+    /// going on by [`Court::lane_way`]. O(aisles).
     pub(super) fn door_way(&self, door: [i64; 2]) -> [[i64; 2]; 4] {
         let mid = self.door_aisle_middle(door[0]);
         let path = self.front_gap - WALK_WIDTH_MM / 2;
-        [door, [door[0], path], [mid, path], [mid, 0]]
+        let end = self.lane_turn().map_or(0, |[_, b]| b);
+        [door, [door[0], path], [mid, path], [mid, end]]
+    }
+
+    /// With one gate, the rest of the door way: along the cross aisle to the lane's turning
+    /// point and down the lane to `b = 0`. O(1).
+    pub(super) fn lane_way(&self) -> Option<[[i64; 2]; 2]> {
+        let [a, b] = self.lane_turn()?;
+        Some([[a, b], [a, 0]])
+    }
+
+    /// With one gate, place `i`'s own route in (`PARK-26`), the waypoints between its gate's road
+    /// connection and its stop: the lane's turning point, the cross aisle's middle line at its
+    /// aisle's middle, the aisle point at the place's middle `b` (the place's entry edge 3,000
+    /// beside it). Every bend is square, its car's turning square (4,850) on paving: the lane
+    /// and the cross aisle, the cross aisle and the aisle, the aisle (and the front path for
+    /// the row at the face). `None` with a Driveway an aisle. O(1).
+    pub(super) fn route_in(&self, i: u8) -> Option<[[i64; 2]; 3]> {
+        let turn = self.lane_turn()?;
+        let ([_, b0, _, b1], g) = self.place(i);
+        let mid = self.driveway(g).0[0];
+        Some([turn, [mid, turn[1]], [mid, (b0 + b1) / 2]])
     }
 
     /// The stop way of place `i` (step 8), the stop first and the door last: the place's

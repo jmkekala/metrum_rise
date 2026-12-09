@@ -7,12 +7,12 @@
 //! the entrance valid, the ways inside the lot; the freight gate's junction rule at growth's
 //! legality test.
 
-use super::ParcelSlotRejection;
 use super::plot_tests::{check_generated_plot, place_generated};
 use super::tests::{BARBER, GROCERY, KIOSK, PHARMACY, slope_street};
+use super::{Forced, ParcelSlotRejection};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::plot::{AssetPlots, PlotChoice};
+use crate::simulation::parcels::plot::{AssetPlots, DriveSide, PlotChoice, PlotForm, Walk};
 use godot::prelude::Vector2;
 
 /// Every shop of the frozen test pack.
@@ -21,18 +21,106 @@ const SHOPS: [&str; 4] = [KIOSK, BARBER, PHARMACY, GROCERY];
 // Places the shop `asset` on the slope street's commercial-low land and checks it; `Ok` with
 // its places and docks, else the refusal's name.
 fn on_slope(asset: &str, gradient: Vector2) -> Result<(usize, usize), String> {
+    court_on_slope(asset, LandUse::CommercialLow, gradient, Forced::default())
+        .map(|(places, docks, _)| (places, docks))
+}
+
+// Places the shop or factory `asset` on the slope street's land of `land_use` with what `force`
+// forces of its form (round P13t), and checks it (`check_generated_plot`: every place by the lot
+// proof, every dock by the dock proof, the entrance, the ways inside the lot); `Ok` with its
+// places, docks and the form it stands in, else the refusal's name.
+pub(super) fn court_on_slope(
+    asset: &str,
+    land_use: LandUse,
+    gradient: Vector2,
+    force: Forced,
+) -> Result<(usize, usize, PlotForm), String> {
     let mut core = slope_street(gradient, asset);
-    let index = place_generated(&mut core, asset, LandUse::CommercialLow, Default::default())?;
+    let index = place_generated(&mut core, asset, land_use, force)?;
     let name = format!("{asset} {gradient:?}");
     let places = check_generated_plot(&core, index, &name);
-    assert_eq!(
-        core.allocator.buildings[index].plot_choice,
-        Some(PlotChoice::NONE),
-        "{name}: a shop keeps the byte 0"
-    );
+    let form = (core.allocator.buildings[index].plot_choice)
+        .and_then(PlotChoice::court_form)
+        .unwrap_or_else(|| panic!("{name}: a court plot's form"));
     let site = core.allocator.site_of(index).unwrap();
     let docks = crate::simulation::parking::lots::dock_anchor_count(&site.anchors);
-    Ok((places, docks))
+    Ok((places, docks, form))
+}
+
+// The steepest whole per cent up to `most` that `verdict` passes, by bisection, with the next
+// grade's verdict.
+fn steepest<T>(most: u32, verdict: impl Fn(u32) -> Result<T, String>) -> (u32, Result<T, String>) {
+    let (mut lo, mut hi) = (0u32, most + 1);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if verdict(mid).is_ok() {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo, verdict(lo + 1))
+}
+
+/// The record of round P13t (`docs/parcels.md` section 21.4): for each of `assets` on
+/// `land_use`, each single form it takes (the gates' walk, the setback run's step) and the
+/// ladder, the steepest whole per cent along the street and rising and falling across it, the
+/// next grade's refusal, the form the ladder takes at its limit, and each form's recipe
+/// rectangle's depth. Prints one line a form.
+pub(super) fn court_form_record(assets: &[&str], land_use: LandUse) {
+    for &asset in assets {
+        let core = slope_street(Vector2::ZERO, asset);
+        let plots = parcel_need_plots(&core, asset, land_use);
+        let need = |(walk, step)| {
+            plots.layout_need(PlotChoice::court(PlotForm::new(DriveSide::Right, walk, step)))
+        };
+        let forces = (0..4u8)
+            .flat_map(|step| [(Walk::Own, step), (Walk::Joined, step)])
+            .filter(|&only| need(only).is_some())
+            .map(Some)
+            .chain([None]);
+        for only in forces {
+            let force = Forced {
+                only,
+                ..Forced::default()
+            };
+            let depth = only.map(|only| need(only).unwrap().depth);
+            let mut line = format!("P13T {asset} {only:?} depth {depth:?}:");
+            for (name, direction) in [
+                ("along", Vector2::new(1.0, 0.0)),
+                ("rising", Vector2::new(0.0, 1.0)),
+                ("falling", Vector2::new(0.0, -1.0)),
+            ] {
+                let verdict = |percent: u32| {
+                    court_on_slope(asset, land_use, direction * (percent as f32 / 100.0), force)
+                };
+                // the fixture's street itself is refused steeper than 33 % along it
+                let most = if name == "along" { 33 } else { 50 };
+                let (lo, next) = steepest(most, verdict);
+                let form = verdict(lo).ok().map(|(.., form)| (form.walk(), form.step()));
+                let next = next.err().unwrap_or_default();
+                line += &format!(" {name} {lo} % {form:?} (next: {next});");
+            }
+            eprintln!("{line}");
+        }
+    }
+}
+
+// The generated plots of `asset` on `land_use`.
+fn parcel_need_plots<'a>(core: &'a SimCore, asset: &str, land_use: LandUse) -> &'a AssetPlots {
+    match super::parcel_need(core.allocator.registry.get(asset).unwrap(), land_use) {
+        Some(super::ParcelNeed::Generated(plots)) => plots,
+        _ => panic!("{asset}: a generated plot"),
+    }
+}
+
+/// The record of round P13t for the shops: [`court_form_record`].
+///
+/// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::shop_tests::shop_form_record --exact --ignored --nocapture`
+#[test]
+#[ignore = "PARCEL-13 P13t record of the shops' forms on slopes"]
+fn shop_form_record() {
+    court_form_record(&SHOPS, LandUse::CommercialLow);
 }
 
 /// Every shop of the pack is served by the shop recipe (its plot made at registration) and,
@@ -70,43 +158,110 @@ fn every_shop_stands_on_a_generated_plot_flat() {
     }
 }
 
-// The steepest grades (per cent) each shop takes on a generated plot, along the street and
-// across it (rising and falling alike); the next grade is refused by the setback ramp. Found by
-// `generated_shop_slope_record` (2026-12-08); against the authored lots' (18.3, `tests.rs`):
-// kiosk 25 and 40, barber 15 and 35, pharmacy 11 and 30, grocery 18 and 25. Along the street
-// every shop loses: its aisles' and lane's setback ramps, 3.75 m long, meet the climbing road at
-// heights as far apart as the ramps stand, and one pad serves them all (`docs/parcels.md`
-// 21.16).
-const LIMITS: [(&str, u32, u32); 4] = [
-    (KIOSK, 11, 38),
-    (BARBER, 11, 34),
-    (PHARMACY, 4, 30),
-    (GROCERY, 2, 30),
+// A court plot's limits on the slope fixture (round P13t): along the street, the steepest whole
+// per cent, the form the ladder takes there (the gates' walk, the run's step) and the next
+// grade's refusal; across it (rising and falling alike), the same.
+pub(super) type CourtLimits = (&'static str, (u32, Walk, u8, &'static str), (u32, &'static str));
+
+const RAMP: &str = "SetbackRampTooSteep";
+const TIE_IN: &str = "SiteSupportTieInInvalid";
+
+// The steepest grades (per cent) each shop takes on a generated plot with its ladder (round
+// P13t), along the street and across it, found by `shop_form_record` (2026-12-09); before the
+// ladder (round P13e2) kiosk 11 and 38, barber 11 and 34, pharmacy 4 and 30, grocery 2 and 30;
+// the authored lots' (18.3, `tests.rs`) kiosk 25 and 40, barber 15 and 35, pharmacy 11 and 30,
+// grocery 18 and 25. Along the street the undocked shops take the longest run (9.75 m) with
+// their own Driveway, the docked ones one gate at it; across, the first rung, as before.
+const LIMITS: [CourtLimits; 4] = [
+    (KIOSK, (31, Walk::Own, 3, RAMP), (38, RAMP)),
+    (BARBER, (31, Walk::Own, 3, RAMP), (34, RAMP)),
+    (PHARMACY, (30, Walk::Joined, 3, RAMP), (30, RAMP)),
+    (GROCERY, (19, Walk::Joined, 3, RAMP), (30, TIE_IN)),
 ];
 
-/// Bar P13e2-2 on slopes: every shop of the pack stands on its generated plot at its recorded
-/// limit along the street and across it (rising and falling), its places and docks proven, a
-/// valid entrance and its ways inside the lot; one grade steeper is refused.
+/// Bar P13t-1 (and P13e2-2 on slopes): every shop of the pack stands on its generated plot at
+/// its recorded limit along the street with the ladder's form there, and across it (rising and
+/// falling) on its first rung, its places and docks proven by the lot proof and the dock proof,
+/// a valid entrance and its ways inside the lot; one grade steeper is refused.
 #[test]
 fn every_shop_stands_on_its_slopes_and_is_refused_steeper() {
     assert_eq!(LIMITS.len(), SHOPS.len());
-    for (asset, along, across) in LIMITS {
-        for (name, direction, limit) in [
-            ("along", Vector2::new(1.0, 0.0), along),
-            ("rising across", Vector2::new(0.0, 1.0), across),
-            ("falling across", Vector2::new(0.0, -1.0), across),
+    check_limits(&LIMITS, LandUse::CommercialLow);
+}
+
+// The limits of `limits` on `land_use`'s land of the slope fixture, with the ladder (see
+// `CourtLimits`).
+pub(super) fn check_limits(limits: &[CourtLimits], land_use: LandUse) {
+    for &(asset, (along, walk, step, along_next), (across, across_next)) in limits {
+        let first = (Walk::Own, 0);
+        for (name, direction, limit, form, next) in [
+            ("along", Vector2::new(1.0, 0.0), along, (walk, step), along_next),
+            ("rising across", Vector2::new(0.0, 1.0), across, first, across_next),
+            ("falling across", Vector2::new(0.0, -1.0), across, first, across_next),
         ] {
-            let grade = |percent: u32| direction * (percent as f32 / 100.0);
-            assert!(
-                on_slope(asset, grade(limit)).is_ok(),
-                "{asset} {name} {limit} %"
+            let at = |percent: u32| {
+                let grade = direction * (percent as f32 / 100.0);
+                court_on_slope(asset, land_use, grade, Forced::default())
+            };
+            let taken = at(limit).unwrap_or_else(|why| panic!("{asset} {name} {limit} %: {why}"));
+            assert_eq!(
+                (taken.2.walk(), taken.2.step()),
+                form,
+                "{asset} {name} {limit} %: the ladder's form"
             );
             assert_eq!(
-                on_slope(asset, grade(limit + 1)),
-                Err("SetbackRampTooSteep".to_owned()),
+                at(limit + 1).map(|_| ()),
+                Err(next.to_owned()),
                 "{asset} {name} {} %",
                 limit + 1
             );
+        }
+    }
+}
+
+/// Bars P13t-2 and P13t-3: every rung of each shop's ladder stands on a flat parcel, each place
+/// proven by the lot proof, the dock by the dock proof, the entrance valid and the ways inside
+/// the lot, with the first rung's places and docks; every rung is as wide as the first and as
+/// deep or deeper than the one before, and the first is round P13e2's layout (byte 0).
+#[test]
+fn every_rung_of_every_shop_stands_flat() {
+    check_rungs_flat(&SHOPS, LandUse::CommercialLow, &[]);
+}
+
+// `every_rung_of_every_shop_stands_flat` for `assets` on `land_use`'s land; the rungs `unheld`
+// (asset, walk, step) are deeper than the fixture's parcel holds and refused `NoFit`.
+pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&str, Walk, u8)]) {
+    use crate::simulation::parcels::plot::court_ladder;
+    for &asset in assets {
+        let core = slope_street(Vector2::ZERO, asset);
+        let plots = parcel_need_plots(&core, asset, land_use);
+        let docked = match plots {
+            AssetPlots::Shop(shop) => shop.docked(),
+            AssetPlots::Industry(factory) => factory.docked(),
+            AssetPlots::House(_) => unreachable!(),
+        };
+        let first = court_on_slope(asset, land_use, Vector2::ZERO, Forced::default())
+            .unwrap_or_else(|why| panic!("{asset}: {why}"));
+        assert_eq!(first.2, PlotForm::of_side(DriveSide::Right), "{asset}: flat at its first rung");
+        let mut depth = 0;
+        for form in court_ladder(docked).into_iter().flatten() {
+            let need = plots.layout_need(PlotChoice::court(form)).unwrap();
+            assert_eq!(need.width, plots.need().width, "{asset} {form:?}: no wider");
+            assert!(need.depth >= depth, "{asset} {form:?}: no shallower than the rung before");
+            depth = need.depth;
+            let force = Forced {
+                only: Some((form.walk(), form.step())),
+                ..Forced::default()
+            };
+            let placed = court_on_slope(asset, land_use, Vector2::ZERO, force);
+            if unheld.contains(&(asset, form.walk(), form.step())) {
+                assert_eq!(placed.map(|_| ()), Err("NoFit".to_owned()), "{asset} {form:?}");
+                continue;
+            }
+            let (places, docks, taken) =
+                placed.unwrap_or_else(|why| panic!("{asset} {form:?}: {why}"));
+            assert_eq!(taken, form, "{asset}");
+            assert_eq!((places, docks), (first.0, first.1), "{asset} {form:?}");
         }
     }
 }
@@ -272,3 +427,4 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
         eprintln!("P13E2 junction: corner at x {x}: {corner:?}");
     }
 }
+

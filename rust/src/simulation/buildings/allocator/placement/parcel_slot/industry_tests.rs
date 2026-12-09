@@ -12,7 +12,8 @@ use super::shop_tests::junction_tally_on;
 use super::tests::{FOOD, MACHINERY, slope_street};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::plot::{AssetPlots, PlotChoice};
+use super::shop_tests::CourtLimits;
+use crate::simulation::parcels::plot::{AssetPlots, PlotChoice, Walk};
 use godot::prelude::Vector2;
 
 /// Both factories of the frozen test pack.
@@ -26,7 +27,8 @@ fn on_slope(asset: &str, gradient: Vector2) -> Result<(usize, usize), String> {
     Ok(checked(&core, index, &format!("{asset} {gradient:?}")))
 }
 
-// `check_generated_plot` on the factory `index` with the byte 0 kept; its places and docks.
+// `check_generated_plot` on the factory `index` with the byte 0 kept (flat: the first rung);
+// its places and docks.
 fn checked(core: &SimCore, index: usize, name: &str) -> (usize, usize) {
     let places = check_generated_plot(core, index, name);
     assert_eq!(
@@ -71,39 +73,36 @@ fn every_factory_stands_on_a_generated_plot_flat() {
     }
 }
 
-// The steepest grades (per cent) each factory takes on a generated plot, along the street and
-// across it (rising and falling alike); the next grade is refused by the setback ramp. Found by
-// `generated_factory_slope_record` (2026-12-09); against the authored lots' (18.3, `tests.rs`):
-// machinery 15 and 30, food 11 and 30. Along the street both lose most: the court's aisle and the
-// truck lane are setback ramps of 3.75 m that meet the climbing road 26.25 m (machinery) and
-// 33.65 m (food) apart, and one pad serves both, the docked shops' cause (`docs/parcels.md`
-// 21.16 and 21.17).
-const LIMITS: [(&str, u32, u32); 2] = [(MACHINERY, 2, 29), (FOOD, 1, 28)];
+// The steepest grades (per cent) each factory takes on a generated plot with its ladder (round
+// P13t), along the street and across it, found by `factory_form_record` (2026-12-09); before the
+// ladder (round P13g2) machinery 2 and 29, food 1 and 28; the authored lots' (18.3, `tests.rs`)
+// machinery 15 and 30, food 11 and 30. Along the street both take one gate, the truck's, the
+// food factory at a run of 7.75 m (its 9.75 m rung is deeper than the fixture's parcel).
+const LIMITS: [CourtLimits; 2] = [
+    (MACHINERY, (25, Walk::Joined, 3, RAMP), (29, RAMP)),
+    (FOOD, (16, Walk::Joined, 2, RAMP), (28, TIE_IN)),
+];
+const RAMP: &str = "SetbackRampTooSteep";
+const TIE_IN: &str = "SiteSupportTieInInvalid";
 
-/// Bar P13g2-2 on slopes: both factories stand on their generated plots at their recorded
-/// limits along the street and across it (rising and falling), places and dock proven, a valid
-/// entrance and the ways inside the lot; one grade steeper is refused.
+/// Bar P13t-1 (and P13g2-2 on slopes): both factories stand on their generated plots at their
+/// recorded limits along the street with the ladder's form there, and across it (rising and
+/// falling) on the first rung, places and dock proven, a valid entrance and the ways inside the
+/// lot; one grade steeper is refused.
 #[test]
 fn every_factory_stands_on_its_slopes_and_is_refused_steeper() {
-    for (asset, along, across) in LIMITS {
-        for (name, direction, limit) in [
-            ("along", Vector2::new(1.0, 0.0), along),
-            ("rising across", Vector2::new(0.0, 1.0), across),
-            ("falling across", Vector2::new(0.0, -1.0), across),
-        ] {
-            let grade = |percent: u32| direction * (percent as f32 / 100.0);
-            assert!(
-                on_slope(asset, grade(limit)).is_ok(),
-                "{asset} {name} {limit} %"
-            );
-            assert_eq!(
-                on_slope(asset, grade(limit + 1)),
-                Err("SetbackRampTooSteep".to_owned()),
-                "{asset} {name} {} %",
-                limit + 1
-            );
-        }
-    }
+    super::shop_tests::check_limits(&LIMITS, LandUse::IndustrialLow);
+}
+
+/// Bars P13t-2 and P13t-3 for the factories (`shop_tests::check_rungs_flat`): every rung of
+/// each ladder stands flat, proven, as wide as the first and deeper or as deep as the one before;
+/// the food factory's last rung (60.75 m deep) is deeper than the fixture's parcel holds, and
+/// its layout is proven by the lot proof's geometry in the pure recipe's tests
+/// (`plot/industry/tests.rs` `every_form_of_every_factory_is_laid_and_proven`).
+#[test]
+fn every_rung_of_every_factory_stands_flat() {
+    let unheld = [(FOOD, Walk::Joined, 3)];
+    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow, &unheld);
 }
 
 /// The record of each factory's steepest grade on a generated plot, along the street and rising
@@ -136,6 +135,15 @@ fn generated_factory_slope_record() {
         }
         eprintln!("{line}");
     }
+}
+
+/// The record of round P13t for the factories (`shop_tests::court_form_record`).
+///
+/// `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::industry_tests::factory_form_record --exact --ignored --nocapture`
+#[test]
+#[ignore = "PARCEL-13 P13t record of the factories' forms on slopes"]
+fn factory_form_record() {
+    super::shop_tests::court_form_record(&FACTORIES, LandUse::IndustrialLow);
 }
 
 /// Bar P13g2-2, the freight junction rule (`ZONE-23`) at growth's legality test: on the grid

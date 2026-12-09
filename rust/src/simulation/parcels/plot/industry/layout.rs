@@ -5,11 +5,13 @@
 //! it again bit for bit. Rectangles are `[a0, b0, a1, b1]` in `R`'s frame, millimetres: `a` along
 //! the street from `R`'s left street corner seen from the street, `b` back from its street line.
 
-use super::super::court::{Court, across, court_extent, court_size};
+use super::super::court::{Court, across, court_depth, court_extent, court_size, form_run};
 use super::super::shops::{
-    BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_REACH_MM, LANE_MM, SETBACK_RUN_MM, ShopSurface,
+    AISLE_MM, BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_REACH_MM, LANE_MM, ShopSurface,
 };
-use super::super::{BAND_CLEARANCE_MM, REAR_GAP_MM, Refusal, SIDE_GAP_MM};
+use super::super::{
+    BAND_CLEARANCE_MM, DriveSide, PlotForm, REAR_GAP_MM, Refusal, SIDE_GAP_MM, Walk,
+};
 use super::{APRON_REACH_MM, GATE_OFFSET_MM, IndustryInputs, TRUCK_LEAD_MM, TURN_ENVELOPE_MM};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
@@ -35,6 +37,8 @@ pub struct IndustryLayout {
     places: u8,
     columns: u8,
     rows: u8,
+    // the form (round P13t): the setback run's step, and with one dock the cars joined to its gate
+    form: PlotForm,
 }
 
 /// The face of the building box a loading door opens on, seen from the street.
@@ -131,12 +135,36 @@ impl IndustryLayout {
     ///    ([`APRON_REACH_MM`] from its door); `D` is `Fs + d + 3,000`, or 2 m behind a yard
     ///    reaching further back.
     ///
-    /// Integers only; O(1).
+    /// Integers only; O(1). The first rung of the ladder ([`Self::of_form`] at byte 0).
     pub fn make(factory: &IndustryInputs) -> IndustryLayout {
+        Self::laid(factory, PlotForm::of_side(DriveSide::Right))
+    }
+
+    /// The layout of `factory` in `form` (round P13t, `plot::court_ladder`): the setback run
+    /// `3,750 + 2,000 step` (the court's ramps and each lane's), and for [`Walk::Joined`] one
+    /// gate, the dock's: no Driveway an aisle, a cross aisle 6,000 deep on the pad from the run
+    /// to the court's rows (the court that much further back), its cars' own routes through the
+    /// lane; a side door's yard then starts behind the cross aisle. Steps 1 to 3 as
+    /// [`Self::make`] with the court's depth (`court_depth`) and the run, so `R` is as wide and
+    /// deeper or as deep. `None` for a form a factory does not take: the left side's bytes, or
+    /// one gate without exactly one dock. O(1).
+    pub fn of_form(factory: &IndustryInputs, form: PlotForm) -> Option<IndustryLayout> {
+        let sides = factory.sides.iter().flatten().count();
+        let docks = usize::from(factory.main.dock.is_some()) + sides;
+        let fits = form.side() == DriveSide::Right && (form.walk() == Walk::Own || docks == 1);
+        fits.then(|| Self::laid(factory, form))
+    }
+
+    // Steps 1 to 3 in `form`, which the factory takes.
+    fn laid(factory: &IndustryInputs, form: PlotForm) -> IndustryLayout {
         let shop = &factory.main;
         let (w, d) = shop.size();
         let (columns, rows) = court_size(shop.places);
-        let (court_w, court_d) = court_extent(columns, rows);
+        let (court_w, _) = court_extent(columns, rows);
+        let joined = form.walk() == Walk::Joined;
+        let court_d = court_depth(rows, form, joined);
+        // a side yard's street side: at the run, or behind the cross aisle with one gate
+        let yard_from = form_run(form) + if joined { AISLE_MM } else { 0 };
         let [a0, b0] = shop.box_lo;
         let [left, right] = factory.sides;
         let (lane, mut court) = across(
@@ -153,13 +181,23 @@ impl IndustryLayout {
         if left.is_some() {
             court = court.max(0);
         }
+        // with one gate, the court at the end of the box nearest the side yard's lane (round
+        // P13t): the cross aisle, the pad's paving nearest the street, then reaches least far
+        // from the gate, so the pad stands within the climbing street's reach of both
+        if joined {
+            match (left, right) {
+                (Some(_), None) => court = 0,
+                (None, Some(_)) => court = w - court_w,
+                _ => {}
+            }
+        }
         let half_envelope = TURN_ENVELOPE_MM / 2;
         let mut front_gap = court_d;
         if let Some([_, lb]) = shop.dock {
             front_gap = front_gap.max(DOCK_REACH_MM + b0 - lb);
         }
         for [_, lb] in factory.sides.iter().flatten() {
-            front_gap = front_gap.max(SETBACK_RUN_MM + half_envelope + b0 - lb);
+            front_gap = front_gap.max(yard_from + half_envelope + b0 - lb);
         }
         let (mut lo, mut hi) = (court.min(0), (court + court_w).max(w));
         if let Some((l0, l1)) = lane {
@@ -195,23 +233,34 @@ impl IndustryLayout {
             places: shop.places,
             columns: columns as u8,
             rows: rows as u8,
+            form,
         }
     }
 
-    /// The layout again from what is saved of it: nothing beyond the built parcel's rectangle,
-    /// since a factory's layout chooses nothing. Where the wiring keeps the house recipe's one
-    /// byte for every generated plot, a factory's is 0 ([`IndustryLayout::saved`]); any other
-    /// byte is refused. Equal to the layout saved, bit for bit, while the asset is unchanged.
-    /// O(1).
+    /// The layout again from what is saved of it: the built parcel's rectangle and the form's
+    /// byte ([`IndustryLayout::saved`]; round P13t: 0 is the first rung, round P13g2's layout);
+    /// a byte of a form the factory does not take is refused. Equal to the layout saved, bit for
+    /// bit, while the asset is unchanged. O(1).
     pub fn from_saved(byte: u8, factory: &IndustryInputs) -> Result<IndustryLayout, Refusal> {
-        (byte == 0)
-            .then(|| IndustryLayout::make(factory))
+        PlotForm::from_byte(byte)
+            .and_then(|form| IndustryLayout::of_form(factory, form))
             .ok_or(Refusal::BadSaved)
     }
 
-    /// The byte a factory's layout keeps where every generated plot keeps one: always 0.
+    /// The byte a factory's layout keeps where every generated plot keeps one: its form's
+    /// ([`PlotForm::byte`]), 0 at the first rung.
     pub fn saved(&self) -> u8 {
-        0
+        self.form.byte()
+    }
+
+    /// The form the layout is laid in.
+    pub fn form(&self) -> PlotForm {
+        self.form
+    }
+
+    /// The setback run: the ramps' length from the street line to the pad. O(1).
+    pub fn run(&self) -> i64 {
+        form_run(self.form)
     }
 
     /// The plot need the layout stands by: `W x D`, the asset's origin `[p, q]` in it and its
@@ -250,14 +299,42 @@ impl IndustryLayout {
         (self.columns, self.rows)
     }
 
-    // The court as placed: its left edge, columns, rows and the front gap.
+    // The court as placed: its left edge, columns, rows, the front gap, the run and its one gate
+    // (the one dock's gate).
     fn court_plan(&self) -> Court {
+        let joined = self.form.walk() == Walk::Joined && self.dock_count() == 1;
         Court {
             left: i64::from(self.court),
             columns: self.columns,
             rows: self.rows,
             front_gap: self.front_gap(),
+            run: self.run(),
+            lane: joined.then(|| self.docks().next().map_or(0, |dock| dock.gate[0])),
         }
+    }
+
+    /// Whether the court's cars come in by the dock's gate (one gate): no Driveway an aisle, the
+    /// cross aisle ([`Self::cross_aisle`]) and each place's own route ([`Self::route_in`]).
+    pub fn joined(&self) -> bool {
+        self.court_plan().lane.is_some()
+    }
+
+    /// With one gate, the cross aisle `[a0, run, a1, run + 6,000]` from the lane to the court's
+    /// far end. O(1).
+    pub fn cross_aisle(&self) -> Option<[i64; 4]> {
+        self.court_plan().cross_aisle()
+    }
+
+    /// With one gate, place `i`'s own route in: the waypoints between its gate's road connection
+    /// and its stop. O(1).
+    pub fn route_in(&self, i: u8) -> Option<[[i64; 2]; 3]> {
+        self.court_plan().route_in(i)
+    }
+
+    /// With one gate, the door way's rest after [`Self::door_way`]: along the cross aisle and
+    /// down the lane to the street. O(1).
+    pub fn lane_way(&self) -> Option<[[i64; 2]; 2]> {
+        self.court_plan().lane_way()
     }
 
     /// The number of aisles, `ceil(c / 2)`, each with its car Driveway.
@@ -338,10 +415,11 @@ impl IndustryLayout {
         };
         self.court_plan().paving(self.door(), &mut push);
         use SiteSurfaceMaterial::Asphalt;
+        let run = self.run();
         for dock in self.docks() {
             let [l0, _, l1, end] = dock.lane;
-            push([l0, 0, l1, SETBACK_RUN_MM], Asphalt, true, "lane");
-            push([l0, SETBACK_RUN_MM, l1, end], Asphalt, false, "lane pad");
+            push([l0, 0, l1, run], Asphalt, true, "lane");
+            push([l0, run, l1, end], Asphalt, false, "lane pad");
             if let Some(yard) = dock.yard {
                 push(yard, Asphalt, false, "apron");
             }
