@@ -1635,22 +1635,23 @@ const SWEEP_FULL_BOX: JoinSweep = JoinSweep {
     unsound: 0,
 };
 
-/// The strips' full sweep, as recorded.
+/// The strips' full sweep, as recorded: on the houses' rectangle of 18 x 22 m since round P7c
+/// (2026-12-09; the counts of 14 x 18 m were 734,402 cuts and 15,305,811 parcels).
 const SWEEP_FULL_STRIPS: JoinSweep = JoinSweep {
     cases: 100_000,
     skipped: 871,
-    requests: 948_209,
-    took_parcel: 339_731,
-    took_joined: 295_542,
-    turned_away: 312_936,
-    took_large: 26_303,
-    cuts: 734_402,
-    parcels: 15_305_811,
+    requests: 839_870,
+    took_parcel: 352_532,
+    took_joined: 253_430,
+    turned_away: 233_908,
+    took_large: 16_847,
+    cuts: 705_091,
+    parcels: 14_048_410,
     checker_faults: 0,
     slab_faults: 0,
     cuts_with_a_change: 0,
     parcels_changed: 0,
-    filled: 32_377,
+    filled: 43_405,
     joined_pieces: 0,
     unsound: 0,
 };
