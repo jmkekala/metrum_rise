@@ -32,6 +32,7 @@ mod world;
 mod yard_border;
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
+pub(crate) use yard_border::follow_frontage;
 mod yard_planting;
 pub(crate) mod yard_preview;
 #[cfg(test)]

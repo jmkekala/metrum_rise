@@ -25,7 +25,7 @@ use crate::debug::work::{Work, add as count};
 use crate::simulation::buildings::allocator::yard::{YardHedgeRowWorld, YardKey};
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::plot::border::{
-    BorderScratch, Neighbour, border_stretches, frontage_of,
+    BorderScratch, Neighbour, STREET_INSET_MM, border_stretches, frontage_of,
 };
 use crate::simulation::parcels::types::Point;
 use brush::HEDGE_LOW_PRESET;
@@ -125,8 +125,23 @@ pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout)
         return;
     };
     count(Work::BorderPlans, 1);
+    // What a refresh kept of the record (`keep_cut`): the edges the player cut, laid again
+    // only when the building is rebuilt (round P13k). Their standing modules count as a hedge
+    // alongside, so no row is laid beside them.
+    let kept = core
+        .vegetation_edits
+        .take_yard_hedge(key)
+        .unwrap_or_default();
+    let cut = cut_edges(core, key, &kept);
     let mut laid = Vec::new();
     for row in rows {
+        if !cut.is_empty()
+            && let Some(polygon) = parcel_polygon(core, key)
+            && let Some((edge, _)) = edge_of(polygon, mid_of(&row), along_of(&row), 0.0)
+            && cut.contains(&edge)
+        {
+            continue;
+        }
         let join = [row.join_from, row.join_to];
         let modules = plan_row_beside(
             core,
@@ -151,7 +166,278 @@ pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout)
         }
     }
     count(Work::BorderModules, laid.len() as u64);
+    core.vegetation_edits.record_yard_hedge(key, kept);
     core.vegetation_edits.record_yard_hedge(key, laid);
+}
+
+// The polygon of the built parcel of `key` while the book holds it.
+fn parcel_polygon(core: &SimCore, key: YardKey) -> Option<&[Point]> {
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return None;
+    };
+    Some(core.parcels.built().get(id)?.polygon.as_slice())
+}
+
+// A row's middle and direction, metres.
+fn mid_of(row: &YardHedgeRowWorld) -> [f64; 2] {
+    let m = (row.from + row.to) * 0.5;
+    [f64::from(m.x), f64::from(m.y)]
+}
+
+fn along_of(row: &YardHedgeRowWorld) -> [f64; 2] {
+    let d = (row.to - row.from).normalized();
+    [f64::from(d.x), f64::from(d.y)]
+}
+
+// A module's centre and direction, metres.
+fn place_of(plant: &Plant) -> ([f64; 2], [f64; 2]) {
+    let yaw = f64::from(plant.yaw);
+    (
+        [f64::from(plant.x), f64::from(plant.z)],
+        [yaw.cos(), -yaw.sin()],
+    )
+}
+
+// The edge of `polygon` (world millimetres, counter-clockwise) a border row or module at `p`
+// running along `along` (metres) stands on, and whether on its street line (`STREET_INSET_MM`
+// inside) rather than on the edge: the first edge it runs with whose line or street line holds
+// `p` within `ON_LINE_M`, `p` within the edge's extent widened by `reach` at each end. Rows are
+// laid on those two lines from millimetre ends, so the answer is exact up to `f32` rounding.
+// `O(n)` for the polygon's `n` edges.
+fn edge_of(polygon: &[Point], p: [f64; 2], along: [f64; 2], reach: f64) -> Option<(usize, bool)> {
+    let inset = STREET_INSET_MM as f64 / 1000.0;
+    (0..polygon.len()).find_map(|i| {
+        let (t, left, length) = against_edge(polygon, i, p, along)?;
+        if !(-reach..=length + reach).contains(&t) {
+            None
+        } else if left.abs() <= ON_LINE_M {
+            Some((i, false))
+        } else if (left - inset).abs() <= ON_LINE_M {
+            Some((i, true))
+        } else {
+            None
+        }
+    })
+}
+
+// The place of `p` against edge `i` of `polygon` when a row or module there running along
+// `along` runs with the edge: along the edge from its start, left of it (inside: the polygon is
+// counter-clockwise), and the edge's length, metres. `O(1)`.
+fn against_edge(
+    polygon: &[Point],
+    i: usize,
+    p: [f64; 2],
+    along: [f64; 2],
+) -> Option<(f64, f64, f64)> {
+    let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+    let (ax, az) = (a[0] as f64 / 1000.0, a[1] as f64 / 1000.0);
+    let (dx, dz) = ((b[0] - a[0]) as f64 / 1000.0, (b[1] - a[1]) as f64 / 1000.0);
+    let length = (dx * dx + dz * dz).sqrt();
+    if length == 0.0 || (along[0] * dx + along[1] * dz).abs() < WITH_EDGE_COS * length {
+        return None;
+    }
+    let (ux, uz) = (dx / length, dz / length);
+    let (px, pz) = (p[0] - ax, p[1] - az);
+    Some((px * ux + pz * uz, ux * pz - uz * px, length))
+}
+
+// The edges of the parcel of `key` the player cut in `kept` (a record `keep_cut` kept): those
+// with a recorded module that no longer stands. `O(m n)` for its `m` modules.
+fn cut_edges(core: &SimCore, key: YardKey, kept: &[(VegetationCell, Plant)]) -> Vec<usize> {
+    let Some(polygon) = parcel_polygon(core, key) else {
+        return Vec::new();
+    };
+    let mut cut: Vec<usize> = (kept.iter())
+        .filter(|(cell, plant)| !core.vegetation_edits.cell(*cell).1.contains(plant))
+        .filter_map(|(_, plant)| {
+            let (p, along) = place_of(plant);
+            Some(edge_of(polygon, p, along, CUT_REACH_M)?.0)
+        })
+        .collect();
+    cut.sort_unstable();
+    cut.dedup();
+    cut
+}
+
+// How far past an edge's ends a module of its row may stand: a joint moves a row's end by at
+// most the snap and the corner fill (1.25 m and 0.3 m), its end module's centre half a module
+// back from it.
+const CUT_REACH_M: f64 = 1.25;
+
+/// A border laid again (a level change, an asset reload, a road edit, a neighbour's hedge gone:
+/// the yard's building still stands on its generated plot) keeps what the player cut (round
+/// P13k): of the modules `laid` its record held (less those handed over), every module of an
+/// edge with one the player removed stays recorded under `key`, standing or not, and nothing
+/// is laid on that edge until the building is rebuilt (`lay_border`); the rest is returned
+/// for the removal, all standing. A yard whose building went, or not a generated plot's,
+/// gets `laid` back whole: today's all-or-nothing removal. `O(m n)` for the `m` modules and
+/// the polygon's `n` edges.
+pub(super) fn keep_cut(
+    core: &mut SimCore,
+    key: YardKey,
+    laid: Vec<(VegetationCell, Plant)>,
+) -> Vec<(VegetationCell, Plant)> {
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return laid;
+    };
+    let standing = (generated_on(core, id))
+        .is_some_and(|index| core.allocator.buildings[index].build_generation == key.1);
+    if !standing {
+        return laid;
+    }
+    let cut = cut_edges(core, key, &laid);
+    if cut.is_empty() {
+        return laid;
+    }
+    let polygon = parcel_polygon(core, key).expect("a standing built parcel");
+    let (kept, rest): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(_, plant)| {
+        let (p, along) = place_of(plant);
+        edge_of(polygon, p, along, CUT_REACH_M).is_some_and(|(edge, _)| cut.contains(&edge))
+    });
+    core.vegetation_edits.record_yard_hedge(key, kept);
+    rest
+}
+
+/// After the hedge `removed` of the yard of `key` went with its building (an authored
+/// neighbour's yard, or a border's own rows): the borders of the standing houses on generated
+/// plots whose rows a removed module stood beside (running with an edge's row line within
+/// `YARD_SHARE_M` across it and within the edge's extent: where `plan_row`'s net took a module
+/// of that row) are laid again, so the net's gap closes (round P13k). Nothing while the yard's
+/// building stands (a refresh lays its own yard again). `O(c log B)` to find the parcels near
+/// the modules, then for each the frontage and `O(m n)` tests, and a border laid again where one
+/// was beside.
+pub(super) fn lay_gaps_beside(
+    core: &mut SimCore,
+    key: YardKey,
+    removed: &[(VegetationCell, Plant)],
+    layout: &PatchLayout,
+) {
+    if removed.is_empty() || yard_stands(core, key) {
+        return;
+    }
+    let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+    let reach = (f64::from(YARD_SHARE_M) * 1000.0).ceil() as i64;
+    let around = (removed.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, (_, p)| {
+        let (x, z) = (mm(p.x), mm(p.z));
+        [
+            b[0].min(x - reach),
+            b[1].min(z - reach),
+            b[2].max(x + reach),
+            b[3].max(z + reach),
+        ]
+    });
+    let book = &core.parcels;
+    let mut ids = Vec::new();
+    book.built().in_box(book.world(), around, &mut ids);
+    let mut front = Vec::new();
+    let beside: Vec<YardKey> = (ids.iter())
+        .filter_map(|&id| {
+            let index = generated_on(core, id)?;
+            let polygon = &book.built().get(id)?.polygon;
+            frontage_of(book, polygon, &mut front);
+            (removed.iter())
+                .any(|(_, plant)| beside_a_row(polygon, &front, plant))
+                .then(|| {
+                    let b = &core.allocator.buildings[index];
+                    (b.parcel_id.raw(), b.build_generation)
+                })
+        })
+        .filter(|&to| to != key)
+        .collect();
+    for to in beside {
+        placement::remove_yard(core, to, layout);
+        lay_border(core, to, layout);
+    }
+}
+
+// Whether the hedge module `plant` stands beside the row of an edge of `polygon` (on the edge
+// for a side or rear edge, `STREET_INSET_MM` inside for a frontage edge, `front`): running with
+// it, its centre within `YARD_SHARE_M` across the row's line and within the edge's extent.
+// `O(n)`.
+fn beside_a_row(polygon: &[Point], front: &[bool], plant: &Plant) -> bool {
+    let (p, along) = place_of(plant);
+    let inset = STREET_INSET_MM as f64 / 1000.0;
+    (0..polygon.len()).any(|i| {
+        against_edge(polygon, i, p, along).is_some_and(|(t, left, length)| {
+            let line = if front[i] { inset } else { 0.0 };
+            (0.0..=length).contains(&t) && (left - line).abs() < f64::from(YARD_SHARE_M)
+        })
+    })
+}
+
+// Whether the building whose yard is `key` still stands: a zoning lot's occupant or a built
+// parcel's building of that build.
+fn yard_stands(core: &SimCore, key: YardKey) -> bool {
+    let index = match LandId::from_raw(key.0).kind() {
+        LandKind::Zoning(lot) => (core.zoning.parcels.get(lot)).and_then(|p| p.occupied_building()),
+        LandKind::Built(id) => (core.allocator.parcel_buildings.get(&id))
+            .and_then(|&handle| core.allocator.building_handles.resolve(handle)),
+        LandKind::None | LandKind::Free(_) => None,
+    };
+    index.is_some_and(|i| {
+        (core.allocator.buildings.get(i)).is_some_and(|b| b.build_generation == key.1)
+    })
+}
+
+/// The road edits' frontage (round P13k, `docs/parcels.md` section 21.3, step 8): of the houses
+/// on generated plots on the blocks the road edits changed since the last call
+/// (`ParcelBook::take_road_changed_blocks`), each whose border was laid with another frontage
+/// than the roads give now (a module of its record on an edge's line where the edge is
+/// frontage now, or on its street line where it is not) is queued to be laid again, by
+/// ascending built id. So a road that meets a side line, or goes from one, moves that row
+/// whether or not the house's attachment moved. Adopt the book first. `O(1)` with no block
+/// changed; else `O(k (c log B))` for the `k` blocks, and for each house on them its frontage
+/// and `O(m n)` tests of its `m` recorded modules.
+pub(crate) fn follow_frontage(core: &mut SimCore) {
+    let keys = core.parcels.take_road_changed_blocks();
+    if keys.is_empty() {
+        return;
+    }
+    let book = &core.parcels;
+    let world = book.world();
+    let (mut ids, mut found) = (Vec::new(), Vec::new());
+    for key in keys {
+        let Some(block) = book.store().block(key) else {
+            continue;
+        };
+        let o = block.origin;
+        let outline = (block.input.outline.iter()).map(|p| [p[0] + o[0], p[1] + o[1]]);
+        let around = outline.fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        });
+        book.built().in_box(world, around, &mut found);
+        ids.extend_from_slice(&found);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let mut front = Vec::new();
+    let again: Vec<usize> = (ids.into_iter())
+        .filter_map(|id| {
+            let index = generated_on(core, id)?;
+            let b = &core.allocator.buildings[index];
+            let laid = core
+                .vegetation_edits
+                .yard_record((b.parcel_id.raw(), b.build_generation))[0]?;
+            let polygon = &book.built().get(id)?.polygon;
+            frontage_of(book, polygon, &mut front);
+            (laid.iter())
+                .any(|(_, plant)| {
+                    let (p, along) = place_of(plant);
+                    edge_of(polygon, p, along, 0.0)
+                        .is_some_and(|(edge, street)| street != front[edge])
+                })
+                .then_some(index)
+        })
+        .collect();
+    let cell_m = core.config.zone_cell_m;
+    for index in again {
+        core.allocator.queue_border_again(index, cell_m);
+    }
 }
 
 /// The hand-over at a removal (step 8): of the hedge modules `laid` that the removed yard of
