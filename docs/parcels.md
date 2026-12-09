@@ -13601,12 +13601,36 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    must start where the door is, to the bit).
 8. **The border** (world rows; laid at publication as today's yards, kind `low`: the user,
    2026-12-08, the low hedge until a fence is modelled). Built in round P13d
-   ([21.15](#2115-as-built-round-p13d)). For each polygon edge from its smallest vertex:
+   ([21.15](#2115-as-built-round-p13d)). For each row line from the one holding the smallest
+   vertex (`plot/border.rs` `border_lines`; round P13o):
+   - *one row for a line*: an edge under a metre (it holds no row of its own) that goes on in one
+     line with the edge before it (its vertex within the lattice rounding of the line through its
+     two neighbours, `cross^2 <= 2 |e|^2`, going on forwards, the same frontage) is part of that
+     edge's row, or of the edge after it when none goes before it in line: a joined plot's 5 mm
+     seam pieces. Two edges of a metre or more in line stay two rows, split at their vertex, where
+     a neighbour's shared stretch may begin (one row over both breaks the hand-over below: a
+     rebuilt neighbour's pitch no longer meets the handed modules at the vertex);
    - a *street* edge, one on a street edge or a curb return of a block under the parcel (the
      plot's frontage test by geometry, `check::road_edge_flags`, read from the roads as they stand
      when the border is laid): a row on the edge moved 750 inward (the normal's offset rounded to
      the millimetre by an integer square root, halves away from zero, as 18.1's second term); "the
      smallest vertex" is the lowest `x`, then `y`;
+   - *a corner* (round P13o): a run of edges each under a metre (a curb return's chords, which
+     lay nothing) between two rows of a metre or more, one of them a street row, turning left (a
+     convex corner): when both are street rows and the corner of their outer faces (their lines
+     moved 450 in: 750 less the low hedge's half width 300) lies strictly inside the plot, the two
+     rows run on to the corner of their lines and meet there in one joint; otherwise one street
+     row runs straight from the one row's end to the other's start (a chamfer: the hedge cuts the
+     corner as the sidewalk rounds it). The meeting point is the two lines' intersection rounded
+     to the millimetre; the point-in-polygon test is exact. At a square corner the rows meet
+     while the return's radius is at most 1.54 m and are chamfered beyond it (the painted town's
+     2 m return: a chamfer from the east row's end `[-55750, -57000]` to the north row's start
+     `[-57000, -55750]`, 1.77 m). The chamfer is under a metre, and the cut's least piece drops
+     it, only at corners sharper than about 85 degrees whose return radius lies in a narrow band
+     (60 degrees: 0.90 to 1.33 m; 45 degrees: 0.73 to 1.29 m): there the rows' ends stay under a
+     metre apart, the largest gap a corner can still show. A run between a street row and a side
+     line (a street gone beside a corner parcel) is chamfered from the street row's end to the
+     side line's vertex;
    - any other edge: a row on the line, split into stretches; **a stretch is laid unless a
      standing built parcel with a generated plot lies across it**: an edge of that parcel on the
      same line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
@@ -13627,9 +13651,15 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      corners. Each row is laid by `plan_row` with the `YARD_SHARE_M` net against a hedge alongside,
      the border's own rows aside, and a hedge on the row's own line counted only within a quarter
      of a module (`plan_row_beside`: a row meeting a neighbour's end to end at a corner overlaps
-     its corner fill instead of leaving a gap). A border row's end joins only a hedge on its own
-     half of the row (round P13k): a row shorter than two snaps, such as a 1.2 m edge between
-     collinear edges, never has both ends close on one point.
+     its corner fill instead of leaving a gap), and a hedge off the row's line counted only where
+     its module's centre lies across the row's span as given (round P13o: a parallel row 1.2 m
+     off that runs away from this one past a shared corner, its first module reaching past the
+     corner by its joint's fill, took this row's first module). A border row's end joins only a
+     hedge on its own half of the row (round P13k): a row shorter than two snaps, such as a 1.2 m
+     edge between collinear edges, never has both ends close on one point; nor one further out
+     than its own end by more than 5 cm (round P13o: a row's end stands where its line ends, and
+     a hedge crossing the line further on is another plot's, as the food factory's side row 1.2 m
+     past a shop's corner was).
    - **At removal** a yard's modules standing on a side or rear line of a standing built parcel
      with a generated plot (a module's centre within 5 cm of that parcel's edge, running with it,
      within its extent; read from the standing neighbours, since the removed parcel has left the
@@ -17252,3 +17282,142 @@ The pieces named `yard`. (6) The ground strip of the rule 2 m.
 
 **Left.** The border defect above. The one-gate band of grass in front of the far part (option
 above).
+
+### 21.26 As built: round P13o
+
+**Status (round P13o, 2026-12-09, branch `parcel-13o`, for review; numbered after 21.25, the
+coordinator renumbers at the merge if needed).** The border hedge of a generated plot closes at
+its corners: at a street corner the two street rows meet or are joined by a chamfer across the
+curb return, and the food factory's joined plot (round P13n) keeps its border whole at its 5 mm
+seam corner, so round P13n's three failing town tests pass unchanged. 21.3 step 8 states the
+rules. Authored yards keep their rows to the bit (every change is on a border row's path); the
+save's format is unchanged (only the yard records, as saved today). Paths are under `rust/src/`.
+
+**The user's words (2026-12-09, after playing the build):** "also, some minor thing it the
+hedge. in the corners (especially in the corners next to the sidewalks) there are caps at the
+corners" (gaps), with two pictures of a street corner.
+
+**The causes.**
+
+1. *The open street corner.* A curb return is frontage (21.15), a fan of chords: the painted
+   town's house-block corner parcel `[-55000, -79112], [-55000, -57000], [-55081, -56437],
+   [-55489, -55690], [-56169, -55181], [-57000, -55000], [-99995, -55000], [-99995, -79112]`
+   has a 2 m return in four chords of 0.28 to 0.83 m. Each chord's inset row is under the cut's
+   least piece (1 m) and lays nothing, so the east row ended at `[-55750, -57000]` and the north
+   row began at `[-57000, -55750]`; their join flags found no hedge (the snap reaches 1.25 m and
+   a joint must lie on the row's own line), leaving the end modules' centres `[-55.75, -57.5]`
+   and `[-57.5, -55.75]` 2.475 m apart. Every corner parcel of the painted town showed it.
+2. *The 1.005 m at the seam corner* (round P13n's failure before the reload). The food factory's
+   plot `[134500, -180000], [195000, -180000], [195000, -30000], [170005, -30000], [170005,
+   -65495], [170005, -65505], [135707, -65505], [134505, -65505], [134500, -65505]` has a 5 mm
+   seam piece (edge 7) in line with the 1.202 m edge 6: edge 6's row ended flush at `134505`, the
+   seam laid nothing, and the shop land's row beside it began at `134500`: module centres 1.005 m
+   apart, a 5 mm crack.
+3. *The 1.387 m after the reload* (and the same 1.389 m at the shop's corner before it, which
+   the earlier failure hid). The factory's side row on `x = 134.5` runs south from the seam
+   corner, the shop's on `x = 135.702` north from it, 1.2 m apart; each row's first module
+   stands 0.2 m past the corner by its joint's fill, so the `YARD_SHARE_M` net of whichever was
+   laid second found the other's first module "alongside" (within 2.5 m across, half a module
+   along) and skipped its own first module.
+4. *A joint off the plot* (found by this round's new check): a shop's rear row on `y = -65.5`
+   ending at its corner `[135702, -65500]` found no free end there and joined the factory's side
+   row where its line crosses it, 1.2 m further on at `x = 134.5`: its first module stood on the
+   neighbouring shop's land.
+
+**The rules** (21.3 step 8; `simulation/parcels/plot/border.rs` `border_lines`, which
+`border_stretches` reads; `nodes/simulation_node/vegetation_api/placement.rs` `plan_row_beside`
+and `hedge_alongside`, border rows only):
+
+- *A corner*: a run of edges each under a metre between two rows of a metre or more, one a
+  street row, turning left: two street rows meet at the corner of their lines when the corner of
+  their outer faces (450 mm in) lies strictly inside the plot, else one street row runs straight
+  from the one row's end to the other's start (a chamfer). At the painted town's corners (2 m
+  returns at 90 degrees) the outer corner lies 0.19 m past the return, so they are chamfered:
+  the chamfer `[-55750, -57000]` to `[-57000, -55750]`, 1.77 m, three modules at 45 degrees.
+  A street gone beside a corner (a street row and a side line) is chamfered from the street
+  row's end to the side line's vertex.
+- *A piece in line*: an edge under a metre in line with the edge before it is part of that
+  edge's row (the seam's edge 7 with edge 6: the row from `135707` to `134500`, its centres a
+  module from the shop land's row; edge 4 with edge 3).
+- *The net beside a corner*: a hedge off the row's line counts only where its module's centre
+  lies across the row's span as given.
+- *No joint beyond the row's end*: a border row's end joins nothing further out than its own end
+  by more than 5 cm.
+
+**What a corner may still show.** At a square corner the rows meet for a return radius up to
+1.54 m and are chamfered beyond it; a chamfer is at least a metre for every radius at angles of
+85 degrees and more. At sharper corners a narrow band of radii gives a chamfer under a metre,
+which the cut's least piece drops (60 degrees: 0.90 to 1.33 m; 45 degrees: 0.73 to 1.29 m):
+there the rows' ends stay under a metre apart (centreline to centreline), the largest gap a
+corner can still show. The block cut gives no such corner in the painted towns; the triangle
+town's 60-degree corner parcel has its return between the street and a side line, chamfered.
+
+**Options not built (for review).** A square corner wherever the lines' corner lies inside the
+plot (the brief's first recommendation): at the town's 2 m returns its outer corner stands 0.19 m
+on the sidewalk, up to 0.42 m at a square corner and 0.6 m at 60 degrees near the limit. One row
+over all edges in line (the brief's recommendation for the seam): it breaks the hand-over at a
+vertex where a neighbour's stretch begins (round P13d's row test: a rebuilt house's row on the
+shared line with a pitch that meets the handed modules 1.335 m apart), so only pieces under a
+metre join a row.
+
+**The border check** (`border_cases.rs` `check_borders`, test code): its tolerances unchanged
+(centres at most a module, 1.0 m with 1 mm slack, apart along a side or rear edge; the ends within
+1.6 m of its corners; a module on the line within 5 cm across, running with it at |cos| 0.97;
+cover by a hedge within `YARD_SHARE_M` + 5 cm across; edges under 1 m hold none; two modules
+within a quarter module in one record; street rows 750 mm in within 5 cm, an opening over 1 m
+with paving within 1.6 m of its middle; no module within 0.6 m of the paving, 1 mm slack; a gap
+where `authored_clear` refuses the module at its middle). Two checks added: *the corners*, at
+every corner between two edges of a metre or more (the short edges between them skipped), a chain
+of standing hedge modules each at most a module (1.0 m, 1 mm slack) from the next links the
+modules of the one row within 3 m of the corner to the other's (a corner where a row has no
+module that near is not asked; a break with paving within 1.6 m is an opening); and every module
+of a house's record stands on its parcel (its centre inside the polygon or within 5 cm of it).
+On the branch point's code the corner check fails in five of the six border tests (2.475 m at
+every corner parcel of the painted town) and passes on this branch in every town test at every
+step.
+
+**Tests** (debug, no Godot): `plot/border.rs` tests: the town's square corner chamfered by
+coordinates, a 1 m return meeting at `[-750, 750]`, a 60-degree corner meeting at 0.5 m and
+chamfered at 2 and 5 m, a street and a side line chamfered, the factory's seam pieces in their
+rows (also with the polygon started at a seam). `border_cases.rs`
+`a_corner_house_closes_its_hedge_round_the_curb_return`: the house block's corner parcel (the
+first picture) and its west neighbour, a corner parcel too, built in both orders, the first
+removed and built again, both removed, an asset reload, a save and a load; the triangle town's
+60-degree corner parcel and its east neighbour in both orders, a save and a load, a reload, both
+removed; every border checked after each step. `placement.rs`
+`the_borders_hedge_half_width_is_the_low_modules`. Round P13n's three tests pass unchanged; the
+1 and 8 workers' runs equal in both shop-town tests.
+
+**Proofs** (fresh, 2026-12-09, debug test builds). Debug `cargo test --lib`: 4,174 passed, 0
+failed, 349 ignored (330 s); the parcel module alone 312 passed, 0 failed, 34 ignored (7.9 s).
+The branch point's code with this round's `border_cases.rs`: five of its six tests fail on the
+corner check (2.475 m at the painted town's corner parcels, the street-gone corner at its first
+step) and round P13n's three fail as recorded. Round P13b's probe `site_source_products`
+(`$TEST_BINARY --ignored --exact
+nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 55 and 70 s)
+on the branch point's code and on this branch: 118 of the 126 digests equal (the cell town, the
+zoned city and the populated day on 1 and 8 workers, so authored yards are unchanged to the bit);
+the painted town's hours, yards, save and loaded sites changed (its corner houses' borders),
+equal on 1 and 8 workers. `cargo clippy --all-targets`: 15 warnings, every one in a file this
+round does not touch (the same 15 lines as the branch point's run); `cargo doc --no-deps` no
+`missing_docs`; `cargo check --all-targets` clean. The Godot tests that load a parcel town were
+not run this round.
+
+**Changed expectations, with causes.** `border_cases.rs` `row_of`'s test of a shared line
+compared the count of stretches with the polygon's edges; with seam pieces part of a row the
+count no longer numbers the edges, so it compares the stretches with those laid with no
+neighbour. No other expectation changed.
+
+**What the player sees.** At a street corner the hedge no longer stops short of the curb's
+curve: it turns the corner with a short diagonal run that follows the sidewalk's rounding (at a
+tight return, a square corner); at a factory's or shop's seam corner it is closed.
+
+**Decided for review.** (1) The outer-face test for a square corner, the chamfer otherwise (the
+options above). (2) Only pieces under a metre join the row before them. (3) The net's span and
+the joint's end, for border rows only.
+
+**Left.** The Godot tests that load a painted town or a parcel save (`road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`) were not
+run this round; the coordinator's gate runs them on the merged tree. The narrow-return band at
+sharp corners above. A rounded corner between two side lines (both streets gone) keeps today's
+rows, open by the return's width.
