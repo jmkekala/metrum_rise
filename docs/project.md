@@ -913,7 +913,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13q (2026-12-09, for review; [`parcels.md` 21.29](parcels.md#2129-as-built-round-p13q)):
   a generated plot's paving is one material, the sidewalk's asphalt (its walks and paths were
   concrete); edges, sizes and the save unchanged.
-  Round P13u (2026-12-09, for review; `parcels.md` 21.NN): a generated plot stands along one
+  Round P13u (2026-12-09, for review; [`parcels.md` 21.30](parcels.md#2130-as-built-round-p13u)): a generated plot stands along one
   street, never on the chord of a frontage run round a corner; every drive, aisle, lane and walk
   ends within 1.25 m of the street edge or the plot is refused; a tilted plot of an older save is
   cleared the day after loading.

@@ -13570,7 +13570,7 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    end. None: the asset does not take the parcel (`NoFit`), as today; another asset may. This is
    growth's legality test, one search an asset's need, run anyway (19.21). A dead-end parcel is
    tried at its frontage, its cap, as any parcel (the user, 21.8 question 4).
-   **One street** (round P13u, 21.NN below): `R` stands along one street,
+   **One street** (round P13u, [21.30](#2130-as-built-round-p13u)): `R` stands along one street,
    never on the chord of a frontage run that goes round a street corner (section 6's generated
    plots' rule). **The guard**: every street end of a setback surface (a drive, an aisle, a lane,
    a walk; each vertex on `R`'s street line) lies within `STREET_END_REACH_MM` = 1,250 of the
@@ -17895,7 +17895,7 @@ asphalt's raised kerb: a kerb 0.12 m high along a 1.2 m walk would be a step at 
 (2) One constant rather than a material a recipe or an asset chooses: "default for now"; a
 choice by asset or land use can replace the constant when wanted.
 
-### 21.NN As built: round P13u
+### 21.30 As built: round P13u
 
 A plot stands along one street (2026-12-09, for review; the rule in section 6 and 21.3 step 1).
 
