@@ -792,6 +792,17 @@ vertices inside a 512 m window.
    inside), else 0. As many frames round the cell as the difference asks for are added to
    the contours, counter-clockwise for one more and clockwise for one less. The pieces of
    `Q`'s land in `Q` and in the cells round it are joined by one more overlay.
+
+   **Needles (round S1, fix F, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)).** Each
+   ring of a part, read and labelled, loses its needles thinner than a metre before it is a
+   block: where the ring runs in along an edge, through a tip of edges together shorter than
+   1 m (none at a single vertex) and out along an edge the opposite way (`dot < 0`), with the
+   far end of the shorter of the two within 1 m of the longer one's line, the tip's vertices are
+   dropped and the edge in runs to the edge out's end (the longer one's label): a slit into
+   the land closes, a spike of land is cut off. Only land edges (a cell's line, a rear) take
+   part, so no street edge, side or key moves; a ring the drops would leave not simple keeps
+   them. It is the needle test of 3.10's round F6 with 1 m for the take-out seam's 10 mm.
+   Bound: `O(m^2)` for a ring of `m` vertices at worst and the exact test once where one went.
 4. **Blocks.** Every connected part of the region that has a street edge is a block; a part
    with a hole is cut first ([3.6](#36-land-that-is-no-simple-polygon)).
 5. **Labels.** An outline edge that lies on a chain edge (both ends within the lattice rounding
@@ -1878,7 +1889,10 @@ Chosen without the user, most important first. Each can be changed without touch
    takes the land across a line that its own streets reach (decisions 39 and 41).
 4. **A road end in large land gives no plots round its end**; in a closed block it is a dead-end
    side. Reason: an open road end is where the road is drawn on, and plots there would lose
-   their buildings to it. Other option: dead-end plots at every road end.
+   their buildings to it. Other option: dead-end plots at every road end. Beside such a stub the
+   land a cell's aprons leave between them can reach a block of the next cell as slits and
+   spikes under a metre wide; since round S1 (fix F) they leave the outline (3.5, step 3,
+   "Needles").
 5. **Sides run through joints, bends and the far side of a T, and keys are made of node ids
    alone** ([3.9](#39-street-sides-dead-ends-and-keys)). Other option: a side per graph edge,
    with edge ids in the keys; a split of the road would then re-cut the side.
@@ -13505,6 +13519,17 @@ needs the user's word; effects measured where said, else estimated):
   stored. Effect: 91 loses the slit and the notch (the town's one spike). Products: blocks of
   large land beside cell lines and road ends; keys unchanged. Bound: `O(m^2)` for `m` land-edge
   vertices. Risk: low; block maker (3.5), not the split.
+
+  *As built (round S1, `PARCEL-26`).* Rule (3.5 step 3, "Needles"): a ring of a part of large
+  land loses each run in, tip under 1 m, out the opposite way whose far end lies within 1 m of
+  the longer edge's line, its land edges only, before it is stored. The proposal's needle test
+  alone (one vertex at the tip, F6's) did not catch row 3's slit, whose tip is three edges
+  (4 mm, 0.63 m and 4 mm), so the tip may be a run of edges under a metre. On row 3's block
+  six vertices go (the slit's four, the notch's two: its 0.64 m slot and the spike beside it),
+  parcel 91 alone changes, the town's spikes 1 to 0 (the block's outline as saved, with the
+  drop applied, in `fix_f_parcel_91_has_no_slit_and_no_notch`: the fixture holds the saved
+  block, so the town's sweep line keeps its spike until a load makes the block again). Keys
+  unchanged. The game's sets of the sweep do not move (no such needle in them).
 - **G, cuts square to the street (rows 6, 10).** Rule: in 8.2 a piece whose smallest rectangle
   runs more than 10 degrees off every street edge of the piece is cut in the frame of its longest
   street edge (as the strips' re-cut is, 7.3 step 14). Effect: the three diagonals become the

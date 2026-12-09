@@ -27,7 +27,7 @@
 //! from its own curb.
 
 use super::super::geom::{
-    Place, cross, dot, isqrt, len2, point_in_polygon, round_inward, sub, twice_area,
+    Place, cross, dot, is_simple, isqrt, len2, point_in_polygon, round_inward, sub, twice_area,
 };
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
 use super::chains::{Chain, Gathered, Pass};
@@ -48,6 +48,10 @@ use std::collections::BTreeMap;
 // How far outside the cell the stretches are closed, and how far beyond it the curb of the
 // cells round it is read for the labels: a metre keeps every edge that touches the cell's lines.
 const WINDOW_MARGIN_MM: i64 = 1_000;
+
+// How thin a needle of a part's ring is that leaves it (round S1, fix F): a slit or a spike
+// thinner than a metre, as section 20.24 row 3 found beside a dead-end stub at a cell's line.
+const NEEDLE_MM: i64 = 1_000;
 // Side of the cells in which a cell's chain edges are looked up by place.
 const LOOKUP_CELL_MM: i64 = 8_000;
 
@@ -1257,6 +1261,83 @@ impl PartRing {
         ring
     }
 
+    // Round S1, fix F (`docs/parcels.md` section 3.5, step 3): needles thinner than a metre
+    // leave the ring. A needle is a run where the ring turns back on itself: an edge in, a tip
+    // of edges together shorter than `NEEDLE_MM` (none at a single vertex) and an edge out,
+    // the two running opposite ways (`dot < 0`), with the far end of the shorter of the two
+    // within `NEEDLE_MM` of the longer one's line (section 3.10's needle test, round F6, with a
+    // metre for the take-out seam's 10 mm). The tip's vertices are dropped and the edge in runs
+    // to the edge out's end, labelled as the longer of the two: a slit into the land is closed,
+    // a spike of land cut off. Only land edges (a cell's line, a rear) take part, so no street
+    // edge or side end moves; a ring that the drops would leave not simple keeps its needles.
+    // `O(m^2)` for the ring's `m` vertices at worst, and the exact test once where one dropped.
+    fn drop_needles(&mut self) {
+        let w2 = i128::from(NEEDLE_MM) * i128::from(NEEDLE_MM);
+        let mut points = self.points.clone();
+        let mut along = self.along.clone();
+        let mut dropped = false;
+        let (mut j, mut quiet) = (0, 0);
+        while points.len() >= 4 && quiet < points.len() {
+            let m = points.len();
+            let land = |e: usize| !matches!(along[e % m], Along::Chain(_));
+            // the tip runs from vertex `j` to vertex `j + t`: its `t` edges, all land, together
+            // shorter than a metre (each length floored to the millimetre)
+            let (mut t, mut tip) = (0, 0);
+            while t + 5 <= m && land(j + t) {
+                let l = isqrt(len2(sub(points[(j + t + 1) % m], points[(j + t) % m])) as u128);
+                if tip + l as i64 >= NEEDLE_MM {
+                    break;
+                }
+                tip += l as i64;
+                t += 1;
+            }
+            let i = (j + m - 1) % m;
+            let (k, o) = ((j + t) % m, (j + t + 1) % m);
+            let (u, v, x, w) = (points[i], points[j], points[k], points[o]);
+            let (d1, d2) = (sub(v, u), sub(w, x));
+            let near = |a: Point, b: Point, p: Point| {
+                let d = sub(b, a);
+                let c = cross(d, sub(p, a));
+                c * c <= w2 * len2(d)
+            };
+            let longer_in = len2(d1) >= len2(d2);
+            let needle = land(i)
+                && land(k)
+                && dot(d1, d2) < 0
+                && if longer_in {
+                    near(u, v, w)
+                } else {
+                    near(x, w, u)
+                };
+            if !needle {
+                j = (j + 1) % m;
+                quiet += 1;
+                continue;
+            }
+            // edge `i` now runs from `u` to `w`; the tip's vertices `j ..= k` go
+            along[i] = if longer_in { along[i] } else { along[k] };
+            let gone = |q: usize| (q + m - j) % m <= t;
+            let mut q = 0;
+            points.retain(|_| {
+                q += 1;
+                !gone(q - 1)
+            });
+            let mut q = 0;
+            along.retain(|_| {
+                q += 1;
+                !gone(q - 1)
+            });
+            let before = (0..i).filter(|&q| gone(q)).count();
+            j = i - before;
+            dropped = true;
+            quiet = 0;
+        }
+        if dropped && is_simple(&points) {
+            self.points = points;
+            self.along = along;
+        }
+    }
+
     fn chain<'a>(&self, edge: usize, pieces: &'a [Piece]) -> Option<&'a Piece> {
         match self.along[edge] {
             Along::Chain(index) => Some(&pieces[index as usize]),
@@ -1275,12 +1356,33 @@ impl PartRing {
     }
 }
 
+// The vertices of `outline` (counter-clockwise, `land` flagging its land edges) that the needle
+// drop of round S1 keeps (`PartRing::drop_needles`), by their index: the town's review
+// (`docs/parcels.md` 20.24, row 3) applies it to a saved block's outline.
+#[cfg(test)]
+pub(in crate::simulation::parcels) fn needles_dropped(outline: &[Point], land: &[bool]) -> Vec<usize> {
+    let mut ring = PartRing {
+        points: outline.to_vec(),
+        along: (land.iter())
+            .map(|&l| if l { Along::Rear } else { Along::Chain(0) })
+            .collect(),
+    };
+    ring.drop_needles();
+    (ring.points.iter())
+        .map(|p| outline.iter().position(|q| q == p).unwrap())
+        .collect()
+}
+
 impl Part {
     fn read(shape: &Shape, pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
         Part {
             rings: std::iter::once(&shape.outer)
                 .chain(&shape.holes)
-                .map(|outline| PartRing::read(outline, pieces, lookup, q))
+                .map(|outline| {
+                    let mut ring = PartRing::read(outline, pieces, lookup, q);
+                    ring.drop_needles();
+                    ring
+                })
                 .collect(),
             q,
         }

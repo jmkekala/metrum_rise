@@ -1254,3 +1254,43 @@ fn fix_e_the_thin_band_of_row_4_is_in_parcels() {
     assert_eq!(ms5.enclosed.0, 1);
     assert_eq!(ms5.enclosed.1.round(), 7_719.0);
 }
+
+/// Fix F (`PARCEL-26`, section 20.24 row 3): needles under a metre leave a large land's
+/// outline. The block of parcel 91 as the save holds it, with the block maker's needle drop
+/// applied to its outline (its land edges), loses the slit (0.6 x 18 m) and the notch (at the
+/// cell's line x = 3072): their land is the parcels', and no parcel of the town has a spike.
+#[test]
+fn fix_f_parcel_91_has_no_slit_and_no_notch() {
+    use crate::simulation::parcels::blocks::needles_dropped;
+    let mut spikes = 0;
+    for mut t in town() {
+        if t.block.input.key == 16_860_431_275_433_979_381 {
+            let input = &mut t.block.input;
+            let land: Vec<bool> = (input.edge_kind.iter())
+                .map(|&k| k == EdgeKind::Land)
+                .collect();
+            let kept = needles_dropped(&input.outline, &land);
+            assert_eq!(
+                input.outline.len() - kept.len(),
+                6,
+                "the slit's four, the notch's two"
+            );
+            input.outline = kept.iter().map(|&i| input.outline[i]).collect();
+            input.edge_kind = kept.iter().map(|&i| input.edge_kind[i]).collect();
+            input.edge_side = kept.iter().map(|&i| input.edge_side[i]).collect();
+            let cut = cut_block(&t.block, &t.zoning).unwrap();
+            assert!(
+                in_a_free_parcel(&t.block, &cut, 3067.81, -8438.20),
+                "the slit"
+            );
+            assert!(
+                in_a_free_parcel(&t.block, &cut, 3070.56, -8463.60),
+                "the notch"
+            );
+        }
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let ms = measure(&t.block, &t.zoning, &cut);
+        spikes += ms.spikes[0] + ms.spikes[1];
+    }
+    assert_eq!(spikes, 0);
+}

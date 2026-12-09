@@ -55,6 +55,8 @@ use rayon::prelude::*;
 pub use reach::{split_blocks, split_input, split_road_block};
 pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
 #[cfg(test)]
+pub(super) use large::needles_dropped;
+#[cfg(test)]
 pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
 pub use store::{BlockStore, StoreCounters};
 
