@@ -150,7 +150,7 @@ fn run(observed: u32, after: u32) -> Run {
             core.adopt_pending_cell_lots();
             hashes.push(hour_hash(core));
             // bar P13g2-1 at every hour: a generated site exactly where a recipe serves
-            let [.., on_plots] = generated(core);
+            let [_, _, on_plots, _] = generated(core);
             assert_eq!(
                 on_plots,
                 factories(core),
@@ -166,7 +166,7 @@ fn run(observed: u32, after: u32) -> Run {
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
-    let [.., indices] = generated(core);
+    let [_, _, indices, _] = generated(core);
     // round P13d's border on every generated plot, the factories' among the houses' and the
     // shops' (before the reload, as the shops' town test)
     check_borders(core, "the factories' town");
@@ -261,7 +261,7 @@ fn a_painted_town_keeps_its_factories_on_generated_plots_and_supplies_them() {
 }
 
 // Resolves `asset` on `plot` (not placed): the slot and the plot's polygon in world millimetres.
-fn slot_on(core: &SimCore, asset: &str, plot: PlotToBuild) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
+pub(super) fn slot_on(core: &SimCore, asset: &str, plot: PlotToBuild) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
     let block = core.parcels.store().block(plot.block)?;
     let slot = core.allocator.resolve_parcel_slot(
         asset,
@@ -281,7 +281,7 @@ fn slot_on(core: &SimCore, asset: &str, plot: PlotToBuild) -> Option<(ParcelSlot
 
 // The plot the book gives `asset`'s recipe rectangle on `land_use` in the block holding `at`, as
 // growth's joined request asks it (keyed by the block), resolved and not placed.
-fn picked(
+pub(super) fn picked(
     core: &SimCore,
     asset: &str,
     land_use: LandUse,
@@ -298,7 +298,7 @@ fn picked(
 
 // Places a resolved slot, publishes it and checks every border; its handle's bits and the
 // modules on shared lines.
-fn build(core: &mut SimCore, slot: ParcelSlot, name: &str) -> (u64, usize) {
+pub(super) fn build(core: &mut SimCore, slot: ParcelSlot, name: &str) -> (u64, usize) {
     let index = core.allocator.place_on_parcel(
         &mut core.parcels,
         slot,
@@ -316,7 +316,7 @@ fn build(core: &mut SimCore, slot: ParcelSlot, name: &str) -> (u64, usize) {
 
 // The yard records and the standing hedge the same after a save and a load; then the buildings
 // of `handles` removed in their order, every border checked after each; no hedge left.
-fn save_and_remove(core: &mut SimCore, handles: &[u64], name: &str) {
+pub(super) fn save_and_remove(core: &mut SimCore, handles: &[u64], name: &str) {
     let path = std::env::temp_dir().join(format!(
         "metrum-p13g2-border-{}-{}.sqlite",
         name.replace(' ', "-"),
@@ -338,7 +338,7 @@ fn save_and_remove(core: &mut SimCore, handles: &[u64], name: &str) {
 }
 
 // Whether the polygons `a` and `b` share a stretch of their borders (round P13d's border test).
-fn shares(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
+pub(super) fn shares(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
     let mut out = Vec::new();
     let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b }];
     let front = vec![false; a.len()];
@@ -355,7 +355,7 @@ fn shares(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
 
 // A blank world with one street along x from -80 to 80 m, its north side zoned by frontage
 // lines 12 m off the centreline: `lands`, each a land use from and to an `x`, metres.
-fn street_zoned(lands: &[(LandUse, f32, f32)]) -> SimCore {
+pub(super) fn street_zoned(lands: &[(LandUse, f32, f32)]) -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use crate::simulation::parcels::frontage::LineValue;
     let mut core = blank_world(|core| plane(core, Vector2::ZERO));
@@ -379,10 +379,19 @@ fn street_zoned(lands: &[(LandUse, f32, f32)]) -> SimCore {
 // the seam whose single plot takes `asset` (across the 5 mm seam from the land west of it, so no
 // line is shared exactly: the border's `YARD_SHARE_M` rule holds it): its slot and polygon.
 fn shop_at_the_seam(core: &SimCore, asset: &str) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
+    at_the_seam(core, asset, LandUse::CommercialLow)
+}
+
+// `shop_at_the_seam` on `land_use`'s land east of the seam (round P13r2: a house beside a row).
+pub(super) fn at_the_seam(
+    core: &SimCore,
+    asset: &str,
+    land_use: LandUse,
+) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
     let block = crate::simulation::parcels::book::tests::block_at(core, 30.0, 30.0);
     let entry = core.parcels.free_block(block)?;
     let mut keys: Vec<(i64, u64)> = (entry.free_parcels().iter().enumerate())
-        .filter(|&(i, _)| entry.cut.land_use[i] == Some(LandUse::CommercialLow))
+        .filter(|&(i, _)| entry.cut.land_use[i] == Some(land_use))
         .map(|(i, parcel)| {
             let lo = parcel.polygon.iter().map(|q| q[0] + entry.origin[0]).min();
             (lo.unwrap_or(i64::MAX), entry.keys[i])

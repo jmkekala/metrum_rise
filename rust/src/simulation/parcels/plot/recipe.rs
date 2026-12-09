@@ -8,11 +8,12 @@
 //! and keeps one byte of it ([`PlotChoice`]: a house's plot form; a shop's or a factory's form,
 //! round P13t); every other building keeps its authored site. A recipe is one row of [`RECIPES`],
 //! one variant of [`Recipe`] and [`AssetPlots`], and its plots type (`HousePlot`, `ShopPlot`,
-//! `IndustryPlot`, round P13g2):
+//! `IndustryPlot`, round P13g2; `RowPlot`, round P13r2):
 //! growth, the site source, the save and the rebuild paths read the plots through
 //! [`AssetPlots`] alone.
 
 use super::industry::{IndustryPlot, IndustryRefusal};
+use super::rows::{RowPlot, RowRefusal};
 use super::shops::{ShopPlot, ShopRefusal};
 use super::{COURT_LADDER_RUNGS, DriveSide, HousePlot, PlotForm, PlotSite, Refusal};
 use super::{LADDER_RUNGS, court_ladder, ladder};
@@ -35,12 +36,15 @@ pub enum Recipe {
     Shop,
     /// The industry recipe (21.4): the three industrial densities, cut alike (section 5).
     Industry,
+    /// The row-house recipe (21.4a): residential medium, on the houses' cut (section 5).
+    Row,
 }
 
 /// The land uses with a recipe, and the recipe each takes: the one place this is said. A land
 /// use not listed keeps its assets' authored sites (18.1).
-pub const RECIPES: [(LandUse, Recipe); 5] = [
+pub const RECIPES: [(LandUse, Recipe); 6] = [
     (LandUse::ResidentialLow, Recipe::House),
+    (LandUse::ResidentialMedium, Recipe::Row),
     (LandUse::CommercialLow, Recipe::Shop),
     (LandUse::IndustrialLow, Recipe::Industry),
     (LandUse::IndustrialMedium, Recipe::Industry),
@@ -92,6 +96,12 @@ impl PlotChoice {
         PlotChoice(form.byte())
     }
 
+    /// A row house's form (round P13r2): the court's end as the drive side (bit 0), the own
+    /// walk, the setback run's step (bits 2 and 3); 0 and 1 the first rung's two ends. O(1).
+    pub fn row(form: PlotForm) -> PlotChoice {
+        PlotChoice(form.byte())
+    }
+
     /// The saved byte.
     pub fn byte(self) -> u8 {
         self.0
@@ -128,7 +138,8 @@ impl PlotChoice {
 /// A generated plot placed on a plot of land ([`AssetPlots::plot_on`]): where it stands, the
 /// layout's choice, and what its ladder of forms is climbed from at placement (`climb` in
 /// `placement/parcel_slot.rs`): a house's street's line and the top step the parcel's depth's
-/// room allows (21.18); a shop's or a factory's depth's room (round P13t).
+/// room allows (21.18); a shop's, a factory's or a row house's depth's room (rounds P13t and
+/// P13r2).
 #[derive(Clone, Copy, Debug)]
 pub struct PlotOn {
     /// The rectangle, its saved form and the pose of the first rung.
@@ -136,14 +147,14 @@ pub struct PlotOn {
     /// The first rung's choice.
     pub choice: PlotChoice,
     /// A house's street's line, in steps of `GAP_STEP_MM` over the least front gap; 0 for a
-    /// shop or a factory.
+    /// shop, a factory or a row house.
     pub line: u8,
-    /// The most steps the depth's room allows a house at the rectangle's start; 0 for a shop or
-    /// a factory.
+    /// The most steps the depth's room allows a house at the rectangle's start; 0 for a shop, a
+    /// factory or a row house.
     pub top: u8,
-    /// A shop's or a factory's depth's room (`rect_depth_room`): the greatest depth, in
-    /// millimetres, its recipe rectangle may take at the rectangle's start; a rung deeper is not
-    /// tried. 0 for a house (its `top` says it).
+    /// A shop's, a factory's or a row house's depth's room (`rect_depth_room`): the greatest
+    /// depth, in millimetres, its recipe rectangle may take at the rectangle's start; a rung
+    /// deeper is not tried. 0 for a house (its `top` says it).
     pub room: i64,
 }
 
@@ -156,6 +167,8 @@ pub enum PlotRefusal {
     Shop(ShopRefusal),
     /// The industry recipe's refusal.
     Industry(IndustryRefusal),
+    /// The row-house recipe's refusal.
+    Row(RowRefusal),
 }
 
 impl PlotRefusal {
@@ -165,13 +178,16 @@ impl PlotRefusal {
             PlotRefusal::House(refusal) => refusal.words(),
             PlotRefusal::Shop(refusal) => refusal.words(),
             PlotRefusal::Industry(refusal) => refusal.words(),
+            PlotRefusal::Row(refusal) => refusal.words(),
         }
     }
 }
 
 /// What makes two assets' plots place alike on one plot of land: growth's scan tries each
 /// distinct key once a parcel. A house's: both layouts' needs and its door's face (the rectangle,
-/// the drive side and the pose follow from them); a shop's or a factory's: its layout's need.
+/// the drive side and the pose follow from them); a shop's, a factory's or a row house's: its
+/// first rung's need (a row's court end moves nothing of the pose, 21.4a step 3, and is chosen
+/// by the plot alone).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlotsKey {
     /// A house's two layouts' needs, by [`DriveSide`], and its door's face.
@@ -180,6 +196,8 @@ pub enum PlotsKey {
     Shop(PlotNeed),
     /// A factory's need.
     Industry(PlotNeed),
+    /// A row house's need.
+    Row(PlotNeed),
 }
 
 /// An asset's generated plots for the recipe its kind takes, made once at its registration (an
@@ -193,6 +211,8 @@ pub enum AssetPlots {
     Shop(ShopPlot),
     /// A factory's plot.
     Industry(IndustryPlot),
+    /// A row house's plots.
+    Row(RowPlot),
 }
 
 impl AssetPlots {
@@ -224,6 +244,9 @@ impl AssetPlots {
             Recipe::Industry => IndustryPlot::read(entry, workers())
                 .map(AssetPlots::Industry)
                 .map_err(PlotRefusal::Industry),
+            Recipe::Row => RowPlot::read(entry)
+                .map(AssetPlots::Row)
+                .map_err(PlotRefusal::Row),
         };
         Some(plots.map(Box::new))
     }
@@ -234,6 +257,7 @@ impl AssetPlots {
             AssetPlots::House(_) => Recipe::House,
             AssetPlots::Shop(_) => Recipe::Shop,
             AssetPlots::Industry(_) => Recipe::Industry,
+            AssetPlots::Row(_) => Recipe::Row,
         }
     }
 
@@ -245,17 +269,19 @@ impl AssetPlots {
             AssetPlots::House(house) => house.need(),
             AssetPlots::Shop(shop) => shop.need(),
             AssetPlots::Industry(factory) => factory.need(),
+            AssetPlots::Row(row) => row.need(),
         }
     }
 
     /// The need the layout of `choice` stands by: the pose of the asset on `R` is
     /// `SavedSite::pose` with it. `None` for a byte the recipe does not keep (a shop's and a
-    /// factory's: a form it does not take, round P13t). O(1).
+    /// factory's: a form it does not take, round P13t; a row house's: the joined walk). O(1).
     pub fn layout_need(&self, choice: PlotChoice) -> Option<PlotNeed> {
         match self {
             AssetPlots::House(house) => Some(house.layout(choice.form()?).need()),
             AssetPlots::Shop(shop) => Some(shop.layout_of(choice.court_form()?)?.need()),
             AssetPlots::Industry(factory) => Some(factory.layout_of(choice.court_form()?)?.need()),
+            AssetPlots::Row(row) => Some(row.layout_of(choice.form()?)?.need()),
         }
     }
 
@@ -265,6 +291,7 @@ impl AssetPlots {
             AssetPlots::House(house) => Some(house.site(choice.form()?)),
             AssetPlots::Shop(shop) => shop.site_of(choice.court_form()?),
             AssetPlots::Industry(factory) => factory.site_of(choice.court_form()?),
+            AssetPlots::Row(row) => row.site_of(choice.form()?),
         }
     }
 
@@ -272,9 +299,11 @@ impl AssetPlots {
     /// choice [`Self::plot_on`] gave) and its [`PlotOn`]'s `line`, `top` and `room`, in order: a
     /// house's ([`ladder`]: the street's line with its own walk and joined, then longer gaps,
     /// 21.18), a shop's or a factory's ([`court_ladder`], round P13t: today's layout, then the
-    /// cars joined to the dock's gate, then longer setback runs), each of its rungs whose
-    /// rectangle the depth's room holds. The first rung is `first`. At most [`LADDER_RUNGS`];
-    /// O(1), no allocation.
+    /// cars joined to the dock's gate, then longer setback runs), a row house's (round P13r2:
+    /// [`court_ladder`] of a building without a dock, its court at `first`'s end: the first
+    /// rung, then the setback run 2 m longer a rung), each of its rungs whose rectangle the
+    /// depth's room holds. The first rung is `first`. At most [`LADDER_RUNGS`]; O(1), no
+    /// allocation.
     pub fn ladder(
         &self,
         first: PlotChoice,
@@ -290,14 +319,21 @@ impl AssetPlots {
                     }
                 }
             }
-            AssetPlots::Shop(_) | AssetPlots::Industry(_) => {
+            AssetPlots::Shop(_) | AssetPlots::Industry(_) | AssetPlots::Row(_) => {
                 let docked = match self {
                     AssetPlots::Shop(shop) => shop.docked(),
                     AssetPlots::Industry(factory) => factory.docked(),
-                    AssetPlots::House(_) => false,
+                    AssetPlots::House(_) | AssetPlots::Row(_) => false,
+                };
+                // a row's court stays at the end its first rung stands at (the right side's
+                // forms turned to it); a shop's and a factory's forms are the right side's
+                let side = match self {
+                    AssetPlots::Row(_) => first.drive_side().unwrap_or(DriveSide::Right),
+                    _ => DriveSide::Right,
                 };
                 let forms = court_ladder(docked).into_iter().flatten();
-                let held = (forms.map(PlotChoice::court)).filter(|&choice| {
+                let choices = forms.map(|form| PlotChoice(form.on_side(side).byte()));
+                let held = choices.filter(|&choice| {
                     self.layout_need(choice).is_some_and(|need| need.depth <= room)
                 });
                 for (slot, choice) in rungs.iter_mut().zip(held) {
@@ -318,6 +354,7 @@ impl AssetPlots {
             ),
             AssetPlots::Shop(shop) => PlotsKey::Shop(shop.need()),
             AssetPlots::Industry(factory) => PlotsKey::Industry(factory.need()),
+            AssetPlots::Row(row) => PlotsKey::Row(row.need()),
         }
     }
 
@@ -325,10 +362,10 @@ impl AssetPlots {
     /// the frontage and centred in its room, the layout's choice and the pose, a house's
     /// street's line (from the block `streets`, its split input), and the depth's room
     /// ([`PlotOn`]). `key` and `generation` are the plot's free key and its block's generation,
-    /// which only a house's drive side reads. `None` when `R` fits nowhere at the frontage. The
-    /// cost of one `rect_fit_room` and `O(n)` for the depth's room, and for a house `O(n)` for
-    /// its drive side and `O(n + m)` for its street's line; no allocation once `scratch` has
-    /// grown.
+    /// which only a house's drive side and a row house's court end read. `None` when `R` fits
+    /// nowhere at the frontage. The cost of one `rect_fit_room` and `O(n)` for the depth's room,
+    /// for a house or a row house `O(n)` for its drive side or court end, and for a house `O(n +
+    /// m)` for its street's line; no allocation once `scratch` has grown.
     pub fn plot_on(
         &self,
         plot: &Plot<'_>,
@@ -357,12 +394,20 @@ impl AssetPlots {
                     .ok()
                     .map(|on| court_plot_on(plot, on.placed))
             }
+            AssetPlots::Row(row) => {
+                super::rows::plot_row_on(plot, key, generation, &row.inputs, scratch)
+                    .ok()
+                    .map(|on| PlotOn {
+                        choice: PlotChoice(on.layout.saved()),
+                        ..court_plot_on(plot, on.placed)
+                    })
+            }
         }
     }
 }
 
-// A shop's or a factory's first rung placed on `plot` (round P13t): its choice the first rung's
-// byte, 0, and the depth's room at `R`'s start (`rect_depth_room`), which its ladder's deeper
+// A shop's, a factory's or a row house's first rung placed on `plot` (rounds P13t and P13r2):
+// its choice the first rung's byte, 0 (a row's caller sets its court's end), and the depth's room at `R`'s start (`rect_depth_room`), which its ladder's deeper
 // rungs are held to. `O(n)` for the plot's `n` vertices; no allocation.
 fn court_plot_on(plot: &Plot<'_>, placed: PlacedSite) -> PlotOn {
     PlotOn {

@@ -6,9 +6,10 @@
 //! `R`'s frame, millimetres: `a` along the street from `R`'s left street corner seen from the
 //! street, `b` back from its street line.
 
-use super::super::court::Court;
-use super::super::shops::{SETBACK_RUN_MM, ShopSurface};
-use super::super::{BAND_CLEARANCE_MM, DriveSide, PlotForm, SIDE_GAP_MM, WALK_WIDTH_MM};
+use super::super::court::{Court, form_run};
+use super::super::shops::ShopSurface;
+use super::super::{BAND_CLEARANCE_MM, DriveSide, GAP_STEP_MM, PlotForm, SIDE_GAP_MM};
+use super::super::{WALK_WIDTH_MM, Walk};
 use super::{RowInputs, RowRefusal};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
@@ -35,6 +36,8 @@ pub struct RowLayout {
     rows: u8,
     entrances: u8,
     end: DriveSide,
+    // the setback run's step over the least (round P13r2's ladder): 0 to `MAX_GAP_STEP`
+    step: u8,
 }
 
 impl RowLayout {
@@ -52,12 +55,29 @@ impl RowLayout {
     ///    the same for both ends; `D = Fs + d + 2,000`; the asset's origin `p = p0 - A0`, `q = Fs
     ///    - B0`, `p0 = 2,000 - lo`.
     ///
-    /// Integers only; O(1).
+    /// Integers only; O(1). The first rung of the row's ladder ([`Self::of_form`] at the step
+    /// 0).
     pub fn make(row: &RowInputs, end: DriveSide) -> RowLayout {
+        Self::laid(row, PlotForm::of_side(end))
+    }
+
+    /// The layout of `row` in `form` (round P13r2, the row's ladder on a slope): the court at
+    /// the form's side's end, its setback run `3,750 + 2,000 step` (`court::form_run`), so the
+    /// court, the front gap `Fs` and `R` are `2,000 step` deeper and nothing else moves (`R` as
+    /// wide, the box and every door `2,000 step` further from the street line). `None` for a
+    /// form a row does not take: [`Walk::Joined`] (a row's court has one gate already). O(1).
+    pub fn of_form(row: &RowInputs, form: PlotForm) -> Option<RowLayout> {
+        (form.walk() == Walk::Own).then(|| Self::laid(row, form))
+    }
+
+    // Steps 1 to 3 in `form`, which the row takes.
+    fn laid(row: &RowInputs, form: PlotForm) -> RowLayout {
         let (w, d) = (row.box_hi[0] - row.box_lo[0], row.box_hi[1] - row.box_lo[1]);
         let (columns, rows, court_w, _) = row.court();
-        let front_gap = row.front_gap();
+        let deeper = GAP_STEP_MM * i64::from(form.step());
+        let front_gap = row.front_gap() + deeper;
         let (width, depth) = row.recipe_size();
+        let (end, depth) = (form.side(), depth + deeper);
         let [lo, _] = row.across();
         let p0 = SIDE_GAP_MM.max(BAND_CLEARANCE_MM) - lo;
         let court = p0
@@ -85,24 +105,31 @@ impl RowLayout {
             rows: rows as u8,
             entrances: row.entrances() as u8,
             end,
+            step: form.step(),
         }
     }
 
-    /// The layout again from its saved byte, the court's end as the house recipe's drive side
-    /// with the own walk at the least gap (`PlotForm::of_side`: 0 right, 1 left); any other byte
-    /// is refused. Equal to the layout saved, bit for bit, while the asset is unchanged. O(1).
+    /// The layout again from its saved byte: a house's plot form with the own walk
+    /// ([`PlotForm::byte`]: the court's end in bit 0, 0 right and 1 left, as the house recipe's
+    /// drive side; the setback run's step in bits 2 and 3, round P13r2); a byte with the walk's
+    /// bit set or over 15 is refused. Equal to the layout saved, bit for bit, while the asset is
+    /// unchanged. O(1).
     pub fn from_saved(byte: u8, row: &RowInputs) -> Result<RowLayout, RowRefusal> {
-        [DriveSide::Right, DriveSide::Left]
-            .into_iter()
-            .find(|&side| PlotForm::of_side(side).byte() == byte)
-            .map(|side| RowLayout::make(row, side))
+        (PlotForm::from_byte(byte))
+            .and_then(|form| RowLayout::of_form(row, form))
             .ok_or(RowRefusal::BadSaved)
     }
 
-    /// What is saved of the layout beyond its built parcel's rectangle: the court's end as the
-    /// house recipe's drive side byte, 0 right and 1 left.
+    /// What is saved of the layout beyond its built parcel's rectangle: its form's byte, the
+    /// court's end in bit 0 (0 right, 1 left) and the setback run's step in bits 2 and 3; the
+    /// first rung's bytes are 0 and 1.
     pub fn saved(&self) -> u8 {
-        PlotForm::of_side(self.end).byte()
+        self.form().byte()
+    }
+
+    /// The layout's form: the court's end as the drive side, the own walk, the run's step.
+    pub fn form(&self) -> PlotForm {
+        PlotForm::new(self.end, Walk::Own, self.step)
     }
 
     /// The end of the row the court stands at, seen from the street.
@@ -153,9 +180,9 @@ impl RowLayout {
             columns: self.columns,
             rows: self.rows,
             front_gap: self.front_gap(),
-            // the court's first form (round P13t): the least setback run, the aisle's own
-            // Driveway on the street (a row's court has one aisle, so one gate)
-            run: SETBACK_RUN_MM,
+            // the court's own Driveway on the street (a row's court has one aisle, so one gate)
+            // at its form's setback run (the least on the first rung, round P13t's first form)
+            run: form_run(self.form()),
             lane: None,
         }
     }
@@ -209,10 +236,12 @@ impl RowLayout {
         [p + a, q + b]
     }
 
-    /// The door place `i` is dealt to (step 8, *for review*): the doors in order of their `a`
+    /// The door place `i` is dealt to (step 7, *for review*): the doors in order of their `a`
     /// from the court's end of the row (descending with the court on the right, ascending on the
     /// left; no two doors share an `a`, `RowInputs::read`), place `i` the `(i mod e)`-th of them.
-    /// With one entrance every place is the main door's. O(1).
+    /// With one entrance every place is the main door's. Not read by the site while the game has
+    /// one door a building (round P13r2, [`Self::stop_way`]): the dealing a household's own door
+    /// will take. O(1).
     pub fn dwelling_of(&self, i: u8, row: &RowInputs) -> usize {
         let e = row.by_a.len();
         let k = usize::from(i) % e;
@@ -265,11 +294,14 @@ impl RowLayout {
         self.court_plan().door_way(self.door(j, row))
     }
 
-    /// The stop way of place `i` (step 8), the stop first and its dwelling's door last
-    /// ([`Self::dwelling_of`]): the place's middle, its aisle's middle at the place's middle `b`,
-    /// that aisle's middle on the front path's line, the door's `a` on that line, the door. O(1).
+    /// The stop way of place `i` (step 8), the stop first and the main door last: the place's
+    /// middle, its aisle's middle at the place's middle `b`, that aisle's middle on the front
+    /// path's line, the door's `a` on that line, the door. **One door a building** (round
+    /// P13r2): the game's entrance cache, walk plan and yard ways know one door a building, the
+    /// main entrance, so every place's way ends there; the other doors are paved to (the front
+    /// path and their porches) but not walked to until a household has its own door
+    /// ([`Self::dwelling_of`] then deals the places). O(1).
     pub fn stop_way(&self, i: u8, row: &RowInputs) -> [[i64; 2]; 5] {
-        let door = self.door(self.dwelling_of(i, row), row);
-        self.court_plan().stop_way(i, door)
+        self.court_plan().stop_way(i, self.door(0, row))
     }
 }

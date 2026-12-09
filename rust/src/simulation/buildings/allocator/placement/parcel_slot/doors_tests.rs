@@ -4,8 +4,8 @@
 //! section 21.5): the test pack `kuopio-doors` (the frozen models drafted from their facts: doors,
 //! loading doors, no site) grown on flat parcels of their land use, through the allocator's slot
 //! and placement. A land use with a recipe takes the generated plot, proven as rounds P13c and
-//! P13e2 and P13g2 prove theirs (`check_generated_plot`); a land use without one (the row
-//! house's) stands without a site of its own.
+//! P13e2 and P13g2 prove theirs (`check_generated_plot`); since round P13r2 every grown asset's
+//! land use has one (the row house's: the row-house recipe).
 
 use super::plot_tests::{check_generated_plot, place_generated};
 use crate::nodes::sim::core::SimCore;
@@ -61,8 +61,9 @@ fn doors_street(land_use: LandUse) -> SimCore {
 /// land use. With a recipe (houses, shops, factories) on its generated plot: every place and dock
 /// proven, the entrance valid, the ways in the lot; the pharmacy (no vehicle door in its facts)
 /// without a dock, so its deliveries take the kerb stop, the grocery with the dock at its
-/// recessed loading door and each factory with the dock at its side loading door. Without one
-/// (the row house) on no site of its own, its entrance on the street.
+/// recessed loading door and each factory with the dock at its side loading door; the row house
+/// (round P13r2) with a place a dwelling in its court. Without one, on no site of its own, its
+/// entrance on the street (no grown asset since round P13r2).
 #[test]
 fn the_doors_pack_grows_on_parcels() {
     let mut found = Vec::new();
@@ -79,10 +80,7 @@ fn the_doors_pack_grows_on_parcels() {
             continue;
         }
         assert!(
-            !matches!(
-                land_use,
-                LandUse::ResidentialLow | LandUse::CommercialLow | LandUse::IndustrialLow
-            ),
+            !super::has_recipe(land_use),
             "{id}: a land use with a recipe takes the generated plot"
         );
         assert!(
@@ -104,7 +102,7 @@ fn the_doors_pack_grows_on_parcels() {
     eprintln!("P13F doors pack on parcels: {found:?}");
     let want = [
         ("building.residential.house_1", 1, 0),
-        ("building.residential.rowhouse_1", 0, 0),
+        ("building.residential.rowhouse_1", 6, 0),
         ("building.commercial.kiosk_1", 2, 0),
         ("building.commercial.barber_1", 4, 0),
         ("building.commercial.pharmacy_1", 6, 0),

@@ -14,8 +14,8 @@ mod walkers;
 pub(crate) use test_pack::{hillside_entries, hillside_setback_entries, town_entries};
 #[cfg(test)]
 pub(crate) use test_pack::{
-    DOORS_PACK, TEST_PACK, doors_entries, frozen_entries, test_pack_entries, test_pack_manifest,
-    town_entries_with_kiosk,
+    DOORS_PACK, TEST_PACK, doors_entries, frozen_entries, kuopio_rowhouse_2, test_pack_entries,
+    test_pack_manifest, town_entries_with_kiosk,
 };
 
 pub(crate) use vehicles::dispatch_truck;
@@ -342,11 +342,15 @@ pub(crate) fn place_on_free_land(
     use crate::simulation::parcels::rect::RectScratch;
     core.adopt_pending_cell_lots();
     let plot = if joined {
-        (core.parcels.free_parcel(key))
+        let land_use = (core.parcels.free_parcel(key))
             .and_then(|found| found.land_use)
             .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?;
+        // the land use's need, as growth asks it: a recipe's rectangle on a land use with one
+        // (round P13r2: the authored need's joined plot may not hold the recipe rectangle)
+        use crate::simulation::buildings::allocator::parcel_need;
         let need = (core.allocator.registry.get(asset))
-            .and_then(|entry| entry.plot_need())
+            .and_then(|entry| parcel_need(entry, land_use))
+            .map(|need| need.rect())
             .ok_or_else(|| format!("no plot need for {asset}"))?;
         free_land_plot(&core.parcels, key, &need, &mut RectScratch::default()).ok_or("no plot")?
     } else {

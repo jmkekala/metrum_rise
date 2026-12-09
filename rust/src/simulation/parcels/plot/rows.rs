@@ -22,14 +22,16 @@
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
 //! 10. **The land left over** takes the open planting: nothing here.
 //!
-//! The one choice is the court's end, kept as the house recipe's drive side byte (0 right, 1
-//! left; `PlotChoice::side`). Integers throughout; the float reads are in [`RowInputs::read`]
-//! and the one conversion out in [`RowLayout::to_site`]. Nothing here is wired: the row houses
-//! keep their authored sites in the game until a wiring round adds the recipe's row to
-//! `RECIPES`.
+//! The choice is the court's end, kept as the house recipe's drive side bit (0 right, 1 left),
+//! and on a slope the setback run's step in bits 2 and 3 (round P13r2, [`RowLayout::of_form`]).
+//! Integers throughout; the float reads are in [`RowInputs::read`] and the one conversion out in
+//! [`RowLayout::to_site`]. Wired in round P13r2: a row house asset's plots are made once, at its
+//! registration ([`RowPlot`]), and growth places a residential-medium building on a parcel or a
+//! joined plot by [`plot_row_on`].
 
 mod inputs;
 mod layout;
+mod plot;
 #[cfg(test)]
 mod price;
 mod site;
@@ -38,6 +40,7 @@ mod tests;
 
 pub use inputs::RowInputs;
 pub use layout::RowLayout;
+pub use plot::RowPlot;
 pub use site::RowSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};

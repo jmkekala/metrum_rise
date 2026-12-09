@@ -21,10 +21,11 @@ use std::collections::BTreeSet;
 // The buildings on generated plots, with bars P13c-1 and P13e2-1 checked on every building: a
 // building has a generated site exactly when its land is a built parcel of a land use with a
 // recipe and its asset is served by that recipe (`docs/parcels.md` 21.16: residential low the
-// houses, commercial low the shops, industrial land the factories); none on a cell lot, an
-// explicit site or another land use. The houses, the shops, then the factories.
-pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 3] {
-    let mut found = [Vec::new(), Vec::new(), Vec::new()];
+// houses, commercial low the shops, industrial land the factories, residential medium the row
+// houses, round P13r2); none on a cell lot, an explicit site or another land use. The houses,
+// the shops, the factories, then the row houses.
+pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 4] {
+    let mut found = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for (index, b) in core.allocator.buildings.iter().enumerate() {
         let land_use = match b.parcel_id.kind() {
             LandKind::Built(id) => core.parcels.built().get(id).map(|r| r.land_use),
@@ -45,6 +46,7 @@ pub(super) fn generated(core: &SimCore) -> [Vec<usize>; 3] {
             Some(Recipe::House) => found[0].push(index),
             Some(Recipe::Shop) => found[1].push(index),
             Some(Recipe::Industry) => found[2].push(index),
+            Some(Recipe::Row) => found[3].push(index),
             None => {}
         }
     }

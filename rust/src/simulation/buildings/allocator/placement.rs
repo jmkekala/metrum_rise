@@ -7,6 +7,7 @@ mod lot_verdicts;
 mod parcel_slot;
 pub(crate) use parcel_slot::{
     ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
+    parcel_need,
 };
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 #[cfg(test)]
@@ -17,6 +18,9 @@ pub(crate) use parcel_slot::tests as parcel_slot_tests;
 pub(crate) use parcel_slot::plot_tests::{check_generated_plot, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_slot::shop_tests::junction_tally;
+// The row houses' registry and checks (round P13r2), for the core's scenarios.
+#[cfg(test)]
+pub(crate) use parcel_slot::row_tests::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 
 use crate::assets::AnchorType;

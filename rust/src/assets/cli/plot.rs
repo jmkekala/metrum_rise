@@ -484,7 +484,8 @@ mod tests {
 
     /// Bar P13f-4: the tool's plot on each sample is the game's (`AssetPlots::plot_on` on the
     /// same polygon, the site of its choice) for a house, a shop with a loading door and one
-    /// without, and a factory; one millimetre less than `R` is refused.
+    /// without, a factory and a row house (round P13r2); one millimetre less than `R` is
+    /// refused.
     #[test]
     fn the_plot_on_each_sample_is_the_games() {
         for (id, kind, docks) in [
@@ -492,6 +493,7 @@ mod tests {
             ("building.commercial.grocery_store_1", "shop", 1),
             ("building.commercial.pharmacy_1", "shop", 0),
             ("building.industrial.machinery_factory_1", "industry", 1),
+            ("building.residential.rowhouse_1", "row", 0),
         ] {
             let asset = doors_asset(id);
             if !models(&asset) {
@@ -543,15 +545,6 @@ mod tests {
                 .plot_on(&plot, &BlockInput::default(), KEY, GENERATION, &mut scratch)
                 .is_none();
             assert!(refused, "{id}: one millimetre less than R");
-        }
-        // the row house's land use has no recipe: said in words
-        let asset = doors_asset("building.residential.rowhouse_1");
-        if models(&asset) {
-            let report = report(&asset).unwrap();
-            assert_eq!(
-                report["refusal"],
-                "its land use has no recipe: it keeps its authored site"
-            );
         }
     }
 

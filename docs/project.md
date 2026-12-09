@@ -887,6 +887,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the asset editor's Site task shows, for a building that grows on parcels, what it is, its doors
   with their checks and its plot on five sample parcels; the authored site's tools show only for
   assets that still carry a site, which can drop it in one undoable edit.
+  Round P13r2 (2026-12-09, for review; [`parcels.md` 21.23](parcels.md#2123-as-built-round-p13r2)):
+  row houses grown on painted row-house land stand on generated plots (the court at one end, the
+  front path, the low hedge), so every spawning kind now does; residents walk to the main door;
+  on a hillside the court stands further back (27 and 28 % along); save format 137 kept.
   Round P13k (2026-12-09, for review; [`parcels.md` 21.24](parcels.md#2124-as-built-round-p13k)):
   the border hedge has no hole at a short collinear edge or after an asset reload, follows a road
   that comes to or goes from a side line, keeps what the player cut, and closes the gap an
