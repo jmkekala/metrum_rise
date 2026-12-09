@@ -167,6 +167,46 @@ impl SimulationNode {
         )
     }
 
+    /// The registered fence family's pieces as the fence renderer loads them (`PARCEL-13` round
+    /// P13w, `lot_fences.gd`): `revision`, the asset registry's; `tiers`, the most a piece has;
+    /// `pieces`, by code (0 the post, 1 the bay, 2 the half bay, then the gates), each with its
+    /// `code`, `asset`, `dir`, `lods` (its tiers' model files), `starts` (where each tier starts,
+    /// metres of camera distance), `end` (the last tier's end, the draw distance), `variants`
+    /// (the default first) and `cutout` (the chain link's coverage, texels a diamond and alpha
+    /// cutoff; empty for none). No pieces while no family is registered: nothing is drawn. Read at
+    /// a pack load, never a frame. O(pieces).
+    #[func]
+    pub fn get_lot_fence_catalogue(&self) -> VarDictionary {
+        use crate::nodes::sim::render::stream::layers::parked::fences::{
+            FENCE_DRAW_DISTANCE_M, FENCE_TIERS, fence_catalogue,
+        };
+        let (shared, turnstile) = (Arc::clone(&self.core), Arc::clone(&self.core_turnstile));
+        let core = Self::wait_for_shared_core(&turnstile, &shared);
+        let registry = &core.allocator.registry;
+        let mut pieces = VarArray::new();
+        for piece in fence_catalogue(registry) {
+            let mut item = VarDictionary::new();
+            item.set("code", i64::from(piece.code));
+            item.set("asset", piece.asset.as_str());
+            item.set("dir", piece.dir.as_str());
+            item.set("lods", PackedStringArray::from_iter(piece.lods.iter().map(GString::from)));
+            item.set("starts", PackedFloat32Array::from(piece.starts.as_slice()));
+            item.set("end", FENCE_DRAW_DISTANCE_M);
+            item.set(
+                "variants",
+                PackedStringArray::from_iter(piece.variants.iter().map(GString::from)),
+            );
+            let cutout = piece.cutout.map_or_else(Vec::new, |c| c.to_vec());
+            item.set("cutout", PackedFloat32Array::from(cutout.as_slice()));
+            pieces.push(&item.to_variant());
+        }
+        let mut result = VarDictionary::new();
+        result.set("revision", registry.revision() as i64);
+        result.set("tiers", i64::from(FENCE_TIERS));
+        result.set("pieces", pieces);
+        result
+    }
+
     /// The fences of industrial plots (`PARCEL-13` round P13v) the renderer does not hold, as
     /// [`Self::get_lot_paint`] answers the paint: each `chunk`'s `rows` 16 floats an instance
     /// (a row-major 3 x 4 transform, the piece's code, the variant, two zeros;

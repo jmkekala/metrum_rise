@@ -21,10 +21,17 @@ static func channel(index: int) -> Vector4:
 
 # `draw_fade_m`, when set, is a car's draw distance fade band from the camera in metres
 # (agents.gd, parked_cars.gd; `RENDER-28`, `RENDER-48`): the material dithers the car out over it.
+# `tier_band_m`, when set, is a fence piece's tier band `[begin, end)` of camera distance and
+# `screen_door` its chain link's cutout facts (coverage, texels a diamond) for an alpha-scissor
+# surface (lot_fences.gd, `PARCEL-13` round P13w); every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
-		draw_fade_m := Vector2.ZERO, follows_ground := false) -> ShaderMaterial:
+		draw_fade_m := Vector2.ZERO, follows_ground := false, tier_band_m := Vector2.ZERO,
+		screen_door := Vector2.ZERO) -> ShaderMaterial:
 	var flags := ""
 	if draw_fade_m != Vector2.ZERO: flags += "#define AGENT_DRAW_FADE\n"
+	if tier_band_m != Vector2.ZERO: flags += "#define WINDOW_TIER_BAND\n"
+	var door := screen_door != Vector2.ZERO and source.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	if door: flags += "#define WINDOW_SCREEN_DOOR\n"
 	# A yard's hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
 	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
@@ -87,4 +94,8 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 		material.set_shader_parameter(name, values[name])
 	if draw_fade_m != Vector2.ZERO:
 		material.set_shader_parameter("draw_fade_m", draw_fade_m)
+	if tier_band_m != Vector2.ZERO:
+		material.set_shader_parameter("tier_band_m", tier_band_m)
+	if door:
+		material.set_shader_parameter("cutout_facts", screen_door)
 	return material
