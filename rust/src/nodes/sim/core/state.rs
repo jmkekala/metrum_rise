@@ -245,6 +245,9 @@ pub struct SimCore {
     pub(crate) parking: crate::simulation::parking::ParkingSystem,
     /// The paving edges' rows by chunk (`RENDER-83`): render data, never saved.
     pub(crate) lot_edges: crate::nodes::sim::core::lot_edges::LotEdges,
+    /// The fences of industrial plots and their rows by chunk (`PARCEL-13` round P13v): render
+    /// data, never saved.
+    pub(crate) lot_fences: crate::nodes::sim::core::lot_fences::LotFences,
     /// Explicit household runtime records and first-pass daily economy logic.
     pub households: HouseholdSystem,
     /// Active building-level freight reservations and delayed deliveries.
@@ -487,6 +490,7 @@ impl SimCore {
             agents: AgentSystem::new(),
             parking: Default::default(),
             lot_edges: Default::default(),
+            lot_fences: Default::default(),
             households: HouseholdSystem::new(),
             logistics: ShipmentSystem::new(),
             config,

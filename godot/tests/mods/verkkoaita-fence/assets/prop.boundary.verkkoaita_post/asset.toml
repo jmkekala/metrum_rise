@@ -1,0 +1,37 @@
+asset_id = "prop.boundary.verkkoaita_post"
+display_name = "Verkkoaita Post"
+tags = ["fence", "verkkoaita", "post"]
+
+[[lods]]
+file = "verkkoaita_post_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "verkkoaita_post_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "verkkoaita_post_lod2.glb"
+distance_min_m = 100.0
+distance_max_m = 300.0
+
+[[lods]]
+file = "verkkoaita_post_lod3.glb"
+distance_min_m = 300.0
+
+[prop]
+category = "boundary"
+bounding_size_m = [0.066, 2.06, 0.066]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.line]
+family = "verkkoaita"
+role = "post"
+pitch_m = 0.0
+scale_x = [1.0, 1.0]
+shear_max = 0.0
+post_diameter_m = 0.066
+variants = ["galvanised", "green", "black"]

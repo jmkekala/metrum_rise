@@ -251,6 +251,7 @@ fn measure(placed: &[Placed]) -> Numbers {
         .map(|(i, p)| Neighbour {
             id: i as u64,
             polygon: &p.polygon,
+            fenced: false,
         })
         .collect();
     for (i, p) in placed.iter().enumerate() {

@@ -18,6 +18,7 @@ mod graded_stage;
 mod household_requests;
 mod lot_adoption;
 pub(crate) mod lot_edges;
+pub(crate) mod lot_fences;
 mod parking;
 #[cfg(all(test, debug_assertions))]
 pub(crate) use parking::pause_parking_audit;

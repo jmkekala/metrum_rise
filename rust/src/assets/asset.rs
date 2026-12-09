@@ -10,6 +10,7 @@ mod appearance;
 mod building;
 mod character;
 mod doors;
+pub(crate) mod line;
 pub(crate) mod geometry;
 mod model;
 pub(crate) mod passage;
@@ -25,6 +26,7 @@ pub use building::{
     BuildingData, BuildingExtractorData, BuildingFieldData, CornerSide, PlacementMode, ZoneClass,
 };
 pub use character::{ArchetypeFamily, CharacterData, SkinVariant};
+pub use line::{GateHand, LineCutout, LineFamily, LineGate, LineRole, PropLine, family_issues, family_of};
 pub use doors::{DOOR_WALL_TOLERANCE_M, LoadingDoor, MAIN_ENTRANCE, wall_distance};
 pub use model::{
     Anchor, AnchorStreet, AnchorType, AssetClass, AssetManifest, BayStand, LodEntry, MeshPart, PASSAGE_EAVES_MARGIN_M,
@@ -37,7 +39,7 @@ pub use vehicle::{
     VehiclePaint, VehicleVariant, VehicleWheel,
 };
 pub use yard_hedge::{
-    FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, cut_row, plan_yard_hedge,
+    FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, cut_row, cut_row_least, plan_yard_hedge,
     structure_footprint,
 };
 pub(crate) use yard_hedge::plan_rectangle;

@@ -13,6 +13,7 @@ mod explain;
 mod foot_ways;
 mod footprint;
 mod front;
+mod line_check;
 mod ops;
 mod pack_version;
 mod plan;
@@ -94,6 +95,13 @@ metrum-asset pack-export <pack folder> <destination folder> [--json]
                                           the game's share archive of the pack
                                           (<pack id>-<version>.metrum.zip with its checksums and
                                           .sha256 sidecar), as the editor's export writes it
+metrum-asset line-draft <pack folder> <model folder | folder of models>... [--family NAME]
+                         [--dry-run] [--json]
+                                          a prop asset (prop.boundary.<model>) with its
+                                          [prop.line] drafted from each model's facts whose line
+                                          block is a bay, post or gate: its tiers and textures
+                                          copied, kept raw, the sidecar under model_sources/;
+                                          the models are only read
 metrum-asset plot-needs <pack folder | folder of packs> [--json]
                                           read only: each zoned building's land use, cell lot and
                                           plot need, then each parcel profile's building
@@ -265,6 +273,43 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         };
         return Ok((text, 0));
     }
+    if command == "line-draft" {
+        args.known(&["--family"])?;
+        let [_, pack, models @ ..] = args.positional.as_slice() else {
+            return Err("Usage: line-draft <pack folder> <model folder>...".into());
+        };
+        if models.is_empty() {
+            return Err("Usage: line-draft <pack folder> <model folder>...".into());
+        }
+        let pack = std::path::Path::new(pack);
+        if !pack.join("pack.toml").is_file() {
+            return Err(format!("{}: no pack.toml", pack.display()));
+        }
+        let (mut drafted, mut skipped) = (Vec::new(), Vec::new());
+        for folder in models {
+            for sidecar in crate::assets::authoring::model_draft::line::sidecars(std::path::Path::new(folder))? {
+                match crate::assets::authoring::model_draft::line::draft(&sidecar, pack, args.value("--family"), args.switch("--dry-run")) {
+                    Ok(line) => drafted.push(line),
+                    Err(why) => skipped.push(json!({"sidecar": sidecar, "why": why})),
+                }
+            }
+        }
+        let status = if drafted.is_empty() { 2 } else { 0 };
+        let report = json!({"drafted": drafted, "skipped": skipped});
+        let text = if args.switch("--json") {
+            format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
+        } else {
+            let mut out = String::new();
+            for line in &drafted {
+                out.push_str(&format!("drafted {} ({})\n", line["asset"].as_str().unwrap_or_default(), line["role"].as_str().unwrap_or_default()));
+            }
+            for line in &skipped {
+                out.push_str(&format!("skipped {}: {}\n", line["sidecar"].as_str().unwrap_or_default(), line["why"].as_str().unwrap_or_default()));
+            }
+            out
+        };
+        return Ok((text, status));
+    }
     if command == "plot-needs" {
         args.known(&[])?;
         let [_, path] = args.positional.as_slice() else {
@@ -286,6 +331,17 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         ),
         _ => return Err("--pack and --id go together".into()),
     };
+    if command == "check" && line_check::is_line_piece(&folder) {
+        args.known(&[])?;
+        let report = line_check::report(&folder)?;
+        let status = i32::from(report["verdict"] != "ready");
+        let text = if args.switch("--json") {
+            format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)
+        } else {
+            line_check::text(&report)
+        };
+        return Ok((text, status));
+    }
     let started = std::time::Instant::now();
     let mut asset = Asset::open(&folder)?;
     let rest = &args.positional[rest_from..];

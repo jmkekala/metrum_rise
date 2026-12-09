@@ -167,6 +167,21 @@ impl SimulationNode {
         )
     }
 
+    /// The fences of industrial plots (`PARCEL-13` round P13v) the renderer does not hold, as
+    /// [`Self::get_lot_paint`] answers the paint: each `chunk`'s `rows` 16 floats an instance
+    /// (a row-major 3 x 4 transform, the piece's code, the variant, two zeros;
+    /// `nodes/sim/core/lot_fences.rs`). O(1) when nothing changed.
+    #[func]
+    pub fn get_lot_fences(&self, epoch: i64, revision: i64) -> VarDictionary {
+        let snapshot = self.snapshot.read().unwrap();
+        pack_lot_rows(
+            &snapshot.lot_fences,
+            snapshot.vehicle_world_epoch,
+            epoch as u64,
+            revision as u64,
+        )
+    }
+
     /// Records that the renderer installed a payload. O(1), lock-free; an answer from a replaced
     /// world or an older serial changes nothing, so it cannot discard a newer pose.
     #[func]

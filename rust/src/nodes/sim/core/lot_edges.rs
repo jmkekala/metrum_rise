@@ -138,6 +138,8 @@ impl SimCore {
         for id in marked {
             self.lot_edges.rows.mark(id);
         }
+        // the fences of industrial plots stand on the same ground (round P13v)
+        self.mark_lot_fence_ground(rect);
     }
 
     /// [`Self::mark_lot_edge_ground`] for each of `changed` grown by `reach`: the ground a road,
@@ -159,6 +161,7 @@ impl SimCore {
         let handles = &self.allocator.building_handles;
         let live = (0..self.allocator.buildings.len()).map(|i| handles.handle(i).to_bits());
         self.lot_edges.rows.mark_all(live);
+        self.lot_fences.mark_all();
     }
 
     /// Plans the edges of the next marked buildings (a snapshot's share, `EDGE_SIDES_PER_SNAPSHOT`

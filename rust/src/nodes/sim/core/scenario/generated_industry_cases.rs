@@ -340,7 +340,7 @@ pub(super) fn save_and_remove(core: &mut SimCore, handles: &[u64], name: &str) {
 // Whether the polygons `a` and `b` share a stretch of their borders (round P13d's border test).
 pub(super) fn shares(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
     let mut out = Vec::new();
-    let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b }];
+    let n = [crate::simulation::parcels::plot::border::Neighbour { id: 0, polygon: b, fenced: false }];
     let front = vec![false; a.len()];
     crate::simulation::parcels::plot::border::border_stretches(
         a,
