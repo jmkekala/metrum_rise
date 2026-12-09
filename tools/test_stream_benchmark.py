@@ -108,6 +108,24 @@ class ShaderCacheTests(unittest.TestCase):
         args = sb.argparse.Namespace(command="series", godot_dir=".", library="b.so", scripts=None, shadows="",
                                      ctl_library="c.so", ctl_scripts=None, input_label="30k")
         self.assertEqual([row[4] for row in sb.rows_of(args)], ["ctl", "br", "br", "ctl"])
+        self.assertEqual({row[5] for row in sb.rows_of(args)}, {"checkout"})
+
+    def test_a_series_of_one_build_compares_two_pack_folders(self):
+        args = sb.argparse.Namespace(command="series", godot_dir=".", library="b.so", scripts=None, shadows="",
+                                     ctl_library="b.so", ctl_scripts=None, input_label="town",
+                                     mods="with", ctl_mods="without")
+        rows = sb.rows_of(args)
+        self.assertEqual([Path(row[5]).name for row in rows], ["without", "with", "with", "without"])
+        self.assertEqual(len({row[1] for row in rows}), 1)
+        with tempfile.TemporaryDirectory() as temp:
+            mods, user = Path(temp) / "mods", Path(temp) / "user"
+            for pack in ["kuopio", "parking", "notes"]:
+                (mods / pack).mkdir(parents=True)
+                if pack != "notes":
+                    (mods / pack / "pack.toml").write_text("")
+            user.mkdir()
+            self.assertEqual(sb.enable_packs(user, mods), ["kuopio", "parking"])
+            self.assertIn('enabled=["kuopio", "parking"]', (user / "active_packs.cfg").read_text())
 
 
 class SeriesTests(unittest.TestCase):

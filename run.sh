@@ -628,7 +628,7 @@ godot_main_chain() {
         zoning_road_tool_test zoning_cells_tool_test zoning_stock_test debug_console_test \
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
-        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test \
+        street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test \
         terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test terrain_backdrop_handover_test terrain_preload_test loading_screen_test water_mesh_upgrade_return_test water_kept_mesh_test; do
         if [ "$script" = graded_tile_renderer_test ]; then
             run_graded_bridge_trace_test || return 1
@@ -691,7 +691,8 @@ godot_main_chain() {
     # the terrain variants on tangent-less cell meshes, the graded cells' instance data under FSR 2
     # (TERRAIN-10), the menu's paced pipeline prewarm (RENDER-43), the gameplay brush's disc
     # globals (TERRAIN-67; its headless run above skips that probe), the lots' kerbs lit alike
-    # in every direction (RENDER-83) and the plot and paving lighting (RENDER-13) on Forward+,
+    # in every direction (RENDER-83), the fence's chain link at every distance (PARCEL-13 P13w)
+    # and the plot and paving lighting (RENDER-13) on Forward+,
     # which the compatibility backend does not draw. They all
     # stay in this chain, so only one gamescope runs at a time.
     for script in terrain_overlay_shader_test terrain_relief_light_test terrain_backdrop_shader_test graded_cells_shader_test debug_visual_modes_test graded_page_growth_test; do
@@ -702,7 +703,7 @@ godot_main_chain() {
     done
     for script in vegetation_level_match_test vegetation_wind_gate_test terrain_tangent_test \
         graded_tile_renderer_test graded_page_publication_test road_render_publication_test \
-        menu_pipeline_prewarm_test terrain_brush_tool_test lot_edge_lighting_test parcel_draw_test; do
+        menu_pipeline_prewarm_test terrain_brush_tool_test lot_edge_lighting_test lot_fence_coverage_test parcel_draw_test; do
         echo "Running rendered $script..."
         run_rendered_godot_test 640 480 --path "$asset_test_project" --audio-driver Dummy \
             --resolution 640x480 --script "res://tests/${script}.gd" || return 1

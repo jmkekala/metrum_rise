@@ -14270,7 +14270,7 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      their borders again, whether or not their attachment moved.
    - **The fence** (round P13v, [21.31](#2131-as-built-round-p13v)): a plot whose recipe's
      border is the fence (the recipes' table, `plot/recipe.rs` `RECIPES`: the industry recipe;
-     every other recipe the hedge) lays the registered fence family's steel fence instead of the
+     the house and shop recipes the hedge; the row-house recipe none, round P13w) lays the registered fence family's steel fence instead of the
      hedge while `AssetRegistry::fence_family` offers one (the family holding the lowest
      qualified id when several); with none it keeps its hedge, to the bit. It stands on the
      hedge's lines (`plot/border.rs` `fence_stretches`: the same rows, corners and bends), but a
@@ -14293,7 +14293,21 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      going whole), kept in the
      fences' store (`nodes/sim/core/lot_fences.rs`) and drawn from rows by 512 m chunk under a
      revision (`get_lot_fences`), built on the visible ground when the plan changes or the
-     ground under it does. Render data only: format 137 unchanged.
+     ground under it does. Render data only: format 137 unchanged. Drawn since round P13w
+     ([21.32](#2132-as-built-round-p13w)).
+   - **None** (round P13w, [21.32](#2132-as-built-round-p13w); the user: the row houses "do not
+     need it"): a plot whose recipe's border is none (`BorderKind::Bare`: the row-house recipe)
+     lays nothing and holds no line. **One precedence on a shared line, stated once: the fence
+     over the hedge over none.** A hedge plot leaves a stretch only to a fenced neighbour or to a
+     hedge neighbour of lower id, never to a bare one, so a house beside a row house lays its
+     hedge on the line they share whatever the ids, a factory beside a row house its fence, and
+     two row houses nothing. At a hedge's removal no module is handed to a bare neighbour. A
+     standing bare plot whose record holds a hedge of an earlier build (a save made while the
+     row houses laid the hedge) loses it whole at the load (`queue_loaded_borders`: its
+     removal) or at an asset reload, whatever the player cut, and the borders of the plots with
+     generated plots touching it are laid again, by ascending id (`relay_bare`), so they take
+     the lines it held and close the corners its hedge stood at. Authored yards (cell lots,
+     player-placed buildings) are not read by it.
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
    asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
 
@@ -14783,7 +14797,11 @@ gate).
    ways to the street are made, `RowSite::entrance_ways`, but nothing reads them). A point equal
    to the one before it is left out at the conversion; a way's door point is its entrance anchor's
    own position (round P13c's rule).
-9. **The border**: 21.3's step 8 unchanged (`border_stretches`) on the joined plot's polygon.
+9. **The border**: none (round P13w, [21.32](#2132-as-built-round-p13w); the user, 2026-12-09:
+   the row houses "do not need it"): the joined plot lays nothing and holds no line, so a house
+   or a factory beside it lays its hedge or fence on the line they share (21.3 step 8, *None*).
+   Rounds P13r2 to P13v laid the low hedge here (`border_stretches` on the joined plot's
+   polygon).
 10. **The land left over**: 21.3's step 9 (open planting), the land behind the row included.
 11. **The path to every service door** (round P13m, [21.25](#2125-as-built-round-p13m)): 21.3
     step 6's rule for each `service_door` (the dwellings' doors to their gardens; the entrances
@@ -14875,8 +14893,11 @@ prop assets, each with a `[prop.line]` block mirroring its model's facts (`asset
 gate's opening plus a post diameter), `scale_x`, `shear_max`, `post_diameter_m`, `variants` (the
 default first; a row's variant code indexes it), a gate's `[prop.line.gate]` (`opening_m`,
 `hand` `right` or `left`, `park_m`: the leaf's reach from its edge plane), and the cutout tile
-`[prop.line.cutout]` (`file`, `alpha_cutoff`, `coverage`, `texels_per_m`, `cell_m`), carried for
-the renderer and read by nothing in the game. A family makes a fence (`family_issues`) with one
+`[prop.line.cutout]` (`file`, `alpha_cutoff`, `coverage`, `texels_per_m`, `cell_m`), read by the
+renderer since round P13w ([21.32](#2132-as-built-round-p13w): the coverage and the texels a
+diamond spans set the chain link's far rule) and by nothing in the simulation. The renderer reads
+a piece's `[[lods]]` files (its tiers, their bands its own, not the manifest's distances) and each
+variant's albedo beside them (`<material>_albedo_<variant>.png`, as the models ship them). A family makes a fence (`family_issues`) with one
 bay, one half bay of half its pitch and the same scale range, one post, the diameters and
 variants alike, and `3 lo <= 2 hi` (every length of two half pitches or more closes at one
 scale). `metrum-asset line-draft <pack> <model folder | folder of models>` drafts each model
@@ -18704,3 +18725,206 @@ tests' `ERROR` lines are the test pack's missing textures, as in earlier rounds)
 **For the next round.** Rows: `get_lot_fences(epoch, revision)`, 16 floats; the family's ids in
 `AssetRegistry::fence_family` (bay, half, post, gates by opening and hand), the tiers and
 textures in the asset folders, the cutout facts in `[prop.line.cutout]`.
+
+### 21.32 As built: round P13w
+
+**Status (2026-12-09, for review): the border by land use, and the steel fence drawn.** The user,
+2026-12-09: "fence for the industriall, hedge for the low residential, nothing for medium
+residential. visual as you recommend". Decided by the coordinator under the user's delegation,
+for review: the shops keep their hedge. Amended: 21.3 step 8 (the fence, *None*), 21.4a step 9
+(the row's border gone), 21.5 (the cutout facts read by the renderer).
+
+**The border table** (`plot/recipe.rs` `RECIPES`, the one place it is said):
+
+| Land use | Recipe | Border |
+| --- | --- | --- |
+| Residential low | House | the low hedge |
+| Residential medium | Row | none (`BorderKind::Bare`) |
+| Commercial low | Shop | the low hedge |
+| Industrial low, medium, high | Industry | the fence while a fence family is registered, else the low hedge |
+
+**The precedence on a shared line**, stated once: the fence over the hedge over none. A fenced
+plot lays every line it shares (two fenced plots: the lower id); a hedge plot leaves a line to a
+fenced neighbour or to a hedge neighbour of lower id, never to a bare one; a bare plot lays
+nothing. So a house beside a row house lays its hedge on their line whatever the ids, a factory
+beside a row house its fence, two row houses nothing. The hand-over at a removal hands no module
+to a bare neighbour (it would hold a hedge it never laid). Code: `yard_border.rs` (`bare`,
+`bordered_on`: the neighbours a border reads; `relay_bare`), `yard.rs` `queue_loaded_borders`.
+
+**The load rule** (round P13v's for a border whose kind changed). A standing row house whose yard
+record holds a hedge (a save made while the row houses laid it) has its removal queued at the
+load; the removal takes the hedge away whole whatever the player cut (`unhedged_and_standing`),
+hands nothing over, and lays the borders of the plots with generated plots touching it again by
+ascending id (`relay_bare`), so a house beside it takes the line the row held and closes the
+corners its hedge stood at. An asset reload does the same (its removal, then its border: none).
+Tested against today's build: the same two buildings (a row house and a house across the land
+uses' seam, in both orders) built with the row houses hedged (`with_rows_hedged`, a test-only
+switch of the yard code), saved and loaded, give the row's record empty and every hedge module
+and record equal to the two built under today's table; an asset reload of the game of before
+equals today's game reloaded (a reload makes each plot again beside the neighbours standing then,
+so a reloaded house's border can differ from its first: compared reloaded to reloaded).
+
+**Changed expectations, with causes** (each the row houses' hedge gone):
+`generated_row_cases::a_row_house_keeps_one_hedge_on_each_line_it_shares_with_a_row_or_a_house`
+became `a_row_house_lays_no_border_and_a_house_beside_it_holds_the_line` (two rows: no hedge
+anywhere, the shared line's modules 0 where there were some; a row and a house: the house's
+hedge closes the line, `check_borders`); `painted_land/yard_tests.rs` `checked_yard` (three
+tests: a generated row house holds no hedge record); `border_cases::check_borders` skips a bare
+plot after checking it holds no hedge (its neighbours' checks cover the shared lines). Nothing
+else moved: every other test of the whole suite passes unchanged (the frozen pack and the towns
+register no fence family).
+
+**The renderer** (in the pattern of the paving edges, `asset_editor.md` "Lot fences"): the rows
+of `get_lot_fences` drawn by a fourth parked-style layer of the stream node
+(`stream/layers/parked/fences.rs`, `ParkedLayer::lot_fences`). **Reused**: the parked layer whole
+(the pooled slots, the chunk install whole or refused, the near tiers' cells, the batch range as
+the band widened by the reach, the bounds the engine's way), the parked cars' tier rule (a chunk's
+pieces written to every tier's bucket, each tier's material keeping the pieces in its band,
+`RENDER-69`), the paving edges' payload packer and its install path (`pack_lot_rows`,
+`apply_rows_payload`, now taking the layer's own install), the building meshes' loader
+(`building_meshes.gd`) and `WindowMaterials.create` (the window shader: the cloud shadow, rain,
+street lamps), the agents' screen-space dither (`agent_draw_fade.gdshaderinc`). New: the fence
+groups (rows grouped by piece and variant, `FenceGroups`, kept for their capacity), the family's
+catalogue (`fence_catalogue`, `SimulationNode.get_lot_fence_catalogue`), `lot_fences.gd` (122
+lines: load, register, one question a frame) and two shader defines. **Without a family**
+`parked_cars.gd` makes no node and nothing asks a frame (`lot_fence_test`); the benchmark city and
+the frozen pack register none, so their timing is untouched by construction.
+
+**Tiers and budgets.** A tier starts where the piece's thinnest member covers 8, 4 and 2 pixels on
+a 1080-line, 60 degree view (935.3 pixels a metre at a metre): the post (66 mm) at 7.7, 15.4 and
+30.9 m, the bays and the gates (the bay's 42.4 mm frame) at 5.0, 9.9 and 19.8 m; the last tier to
+500 m (`FENCE_DRAW_DISTANCE_M`: a 2.02 m fence 3.8 pixels tall there, its chain link a veil of
+18 %, its tubes a tenth of a pixel; beyond it nothing of the fence is drawn: the user sees the
+yards' paving and buildings without their fences). The posts, three quarters of the near
+triangles, so take their far tiers sooner than the bays: decided by numbers against the models'
+draft bands (0, 30, 100, 300 m), under which 100 factories seen from 40 m rasterize 481,114 triangles, against 335,200 by the
+projected size (every piece there in its last tier).
+The near tiers draw by 128 m cell, the last by 256 m cell (no batch past 681 m). **Budget held**
+(`a_hundred_fenced_factories_hold_the_budget`: 100 fenced factories, 10,200 bays and halves,
+10,200 posts, 200 leaves on a 10 by 10 grid, every batch taken as in view):
+
+| Camera above the grid's middle | Draw calls | Triangles submitted | Rasterized |
+| --- | --- | --- | --- |
+| 40 m | 140 (held: 160) | 516,832 (600,000) | 335,200 (400,000) |
+| 150 m | 120 (140) | 335,200 (400,000) | 333,320 |
+| 700 m, the whole-town view | 0 | 0 | 0 |
+
+Each shadow cascade draws the batches it reaches, the same counts at most.
+
+**The chain link at every distance** (`building_windows.gdshader` `WINDOW_SCREEN_DOOR`, set by
+`WindowMaterials.create`'s `screen_door` only for an alpha-scissor surface of a piece whose
+manifest carries `[prop.line.cutout]`). The rule, in the pass's own pixels: `rho`, the texels a
+pixel spans (the cutout albedo's size times the UV's screen derivatives); `rho <= 1`, the alpha
+test as authored (cutoff 0.33); beyond, the pixel is kept where its mip-filtered alpha exceeds the
+agents' screen-space dither (`agent_draw_dropped`, interleaved gradient noise on the pixel's
+coordinates), so the kept share is the mean alpha, the tile's coverage, at every mip; once a
+diamond spans under a pixel (`rho >= cell_m x texels_per_m`, 31.98 texels) the threshold is met by
+the facts' `coverage` (0.1797) itself, a veil fixed to the screen that does not follow the texture.
+The pieces' maps are mipmapped by the renderer (`lot_fences.gd` `mipmapped`): a model's textures
+read from a pack's files come without a mip chain, and without one the alpha test does not fade
+but aliases (36 % of the pixels changed by a third of a pixel's move at 25 m and beyond). **Counted**
+(`lot_fence_coverage_test`, rendered in gamescope headless at 1440 x 1080, 60 degrees: a wall of
+the bay's cutout surfaces tiled edge to edge, so every pixel of the counted centre (388,800
+pixels) looks through chain link, unshaded on a magenta ground; a pixel covered when it is not the
+ground; then the camera moved a third of a pixel sideways):
+
+| Distance | Rule: covered | Moved: pixels changed | Plain alpha test | Engine alpha hash: covered, changed |
+| --- | --- | --- | --- | --- |
+| 10 m | 16.67 % | 5.38 % | 15.62 % | 16.83 %, 12.70 % |
+| 25 m | 16.70 % | 3.64 % | 0.01 % | 16.81 %, 12.39 % |
+| 60 m | 16.84 % | 0.35 % | 0.00 % | 16.98 %, 9.81 % |
+| 150 m | 17.98 % | 0.00 % | 0.00 % | 17.10 %, 11.33 % |
+
+The tile's coverage is 17.97 %: the rule holds it within 7.2 % at every distance (the test's bar:
+25 %), and the veil beyond the diamonds' pixel is steady (0 pixels changed). The plain alpha test
+loses the chain link by 25 m, as the models' note says; the engine's hash keeps the coverage but
+changes a tenth of its pixels at every move (grain without temporal anti-aliasing): the screen
+door was chosen for steadiness. Every other cutout material is built as before: the defines are
+added only with the facts (`lot_fence_test`: a scissor material without them has neither), and
+the shader's new code is all inside them.
+
+**Shadows.** Today, an alpha-scissor material's shadow passes run its fragment and its alpha test
+in the shadow map's own pixels; with the mip chain the chain link's averaged alpha falls under the
+cutoff wherever a shadow texel spans more than its wires, so its shadow vanishes past the nearest
+cascade's few metres (a fence's posts and frames only). Chosen: the same rule in the shadow pass
+(it runs in every pass), so the chain link casts a veil of the tile's coverage, softened by the
+shadow filter, and the posts and frames plain shadows; the fence layer casts (`Shadow::On`). Cost,
+measured in the frame row below: the shadow passes draw 39 more batches (338 against 299) and
+1.17 M fewer primitives than the factories' hedges they replace (2.28 M against 3.46 M).
+
+**The user's pack copy** (bar P13w-6). The doors pack copy of round P13m (Kuopio 0.3.2, read only)
+copied, the seven pieces added by `metrum-asset line-draft` from the model folders
+(`props/boundary/verkkoaita_*` of the model repository, read only; each manifest byte-identical
+to the test pack's), `pack-version` 0.3.3, `pack-export` to `kuopio-0.3.3.metrum.zip`
+(142,530,309 bytes, 702 entries, SHA-256
+`0b2d8ed647317b5a45634807e82c76d05765f794b96a5cc68d1f56270a506054`, its `.sha256` beside it), the
+archive's `checksums.sha256` written into the folder copy (701 files, every one verified); every
+file of 0.3.2 byte for byte the same but `pack.toml`'s version; `metrum-asset check` clean on the
+seven pieces. The draft's `keep` import sidecars are not in the archive (an import never holds
+them) and were taken out of the folder copy too: beside a pack in the profile they make the model
+reader fail on every texture. Registered in a test
+(`fence_cases::the_pack_copy_fences_a_factory_hedges_a_house_and_leaves_a_row_house_bare`,
+ignored, `P13W_PACK`): its machinery factory fenced (101 bays, 4 halves, 107 posts, 2 leaves),
+its house hedged, its row house bare. The user imports the archive with the game's own pack
+import (Options > Mods > Import pack…); the player's profile was only read (its modification
+times the same before and after) and not written by this round.
+
+**Seen in the running game** (this branch's release library, `tools/game.py stills` in gamescope
+headless at 1920 x 1080, a throwaway profile, the pack copy 0.3.3 with the frozen pack, parking
+and vehicles): a street scene by `metrum-game scene` (a 800 m street, its north side zoned
+industry, houses and row houses, its south side row houses and houses; three machinery factories
+side by side on the plots the book gives them, a house beside the last factory, houses beside a row
+house): the factories fenced, their gates open with their leaves parked, the fence on the line a
+factory shares with a house and none of the house's hedge there, the houses hedged, the row houses
+bare; six stills (a factory near, a gate, a corner, a row at 60 m and at 150 m along the street,
+the town from above), no `SCRIPT ERROR`, no `ERROR` line, no instance buffer overflow.
+
+**Frame cost** (bar P13w-9's row, measured once: `tools/stream_benchmark.py series` C B B C, one
+release library, the control rows with the pack copy 0.3.2 (no fence family: the factories keep
+their hedges), the branch rows with 0.3.3, the street scene's save, the still at pitch -0.35 rad
+and 150 m, 1920 x 1080, gamescope headless, P-cores, under the exclusive timing lock; medians of 180
+frames):
+
+| Row | Frame ms | Render CPU ms | Render GPU ms | Draw calls | Primitives | Shadow batches, primitives |
+| --- | --- | --- | --- | --- | --- | --- |
+| without (ctl1) | 1.701 | 0.400 | 1.626 | 748 | 5,152,305 | 299, 3,456,712 |
+| with (br1) | 1.423 | 0.422 | 1.373 | 797 | 3,692,085 | 338, 2,282,264 |
+| with (br2) | 1.436 | 0.422 | 1.386 | 797 | 3,692,085 | 338, 2,282,264 |
+| without (ctl2) | 1.666 | 0.394 | 1.623 | 748 | 5,152,305 | 299, 3,456,712 |
+
+The fence costs 49 draw calls and about 0.02 ms of render CPU and is cheaper on the GPU than the
+three factories' hedges it replaces (1.46 M fewer primitives, -0.25 ms). The benchmark city has no
+fence family: no node, no call a frame, its rows to the bit.
+
+**Decided under the user's delegation, 2026-12-09 night, for review** (each with its other option):
+
+1. The tier bands by projected size (the thinnest member at 8, 4, 2 pixels on a 1080-line view);
+   other: the models' draft bands (0, 30, 100, 300 m), 1.43 times the far triangles.
+2. The posts take their far tiers sooner than the bays by that rule; other: a post merged into the
+   bays far off (not exact: the bays' joints would move).
+3. Drawn to 500 m and not beyond; other: no end (the whole-town view submitting every chunk's
+   pieces collapsed, 12 draw calls and 0.32 M triangles of 100 factories).
+4. The last tier by 256 m cell; other: one batch a chunk (56 draw calls from 40 m against 140, but
+   the town view's 0.32 M triangles submitted).
+5. The chain link's far rule: the screen-space dither of the agents' fade; other: the engine's
+   alpha hash (the same coverage, a tenth of the pixels changing at every move).
+6. The fence casts its shadow, the chain link a veil; other: no shadow for the chain link (the
+   plain alpha test's, which vanishes beyond the nearest cascade).
+7. The pieces' maps mipmapped by the renderer at load; other: the textures as read (no mip chain:
+   the alpha test would alias, not fade).
+8. The default variant (galvanised) on every plot, as round P13v's rows give; other: a variant by
+   plot (green or black), not asked.
+9. A row house's hedge of an earlier save goes whole at the load whatever the player cut; other:
+   keeping the player's cut edges' modules (they would stand on a plot that lays no border).
+
+**For the models' maintainers**: (1) the far coverage: the chain link's mip-filtered alpha
+against a stable screen-space dither beyond a texel a pixel, and the tile's coverage (the facts'
+`coverage`) once a diamond (`cell_m x texels_per_m`, 32 texels) spans under a pixel; the facts
+are read, the textures unchanged, and the renderer mipmaps the maps (none ship a mip chain in the
+glTF read). (2) The shadows: the same rule in the shadow pass gives the chain link a veil of the
+tile's coverage, the posts and frames plain shadows.
+
+**Left**: the variants other than the default are loaded and drawn but no plot asks for one; the
+frame row's fence alone (its own primitives) was not split from the hedges it replaces; the
+counted coverage is the test wall's, not a still of the town (the town's stills hold too few
+chain-link pixels against a known background to count).

@@ -920,6 +920,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round P13v (2026-12-09, for review; [`parcels.md` 21.31](parcels.md#2131-as-built-round-p13v)): an
   industrial plot's border is a steel fence planned from the registered fence family, gates at
   its truck lane and aisles; render rows only, not yet drawn.
+  Round P13w (2026-12-09, for review; [`parcels.md` 21.32](parcels.md#2132-as-built-round-p13w)): the
+  fence drawn (tiers by projected size, the chain link visible at every distance, shadows a veil);
+  houses and shops keep the hedge, row houses lay no border; the Kuopio pack copy 0.3.3 carries the
+  fence.
   Round S1 (2026-12-09 night, for review; [`parcels.md` 20.24](parcels.md#2024-review-the-splits-oddities-of-2026-12-09)):
   four of the review's fixes built: rows' rears meet (no slivers between rows), a cut of more
   than two pieces never gives its axis up (parcel 20 cut to the grain), a band beyond the reach

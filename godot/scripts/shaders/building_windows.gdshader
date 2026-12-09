@@ -47,6 +47,22 @@ instance uniform bool water_reflection_proxy = false;
 uniform vec2 draw_fade_m = vec2(1.0e9, 2.0e9);
 varying flat float draw_fade;
 #endif
+// A fence piece's tier only (window_materials.gd `create`'s `tier_band_m`, `PARCEL-13` round
+// P13w): the fence layer writes a chunk's pieces to every tier's batch, and each tier keeps the
+// pieces whose own distance from the main camera lies in its band, `[x, y)`, as the parked cars'
+// tiers do (`RENDER-69`).
+#ifdef WINDOW_TIER_BAND
+uniform vec2 tier_band_m = vec2(0.0, 1.0e30);
+#endif
+// The chain link's far coverage only (window_materials.gd `create`'s `screen_door`, `PARCEL-13`
+// round P13w, from the manifest's `[prop.line.cutout]`): `x` the tile's coverage at mip 0, `y` the
+// texels one diamond spans. The threshold is the agents' screen-space dither.
+#ifdef WINDOW_SCREEN_DOOR
+uniform vec2 cutout_facts = vec2(0.18, 32.0);
+#ifndef AGENT_DRAW_FADE
+#include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
+#endif
+#endif
 // Distant hedge runs only (window_materials.gd `create`'s `follows_ground`, `TERRAIN-74`).
 #ifdef WINDOW_FOLLOWS_GROUND
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
@@ -71,6 +87,14 @@ void vertex() {
 			VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 		}
 	}
+#ifdef WINDOW_TIER_BAND
+	// Another tier's piece (the main camera's distance, so the shadow passes keep the tier the
+	// main view draws): every triangle collapses to the origin and rasterizes nothing.
+	float tier_eye = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	if (tier_eye < tier_band_m.x || tier_eye >= tier_band_m.y) {
+		VERTEX = vec3(0.0);
+	}
+#endif
 #ifdef AGENT_DRAW_FADE
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
 	// Faded out: every triangle collapses to the origin and rasterizes nothing.
@@ -132,6 +156,22 @@ void fragment() {
 #endif
 #ifdef WINDOW_CUTOUT
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+#endif
+#ifdef WINDOW_SCREEN_DOOR
+	// The chain link at every distance (`PARCEL-13` round P13w). Mip filtering averages a wire's
+	// alpha with the holes round it, so beyond about 25 m the alpha test cut it all away. Where a
+	// pixel spans more than a texel (`rho`, texels a pixel, in this pass's own pixels: the main
+	// view's or a shadow map's), the pixel is kept where its filtered alpha exceeds a stable
+	// screen-space threshold: the kept share is the mean alpha, the tile's coverage, at every mip.
+	// Once a diamond spans under a pixel the threshold meets the tile's coverage itself, a steady
+	// screen-door veil that no longer follows the texture under a moving camera. Nearer, the
+	// alpha test as authored.
+	vec2 cutout_texels = UV * vec2(textureSize(texture_albedo, 0));
+	float rho = max(length(dFdx(cutout_texels)), length(dFdy(cutout_texels)));
+	if (rho > 1.0) {
+		float level = rho >= cutout_facts.y ? cutout_facts.x : base.a;
+		ALPHA = agent_draw_dropped(level, FRAGCOORD.xy) ? 0.0 : 1.0;
+	}
 #endif
 #ifdef WINDOW_HASH
 	ALPHA_HASH_SCALE = 1.0;

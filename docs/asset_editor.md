@@ -1380,6 +1380,45 @@ Branch `kerb-fixes`, for review: two faults the user found in play, and a third 
   every lot, before and after; and the lighting test's four frames, before and after) under
   `$ARTIFACTS/stills`.
 
+### Lot fences (`PARCEL-13`)
+
+The steel fence round an industrial plot's border (`docs/parcels.md` 21.3 step 8,
+[21.31](parcels.md#2131-as-built-round-p13v) the plan and rows, [21.32](parcels.md#2132-as-built-round-p13w)
+the drawing). It is drawn as the paving edges are: Rust publishes rows of 16 floats by 512 m
+chunk under a revision (`SimulationNode.get_lot_fences`: the pose, then the piece's code and its
+variant), and the stream node draws them through a fourth parked-style layer
+(`nodes/sim/render/stream/layers/parked/fences.rs`, `ParkedLayer::lot_fences`).
+
+- Pieces: the registered fence family's (`AssetRegistry::fence_family`), listed for the renderer
+  by `SimulationNode.get_lot_fence_catalogue` (code 0 the post, 1 the bay, 2 the half bay, 3 on
+  the gates by opening, right first; each piece's `[[lods]]` files, its tiers' starts, its
+  variants and its `[prop.line.cutout]` facts). No family registered: no pieces, no node, no
+  call a frame.
+- Bridge: `lot_fences.gd`, made by `parked_cars.gd` at a pack load (the vehicle catalogue's
+  revision moves with every registry replaced) only while a family is registered. It loads every
+  tier through the building meshes' loader (`building_meshes.gd`), mipmaps the maps (a model's
+  textures read from a pack's files come without a mip chain), takes each variant's albedo beside
+  the asset (`<material>_albedo_<variant>.png`), builds every surface through
+  `WindowMaterials.create` (the cloud shadow, rain, street lamps) with its tier's band and, on a
+  cutout surface, the chain link's facts, registers each mesh by RID
+  (`StreamNode.register_lot_fence_mesh`) and asks for changed chunks once a frame
+  (`StreamNode.apply_lot_fences`).
+- Tiers: a chunk's rows grouped by piece and variant are written to every tier's bucket of their
+  piece; each tier's material keeps the pieces whose own distance from the main camera lies in its
+  band (`WINDOW_TIER_BAND`), as the parked cars' tiers do (`RENDER-69`). A tier starts where the
+  piece's thinnest member covers 8, 4 and 2 pixels on a 1080-line, 60 degree view: the post (66
+  mm) at 7.7, 15.4 and 30.9 m, the bays and gates (the bay's 42.4 mm frame) at 5.0, 9.9 and
+  19.8 m. The near tiers draw by 128 m cell, the last by 256 m cell to 500 m; no batch is drawn
+  beyond 681 m.
+- The chain link (`WINDOW_SCREEN_DOOR` in `building_windows.gdshader`, only where a manifest's
+  cutout facts ask for it): the authored alpha test while a pixel spans a texel or less; beyond,
+  a pixel is kept where its mip-filtered alpha exceeds the agents' screen-space dither
+  (`agent_draw_fade.gdshaderinc`), so the kept share is the tile's coverage at every mip; once a
+  diamond spans under a pixel (`rho` at least `cell_m x texels_per_m`), the tile's coverage itself
+  against the dither, a steady veil. Every other cutout material is built as before.
+- Shadows: cast; the posts plainly, the chain link by the same rule in the shadow pass's own
+  pixels, a veil of the tile's coverage.
+
 ### Yard Hedges
 
 A building asset may line its yard with a clipped hedge (`VEG-15`):

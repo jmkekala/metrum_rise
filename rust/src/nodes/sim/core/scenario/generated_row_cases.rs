@@ -9,7 +9,7 @@
 //! row's joined plot beside another row and beside a house across the land uses' seam, in both
 //! build orders.
 
-use super::border_cases::check_borders;
+use super::border_cases::{assert_hedges_equal, check_borders, hedges, reload};
 use super::generated_industry_cases::{
     at_the_seam, build, save_and_remove, shares, slot_on, street_zoned, with_food_factory,
 };
@@ -184,16 +184,16 @@ fn beside(
     })
 }
 
-/// Round P13r2 with round P13d's border: a row house on a generated (joined) plot lays the low
-/// hedge on its plot's border by the house's path, open where its aisle's paving crosses the
-/// street row; one hedge on a line a row shares with a row (side by side on a street zoned for
-/// row houses, each on a joined plot) and with a house across the land uses' seam (a street
-/// zoned row houses, then houses: one cut, the line shared exactly), in both orders of building
-/// and removal;
-/// the records and the hedge the same after a save and a load.
+/// Round P13r2 with round P13w's border table: a row house on a generated (joined) plot lays no
+/// border at all, and a house beside it lays its hedge on the line they share whatever their
+/// ids (the fence over the hedge over none). Two rows side by side on a street zoned for row
+/// houses (each on a joined plot): no hedge anywhere; a row and a house across the land uses'
+/// seam (a street zoned row houses, then houses: one cut, the line shared exactly): the house's
+/// hedge closes the shared line; in both orders of building and removal, the records and the
+/// hedge the same after a save and a load.
 #[test]
-fn a_row_house_keeps_one_hedge_on_each_line_it_shares_with_a_row_or_a_house() {
-    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, ROW};
+fn a_row_house_lays_no_border_and_a_house_beside_it_holds_the_line() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::ROW;
     let zoned = |lands: &[(LandUse, f32, f32)]| {
         let mut core = street_zoned(lands);
         core.replace_asset_registry(row_entries());
@@ -209,43 +209,137 @@ fn a_row_house_keeps_one_hedge_on_each_line_it_shares_with_a_row_or_a_house() {
             let (slot, b) = beside(&core, second, &a).expect("the second beside the first");
             assert!(shares(&a, &b), "{name}: the plots share a line");
             let (two, shared) = build(&mut core, slot, &format!("{name}: built the second"));
-            assert!(shared > 0, "{name}: a hedge on the shared line");
+            assert_eq!(shared, 0, "{name}: nothing on the shared line");
+            assert!(hedges(&core).1.is_empty(), "{name}: no hedge at all");
             save_and_remove(&mut core, &[one, two], &name);
         }
     }
     // row houses from -42 to 0 m and houses from 0 to 75 m: a row and a house side by side
-    // across the land uses' seam, the row on the joined plot, the house on the house parcel
-    // nearest the seam beside it; built in both orders on the same land
-    let lands = [
-        (LandUse::ResidentialMedium, -42.0, 0.0),
-        (LandUse::ResidentialLow, 0.0, 75.0),
-    ];
+    // across the land uses' seam, built in both orders on the same land; `check_borders` proves
+    // the house's hedge on every line it shares with the row
     for row_first in [true, false] {
         let name = format!("seam, the row first {row_first}");
-        let mut core = zoned(&lands);
-        let (row, plot) = beside(&core, ROW, &[]).expect("the row's plot");
-        let house_at = |core: &SimCore| at_the_seam(core, HOUSE, LandUse::ResidentialLow);
-        let (house, seam) = house_at(&core).expect("a house beside it");
-        // residential low and medium share the houses' cut (section 5): one cut, each parcel's
-        // land use its frontage's majority (20.3), so the row's joined plot and the house's
-        // parcel share a line exactly, where the cut put the seam
-        assert!(
-            shares(&plot, &seam),
-            "{name}: the row and the house share a line"
-        );
-        let handles = if row_first {
-            let (one, _) = build(&mut core, row, &format!("{name}: the row"));
-            let (house, again) = house_at(&core).expect("the house again");
-            assert_eq!(again, seam, "{name}: the same parcel");
-            let (two, _) = build(&mut core, house, &format!("{name}: the house"));
-            [one, two]
-        } else {
-            let (one, _) = build(&mut core, house, &format!("{name}: the house"));
-            let (row, again) = beside(&core, ROW, &[]).expect("the row's plot again");
-            assert_eq!(again, plot, "{name}: the same plot");
-            let (two, _) = build(&mut core, row, &format!("{name}: the row"));
-            [one, two]
-        };
+        let mut core = zoned(&SEAM_LANDS);
+        let handles = row_and_house(&mut core, row_first, &name);
         save_and_remove(&mut core, &handles, &name);
     }
+}
+
+// Row houses from -42 to 0 m and houses from 0 to 75 m (round P13r2's seam).
+const SEAM_LANDS: [(LandUse, f32, f32); 2] = [
+    (LandUse::ResidentialMedium, -42.0, 0.0),
+    (LandUse::ResidentialLow, 0.0, 75.0),
+];
+
+// A row house (`ROW`, on the joined plot nearest the street's start) and a house on the house
+// parcel nearest the seam beside it, built in the order `row_first` gives, every border checked
+// after each: the row's and the house's handles.
+fn row_and_house(core: &mut SimCore, row_first: bool, name: &str) -> [u64; 2] {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, ROW};
+    let house_at = |core: &SimCore| at_the_seam(core, HOUSE, LandUse::ResidentialLow);
+    let (row, plot) = beside(core, ROW, &[]).expect("the row's plot");
+    let (house, seam) = house_at(core).expect("a house beside it");
+    // residential low and medium share the houses' cut (section 5): one cut, each parcel's land
+    // use its frontage's majority (20.3), so the row's joined plot and the house's parcel share
+    // a line exactly, where the cut put the seam
+    assert!(shares(&plot, &seam), "{name}: the row and the house share a line");
+    if row_first {
+        let (r, _) = build(core, row, &format!("{name}: the row"));
+        let (house, again) = house_at(core).expect("the house again");
+        assert_eq!(again, seam, "{name}: the same parcel");
+        let (h, _) = build(core, house, &format!("{name}: the house"));
+        [r, h]
+    } else {
+        let (h, _) = build(core, house, &format!("{name}: the house"));
+        let (row, again) = beside(core, ROW, &[]).expect("the row's plot again");
+        assert_eq!(again, plot, "{name}: the same plot");
+        let (r, _) = build(core, row, &format!("{name}: the row"));
+        [r, h]
+    }
+}
+
+/// Round P13w's load rule: a row house standing with a hedge of an earlier build (a save made
+/// while the row houses laid the hedge) loses it whole at the load, and the house beside it lays
+/// its border again on the lines the row held; the borders then equal those of the same two
+/// buildings built under today's table. The same at an asset reload. In both orders of building.
+#[test]
+fn a_row_houses_hedge_of_an_earlier_build_goes_at_the_load() {
+    use crate::nodes::simulation_node::vegetation_api::with_rows_hedged;
+    for row_first in [true, false] {
+        let name = format!("earlier hedge, the row first {row_first}");
+        let zoned = || {
+            let mut core = street_zoned(&SEAM_LANDS);
+            core.replace_asset_registry(row_entries());
+            core
+        };
+        // today's borders
+        let mut fresh = zoned();
+        row_and_house(&mut fresh, row_first, &format!("{name}: today"));
+        // the same built while the row houses laid the hedge: the row's record holds one
+        let mut before = zoned();
+        let handles = with_rows_hedged(|| row_and_house_unchecked(&mut before, row_first));
+        let row_key = key_of(&before, handles[0]);
+        let laid = |core: &SimCore| {
+            (core.vegetation_edits.yard_record(row_key)[0]).map_or(0, |laid| laid.len())
+        };
+        assert!(laid(&before) > 0, "{name}: the row laid a hedge before");
+        // a save and a load: the row's hedge gone, the house's laid again where the row held it
+        let path = std::env::temp_dir().join(format!(
+            "metrum-p13w-{}-{}.sqlite",
+            row_first,
+            std::process::id()
+        ));
+        let mut loaded = super::save_cases::save_and_load(&mut before, &path);
+        std::fs::remove_file(path).unwrap();
+        loaded.publish_pending_building_site_changes();
+        assert_eq!(laid(&loaded), 0, "{name}: the row's hedge gone at the load");
+        check_borders(&loaded, &format!("{name}: loaded"));
+        assert_hedges_equal(&loaded, &fresh, &format!("{name}: loaded as today"));
+        // an asset reload of the game of before: the same as today's game reloaded (a reload
+        // makes each plot again, beside the neighbours standing then)
+        reload(&mut before);
+        reload(&mut fresh);
+        assert_eq!(laid(&before), 0, "{name}: the row's hedge gone at the reload");
+        check_borders(&before, &format!("{name}: reloaded"));
+        assert_hedges_equal(&before, &fresh, &format!("{name}: reloaded as today"));
+    }
+}
+
+// `row_and_house` without the border checks (they hold today's rule): the row's and the house's
+// handles.
+fn row_and_house_unchecked(core: &mut SimCore, row_first: bool) -> [u64; 2] {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::{HOUSE, ROW};
+    let place = |core: &mut SimCore, slot| {
+        let index = core.allocator.place_on_parcel(
+            &mut core.parcels,
+            slot,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        );
+        let handle = core.allocator.building_handles.handle(index).to_bits();
+        core.adopt_pending_cell_lots();
+        core.publish_pending_building_site_changes();
+        core.rebuild_building_entrances_internal();
+        handle
+    };
+    let house = |core: &SimCore| at_the_seam(core, HOUSE, LandUse::ResidentialLow).unwrap().0;
+    let row = |core: &SimCore| beside(core, ROW, &[]).unwrap().0;
+    if row_first {
+        let r = place(core, row(core));
+        let h = place(core, house(core));
+        [r, h]
+    } else {
+        let h = place(core, house(core));
+        let r = place(core, row(core));
+        [r, h]
+    }
+}
+
+// The yard key of the building of handle bits `handle`.
+fn key_of(core: &SimCore, handle: u64) -> (u64, u32) {
+    let index = (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
+        .expect("standing");
+    let b = &core.allocator.buildings[index];
+    (b.parcel_id.raw(), b.build_generation)
 }

@@ -43,7 +43,10 @@
 //! shadow casting and rows of the pose alone: a line has no custom data. The lots' paving edges
 //! (`RENDER-83`) draw through a third, one bucket a chunk (the edge piece, [`EDGE_BUCKET`], both
 //! kinds: the custom data picks the profile), to [`EDGE_DRAW_DISTANCE_M`], no shadow casting, rows
-//! of the pose and four floats of custom data.
+//! of the pose and four floats of custom data. The industrial plots' steel fences (`PARCEL-13`
+//! round P13w, [`fences`]) draw through a fourth: a bucket for each piece, variant and tier, the
+//! near tiers split by cell as the cars' are, shadows cast, to
+//! [`fences::FENCE_DRAW_DISTANCE_M`].
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
@@ -183,6 +186,19 @@ impl ParkedLayer {
     pub(crate) fn lot_edges() -> Self {
         let mut layer = Self::new(PAINT_SLOT_LIMIT, PAINT_SPARE_LIMIT, EDGE_DRAW_DISTANCE_M);
         layer.cast_shadows = false;
+        layer.stride = EDGE_STRIDE;
+        layer
+    }
+
+    /// The industrial plots' fences' layer (`PARCEL-13` round P13w): rows of the pose and custom
+    /// data (the piece's code and variant), the sun's shadow cast (the posts plainly, the chain
+    /// link by its cutout's rule), to [`fences::FENCE_DRAW_DISTANCE_M`].
+    pub(crate) fn lot_fences() -> Self {
+        let mut layer = Self::new(
+            fences::FENCE_SLOT_LIMIT,
+            fences::FENCE_SPARE_LIMIT,
+            fences::FENCE_DRAW_DISTANCE_M,
+        );
         layer.stride = EDGE_STRIDE;
         layer
     }
@@ -467,6 +483,9 @@ fn drawn_bounds(mesh: &Aabb, rows: &[f32], stride: usize) -> (Aabb, f32) {
         .fold(0.0f32, |reach, corner| reach.max(length3(sub3(centre, corner))));
     (bounds, reach)
 }
+
+/// The industrial plots' fences: their buckets, tiers and rows by piece (`PARCEL-13` P13w).
+pub(crate) mod fences;
 
 #[cfg(test)]
 mod tests;

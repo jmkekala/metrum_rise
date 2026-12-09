@@ -41,6 +41,9 @@ use crate::nodes::sim::render::stream::layers::agent_casters::{
     SPARE_LIMIT as AGENT_SPARE_LIMIT,
 };
 use crate::nodes::sim::render::stream::layers::graded::book::GradedTileBook;
+use crate::nodes::sim::render::stream::layers::parked::fences::{
+    FENCE_TIERS, FenceGroups, fence_bucket, fence_cells,
+};
 use crate::nodes::sim::render::stream::layers::parked::{
     EDGE_BUCKET, PAINT_BUCKET, ParkedLayer, tier_cells,
 };
@@ -170,6 +173,10 @@ pub struct StreamNode {
     paint: Option<ParkedDraw>,
     // The lots' paving edges (`RENDER-83`), with the parked cars' scenario.
     edges: Option<ParkedDraw>,
+    // The industrial plots' fences (`PARCEL-13` round P13w), with the parked cars' scenario, and
+    // a chunk's rows grouped by piece (kept for their capacity).
+    fences: Option<ParkedDraw>,
+    fence_groups: FenceGroups,
     // The moving agents' shadow-only twins (`RENDER-15`, R47), once `agents.gd` attached them.
     agents: Option<AgentDraw>,
     // The zoning masks' ring (`RENDER-32-P`) with the chunk span and world size it is for.
@@ -288,6 +295,8 @@ impl INode for StreamNode {
             parked: None,
             paint: None,
             edges: None,
+            fences: None,
+            fence_groups: FenceGroups::default(),
             agents: None,
             zoning: None,
             graded: None,
@@ -1500,6 +1509,7 @@ impl StreamNode {
             for (draw, layer) in [
                 (&mut self.paint, ParkedLayer::paint()),
                 (&mut self.edges, ParkedLayer::lot_edges()),
+                (&mut self.fences, ParkedLayer::lot_fences()),
             ] {
                 let mut backend = GodotBackend::new(scenario);
                 backend.set_catalogue(Vec::new(), Vec::new(), Vec::new());
@@ -1663,6 +1673,10 @@ impl StreamNode {
                 .edges
                 .as_ref()
                 .map_or_else(VarDictionary::new, |draw| slot_census(draw.layer.pool())),
+            "fences" => self
+                .fences
+                .as_ref()
+                .map_or_else(VarDictionary::new, |draw| slot_census(draw.layer.pool())),
             _ => VarDictionary::new(),
         }
     }
@@ -1670,7 +1684,12 @@ impl StreamNode {
     /// Whether reused parked slots take fresh storage (the viewport draws motion vectors).
     #[func]
     pub fn set_parked_fresh_buffers(&mut self, fresh: bool) {
-        for draw in [self.parked.as_mut(), self.paint.as_mut(), self.edges.as_mut()]
+        for draw in [
+            self.parked.as_mut(),
+            self.paint.as_mut(),
+            self.edges.as_mut(),
+            self.fences.as_mut(),
+        ]
             .into_iter()
             .flatten()
         {
@@ -1723,10 +1742,16 @@ impl StreamNode {
         }
     }
 
-    /// Frees every parked, paint and paving edge slot (a world replaced; the renderer leaving).
+    /// Frees every parked, paint, paving edge and fence slot (a world replaced; the renderer
+    /// leaving).
     #[func]
     pub fn clear_parked_chunks(&mut self) {
-        for draw in [self.parked.as_mut(), self.paint.as_mut(), self.edges.as_mut()]
+        for draw in [
+            self.parked.as_mut(),
+            self.paint.as_mut(),
+            self.edges.as_mut(),
+            self.fences.as_mut(),
+        ]
             .into_iter()
             .flatten()
         {
@@ -1748,7 +1773,13 @@ impl StreamNode {
     /// `O(listed chunks + their rows)`.
     #[func]
     pub fn apply_lot_paint(&mut self, payload: VarDictionary) -> bool {
-        apply_rows_payload(self.paint.as_mut(), PAINT_BUCKET, &payload)
+        let Some(draw) = self.paint.as_mut().filter(|draw| draw.layer.has_mesh(PAINT_BUCKET)) else {
+            return false;
+        };
+        apply_rows_payload(draw, &payload, |draw, key, rows| {
+            draw.layer
+                .install(&mut draw.backend, key, std::iter::once((PAINT_BUCKET, rows)))
+        })
     }
 
     /// Registers the paving edges' piece (`RENDER-83`; `WorldMaterials.lot_edge_mesh`, built by
@@ -1763,7 +1794,94 @@ impl StreamNode {
     /// `O(listed chunks + their rows)`.
     #[func]
     pub fn apply_lot_edges(&mut self, payload: VarDictionary) -> bool {
-        apply_rows_payload(self.edges.as_mut(), EDGE_BUCKET, &payload)
+        let Some(draw) = self.edges.as_mut().filter(|draw| draw.layer.has_mesh(EDGE_BUCKET)) else {
+            return false;
+        };
+        apply_rows_payload(draw, &payload, |draw, key, rows| {
+            draw.layer
+                .install(&mut draw.backend, key, std::iter::once((EDGE_BUCKET, rows)))
+        })
+    }
+
+    /// Registers a fence piece's tier mesh (`PARCEL-13` round P13w; `lot_fences.gd`, from the
+    /// fence family's catalogue, `SimulationNode.get_lot_fence_catalogue`): piece code `piece`
+    /// (`lot_fences.rs` `PIECE_*`), `variant`, `tier` of the piece's `tiers`, its bounds and the
+    /// band `[begin, end)` of each piece's camera distance its material draws (`end` 0 for no
+    /// end); the near tiers split a chunk by cell. A second registration keeps the first mesh.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_lot_fence_mesh(
+        &mut self,
+        piece: i64,
+        variant: i64,
+        tier: i64,
+        tiers: i64,
+        mesh: Rid,
+        bounds: godot::builtin::Aabb,
+        range_begin: f32,
+        range_end: f32,
+    ) {
+        let tiers = tiers.clamp(1, i64::from(FENCE_TIERS)) as u32;
+        let tier = tier.clamp(0, i64::from(tiers) - 1) as u32;
+        let bucket = fence_bucket(piece.max(0) as u32, variant.max(0) as u32, tier);
+        if let Some(draw) = self.fences.as_mut()
+            && !draw.layer.has_mesh(bucket)
+        {
+            let index = draw.backend.push_mesh(mesh);
+            let bounds = Aabb::new(bounds.position.to_array(), bounds.size.to_array());
+            let end = if range_end > 0.0 { range_end } else { f32::INFINITY };
+            draw.layer
+                .register(bucket, index, bounds, [range_begin, end], fence_cells(tier, tiers));
+        }
+    }
+
+    /// Installs a fence payload (`SimulationNode.get_lot_fences`, `PARCEL-13` round P13w), as
+    /// [`Self::apply_lot_paint`] does the paint's: each chunk's `rows` (16 floats a piece: the
+    /// pose, the piece's code, the variant) grouped by piece and variant and written to each of
+    /// its registered tiers' buckets. False when a chunk was refused (the pool full) or no
+    /// fence mesh is registered yet. `O(listed chunks + their rows x tiers)`.
+    #[func]
+    pub fn apply_lot_fences(&mut self, payload: VarDictionary) -> bool {
+        let groups = &mut self.fence_groups;
+        let Some(draw) = self.fences.as_mut() else {
+            return false;
+        };
+        apply_rows_payload(draw, &payload, |draw, key, rows| {
+            let layer = &draw.layer;
+            groups.split(rows, |bucket| layer.has_mesh(bucket));
+            draw.layer.install(&mut draw.backend, key, groups.buckets())
+        })
+    }
+
+    /// Frees every fence slot and forgets every fence mesh: the fence family changed or left
+    /// (`parked_cars.gd` at a pack reload). `O(slots)`.
+    #[func]
+    pub fn clear_lot_fences(&mut self) {
+        if let Some(draw) = self.fences.as_mut() {
+            draw.layer.forget_meshes(&mut draw.backend);
+        }
+    }
+
+    /// The drawn fence batches (tests): `bucket`, `cell` (a near tier's cell of the chunk,
+    /// row-major; -1 for a chunk drawn whole), `count` and `multimesh`, as
+    /// [`Self::get_parked_drawn`]. `O(batches)`.
+    #[func]
+    pub fn get_lot_fence_drawn(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(draw) = self.fences.as_ref() else {
+            return out;
+        };
+        for (chunk, bucket, cell, slot) in draw.layer.drawn() {
+            let mut item = VarDictionary::new();
+            item.set("chunk", Vector2i::new(chunk.0, chunk.1));
+            item.set("bucket", i64::from(bucket));
+            item.set("cell", if cell == u16::MAX { -1 } else { i64::from(cell) });
+            let slot = draw.layer.pool().slot(slot);
+            item.set("multimesh", Rid::new(slot.multimesh));
+            item.set("count", i64::from(slot.visible_count().unwrap_or(0)));
+            out.push(&item.to_variant());
+        }
+        out
     }
 
     /// The drawn parked batches (tests and the stream benchmark's digests): `chunk`, `bucket`,
@@ -3137,15 +3255,13 @@ fn register_rows_mesh(draw: Option<&mut ParkedDraw>, bucket: u32, mesh: Rid, bou
 }
 
 // Installs a lot row payload (`pack_lot_rows`: `full`, then `chunks` of `chunk` and `rows`) into
-// its layer's one bucket; false when a chunk was refused or the mesh is not registered yet.
-// `O(listed chunks + their rows)`.
-fn apply_rows_payload(draw: Option<&mut ParkedDraw>, bucket: u32, payload: &VarDictionary) -> bool {
-    let Some(draw) = draw else {
-        return false;
-    };
-    if !draw.layer.has_mesh(bucket) {
-        return false;
-    }
+// its layer, each chunk through `install` (its one bucket, or the fences' pieces and tiers);
+// false when a chunk was refused. `O(listed chunks + their rows)` and the installs.
+fn apply_rows_payload(
+    draw: &mut ParkedDraw,
+    payload: &VarDictionary,
+    mut install: impl FnMut(&mut ParkedDraw, (i32, i32), &[f32]) -> bool,
+) -> bool {
     if payload.get("full").is_some_and(|full| full.try_to::<bool>().unwrap_or(false)) {
         draw.layer.reset(&mut draw.backend);
     }
@@ -3164,11 +3280,7 @@ fn apply_rows_payload(draw: Option<&mut ParkedDraw>, bucket: u32, payload: &VarD
         ) else {
             continue;
         };
-        complete &= draw.layer.install(
-            &mut draw.backend,
-            (key.x, key.y),
-            std::iter::once((bucket, rows.as_slice())),
-        );
+        complete &= install(draw, (key.x, key.y), rows.as_slice());
     }
     complete
 }

@@ -521,14 +521,16 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
         let laid = super::yard_border::hand_over(core, key, laid);
         let laid = super::yard_border::clear_fenced_lines(core, key, laid, layout);
         let laid = super::yard_border::keep_cut(core, key, laid);
-        // a standing plot fenced now takes its old hedge away whatever the player cut (round
-        // P13v): a missing module is simply not found
-        let fenced = super::yard_border::fenced_and_standing(core, key);
-        if fenced
+        // a standing plot fenced now, or bare (round P13w), takes its old hedge away whatever
+        // the player cut (round P13v): a missing module is simply not found
+        let unhedged = super::yard_border::unhedged_and_standing(core, key);
+        if unhedged
             || (laid.iter()).all(|(cell, plant)| core.vegetation_edits.cell(*cell).1.contains(plant))
         {
             remove(core, &laid);
             super::yard_border::lay_gaps_beside(core, key, &laid, layout);
+            // a row house's hedge of an earlier build gone: its neighbours take its lines
+            super::yard_border::relay_bare(core, key, layout);
         }
     }
     if let Some(planted) = core.vegetation_edits.take_yard_planting(key) {
