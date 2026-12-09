@@ -81,6 +81,31 @@ pub(super) fn samples(w: i64, d: i64) -> Vec<(&'static str, Vec<Point>, Vec<bool
     ]
 }
 
+/// Every asset of the pack folder `pack` as the editor opens it (the manifest as its export
+/// writes it, each part's imported bounds read from its model), as `(pack id, manifest, asset
+/// folder)` entries for a test registry: what a test grows from a pack outside the repository
+/// (round P13m's pack copy). Assets in sorted folder order. O(assets × the models' read).
+#[cfg(test)]
+pub(crate) fn pack_entries(
+    pack: &std::path::Path,
+) -> Result<Vec<(String, crate::assets::AssetManifest, String)>, String> {
+    let mut folders: Vec<_> = std::fs::read_dir(pack.join("assets"))
+        .map_err(|e| format!("{}: {e}", pack.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect();
+    folders.sort();
+    folders
+        .iter()
+        .map(|folder| {
+            let asset = Asset::open(folder)?;
+            let manifest = exported_manifest(&asset)?;
+            let id = asset.params()["pack_id"].as_str().unwrap_or_default().to_owned();
+            Ok((id, manifest, folder.to_string_lossy().into_owned()))
+        })
+        .collect()
+}
+
 /// The asset registered as the game registers it: its manifest as the editor's export writes
 /// it, each part's imported bounds from its model, its walls and plots made by `register`.
 pub(super) fn registered(asset: &Asset) -> Result<AssetEntry, String> {
@@ -125,6 +150,7 @@ fn anchor_kind(anchor: &Anchor) -> &'static str {
         AnchorType::Parking => "parking",
         AnchorType::LoadingBay => "loading_bay",
         AnchorType::LoadingDoor => "loading_door",
+        AnchorType::ServiceDoor => "service_door",
     }
 }
 

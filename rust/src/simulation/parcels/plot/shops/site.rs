@@ -9,7 +9,8 @@ use super::super::PLACE_LENGTH_MM;
 use super::super::court::{
     local_dir, local_m, local_mm, site_anchor, site_lot, site_surface, site_way,
 };
-use super::{BAY_LENGTH_MM, BAY_WIDTH_MM, LANE_MM, ShopInputs, ShopLayout};
+use super::super::door_paths::DoorPaths;
+use super::{BAY_LENGTH_MM, BAY_WIDTH_MM, LANE_MM, ShopInputs, ShopLayout, ShopSurface};
 use crate::assets::asset::BayStand;
 use crate::assets::AnchorType;
 
@@ -21,6 +22,35 @@ use crate::assets::AnchorType;
 pub use super::super::PlotSite as ShopSite;
 
 impl ShopLayout {
+    /// The paths to the shop's walked doors other than its main entrance (round P13m,
+    /// `door_paths`' rule: a staff door's path from the front path, the court or the lane along
+    /// the building's faces), appended to `site`'s surfaces as concrete pad paving named `path`,
+    /// after the layout's own, so a shop that states one door keeps its site to the bit.
+    /// O(doors × (surfaces + wall edges)).
+    pub fn door_paths(&self, paths: &DoorPaths, site: &mut ShopSite) {
+        if paths.is_empty() {
+            return;
+        }
+        let need = self.need();
+        let mut rects = Vec::new();
+        self.surfaces(&mut rects);
+        let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
+        let path = |rect| ShopSurface {
+            rect,
+            material: crate::assets::SiteSurfaceMaterial::Concrete,
+            setback: false,
+            name: "path",
+        };
+        let surfaces = &mut site.surfaces;
+        paths.pave(
+            need.origin,
+            self.building(),
+            &paving,
+            |rect| surfaces.push(site_surface(&need, &path(rect))),
+            |_, _| {},
+        );
+    }
+
     /// The asset-local point, millimetres, of the point `[a, b]` of `R`: the inverse of
     /// `PlotNeed::place` on the layout's need (the need's turn is its own inverse). Exact. O(1).
     pub fn local_mm(&self, at: [i64; 2]) -> [i64; 2] {

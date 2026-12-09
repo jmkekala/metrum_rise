@@ -199,7 +199,9 @@ const RAMP: &str = "SetbackRampTooSteep";
 const LIMITS: [RowLimits; 3] = [
     (ROW, (27, 3, RAMP), (33, RAMP)),
     (ROW_2, (28, 3, RAMP), (34, RAMP)),
-    (DOORS_ROW, (27, 3, RAMP), (33, RAMP)),
+    // round P13m: the doors pack's row house states its six back doors and its facts' one ring
+    // holds no garden fence, so their paths cross the gardens and widen the pad: 27 % before
+    (DOORS_ROW, (26, 3, RAMP), (33, RAMP)),
 ];
 
 /// Bar P13r2-2 on slopes: every row house stands on its generated plot at its recorded limit

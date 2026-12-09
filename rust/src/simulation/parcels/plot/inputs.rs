@@ -11,6 +11,7 @@ use super::{
 };
 use crate::assets::asset::structure_footprint;
 use crate::assets::{Anchor, AssetEntry};
+use super::door_paths::DoorPaths;
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
 // No input of a house lies over a kilometre from its origin; the layout keeps `i32`.
@@ -33,6 +34,8 @@ pub struct HouseInputs {
     pub(super) places: u8,
     // the main entrance anchor as authored, the building's own (21.2)
     pub(super) entrance: Anchor,
+    // the other walked doors and the walls their paths are tested against (round P13m)
+    pub(super) paths: DoorPaths,
 }
 
 // The turn from asset-local `[x, z]` to the need's `(along, back)` for the frontage `f`: along
@@ -119,6 +122,7 @@ impl HouseInputs {
             face,
             places,
             entrance: anchor.clone(),
+            paths: DoorPaths::read(entry, front, |a| !std::ptr::eq(a, anchor)),
         };
         let walls = entry.walls.as_ref().ok_or(Refusal::NoBox)?;
         let strip = house.walk_test_strip();
@@ -145,6 +149,12 @@ impl HouseInputs {
             SIDE_GAP_MM + w + self.band_width() + BAND_CLEARANCE_MM,
             FRONT_GAP_MM + d + REAR_GAP_MM,
         )
+    }
+
+    /// The other walked doors the recipe paves to (round P13m) and the walls their paths are
+    /// tested against.
+    pub fn paths(&self) -> &DoorPaths {
+        &self.paths
     }
 
     /// The face the main door opens on.
@@ -261,6 +271,7 @@ impl HouseInputs {
                 stand: None,
                 street: None,
             },
+            paths: DoorPaths::default(),
         }
     }
 

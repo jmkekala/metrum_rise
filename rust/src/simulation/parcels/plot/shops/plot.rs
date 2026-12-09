@@ -9,6 +9,8 @@
 
 use super::{ShopInputs, ShopLayout, ShopRefusal, ShopSite};
 use crate::assets::AssetEntry;
+use crate::simulation::buildings::allocator::main_entrance_anchor;
+use crate::simulation::parcels::plot::door_paths::DoorPaths;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::{COURT_FORMS, DriveSide, PlotForm};
 
@@ -18,21 +20,30 @@ use crate::simulation::parcels::plot::{COURT_FORMS, DriveSide, PlotForm};
 pub struct ShopPlot {
     /// The recipe's inputs of the asset.
     pub inputs: ShopInputs,
+    /// The walked doors other than the main entrance and the walls their paths are tested
+    /// against (round P13m).
+    pub paths: DoorPaths,
     forms: Box<[Option<(ShopLayout, ShopSite)>; COURT_FORMS]>,
 }
 
 impl ShopPlot {
     /// The asset's plots: [`ShopInputs::read`] with `workers` places, then the layout and its
-    /// site of each form the shop takes ([`ShopLayout::of_form`]). `O(parts + anchors + wall
-    /// points + places)`, once per asset; allocates the sites.
+    /// site of each form the shop takes ([`ShopLayout::of_form`]), with the paths to its other
+    /// walked doors (round P13m). `O(parts + anchors + wall points + places)`, once per asset;
+    /// allocates the sites.
     pub fn read(entry: &AssetEntry, workers: u32) -> Result<ShopPlot, ShopRefusal> {
         let inputs = ShopInputs::read(entry, workers)?;
+        let main = main_entrance_anchor(&entry.manifest.anchors);
+        let paths = DoorPaths::read(entry, inputs.front, |a| !main.is_some_and(|m| std::ptr::eq(a, m)));
         let forms = std::array::from_fn(|i| {
             let layout = ShopLayout::of_form(&inputs, PlotForm::of_index(2 * i))?;
-            Some((layout, layout.to_site(&inputs)))
+            let mut site = layout.to_site(&inputs);
+            layout.door_paths(&paths, &mut site);
+            Some((layout, site))
         });
         Ok(ShopPlot {
             inputs,
+            paths,
             forms: Box::new(forms),
         })
     }

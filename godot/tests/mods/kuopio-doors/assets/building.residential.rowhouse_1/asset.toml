@@ -79,6 +79,42 @@ name = "unit_6"
 position = [15.39, 0, 3.075]
 forward = [0, 0, 1]
 
+[[anchors]]
+type = "service_door"
+name = "unit_1_back"
+position = [-13.21, 0, -5.425]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "unit_2_back"
+position = [-7.21, 0, -5.425]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "unit_3_back"
+position = [-1.21, 0, -5.425]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "unit_4_back"
+position = [4.79, 0, -5.425]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "unit_5_back"
+position = [10.79, 0, -5.425]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "service_door"
+name = "unit_6_back"
+position = [16.79, 0, -5.425]
+forward = [0, 0, -1]
+
 [building.appearance]
 default_scheme = "yellow"
 spawn = "random_scheme"

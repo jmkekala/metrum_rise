@@ -103,7 +103,12 @@ fn the_page_lists_the_doors_and_previews_the_plot() {
     assert!(page.get("drop").is_none());
     let doors = page["doors"].as_array().unwrap();
     let kinds: Vec<&str> = doors.iter().map(|d| d["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["main", "loading_door"], "{page:#}");
+    // the facts' staff doors since round P13m: service doors, listed between them
+    assert_eq!(
+        kinds,
+        ["main", "service_door", "service_door", "loading_door"],
+        "{page:#}"
+    );
     for door in doors {
         assert_eq!(door["ok"], true, "{door:#}");
     }
@@ -153,11 +158,7 @@ fn inside(polygon: &[[f64; 2]], p: [f64; 2]) -> bool {
 #[test]
 fn a_door_edit_moves_the_plot_and_undoes() {
     let (state, bounds) = doors_asset("building.commercial.grocery_store_1");
-    let door = index_of(
-        &state["params"],
-        "loading_door",
-        text(&anchors(&state["params"])[1], "name"),
-    );
+    let door = index_of(&state["params"], "loading_door", "loading");
     let mut history = Document::<Value>::default();
     history.reset(state.clone(), true);
     let docks = |state: &Value| -> Vec<Value> {

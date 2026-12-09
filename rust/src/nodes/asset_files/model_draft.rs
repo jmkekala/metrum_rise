@@ -867,7 +867,8 @@ mod tests {
         let manifest = crate::assets::AssetManifest::from_str(&published).unwrap();
         assert!(manifest.site_surfaces.is_empty(), "{published}");
         assert!(manifest.anchors.iter().all(|a| a.anchor_type == crate::assets::AnchorType::Entrance
-            || a.anchor_type == crate::assets::AnchorType::LoadingDoor), "{published}");
+            || a.anchor_type == crate::assets::AnchorType::LoadingDoor
+            || a.anchor_type == crate::assets::AnchorType::ServiceDoor), "{published}");
     }
 
     #[test]

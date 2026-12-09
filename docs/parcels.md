@@ -13587,6 +13587,20 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    600 mm from the door (a porch's recess: `house_3`'s door stands 360 mm inside its ring,
    `house_1`'s 90 mm, so the strip as first written refused both). The test reads the asset alone
    and is made once per asset, when its inputs are read.
+   **The path to every other door** (round P13m, the user, 2026-12-09: "if there is a door there
+   should be a path to each door"; [21.25](#2125-as-built-round-p13m)): each walked door of the
+   house other than the main entrance (its `service_door` anchors: a back door, a turned house's
+   second door) gets a concrete path 1,200 wide on the *ring*, the strip 1,200 wide flush outside
+   the building box, from the door's foot round the box to the nearest paving (the court, the
+   drive's pad, the walk or a path laid before it), the shorter way round, a tie the way from the
+   front face towards the right; a corner square whole, or its part the paving leaves free where
+   the paving met lies in it; the door's porch from the door to the face where it stands behind
+   it; nothing where the door's foot meets paving already. No path, no porch and no refusal for a
+   door whose test strip (from 600 out of the door through the ring) or path crosses an edge of a
+   wall or fence ring of the model. Pad paving after the layout's own surfaces (the pad's 2 m
+   inset clamps it, so a path in the side gap or the rear gap lies on the tie-in's graded ground);
+   inside `R` by construction (the side gap 2,000 and the rear gap 3,000 hold the ring), so `R`
+   never grows. A house that states one door lays none: its plot as before, to the bit.
 7. **The ways**, made, not searched. Door way: the door, its foot on the box face, its point on
    `b = 0` (a front door with its own walk: straight, given as none as `AssetEntry::door_way`
    gives a straight way, so the entrance keeps today's bits, `walk_ways.rs`); a front door with
@@ -13814,6 +13828,11 @@ its way in is one straight line); the rear gap 3,000.
    house recipe: the walkers' way must start where the entrance cache puts the door, to the bit).
 9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
 10. **The land left over**: 21.3's step 9.
+11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
+    walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's
+    rule, from the front path, the court, the lane or a path laid before it, made after the
+    layout's own paving into the site (`ShopLayout::door_paths`, made with the forms at
+    registration). A shop that states one door lays none.
 
 Anchors in a fixed order, so saved place and dock indices stay stable: the main entrance (the
 building's own), the car Driveways by aisle, the freight Driveway, the places `0 .. m`, the
@@ -14080,6 +14099,11 @@ gate).
    own position (round P13c's rule).
 9. **The border**: 21.3's step 8 unchanged (`border_stretches`) on the joined plot's polygon.
 10. **The land left over**: 21.3's step 9 (open planting), the land behind the row included.
+11. **The path to every service door** (round P13m, [21.25](#2125-as-built-round-p13m)): 21.3
+    step 6's rule for each `service_door` (the dwellings' doors to their gardens; the entrances
+    are step 6's), so a door inside the model's fenced garden gets none: both shipped row
+    houses' back doors stand behind their gardens' fence rings and get no path, and the row is
+    served as before.
 
 Anchors in a fixed order, so saved place indices stay stable: the main entrance, the other
 entrances as the manifest states them (each the building's own, cloned), the car Driveway
@@ -14140,12 +14164,18 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 | `level`, `asset_set` | stated | `lifecycle.rs` `level_change_target` (wealth); `AssetRegistry` `upgrade_index` |
 | The main entrance (an `entrance` anchor, `main`) | stated, or drafted from the sidecar's main door | `entrance.rs` `main_entrance_anchor`, `site_door_position`; each recipe's inputs (`HouseInputs`, `ShopInputs`, `IndustryInputs::read`: a shop's and a factory's must open on the front face) |
 | One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | the row-house recipe (21.4a, wired in round P13r2: a front path and a porch to every door; every place's way to the main door while the game has one door a building, 21.23); the pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
+| Service doors (anchor type `service_door`, round P13m: a walked door of the ground storey other than an entrance, named, position on the wall at ground level, forward out of it, nothing else) | stated, or drafted from the sidecar's `service` doors of the ground storey | the house, shop and row-house recipes pave a path to each (`plot/door_paths.rs`, [21.25](#2125-as-built-round-p13m)), none where its way crosses a wall or fence ring of the model; walkers keep the main entrance (no way, no landing); `metrum-asset check` lists them with their distance to the wall, Validate & export and the draft's acceptance test it (0.5 m) |
 | Loading doors (anchor type `loading_door`, round P13f: position on the wall at ground level, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors; a manifest stating none has each freight `loading_bay` read as a door at its far end (`AssetManifest::loading_doors`) | the shop recipe's dock lane and the industry recipe's lane or side apron (21.4), one dock a door; a stated door in a recess behind the face it opens on is served at that face |
 | The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
 | `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
 | Looks: `appearance`, `window_brightness` | stated | `scheme_for`; `get_building_lod_catalog` |
 | Identity: `asset_id`, `display_name`, `tags`, `thumbnail`, `icon` | stated | `AssetRegistry::register`; the browser |
 | The building box, the recipe's need, places, docks, Driveways, routes, surfaces, walk, border | derived | 21.2 |
+
+**Walked doors** (round P13m, `AssetManifest::walked_doors`): the main entrance, each dwelling's
+entrance and each service door, the facts' `entrance` and ground-storey `service` doors. Not
+walked doors, so not stated: a loading door (a truck's), an upstairs door (the facts' `balcony`,
+or any door the facts put on an upper storey) and a row house's shed door (the facts' `store`).
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -17008,3 +17038,199 @@ them on the merged tree. The mirror of defect 5, an authored yard placed after a
 house keeping the net's gap when the house goes, is the authored yard's rule and unchanged. A
 removal whose building went keeps today's all-or-nothing rule, so a house the player cut is
 bulldozed with its whole hedge left standing as the player's.
+
+### 21.25 As built: round P13m
+
+**Status (round P13m, 2026-12-09, branch `parcel-13m`, for review).** On a generated plot every
+walked door of a house or a shop has paving to it, as one Kuopio house showed it (the user,
+2026-12-09: "if there is a door there should be a path to each door"; the turned houses' second
+door stood in grass). The manifest states a building's other walked doors, the draft and the
+asset tool write them from the model's facts, and the three recipes pave to them. Every manifest
+that states one door gives the plot it gave, to the bit. Paths are under `rust/src/`.
+
+**The door kinds** (21.5). A new anchor type, `service_door`, beside the main entrance and the
+dwellings' entrances: a walked door of the ground storey that is not an entrance (a house's back
+or side door, a shop's staff door, a row house's door to its garden), named (unique among the
+service doors), on the wall at ground level facing out of it, nothing else (no width, length,
+class, street or way). A new type rather than more `entrance` anchors, since an `entrance` beyond
+the main one means a dwelling (the row-house recipe and the check count them against the
+households) and every consumer of the main entrance must stay as it is: `main_entrance_anchor`,
+the entrance cache, the walk plan, the pad's landing (a service door has none) and the
+wall-distance check of round P13f (now on service doors too, in Validate & export, the draft's
+acceptance and `metrum-asset check`). One accessor gives a recipe every walked door of the ground
+storey, `AssetManifest::walked_doors` (the entrances and the service doors, in manifest order).
+Not walked doors, not stated: loading doors (a truck's, P13f), the facts' `balcony` doors and any
+door the facts put on an upper storey, and the row houses' shed doors (`store`). Walkers still use
+the main entrance (one door a building): a path is paving, with no way of its own.
+
+**The draft and the tools.** The draft's rule (`model_draft/rules.rs` `other_doors`) writes each
+`service` door of the ground storey as a `service_door` named by its door id, for every building.
+The editor's parcel page lists them ("Service door back") with the wall check and edits them with
+its existing commands (`set`, `to_wall`, delete), and "Doors from the model's facts" brings them
+in by that rule. `metrum-asset check` lists them under `doors`; two commands are new:
+`doors-from-facts [--facts FILE|FOLDER]` (the page's "Doors from the model's facts": the facts
+from a sidecar file, from the `<model>.model.json` under a folder named by a part's LOD0 file, or
+the pack's ledger; each door turned by the part's transform) and `pack-export PACK DEST` (the
+game's share archive, `archive::export`, with its checksums).
+
+**The path's rule** (`simulation/parcels/plot/door_paths.rs`, in `R`'s frame, millimetres,
+integers; written into 21.3 step 6, 21.4 step 11 and 21.4a step 11):
+
+- the *ring*: the strip 1,200 wide flush outside the building box `[k0, b0, k1, b1]`, four sides
+  and four corner squares, measured round the box by one coordinate (front, right, back, left);
+- a door's face by its forward (front when `-fb >= |fa|`, back when `fb >= |fa|`, else right or
+  left), its foot on that face clamped to it, its cell the 1,200 of the ring at the foot; a door
+  whose cell meets paving (any surface of the layout, or a path laid before it) is reached;
+- else the path runs from the cell to the nearest paving the shorter way round (a tie `+u`, from
+  the front face towards the right), each corner square whole and joined to the side before it,
+  and where the paving met lies in a corner square across one axis the square's free part too,
+  so the path meets it along a whole edge (at most five rectangles and a porch);
+- the porch from a door standing behind its face straight to the face;
+- **walls and fences** (the user's remark of 2026-12-09 on the row houses' wooden garden fences,
+  made a rule for every kind): no path, no porch and no refusal for a door whose test strip (1,200
+  wide, from 600 out of the door through the ring) or path holds strictly inside a point of an
+  edge of the model's yard walls (`AssetEntry::walls`' outer rings and solids, which hold the
+  garden fences); exact, made at registration, not a search for another way.
+
+Bounds: reading `O(anchors + wall points)` once per asset; a layout's paths `O(doors × (surfaces
++ wall edges))`, made with each form's layout at registration (the house's sixteen, the shop's
+and the row's forms); nothing in a tick, no reader expands them. The ring lies in `R`'s side gaps
+(2 m) and rear gap (3 m, 2 m for a row): no recipe rectangle grows, and no door of the pack copy
+was left without a path for lack of room. **Every path joins the paving by a shared edge** (the
+user, 2026-12-09: "no asphalt should be island in any building"): by construction it ends on the
+paving it meets; the tests count the plot's pieces by shared edge length in integers.
+
+**What the shipped assets get** (the pack copy below, first rung, flat): the ten back-door houses
+(`house_1` to `house_4`, `house_4_right` and their level 2s) a porch from the back door to the
+back face (the steps), the back strip round the corner on the drive's side and up that face to
+the drive's pad, the shorter way in every form (three rectangles); the eight turned houses: `house_1_left`/`_right` and
+`house_3_left`/`_right` (and level 2s) a path along the face away from the drive and across the
+front to the court (three); `house_4_left` and its level 2 a porch from the notch's door to the
+front face, which meets the court (one). The shops' staff doors: the kiosk round the back and up
+the right face to the front path (three), the barber, salon and pharmacy round the back and up
+the left or right face to the front path (four with the corner's free part), the grocery's two
+(its loading staff door across its notch and up the left face to the lane, its back door round
+the back to that path: six). Left without a path, by the wall rule: `rowhouse_1`'s six back doors
+(`unit_1_back` to `unit_6_back`, each stopped by footprint ring 8, the back fence `x -17.985 ..
+18.165, z -7.5625 .. -7.4125`, part-local); `rowhouse_2`'s four (`unit_1_back` to `unit_4_back`,
+facing `+x` inside their gardens: each strip runs along the row into the house's own ring 0). The
+factories take the industry recipe, which a parallel round paves at every face: their service
+doors are stated, no path of this round's. The doors pack's row house, drafted from the facts,
+has the model's one ring and no fences, so there its back doors are paved across the gardens;
+the test of the rule uses it with the installed model's footprint (nine rings).
+
+**Slope limits** (round P13s's fixture street, the ladder at the 6 m street's line for houses,
+the shops' ladder; whole per cents along, then across rising and falling (equal); debug build of
+this branch; `door_path_slope_record` run on a copy of the installed pack (before) and on the
+pack copy (after); `street` where the fixture's street itself is refused next):
+
+| Asset, drive | Before: along, across | After: along, across | Cost |
+| --- | --- | --- | --- |
+| `house_1` (and level 2), right | 30, 36 | 30, 35 | across 1 |
+| `house_1` (and level 2), left | 33 street, 36 | 33 street, 35 | across 1 |
+| `house_1_left` (and level 2), left | 33 street, 37 | 30, 37 | along 3 |
+| `house_1_right` (and level 2), right | 31, 37 | 29, 37 | along 2 |
+| `house_2` (and level 2), both | 33 street, 35 | 33 street, 35 | none |
+| `house_3` (and level 2), both | 30 and 33 street, 36 | 30 and 33 street, 36 (next: tie-in) | none |
+| `house_3_left`, `house_3_right` (and level 2s) | 31, 37 | 29, 37 | along 2 |
+| `house_4` family, every side | 33 street, 36 | 33 street, 36 | none |
+| `kiosk_1` | 31, 38 | 31, 37 | across 1 |
+| `barber_1` | 31, 34 | 31, 34 | none |
+| `hair_salon_1` | 31, 34 | 31, 33 | across 1 |
+| `pharmacy_1` | 30, 30 | 30, 30 | none |
+| `grocery_store_1` | 19, 30 | 19, 29 | across 1 |
+
+The cost is the pad's: a path is pad paving, and the pad's hull takes it within 2 m of `R`'s
+edges, so a back path widens the pad 1 m behind the building (across, a point at most) and a
+turned house's path across its front widens it towards the street (along, two or three points:
+its ramps then run from a pad edge as wide as the house). No ramp of the setback kind exists
+beside or behind a building (a setback surface ramps only from the pad's front edge to the road,
+`site/ramp.rs`); a path in the side gap lies on the tie-in's graded ground, so it follows the
+ground across its width. Every house and shop stays at or over its authored limit where one is on
+record (`house_1` 14 % along and 30 % across, the turned houses 13 % and 35 %, 21.18; along, the
+kiosk's authored lot 25 %, the barber's 15 %, the pharmacy's 11 %, the grocery's 18 %, 21.20).
+
+**The pack copy** (bar P13m-3). The installed Kuopio pack (0.3.1) copied by reading (the profile's
+modification times the same before and after: 803 entries compared), every spawning asset given
+the doors of its model's facts with `metrum-asset doors-from-facts --facts <model
+repository>/buildings` (a house its back door, a shop its staff doors, the grocery and the two
+factories also their loading door, the row houses their dwellings' entrances and back doors), the
+version bumped with `pack-version patch` (0.3.2) and exported with `pack-export`
+(`kuopio-0.3.2.metrum.zip` with its `.sha256`; its `checksums.sha256` also written into the
+folder copy). Every manifest's export was byte identical before the edit (`round-trip`), and the
+edit only appends anchors (the line diff against the installed manifests holds additions only).
+Every edited asset is `Ready to export` by `metrum-asset check`. Proven by
+`doors_tests.rs` `the_pack_copy_grows_with_a_path_to_every_door` (ignored, reads the copy, the
+installed pack and the model repository; 1.9 s): for each of the 29 spawning assets every field
+but the gained anchors equal to the installed manifest's, every gained door its facts' door
+through the part's transform (within 0.06 mm, the tool's 0.1 mm), and the asset grown on a flat
+parcel of its land use on its generated plot, proven as round P13c proves it, with a path laid
+for every house and shop. The user installs it with the game's own pack import (the archive and
+its SHA-256); not installed by this round.
+
+**Tests** (debug, no Godot): `door_paths/tests.rs`: the rule by coordinates (the nearer corner,
+the reached door, the porch, a fence ring that stops a door by name, the corner's free part);
+`every_house_has_a_path_to_its_service_door_in_every_form` (the twenty Kuopio houses' service
+doors by coordinates, every form each takes: paving at the door, every path inside `R`, clear of
+the box but for the porch, of the places and of the other paving, the paving one piece);
+`a_house_of_one_door_lays_no_path` (the twenty in every form: surfaces equal);
+`every_shop_of_the_doors_pack_has_a_path_to_each_service_door` (with the models' walls, every
+form: every door paved, no piece more than before); `a_row_houses_back_doors_in_their_fenced_gardens_get_no_path`
+(the doors pack's row house with the installed model's nine rings: no path, each door stopped by
+ring 8, no surface crossing a ring in any form). Ignored records: the pack copy (above) and
+`door_path_slope_record`.
+
+**Changed expectations, with causes.** The doors pack (`godot/tests/mods/kuopio-doors`) written
+again by `write_the_doors_pack`: its nine manifests gain the facts' service doors (the draft's
+rule); `the_doors_pack_grows_on_parcels` unchanged (places and docks). Tests that listed a
+draft's or the doors pack's anchors as entrances and loading doors now allow service doors
+(`model_draft/tests.rs` `the_draft_declares_the_models_passages_on_its_part`,
+`asset_files/model_draft.rs` `an_industrial_draft_writes_no_site_and_is_asked_for_no_parking`,
+`asset/doors.rs` `a_draft_for_a_recipe_writes_doors_and_no_site`, `doors_tests.rs`'s cell-lot
+test); the parcel page's grocery lists four doors (`parcel_page/tests.rs`, and the Godot
+`asset_parcel_page_test.gd`: "the doors list holds all four"), and its loading door is found by
+name, not by place. `row_tests.rs` `LIMITS`: the doors pack's row house reaches 26 % along with
+its ladder, not 27 % (`generated_row_slope_record`, debug): its facts hold no garden fence, so its
+six back doors' paths cross the gardens and widen the pad; the shipped row houses, fenced, keep
+27 and 28 %. Nothing of the frozen pack, the cell lots or the towns changed: round P13b's probe
+`site_source_products` (`$TEST_BINARY --ignored --exact
+nodes::sim::core::scenario::site_source_cases::site_source_products --nocapture`, 1 and 8
+workers, 47 s) gives its 126 digests equal to rounds P13r2's and P13k's records (the painted
+town's products since P13r2, the cell town's), every town of the suite registering the frozen
+pack, which states one door an asset.
+
+**Gate (2026-12-09, `$TEST_BINARY`, debug `cargo test --lib`).** 4,171 passed, 0 failed, 349
+ignored (the branch point's 4,162 and 347 with this round's nine tests and two records); the plot
+module's 75 tests 0.02 s. Clippy's warnings equal to the branch point's (15); no `missing_docs`;
+`cargo check --all-targets` clean. Godot, headless in a throwaway profile under the run lock
+(`tools/godot_isolated.py`): the sixteen asset editor tests and the four parcel-town tests
+(`road_tool_demolition_test`, `parcel_paint_notice_test`, `road_edit_demolition_test`,
+`placement_demolition_test`, their fixtures written by this build) pass, no `SCRIPT ERROR`, the
+editor tests no `ERROR` line.
+
+**No recipe rectangle grew** (bar P13m-2). A path is laid after a layout is made and never
+moves its need. The price lists (test profile of this branch, the benchmark city's roads): the
+house list run on the pack copy (every house with its back or side door) prints every line equal
+to round P7c's record but the timing; the shop list on the installed pack equal to P7c's. On the
+pack copy the shop list's table check stops at the grocery: its stated loading door (from the
+facts) is served at the box's face, 10 mm behind the bay's far end it read before, so its dock
+and front gap move by 10 mm (`R` 10 mm shallower) — the loading door's contract of round P13f,
+not a path.
+
+**Pieces before the paths** (the user's island rule, recorded, not fixed here): the doors pack's
+grocery on its own gates (forms 0, 4, 8 and 12, the court beside the dock lane with 600 of ground
+between, 21.4) is two pieces before any path; its paths add none. Every other house and shop form
+tested is one piece.
+
+**Decided for review.** (1) A new anchor type `service_door` rather than further entrances. (2)
+The path flush with the box's faces, 1.2 m wide, the shorter way round, a tie from the front
+towards the right. (3) The corner's free part laid where the paving met lies in a corner square.
+(4) Paths concrete pad paving named `path`, after the layout's own surfaces. (5) A door blocked
+by a wall or fence gets no porch either. (6) The draft writes service doors for every building,
+the row houses' back doors and the factories' included. (7) The tool's two commands.
+
+**Left.** The industry recipe's paving of the factories' service doors (the parallel round). The
+grocery's own-gate forms in two pieces (21.4). The doors pack's row house has no garden fences in
+its facts (the model's ledger holds one ring). A populated day on the doors pack was not run (no
+such fixture exists; every town of the suite registers the frozen pack, which states one door an
+asset, so every town's products are unchanged).

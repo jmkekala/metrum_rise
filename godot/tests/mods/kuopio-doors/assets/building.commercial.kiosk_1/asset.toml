@@ -48,6 +48,12 @@ name = "main"
 position = [-2.275, 0, -1.25]
 forward = [0, 0, 1]
 
+[[anchors]]
+type = "service_door"
+name = "staff"
+position = [0.275, 0, -4.65]
+forward = [0, 0, -1]
+
 [building.appearance]
 default_scheme = "ochre_boards"
 spawn = "random_scheme"

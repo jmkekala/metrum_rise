@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A building's doors as its manifest states them (`PARCEL-13` round P13f, `docs/parcels.md`
-//! section 21.5): the main entrance, the entrances of a building of several dwellings, and the
-//! loading doors a generated plot's recipe serves. The two forms of a loading door are read here
+//! section 21.5): the main entrance, the entrances of a building of several dwellings, the
+//! service doors (round P13m: the other walked doors of the ground storey) and the loading
+//! doors a generated plot's recipe serves. The two forms of a loading door are read here
 //! and nowhere else: `loading_door` anchors when the asset states any, else the far end of each
 //! `loading_bay` a truck stops at, as the recipes read today's manifests. Read once per asset (a
 //! recipe's inputs, the asset tool's check); nothing here runs in a tick.
@@ -86,6 +87,18 @@ impl AssetManifest {
     /// dwelling (`entrance` anchors of other names), in manifest order. O(anchors).
     pub fn entrances(&self) -> impl Iterator<Item = &Anchor> + '_ {
         (self.anchors.iter()).filter(|a| a.anchor_type == AnchorType::Entrance)
+    }
+
+    /// The building's walked doors of the ground storey, in manifest order (round P13m): the
+    /// main entrance, each dwelling's entrance and each service door (`service_door`, a back,
+    /// side or staff door). What is not a walked door: a loading door (a truck's), an upstairs
+    /// door (the facts' `balcony`) and a row house's shed door (the facts' `store`), which the
+    /// contract does not state. The recipes pave to the walked doors they do not serve
+    /// otherwise. O(anchors).
+    pub fn walked_doors(&self) -> impl Iterator<Item = &Anchor> + '_ {
+        (self.anchors.iter()).filter(|a| {
+            matches!(a.anchor_type, AnchorType::Entrance | AnchorType::ServiceDoor)
+        })
     }
 }
 
@@ -298,7 +311,7 @@ mod tests {
             assert!(
                 manifest.anchors.iter().all(|a| matches!(
                     a.anchor_type,
-                    AnchorType::Entrance | AnchorType::LoadingDoor
+                    AnchorType::Entrance | AnchorType::LoadingDoor | AnchorType::ServiceDoor
                 )),
                 "{id}"
             );
