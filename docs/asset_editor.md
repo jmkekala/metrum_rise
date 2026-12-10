@@ -1533,6 +1533,12 @@ area, each with a scan of the few dozen plants that area already planted, once p
 Plants keep off the walls as hedges do (above): with a `footprint`, inside the parts' boxes only
 its solids and the 3 m strip round its outer ring (`BUILD-06` F3).
 
+A house on a generated plot reads no planting area of its asset: its back yard takes a garden
+planned from its saved plot (a large tree sometimes, apple trees, a row of currant bushes;
+`PARCEL-13` round P13y, [`parcels.md` 21.34](parcels.md#2134-as-built-round-p13y)), planted
+through the same record per yard, so it goes with its building, an undo plants it again and a
+save keeps it in `yard_planting_plants`.
+
 **Preview** also replaces planting washes with the trees, shrubs and flowers the shared Rust
 planting kernel accepts, keeping the same area order, spacing, wall/paving clearance (the walls
 from the loaded parts' bounds and footprints, `yard_preview_plants`, as a placed building's) and

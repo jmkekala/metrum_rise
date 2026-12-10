@@ -104,7 +104,7 @@ pub(super) struct YardCounts {
 }
 
 // The houses on generated plots of the house recipe: (index, built id).
-fn houses(core: &SimCore) -> Vec<(usize, u64)> {
+pub(super) fn houses(core: &SimCore) -> Vec<(usize, u64)> {
     (0..core.allocator.buildings.len())
         .filter_map(|i| {
             let b = &core.allocator.buildings[i];
@@ -254,7 +254,7 @@ pub(super) fn yard_counts(core: &mut SimCore) -> YardCounts {
 }
 
 // The painted town grown `hours` hours, with the yard props' pack or not.
-fn town(hours: u32, yard: bool) -> (GrowthScenario, Vec<u64>) {
+pub(super) fn town(hours: u32, yard: bool) -> (GrowthScenario, Vec<u64>) {
     let mut town = GrowthScenario::painted_town();
     if yard {
         with_yard_props(&mut town.core);
@@ -332,9 +332,12 @@ fn the_painted_town_lays_its_yard_props_and_rebuilds_them_on_every_path() {
 
 /// Bar P13x-3: the props add nothing to the town's growth or its save (each hour's city the same
 /// with the pack and without, the saves byte for byte), and their plans and rows are alike on one
-/// worker and on eight.
+/// worker and on eight. Since round P13y the hours and the saves are compared with no garden
+/// planted: a garden keeps clear of the props and is a yard's planting record, which the hour's
+/// hash and the save hold, so with it they differ by its plants.
 #[test]
 fn the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool() {
+    use crate::nodes::simulation_node::vegetation_api::with_gardens_off;
     let run = |yard: bool| {
         let (mut town, hashes) = town(24, yard);
         let path = std::env::temp_dir().join(format!(
@@ -349,7 +352,8 @@ fn the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool() {
     };
     let one = in_pool(1, || run(true));
     let eight = in_pool(8, || run(true));
-    let bare = in_pool(8, || run(false));
+    let bare = in_pool(8, || with_gardens_off(|| run(false)));
+    let propped = in_pool(8, || with_gardens_off(|| run(true)));
     eprintln!(
         "P13X workers: {} houses with props, {} prop rows; save {} bytes",
         one.2.len(),
@@ -358,9 +362,9 @@ fn the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool() {
     );
     assert!(!one.2.is_empty());
     assert_eq!((&one.2, &one.3), (&eight.2, &eight.3), "1 and 8 workers");
-    assert_eq!(one.0, bare.0, "each hour's city with the props and without");
+    assert_eq!(propped.0, bare.0, "each hour's city with the props and without");
     assert!(
-        one.1 == bare.1,
+        propped.1 == bare.1,
         "the save with the props and without, byte for byte"
     );
     assert!(
@@ -460,6 +464,29 @@ fn on_a_hillside_a_prop_stands_only_where_its_ground_is_level_enough() {
         assert_eq!(counts.faults, 0, "{name}: {counts:?}");
     }
 }
+
+/// Bar P13y-2 (round P13y): the props of the painted town grown a day and of the gentle hillside,
+/// their plans and the painted town's rows bit for bit, as fingerprinted at the round's branch
+/// point (`f25f40d54`): the garden planted beside them moves no prop.
+#[test]
+fn the_towns_props_are_those_of_the_branch_point() {
+    use crate::simulation::parcels::plot::yard_props::fingerprint;
+    let (mut town, _) = town(24, true);
+    let got = [
+        fingerprint(&props(&town.core)),
+        fingerprint(&prop_rows(&mut town.core)),
+        fingerprint(&hillside(Vector2::new(0.03, 0.02)).1),
+    ];
+    eprintln!("P13Y town props, rows, hillside: {got:#x?}");
+    assert_eq!(got, TOWN_PROPS_AT_BRANCH_POINT);
+}
+
+// The fingerprints of `the_towns_props_are_those_of_the_branch_point` at `f25f40d54`.
+const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
+    0x9ebe_0a32_8cf7_a3a5,
+    0x3b5d_dc7b_3979_742d,
+    0xf0ac_5327_5203_abef,
+];
 
 /// Bar P13x-7: the user's pack copy (its folder in `P13X_PACK`, the Kuopio copy with the four yard
 /// props) registers its yard props, read from the copy, into the painted town grown a day: the

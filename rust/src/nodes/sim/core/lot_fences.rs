@@ -121,6 +121,10 @@ pub(crate) struct LotFences {
     pub(crate) scratch: YardScratch,
     /// The registry's yard props, read again a plan (kept for its capacity).
     pub(crate) kinds: Vec<YardKind>,
+    /// The last garden plan made for each yard (tests: round P13y's counts; the garden itself is
+    /// the yard's planting record, `vegetation_api/yard_planting.rs`).
+    #[cfg(test)]
+    pub(crate) gardens: HashMap<YardKey, crate::simulation::parcels::plot::garden::GardenPlan>,
 }
 
 impl Default for LotFences {
@@ -132,6 +136,8 @@ impl Default for LotFences {
             clearance: FieldClearanceIndex::with_cell(YARD_CLEAR_CELL_M),
             scratch: YardScratch::default(),
             kinds: Vec::new(),
+            #[cfg(test)]
+            gardens: HashMap::new(),
         }
     }
 }
