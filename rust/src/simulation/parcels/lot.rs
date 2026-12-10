@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A parcel cut at a landing (`PARCEL-28`, `docs/parcels.md` section 20.28): the lot a shop or
+//! a factory takes of the free parcel it lands on, and the rest left free.
+//!
+//! [`landing_lot`] is rules 2 to 4 of section 20.28, a pure function of the free parcel's
+//! polygon and street flags, its block (for the flags of the pieces), the land use's profile
+//! and the building's recipe rectangle. Growth's scan, the execution of a queued spawn and the
+//! entrance preview call it, so they find the same lot. Rule 1 (which landings it applies to)
+//! is the caller's; rule 6 (the kernel's trial) is the book's, which compares its cut against
+//! the rest found here ([`rest_in_parcels`]).
+//!
+//! Integers only. Everything is written into the caller's [`LotScratch`]; nothing is allocated
+//! once its buffers have grown (the clip writes its two pieces into the scratch too,
+//! `cut_in_two`, the box split's own cut of section 8.4).
+
+use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
+use super::check::{frontage_flags, frontage_length};
+use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
+use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room};
+use super::types::{Block, Parcel, Point, Profile};
+
+// The square of the tangent of 10 degrees in millionths (round S2's measure of "square").
+const SQUARE_TAN2_MILLIONTHS: i128 = 31_091;
+
+/// Why a landing takes the whole parcel (rules 2 to 4 of section 20.28): the reason at the
+/// low end, which is tried first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LotRefusal {
+    /// The cut rectangle fits nowhere at the frontage, or the rest's extent along the frame is
+    /// under the profile's width.
+    NoRoom,
+    /// The line does not cut the parcel into exactly two pieces of one ring each.
+    NotTwoPieces,
+    /// The line meets no street edge, or a street edge it meets runs off the frame by more
+    /// than 10 degrees.
+    NotSquare,
+    /// The rest fails the kernel's test of a parcel: frontage under the profile's width, or no
+    /// profile rectangle at its frontage.
+    RestNoParcel,
+    /// The lot fails the same test.
+    LotNoParcel,
+    /// The building's recipe rectangle fits nowhere at the lot's frontage.
+    BuildingOff,
+}
+
+/// What [`landing_lot`] reuses, and where it writes the lot it finds.
+#[derive(Clone, Debug, Default)]
+pub struct LotScratch {
+    rect: RectScratch,
+    cut: CutScratch,
+    ring: Ring,
+    // the clip's two pieces, in the order its walk finds them
+    halves: [CutHalf; 2],
+    flags: Vec<bool>,
+    /// The lot: counter-clockwise from its smallest vertex, in the parcel's frame.
+    pub lot: Vec<Point>,
+    /// Per edge of [`Self::lot`], whether it is street frontage of the block.
+    pub lot_front: Vec<bool>,
+    /// The rest left free, counter-clockwise from its smallest vertex.
+    pub rest: Vec<Point>,
+}
+
+/// The lot of a landing on the free parcel `polygon` (its street flags `front` against the
+/// block `whole`, as `check::frontage_flags` gives them) for a building whose recipe rectangle
+/// is `need` (`W_R x D_R`, millimetres) on land cut with `profile` (rules 2 to 4 of section
+/// 20.28):
+///
+/// 1. The cut rectangle `C = max(W_R, W_p) x max(D_R, D_p)` is fitted on the whole parcel by the
+///    placement's own fit ([`rect_fit_room`]): its frame, first start and last start.
+/// 2. At the low end `C` stands at its first start and the cut line runs square to the frame
+///    2 mm beyond its far side; at the high end `C` stands at the room's last start and the
+///    line runs 2 mm before its near side. The first end whose tests pass is taken.
+/// 3. The tests at an end, in order: the rest's extent along the frame is at least `W_p`; the
+///    box split's own clip cuts the parcel into exactly two pieces of one ring each; the line
+///    meets a street edge and every street edge it meets runs with the frame within 10
+///    degrees; the rest and the lot each pass the kernel's test of a parcel (frontage at least
+///    `W_p`, the profile's rectangle fits at it); the building's rectangle fits at the lot's
+///    frontage.
+///
+/// `Ok(high)` (the end taken) with the lot, its flags and the rest in `s`; else the low end's
+/// reason. Bound: one rectangle fit on the parcel, and per end tried one clip `O(n log n +
+/// n^2)` (the clip's simple-polygon test) and three rectangle fits on pieces of `O(n)`
+/// vertices; no allocation once `s` has grown.
+pub fn landing_lot(
+    whole: &Block,
+    polygon: &[Point],
+    front: &[bool],
+    profile: &Profile,
+    need: (i64, i64),
+    s: &mut LotScratch,
+) -> Result<bool, LotRefusal> {
+    let (w, d) = (profile.rect_width, profile.rect_depth);
+    let (cw, cd) = (need.0.max(w), need.1.max(d));
+    let (found, room) =
+        rect_fit_room(polygon, front, cw, cd, &mut s.rect).ok_or(LotRefusal::NoRoom)?;
+    s.ring.points.clear();
+    s.ring.points.extend_from_slice(polygon);
+    s.ring.tags.clear();
+    s.ring.tags.resize(polygon.len(), TAG_CUT);
+    let mut first = None;
+    for high in [false, true] {
+        match lot_at_end(whole, polygon, front, &found, room, profile, need, high, s) {
+            Ok(()) => return Ok(high),
+            Err(why) => first = first.or(Some(why)),
+        }
+    }
+    Err(first.unwrap_or(LotRefusal::NoRoom))
+}
+
+// The tests of one end (rule 4); on success the lot, its flags and the rest are in `s`.
+#[allow(clippy::too_many_arguments)]
+fn lot_at_end(
+    whole: &Block,
+    polygon: &[Point],
+    front: &[bool],
+    found: &FoundRect,
+    room: i128,
+    profile: &Profile,
+    need: (i64, i64),
+    high: bool,
+    s: &mut LotScratch,
+) -> Result<(), LotRefusal> {
+    let (w, d) = (profile.rect_width, profile.rect_depth);
+    let u = found.dir;
+    let l2 = len2(u);
+    // one millimetre in frame units, rounded up
+    let unit = isqrt(l2 as u128) as i128 + 1;
+    let base = dot(u, found.anchor);
+    let t = |p: Point| dot(u, p) - base;
+    let (tmin, tmax) = (polygon.iter()).fold((i128::MAX, i128::MIN), |(lo, hi), &p| {
+        (lo.min(t(p)), hi.max(t(p)))
+    });
+    // the line, and the rest's extent along the frame beyond it
+    let (line, left) = if high {
+        (room - 2 * unit, room - tmin)
+    } else {
+        (
+            found.along + found.width + 2 * unit,
+            tmax - found.along - found.width,
+        )
+    };
+    if left <= 0 || left * left < w as i128 * w as i128 * l2 {
+        return Err(LotRefusal::NoRoom);
+    }
+    let ring = std::slice::from_ref(&s.ring);
+    if !cut_in_two(ring, &[], u, 0, line + base, &mut s.cut, &mut s.halves) {
+        return Err(LotRefusal::NotTwoPieces);
+    }
+    // the street edges the line meets run with the frame within 10 degrees
+    let n = polygon.len();
+    let mut met = false;
+    for i in (0..n).filter(|&i| front[i]) {
+        let (a, b) = (t(polygon[i]) - line, t(polygon[(i + 1) % n]) - line);
+        if a.min(b) <= 0 && a.max(b) >= 0 {
+            let e = sub(polygon[(i + 1) % n], polygon[i]);
+            let (c, d) = (cross(u, e), dot(u, e));
+            if c * c * 1_000_000 > SQUARE_TAN2_MILLIONTHS * d * d {
+                return Err(LotRefusal::NotSquare);
+            }
+            met = true;
+        }
+    }
+    if !met {
+        return Err(LotRefusal::NotSquare);
+    }
+    // the lot holds the rectangle: the line's negative side at the low end, positive at the high
+    let side = if high { 1 } else { -1 };
+    let lot = s.halves.iter().position(|h| h.side == side);
+    let rest = s.halves.iter().position(|h| h.side == -side);
+    let (Some(lot), Some(rest)) = (lot, rest) else {
+        return Err(LotRefusal::NotTwoPieces);
+    };
+    from_smallest(&s.halves[rest].ring.points, &mut s.rest);
+    frontage_flags(whole, &s.rest, &mut s.flags);
+    if frontage_length(&s.rest, &s.flags) < w
+        || rect_fit(&s.rest, &s.flags, w, d, &mut s.rect).is_none()
+    {
+        return Err(LotRefusal::RestNoParcel);
+    }
+    // a lot is a parcel by the kernel's test too: it stands when it is freed alone
+    from_smallest(&s.halves[lot].ring.points, &mut s.lot);
+    frontage_flags(whole, &s.lot, &mut s.lot_front);
+    if frontage_length(&s.lot, &s.lot_front) < w
+        || rect_fit(&s.lot, &s.lot_front, w, d, &mut s.rect).is_none()
+    {
+        return Err(LotRefusal::LotNoParcel);
+    }
+    if rect_fit_room(&s.lot, &s.lot_front, need.0, need.1, &mut s.rect).is_none() {
+        return Err(LotRefusal::BuildingOff);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+impl LotScratch {
+    // Every buffer's address and capacity, the clip's and the fits' included: a pass of the lot
+    // function that changes none of them allocated nothing.
+    pub(crate) fn buffer_marks(&self) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        self.rect.buffer_marks(&mut out);
+        self.cut.buffer_marks(&mut out);
+        let rings = [&self.ring, &self.halves[0].ring, &self.halves[1].ring];
+        for r in rings {
+            out.push((r.points.as_ptr() as usize, r.points.capacity()));
+            out.push((r.tags.as_ptr() as usize, r.tags.capacity()));
+        }
+        out.push((self.flags.as_ptr() as usize, self.flags.capacity()));
+        out.push((self.lot_front.as_ptr() as usize, self.lot_front.capacity()));
+        for v in [&self.lot, &self.rest] {
+            out.push((v.as_ptr() as usize, v.capacity()));
+        }
+        out
+    }
+}
+
+// `points` into `out`, turned to start at its smallest vertex (x, then y), as a built parcel's
+// record keeps it. `O(n)`, no allocation once `out` has grown.
+fn from_smallest(points: &[Point], out: &mut Vec<Point>) {
+    let m = (0..points.len()).min_by_key(|&i| points[i]).unwrap_or(0);
+    out.clear();
+    out.extend_from_slice(&points[m..]);
+    out.extend_from_slice(&points[..m]);
+}
+
+/// Whether the new free parcels of a block cut with a lot built, of twice the area `new_area`
+/// together, hold the rest `rest` that [`landing_lot`] found (rule 6 of section 20.28): some
+/// land, and twice their area within twice the rest's perimeter of twice the rest's (1 mm
+/// along its outline, each edge's length rounded up: the clip of the region step rounds its
+/// crossings to the lattice). `O(n)`.
+pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
+    let m = rest.len();
+    let perimeter: i128 = (0..m)
+        .map(|j| isqrt(len2(sub(rest[(j + 1) % m], rest[j])) as u128) as i128 + 1)
+        .sum();
+    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter
+}
+
+/// Rule 6 of section 20.28, the kernel's trial: whether the cut of a block with a lot built
+/// (`after`, its free parcels) stands against the cut before (`before`, its free parcels, of
+/// which the lot was cut from the one at place `cut`): every other free parcel of `before` is a
+/// free parcel of `after` to the bit, and the free parcels of `after` that were not in `before`
+/// hold the rest `rest` ([`rest_in_parcels`]). `O((F + G) log F)` for the `F` and `G` free
+/// parcels, one sorted list of references.
+pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[Point]) -> bool {
+    let mut old: Vec<&[Point]> = (before.iter().enumerate())
+        .filter(|&(j, _)| j != cut)
+        .map(|(_, p)| p.polygon.as_slice())
+        .collect();
+    old.sort_unstable();
+    let mut new: Vec<&[Point]> = after.iter().map(|p| p.polygon.as_slice()).collect();
+    new.sort_unstable();
+    if old.iter().any(|p| new.binary_search(p).is_err()) {
+        return false;
+    }
+    let area: i128 = (new.iter())
+        .filter(|p| old.binary_search(p).is_err())
+        .map(|p| twice_area(p))
+        .sum();
+    rest_in_parcels(rest, area)
+}
+
+#[cfg(test)]
+mod tests;

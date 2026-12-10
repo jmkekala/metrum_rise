@@ -83,6 +83,17 @@ fn shop(name: &str) -> ShopInputs {
     pack_shop(PACK.iter().position(|row| row.0 == name).expect("a shop"))
 }
 
+/// The recipe rectangle `W x D` of each shop of [`PACK`], by name: what the landing cut's record
+/// reads (`docs/parcels.md` section 20.28).
+pub(crate) fn pack_needs() -> Vec<(&'static str, i64, i64)> {
+    (0..PACK.len())
+        .map(|i| {
+            let need = ShopLayout::make(&pack_shop(i)).need();
+            (PACK[i].0, need.width, need.depth)
+        })
+        .collect()
+}
+
 /// The pack's shops as read from the pack equal [`PACK`].
 pub(super) fn assert_pack_table(shops: &[super::price::PackShop]) {
     assert_eq!(shops.len(), PACK.len());

@@ -272,11 +272,11 @@ pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&s
 
 // Tallies the docked shops on every free commercial-low parcel of `core`'s painted blocks as
 // growth tries them: the plot the land gives the shop's recipe rectangle (`free_land_pose`,
-// `free_land_plot`), then the slot with every check. For each pose, whether the freight gate's
-// kerb cut lies clear of the junction mouths on its road (`kerb_cut_clear_of_junctions`,
-// `ZONE-23`), read from the generated site alone; a slot refused `DrivewayAtJunction` must have
-// its gate in a mouth, and a gate in a mouth must be refused. Gives, by shop: poses, refused at
-// the junction, placed.
+// `landing_plot`: a lot where one is cut), then the slot with every check. For each pose,
+// whether the freight gate's kerb cut lies clear of the junction mouths on its road
+// (`kerb_cut_clear_of_junctions`, `ZONE-23`), read from the generated site alone; a slot refused
+// `DrivewayAtJunction` must have its gate in a mouth, and a gate in a mouth must be refused.
+// Gives, by shop: poses, refused at the junction, placed.
 pub(crate) fn junction_tally(core: &SimCore) -> Vec<(&'static str, usize, usize, usize)> {
     junction_tally_on(core, LandUse::CommercialLow, &[PHARMACY, GROCERY])
 }
@@ -328,8 +328,16 @@ pub(crate) fn junction_tally_on(
                 station,
                 gate.width_m.unwrap(),
             );
-            let plot = super::free_land_plot(book, key, &need.rect(), &mut RectScratch::default())
-                .unwrap();
+            // the plot the preview stood the shop on: its lot where it cuts one (`PARCEL-28`)
+            let plot = super::growth::landing_plot(
+                book,
+                key,
+                &need,
+                &core.region_graph,
+                &mut crate::simulation::parcels::lot::LotScratch::default(),
+                &mut RectScratch::default(),
+            )
+            .unwrap();
             let block = book.store().block(plot.block).unwrap();
             let slot = core.allocator.resolve_parcel_slot(
                 asset,
