@@ -1143,6 +1143,7 @@ impl SimCore {
             // an edge it took away (`SAVE-07`); after the repair this finds none.
             self.remove_buildings_of_removed_roads(
                 (!fronting_stale).then_some(fronting.as_slice()),
+                false,
             );
         }
         // The yards of the buildings taken back above (`PARCEL-31`). A border reads its

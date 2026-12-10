@@ -355,7 +355,7 @@ impl SimCore {
             [],
             self.config.zone_cell_m,
         );
-        self.remove_buildings_of_removed_roads(fronting.as_deref());
+        self.remove_buildings_of_removed_roads(fronting.as_deref(), true);
         // Deferred like a commit's (D7, `ROAD-68-G`); the road tool's view shares its graph
         // copy (`ROAD-68-E`).
         let routing_graph = self.schedule_cch_rebuild_of_live_graph();

@@ -312,13 +312,13 @@ impl SimCore {
         // the edit's edges), with an undo's `fronting` those of edges it took away; those the
         // repair left on it go now (`SAVE-07`), and their removal rebuilt every entrance.
         let removed = if fronting.is_empty() {
-            self.remove_buildings_of_removed_roads(Some(&changed))
+            self.remove_buildings_of_removed_roads(Some(&changed), false)
         } else {
             let mut candidates = changed.clone();
             candidates.extend_from_slice(fronting);
             candidates.sort_unstable();
             candidates.dedup();
-            self.remove_buildings_of_removed_roads(Some(&candidates))
+            self.remove_buildings_of_removed_roads(Some(&candidates), false)
         };
         if removed {
             return;

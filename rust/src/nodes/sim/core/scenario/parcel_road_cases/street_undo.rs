@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A road edit's undo over the buildings on built parcels it took (`PARCEL-31`,
-//! `docs/parcels.md` section 19.25): the undo gives back the building, its parcel, its yard and
-//! its household, the city equal to the one before the edit (round G3's comparison, the yards,
-//! the book's hash, the raster's and every hedge module standing).
+//! A road edit's undo over the buildings on built parcels it removed or took (`PARCEL-31`,
+//! `docs/parcels.md` section 19.25): a street's removal takes the building on a built parcel
+//! that fronts that street alone, and its undo gives back the building, its parcel, its yard and
+//! its household, the city equal to the one before the removal (round G3's comparison, the
+//! yards, the book's hash, the raster's and every hedge module standing).
 
 use super::super::border_cases::{Hedges, build, hedges};
 use super::super::generated_plot_cases::in_pool;
 use super::super::save_cases::save_and_load;
 use super::*;
+use crate::simulation::parcels::book::tests::{commit as commit_road_between, edge_between, fill};
+use crate::simulation::parcels::frontage::LineValue;
+use crate::simulation::parcels::land_use::LandUse;
 
 // The city as the undo must give it back: round R1's parts and every hedge module standing.
 fn whole(core: &mut SimCore) -> (Vec<String>, Hedges) {
@@ -29,6 +33,24 @@ fn assert_hedges(a: &Hedges, b: &Hedges, name: &str) {
         a.1.len(),
         b.1.len(),
     );
+}
+
+// `text` with the lane ids an entrance names (`foot_lane_fwd: 18`) written as `_`.
+fn lanes_masked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = ["foot_lane_fwd: ", "foot_lane_bkw: ", "car_lane_fwd: ", "car_lane_bkw: "]
+        .iter()
+        .filter_map(|field| rest.find(field).map(|i| (i, field.len())))
+        .min()
+    {
+        let (head, tail) = rest.split_at(at.0 + at.1);
+        out.push_str(head);
+        out.push('_');
+        rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+    }
+    out.push_str(rest);
+    out
 }
 
 // What the player has of the house of `handle`: whether it stands, its built parcel in the book,
@@ -90,6 +112,91 @@ fn saved_and_loaded(core: &mut SimCore, name: &str) {
     std::fs::remove_file(path).unwrap();
     assert!(hedges(core) == hedges(&loaded), "{name}: the hedges after a load");
     assert_eq!(book_hash(core), book_hash(&mut loaded), "{name}: the book after a load");
+}
+
+// The street from `a` to `b` bulldozed as the player does, published as a frame does; then
+// what the player lost, and the removal's undo giving back the city of `before`.
+fn remove_and_undo(
+    core: &mut SimCore,
+    (a, b): ((f32, f32), (f32, f32)),
+    (handle, id, key): (u64, u64, (u64, u32)),
+    name: &str,
+) -> [bool; 4] {
+    let before = whole(core);
+    assert_eq!(holdings(core, handle, id, key), [true; 4], "{name}: lived in");
+    let street = edge_between(core, a, b);
+    assert!(core.bulldoze_road_edge_for_test(street), "{name}: removed");
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    let lost = holdings(core, handle, id, key);
+    // (the one street's removal leaves no road to route from)
+    if !core.allocator.parcel_buildings.is_empty() {
+        assert_attached(core, &format!("{name}: after the removal"));
+    }
+    assert!(undo(core), "{name}: the removal's undo");
+    crate::simulation::parcels::book::tests::check(core, &format!("{name}: after the undo"));
+    let after = whole(core);
+    // A removal's undo builds the street's lanes again under new lane ids (today's road undo):
+    // the entrances' lanes are compared by their other fields.
+    let masked = |parts: &[String]| parts.iter().map(|part| lanes_masked(part)).collect::<Vec<_>>();
+    assert_same(&masked(&after.0), &masked(&before.0), &format!("{name}: the removal's undo"));
+    assert_hedges(&after.1, &before.1, name);
+    assert_eq!(holdings(core, handle, id, key), [true; 4], "{name}: given back");
+    assert_attached(core, &format!("{name}: after the undo"));
+    saved_and_loaded(core, name);
+    lost
+}
+
+/// The smallest case: one street, its south side zoned for houses, one house on it. The
+/// street's removal takes the house (it fronts no road left); the undo gives back the city of
+/// before: the house where it stood, its parcel under its id and polygon, its yard, its
+/// household.
+#[test]
+fn a_streets_removal_and_its_undo_give_back_the_house_on_a_parcel_of_that_street_alone() {
+    let one = in_pool(1, one_street);
+    assert_eq!(in_pool(8, one_street), one, "one worker or eight");
+}
+
+fn one_street() -> Vec<String> {
+    let mut core = SimCore {
+        treasury: crate::nodes::sim::core::CityTreasury::new(1.0e9),
+        ..SimCore::new(crate::simulation::core::config::WorldConfig::new(
+            1024.0, 1024.0, 40.0, 10.0,
+        ))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    commit_road_between(&mut core, (-100.0, 0.0), (100.0, 0.0));
+    core.adopt_pending_cell_lots();
+    crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
+    fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 0.0, -20.0);
+    core.adopt_pending_cell_lots();
+    let at = free_parcel_near(&mut core, [0.0, -20.0]);
+    let house = lived_in_house(&mut core, at);
+    let lost = remove_and_undo(&mut core, ((-100.0, 0.0), (100.0, 0.0)), house, "one street");
+    eprintln!("PARCEL31 one street: after the removal [standing, parcel, yard, household] {lost:?}");
+    assert_eq!(lost, [false; 4], "the removal takes the house");
+    city(&mut core)
+}
+
+/// The same in a block: the painted large land west of the grid town, a house on its parcel
+/// nearest (-160, -100), which fronts the west street alone, its side lines other parcels, no
+/// other road within the attachment's reach. The west street's removal beside it takes it; the
+/// undo gives back the city of before.
+#[test]
+fn a_streets_removal_and_its_undo_give_back_a_house_in_a_block_on_that_street_alone() {
+    let one = in_pool(1, in_a_block);
+    assert_eq!(in_pool(8, in_a_block), one, "one worker or eight");
+}
+
+fn in_a_block() -> Vec<String> {
+    let mut core = painted_town();
+    let at = free_parcel_near(&mut core, [-160.0, -100.0]);
+    let house = lived_in_house(&mut core, at);
+    let lost = remove_and_undo(&mut core, ((-150.0, -150.0), (-150.0, -50.0)), house, "a block");
+    eprintln!("PARCEL31 a block: after the removal [standing, parcel, yard, household] {lost:?}");
+    assert_eq!(lost, [false; 4], "the removal takes the house");
+    city(&mut core)
 }
 
 /// A stroke's undo gives back the yard of a house it took: the house on the grid town's house
