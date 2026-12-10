@@ -195,6 +195,8 @@ fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
         n(LotRefusal::LotNoParcel),
         n(LotRefusal::BuildingOff),
     ];
-    // a lot 33; no room 118, not two pieces 1, not square 6, the rest 12, the lot 3, off 0
-    assert_eq!(got, [33, 118, 1, 6, 12, 3, 0], "{count:?}");
+    // a lot 33; no room 116, not two pieces 1, not square 7, the rest 11, the lot 3, off 0, on
+    // 171 shop parcels (round S3's cut, test 7 of section 8.5, moved them from 173 parcels and
+    // 118, 1, 6, 12 and 3; the lots found stay 33)
+    assert_eq!(got, [33, 116, 1, 7, 11, 3, 0], "{count:?}");
 }

@@ -933,6 +933,15 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   fix G built: a box-split piece whose rectangle runs off its streets is cut square to its
   longest street edge (the town's slanted sides 18 to 12, the benchmark city's 7 to 1); fix B
   traced and measured, not landed (it leaves corner wedges in no parcel); fix C waits for S3.
+  Round S3 (2026-12-10 night, for review; [`parcels.md` 20.27](parcels.md#2027-as-built-round-s3)):
+  fix C built: a box-split cut that leaves a piece more than 5 % behind its own frontage's
+  reach is refused unless no other cut passes (the town's parcels behind their reach 8 to 3,
+  the benchmark city's 905 / 586 / 886 to 163 / 165 / 170, oversized parcels fewer); the box
+  cut costs 1.5 to 1.6 times as long on the town with bends (2.2 to 2.5 before an exact bound
+  that skips most of test 7's overlays), still over the 10 % bar; round S3b measured why (the
+  bound itself, not the rule's extra candidates); a form of two bounds without fragments was
+  tried and cost more, so the bar stays not met. Landed on `parcel` 2026-12-10 by the user's
+  decision with that cost; the cut's cost is tracked as `PARCEL-29`.
   `PARCEL-28` round P28 (2026-12-10 night, for review; [`parcels.md` 20.29](parcels.md#2029-as-built-round-p28)):
   a shop or a factory growing on one free parcel takes a lot of the profile's size cut off one
   end when the cut passes its tests and the kernel's trial, leaving the rest free for the next
