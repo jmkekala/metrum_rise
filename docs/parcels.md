@@ -19618,8 +19618,10 @@ model folders with their four tiers and textures (4.9 MB), the facts under `mode
    outside. The leaf parks on the side away from the nearer end of the stretch (backward on a
    tie: a right gate; forward: a left one; -Z, the yard side, inward), where the piece on that
    side runs straight for its reach less a radius; it is laid where the ground under it (its
-   edge, middle and far end) varies 100 mm or less (`LEAF_LEVEL_M`); else the opening stands
-   open with its two posts. Other openings (a walk, a path, a wider mouth) take no leaf.
+   edge, middle and far end) varies 60 mm or less (`LEAF_LEVEL_M`: the leaf's bottom beam rides
+   90 mm above the ground on its carriages; first 100 mm, tightened 2026-12-10); else the
+   opening stands open with its two posts. Other openings (a walk, a path, a wider mouth) take
+   no leaf.
 4. Short pieces: a piece no one scale closes (under 1,000; 1,500 to 2,000) loses the post it
    shares with a neighbour running on in one line (the previous first) until it closes; else it
    stands open between its two posts.
@@ -19672,7 +19674,7 @@ publication plans and republishes nothing (tested by the store's revision; the w
 skips a fenced plot and counts a hedge plot's line covered where a fence's bay stands on it.
 
 **Decided for review.** The gate pieces in the test pack (seven pieces, not three). One leaf
-side by rule, no fall back to the other side. The leaf's level tolerance 100 mm. The fence on
+side by rule, no fall back to the other side. The leaf's level tolerance 60 mm (under the bottom beam's 90 mm; any value under 90 holds). The fence on
 the hedge's lines, 750 mm in from the street. The tiers' camera bands of the draft (0, 30, 100,
 300 m), the next round's to set. A fence beside an authored yard hedge (no generated plot) is
 not checked for doubling.
