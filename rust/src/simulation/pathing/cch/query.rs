@@ -495,7 +495,15 @@ impl CchGraph {
             };
             scratch.nodes.push(node);
         }
+        // The walk ends at `end` whenever the hierarchy is the walked graph's; callers route only
+        // on a current hierarchy (`TransitNetwork::cch_current`, `TRAFFIC-47`). A caller that
+        // breaks that gets no path in a release build, never another walk: one comparison after
+        // the O(path edges) walk, no allocation.
         debug_assert_eq!(node, end);
+        if node != end {
+            scratch.nodes.clear();
+            return None;
+        }
         Some((cost, distance, &scratch.nodes))
     }
 
@@ -693,6 +701,74 @@ mod endpoint_tests {
         let rebuilt = CchGraph::build(&graph);
         scratch.query.prepare(&rebuilt, &graph);
         assert!(scratch.query.fwd_key.is_none() && scratch.query.bwd_key.is_none());
+    }
+
+    // `TRAFFIC-47`: a query never hands back a walk that ends off its end node. A commit's split
+    // keeps the first half's edge id, ending at the new node, and appends the second half; the
+    // hierarchy built before it routes node 0 to node 2 over roads 0 and 1, which in the split
+    // graph walk to the new node. Callers route only on a current hierarchy, so this is a
+    // caller's bug: a debug build stops at the walk's assertion, a release build returns no path.
+    // On the rebuilt hierarchy the walk crosses the new node and ends at node 2.
+    #[test]
+    fn a_hierarchy_of_another_graph_returns_no_walk_off_its_end() {
+        let mut graph = RegionGraph::new();
+        for x in [0.0, 100.0, 200.0] {
+            graph.add_node(Vector3::new(x, 0.0, 0.0), NodeType::Junction);
+        }
+        for (start, end) in [(0, 1), (1, 2)] {
+            let geometry = vec![graph.node(start).pos, graph.node(end).pos];
+            graph.add_edge(Edge {
+                start_node: start,
+                end_node: end,
+                base_cost: 10.0,
+                physical_length: 100.0,
+                allowed_types: TransitFlags::CAR,
+                fwd_lanes: 1,
+                bkw_lanes: 1,
+                geometry: geometry.clone(),
+                physical_geometry: geometry,
+                ..Default::default()
+            });
+        }
+        graph.rebuild_adjacency_list();
+        let stale = CchGraph::build(&graph);
+        let middle = graph.add_node(Vector3::new(150.0, 0.0, 0.0), NodeType::Junction);
+        crate::simulation::network::topology::split_edge_graph(&mut graph, 1, 0, middle, None)
+            .expect("the split");
+        assert_eq!((graph.edge(1).end_node, graph.edge_count()), (middle, 3));
+        let walk = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut scratch = CchPathScratch::default();
+            stale
+                .find_path_in(
+                    0,
+                    2,
+                    usize::MAX,
+                    usize::MAX,
+                    &graph,
+                    TransitFlags::CAR,
+                    RouteMetric::FreeFlow,
+                    &mut scratch,
+                    None,
+                )
+                .map(|(_, _, nodes)| nodes.to_vec())
+        }));
+        match walk {
+            Err(panic) => assert!(
+                cfg!(debug_assertions)
+                    && panic
+                        .downcast_ref::<String>()
+                        .is_some_and(|message| message.contains("left == right")),
+                "only the walk's debug assertion stops the query"
+            ),
+            Ok(walk) => assert_eq!(walk, None, "no walk off its end"),
+        }
+        let current = CchGraph::build(&graph);
+        assert_eq!(
+            current
+                .find_path(0, 2, usize::MAX, usize::MAX, &graph, TransitFlags::CAR)
+                .map(|(_, _, nodes)| nodes),
+            Some(vec![0, 1, middle, 2])
+        );
     }
 
     #[test]

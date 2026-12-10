@@ -1234,3 +1234,100 @@ fn a_walker_waiting_for_a_home_at_its_lane_end_lets_the_walkers_behind_it_pass()
         "it is in no bucket"
     );
 }
+
+// `TRAFFIC-47`: a road edit's take removes buildings after the edit changed the graph and before
+// its routing rebuild is installed. Road 3 (node 3 to node 0) is split at its middle as a commit
+// splits it (`split_edge`: the first half keeps the id and ends at the new node, the second half
+// is appended), then the shop (building 1) is evacuated as the take evacuates it, with a shopper
+// inside whose home is building 0. The old hierarchy's route from node 3 to node 0 is road 3,
+// which now ends at the split node: before the fix the evacuation's trip query walked it there,
+// not to node 0 (a debug build stops at the walk's assertion, a release build took that walk as
+// the route). The shopper leaves at the street with no route; once the edit's rebuild is in, its
+// trip home is planned on it, a walk of live roads from that street node to its detach node.
+#[test]
+fn an_evacuee_of_a_road_edits_take_plans_its_trip_only_on_the_edits_routing() {
+    let mut block = Block::new(false, false);
+    let mut agents = AgentSystem::new();
+    let shopper = agents.spawn_border_arrival_agent(0, 2, 0.0, 0.0);
+    agents.home_building[shopper] = 0;
+    agents.current_building[shopper] = 1;
+    agents.transit[shopper] = TRANSIT_IN_BUILDING;
+    agents.transit_mode[shopper] = MODE_WALK;
+    agents.speed[shopper] = AGENT_WALK_SPEED_MS;
+    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let middle = block
+        .graph
+        .add_node(Vector3::new(0.0, 0.0, 50.0), NodeType::Junction);
+    crate::simulation::network::topology::split_edge(
+        &mut block.network,
+        &mut block.graph,
+        3,
+        0,
+        0.5,
+        middle,
+        &mut zoning,
+        &mut block.allocator,
+    );
+    assert_eq!(
+        block.graph.edge(3).end_node,
+        middle,
+        "the first half keeps the id"
+    );
+    assert!(
+        !block.network.cch_current(),
+        "the split waits for its rebuild"
+    );
+    let mut households = crate::simulation::economy::households::HouseholdSystem::new();
+    agents.evacuate_building_for_removal(
+        1,
+        &mut households,
+        &mut block.allocator,
+        &block.network,
+        &block.graph,
+    );
+    assert_eq!(
+        agents.current_building[shopper],
+        usize::MAX,
+        "out of the shop"
+    );
+    assert_eq!(agents.target_building[shopper], 0, "heading home");
+    assert!(
+        agents.current_path[shopper].is_empty(),
+        "no route on the hierarchy of the graph before the split: {:?}",
+        agents.current_path[shopper]
+    );
+    // It waits at the shop's street node; the tick's replan starts its walk there.
+    let street = agents.current_node[shopper];
+    assert_ne!(street, u32::MAX, "left at the street");
+
+    // The edit's lanes and routing rebuild, and the doors on the rebuilt lanes.
+    block.graph.rebuild_intersection_clips();
+    block.network.lane_system.rebuild(&mut block.graph);
+    block.network.rebuild_pathing(&mut block.graph);
+    assert!(block.network.cch_current());
+    block.door(0, 0, false);
+    block.door(1, 2, false);
+    let graph = block.graph.clone();
+    let mut planned = false;
+    let home = walk_until(&mut block, &mut agents, shopper, 300.0, |a| {
+        let path = &a.current_path[shopper];
+        if !planned && !path.is_empty() {
+            planned = true;
+            assert_eq!(path.first(), Some(&street));
+            assert_eq!(path.last(), Some(&a.planned_detach_node[shopper]));
+            for pair in path.windows(2) {
+                let road = graph.get_edge_between_nodes(pair[0], pair[1]);
+                assert!(
+                    road.is_some_and(|road| !graph.edge(road).deleted),
+                    "a live road joins {pair:?} in {path:?}"
+                );
+            }
+        }
+        at_home(a, shopper)
+    });
+    assert!(
+        planned,
+        "its trip is planned once the routing is the graph's"
+    );
+    assert!(home, "it walks home");
+}
