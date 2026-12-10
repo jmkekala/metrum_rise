@@ -14079,6 +14079,11 @@ first refused cut taken back, not a street refusal and not a refusal alone, each
 left out of test 7; the 3 parcels left behind on the town and 163 / 165 / 170 on the city kept
 until the user chooses; the rises named above; the bound's `f64` arithmetic and its slop (it only skips an overlay whose answer it proves); the cost left over the bar reported, not met (round S3b measured it: the bound, not the rule; the fragment bound kept, the two bounds tried cost more).
 
+**Landed by the user's decision, 2026-12-10:** the round is on `parcel` with the cost as
+measured above (the box cut 1.53 to 1.60 times the branch point's on the town with bends; an
+edit's and a load's path, not a tick's). Bringing the cut back within 10 %, or a cheaper exact
+measure, is `PARCEL-29`.
+
 ---
 
 ## 21. Generated plots (`PARCEL-13`)
