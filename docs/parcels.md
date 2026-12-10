@@ -9448,7 +9448,7 @@ kind that changes road land goes through the same take and the same removal:
 | --- | --- | --- |
 | A new stroke (`commit_road`, a batch's strokes, a stroke's pockets) | The built parcels its pieces newly cover (tested; a batch of three strokes, round R1b) | Along the roads it split or joined: attached again by projection (tested) |
 | An in-place edit: width and type (Road Properties), a pocket, a roundabout and its island, a crossing toggle, a class change | The built parcels the rebuilt pieces or the island newly cover (tested: the widening; round R1b the pocket, 1 house, the ring with its island, 2, kerbside parking added on both kerbs, 2, the crossing toggle, none) | As above (tested) |
-| A bulldoze of a road, of a ring | The built parcels the re-laid ends newly cover (round R1b's test: the side street's removal re-lays the junction it dissolves and takes none; no town of the fixtures has a re-laid end over a parcel) | Attached again by projection to another road within 40 m; with none, the building goes with its road as a lot's does (`SAVE-07`) and its undo does not bring it back (tested: all six houses of the test street found another road) |
+| A bulldoze of a road, of a ring | The built parcels the re-laid ends newly cover (round R1b's test: the side street's removal re-lays the junction it dissolves and takes none; no town of the fixtures has a re-laid end over a parcel) | Attached again by projection to another road within 40 m; with none, the building goes with its road (`SAVE-07`): a lot's as before, one on a built parcel as a take, its journal on the removal's undo record, so the undo gives it back (`PARCEL-31`, round B2; before it the undo did not) |
 | A bridge or a tunnel and its approaches | Nothing under a deck or a bore; the approaches' and mouths' ground pieces as a stroke's (round R1b: a bridge and a tunnel through the house block take none of the five houses the same stroke on the ground takes; their approaches and mouths lie outside the block) | As a stroke |
 | A placement (an explicit building, a field, an extraction area) | The built parcels its lot or polygon covers, without journals (no undo); round R1b releases their parcels before the site is placed (tested: a parking lot over two houses on parcels) | As a stroke |
 | The no-build flag | Nothing (it changes no road land) | Those on the flagged side go with the editing path's maintenance as a lot's building does (round G3), their parcels released (tested); the others are attached again |
@@ -9492,6 +9492,28 @@ rebuild (round R1 paid a whole-city one, `O(B / P)` with the whole city's attach
 building); `O(1)` a seal, `O(group records)` a group's. The journals hold the day, as a bulldoze's
 do, so the undo of a road edit that took buildings on parcels is refused after midnight (the
 bulldoze's rule: closed utility bills are not reopened).
+
+**`PARCEL-31` (round B2, 2026-12-10).** Two gaps of this contract, both on `parcel` before the
+round. (1) A street's removal (`bulldoze_road_edge`, a ring's `bulldoze_ring`) removed the
+buildings no road within 40 m could take (`remove_buildings_of_removed_roads`, `SAVE-07`) with no
+journal, after the removal's undo record was pushed: a house on a built parcel fronting that
+street alone went with its parcel, yard and household, and the undo gave nothing back. Those on
+built parcels now go after the lots' batch as a take's (`remove_building_journaled` by handle,
+descending), their journals kept on the removal's record (`keep_taken_buildings`); the undo's
+and the lot adoption's own calls remove as before. (2) The undo restored each taken building's
+yard at once, on the edited roads' blocks: a border reads its frontage from the book, and an
+edge the edit's road covered is no street edge there, so the street row laid nothing; the
+frontage follow (21.3 step 8) lays again only a border with a module on a changed line, and an
+empty record has none (171 hedge modules after a stroke's undo where 161 stood). The undo now
+has the book follow the restored edges in place (`note_edge` and `update_in_place`, on the
+roadbed the restore published) and lays each given-back yard again (`queue_border_again`, its
+removal then its border; `O(restored)` yards). Tests: `parcel_road_cases/street_undo.rs` (one
+street and one house; a house in a block on its street alone; a stroke over a lone house): the
+whole city (round G3's comparison, entrance lane ids masked since a removal's undo renumbers
+lanes), every yard record and hedge module, the book's hash, equal to before the edit, on 1 and
+8 workers, and after a save and a load. A stroke's undo over a house with built neighbours
+gives back its yard laid again, not bit-equal to before: the removal handed its shared lines'
+modules to the neighbours (21.3 step 8), and they keep them.
 
 **The attachment after a road edit (18.2, path 2).** `rederive_parcel_attachments` gives each
 building on a built parcel among the repair's candidates (the buildings in the 512 m chunks the
@@ -15140,8 +15162,13 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    - **A hedge gone beside a border** (a yard removed with its building, an authored one or a
      border's own rows, round P13k): the standing houses on generated plots whose rows one of
      its modules stood beside (running with an edge's row line, within `YARD_SHARE_M` across it
-     and within the edge's extent, where the net took a module) lay their borders again, so the
-     net's gap closes when the hedge that made it goes.
+     and within the edge's extent widened at each end by a snap and half a module, 1.75 m, where
+     the net took a module or a row's end met one) lay their borders again, so the net's gap
+     closes when the hedge that made it goes. The widening is `PARCEL-31`'s (round B2): a
+     neighbour's row on a shared line that runs on past the house's rear corner, where three
+     parcels meet, held the joint the house's rear row met; its removal handed the house the
+     modules on its edge and took the one past the corner, and the side and rear rows stood
+     1.097 m apart (`border_cases::a_house_at_an_acute_junction_closes_its_hedge_when_its_neighbour_goes`).
    - **A road edit's frontage** (round P13k): the houses on generated plots on the blocks the
      road edits changed (`ParcelBook::take_road_changed_blocks`) whose records hold a module on
      an edge's line where the edge is frontage now, or on its street line where it is not, lay
