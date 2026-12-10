@@ -968,6 +968,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the box split's further places tried after a frontage shortfall cut the L, but leave a
   2,733 m2 L round the hole (the root's foot), drop the city's factories in force 3.3 % and
   expose a trip query assertion in a road edit test; the remnant of exactly `W` is `PARCEL-33`.
+  Round B4 (2026-12-11, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
+  by the user's decision the tight turn's rule alone (round B3's dropped; the town's L and the
+  remnant of exactly `W` accepted), `parcel` merged, the suite whole; it still misses one clause
+  of its bar (the benchmark city's sum of behind, oversized and slanted sides 2,801 -> 2,804).
   Round P13x (2026-12-10, for review; [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)):
   a house's back yard takes none, one or two yard props (20, 55 and 25 in 100, the user's
   numbers), a grill shelter, a playhouse, a swing or a trampoline, placed by exact integer rules
