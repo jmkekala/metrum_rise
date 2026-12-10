@@ -153,6 +153,13 @@ pub struct YardInputs<'a> {
 /// The house's value: the plot's saved rectangle's lattice integers (block origin, anchor,
 /// direction, start and street side) and its form's byte, folded through `mix`. O(1).
 pub fn yard_key(saved: &super::super::place::SavedSite, form: u8) -> u64 {
+    salted_key(saved, form, YARD_SALT)
+}
+
+// The saved rectangle's lattice integers and the form's byte folded through `mix` from `salt`:
+// the props' value ([`YARD_SALT`]) or the garden's (`garden::GARDEN_SALT`), so the two plans
+// draw apart. O(1).
+pub(super) fn salted_key(saved: &super::super::place::SavedSite, form: u8, salt: u64) -> u64 {
     let words = [
         saved.block_origin[0],
         saved.block_origin[1],
@@ -164,7 +171,7 @@ pub fn yard_key(saved: &super::super::place::SavedSite, form: u8) -> u64 {
         saved.across,
         i64::from(form),
     ];
-    words.iter().fold(mix(YARD_SALT), |h, &w| mix(h ^ w as u64))
+    words.iter().fold(mix(salt), |h, &w| mix(h ^ w as u64))
 }
 
 // The `n`th draw of a house's value.
@@ -204,7 +211,7 @@ pub fn grown_corners(kind: &YardKind, at: Point, turn: u8) -> [Point; 4] {
 }
 
 // Whether the distance from `p` to the segment `a b` is at least `d`. Exact in `i128`.
-fn at_least(p: Point, a: Point, b: Point, d: i64) -> bool {
+pub(super) fn at_least(p: Point, a: Point, b: Point, d: i64) -> bool {
     let (e, q) = (sub(b, a), sub(p, a));
     let (l2, t, d2) = (len2(e), dot(e, q), i128::from(d) * i128::from(d));
     if t <= 0 || l2 == 0 {
@@ -233,7 +240,7 @@ fn inside_by(land: &[Point], quad: &[Point; 4], d: i64) -> bool {
 }
 
 // A box `[a0, b0, a1, b1]` grown by `g`, counter-clockwise.
-fn rect(r: [i64; 4], g: i64) -> [Point; 4] {
+pub(super) fn rect(r: [i64; 4], g: i64) -> [Point; 4] {
     [
         [r[0] - g, r[1] - g],
         [r[2] + g, r[1] - g],
@@ -449,9 +456,8 @@ impl YardScratch {
 /// The yard props of the house of `plots` standing in `form` on the built parcel `polygon`
 /// (world millimetres, counter-clockwise) by its saved rectangle `saved`, with the registry's
 /// `kinds` and `ground` the ground's height in millimetres at a world point (metres): the
-/// parcel turned into the plot's frame (rounded to the millimetre), the form's paved surfaces
-/// read back from its expanded site (every piece, the paths to other doors included), then
-/// [`plan_yard_props`] with the house's value. The frame is returned for drawing.
+/// parcel and the paving in the plot's frame ([`yard_frame`]), then [`plan_yard_props`] with
+/// the house's value. The frame is returned for drawing.
 /// `O(n + s)` more than the plan; no allocation once `scratch` has grown.
 #[allow(clippy::too_many_arguments)]
 pub fn house_yard(
@@ -463,6 +469,30 @@ pub fn house_yard(
     mut ground: impl FnMut([f64; 2]) -> Option<i64>,
     scratch: &mut YardScratch,
     out: &mut YardPlan,
+) -> PlotFrame {
+    let frame = yard_frame(polygon, saved, plots, form, scratch);
+    let inputs = YardInputs {
+        polygon: &scratch.polygon,
+        building: plots.layout(form).building(),
+        paving: &scratch.paving,
+        kinds,
+        value: yard_key(saved, form.byte()),
+    };
+    plan_yard_props(&inputs, |p| ground(frame.to_world(p)), out);
+    frame
+}
+
+/// The plot's frame of the house of `plots` standing in `form` on the built parcel `polygon`
+/// by its saved rectangle `saved`, with `scratch` holding the parcel turned into the frame
+/// (counter-clockwise, rounded to the millimetre) and the form's paved surfaces' boxes read back
+/// from its expanded site (every piece, the paths to other doors included): what the props' plan
+/// and the garden's (`garden.rs`) read. `O(n + s)`; no allocation once `scratch` has grown.
+pub fn yard_frame(
+    polygon: &[Point],
+    saved: &super::super::place::SavedSite,
+    plots: &super::HousePlot,
+    form: super::PlotForm,
+    scratch: &mut YardScratch,
 ) -> PlotFrame {
     let layout = plots.layout(form);
     let need = layout.need();
@@ -492,16 +522,17 @@ pub fn house_yard(
             scratch.paving.push(b);
         }
     }
-    let inputs = YardInputs {
-        polygon: &scratch.polygon,
-        building: layout.building(),
-        paving: &scratch.paving,
-        kinds,
-        value: yard_key(saved, form.byte()),
-    };
-    plan_yard_props(&inputs, |p| ground(frame.to_world(p)), out);
     frame
 }
 
+/// FNV-1a over a value's `Debug` text (tests): a fingerprint of plans or rows, equal only when
+/// every field is.
 #[cfg(test)]
-mod tests;
+pub(crate) fn fingerprint(value: &impl std::fmt::Debug) -> u64 {
+    (format!("{value:?}").bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+pub(super) mod tests;

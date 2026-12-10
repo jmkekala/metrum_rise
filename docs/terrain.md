@@ -1341,6 +1341,122 @@ because a vegetation patch rebuilds whenever the terrain renderer commits a newe
 and normal map with lichen and moss in vertex colour. The generator still decides where rocks
 go. They and the yard plants now cast shadows; ground cover still does not.
 
+### Garden and yard plants (`VEG-41`)
+
+The yards' currant bushes and apple trees follow a richer model contract than the forest's: the
+models repository's `CLAUDE.md`, "Vegetation" (its commit `125ab88` is the one round V41a read).
+This section owns the game's side of it. Round V41a (2026-12-10) built the consumer on a
+synthetic family; no real member's export was complete then, so the game offers no garden plant
+yet and every shipped list below is empty. The forest's models, shaders, impostors, ranges and
+products are unchanged (the product and stream goldens pass unedited).
+
+**Converter.** `tools/prepare_garden_models.py <models root> <member>...` checks each member's
+`export/` against the contract and refuses a breach with its clause: two material slots named
+`<asset>` (opaque) and `<asset>_cutout` (`MASK`, never `BLEND`, never `doubleSided`, the
+file's `alphaCutoff`), the attributes `POSITION`, `NORMAL`, `TEXCOORD_0`, `TEXCOORD_1`,
+`COLOR_0` and nothing more, the triangle ceilings (shrub 1,500, 400, 60; tree 4,000, 1,200, 250,
+24), three tiers for a shrub or four for a tree, one pivot at the stem's foot, every tier's
+bounds within the first's grown 10 %, every file's hash as its sidecar states. It writes each
+tier stripped of its images (`<member>_lod<n>.glb`), the family's maps once (albedo, normal and
+ORM for each slot, PNGs imported VRAM-compressed with mipmaps), the cutout albedo as an RGBA8 DDS
+with a mip chain made per cell, `credits.txt` and `garden.json` into
+`godot/assets/models/vegetation/garden/`. Per-cell mips: each texel of a level belongs to the cell
+whose rectangle holds its centre; colour is the alpha-weighted mean of the owner's texels below
+it, and alpha is corrected per cell (`bake_tree_impostors.correct_filtered`, then texel by texel
+on cells of at most 256 texels) until the cell's bilinear-filtered coverage at the cutoff equals
+its mip-0 coverage; texels no cell owns stay clear with flooded colour. On the fixture the
+coverage holds within 0.5 % down to 4 px cells and no colour crosses a cell. The same input gives
+the same bytes. `garden.json` lists members in the order they were first converted and the
+converter only appends, so a member's bush variant never moves. `tools/garden_fixture.py` writes
+the synthetic family (`testi_pensas`, a 1.2 m shrub of three tiers, and `testi_puu`, a 5 m tree of
+four, each tier's cards a flat colour of their own) that `tools/test_prepare_garden_models.py`
+and the Godot test read from `godot/tests/fixtures/garden/`.
+
+**Catalogue.** Garden members are bush variants from 21 (`GARDEN_FIRST_VARIANT`), after the
+flowers, in `garden.json`'s order: `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
+(with each member's clearance and spacing from its sidecar's `stem` and `crown`) and the bush
+variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
+check they agree. Each member's tiers are merged into one mesh of two surfaces (opaque, cutout),
+each vertex carrying `(tier, takes over at, hands over at, 0)` in `CUSTOM0`; its three near
+slots are `[merged, last tier alone, merged]`. A tier takes over at `703.7 h / switch_px`
+metres (1080p, 75 degrees, `h` the member's height) and dissolves over `[d, 1.2 d]`; the last
+tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance times 1.2, which
+is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
+fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and 16.9 m.
+
+**Shaders.** `garden_plant_opaque.gdshader` and `garden_plant_cutout.gdshader` share
+`garden_plant.gdshaderinc`. Each plant picks its tier from its own distance to the main camera:
+a tier keeps the dither thresholds `[handed on, taken)` of the canopy's dissolve, and a vertex of
+a tier the plant draws no pixel of collapses to the plant's origin. The shadow pass and the
+opaque wood draw whole the tier holding threshold 0.5, so the wood stays on the opaque path. The
+lighting is `standard_light.gdshaderinc` (cloud shadow) with its backlight branch, which only an
+includer defining `STANDARD_LIGHT_BACKLIGHT` compiles (the garden include alone); the backlight
+is `vegetation_backlight` per texel. Wind: the shared sway of `vegetation_wind.gdshaderinc`
+(`vegetation_wind_offset`, the same phase, gust and screen gate as the trees beside it) at the
+vertex's `COLOR_0.a`, plus a branch term of 0.06 m times `COLOR_0.a` at the sway's own frequency
+shifted by `TEXCOORD_1.x` turns, across the wind, and a flutter of 0.015 m times `TEXCOORD_1.y`
+at four times it along the normal; whole multiples of one frequency cannot beat against it.
+
+**Stream layer and product.** For a garden variant a near patch draws the merged mesh while any
+of its plants can be nearer than the member's reach (the last switch times 1.2: 351.9 m for the
+fixture tree, 20.3 m for the shrub) and the last tier alone beyond it: the canopy's per-patch
+detail choice with a distance per variant. The product keeps a box of the patch's garden plant
+origins (`garden_box`); the layer measures the camera against it on the camera-travel buckets
+as before, taking the nearer of the canopy's and the gardens' margins (bound unchanged:
+O(patches visited)). The reach comes as optional trailing lanes of the rules
+(`GardenRules`: first variant, a reach per member) and the range ends as optional trailing lanes
+of the product's catalogue; neither is sent while there are no members, so the forest's lanes
+and products are as before. Coarse patches draw no garden plant.
+
+**Brush and occupancy.** A garden member is `PlantClass::Garden` (last among the classes, since a
+class's ordinal salts the generator's proposals): its spacing to its own class is half its crown's
+wider width, and its authored site clears its stems' disc (spread plus one stem radius) with the
+yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets.
+
+**Cost (counts, round V41a).** A near patch draws two draws per member present (one MultiMesh,
+two surfaces), the same again in the shadow pass where it casts. Every tier's vertices are
+submitted; only the drawn tier's (two inside a dissolve) reach the rasteriser. Startup per member
+at 56 bytes a vertex (position, octahedral normal and tangent, colour, two UVs, `CUSTOM0` as four
+floats) and 16-bit indices: the fixture shrub 488 vertices, 244 triangles, 28.8 kB merged; the
+fixture tree 1,464 vertices, 732 triangles, 86.4 kB; at the contract's ceilings, at about two
+vertices a triangle, a shrub about 231 kB and a tree about 646 kB. Maps per family as imported:
+the cutout albedo 1024 RGBA8 with mips 5.33 MiB, cutout normal (BC5) 1.33 MiB, cutout ORM (BC1)
+0.67 MiB; the opaque set 0.67 MiB at 512 (shrub family) or 2.67 MiB at 1024 (tree family):
+8.0 MiB for a currant family, 10.0 MiB for an apple family. A street of 40 yards, one tree and two
+shrubs each at the ceilings, every plant at the stated distance (120 instances, about 28 draws
+over 7 patches):
+
+| Camera | Trees submitted / drawn triangles | Shrubs (far mesh) | Tiers drawn |
+|---|---|---|---|
+| 30 m | 218,960 / 48,000 | 4,800 / 4,800 | tree LOD1, shrub last |
+| 100 m | 218,960 / 10,000 | 4,800 / 4,800 | tree LOD2, shrub last |
+| 300 m | 218,960 / 10,960 | 4,800 / 4,800 | tree LOD2 and LOD3 dissolving, shrub last |
+
+Against the same street's other yard plants: a hedge module is 1,776 vertices and 896 triangles
+in the near band, and 40 yards of props (about 50, every prop in its last tier,
+[`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)) about 8,400 triangles in about 16
+draws. The trees' submitted vertices (about 11,000 a tree within 352 m) are the cost to time:
+level F, the stream frame benchmark's vegetation rows on the benchmark city's forest views
+(level with the control) and a rendered row of a garden street once a real member ships.
+
+**Round V41b (designed, not built).** A tree member's last tier drawn beyond the fine tier, to
+its 2 px distance (`703.7 h / 2`, about 1,760 m for a 5 m tree), from the coarse patches as a
+batch kind of its own, as the distant hedge runs are: the coarse product emits, per tree member,
+the plants' instance records from the same placements (the yard planting record), drawn with the
+member's far mesh and dissolved in over the fine tier's last 1.2 of its reach so the handover
+matches the near patches' dither; the layer gives it a slot kind with no detail choice; a town of
+1,000 houses with about 800 garden trees costs about 800 instances and 19,200 triangles, one
+MultiMesh and two draws per coarse patch and member.
+
+**Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, append order, per-cell
+mips, no leak, eleven breaches refused); `garden_plant_test.gd` (rendered: the mirrors, the
+merged and far meshes, the tier drawn alone at 12, 45, 150 and 365 m, two tiers at 25.8 and
+322 m, nothing at 430 m, the far mesh drawing what the merged one draws past the reach, the shared
+wind moving the plant; with `METRUM_GARDEN_STILLS` naming a folder it keeps the frames at 12,
+25.8, 322 and 365 m); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each variant's
+own range and box, the far mesh past the reach and the merged within, as the camera travels) and
+`edits.rs` `garden_members_mirror_garden_json`.
+
 ### Each tree hands over to its reduced level on its own distance (2026-09-30)
 
 A patch used to swap every near tree between the full and the reduced level at once, when the

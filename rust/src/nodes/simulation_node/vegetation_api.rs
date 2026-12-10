@@ -39,6 +39,8 @@ pub(crate) use yard_border::hedge_module_clear;
 pub(crate) use yard_border::with_rows_hedged;
 pub(crate) use yard_border::follow_frontage;
 mod yard_planting;
+#[cfg(test)]
+pub(crate) use yard_planting::{garden_plan, wild_in_gardens, wild_trees_in, with_gardens_off};
 pub(crate) mod yard_preview;
 #[cfg(test)]
 pub(crate) use hedge_runs::hedge_runs;

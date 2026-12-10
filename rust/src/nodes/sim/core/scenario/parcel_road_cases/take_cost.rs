@@ -161,14 +161,20 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // still give the same bytes. Round P13u recorded them again: the house block's corner parcels
 // at the grid's outer bends (built parcels 3 and 5: a frontage run round the bend, which turns)
 // stand along one street, on its edge of 24.8 m and 25.5 m, where the run's chord stood them
-// tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`). Round
-// B2 (`PARCEL-23`, a tight turn parts the street side) recorded them again: the grid's outer
-// bends are street corners, so the house block is cut otherwise and holds seven parcel houses
-// (six before; P13u's were `0148ff2ad8b685b1`, `0e4029f7c8d6b7b5` and `d9784dd136d20711`); the
-// two undos still give the same bytes.
+// tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`).
+// Round P13y recorded them again: the houses' gardens are the yards' planting records, which the
+// city's yards list (P13u's were `d9784dd136d20711` after either undo and `0e4029f7c8d6b7b5`
+// after the widening, whose border events plant the gardens again by the widened street); the
+// stroke's city and the two undos' bytes still equal. Round B2 (`PARCEL-23`, a tight turn parts
+// the street side) recorded them again: the grid's outer bends are street corners, so the house
+// block is cut otherwise and holds seven parcel houses (six before; before P13y's gardens they
+// were `bbcceefb561c6f85`, `3ad6fd8d0b81f260` and `5c7e8b7a7aa0ed5c`). Round B4 recorded them on
+// both: the seven houses plant their gardens, which the stroke's city and the undos' list
+// (P13y's were `0148ff2ad8b685b1`, `be81cde4dd94163d` and `5e9d3a32270cce69`); the widening's
+// city is B2's; the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xbbcceefb561c6f85, 0x5c7e8b7a7aa0ed5c),
-    ("widening", 0x3ad6fd8d0b81f260, 0x5c7e8b7a7aa0ed5c),
+    ("stroke", 0xe4f26c8cff3d5cd9, 0xe62fc722e8e1cf12),
+    ("widening", 0x3ad6fd8d0b81f260, 0xe62fc722e8e1cf12),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

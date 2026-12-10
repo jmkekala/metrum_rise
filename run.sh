@@ -701,7 +701,7 @@ godot_main_chain() {
             --rendering-method gl_compatibility --audio-driver Dummy --resolution 128x128 \
             --script "res://tests/${script}.gd" || return 1
     done
-    for script in vegetation_level_match_test vegetation_wind_gate_test terrain_tangent_test \
+    for script in vegetation_level_match_test vegetation_wind_gate_test garden_plant_test terrain_tangent_test \
         graded_tile_renderer_test graded_page_publication_test road_render_publication_test \
         menu_pipeline_prewarm_test terrain_brush_tool_test lot_edge_lighting_test lot_fence_coverage_test parcel_draw_test; do
         echo "Running rendered $script..."

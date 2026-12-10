@@ -54,6 +54,11 @@ void light() {
 #else
 		DIFFUSE_LIGHT += LIGHT_COLOR * (c_n_dot_l / PI) * attenuation;
 #endif
+#ifdef STANDARD_LIGHT_BACKLIGHT
+		// The engine's backlight term (light through a leaf), for a shader that defines this and
+		// sets BACKLIGHT; garden_plant.gdshaderinc does. No other includer defines it.
+		DIFFUSE_LIGHT += LIGHT_COLOR * ((1.0 - c_n_dot_l) / PI) * BACKLIGHT * attenuation;
+#endif
 	}
 	if (ROUGHNESS > 0.0) {
 		// Schlick-GGX specular.

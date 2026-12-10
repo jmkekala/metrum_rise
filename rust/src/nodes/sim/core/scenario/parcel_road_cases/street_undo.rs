@@ -5,11 +5,13 @@
 //! that fronts that street alone, and its undo gives back the building, its parcel, its yard and
 //! its household, the city equal to the one before the removal (round G3's comparison, the
 //! yards, the book's hash, the raster's, every hedge module standing and the yard props, round
-//! P13x's, with their test pack registered: their plans and their drawn rows).
+//! P13x's, with their test pack registered: their plans and their drawn rows; round P13y's
+//! gardens: every planting record and authored plant standing).
 
 use super::super::border_cases::{Hedges, build, hedges};
 use super::super::generated_plot_cases::in_pool;
 use super::super::save_cases::save_and_load;
+use super::super::garden_cases::{Gardens, gardens};
 use super::super::yard_prop_cases::{prop_rows, props, with_yard_props};
 use crate::simulation::parcels::plot::yard_props::YardPlan;
 use super::*;
@@ -20,10 +22,10 @@ use crate::simulation::parcels::land_use::LandUse;
 // The yard props: each house's plan and the drawn rows (round P13x; derived, never saved).
 type Props = (Vec<(u64, u32, YardPlan)>, Vec<Vec<u32>>);
 
-// The city as the undo must give it back: round R1's parts, every hedge module standing and the
-// yard props.
-fn whole(core: &mut SimCore) -> (Vec<String>, Hedges, Props) {
-    (city(core), hedges(core), (props(core), prop_rows(core)))
+// The city as the undo must give it back: round R1's parts, every hedge module standing, the
+// yard props and the gardens.
+fn whole(core: &mut SimCore) -> (Vec<String>, Hedges, Props, Gardens) {
+    (city(core), hedges(core), (props(core), prop_rows(core)), gardens(core))
 }
 
 // The hedges equal: every yard's record and every module standing, naming the first record or
@@ -127,6 +129,7 @@ fn saved_and_loaded(core: &mut SimCore, name: &str) {
         "{name}: the yard props after a load"
     );
     assert_eq!(book_hash(core), book_hash(&mut loaded), "{name}: the book after a load");
+    assert!(gardens(core) == gardens(&loaded), "{name}: the gardens after a load");
 }
 
 // The street from `a` to `b` bulldozed as the player does, published as a frame does; then
@@ -158,6 +161,8 @@ fn remove_and_undo(
     assert_hedges(&after.1, &before.1, name);
     eprintln!("PARCEL31 {name}: yard props {:?} rows {}", before.2.0, before.2.1.len());
     assert!(after.2 == before.2, "{name}: the yard props");
+    eprintln!("PARCEL31 {name}: gardens {} records, {} plants", before.3.0.len(), before.3.1.len());
+    assert!(after.3 == before.3, "{name}: the gardens");
     assert_eq!(holdings(core, handle, id, key), [true; 4], "{name}: given back");
     assert_attached(core, &format!("{name}: after the undo"));
     saved_and_loaded(core, name);

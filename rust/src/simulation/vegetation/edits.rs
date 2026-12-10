@@ -54,12 +54,40 @@ pub const VARIANT_FROM_SEED: u8 = 0;
 /// Keeps the held point pick's uniform scale and derives its lean and tint from its yaw.
 pub const FIXED_LOOK: u8 = 1 << 7;
 
+/// The first bush variant that is a garden plant (`VEG-41`, `TreeSpecies.GARDEN_FIRST_VARIANT`):
+/// the members of `godot/assets/models/vegetation/garden/garden.json`, after the flowers.
+pub const GARDEN_FIRST_VARIANT: u8 = 21;
+
+/// One garden plant's room, from its facts sidecar's `stem` and `crown` (`garden.json`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GardenMember {
+    /// The member's name in `garden.json`.
+    pub name: &'static str,
+    /// The clearance disc around its stems: the stem cluster's spread plus one stem's radius,
+    /// metres.
+    pub clear_radius_m: f32,
+    /// The least distance between two plants of the member: half its crown's wider width, metres.
+    pub spacing_m: f32,
+}
+
+/// The garden members in `garden.json`'s order, which only ever grows at its end so no stored
+/// pin moves. Mirrors `TreeSpecies.GARDEN_MEMBERS` and the converter's list; the
+/// `garden_members_mirror_garden_json` test checks them. Empty until the first member's export
+/// is complete in the models repository.
+pub const GARDEN_MEMBERS: &[GardenMember] = &[];
+
 /// Mesh variants the renderer models for each species ordinal.
 ///
 /// This mirrors `TreeSpecies.VARIANT_COUNTS` on the Godot side, which owns the meshes
 /// themselves. Bush variants past the sixth are named landscape plants that only a brush pin
-/// selects. The simulation uses the counts to bound a pin.
-pub const VARIANT_COUNTS: [u8; 4] = [12, 12, 21, 6];
+/// selects, the garden plants last. The simulation uses the counts to bound a pin.
+pub const VARIANT_COUNTS: [u8; 4] = [12, 12, GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8, 6];
+
+/// The garden member a biased bush pin names, if any.
+pub fn garden_member(species: u8, variant: u8) -> Option<&'static GardenMember> {
+    let index = (variant & !FIXED_LOOK).checked_sub(GARDEN_FIRST_VARIANT + 1)?;
+    (species == 2).then(|| GARDEN_MEMBERS.get(usize::from(index))).flatten()
+}
 
 /// The tree kind represented by one canopy mesh variant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -403,4 +431,31 @@ impl VegetationEdits {
 /// Packs signed render-patch coordinates without losing either coordinate's bits.
 pub(crate) fn pack_patch_key(x: i32, z: i32) -> i64 {
     (i64::from(x) << 32) | i64::from(z as u32)
+}
+
+#[cfg(test)]
+mod garden_tests {
+    use super::*;
+
+    // `VEG-41`: the garden members here are garden.json's, in its order, with the room its
+    // sidecar facts give them; and every pin that existed before the garden plants still names
+    // the same mesh (the bush variants only grew at their end).
+    #[test]
+    fn garden_members_mirror_garden_json() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/assets/models/vegetation/garden/garden.json");
+        let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let members = document["members"].as_array().unwrap();
+        assert_eq!(members.len(), GARDEN_MEMBERS.len());
+        for (json, member) in members.iter().zip(GARDEN_MEMBERS) {
+            assert_eq!(json["name"].as_str(), Some(member.name));
+            let stem = &json["stem"];
+            let clear = stem["spread_radius_m"].as_f64().unwrap() + stem["radius_m"].as_f64().unwrap();
+            assert!((f64::from(member.clear_radius_m) - clear).abs() < 1e-3, "{}", member.name);
+            let crown = &json["crown"];
+            let width = crown["width_x_m"].as_f64().unwrap().max(crown["width_z_m"].as_f64().unwrap());
+            assert!((f64::from(member.spacing_m) - width * 0.5).abs() < 1e-3, "{}", member.name);
+        }
+        assert_eq!(VARIANT_COUNTS[2], GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8);
+        assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT), None, "the last flower is no garden plant");
+    }
 }
