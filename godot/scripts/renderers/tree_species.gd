@@ -15,6 +15,8 @@ const BROADLEAF := 1
 const BUSH := 2
 const ROCK := 3
 const SPECIES_COUNT := 4
+# The bushes end with the garden members: GARDEN_FIRST_VARIANT plus GARDEN_MEMBERS' count
+# (garden_plant_test.gd checks it).
 const VARIANT_COUNTS := [12, 12, 21, 6]
 # Variants the appearance seed may pick when no brush named one. Bush variants past these are
 # named yard plants, which the generator must never scatter through a forest.
@@ -139,6 +141,30 @@ const HEDGE_RUN_COLORS: Array[Color] = [
 static var _hedge_run_meshes: Array[BoxMesh] = []
 # The authored material of each hedge run; the meshes draw its cloud-lit conversion.
 static var _hedge_run_sources: Array[StandardMaterial3D] = []
+# Garden and yard plants (`VEG-41`): the models repository's plants, converted by
+# tools/prepare_garden_models.py into GARDEN_MODEL_DIR with garden.json. They are bush variants
+# from GARDEN_FIRST_VARIANT on, after the flowers, in garden.json's member order, which the
+# converter only ever appends to, so no stored pin moves. GARDEN_MEMBERS mirrors that list (and
+# edits.rs's GARDEN_MEMBERS); garden_plant_test.gd checks the three agree. Empty until the first
+# member's export is complete.
+const GARDEN_MODEL_DIR := "res://assets/models/vegetation/garden/"
+const GARDEN_FIRST_VARIANT := 21
+const GARDEN_MEMBERS: Array[String] = []
+# Screen pixels per radian at 1080p and the 75-degree field of view (vegetation.gd's 703.7 px/rad):
+# a plant `h` metres tall covers GARDEN_PX_PER_RAD * h / d pixels at `d` metres. The models'
+# switches are stated in these pixels.
+const GARDEN_PX_PER_RAD := 703.7
+# The last tier is drawn down to this many pixels, or to GARDEN_RANGE_M (vegetation.gd's
+# BUSH_RANGE_M, the fine tier's reach), whichever is nearer, and dissolves on its way there.
+const GARDEN_FAR_PX := 2.0
+const GARDEN_RANGE_M := 420.0
+# A switch at `d` dissolves over [d, GARDEN_FADE d]; garden_plant.gdshaderinc's GARDEN_FADE.
+const GARDEN_FADE := 1.2
+# Per directory and member: [the merged near mesh, the far mesh]; per directory and family: the
+# material pair; and every garden material, for set_crossfade.
+static var _garden_meshes: Dictionary = {}
+static var _garden_materials: Dictionary = {}
+static var _garden_material_list: Array[ShaderMaterial] = []
 # Granite boulders from tools/model_landscape.py, on one tiled stone texture.
 const ROCK_MODEL_DIR := "res://assets/models/vegetation/rocks/"
 
@@ -170,6 +196,12 @@ static func build_meshes() -> Array:
 					variants[variant] = [_canopy_tree(species, variant, 0),
 						_canopy_tree(species, variant, 1), _canopy_blend(species, variant)]
 				BUSH:
+					if variant >= GARDEN_FIRST_VARIANT:
+						var garden := garden_meshes(GARDEN_MODEL_DIR, variant - GARDEN_FIRST_VARIANT)
+						# The three near slots: the merged tiers, the last tier alone, the merged
+						# tiers (the stream node's full, reduced and blend levels).
+						variants[variant] = [garden[0], garden[1], garden[0]]
+						continue
 					variants[variant] = [_bush(variant) if variant < LANDSCAPE_FIRST_VARIANT
 						else _landscape_plant(variant)]
 				ROCK:
@@ -294,6 +326,163 @@ static func _form_material_pair(directory: String, info_file: String, form: Stri
 			_canopy_materials.append(material)
 		_form_materials[key] = [wood, cards]
 	return _form_materials[key]
+
+## garden.json of one garden directory (GARDEN_MODEL_DIR, or a test's fixture), parsed once.
+static func garden_info(directory: String) -> Dictionary:
+	return _form_info(directory, "garden.json")
+
+## Per tier of a garden.json member, (the distance it takes over at, the distance it hands over
+## at), metres for 1080p and 75 degrees: tier n takes over at its switch_px, tier 0 at once; the
+## last hands over to nothing at GARDEN_FAR_PX or GARDEN_RANGE_M, whichever is nearer, ending its
+## dissolve there.
+static func garden_switches_m(member: Dictionary) -> PackedVector2Array:
+	var tiers: Array = member.tiers
+	var height := float(member.height_m)
+	var begins := PackedFloat32Array()
+	for tier: Dictionary in tiers:
+		begins.append(0.0 if tier.switch_px == null else GARDEN_PX_PER_RAD * height / float(tier.switch_px))
+	var far := minf(GARDEN_PX_PER_RAD * height / GARDEN_FAR_PX, GARDEN_RANGE_M) / GARDEN_FADE
+	var out := PackedVector2Array()
+	for n in range(tiers.size()):
+		out.append(Vector2(begins[n], begins[n + 1] if n + 1 < tiers.size() else far))
+	return out
+
+## Distance from which every plant of a member draws its last tier alone (the end of the last
+## switch's dissolve): the stream node's detail distance for the member's variant. A patch draws
+## the far mesh where none of its garden plants can be nearer.
+static func garden_near_reach_m(member: Dictionary) -> float:
+	var switches := garden_switches_m(member)
+	return switches[switches.size() - 1].x * GARDEN_FADE
+
+## Where a member's batch ends: the last tier's dissolve has ended there.
+static func garden_range_m(member: Dictionary) -> float:
+	var switches := garden_switches_m(member)
+	return switches[switches.size() - 1].y * GARDEN_FADE
+
+## One garden member's meshes, [near, far], loaded once: near merges every tier into one mesh of
+## two surfaces (opaque, cutout), so a patch costs two draws whatever the tier count, each vertex
+## carrying (tier, takes over at, hands over at, 0) in CUSTOM0 for the shader's per-plant pick;
+## far is the last tier alone. COLOR_0 (rgb tint or occlusion, alpha the sway weight) and
+## TEXCOORD_1 (branch phase, flutter) stay as authored; tangents are generated where the import
+## has none, as the rocks'. Startup only, O(vertices + indices) of the member's tiers.
+static func garden_meshes(directory: String, index: int) -> Array:
+	var info := garden_info(directory)
+	var member: Dictionary = info.members[index]
+	var key := directory + String(member.name)
+	if _garden_meshes.has(key):
+		return _garden_meshes[key]
+	var materials := _garden_material_pair(directory, member.family)
+	var switches := garden_switches_m(member)
+	var tiers: Array = member.tiers
+	var near := [_garden_buffers(), _garden_buffers()]
+	var far := [_garden_buffers(), _garden_buffers()]
+	for n in range(tiers.size()):
+		var scene: Node = (load(directory + String(tiers[n].file)) as PackedScene).instantiate()
+		var source: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		scene.free()
+		for surface in range(source.get_surface_count()):
+			var cutout := source.surface_get_material(surface).resource_name.ends_with("_cutout")
+			var arrays := source.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_TANGENT] == null or (arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).is_empty():
+				var tool := SurfaceTool.new()
+				tool.create_from(source, surface)
+				tool.generate_tangents()
+				arrays = tool.commit_to_arrays()
+			var tier := Vector4(n, switches[n].x, switches[n].y, 0.0)
+			_garden_append(near[1 if cutout else 0], arrays, tier)
+			if n == tiers.size() - 1:
+				_garden_append(far[1 if cutout else 0], arrays, tier)
+	var meshes := [_garden_mesh(near, materials), _garden_mesh(far, materials)]
+	_garden_meshes[key] = meshes
+	return meshes
+
+static func _garden_buffers() -> Dictionary:
+	return {"vertex": PackedVector3Array(), "normal": PackedVector3Array(),
+		"tangent": PackedFloat32Array(), "color": PackedColorArray(), "uv": PackedVector2Array(),
+		"uv2": PackedVector2Array(), "custom": PackedFloat32Array(), "index": PackedInt32Array()}
+
+# Appends one tier's surface to a merged surface's buffers, its indices moved past what is there.
+static func _garden_append(buffers: Dictionary, arrays: Array, tier: Vector4) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var count := vertices.size()
+	var first: int = (buffers.vertex as PackedVector3Array).size()
+	var colors = arrays[Mesh.ARRAY_COLOR]
+	if colors == null:
+		colors = PackedColorArray()
+		colors.resize(count)
+		colors.fill(Color(1, 1, 1, 0))
+	var uv2 = arrays[Mesh.ARRAY_TEX_UV2]
+	if uv2 == null:
+		uv2 = PackedVector2Array()
+		uv2.resize(count)
+	# Packed arrays are values: each is taken out, grown and stored back.
+	for channel: Array in [["vertex", vertices], ["normal", arrays[Mesh.ARRAY_NORMAL]],
+			["tangent", arrays[Mesh.ARRAY_TANGENT]], ["color", colors],
+			["uv", arrays[Mesh.ARRAY_TEX_UV]], ["uv2", uv2]]:
+		var grown = buffers[channel[0]]
+		grown.append_array(channel[1])
+		buffers[channel[0]] = grown
+	var custom: PackedFloat32Array = buffers.custom
+	var at := custom.size()
+	custom.resize(at + count * 4)
+	for i in range(count):
+		custom[at + i * 4] = tier.x
+		custom[at + i * 4 + 1] = tier.y
+		custom[at + i * 4 + 2] = tier.z
+		custom[at + i * 4 + 3] = 0.0
+	buffers.custom = custom
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var target: PackedInt32Array = buffers.index
+	var start := target.size()
+	target.resize(start + indices.size())
+	for i in range(indices.size()):
+		target[start + i] = indices[i] + first
+	buffers.index = target
+
+static func _garden_mesh(surfaces: Array, materials: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for slot in range(2):
+		var buffers: Dictionary = surfaces[slot]
+		if buffers.vertex.is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = buffers.vertex
+		arrays[Mesh.ARRAY_NORMAL] = buffers.normal
+		arrays[Mesh.ARRAY_TANGENT] = buffers.tangent
+		arrays[Mesh.ARRAY_COLOR] = buffers.color
+		arrays[Mesh.ARRAY_TEX_UV] = buffers.uv
+		arrays[Mesh.ARRAY_TEX_UV2] = buffers.uv2
+		arrays[Mesh.ARRAY_CUSTOM0] = buffers.custom
+		arrays[Mesh.ARRAY_INDEX] = buffers.index
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, materials[slot])
+	return mesh
+
+## One opaque and one cutout material per garden family, shared by its members and every patch.
+static func _garden_material_pair(directory: String, family: String) -> Array:
+	var key := directory + family
+	if not _garden_materials.has(key):
+		var cutoff := float(garden_info(directory).families[family].alpha_cutoff)
+		var opaque := ShaderMaterial.new()
+		opaque.shader = preload("res://scripts/shaders/garden_plant_opaque.gdshader")
+		opaque.set_shader_parameter("garden_albedo", load(directory + family + "_albedo.png"))
+		opaque.set_shader_parameter("garden_normal", load(directory + family + "_normal.png"))
+		opaque.set_shader_parameter("garden_orm", load(directory + family + "_orm.png"))
+		var cutout := ShaderMaterial.new()
+		cutout.shader = preload("res://scripts/shaders/garden_plant_cutout.gdshader")
+		cutout.set_shader_parameter("garden_albedo", load(directory + family + "_cutout_albedo.dds"))
+		cutout.set_shader_parameter("garden_normal", load(directory + family + "_cutout_normal.png"))
+		cutout.set_shader_parameter("garden_orm", load(directory + family + "_cutout_orm.png"))
+		cutout.set_shader_parameter("alpha_cutoff", cutoff)
+		for material in [opaque, cutout]:
+			# The shared sway's gate ends before the canopy's handover, as the trees' does.
+			_apply_crossfade(material, TREE_CROSSFADE_END_M)
+			_apply_wind_visibility(material)
+			_garden_material_list.append(material)
+		_garden_materials[key] = [opaque, cutout]
+	return _garden_materials[key]
 
 ## Baked form name of one near variant, as the bake tool and the texture files spell it.
 ## Box for one distant hedge run of the given hedge index, a unit metre long along +X with its
@@ -426,7 +615,7 @@ static func apply_far_canopy(material: ShaderMaterial) -> void:
 ## own near range, so a probe override moves the shaders with the patch ranges.
 static func set_crossfade(end_m: float) -> void:
 	for material in [_wind_material, _card_material, _impostor_materials[0], _impostor_materials[1]] \
-			+ _canopy_materials:
+			+ _canopy_materials + _garden_material_list:
 		if material != null:
 			_apply_crossfade(material, end_m)
 

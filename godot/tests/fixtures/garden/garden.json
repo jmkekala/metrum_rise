@@ -1,0 +1,293 @@
+{
+ "families": {
+  "testi": {
+   "alpha_cutoff": 0.5
+  }
+ },
+ "members": [
+  {
+   "alpha_cutoff": 0.5,
+   "cells": [
+    {
+     "coverage": 0.4348,
+     "id": "tier0",
+     "material": "cutout",
+     "mean_rgb": [
+      0.5776,
+      0.0212,
+      0.0212
+     ],
+     "mip_coverage": [
+      0.4341,
+      0.4341,
+      0.4342,
+      0.434,
+      0.4349,
+      0.4358,
+      0.4219,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      0,
+      100,
+      100
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.4294,
+     "id": "tier1",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0212,
+      0.5776,
+      0.0212
+     ],
+     "mip_coverage": [
+      0.4286,
+      0.4288,
+      0.4345,
+      0.4294,
+      0.4325,
+      0.4297,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      112,
+      0,
+      80,
+      80
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.4141,
+     "id": "tier2",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0212,
+      0.0452,
+      0.7157
+     ],
+     "mip_coverage": [
+      0.4131,
+      0.4131,
+      0.4131,
+      0.4126,
+      0.4219,
+      0.4375,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      112,
+      64,
+      64
+     ],
+     "role": "far"
+    }
+   ],
+   "crown": {
+    "base_y_m": 0.24,
+    "centre": [
+     0.0,
+     0.72,
+     0.0
+    ],
+    "width_x_m": 0.96,
+    "width_z_m": 0.96
+   },
+   "family": "testi",
+   "height_m": 1.2,
+   "kind": "shrub",
+   "name": "testi_pensas",
+   "stem": {
+    "count": 1,
+    "radius_m": 0.024,
+    "spread_radius_m": 0.024
+   },
+   "tiers": [
+    {
+     "file": "testi_pensas_lod0.glb",
+     "switch_px": null,
+     "triangles": 168
+    },
+    {
+     "file": "testi_pensas_lod1.glb",
+     "switch_px": 150,
+     "triangles": 56
+    },
+    {
+     "file": "testi_pensas_lod2.glb",
+     "switch_px": 50,
+     "triangles": 20
+    }
+   ]
+  },
+  {
+   "alpha_cutoff": 0.5,
+   "cells": [
+    {
+     "coverage": 0.4348,
+     "id": "tier0",
+     "material": "cutout",
+     "mean_rgb": [
+      0.5776,
+      0.0212,
+      0.0212
+     ],
+     "mip_coverage": [
+      0.4341,
+      0.4341,
+      0.4342,
+      0.434,
+      0.4349,
+      0.4358,
+      0.4219,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      0,
+      100,
+      100
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.4294,
+     "id": "tier1",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0212,
+      0.5776,
+      0.0212
+     ],
+     "mip_coverage": [
+      0.4286,
+      0.4288,
+      0.4345,
+      0.4294,
+      0.4325,
+      0.4297,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      112,
+      0,
+      80,
+      80
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.4141,
+     "id": "tier2",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0212,
+      0.0452,
+      0.7157
+     ],
+     "mip_coverage": [
+      0.4131,
+      0.4131,
+      0.4131,
+      0.4126,
+      0.4219,
+      0.4375,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      112,
+      64,
+      64
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.424,
+     "id": "tier3",
+     "material": "cutout",
+     "mean_rgb": [
+      0.7157,
+      0.5776,
+      0.013
+     ],
+     "mip_coverage": [
+      0.4268,
+      0.4268,
+      0.4269,
+      0.4267,
+      0.4275,
+      0.4297,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      130,
+      130,
+      75,
+      75
+     ],
+     "role": "far"
+    }
+   ],
+   "crown": {
+    "base_y_m": 1.0,
+    "centre": [
+     0.0,
+     3.0,
+     0.0
+    ],
+    "width_x_m": 4.0,
+    "width_z_m": 4.0
+   },
+   "family": "testi",
+   "height_m": 5.0,
+   "kind": "tree",
+   "name": "testi_puu",
+   "stem": {
+    "count": 1,
+    "radius_m": 0.1,
+    "spread_radius_m": 0.1
+   },
+   "tiers": [
+    {
+     "file": "testi_puu_lod0.glb",
+     "switch_px": null,
+     "triangles": 488
+    },
+    {
+     "file": "testi_puu_lod1.glb",
+     "switch_px": 150,
+     "triangles": 168
+    },
+    {
+     "file": "testi_puu_lod2.glb",
+     "switch_px": 50,
+     "triangles": 56
+    },
+    {
+     "file": "testi_puu_lod3.glb",
+     "switch_px": 12,
+     "triangles": 20
+    }
+   ]
+  }
+ ],
+ "wind_version": 1
+}

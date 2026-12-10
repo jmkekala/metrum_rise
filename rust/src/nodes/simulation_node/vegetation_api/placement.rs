@@ -5,7 +5,7 @@
 use super::*;
 use crate::simulation::buildings::allocator::yard::{self, YardEvent};
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::vegetation::edits::{CanopyKind, VARIANT_COUNTS, canopy_model};
+use crate::simulation::vegetation::edits::{CanopyKind, VARIANT_COUNTS, canopy_model, garden_member};
 use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_LOW_PRESET, LANDSCAPE_FIRST_VARIANT, PlantClass};
 
 /// Read-only inputs to hedge planning, supplied by the live world or an isolated flat lot.
@@ -36,7 +36,7 @@ impl HedgeSite for SimCore {
 /// Shared exclusion predicate, caching the proposal's class and spacing outside neighbor loops.
 pub(super) fn plant_conflicts(plant: &Plant) -> impl Fn(&Plant) -> bool + Copy + '_ {
     let class = PlantClass::of(plant.species, plant.variant);
-    conflicts_within(plant, class, class.spacing())
+    conflicts_within(plant, class, brush::plant_spacing(plant.species, plant.variant))
 }
 
 fn conflicts_within(
@@ -109,14 +109,17 @@ fn check_authored_site(
         class == PlantClass::Tree && core.in_yard_planting(Vector2::new(plant.x, plant.z));
     let relief = match class {
         PlantClass::Tree => 3.0,
-        PlantClass::Landscape => 1.0,
+        PlantClass::Landscape | PlantClass::Garden => 1.0,
         _ => 1.6,
     };
+    // A garden plant clears the disc of its own stems (its sidecar's `stem`).
+    let radius = garden_member(plant.species, plant.variant)
+        .map_or_else(|| authored_radius(class, in_planting), |member| member.clear_radius_m);
     check_site(
         core,
         plant.x,
         plant.z,
-        authored_radius(class, in_planting) * footprint_scale,
+        radius * footprint_scale,
         relief,
         true,
     )?;
@@ -134,7 +137,7 @@ pub(super) fn occupied(core: &SimCore, plant: &Plant) -> bool {
 
 fn occupied_at_scale(core: &SimCore, plant: &Plant, footprint_scale: f32) -> bool {
     let class = PlantClass::of(plant.species, plant.variant);
-    let radius = class.spacing() * footprint_scale;
+    let radius = brush::plant_spacing(plant.species, plant.variant) * footprint_scale;
     let pos = Vector2::new(plant.x, plant.z);
     let conflicts = conflicts_within(plant, class, radius);
     for layer in [VegetationLayer::Canopy, VegetationLayer::Understory] {

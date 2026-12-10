@@ -155,10 +155,17 @@ func _register_catalogue() -> void:
 		TreeSpecies.impostor_shadow_material(TreeSpecies.CONIFER).get_rid(),
 		TreeSpecies.impostor_shadow_material(TreeSpecies.BROADLEAF).get_rid(),
 	]
+	var rules := PackedFloat64Array([near_detail_m(), TreeSpecies.TREE_DETAIL_FADE_M,
+		TreeSpecies.TREE_SHADOW_HANDOVER_M, TreeSpecies.LANDSCAPE_FIRST_VARIANT,
+		TreeSpecies.HEDGE_FIRST_VARIANT])
+	# The garden plants (`VEG-41`): their first variant, then each member's detail distance, past
+	# which a patch draws its far mesh. Nothing while there are none, so the rules stay as they were.
+	if not TreeSpecies.GARDEN_MEMBERS.is_empty():
+		rules.append(TreeSpecies.GARDEN_FIRST_VARIANT)
+		for member: Dictionary in TreeSpecies.garden_info(TreeSpecies.GARDEN_MODEL_DIR).members:
+			rules.append(TreeSpecies.garden_near_reach_m(member))
 	_catalogue_registered = stream.set_vegetation_catalogue(get_world_3d().scenario, mesh_rids,
-		material_rids, PackedFloat64Array([near_detail_m(), TreeSpecies.TREE_DETAIL_FADE_M,
-			TreeSpecies.TREE_SHADOW_HANDOVER_M, TreeSpecies.LANDSCAPE_FIRST_VARIANT,
-			TreeSpecies.HEDGE_FIRST_VARIANT]))
+		material_rids, rules)
 	if _catalogue_registered:
 		stream.set_vegetation_reflection_scenario(_reflection_scenario)
 		stream.set_vegetation_cast_shadows(cast_shadows)
@@ -305,4 +312,10 @@ func _product_catalogue() -> PackedFloat32Array:
 			var box: AABB = meshes[species][variant][DETAIL_FULL].get_aabb()
 			_catalogue.append_array(PackedFloat32Array([box.position.x, box.position.y,
 				box.position.z, box.size.x, box.size.y, box.size.z]))
+	# The garden plants (`VEG-41`): their first variant, their count and each one's range end.
+	if not TreeSpecies.GARDEN_MEMBERS.is_empty():
+		var members: Array = TreeSpecies.garden_info(TreeSpecies.GARDEN_MODEL_DIR).members
+		_catalogue.append_array(PackedFloat32Array([TreeSpecies.GARDEN_FIRST_VARIANT, members.size()]))
+		for member: Dictionary in members:
+			_catalogue.append(TreeSpecies.garden_range_m(member))
 	return _catalogue
