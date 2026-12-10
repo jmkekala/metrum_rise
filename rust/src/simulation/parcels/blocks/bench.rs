@@ -205,7 +205,13 @@ impl CityRoads {
     /// the same ids, with the graph's indices as its own calls build them. Panics on a file
     /// that is not one. `O(graph)`.
     pub fn read(path: &Path) -> std::io::Result<CityRoads> {
-        let text = std::fs::read_to_string(path)?;
+        Ok(CityRoads::parse(&std::fs::read_to_string(path)?))
+    }
+
+    /// The roads of the text of a file [`Self::write`] wrote, as [`Self::read`] reads them: a
+    /// file a test holds in its source (the zoned town of the review, round B). Panics on a text
+    /// that is not one. `O(graph)`.
+    pub fn parse(text: &str) -> CityRoads {
         let mut lines = text.lines();
         assert_eq!(lines.next(), Some(HEADER), "a file of city roads");
         let mut line = || lines.next().expect("a file of city roads, whole");
@@ -313,7 +319,7 @@ impl CityRoads {
                 graph.delete_edge_locally(id);
             }
         }
-        Ok(CityRoads { graph, world })
+        CityRoads { graph, world }
     }
 
     /// Whether `other` holds the same node and edge records under the same ids, every number
