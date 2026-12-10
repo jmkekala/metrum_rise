@@ -972,10 +972,15 @@ impl SimCore {
         // The buildings a road edit took on built parcels come back first, newest first, on the
         // edited roads they were removed from (`PARCEL-10`): their journals name the stores as
         // the edit left them. The graph's restore below then repairs their attachments with the
-        // buildings along the restored roads.
-        for journal in taken.journals.into_iter().rev() {
-            self.restore_building_removal_undo(journal);
-        }
+        // buildings along the restored roads. Their yards are laid again at the end, on the
+        // restored roads (`PARCEL-31`).
+        let restored: Vec<_> = (taken.journals.into_iter().rev())
+            .map(|journal| {
+                let index = journal.building_idx;
+                self.restore_building_removal_undo(journal);
+                self.allocator.building_handles.handle(index)
+            })
+            .collect();
         let restored_dense_terrain = terrain.is_some();
         let mut sync_trans_graph = false;
         let mut restored_topology_scope = None;
@@ -1119,6 +1124,12 @@ impl SimCore {
                 self.zoning.invalidate_cell_lot_assets();
                 self.reset_network_render_state();
             } else if let Some((edge_ids, node_ids)) = restored_topology_scope {
+                // The book follows the restored edges at once for the yards given back below.
+                if !restored.is_empty() {
+                    for &edge in &edge_ids {
+                        self.parcels.note_edge(&self.region_graph, edge);
+                    }
+                }
                 self.debug_assert_closure_compiles(&edge_ids, &node_ids);
                 self.reset_local_network_render_state(
                     &edge_ids,
@@ -1133,6 +1144,27 @@ impl SimCore {
             self.remove_buildings_of_removed_roads(
                 (!fronting_stale).then_some(fronting.as_slice()),
             );
+        }
+        // The yards of the buildings taken back above (`PARCEL-31`). A border reads its
+        // parcel's frontage from the book, and the restore's roadbed publication lays the yards
+        // pending then on the edited roads' blocks, where a street row the edit's road covered
+        // lays nothing and no later frontage change finds it to lay again. So the book follows
+        // the restored edges, in place, as a no-build flag's edit does (the publication's own
+        // note of the rebuilt pieces then changes nothing), on the roadbed the restore
+        // published, and each yard is laid again (its removal, then its yard, as a road edit's
+        // frontage follow does); a dense terrain restore, whose roadbed waits for the next
+        // publication, lays them on the book as it stands. `O(restored)` yards and the store's
+        // update of the restored edges' pieces.
+        if !restored.is_empty() {
+            self.adopt_parcel_book();
+            (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
+            let cell_m = self.zoning.config.zone_cell_m;
+            for handle in restored {
+                if let Some(index) = self.allocator.building_handles.resolve(handle) {
+                    self.allocator.queue_border_again(index, cell_m);
+                }
+            }
+            crate::nodes::simulation_node::vegetation_api::publish_yards(self);
         }
         // The authored water follows the restored ground through the edit's own update
         // (`TERRAIN-37`).

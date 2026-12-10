@@ -496,7 +496,7 @@ fn slot_on(
 
 // Builds `asset` on the free parcel holding `at` through the slot and the placement, publishes
 // it; its handle's bits.
-fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
+pub(super) fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
     core.adopt_pending_cell_lots();
     let key = free_parcel_at(core, at).expect("a free parcel there");
     let slot = slot_on(core, asset, key).expect("the asset fits");
