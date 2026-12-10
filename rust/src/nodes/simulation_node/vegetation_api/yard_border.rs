@@ -711,7 +711,7 @@ const JOIN_REACH_M: f64 = (placement::HEDGE_SNAP_M + placement::HEDGE_MODULE_M *
 
 // Whether the building whose yard is `key` still stands: a zoning lot's occupant or a built
 // parcel's building of that build.
-fn yard_stands(core: &SimCore, key: YardKey) -> bool {
+pub(super) fn yard_stands(core: &SimCore, key: YardKey) -> bool {
     let index = match LandId::from_raw(key.0).kind() {
         LandKind::Zoning(lot) => (core.zoning.parcels.get(lot)).and_then(|p| p.occupied_building()),
         LandKind::Built(id) => (core.allocator.parcel_buildings.get(&id))

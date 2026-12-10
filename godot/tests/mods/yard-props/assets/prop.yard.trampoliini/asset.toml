@@ -1,0 +1,30 @@
+asset_id = "prop.yard.trampoliini"
+display_name = "Trampoliini"
+tags = ["yard"]
+
+[[lods]]
+file = "trampoliini_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "trampoliini_lod1.glb"
+distance_min_m = 30.0
+
+[prop]
+category = "yard"
+bounding_size_m = [3.72, 2.74, 3.72]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[1.7411, 0.7212], [0.7212, 1.7411], [-0.7212, 1.7411], [-1.7411, 0.7212], [-1.7411, -0.7212], [-0.7212, -1.7411], [0.7212, -1.7411], [1.7411, -0.7212]]
+front = false
+variants = ["green_pad", "blue_pad"]
+
+[prop.yard.cutout]
+file = "trampoliini_cutout_albedo_green_pad.png"
+alpha_cutoff = 0.265
+coverage = 0.3752
+texels_per_m = [180.3, 278.9]
+cell_m = [2.8397, 1.8358]

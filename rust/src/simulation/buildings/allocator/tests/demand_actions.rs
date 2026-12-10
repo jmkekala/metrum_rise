@@ -508,6 +508,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
                 YardEvent::Placed { key, .. }
                 | YardEvent::Border(key)
                 | YardEvent::Fence(key)
+                | YardEvent::Props(key)
                 | YardEvent::Removed(key) => {
                     key.0 == parcel_id
                 }

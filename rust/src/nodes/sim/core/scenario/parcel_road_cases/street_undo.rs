@@ -4,19 +4,26 @@
 //! `docs/parcels.md` section 19.25): a street's removal takes the building on a built parcel
 //! that fronts that street alone, and its undo gives back the building, its parcel, its yard and
 //! its household, the city equal to the one before the removal (round G3's comparison, the
-//! yards, the book's hash, the raster's and every hedge module standing).
+//! yards, the book's hash, the raster's, every hedge module standing and the yard props, round
+//! P13x's, with their test pack registered: their plans and their drawn rows).
 
 use super::super::border_cases::{Hedges, build, hedges};
 use super::super::generated_plot_cases::in_pool;
 use super::super::save_cases::save_and_load;
+use super::super::yard_prop_cases::{prop_rows, props, with_yard_props};
+use crate::simulation::parcels::plot::yard_props::YardPlan;
 use super::*;
 use crate::simulation::parcels::book::tests::{commit as commit_road_between, edge_between, fill};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 
-// The city as the undo must give it back: round R1's parts and every hedge module standing.
-fn whole(core: &mut SimCore) -> (Vec<String>, Hedges) {
-    (city(core), hedges(core))
+// The yard props: each house's plan and the drawn rows (round P13x; derived, never saved).
+type Props = (Vec<(u64, u32, YardPlan)>, Vec<Vec<u32>>);
+
+// The city as the undo must give it back: round R1's parts, every hedge module standing and the
+// yard props.
+fn whole(core: &mut SimCore) -> (Vec<String>, Hedges, Props) {
+    (city(core), hedges(core), (props(core), prop_rows(core)))
 }
 
 // The hedges equal: every yard's record and every module standing, naming the first record or
@@ -87,9 +94,10 @@ fn free_parcel_near(core: &mut SimCore, near: [f64; 2]) -> [f64; 2] {
         .expect("a free parcel")
 }
 
-// Builds a house on the free parcel at `at`, settles it two days, moves a family in; its
-// handle's bits, its built id and its yard key.
+// Registers the yard props' test pack, then builds a house on the free parcel at `at`, settles
+// it two days, moves a family in; its handle's bits, its built id and its yard key.
 fn lived_in_house(core: &mut SimCore, at: [f64; 2]) -> (u64, u64, (u64, u32)) {
+    with_yard_props(core);
     let handle = build(core, HOUSE, at);
     run_days(core, 2);
     let index = index_of(core, handle).expect("the house stands");
@@ -111,6 +119,13 @@ fn saved_and_loaded(core: &mut SimCore, name: &str) {
     let mut loaded = save_and_load(core, &path);
     std::fs::remove_file(path).unwrap();
     assert!(hedges(core) == hedges(&loaded), "{name}: the hedges after a load");
+    // the props planned from the loaded plots, as round P13x's load test reads them
+    loaded.adopt_pending_cell_lots();
+    loaded.publish_pending_building_site_changes();
+    assert!(
+        (props(core), prop_rows(core)) == (props(&loaded), prop_rows(&mut loaded)),
+        "{name}: the yard props after a load"
+    );
     assert_eq!(book_hash(core), book_hash(&mut loaded), "{name}: the book after a load");
 }
 
@@ -141,6 +156,8 @@ fn remove_and_undo(
     let masked = |parts: &[String]| parts.iter().map(|part| lanes_masked(part)).collect::<Vec<_>>();
     assert_same(&masked(&after.0), &masked(&before.0), &format!("{name}: the removal's undo"));
     assert_hedges(&after.1, &before.1, name);
+    eprintln!("PARCEL31 {name}: yard props {:?} rows {}", before.2.0, before.2.1.len());
+    assert!(after.2 == before.2, "{name}: the yard props");
     assert_eq!(holdings(core, handle, id, key), [true; 4], "{name}: given back");
     assert_attached(core, &format!("{name}: after the undo"));
     saved_and_loaded(core, name);
@@ -235,6 +252,8 @@ fn stroke_and_undo() -> Vec<String> {
     );
     assert_same(&after.0, &before.0, "the stub's undo");
     assert_hedges(&after.1, &before.1, "the stub's undo");
+    eprintln!("PARCEL31 stroke: yard props {:?} rows {}", before.2.0, before.2.1.len());
+    assert!(after.2 == before.2, "the stub's undo: the yard props");
     assert_eq!(holdings(&core, first, id, key), [true; 4], "given back");
     assert_attached(&mut core, "after the stub's undo");
     saved_and_loaded(&mut core, "stroke");

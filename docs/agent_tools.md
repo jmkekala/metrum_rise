@@ -28,6 +28,7 @@ saves: work on copies.
 | Two pack copies' checks side by side (before and after an edit), with each asset's ways | `tools/game.py compare asset-check A B --tag T [--pair OLD=NEW]` |
 | A turned model and its entrance; an asset's upgrade family | `metrum-asset part PART --yaw DEG --carry main`; `metrum-asset asset-set FAMILY` |
 | A pack's version | `metrum-asset pack-version PACK [VERSION\|major\|minor\|patch]` |
+| A fence piece or a back-yard prop drafted from its model's facts into a pack (`PARCEL-13`) | `metrum-asset line-draft PACK MODEL...`; `metrum-asset yard-draft PACK MODEL... [--front]` |
 | Every asset's grade sweep on two pack copies, the cells the new one refuses | `tools/game.py compare place A B --tag T [--pair OLD=NEW]` |
 | The frozen test pack written from a copy of the live Kuopio pack (a refresh is its own round, on the user's word) | `tools/game.py packs freeze --from COPY --tag T` ([frozen test pack](#frozen-test-pack-tools-57)) |
 | A branch's `SIM-02` day fingerprints against dev's, no control build | `tools/game.py compare sim02 --base recorded --branch T` |
@@ -219,6 +220,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `yard-hedge` | `yard-hedge $A medium back left` | the Yard hedge field (`low`, `medium`, `tall`, `none`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
+| `yard-draft` | `yard-draft $PACK $MODELS/props/yard/grillikatos --front` | each model folder (or folder of models) drafted as a back-yard prop `prop.yard.<model>` (`PARCEL-13` round P13x, [parcels](parcels.md#2133-as-built-round-p13x)): `[prop.yard]` from the facts' footprint, variants and cutout, `front` from `--front` (the facts state none), the tiers, maps and variant albedos copied with `keep` import files, the sidecar under `model_sources/`, as `line-draft` drafts a fence piece; the models only read; `check` on the result reports the yard contract |
 | `plot-needs` | `plot-needs $COPY/kuopio --json` | read only, a pack folder or a folder of packs (`PARCEL-07` part 1, [parcels](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)): each zoned building's land use, cell lot and plot need (millimetres, the origin's place and the frontage), then each parcel profile's building rectangle and grain computed from the assets beside the values in force; each part's LOD0 model is read only for the asset's `recipe` rectangle (`PARCEL-13` round P13f: `{recipe, rect_mm}`, a refusal in words, or null for a land use without a recipe) |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
@@ -329,7 +331,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `digest sim02 CTL BR` | `digest sim02 recorded sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved`; a side is an artefact folder, a recorded file or `recorded` |
 | `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock` and the build slots (shared or exclusive), with each process's age and command |
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
-| `stills shoot JOB [--only S] [--sides T] [--by side\|lot\|scene] [--dry-run]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets |
+| `stills shoot JOB [--only S] [--sides T] [--by side\|lot\|scene] [--dry-run] [--untimed]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets. `--untimed` (round P13x): each launch holds `.timing.lock` shared and unpinned, for a round beside a player or another round's builds; the images are the same, the launch times no record |
 | `stills sheet NAME [--by side\|lot\|scene]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
 | `stills sheet DIR --by images [--columns N]` | `stills sheet $ARTIFACTS/plans --by images` | Any folder of PNGs (`metrum-asset plan` images): a sheet per subfolder (and one of the folder's own), each image whole in its panel with its file name, N (default three) to a row; `sheets/` and phone JPEGs in `phone/` |
 | `stills diff A B` / `stills diff NAME --base T --branch T` | `stills diff l3 --base ctl --branch br` | Changed pixels per image, with difference images |
@@ -375,7 +377,7 @@ knows its locks, so a chain never orders them by hand:
 | `timing` | `wt`, `level`, `control`, `branch` (tags or test executable paths), `base`, `args` | `./run.sh --timing`, which takes its own locks and waits for a quiet machine; `args` may add the change's own benchmarks (`--bench NAME`, a test's short name or path) |
 | `cmd` | `cmd` (a string for bash, or a list), `cwd`, `locks`, `godot` | anything else; `locks` from `gate`, `run`, `timing`, `timing-shared`, refused out of order; `godot: true` guards it |
 | `wait` | `pid` or `pid_file`, `timeout_min` | waits until that process ends |
-| `stills` | `job`, `args` | `tools/game.py stills shoot JOB [args]`, which takes `.run.lock` then `.timing.lock` exclusive per Godot launch; guarded |
+| `stills` | `job`, `args` | `tools/game.py stills shoot JOB [args]`, which takes `.run.lock` then `.timing.lock` exclusive per Godot launch (shared with `--untimed`); guarded |
 | `editor` | `args` | `tools/game.py editor ARGS` (`validate\|export ...` hold the shared `.timing.lock`, `thumbnail` the stills' locks); guarded |
 
 Every step is checked before the first runs. The status is `chain/NAME/status.json`, a log per

@@ -323,20 +323,46 @@ fn precise_bounds(points: impl Iterator<Item = [f64; 2]>) -> (Vector2, Vector2) 
 }
 
 /// Derived field footprints covering their full area, without inflating the building-center index.
+/// Indexed by 512 m chunk; the yard props' clearance (`PARCEL-13` round P13x) is the same index
+/// by smaller cells ([`Self::with_cell`]), so a point meets the few props of its cell only.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FieldClearanceIndex {
     footprints: HashMap<usize, PolygonFootprint<'static>>,
     chunks: HashMap<(i32, i32), Vec<usize>>,
+    // the cell's side, metres; 0 for the 512 m chunk
+    cell_m: f32,
 }
 
-fn chunks(min: Vector2, max: Vector2) -> impl Iterator<Item = (i32, i32)> {
-    let lower = (min / RegionGraph::CHUNK_SIZE).floor();
-    let upper = (max / RegionGraph::CHUNK_SIZE).floor();
+fn cells(min: Vector2, max: Vector2, size: f32) -> impl Iterator<Item = (i32, i32)> {
+    let lower = (min / size).floor();
+    let upper = (max / size).floor();
     (lower.x as i32..=upper.x as i32)
         .flat_map(move |x| (lower.y as i32..=upper.y as i32).map(move |z| (x, z)))
 }
 
 impl FieldClearanceIndex {
+    /// An empty index by cells of `cell_m` metres a side (the fields' is the 512 m chunk).
+    pub(crate) fn with_cell(cell_m: f32) -> Self {
+        Self {
+            cell_m,
+            ..Self::default()
+        }
+    }
+
+    // The cell's side, metres.
+    fn cell(&self) -> f32 {
+        if self.cell_m > 0.0 {
+            self.cell_m
+        } else {
+            RegionGraph::CHUNK_SIZE
+        }
+    }
+
+    // The cells `[min, max]` touches.
+    fn cells_of(&self, min: Vector2, max: Vector2) -> impl Iterator<Item = (i32, i32)> + use<> {
+        cells(min, max, self.cell())
+    }
+
     /// Returns whether any committed field currently reserves land.
     pub(crate) fn is_empty(&self) -> bool {
         self.footprints.is_empty()
@@ -352,7 +378,7 @@ impl FieldClearanceIndex {
     }
 
     fn insert(&mut self, building_idx: usize, footprint: PolygonFootprint<'static>) {
-        for key in chunks(footprint.min, footprint.max) {
+        for key in self.cells_of(footprint.min, footprint.max) {
             let bucket = self.chunks.entry(key).or_default();
             let position = bucket.partition_point(|&id| id < building_idx);
             bucket.insert(position, building_idx);
@@ -362,7 +388,7 @@ impl FieldClearanceIndex {
 
     fn remove(&mut self, building_idx: usize) -> Option<PolygonFootprint<'static>> {
         let footprint = self.footprints.remove(&building_idx)?;
-        for key in chunks(footprint.min, footprint.max) {
+        for key in self.cells_of(footprint.min, footprint.max) {
             if let Some(bucket) = self.chunks.get_mut(&key) {
                 bucket.retain(|&id| id != building_idx);
                 if bucket.is_empty() {
@@ -377,11 +403,11 @@ impl FieldClearanceIndex {
     /// [`Self::covers_point`] answers as here (`RENDER-32-D`, the vegetation snapshot).
     /// `O(chunks + their fields' vertices)`.
     pub(crate) fn window(&self, min: Vector2, max: Vector2) -> Self {
-        let mut window = Self::default();
+        let mut window = Self::with_cell(self.cell_m);
         if self.footprints.is_empty() {
             return window;
         }
-        for key in chunks(min, max) {
+        for key in self.cells_of(min, max) {
             let Some(bucket) = self.chunks.get(&key) else {
                 continue;
             };
@@ -456,7 +482,7 @@ impl FieldClearanceIndex {
         if self.footprints.is_empty() {
             return false;
         }
-        let cell = (point / RegionGraph::CHUNK_SIZE).floor();
+        let cell = (point / self.cell()).floor();
         self.chunks
             .get(&(cell.x as i32, cell.y as i32))
             .is_some_and(|bucket| {
@@ -497,11 +523,11 @@ impl FieldClearanceIndex {
         max: Vector2,
         mut test: impl FnMut(usize, &PolygonFootprint<'static>) -> bool,
     ) -> bool {
-        chunks(min, max).any(|key| {
+        self.cells_of(min, max).any(|key| {
             self.chunks.get(&key).is_some_and(|bucket| {
                 bucket.iter().any(|&id| {
                     self.footprints.get(&id).is_some_and(|field| {
-                        let first = chunks(
+                        let first = self.cells_of(
                             Vector2::new(min.x.max(field.min.x), min.y.max(field.min.y)),
                             Vector2::new(max.x.min(field.max.x), max.y.min(field.max.y)),
                         )

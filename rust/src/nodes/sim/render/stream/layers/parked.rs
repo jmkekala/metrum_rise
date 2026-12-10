@@ -192,12 +192,13 @@ impl ParkedLayer {
 
     /// The industrial plots' fences' layer (`PARCEL-13` round P13w): rows of the pose and custom
     /// data (the piece's code and variant), the sun's shadow cast (the posts plainly, the chain
-    /// link by its cutout's rule), to [`fences::FENCE_DRAW_DISTANCE_M`].
+    /// link by its cutout's rule), to [`fences::LOT_LAYER_DRAW_DISTANCE_M`]: the houses' yard
+    /// props (round P13x) draw through it too, each piece's bands ending at its own far cut.
     pub(crate) fn lot_fences() -> Self {
         let mut layer = Self::new(
             fences::FENCE_SLOT_LIMIT,
             fences::FENCE_SPARE_LIMIT,
-            fences::FENCE_DRAW_DISTANCE_M,
+            fences::LOT_LAYER_DRAW_DISTANCE_M,
         );
         layer.stride = EDGE_STRIDE;
         layer

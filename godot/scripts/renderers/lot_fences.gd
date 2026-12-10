@@ -7,8 +7,10 @@
 ## gives (`get_lot_fence_catalogue`: every tier's model through the building meshes' loader, each
 ## variant's albedo beside it), builds their materials through `WindowMaterials.create` with each
 ## tier's band of camera distance and the chain link's cutout facts, registers them by RID, and
-## hands changed chunks over, one question a frame. `parked_cars.gd` makes it only while a fence
-## family is registered: without one there is no node and no call.
+## hands changed chunks over, one question a frame. The houses' yard props (round P13x, 21.33) are
+## pieces of the same catalogue (codes from 16, each with its own far cut, `end`), drawn alike.
+## `parked_cars.gd` makes it only while a fence family or a yard prop is registered: without
+## either there is no node and no call.
 extends Node3D
 
 const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")

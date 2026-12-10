@@ -1,0 +1,23 @@
+asset_id = "prop.yard.pihakeinu"
+display_name = "Pihakeinu"
+tags = ["yard"]
+
+[[lods]]
+file = "pihakeinu_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "pihakeinu_lod1.glb"
+distance_min_m = 30.0
+
+[prop]
+category = "yard"
+bounding_size_m = [2.6, 2.05, 1.7]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-1.3, -0.85], [1.3, -0.85], [1.3, 0.85], [-1.3, 0.85]]
+front = false
+variants = ["red", "green"]
