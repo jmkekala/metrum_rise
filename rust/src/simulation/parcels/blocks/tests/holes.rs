@@ -482,18 +482,31 @@ fn a_ring_road_alone_has_a_closed_block_inside_and_two_blocks_round_it() {
     assert_eq!(causes(&blocks), []);
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 1);
-    // inside: one closed side, the ring's inner curb round its four bends
+    // inside: the ring's inner curb turns 90 degrees at each of its four bends, so each bend
+    // is a street corner (section 3.9, "A tight turn", round B): four sides from bend to bend,
+    // keyed by the bends' nodes, and a curb return at each bend
     let inside = closed[0];
+    let mut want: Vec<(u64, u64, bool)> = [(0, 1), (1, 2), (2, 3), (3, 0)]
+        .iter()
+        .map(|&(a, b)| (key(a, Role::Start, 0), key(b, Role::End, 0), false))
+        .collect();
+    let mut got = end_keys(inside);
+    want.sort_unstable();
+    got.sort_unstable();
+    assert_eq!(got, want);
+    let mut ends: Vec<u64> = want.iter().flat_map(|&(a, b, _)| [a, b]).collect();
+    assert_eq!(inside.input.key, closed_block_key(&mut ends));
+    let returns = |b: &RoadBlock| {
+        let n = b.input.edge_kind.len();
+        (0..n)
+            .filter(|&e| {
+                b.input.edge_kind[e] == EdgeKind::CurbReturn
+                    && b.input.edge_kind[(e + n - 1) % n] != EdgeKind::CurbReturn
+            })
+            .count()
+    };
+    assert_eq!(returns(inside), 4);
     let closed_side = key(0, Role::Closed, 0);
-    assert_eq!(end_keys(inside), [(closed_side, closed_side, false)]);
-    assert!(
-        inside
-            .input
-            .edge_kind
-            .iter()
-            .all(|&k| k == EdgeKind::Street)
-    );
-    assert_eq!(inside.input.key, closed_block_key(&mut [closed_side; 2]));
 
     // Outside, the land within reach goes all round the ring: its hole is the ring's outer
     // curb, a closed side. Its box is 210 m wide and 160 m tall, so the cut is the line
@@ -582,9 +595,11 @@ fn a_grid_town_inside_one_cell_has_the_land_round_it_cut_in_two() {
     assert_eq!(grid_town(true).blocks_in(&world), blocks);
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 4);
+    // each block has four sides: its corner at the town's bend turns 90 degrees, a street
+    // corner (section 3.9, "A tight turn", round B; three sides and 19 vertices before)
     for block in &closed {
-        assert_eq!(block.input.sides.len(), 3);
-        assert_eq!(block.input.outline.len(), 19);
+        assert_eq!(block.input.sides.len(), 4);
+        assert_eq!(block.input.outline.len(), 20);
     }
     // The town's outer curb runs through the far side of four T junctions and round four
     // bends: one closed side, named by the smallest node on it. The land round the town is
@@ -709,8 +724,10 @@ fn a_road_inside_a_ring_road_inside_a_block_belongs_to_the_innermost_block() {
         outer.extend([node(from, Role::Start), node(to, Role::End)]);
     }
     let outer = closed_block_key(&mut outer);
-    let mut inner = vec![ring_side; 2];
-    for (from, to) in [(41, 40), (40, 41)] {
+    // the ring's inner curb turns 90 degrees at each bend: four sides, one a bend to the next
+    // (section 3.9, "A tight turn", round B); its outer curb stays one closed side
+    let mut inner = Vec::new();
+    for (from, to) in [(30, 31), (31, 32), (32, 33), (33, 30), (41, 40), (40, 41)] {
         inner.extend([node(from, Role::Start), node(to, Role::End)]);
     }
     for cap in [40, 41] {
@@ -739,29 +756,36 @@ fn a_road_inside_a_ring_road_inside_a_block_belongs_to_the_innermost_block() {
         let dead_ends = block.input.sides.iter().filter(|s| s.dead_end).count();
         assert_eq!(dead_ends, index % 2);
     }
-    // the inner west piece: the ring's inner curb from the cut round two bends to the cut, and
-    // the road's west half with its cap
-    assert_eq!(
-        end_keys(closed[1]),
-        [
-            (node(40, Role::CapStart), node(40, Role::CapEnd), true),
-            (
-                node(40, Role::Start),
-                hole_cut_key(inner, Role::End, 2),
-                false
-            ),
-            (
-                hole_cut_key(inner, Role::Start, 1),
-                node(40, Role::End),
-                false
-            ),
-            (
-                hole_cut_key(inner, Role::Start, 3),
-                hole_cut_key(inner, Role::End, 0),
-                false
-            ),
-        ]
-    );
+    // the inner west piece: the ring's inner curb from the cut to bend [33], from [33] to bend
+    // [30] and from [30] to the cut, and the road's west half with its cap
+    let mut got = end_keys(closed[1]);
+    let mut want = vec![
+        (node(40, Role::CapStart), node(40, Role::CapEnd), true),
+        (
+            node(40, Role::Start),
+            hole_cut_key(inner, Role::End, 2),
+            false,
+        ),
+        (
+            hole_cut_key(inner, Role::Start, 1),
+            node(40, Role::End),
+            false,
+        ),
+        (
+            hole_cut_key(inner, Role::Start, 3),
+            node(33, Role::End),
+            false,
+        ),
+        (node(33, Role::Start), node(30, Role::End), false),
+        (
+            node(30, Role::Start),
+            hole_cut_key(inner, Role::End, 0),
+            false,
+        ),
+    ];
+    got.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(got, want);
 }
 
 // The four streets with two roads standing in the block: road A from [50] (30, 25) to [51]

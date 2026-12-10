@@ -32,8 +32,18 @@ fn products(core: &mut SimCore) -> u64 {
 }
 
 // Buildings on parcels in blocks away from the house block's streets: the town's background,
-// which the stroke's neighbourhood does not reach.
+// which the stroke's neighbourhood does not reach. The block at (100, 100), the grid's far
+// corner, zoned for shops and its two tries are round B2's (`PARCEL-23`): with the grid's outer
+// bends street corners the house block holds seven parcel houses (six before), the town eight
+// buildings, and the two shop blocks beside it take seven, so the grown town keeps its premise
+// (twice the buildings) with them. (A factory on the industry block at (0, 0) would not do: its
+// entrance is within the reach of the stroke's split edges, so the commit derives it again.)
 fn background(core: &mut SimCore) -> usize {
+    use crate::simulation::parcels::book::tests::fill;
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    fill(core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
+    core.adopt_pending_cell_lots();
     let mut placed = 0;
     for (key, (asset, at)) in [
         (KIOSK, (100.0, -100.0)),
@@ -45,6 +55,8 @@ fn background(core: &mut SimCore) -> usize {
         (KIOSK, (100.0, -100.0)),
         (PHARMACY, (100.0, 0.0)),
         (KIOSK, (100.0, 0.0)),
+        (KIOSK, (100.0, 100.0)),
+        (BARBER, (100.0, 100.0)),
     ]
     .into_iter()
     .enumerate()
@@ -153,10 +165,16 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // Round P13y recorded them again: the houses' gardens are the yards' planting records, which the
 // city's yards list (P13u's were `d9784dd136d20711` after either undo and `0e4029f7c8d6b7b5`
 // after the widening, whose border events plant the gardens again by the widened street); the
-// stroke's city and the two undos' bytes still equal.
+// stroke's city and the two undos' bytes still equal. Round B2 (`PARCEL-23`, a tight turn parts
+// the street side) recorded them again: the grid's outer bends are street corners, so the house
+// block is cut otherwise and holds seven parcel houses (six before; before P13y's gardens they
+// were `bbcceefb561c6f85`, `3ad6fd8d0b81f260` and `5c7e8b7a7aa0ed5c`). Round B4 recorded them on
+// both: the seven houses plant their gardens, which the stroke's city and the undos' list
+// (P13y's were `0148ff2ad8b685b1`, `be81cde4dd94163d` and `5e9d3a32270cce69`); the widening's
+// city is B2's; the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x0148ff2ad8b685b1, 0x5e9d3a32270cce69),
-    ("widening", 0xbe81cde4dd94163d, 0x5e9d3a32270cce69),
+    ("stroke", 0xe4f26c8cff3d5cd9, 0xe62fc722e8e1cf12),
+    ("widening", 0x3ad6fd8d0b81f260, 0xe62fc722e8e1cf12),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

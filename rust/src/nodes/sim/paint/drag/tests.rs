@@ -81,8 +81,12 @@ fn lines_hash(core: &SimCore) -> u64 {
 }
 
 // The block (-100, -100) of the grid town spans x and z -145 to -55 between its curbs; its south
-// curb runs east along z = -145, its east curb north along x = -55. Its west and south curbs are
-// one street side: the grid's corner at (-150, -150) is a bend, no junction.
+// curb runs east along z = -145, its east curb north along x = -55. The grid's corner at
+// (-150, -150) is a bend, no junction, where the road turns by 90 degrees: since round B2
+// (`PARCEL-23`, `docs/parcels.md` 3.9, a tight turn parts the street side) it is a street corner,
+// so the west and south curbs are two street sides, parted by the corner's curb return, which
+// ends 2 m along the south curb at x = -143. A run dragged along the south curb ends there, as
+// at any street corner.
 const SOUTH_Z: f64 = -147.0;
 const EAST_X: f64 = -53.0;
 
@@ -111,9 +115,11 @@ fn the_preview_of_the_last_move_is_what_the_release_zones() {
     );
     assert_eq!(shops.committed.written, 1);
     assert_preview_is_commit(&mut core, &shops, "shops");
-    // only the marked stretches: each line's points lie on its curb between its two ends
+    // only the marked stretches: each line's points lie on its curb between its two ends; the
+    // houses' press at x = -140 lies within the snap of the south run's end at the corner's
+    // curb return, x = -143 (round B2: the run ends at the street corner), and starts there
     for (line, (axis, at, lo, hi)) in [
-        (&houses.lines[0].1, (1, -145_000, -140_000, -75_000)),
+        (&houses.lines[0].1, (1, -145_000, -143_000, -75_000)),
         (&shops.lines[0].1, (0, -55_000, -120_000, -62_000)),
     ] {
         let other = 1 - axis;
@@ -655,6 +661,10 @@ fn each_gesture_is_one_undo_step() {
     assert!(state(&mut core) == states[2]);
 }
 
+/// The south run of block (-100, -100): its area holds its edges; the run is the south curb
+/// alone, from the curb return at the grid's corner (-150, -150), a street corner since round B2,
+/// to the junction's at x = -57: 86 m (170 to 180 m before round B2, when it ran on round the
+/// bend up the west curb).
 #[test]
 fn the_area_of_a_run_holds_its_edges() {
     let core = grid_city();
@@ -666,11 +676,7 @@ fn the_area_of_a_run_holds_its_edges() {
             assert!(p[0] >= area[0] && p[0] <= area[2] && p[1] >= area[1] && p[1] <= area[3]);
         }
     }
-    assert!(
-        run.length > 170_000 && run.length < 180_000,
-        "{}",
-        run.length
-    );
+    assert_eq!(run.length, 86_000);
 }
 
 fn median(values: &mut [f64]) -> (f64, f64) {

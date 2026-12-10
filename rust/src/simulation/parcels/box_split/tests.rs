@@ -990,6 +990,9 @@ fn a_hole_no_cut_can_part_goes_to_the_hole_step() {
             street_frames: 0,
             behind_overlays: 0,
             behind_taken: 0,
+            // two pieces tried candidates, two and four of them, and none passed
+            tested: 6,
+            tried: [0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0],
         }
     );
     assert!(split.parcels.is_empty());

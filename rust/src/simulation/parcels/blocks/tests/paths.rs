@@ -197,30 +197,35 @@ fn a_roundabout_beside_a_closed_block_bounds_it_with_a_land_edge() {
     let closed = closed_blocks(&blocks);
     assert_eq!(closed.len(), 1);
     let block = closed[0];
-    // One street side: from the east arm's junction on the ring out along the arm, round the
-    // three bends and back along the south arm to its junction on the ring. Then a curb return
-    // (the arm is a street, the ring is not), the ring's curb as land edges, a curb return.
+    // The three bends ([1], the corner and [2]) turn 90 degrees: each is a street corner with
+    // a curb return (section 3.9, "A tight turn", round B), so four street sides: from the
+    // east arm's junction on the ring out along the arm to [1], on to the corner, on to [2]
+    // and back along the south arm to its junction on the ring (one side round the three
+    // bends before). Then a curb return (the arm is a street, the ring is not), the ring's
+    // curb as land edges, a curb return.
+    // the corner at (120, 120) is the last node added
+    let corner = l.graph.node_count() as u32 - 1;
     let on_ring = |arm: usize| {
         let edge = l.graph.edge(arm);
         let ends = [edge.start_node, edge.end_node].map(|n| l.graph.get_valid_node(n));
         ends[usize::from(ends[0] == 1 || ends[0] == 2)]
     };
-    assert_eq!(
-        end_keys(block),
-        [(
-            key(on_ring(0), Role::Start, 0),
-            key(on_ring(1), Role::End, 0),
-            false
-        )]
-    );
+    let mut want: Vec<(u64, u64, bool)> = [
+        (on_ring(0), 1),
+        (1, corner),
+        (corner, 2),
+        (2, on_ring(1)),
+    ]
+    .iter()
+    .map(|&(a, b)| (key(a, Role::Start, 0), key(b, Role::End, 0), false))
+    .collect();
+    let mut got = end_keys(block);
+    want.sort_unstable();
+    got.sort_unstable();
+    assert_eq!(got, want);
     // from the smallest vertex, where the south arm's curb return begins: the return, the
-    // ring's curb, the east arm's return, and the one side with its three rounded bends
-    assert_eq!(kinds(block), "c3 -18 c3 s13");
-    assert_eq!(
-        block.input.key,
-        closed_block_key(&mut [
-            key(on_ring(0), Role::Start, 0),
-            key(on_ring(1), Role::End, 0)
-        ])
-    );
+    // ring's curb, the east arm's return, and the four sides with the bends' returns between
+    assert_eq!(kinds(block), "c3 -18 c3 s1 c4 s1 c4 s1 c4 s1");
+    let mut ends: Vec<u64> = want.iter().flat_map(|&(a, b, _)| [a, b]).collect();
+    assert_eq!(block.input.key, closed_block_key(&mut ends));
 }
