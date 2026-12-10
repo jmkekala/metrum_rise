@@ -1,0 +1,5 @@
+Garden and yard plants (punaherukka, omenapuu and their younger forms): original work from
+the Metrum Rise models repository (vegetation/), prepared by tools/prepare_garden_models.py.
+No third-party images or meshes are used.
+Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); credit as
+"<asset name>" from Metrum Rise. The build scripts are code, GPL-3.0-or-later.

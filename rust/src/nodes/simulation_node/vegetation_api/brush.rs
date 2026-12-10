@@ -2,7 +2,7 @@
 
 //! Named brush presets: what one stroke plants, how densely, and at what size.
 
-use crate::simulation::vegetation::edits::{AuthoredPlant, FIXED_LOOK, VARIANT_COUNTS, VARIANT_FROM_SEED};
+use crate::simulation::vegetation::edits::{AuthoredPlant, FIXED_LOOK, VARIANT_COUNTS, VARIANT_FROM_SEED, garden_member};
 use crate::simulation::vegetation::unit;
 
 /// Instance scale band the generator places every plant in.
@@ -518,6 +518,10 @@ pub(super) enum PlantClass {
     Landscape,
     /// Decorative rocks.
     Rock,
+    /// Garden plants (`VEG-41`): a yard's currant bushes and apple trees, each with the room its
+    /// model's stems and crown give it ([`plant_spacing`], `placement::authored_site`). Last: a
+    /// class's ordinal salts the generator's proposals (`placement.rs`), so none may move.
+    Garden,
 }
 
 impl PlantClass {
@@ -526,18 +530,20 @@ impl PlantClass {
     pub(super) fn of(species: u8, variant: u8) -> Self {
         match species {
             0 | 1 => Self::Tree,
+            2 if garden_member(species, variant).is_some() => Self::Garden,
             2 if variant & !FIXED_LOOK > LANDSCAPE_FIRST_VARIANT => Self::Landscape,
             2 => Self::Ground,
             _ => Self::Rock,
         }
     }
 
-    /// Minimum center distance in metres for new plants of this class.
+    /// Minimum center distance in metres for new plants of this class (a garden plant's own is
+    /// [`plant_spacing`]'s; this is the least of them, for a stamp's proposal budget).
     pub(super) fn spacing(self) -> f32 {
         match self {
             Self::Tree => 2.5,
             Self::Ground => 0.8,
-            Self::Landscape => 0.5,
+            Self::Landscape | Self::Garden => 0.5,
             Self::Rock => 3.0,
         }
     }
@@ -555,7 +561,7 @@ impl PlantClass {
     /// Radius limit bounds two proposals per cell to at most 169,362 darts.
     pub(super) fn max_radius(self) -> f32 {
         match self {
-            Self::Ground | Self::Landscape => 64.0,
+            Self::Ground | Self::Landscape | Self::Garden => 64.0,
             _ => 256.0,
         }
     }
@@ -568,4 +574,13 @@ impl PlantClass {
             _ => VegetationLayer::Understory,
         }
     }
+}
+
+/// Minimum center distance in metres between a new plant and the plants of its class: a garden
+/// member's half crown width (its sidecar's `crown`), else the class's.
+pub(super) fn plant_spacing(species: u8, variant: u8) -> f32 {
+    garden_member(species, variant).map_or_else(
+        || PlantClass::of(species, variant).spacing(),
+        |member| member.spacing_m,
+    )
 }

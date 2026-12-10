@@ -134,13 +134,15 @@ def bilinear_rows(n, k):
     return weights
 
 
-def filtered_coverage(alpha, k=8):
-    """Share of a frame the alpha test keeps once the sampler filters it bilinearly."""
-    weights = bilinear_rows(alpha.shape[0], k)
-    return float(np.mean(weights @ alpha.astype(float) @ weights.T >= THRESHOLD * 255))
+def filtered_coverage(alpha, k=8, cutoff=THRESHOLD):
+    """Share of a frame (or of a garden plant's atlas cell, tools/prepare_garden_models.py: any
+    rectangle, at its own `cutoff`) the alpha test keeps once the sampler filters it bilinearly."""
+    rows = bilinear_rows(alpha.shape[0], k)
+    columns = rows if alpha.shape[1] == alpha.shape[0] else bilinear_rows(alpha.shape[1], k)
+    return float(np.mean(rows @ alpha.astype(float) @ columns.T >= cutoff * 255))
 
 
-def correct_filtered(alpha, target):
+def correct_filtered(alpha, target, cutoff=THRESHOLD):
     """Scale alpha until the filtered frame keeps its target coverage.
 
     `correct` counts texels over the threshold, which is the coverage a nearest
@@ -156,11 +158,11 @@ def correct_filtered(alpha, target):
         return np.zeros_like(alpha, dtype=np.uint8)
     scaled = lambda scale: np.clip(np.rint(alpha * scale), 0, 255).astype(np.uint8)
     low, high = 0., 255. / nonzero.min()
-    if filtered_coverage(scaled(high)) < target:
+    if filtered_coverage(scaled(high), cutoff=cutoff) < target:
         return scaled(high)
     for _ in range(32):
         middle = (low + high) * .5
-        low, high = (low, middle) if filtered_coverage(scaled(middle)) >= target else (middle, high)
+        low, high = (low, middle) if filtered_coverage(scaled(middle), cutoff=cutoff) >= target else (middle, high)
     return scaled(high)
 
 
