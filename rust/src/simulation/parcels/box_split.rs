@@ -23,8 +23,9 @@
 //! `O((A / Amax) (n^2 + f n log n) + k n N)` with `n` the vertices of one piece; on the test
 //! blocks that is some tens of microseconds (`docs/parcels.md` section 13.2). Test 7 of 8.5
 //! (round S3, `behind`) adds, for each piece of a candidate that passes tests 1 to 6, `O(n)`
-//! where the piece lies in the slab of its longest street edge and else one overlay,
-//! `O(n log n)` with the shapes its frontage lays; a refusal by test 7 lets the piece's other
+//! where the piece lies in the slab of its longest street edge, `O(r f)` where a bound by the
+//! claim's convex regions (`r` of them, `f` fragment vertices) shows it clear, and else one
+//! overlay, `O(n log n)` with the shapes its frontage lays; a refusal by test 7 lets the piece's other
 //! candidates be tried, so a piece costs at most its ten candidates, as before.
 
 mod behind;
@@ -350,16 +351,18 @@ impl<'a> Split<'a> {
                 let street = self.is_street(t);
                 self.front.push(street);
             }
+            let area = piece_area(&kid.rings);
             let Some((far, overlay)) = behind(
                 &outer.points,
                 &self.front,
                 BEHIND_REACH_MM,
+                area,
                 &mut self.behind,
             ) else {
                 continue;
             };
             self.stats.behind_overlays += u32::from(overlay);
-            if far * 20 > piece_area(&kid.rings) {
+            if far * 20 > area {
                 return Some(Refusal::Behind);
             }
         }

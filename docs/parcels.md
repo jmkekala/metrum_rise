@@ -13924,7 +13924,8 @@ and 5 m (65.5 m) from its own street frontage refuses its cut, which never gives
 when no candidate of either attempt passes, the first candidate refused by test 7 alone is
 taken (the cut taken before). Integers throughout: the frontage's claim shapes and one overlay
 `difference` (the block maker's), after an exit when the piece lies in the slab of its longest
-street edge; at most one overlay a piece judged, no search.
+street edge and a bound that skips the overlay where it proves the piece clear (see Cost); at
+most one overlay a piece judged, no search.
 
 **The town's parcels** (by the drawing's numbers; 64 box parcels before and after): row 4's
 block (parcels 1 and 7's land) is six parcels of 1,957 to 3,193 m2 where 2,636, 1,441, 4,287,
@@ -13980,32 +13981,69 @@ blocks: free 1,251 -> 1,239, placed 4,941 -> 4,934 (-0.14 %, the only fall); the
 the recipe grain 7,073 -> 7,102 and 52,688 -> 53,562; small shops 6,073 -> 6,120 and 44,617 ->
 45,483.
 
-**Cost.** Test 7 is judged on each piece of a candidate that passes tests 1 to 6: `O(n)` for the
-slab exit, else the piece's claim shapes `O(n)` and one overlay `O((n + s) log (n + s))` for its
-`n` vertices and the shapes' `s`; buffers kept in the split's scratch, the overlay allocating as
-the block maker's does. A refused candidate's pieces are kept until one passes (the first only).
-Counters (`behind_overlays`, `behind_taken`; cuts made): the town with bends, city 443 overlays
-on 218 cuts, 1 taken refused; shops 259 on 129, 0; industry 365 on 178, 2. The benchmark city:
-11,161 on 11,439, 163 taken; 9,561 on 8,691, 165; 10,387 on 10,167, 170. The timed record
-(`blocks::tests::split::the_town_with_bends_split_and_timed`, release test builds of the branch
-point and of the tip, run base, tip, tip, base under the exclusive timing lock,
-`RAYON_NUM_THREADS=8`, P-cores; 2026-12-10 01:49): the cut of every block, base -> tip, city
-11.25 -> 27.85 ms (+148 %; 262 -> 261 parcels), industry 11.06 -> 25.32 ms (+129 %; 221 ->
-219), shops 10.84 -> 23.86 ms (+120 %; 174), houses 21.7 -> 21.7 ms (422); the per-block
-median city 220 -> 555 us, industry 196 -> 453 us, shops 203 -> 432 us; the slowest block
-about 1.0 -> 3.5 ms (the 140-vertex curved block). Making the blocks from nothing 3.4 ms on one
-thread, unchanged. Every box row rises over 10 %: the cause is test 7's overlays, about two a
-cut on the town with bends, where curved pieces rarely lie in one slab. Not reduced this round
-(one timed record a night); an exact exit for pieces that front a curve (several street edges,
-no one slab holding the piece) is the first thing to try.
+**Cost.** Test 7 is judged on each piece of a candidate that passes tests 1 to 6 (the order of
+8.5: frontage, area, rectangle, fit, length and thinness, the sharp corner, then test 7 on every
+piece), in three steps, each exact in its decision:
+
+1. *The slab exit*, `O(n)`, integers: the piece lies in the slab of its longest street edge, so
+   nothing of it is behind.
+2. *The bound* (`clear_by_bound`), added after the first record: the piece less the claim's
+   convex regions (each street edge's slab and the triangle between two aprons at a reflex
+   corner, as `blocks::large` lays them; longest edge first), kept as fragments cut by one
+   half-plane at a time (Sutherland-Hodgman, whose result keeps the source's winding within
+   the half-plane, so its signed area is exact for any piece). The piece is clear when what is
+   left plus a slop is at most a twentieth of its area. The slop covers what the claim's
+   millimetre rounding and the overlay's may leave uncovered: a strip 2 mm wide along each
+   region's far sides and the piece's perimeter, 2 m2, and the fragments under 500 mm2 dropped.
+   The bound is never below what the overlay finds, so the decision is the overlay's; where it
+   is not clear the overlay decides. `O(r f)` for `r` regions and `f` fragment vertices, the
+   fragments capped at 2,048 vertices (past that the overlay decides); `f64` arithmetic, but
+   only to skip an overlay whose answer it proves. Its buffers are the split's scratch: no
+   allocation once they have grown.
+3. *The overlay*: the piece's claim shapes `O(n)` and one overlay `O((n + s) log (n + s))` for
+   its `n` vertices and the shapes' `s`, allocating as the block maker's does.
+
+A refused candidate's pieces are kept until one passes (the first only). Counters
+(`behind_overlays`, `behind_taken`; cuts made), first record -> with the bound: the town with
+bends, city 443 -> 42 overlays on 218 cuts, 1 taken refused; shops 259 -> 25 on 129, 0;
+industry 365 -> 40 on 178, 2. The benchmark city: 11,161 -> 1,473 on 11,439 cuts (0.98 -> 0.13
+a cut), 163 taken; 9,561 -> 1,087 on 8,691 (1.10 -> 0.13), 165; 10,387 -> 1,378 on 10,167
+(1.02 -> 0.14), 170. No product moved: every pin of this round (`expected.txt`'s lists and
+rows, `expected_built.txt`, `expected_joined_box.txt`, `outputs.txt`, the counts) passes
+unedited, and the probe `the_causes_of_behind` prints the same causes on every set.
+
+The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, release test
+builds, `RAYON_NUM_THREADS=8`, P-cores, under the exclusive timing lock; the cut of every block,
+per-block median in brackets):
+
+| Profile | Branch point | S3 first (no bound) | S3 with the bound |
+| --- | --- | --- | --- |
+| City | 11.25 ms (220 us) | 27.85 ms (555 us), +148 % | 17.96 ms (310 us), +60 % |
+| Industry | 11.06 ms (196 us) | 25.32 ms (453 us), +129 % | 16.92 ms (263 us), +53 % |
+| Shops | 10.84 ms (203 us) | 23.86 ms (432 us), +120 % | 16.70 ms (250 us), +54 % |
+| Houses | 21.7 ms | 21.7 ms | 21.8 ms |
+
+The first two columns are one session (2026-12-10 01:49, base, tip, tip, base); the third is
+the median of five runs of two later sessions of the same boot (02:28 and 03:03), the branch
+point's binary not kept, its numbers of 01:49 reused. Making the blocks from nothing 3.4 ms on
+one thread, unchanged. Every box row is still over 10 %: the overlays left (about 1.5 ms on the
+city cut, at about 37 us each by the first record), the bound on each piece the slab exit does
+not clear, and the candidates a refusal by test 7 lets the split try (each cut and judged by
+tests 1 to 6 again: the rule's own cost, not test 7's). A second form tried (regions in the
+ring's order, ends on the bisectors between neighbouring street edges, a fragment skipped where
+it lies outside one half-plane) moved no product and cost more (city 23.8 ms) and was not kept.
+Further steps: a profile split between the bound and the extra candidates; the parent's
+regions reused for its two pieces where they are the same street edges; the bound's fragments
+cut only by regions whose edge lies within the reach of them.
 
 **Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
 parcels as saved; the save's format is unchanged. The user's dump: row 4's six parcels, row 5's
 (the drawing's 14, 15, 16, 19 and 20's land) and 55's land change keys; built parcels stay (the
 suite's save and load scenarios pass).
 
-**Gates** (fresh, at S3's commit). The debug suite: 4,211 passed, 0 failed, 364 ignored;
-`simulation::parcels` 333 passed, 46 ignored, 21.6 s (the new test
+**Gates** (fresh, at S3's commit and again with the bound). The debug suite: 4,211 passed, 0
+failed, 364 ignored;
+`simulation::parcels` 333 passed, 46 ignored, 21.6 s, 12.2 s with the bound (the new test
 `fix_c_no_parcel_reaches_behind_a_neighbour` failed at the branch point). Determinism:
 `the_split_does_not_depend_on_order_threads_or_how_the_outline_is_written` (twice serially, on
 four threads forward and reversed, the outline rotated, reversed and relabelled) against the
@@ -14022,7 +14060,7 @@ profile under the run lock, this tree's debug library: `road_tool_demolition_tes
 first refused cut taken back, not a street refusal and not a refusal alone, each measured in
 20.24 under C); test 7 on every piece, not only parcel-size ones; land beyond every street not
 left out of test 7; the 3 parcels left behind on the town and 163 / 165 / 170 on the city kept
-until the user chooses; the rises named above; the cost rise reported, not reduced.
+until the user chooses; the rises named above; the bound's `f64` arithmetic and its slop (it only skips an overlay whose answer it proves); the cost left over the bar reported, not met.
 
 ---
 
