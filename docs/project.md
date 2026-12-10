@@ -964,6 +964,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the industrial block's hole, oversized 3 to 4: the box split's cut re-seeded by the block's new
   key, not the corner) and leaves the city's remnant of exactly `W` (+1,425 m2); a determinism
   defect of large land's side keys found on the way, `PARCEL-32`.
+  Round B3 (2026-12-10, for review, not landable; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
+  the box split's further places tried after a frontage shortfall cut the L, but leave a
+  2,733 m2 L round the hole (the root's foot), drop the city's factories in force 3.3 % and
+  expose a trip query assertion in a road edit test; the remnant of exactly `W` is `PARCEL-33`.
   Round P13x (2026-12-10, for review; [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)):
   a house's back yard takes none, one or two yard props (20, 55 and 25 in 100, the user's
   numbers), a grill shelter, a playhouse, a swing or a trampoline, placed by exact integer rules

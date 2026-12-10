@@ -4046,7 +4046,8 @@ are not read.
         never gives the axis up either, and the first candidate refused by test 7 alone (its
         built parcels dealt) is kept: when no candidate of either attempt passes, it is taken
         (step 2.4). That candidate is the one the split took before test 7, so test 7 never
-        leaves a piece whole;
+        leaves a piece whole. Round B3 measured the further places tried after a frontage
+        shortfall (test 1): not landed ([20.30](#2030-as-built-rounds-b-and-b2));
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
@@ -13869,6 +13870,10 @@ depth (`split_input` and `split_blocks` take the profile, a call-site change in 
 of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenario's hillside
 moved to the bend's block; the review test of F applies the needle drop to the saved outline.
 
+**Fix D after round B3.** Fix D stands as built: a cut of more than two pieces never gives the
+axis up. Round B3 measured the next step, a frontage shortfall (test 1) of a cut into two no
+longer giving it up either; not landed ([20.30](#2030-as-built-rounds-b-and-b2), round B3).
+
 
 ### 20.26 As built: round S2
 
@@ -14767,6 +14772,106 @@ rows joined across a step under a metre (the length under which an edge lays no 
 8) rather than the step not made (it is the strips' corner ownership meeting the other row's
 rear, step 5, whose change would move every corner parcel); the L and the remnant of exactly
 `W` reported, not fixed, both the box split's or the strips' rules beyond one comparison.
+
+#### Round B3: the further places after a street refusal
+
+**Status (round B3, 2026-12-10, branch `parcel-split-b`, for review).** The box split's
+further places after a street refusal measured in three variants; **none landable**, so the
+tight turn's rule stays unlanded and `PARCEL-23` open. Committed: the reproduction (ignored),
+the box split's two counters and the causes probe's columns; the contract of 8.3 step 2.3 is
+unchanged. The variant taken, (ii), is kept as a patch for the user's decision.
+
+**Why the prototype gave the places up.** For the product, not the cost: a piece refused by
+the street test for area or width is answered by turning the cut, and a variant that tried
+further places after any refusal put the counts 24 to 34 % over three of the survey's lists
+(the large pieces left whole are what stand for its large plots).
+
+**The variants** (8.3 step 2.3; each on the tight turn's rule): (i) no refusal by tests 1 to 3
+gives the further places up; (ii) a frontage shortfall (test 1) no longer does, a piece without
+the area or the building rectangle (tests 2, 3) still does; (iii) as (ii) on the cut across the
+short axis only. Taken: (ii). The town's slanted sides under (i) rise to 13 (bar 12) and its
+price falls are larger; (iii) leaves the town 3 oversized. Bound unchanged: at most five
+candidates an axis, ten a piece.
+
+**The reproduction** (`frontage/tests/turns.rs`,
+`b3_the_ls_further_places_are_tried_after_a_street_refusal`, ignored): on the block round the
+hole (key `7107703625760475378`), the L's west column and its foot under the hole lie in
+different parcels, and no parcel there is oversized. It fails at the branch point (one parcel)
+and passes with every variant. **The L's fate:** (ii) cuts the 5,100 m2 L at its 3/8 place
+into a rectangle of 2,367 m2 (x 3,053 to 3,117, z -8,586 to -8,547) and a lower piece of
+2,733 m2 that keeps the 6.3 m foot under the hole: **still an L round the hole's south-west
+corner**, under every variant. The foot comes from the root's first cut (20.30, round B2's
+trace); it has no street and can join only the west column, so no candidate place mends it.
+A fix is the root's cut or a thin test on pieces over the grain, outside the candidate loop.
+
+**The town** (drawn as `b3/parcels_b3.png` against `bug41/parcels_s3.json`; 65 of 126 free
+parcels changed; drawing B2 -> B3): ten industrial parcels halved: 58 (the L) -> 58, 59; 71
+(3,035 m2) -> 72, 73; 75 (2,744) -> 77, 78; 80 (4,147) -> 83, 84; 90 (3,085) -> 94, 96; 104
+(3,741) -> 109, 110; 107 (3,374) -> 113, 114; 108 (2,877) -> 115, 116; 112 (3,614) -> 120, 121;
+114 (3,389) -> 123, 124. The rest are new numbers of unchanged land.
+
+**The sweep** (`measure`; `parcel`'s head `0d3a092f6` -> the tight turn's rule -> with (ii);
+whole zonings):
+
+| Set | Zoned unused | Behind | Oversized | Slanted | Slivers | Parcels |
+| --- | --- | --- | --- | --- | --- | --- |
+| The town (from its roads) | 1 (658 m2) -> 0 -> 0 | 3 -> 2 -> 2 | 3 -> 4 -> 2 | 12 -> 11 -> 11 | 0 | 47 + 64 -> 49 + 67 -> 49 + 77 |
+| City, city | 1 (73) | 163 -> 163 -> 166 | 1,872 -> 1,874 -> 561 | 1 | 0 | 12,068 -> 12,071 -> 14,945 |
+| City, shops | 3 (3,190) | 165 -> 166 -> 194 | 259 -> 260 -> 177 | 1 | 0 | 9,318 -> 9,322 -> 10,790 |
+| City, industry | 1 (73) | 170 -> 170 -> 216 | 169 -> 168 -> 80 | 1 | 0 | 10,796 -> 10,799 -> 12,655 |
+
+The three whole city sets' behind, oversized and slanted: 2,801 -> 2,804 -> 1,397 ((i) 1,092,
+(iii) 2,352). No set's zoned unused or land beside a zoned street rises with (ii) over the
+rule, and no set's slivers. Its rises over the rule, named: behind on the city's shops +28 and
+industry +46 and city +3 (pieces that now try every place and take test 7's first refusal),
+the ring road alone 1 -> 2 / 5 -> 7 / 5 -> 7, the block of 400 m 0 -> 2 / 3 / 3, the ring road
+and a road +1 each; slanted on the grid town's industry 0 -> 2 and the town with bends' city
+and shops +1. Behind rises with every variant ((i) +38, (iii) +185 over the head).
+
+**The price lists** (the city; head -> rule -> (ii)): houses 368,776 -> 368,768 -> 368,768;
+row houses 69,295 -> 69,310 -> 69,310; shops in force 37,332 -> 37,337 -> 39,887 (test blocks
+4,934 -> 5,214); **industry in force 15,845 -> 15,851 -> 15,322 (-3.3 %), test blocks 1,678
+-> 1,624 (-3.2 %)**: a factory alone falls (the test blocks' machinery factory 92 -> 49) as
+the large parcels it fitted on are cut; joined rises. (i) -4.2 % and -5.7 %; (iii) -0.95 % and
+-2.2 %. Bar (no fall over 1 %) not met. The test blocks' counts rise: city 1,712 -> 2,015,
+industry 1,503 -> 1,679, shops 1,239 -> 1,374 (the prototype's warning).
+
+**Counters** (`the_causes_of_behind`; the rule -> (ii)): candidate cuts tested, the town with
+bends city 663 -> 1,439, shops 433 -> 606, industry 474 -> 659; the benchmark city city
+28,622 -> 80,397 (+181 %), shops 18,226 -> 26,481, industry 20,397 -> 31,676; candidates tried
+a piece, median / 95th / most, 1 / 2 / 8 -> 2 / 8 / 9 on the city's city set (1 / 8 / 9 on
+shops and industry); cuts made 11,442 -> 14,316, test 7's overlays 1,467 -> 1,535, taken
+163 -> 166 (shops 166 -> 194, industry 170 -> 216). The rise is the pieces whose hashed place
+left a piece under `W` now trying all five places of the axis; `behind_taken` rises with them.
+The lot cut (`PARCEL-28`) shares only `cut_in_two`: its own products do not move; its records
+move with the free parcels it is given. Timed records owed before any landing:
+`blocks::tests::split::the_town_with_bends_split_and_timed`,
+`the_benchmark_citys_blocks_split_and_timed` and the `PARCEL-28` growth scan.
+
+**With (ii), the suite** (debug, whole): 26 failed before the pins were written again; after,
+the data files (`expected.txt`, `expected_built.txt`, `expected_joined_box.txt`), the layout,
+reach, tree, strip and node counts, `BEHIND_LEFT` (row 5's two 5 % and 24 % pieces become one
+of 2,628 m2 at 8 %) and the take's products move by the cut alone. Left failing: five
+`lot_tests` whose premise breaks (the painted town's shop blocks keep no parcel wide enough for
+a lot: a new fixture), the town with bends' kiosk record (`LotNoParcel` no longer occurs), and
+`generated_plot_cases::a_road_edit_beside_generated_plots_moves_no_standing_drive`, which
+panics in the trip query's `debug_assert_eq!(node, end)` (`pathing/cch/query.rs`) during the
+road commit's take of land, when a removed building's undo plans trips on the hierarchy
+mid-commit: a pathing defect outside the parcel system that the new cut exposes, not seen with
+the rule alone or (i).
+
+**The remnant of exactly `W`** (`PARCEL-33`): measured again with (ii), unchanged
+(1,381 pieces, 1,761,687 m2 beside a zoned street on the city's alternate sides by lines).
+
+**Yard props.** A free parcel cut otherwise touches no standing house's props: built parcels
+are kept by polygon and the plan is a hash of the saved plot
+(`yard_prop_cases::the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool`
+passes with (ii)).
+
+**Decided for review.** (ii) over (i) and (iii); the rule and its pins kept as a patch, not
+committed, as it misses three bars (the L round the hole, the industry price fall, a suite
+not whole); the foot's fix left to the root's cut; the trip query's assertion reported, not
+traced.
 
 ---
 

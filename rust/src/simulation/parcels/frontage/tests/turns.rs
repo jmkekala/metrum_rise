@@ -135,6 +135,28 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
     assert_eq!(all.slivers.0, 0, "{}", all.line());
 }
 
+/// Round B3 (`PARCEL-23`, section 20.30): the industrial block round the unzoned hole (key
+/// `7107703625760475378` with the tight turn's rule) has no parcel over the sweep's oversized
+/// measure, and the L of 5,100 m2 the tight turn's rule left there (its west column, x 3052.6
+/// to 3113.4, and its foot under the hole, x 3120.1 to 3165.6 at z -8625.1) is cut: its hashed
+/// place across its short axis left a piece of 20.6 m of frontage, under the industry `W`, and
+/// that refusal gave the further places up (8.3 step 2.3). It passes with round B3's rule (a
+/// frontage shortfall no longer gives the further places up), which is not landed.
+#[test]
+#[ignore = "round B3's rule, not landed (PARCEL-23, section 20.30)"]
+fn b3_the_ls_further_places_are_tried_after_a_street_refusal() {
+    let (_, zoned) = town_from_roads();
+    let (block, zoning, cut) = block_at(&zoned, 3080.0, -8560.0);
+    assert_eq!(block.input.key, 7_107_703_625_760_475_378, "the block with the hole");
+    let column = parcel_at(block, &cut, 3080.0, -8560.0);
+    let foot = parcel_at(block, &cut, 3150.0, -8622.0);
+    assert!(column.is_some(), "the west column is in a parcel");
+    assert!(foot.is_some(), "the foot under the hole is in a parcel");
+    assert_ne!(column, foot, "the L is cut");
+    let ms = measure(block, zoning, &cut);
+    assert_eq!(ms.oversized, [0, 0], "{}", ms.line());
+}
+
 /// The sweep of the review on the town made from its roads, block by block (round B): the
 /// line `Q1_SWEEP town from roads` is the town's line of the sweep under the block maker
 /// under test. With `PARCEL_TOWN_ROWS` naming a file, the free parcels and the pieces in no
