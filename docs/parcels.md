@@ -14012,29 +14012,46 @@ a cut), 163 taken; 9,561 -> 1,087 on 8,691 (1.10 -> 0.13), 165; 10,387 -> 1,378 
 rows, `expected_built.txt`, `expected_joined_box.txt`, `outputs.txt`, the counts) passes
 unedited, and the probe `the_causes_of_behind` prints the same causes on every set.
 
+**The cost split** (round S3b, 2026-12-10 night: counters and `Instant` in the ignored record
+of an instrumented release build of `0dfab170f`, one worker, the three passes' mean; city /
+industry / shops cut of the town with bends). Pieces judged by test 7: 445 / 357 / 267; the
+slab exit clears none of them (the town's frontage bends in short chords), 0.01 ms. The bound
+clears 404 / 322 / 238 in 5.6 / 5.2 / 4.8 ms (its regions 0.9 / 0.8 / 0.7 ms, the rest the
+fragments). The overlays: 41 / 35 / 29 (5 / 3 / 3 of them refusals), 0.93 / 0.68 / 0.65 ms,
+about 23 us each. The candidates a refusal lets the split try: 5 / 4 / 4, cut and judged in
+0.08 / 0.09 / 0.13 ms besides their own test 7. Together 6.6 ms on the city cut, the 6.7 ms
+over the branch point. A piece past the slab exit (city; median, 95th, greatest): 18 / 55 /
+128 vertices, 21 / 85 / 213 regions, 35 / 161 / 427 fragment vertices. So the rule itself
+costs under 1.2 % of the branch point; the bound is the cost, five times what the 10 % bar
+leaves.
+
 The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, release test
 builds, `RAYON_NUM_THREADS=8`, P-cores, under the exclusive timing lock; the cut of every block,
-per-block median in brackets):
+per-block median in brackets; houses 21.7 to 21.8 ms in every column):
 
-| Profile | Branch point | S3 first (no bound) | S3 with the bound |
-| --- | --- | --- | --- |
-| City | 11.25 ms (220 us) | 27.85 ms (555 us), +148 % | 17.96 ms (310 us), +60 % |
-| Industry | 11.06 ms (196 us) | 25.32 ms (453 us), +129 % | 16.92 ms (263 us), +53 % |
-| Shops | 10.84 ms (203 us) | 23.86 ms (432 us), +120 % | 16.70 ms (250 us), +54 % |
-| Houses | 21.7 ms | 21.7 ms | 21.8 ms |
+| Profile | Branch point | S3 first (no bound) | S3 with the bound (as built) | Two bounds (tried, not kept) |
+| --- | --- | --- | --- | --- |
+| City | 11.25 ms (220 us) | 27.85 ms (555 us), +148 % | 17.84 to 17.96 ms (310 us), +59 % | 25.99 to 26.02 ms (482 us), +131 % |
+| Industry | 11.06 ms (196 us) | 25.32 ms (453 us), +129 % | 16.85 to 16.92 ms (260 us), +53 % | 25.13 to 25.22 ms (454 us), +128 % |
+| Shops | 10.84 ms (203 us) | 23.86 ms (432 us), +120 % | 16.64 to 16.70 ms (250 us), +54 % | 24.24 to 24.30 ms (428 us), +124 % |
 
-The first two columns are one session (2026-12-10 01:49, base, tip, tip, base); the third is
-the median of five runs of two later sessions of the same boot (02:28 and 03:03), the branch
-point's binary not kept, its numbers of 01:49 reused. Making the blocks from nothing 3.4 ms on
-one thread, unchanged. Every box row is still over 10 %: the overlays left (about 1.5 ms on the
-city cut, at about 37 us each by the first record), the bound on each piece the slab exit does
-not clear, and the candidates a refusal by test 7 lets the split try (each cut and judged by
-tests 1 to 6 again: the rule's own cost, not test 7's). A second form tried (regions in the
-ring's order, ends on the bisectors between neighbouring street edges, a fragment skipped where
-it lies outside one half-plane) moved no product and cost more (city 23.8 ms) and was not kept.
-Further steps: a profile split between the bound and the extra candidates; the parent's
-regions reused for its two pieces where they are the same street edges; the bound's fragments
-cut only by regions whose edge lies within the reach of them.
+The first two columns are one session (2026-12-10 01:49, base, tip, tip, base); the third the
+medians of the sessions of 02:28 and 03:03 and the two runs of `0dfab170f` in the session of
+04:35 (head, tried, tried, head); the fourth that session's two tried runs. The branch point's
+binary was not kept; its numbers of 01:49 (same boot) are reused. Making the blocks from
+nothing 3.4 ms on one thread, unchanged. **Every box row stays over 10 %** (bar: city 12.4 ms,
+industry 12.2, shops 11.9): the bound on the 445 pieces the slab exit does not clear (5.6 ms)
+and the overlays left (0.9 ms).
+
+Tried and dropped: a second fragment form (regions in the ring's order, ends on the bisectors)
+cost more (city 23.8 ms); two bounds without fragments (each region's part of the piece by one
+convex clip, quarter circles included; at most their sum less a tree's shared parts, at least
+the largest run of aprons cut back to the bisectors, whose parts do not overlap, else the
+parts less their shared pairs), equal to the overlay on every piece of the debug suite and
+deciding up to 437 of the city cut's 445 pieces, cost more again (the clips of the whole piece
+and the pairs).
+Further steps: the parent's regions and clips reused for its two pieces; a cheaper exact
+claim-in-piece test for a run of frontage with many short chords.
 
 **Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
 parcels as saved; the save's format is unchanged. The user's dump: row 4's six parcels, row 5's
@@ -14060,7 +14077,7 @@ profile under the run lock, this tree's debug library: `road_tool_demolition_tes
 first refused cut taken back, not a street refusal and not a refusal alone, each measured in
 20.24 under C); test 7 on every piece, not only parcel-size ones; land beyond every street not
 left out of test 7; the 3 parcels left behind on the town and 163 / 165 / 170 on the city kept
-until the user chooses; the rises named above; the bound's `f64` arithmetic and its slop (it only skips an overlay whose answer it proves); the cost left over the bar reported, not met.
+until the user chooses; the rises named above; the bound's `f64` arithmetic and its slop (it only skips an overlay whose answer it proves); the cost left over the bar reported, not met (round S3b measured it: the bound, not the rule; the fragment bound kept, the two bounds tried cost more).
 
 ---
 
