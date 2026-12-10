@@ -60,6 +60,8 @@ mod growth_tests;
 #[cfg(test)]
 mod industry_tests;
 #[cfg(test)]
+mod lot_tests;
+#[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
 pub(crate) mod row_tests;
@@ -306,12 +308,48 @@ impl BuildingAllocator {
         tuning: &RuntimeEconomyTuning,
     ) -> usize {
         let ParcelSlot {
-            mut placement,
+            placement,
             key,
             record,
             saved,
         } = slot;
         let id = book.add_built_site(record, saved);
+        self.place_on_built(id, placement, key, catalog, tuning)
+    }
+
+    /// Places a slot resolved on the lot `plot` (`docs/parcels.md` section 20.28) as
+    /// [`Self::place_on_parcel`] does, its built parcel the lot, when the book's trial of the
+    /// lot stands (`ParcelBook::add_built_lot`, rule 6). `None` when it refuses: nothing is
+    /// written, and the caller resolves the whole parcel again. The book's trial (one cut) and
+    /// today's placement.
+    pub(crate) fn place_on_lot(
+        &mut self,
+        book: &mut ParcelBook,
+        slot: ParcelSlot,
+        plot: &PlotToBuild,
+        catalog: &RuntimeEconomyCatalog,
+        tuning: &RuntimeEconomyTuning,
+    ) -> Option<usize> {
+        let ParcelSlot {
+            placement,
+            key,
+            record,
+            saved,
+        } = slot;
+        let id = book.add_built_lot(record, saved, plot)?;
+        Some(self.place_on_built(id, placement, key, catalog, tuning))
+    }
+
+    // The building of `placement` on the built parcel `id` just recorded, its applicant stream
+    // seeded with `key`: the allocator's own placement.
+    fn place_on_built(
+        &mut self,
+        id: u64,
+        mut placement: ResolvedPlacement,
+        key: u64,
+        catalog: &RuntimeEconomyCatalog,
+        tuning: &RuntimeEconomyTuning,
+    ) -> usize {
         placement.parcel_id = LandId::built(id);
         let building_idx = self.place_building_instance(placement, Some(key), catalog, tuning);
         self.parcel_buildings
@@ -412,6 +450,18 @@ pub(super) enum NeedKey {
 /// factories (round P13g2). O(1).
 pub(crate) fn has_recipe(land_use: LandUse) -> bool {
     Recipe::of_land_use(land_use).is_some()
+}
+
+/// The recipe rectangle `W_R x D_R` a landing of `need` cuts a lot by (`docs/parcels.md` section
+/// 20.28, rule 1): a shop's or a factory's generated plot. `None` for every other need (a house,
+/// a row house, an authored site), which takes the whole parcel. O(1).
+pub(super) fn lot_need(need: &ParcelNeed<'_>) -> Option<PlotNeed> {
+    match need {
+        ParcelNeed::Generated(plots @ (AssetPlots::Shop(_) | AssetPlots::Industry(_))) => {
+            Some(plots.need())
+        }
+        ParcelNeed::Generated(_) | ParcelNeed::Authored(_) => None,
+    }
 }
 
 /// What `entry` needs of a parcel of `land_use` ([`ParcelNeed`]): its generated plot on a land

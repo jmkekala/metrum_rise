@@ -39,6 +39,8 @@
 //!
 //! `PARCEL-13` round P13a adds [`plot`]: the house recipe of generated plots, pure, called by its
 //! tests only.
+//!
+//! `PARCEL-28` adds [`lot`]: the lot a shop or a factory cuts of the free parcel it lands on.
 
 pub mod blocks;
 pub mod book;
@@ -55,6 +57,7 @@ pub mod geom;
 pub mod hash;
 pub mod joined;
 pub mod land_use;
+pub mod lot;
 pub mod paint;
 pub mod place;
 pub mod plot;

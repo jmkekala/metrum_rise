@@ -102,6 +102,11 @@ pub struct LandCounters {
     pub built_restored: u64,
     /// Painted blocks cut again for a change of buildings' land.
     pub blocks_cut: u64,
+    /// Built parcels recorded as lots cut of a free parcel (`PARCEL-28`): the kernel's trial
+    /// stood and its cut is the block's, no second cut.
+    pub lots: u64,
+    /// Lots the kernel's trial refused: the whole parcel was built instead, a second cut.
+    pub lots_refused: u64,
 }
 
 /// What one adoption did, with its times in milliseconds.
@@ -199,6 +204,10 @@ pub struct PlotToBuild {
     pub generation: u32,
     /// The free parcels it takes, as places among the block's parcels.
     pub parcels: Vec<u32>,
+    /// For a lot cut of the free parcel `parcels[0]` at a landing (`docs/parcels.md` section
+    /// 20.28): the rest left free, in the block's frame, which the kernel's trial holds the cut
+    /// to ([`ParcelBook::add_built_lot`]). `None` for a whole parcel or a joined plot.
+    pub rest: Option<Vec<Point>>,
 }
 
 /// A built parcel as a save keeps it (section 19.6): its id, its record and the rectangle that
@@ -242,6 +251,9 @@ pub(crate) struct BookTestHooks {
     pub(crate) job_delay: Option<std::time::Duration>,
     /// The keys every update reported changed, in the order of the updates.
     pub(crate) changed: Vec<u64>,
+    /// The kernel's trial of a lot refuses every lot after its cut (`add_built_lot`): the
+    /// fall-back to the whole parcel, which no fixture's lot needs.
+    pub(crate) refuse_lots: bool,
 }
 
 /// The parcel system's state in the running game (module documentation).
@@ -639,6 +651,62 @@ impl ParcelBook {
         id
     }
 
+    /// Records the built parcel of a lot `plot` (a [`PlotToBuild`] with its rest, cut of one
+    /// free parcel at a landing, `docs/parcels.md` section 20.28) as [`Self::add_built_site`]
+    /// does, when the kernel's trial stands (rule 6): the lot's block cut once with it built
+    /// keeps every other free parcel and holds the rest in its new free parcels; that cut is
+    /// then the block's, so a lot costs the one cut a landing costs. Returns its id, or `None`
+    /// (nothing written, counted) when the trial refuses, the lot lies in more than its block,
+    /// or the plot's parcel is no longer the one it was cut of: the caller then builds the
+    /// whole parcel as today. `record.polygon` is the plot's polygon in world millimetres.
+    /// Adopt first. `O(k (log B + v n))` to find its blocks, and one cut.
+    pub fn add_built_lot(
+        &mut self,
+        record: BuiltRecord,
+        site: SavedSite,
+        plot: &PlotToBuild,
+    ) -> Option<u64> {
+        let world = self.world;
+        #[cfg(test)]
+        let refuse = self.hooks.refuse_lots;
+        let contents = self.contents_mut();
+        let entry = match (&plot.rest, plot.parcels.as_slice()) {
+            (Some(rest), &[parcel]) => {
+                let mut keys = Vec::new();
+                free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+                let held = (contents.free.block(plot.block))
+                    .and_then(|e| e.keys.get(parcel as usize))
+                    .is_some_and(|&key| key == plot.key);
+                (keys == [plot.block] && held)
+                    .then(|| {
+                        let lot = (plot.polygon.as_slice(), parcel as usize, rest.as_slice());
+                        let Contents {
+                            store, built, free, ..
+                        } = &*contents;
+                        free.trial_lot(plot.block, store, built, &world, lot)
+                    })
+                    .flatten()
+            }
+            _ => None,
+        };
+        #[cfg(test)]
+        let entry = entry.filter(|_| !refuse);
+        let Some(entry) = entry else {
+            self.land.lots_refused += 1;
+            return None;
+        };
+        let polygon = polygon_box(&record.polygon);
+        let id = contents.built.insert(&world, record);
+        contents.built.set_site(id, Some(site));
+        contents.free.install_entry(plot.block, entry);
+        #[cfg(all(test, debug_assertions))]
+        contents.check_free(&contents.store.road_blocks(), &world);
+        self.land.built_added += 1;
+        self.land.lots += 1;
+        self.mark_built(polygon);
+        Some(id)
+    }
+
     /// Releases the built parcel `id` as [`Self::release_built`] does, counted: a building on a
     /// parcel removed (the allocator's removal, `BuildingAllocator::tell_book`). Adopt first.
     pub fn release_built_of_building(&mut self, id: u64) -> Option<BuiltRecord> {
@@ -845,6 +913,7 @@ impl ParcelBook {
             land_use,
             generation: contents.built.releases(key),
             parcels: plot.parcels.clone(),
+            rest: None,
         })
     }
 

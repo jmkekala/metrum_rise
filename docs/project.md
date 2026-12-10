@@ -942,6 +942,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   bound itself, not the rule's extra candidates); a form of two bounds without fragments was
   tried and cost more, so the bar stays not met. Landed on `parcel` 2026-12-10 by the user's
   decision with that cost; the cut's cost is tracked as `PARCEL-29`.
+  `PARCEL-28` rounds P28 and P28b (2026-12-10, to land by the user's decision; [`parcels.md` 20.29](parcels.md#2029-as-built-round-p28)):
+  a shop or a factory growing on one free parcel takes a lot of the profile's size cut off one
+  end when the cut passes its tests and the kernel's trial, leaving the rest free for the next
+  landing; released lots join again; on round S3's cut the benchmark city's shops 9,318 to
+  11,492; the lot function allocates nothing once its scratch has grown; no save change; a
+  whole-parcel landing that reshapes another free parcel of its region is `PARCEL-30`.
   Round B (2026-12-10, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-round-b)):
   fix B as recommended (a road's tight turn parts its street side, so the corner is cut as any
   street corner) built and measured: the town's 658 m2 of zoned land in a parcel, no whole-zoned
