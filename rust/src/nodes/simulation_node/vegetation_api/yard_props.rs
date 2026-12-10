@@ -88,14 +88,22 @@ fn span(b: [f32; 4]) -> (Vector2, Vector2) {
     (Vector2::new(b[0], b[1]), Vector2::new(b[2], b[3]))
 }
 
-// The plan of the house of `key` into `plan` and the plot's frame, or `None` when its plot takes
-// no props: not a standing house of that build on a generated plot of the house recipe (the
-// residential low houses, whose border is the hedge), or no saved rectangle.
-fn plan_of(
-    core: &mut SimCore,
-    key: YardKey,
-    plan: &mut YardPlan,
-) -> Option<crate::simulation::parcels::plot::yard_props::PlotFrame> {
+/// The house of a yard key on a generated plot of the house recipe (the residential low houses,
+/// whose border is the hedge): what its yard props' and garden's plans read.
+pub(super) struct House<'a> {
+    /// Its plot form.
+    pub(super) form: crate::simulation::parcels::plot::PlotForm,
+    /// Its asset's house plots.
+    pub(super) plots: &'a crate::simulation::parcels::plot::HousePlot,
+    /// Its built parcel's polygon, world millimetres.
+    pub(super) polygon: &'a [crate::simulation::parcels::types::Point],
+    /// Its saved rectangle.
+    pub(super) saved: &'a crate::simulation::parcels::place::SavedSite,
+}
+
+/// The house of `key`, or `None`: not a standing house of that build on a generated plot of the
+/// house recipe, or no saved rectangle. O(1).
+pub(super) fn house_of(core: &SimCore, key: YardKey) -> Option<House<'_>> {
     let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
         return None;
     };
@@ -113,35 +121,50 @@ fn plan_of(
     let Some(Ok(plots)) = site.asset.plots.as_ref() else {
         return None;
     };
-    let AssetPlots::House(house) = &**plots else {
-        return None;
-    };
     if plots.recipe() != Recipe::House {
         return None;
     }
+    let AssetPlots::House(plots) = &**plots else {
+        return None;
+    };
     let book = &core.parcels;
-    let polygon = &book.built().get(id)?.polygon;
-    let saved = book.built().site(id)?;
+    Some(House {
+        form,
+        plots,
+        polygon: &book.built().get(id)?.polygon,
+        saved: book.built().site(id)?,
+    })
+}
+
+// The plan of the house of `key` into `plan` and the plot's frame, or `None` when its plot takes
+// no props (`house_of`).
+fn plan_of(
+    core: &mut SimCore,
+    key: YardKey,
+    plan: &mut YardPlan,
+) -> Option<crate::simulation::parcels::plot::yard_props::PlotFrame> {
     let store = &mut core.lot_fences;
     let (mut kinds, mut scratch) = (
         std::mem::take(&mut store.kinds),
         std::mem::take(&mut store.scratch),
     );
     core.allocator.registry.yard_kinds(&mut kinds);
-    let frame = core.with_graded_surface(|surface, query| {
-        house_yard(
-            polygon,
-            saved,
-            house,
-            form,
-            &kinds,
-            |[x, z]| Some((surface.surface_height_at(x, z, query) * 1000.0).round() as i64),
-            &mut scratch,
-            plan,
-        )
+    let frame = house_of(core, key).map(|house| {
+        core.with_graded_surface(|surface, query| {
+            house_yard(
+                house.polygon,
+                house.saved,
+                house.plots,
+                house.form,
+                &kinds,
+                |[x, z]| Some((surface.surface_height_at(x, z, query) * 1000.0).round() as i64),
+                &mut scratch,
+                plan,
+            )
+        })
     });
     (core.lot_fences.kinds, core.lot_fences.scratch) = (kinds, scratch);
-    Some(frame)
+    frame
 }
 
 /// The plan of the house of `key` made again as `plan_props` makes it, kept or not (tests: the

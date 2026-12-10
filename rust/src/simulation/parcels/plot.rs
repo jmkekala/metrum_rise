@@ -15,7 +15,8 @@
 //!    places, the walk and the ways, made from the asset and the drive side alone.
 //! 8. **The border** ([`border::border_stretches`]): rows on the plot's edges, a stretch shared
 //!    with a lower built id left to it.
-//! 9. **The land left over** takes the open planting: nothing here.
+//! 9. **The land left over** takes the yard props ([`yard_props`]) and the garden planting
+//!    ([`garden`]) of the back yard, then the open planting.
 //!
 //! Integers throughout. Three reads of floats ([`HouseInputs::read`]: the building box, the door,
 //! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).
@@ -29,6 +30,7 @@ pub mod border;
 pub(crate) mod corner_tests;
 mod court;
 pub mod fence;
+pub mod garden;
 pub mod yard_props;
 pub mod door_paths;
 mod form;

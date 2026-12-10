@@ -269,10 +269,11 @@ const JOIN_REACH_M: f32 = 1.75;
 
 // What the yard of building `index` laid, hedge and planting, after checking it: a yard exactly
 // where its site has one (an authored site's asset's; on a generated plot its border, round
-// P13d, and no planting), on a built parcel; every plant still standing; inside its lot (a
-// hedge module up to `JOIN_REACH_M` beyond), within 3 m of the lot line (the front and street
-// rows are inset off the sidewalk); a planted plant inside its area; none on a road, and none
-// inside another building's lot beyond a hedge joint's reach.
+// P13d, and no planting area: a house's garden, round P13y, or none), on a built parcel; every
+// plant still standing; inside its lot (a hedge module up to `JOIN_REACH_M` beyond), within 3 m
+// of the lot line (the front and street rows are inset off the sidewalk); a planted plant inside
+// its area (a garden's inside its built parcel); none on a road, and none inside another
+// building's lot beyond a hedge joint's reach.
 fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
     let b = &core.allocator.buildings[index];
     assert!(matches!(b.parcel_id.kind(), LandKind::Built(_)), "{name}");
@@ -289,16 +290,26 @@ fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
             plots.recipe().border() == crate::simulation::parcels::plot::BorderKind::Bare
         });
     let border = site.is_generated() && !bare;
+    // a house's garden on its generated plot (round P13y): planted where its plan stood
+    let garden = site.is_generated()
+        && (site.asset.plots.as_ref())
+            .and_then(|plots| plots.as_ref().ok())
+            .is_some_and(|plots| plots.recipe() == crate::simulation::parcels::plot::Recipe::House);
     assert_eq!(
         !hedge.is_empty(),
         site.yard_hedge.is_some() || border,
         "{name}: its hedge"
     );
-    assert_eq!(
-        !planted.is_empty(),
-        !site.yard_planting.is_empty(),
+    assert!(
+        (!planted.is_empty() == !site.yard_planting.is_empty()) || garden,
         "{name}: its planting"
     );
+    let parcel: Vec<Vector2> = match b.parcel_id.kind() {
+        LandKind::Built(id) => (core.parcels.built().get(id).unwrap().polygon.iter())
+            .map(|p| Vector2::new(p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
+            .collect(),
+        _ => Vec::new(),
+    };
     let lot = core.allocator.building_sites[index].lot_footprint_world;
     let frontage = (core.allocator.registry.get(&b.asset_id))
         .unwrap()
@@ -330,10 +341,12 @@ fn checked_yard(core: &SimCore, index: usize, name: &str) -> (Laid, Laid) {
             );
             let margin = if is_hedge { JOIN_REACH_M } else { 0.0 };
             assert!(
-                (is_hedge && border) || in_quad(&lot, p, margin),
+                (is_hedge && border) || garden || in_quad(&lot, p, margin),
                 "{name}: {p:?} off its lot {lot:?}"
             );
             if is_hedge && border {
+            } else if garden {
+                assert!(in_polygon(&parcel, p), "{name}: {p:?} off its parcel");
             } else if is_hedge {
                 assert!(
                     to_boundary(&lot, p) < 3.0,
@@ -684,7 +697,10 @@ fn a_painted_town_grows_with_yards() {
             LandKind::Built(_)
         ) {
             let (hedge, planted) = checked_yard(core, index, &format!("building {index}"));
-            yards += usize::from(!hedge.is_empty() && !planted.is_empty());
+            // the asset's yard laid (its planting areas); a house's garden is not its asset's
+            // (round P13y)
+            let authored = !core.allocator.site_of(index).unwrap().yard_planting.is_empty();
+            yards += usize::from(!hedge.is_empty() && !planted.is_empty() && authored);
             generated += usize::from(core.allocator.buildings[index].plot_choice.is_some());
         }
     }

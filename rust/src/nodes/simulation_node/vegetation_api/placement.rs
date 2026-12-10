@@ -99,7 +99,7 @@ pub(super) fn authored_clear(core: &impl VegetationWorld, plant: &Plant) -> bool
     check_authored_site(core, plant, 1.0).is_ok()
 }
 
-fn check_authored_site(
+pub(super) fn check_authored_site(
     core: &impl VegetationWorld,
     plant: &Plant,
     footprint_scale: f32,
@@ -498,6 +498,8 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 super::yard_border::lay_border(core, key, &layout);
                 // a house's yard props with its border (round P13x)
                 super::yard_props::plan_props(core, key);
+                // then its garden, clear of the props (round P13y)
+                super::yard_planting::plant_garden(core, key, &layout);
             }
             // A loaded house's yard props (round P13x): props are not saved.
             YardEvent::Props(key) => super::yard_props::plan_props(core, key),
@@ -543,6 +545,11 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
             // a row house's hedge of an earlier build gone: its neighbours take its lines
             super::yard_border::relay_bare(core, key, layout);
         }
+    }
+    // a standing house's garden stays through a refresh of its border (a neighbour's removal
+    // lays it again); its own border event plants it again whole (round P13y)
+    if super::yard_planting::garden_stands(core, key) {
+        return;
     }
     if let Some(planted) = core.vegetation_edits.take_yard_planting(key) {
         // A plant the player already removed is simply not found.

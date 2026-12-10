@@ -150,9 +150,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // at the grid's outer bends (built parcels 3 and 5: a frontage run round the bend, which turns)
 // stand along one street, on its edge of 24.8 m and 25.5 m, where the run's chord stood them
 // tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`).
+// Round P13y recorded them again: the houses' gardens are the yards' planting records, which the
+// city's yards list (P13u's were `d9784dd136d20711` after either undo and `0e4029f7c8d6b7b5`
+// after the widening, whose border events plant the gardens again by the widened street); the
+// stroke's city and the two undos' bytes still equal.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x0148ff2ad8b685b1, 0xd9784dd136d20711),
-    ("widening", 0x0e4029f7c8d6b7b5, 0xd9784dd136d20711),
+    ("stroke", 0x0148ff2ad8b685b1, 0x5e9d3a32270cce69),
+    ("widening", 0xbe81cde4dd94163d, 0x5e9d3a32270cce69),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
