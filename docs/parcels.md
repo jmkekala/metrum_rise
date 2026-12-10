@@ -14638,8 +14638,9 @@ tight turn parts the street side) is built alone, by the user's decision of 2026
 L round its unzoned hole is kept and the remnant of exactly `W` is accepted (`PARCEL-33`). Round
 B3's rule (8.3 step 2.3) was measured and dropped. `PARCEL-31`, round B2's part 1, landed before
 ([19.25](#1925-as-built-round-r1), 21.3 step 8).
-One clause of its landing bar is missed (the benchmark city's sum of behind, oversized and
-slanted sides 2,801 -> 2,804, below), so `PARCEL-23` stays open for the user.
+One clause of its landing bar was missed (the benchmark city's sum of behind, oversized and
+slanted sides 2,801 -> 2,804, below) and accepted by the user's decision of 2026-12-11, so the
+rule is landed and `PARCEL-23` is done.
 
 **The rule.** In the block maker (`blocks/chains.rs`, `sector_kinds`, `tight_turn`), a bend's
 sector on the inside of the turn is a street corner, its samples curb returns, when both arms
@@ -14741,8 +14742,10 @@ slivers rise on no set by lines or whole; the price lists' largest fall 0.045 %,
 `SLANTED_SIDES_LEFT` kept, met. **Not met: over the benchmark city's three whole-zoned sets the
 sum of behind, oversized and slanted sides rises 2,801 -> 2,804** (+2 oversized under the city,
 +1 oversized and +1 behind under shops, -1 oversized under industry, at the city's tight
-turns). So `PARCEL-23` is not landable on that clause as written; landing it needs the user's
-acceptance of the +3 (0.1 % of the sum), as of the L.
+turns). The +3 (0.1 % of the sum) is **accepted by the user's decision of 2026-12-11**, as the
+L was, and the rule is landed. For review, not asked apart: the grid town's count by lines
+above, and the alternate sides by the sides' pattern, whose rows rise because a parted side is
+zoned otherwise (the input changes, so they are not read against the bar).
 
 **Moved expectations.** In the block maker's tests (round B's): every one from the layouts'
 outer bends, which turn 90 degrees, their inside now street corners (the grid of four blocks,
