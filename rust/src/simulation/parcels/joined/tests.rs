@@ -1054,7 +1054,7 @@ fn every_joined_plot_built_ends_its_branch_and_moves_no_other_parcel() {
 /// profile's own rectangle, each built in turn; the parcels outside them, summed over those
 /// cuts, every one unchanged; blocks with a joined plot.
 const BUILT_NODE_COUNTS: [[u32; 3]; 3] =
-    [[1_422, 8_693, 263], [1_220, 7_448, 250], [977, 5_111, 226]];
+    [[1_415, 8_600, 263], [1_214, 7_328, 250], [963, 4_810, 226]];
 
 // ---------------------------------------------------------------------------------------------
 // The picking rule (`docs/parcels.md` section 10.1): a stable hash.

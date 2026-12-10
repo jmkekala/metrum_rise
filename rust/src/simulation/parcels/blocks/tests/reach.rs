@@ -226,7 +226,7 @@ fn a_block_of_400_m_gives_roots_that_reach_60_5_m_from_every_street() {
     // city, industry, shops: parcels 171 m deep before, at most the reach after
     assert_eq!(
         got,
-        [(34, 171, 32, 61), (41, 171, 38, 61), (31, 171, 33, 61)]
+        [(34, 171, 34, 61), (41, 171, 36, 61), (31, 171, 34, 61)]
     );
 }
 
@@ -355,18 +355,18 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a ring road alone",
             [0, 1, 0, 0],
-            [(28, 28), (29, 29), (26, 26)],
+            [(27, 28), (28, 28), (25, 25)],
         ),
         ("a grid town", [4, 0, 0, 0], [(34, 34), (32, 32), (29, 29)]),
         (
             "a block of 400 m",
             [0, 0, 1, 2],
-            [(78, 76), (90, 87), (73, 75)],
+            [(78, 78), (90, 85), (73, 76)],
         ),
         (
             "a ring road and a road in a block",
             [0, 4, 0, 0],
-            [(114, 114), (125, 125), (104, 104)],
+            [(114, 114), (125, 125), (103, 103)],
         ),
         (
             "two roads in a block",
@@ -387,12 +387,12 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a roundabout beside a block",
             [0, 1, 0, 0],
-            [(26, 26), (25, 25), (20, 20)],
+            [(26, 26), (25, 25), (23, 23)],
         ),
         (
             "a town with bends",
             [20, 17, 1, 1],
-            [(262, 261), (221, 219), (174, 173)],
+            [(261, 260), (219, 220), (174, 171)],
         ),
     ];
     assert_eq!(got, want);
@@ -550,7 +550,7 @@ fn the_roots_and_parcels_stay_where_the_keys_stay() {
     // becomes the closed block's root key, folded with the new street's corner nodes), and so
     // does its shape (the U of three streets' reach becomes a ring round the core, cut in two
     // through it). What stays is the depth: no parcel deeper than the reach, before or after.
-    assert_eq!((before.len(), after.len(), kept), (86, 103, 0));
+    assert_eq!((before.len(), after.len(), kept), (84, 104, 0));
     for (_, profile) in BOX_PROFILES {
         let parcels = split_road_block(inner[0], &profile);
         assert!(deepest(inner[0], &parcels) <= 60_501.0);

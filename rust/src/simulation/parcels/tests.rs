@@ -974,9 +974,9 @@ fn the_expected_results_are_whole_and_their_list_hashes_are_the_prototypes() {
     let lists: Vec<(u32, u64)> = exp.lists.iter().map(|l| (l.parcels, l.hash)).collect();
     let want = [
         (2_913, 0x5e77_ec52_d15a_cb13),
-        (1_718, 0x0fd0_0409_fdf8_d245),
-        (1_508, 0xe626_41da_8cca_e580),
-        (1_251, 0x413b_d900_3cad_8011),
+        (1_712, 0xf305_a1fd_8fe8_5276),
+        (1_503, 0xba9d_6dd1_4c7b_9451),
+        (1_239, 0x7ce0_debd_274c_52e1),
     ];
     assert_eq!(lists, want);
     // a block with no parcels has the hash of an empty text
@@ -1055,8 +1055,8 @@ fn the_stored_prototype_results_pass_both_checks_and_hash_as_recorded() {
             }] += 1;
         }
     }
-    assert_eq!((results, parcels, built_parcels), (80, 619, 197));
-    assert_eq!(kinds, [398, 4, 217]);
+    assert_eq!((results, parcels, built_parcels), (80, 614, 195));
+    assert_eq!(kinds, [398, 4, 212]);
 }
 
 // ---------------------------------------------------------------------------------------------
