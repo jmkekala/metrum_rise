@@ -26,6 +26,7 @@ pub(crate) mod godot_math;
 mod tests;
 
 use crate::simulation::vegetation::edits::{AuthoredPlant, CanopyKind, FIXED_LOOK, canopy_model};
+use crate::simulation::vegetation::edits::VARIANT_COUNTS as STORED_VARIANT_COUNTS;
 use godot_math::{Aabb, Basis, add3, basis_axis_angle, basis_columns, basis_mul, hash_int};
 use godot_math::{column_length_squared, hash_vector2, length3, lerp_f64, max_f64, max3, min3};
 use godot_math::{smoothstep_f64, sub3};
@@ -37,8 +38,13 @@ const ROCK: usize = 3;
 const SPECIES_COUNT: usize = 4;
 // Canopy species: a near level and a distant impostor.
 const CANOPY_SPECIES: usize = 2;
-/// Mesh variants per species (`TreeSpecies.VARIANT_COUNTS`).
-pub(crate) const VARIANT_COUNTS: [usize; SPECIES_COUNT] = [12, 12, 21, 6];
+/// Mesh variants per species (`TreeSpecies.VARIANT_COUNTS`), the garden plants included.
+pub(crate) const VARIANT_COUNTS: [usize; SPECIES_COUNT] = [
+    STORED_VARIANT_COUNTS[0] as usize,
+    STORED_VARIANT_COUNTS[1] as usize,
+    STORED_VARIANT_COUNTS[2] as usize,
+    STORED_VARIANT_COUNTS[3] as usize,
+];
 // Variants the appearance seed chooses among (`TreeSpecies.SEED_VARIANT_COUNTS`); the rest
 // only a brush pin plants.
 const SEED_VARIANT_COUNTS: [i64; SPECIES_COUNT] = [12, 12, 6, 6];
@@ -120,12 +126,17 @@ impl ProductSettings {
 pub(crate) struct ProductCatalogue {
     impostor_reach: [f64; CANOPY_SPECIES],
     near_bounds: [Vec<Aabb>; CANOPY_SPECIES],
+    // The garden plants (`VEG-41`): the first bush variant that is one (`usize::MAX`: none), and
+    // each one's range end, metres (`TreeSpecies.garden_range_m`).
+    garden_first: usize,
+    garden_range_m: Vec<f32>,
 }
 
 impl ProductCatalogue {
     /// The bridge's packing, per canopy species: the impostor layer count `n`, `n` centres
     /// (three floats each), `n` sizes, then six floats (position, size) for each of the
-    /// species' near variants. `None` when the lanes do not hold exactly that.
+    /// species' near variants; then, only when there are garden plants, their first bush variant,
+    /// their count `g` and `g` range ends. `None` when the lanes do not hold exactly that.
     pub(crate) fn from_lanes(lanes: &[f32]) -> Option<Self> {
         let mut rest = lanes;
         let mut reach = [0.0; CANOPY_SPECIES];
@@ -145,9 +156,18 @@ impl ProductCatalogue {
                 .collect();
             rest = tail;
         }
-        rest.is_empty().then_some(Self {
+        let (garden_first, garden_range_m) = match rest {
+            [] => (usize::MAX, Vec::new()),
+            [first, count, ranges @ ..] if ranges.len() == *count as usize => {
+                (*first as usize, ranges.to_vec())
+            }
+            _ => return None,
+        };
+        Some(Self {
             impostor_reach: reach,
             near_bounds,
+            garden_first,
+            garden_range_m,
         })
     }
 }
@@ -243,6 +263,9 @@ pub(crate) struct VegetationProduct {
     pub(crate) tree_count: i64,
     /// World box of the canopy tree origins, which the near detail choice measures.
     pub(crate) canopy_box: Aabb,
+    /// World box of the garden plant origins (`VEG-41`), which their near or far mesh choice
+    /// measures; empty without garden plants.
+    pub(crate) garden_box: Aabb,
     /// The patch's minimum corner and side, metres, as requested (set by the job that prepared
     /// it, for the install; not part of the product's parity).
     pub(crate) origin: [f32; 2],
@@ -356,8 +379,30 @@ fn build_into(
     if !inputs.near_band {
         product.push_hedge_runs(inputs);
     }
-    product.set_ranges(inputs);
+    product.set_ranges(inputs, catalogue);
     product.canopy_box = canopy_box(&origins, inputs.origin);
+    if inputs.near_band {
+        product.garden_box = garden_box(scratch, catalogue, inputs.origin);
+    }
+}
+
+// The box of every garden plant's origin in world space, from the garden buckets: O(garden plants).
+fn garden_box(scratch: &Scratch, catalogue: &ProductCatalogue, patch_origin: [f32; 2]) -> Aabb {
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for variant in catalogue.garden_first.min(VARIANT_COUNTS[BUSH])..VARIANT_COUNTS[BUSH] {
+        let b = bucket(BUSH, variant);
+        for &index in &scratch.order[scratch.starts[b]..scratch.starts[b + 1]] {
+            let rows = &scratch.placed[index as usize].rows;
+            let origin = [rows[3] + patch_origin[0], rows[7], rows[11] + patch_origin[1]];
+            low = min3(low, origin);
+            high = max3(high, origin);
+        }
+    }
+    if low[0] > high[0] {
+        return Aabb::default();
+    }
+    Aabb::new(low, sub3(high, low))
 }
 
 // The placements the patch draws, in order, with their appearance. GDScript ran this once per
@@ -666,6 +711,7 @@ impl VegetationProduct {
             buffers,
             tree_count,
             canopy_box,
+            garden_box: Aabb::default(),
             origin: [0.0; 2],
             span: 0.0,
         }
@@ -700,6 +746,7 @@ impl VegetationProduct {
         self.buffer_count = 0;
         self.tree_count = 0;
         self.canopy_box = Aabb::default();
+        self.garden_box = Aabb::default();
     }
 
     // The next buffer's storage, emptied: a spare one when there is one.
@@ -910,15 +957,22 @@ impl VegetationProduct {
         self.tree_count += (inputs.runs.len() / RUN_STRIDE) as i64;
     }
 
-    // Ranges of the batches no canopy pass set: ground cover, rocks and hedges.
-    fn set_ranges(&mut self, inputs: &ProductInputs) {
+    // Ranges of the batches no canopy pass set: ground cover, rocks, hedges and garden plants
+    // (each its own: its last tier's dissolve has ended there).
+    fn set_ranges(&mut self, inputs: &ProductInputs, catalogue: &ProductCatalogue) {
         let s = &inputs.settings;
         for batch in &mut self.batches {
             let (species, variant) = (usize::from(batch.species), usize::from(batch.variant));
             if species < CANOPY_SPECIES {
                 continue;
             }
-            let end = if is_hedge(species, variant) {
+            let garden = (species == BUSH)
+                .then(|| variant.checked_sub(catalogue.garden_first))
+                .flatten()
+                .and_then(|index| catalogue.garden_range_m.get(index));
+            let end = if let Some(&garden_end) = garden {
+                f64::from(garden_end)
+            } else if is_hedge(species, variant) {
                 s.far_m
             } else if species == ROCK {
                 s.rock_range_m * understory_stagger(variant)

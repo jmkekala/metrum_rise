@@ -63,7 +63,7 @@ use crate::nodes::sim::render::stream::layers::vegetation::residency::{
 };
 use crate::nodes::sim::render::stream::layers::vegetation::{
     Delivery, InstallWaits, MATERIAL_COUNT, MESH_COUNT, PatchKey, SLOT_LIMIT, SPARE_LIMIT,
-    VegetationUnits, VegetationLayer, VegetationRules,
+    GardenRules, VegetationUnits, VegetationLayer, VegetationRules,
 };
 use crate::nodes::sim::render::stream::probe;
 use crate::nodes::sim::render::stream::view::CameraSample;
@@ -369,7 +369,8 @@ impl StreamNode {
     /// and variant (three levels each: full, reduced, both; one-level species repeat theirs),
     /// then the impostor quad and the three distant hedge boxes; `materials`, the impostor
     /// material per canopy species then their shadow casters; and `rules` (near detail, detail
-    /// fade, shadow handover, first landscape variant, first hedge variant). Returns false,
+    /// fade, shadow handover, first landscape variant, first hedge variant; then, with garden
+    /// plants, their first variant and each one's detail distance, `VEG-41`). Returns false,
     /// keeping the previous catalogue, when malformed. Installed patches keep their objects.
     #[func]
     pub fn set_vegetation_catalogue(
@@ -379,8 +380,9 @@ impl StreamNode {
         materials: Array<Rid>,
         rules: PackedFloat64Array,
     ) -> bool {
-        let (Some(rules), true, true, true) = (
+        let (Some(rules), Some(garden), true, true, true) = (
             VegetationRules::from_lanes(rules.as_slice()),
+            GardenRules::from_lanes(rules.as_slice()),
             meshes.len() == MESH_COUNT,
             materials.len() == MATERIAL_COUNT,
             scenario.is_valid(),
@@ -397,6 +399,7 @@ impl StreamNode {
             vec![StringName::from("hands_over")],
         );
         self.vegetation.set_rules(rules);
+        self.vegetation.set_garden_rules(garden);
         true
     }
 
