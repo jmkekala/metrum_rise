@@ -135,26 +135,36 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
     assert_eq!(all.slivers.0, 0, "{}", all.line());
 }
 
-/// Round B3 (`PARCEL-23`, section 20.30): the industrial block round the unzoned hole (key
-/// `7107703625760475378` with the tight turn's rule) has no parcel over the sweep's oversized
-/// measure, and the L of 5,100 m2 the tight turn's rule left there (its west column, x 3052.6
-/// to 3113.4, and its foot under the hole, x 3120.1 to 3165.6 at z -8625.1) is cut: its hashed
-/// place across its short axis left a piece of 20.6 m of frontage, under the industry `W`, and
-/// that refusal gave the further places up (8.3 step 2.3). It passes with round B3's rule (a
-/// frontage shortfall no longer gives the further places up), which is not landed.
+/// The town's industrial block round the unzoned hole (key `7107703625760475378` with the tight
+/// turn's rule) keeps the L round the hole: its west column (x 3052.6 to 3113.4) and its foot
+/// under the hole (x 3120.1 to 3165.6 at z -8625.1) are one parcel of 5,099 m2 (whole m2 rounded
+/// down) with 78.237 m of frontage on the west street; and the town's zoned land is all in parcels, the 658 m2 piece
+/// beside parcel 38 with it. `PARCEL-23`: the L is kept by the user's decision of 2026-12-10, a
+/// landing's lot cut (`PARCEL-28`) taking a lot off an oversized parcel (section 20.30).
 #[test]
-#[ignore = "round B3's rule, not landed (PARCEL-23, section 20.30)"]
-fn b3_the_ls_further_places_are_tried_after_a_street_refusal() {
+fn the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused() {
     let (_, zoned) = town_from_roads();
-    let (block, zoning, cut) = block_at(&zoned, 3080.0, -8560.0);
+    let (block, _, cut) = block_at(&zoned, 3080.0, -8560.0);
     assert_eq!(block.input.key, 7_107_703_625_760_475_378, "the block with the hole");
-    let column = parcel_at(block, &cut, 3080.0, -8560.0);
+    let column = parcel_at(block, &cut, 3080.0, -8560.0).expect("the west column in a parcel");
     let foot = parcel_at(block, &cut, 3150.0, -8622.0);
-    assert!(column.is_some(), "the west column is in a parcel");
-    assert!(foot.is_some(), "the foot under the hole is in a parcel");
-    assert_ne!(column, foot, "the L is cut");
-    let ms = measure(block, zoning, &cut);
-    assert_eq!(ms.oversized, [0, 0], "{}", ms.line());
+    assert_eq!(foot, Some(column), "the foot under the hole is the column's parcel");
+    let l = &cut.parcels[column];
+    assert_eq!(
+        (twice_area(&l.polygon) / 2_000_000, l.front_end),
+        (5_099, 78_237),
+        "the L's area (m2) and frontage (mm)"
+    );
+    let (block, _, cut) = block_at(&zoned, 2915.0, -8790.0);
+    assert!(
+        parcel_at(block, &cut, 2915.0, -8790.0).is_some(),
+        "the 658 m2 piece beside 38"
+    );
+    let mut all = Measures::default();
+    for (b, z) in &zoned {
+        all.add(&measure(b, z, &cut_block(b, z).unwrap()));
+    }
+    assert_eq!(all.zoned_unused.0, 0, "{}", all.line());
 }
 
 /// The sweep of the review on the town made from its roads, block by block (round B): the
