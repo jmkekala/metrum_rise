@@ -14183,6 +14183,37 @@ nothing once its scratch has grown except the clip's result (`cut_along_line` re
 pieces as new rings, section 8.4, outside this round's scope): bar P28-6's "no allocation" is
 not met to the letter.
 
+**Cost, timed** (2026-12-10 night, after the round, at the coordinator's request; one timed
+record). The ignored record `landing_scan_timed_record_on_the_benchmark_city`
+(`growth_tests.rs`) builds the 30k benchmark city painted for shops, then for factories (the
+counters' setup, `scan_record`), warms the zone slot's scan once and times it alone 7 times.
+The same record was added uncommitted to a worktree of the branch point `e9dbc1e17` (whole
+parcel) and run against the tip `ca466b172`, release test builds, under the exclusive timing
+lock, rows C B B C:
+`RAYON_NUM_THREADS=8 PARCEL_SCAN_SAMPLES=7 taskset -c 0,2,4,6,8,10,12,14 $TEST_BINARY
+landing_scan_timed_record_on_the_benchmark_city --ignored --nocapture --test-threads=1`.
+
+| Scan, ms (median, min to max of 7) | Base C | Tip B | Tip B | Base C | Base to tip |
+|---|---|---|---|---|---|
+| Shops (1,827 parcels, 7,308 lots asked) | 6.64 (6.45 to 7.30) | 8.18 (7.87 to 9.18) | 8.21 (7.93 to 8.27) | 6.56 (6.38 to 6.98) | 6.60 to 8.20, +1.60 ms, +24 % |
+| Factories (2,248 parcels, 4,496 asked) | 2.62 (2.35 to 2.97) | 2.87 (2.66 to 3.04) | 2.78 (2.63 to 3.18) | 2.61 (2.47 to 2.71) | 2.62 to 2.83, +0.21 ms, +8 % |
+
+Per scan on 8 workers: shops 3.6 to 4.5 us a parcel, the lot adding 0.22 us of wall time
+(about 1.8 us of work) a lot asked; factories 0.05 us (about 0.4 us) a lot asked.
+The asks by result (`landing_lot_asks_on_the_benchmark_city`): shops 7,308 asks, 1,353 refused
+with no room before any fit, 3,700 with no room after the cut rectangle's fit, 1,028 lots at the
+low end, 0 at the high end, 1,227 refused after a clip; factories 4,496 asks, 4,262, 191, 32, 0
+and 11. The clip, the lot function's only allocation, runs 2,255 to 7,182 times a shop scan
+(43 to 245 a factory scan): once a low-end lot, once or twice a refusal after a clip, and at
+most once (the high end's) a no room after the fit. Every lot found took its pose
+(1,028 of 1,028), so no landing paid a second pose. The shops' row is 24 % over the base, more
+than 10 %: a profile of the tip's record (200 samples a row, `perf record --call-graph lbr`)
+puts the lot function at 1.00 % of the run's samples against 1.94 % for `landing_pose` and
+about 5.1 % for the whole scan, so the lot function is the added cost (about a fifth of the
+scan, as the timing says); within it the clip takes at most 0.54 % (`cut_along_line` over the
+whole run, painting's cuts included) and the rest is the cut rectangle's fit, the three fits
+on the pieces and their street flags.
+
 **Moved expectations.** `growth_tests::plot_now` and `shop_tests::junction_tally_on` read the
 landing's plot through `landing_plot` (a shop's pose is on its lot now). No pinned digest,
 price list or hash moved: the debug suite passes whole (4,227 passed, 0 failed, 365 ignored),

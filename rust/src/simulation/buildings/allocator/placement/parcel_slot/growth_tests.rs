@@ -706,3 +706,142 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     );
     core
 }
+
+/// The timed record of `PARCEL-28` round P28 (`docs/parcels.md` section 20.29, cost, timed): the
+/// hourly scan's parcel work on the 30k benchmark city, every block painted for shops, then every
+/// block painted for factories (round P13c's method, `scan_record`), the zone slot's scan alone
+/// timed warm, `PARCEL_SCAN_SAMPLES` samples (default 7), median, min and max in ms. The same
+/// record runs on the branch point and the tip. Release, run by hand, pinned:
+/// `RAYON_NUM_THREADS=8 taskset -c 0,2,4,6,8,10,12,14 $TEST_BINARY
+/// ...landing_scan_timed_record_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "release timed record of PARCEL-28 round P28 on the 30k benchmark city"]
+fn landing_scan_timed_record_on_the_benchmark_city() {
+    use std::time::Instant;
+    let samples: usize = std::env::var("PARCEL_SCAN_SAMPLES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(7);
+    for (land_use, zone, label) in [
+        (LandUse::CommercialLow, ZoneType::Commercial, "shops"),
+        (LandUse::IndustrialLow, ZoneType::Industrial, "factories"),
+    ] {
+        let core = scan_record(land_use, zone, "P28T");
+        let catalog = core.demand.shared_runtime_catalog();
+        let assets = core
+            .allocator
+            .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+        let scan = || {
+            let t = Instant::now();
+            let found = core.allocator.collect_demand_spawn_candidates_from_assets(
+                &core.zoning,
+                &core.region_graph,
+                &catalog,
+                &[],
+                BuildingSiteEnvironment {
+                    road_surface: &core.transit_network.roadbed,
+                    terrain: &core.heightmap,
+                    parcels: Some(&core.parcels),
+                },
+                &assets,
+                Some(zone),
+            );
+            std::hint::black_box(found);
+            t.elapsed().as_secs_f64() * 1000.0
+        };
+        // one scan warms the shared site solves, as the hours before it would
+        scan();
+        let mut times: Vec<f64> = (0..samples).map(|_| scan()).collect();
+        times.sort_by(f64::total_cmp);
+        eprintln!(
+            "P28T {label}: scan median {:.2} ms (min {:.2}, max {:.2}) of {samples}: {times:.2?}",
+            times[times.len() / 2],
+            times[0],
+            times[times.len() - 1]
+        );
+    }
+}
+
+/// The lot function's asks on the benchmark city as the scan makes them (`PARCEL-28`, section
+/// 20.29, cost, timed): every free parcel painted for shops, then for factories, asked once per
+/// shop's or factory's need, by result: the asks refused with no room (most before any clip; a
+/// refusal at the low end's extent may still clip the high end) and the asks past it, each of
+/// which clips the parcel once or twice (the clip's result is the lot function's only
+/// allocation). Run by hand:
+/// `$TEST_BINARY ...landing_lot_asks_on_the_benchmark_city --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-28 round P28 on the 30k benchmark city"]
+fn landing_lot_asks_on_the_benchmark_city() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::frontage::Cut;
+    use crate::simulation::parcels::lot::{LotRefusal, LotScratch, landing_lot};
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit_room};
+    use crate::simulation::parcels::types::Block;
+    for (land_use, zone) in [
+        (LandUse::CommercialLow, ZoneType::Commercial),
+        (LandUse::IndustrialLow, ZoneType::Industrial),
+    ] {
+        let core = scan_record(land_use, zone, "P28A");
+        let catalog = core.demand.shared_runtime_catalog();
+        let assets = core
+            .allocator
+            .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+        let (zone_type, density) = land_use.zoning();
+        let profile_id = (core.zoning.profiles)
+            .runtime_id_for_zone_density(zone_type, density)
+            .unwrap();
+        let rects: Vec<(i64, i64)> = (assets[&profile_id].candidates.iter())
+            .filter_map(|c| core.allocator.registry.get(&c.qualified_id))
+            .filter_map(|entry| super::parcel_need(entry, land_use))
+            .filter_map(|need| super::lot_need(&need))
+            .map(|r| (r.width, r.depth))
+            .collect();
+        let profile = Cut::of(land_use).profile();
+        let (mut s, mut front) = (LotScratch::default(), Vec::new());
+        let mut rect = RectScratch::default();
+        // [asks, no room with no cut rectangle, no room after it fits, low, high, refused]
+        let mut n = [0u64; 6];
+        for (key, entry) in core.parcels.painted_blocks() {
+            let Some(road_block) = core.parcels.store().block(key) else {
+                continue;
+            };
+            let Ok(whole) = Block::new(&road_block.input) else {
+                continue;
+            };
+            for i in 0..entry.cut.free as usize {
+                if entry.cut.land_use[i] != Some(land_use) {
+                    continue;
+                }
+                let polygon = &entry.cut.parcels[i].polygon;
+                frontage_flags(&whole, polygon, &mut front);
+                for &need in &rects {
+                    n[0] += 1;
+                    let c = (need.0.max(profile.rect_width), need.1.max(profile.rect_depth));
+                    let fits = rect_fit_room(polygon, &front, c.0, c.1, &mut rect).is_some();
+                    let at = match landing_lot(&whole, polygon, &front, &profile, need, &mut s) {
+                        Err(LotRefusal::NoRoom) if !fits => 1,
+                        Err(LotRefusal::NoRoom) => 2,
+                        Ok(false) => 3,
+                        Ok(true) => 4,
+                        Err(_) => 5,
+                    };
+                    n[at] += 1;
+                }
+            }
+        }
+        // clips: a low-end lot 1, a high-end lot 2, a refusal past no room 1 or 2, no room with
+        // the cut rectangle fitted 0 or 1 (the high end's), no room without it 0
+        eprintln!(
+            "P28A {land_use:?}: asks {}, no room before any fit {}, no room after the fit {}, \
+             a lot at the low end {}, at the high end {}, refused after a clip {}; clips {} to {}",
+            n[0],
+            n[1],
+            n[2],
+            n[3],
+            n[4],
+            n[5],
+            n[3] + 2 * n[4] + n[5],
+            n[3] + 2 * n[4] + 2 * n[5] + n[2]
+        );
+    }
+}
