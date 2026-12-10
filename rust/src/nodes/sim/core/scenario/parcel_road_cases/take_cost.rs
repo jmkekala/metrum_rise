@@ -32,8 +32,18 @@ fn products(core: &mut SimCore) -> u64 {
 }
 
 // Buildings on parcels in blocks away from the house block's streets: the town's background,
-// which the stroke's neighbourhood does not reach.
+// which the stroke's neighbourhood does not reach. The block at (100, 100), the grid's far
+// corner, zoned for shops and its two tries are round B2's (`PARCEL-23`): with the grid's outer
+// bends street corners the house block holds seven parcel houses (six before), the town eight
+// buildings, and the two shop blocks beside it take seven, so the grown town keeps its premise
+// (twice the buildings) with them. (A factory on the industry block at (0, 0) would not do: its
+// entrance is within the reach of the stroke's split edges, so the commit derives it again.)
 fn background(core: &mut SimCore) -> usize {
+    use crate::simulation::parcels::book::tests::fill;
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    fill(core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
+    core.adopt_pending_cell_lots();
     let mut placed = 0;
     for (key, (asset, at)) in [
         (KIOSK, (100.0, -100.0)),
@@ -45,6 +55,8 @@ fn background(core: &mut SimCore) -> usize {
         (KIOSK, (100.0, -100.0)),
         (PHARMACY, (100.0, 0.0)),
         (KIOSK, (100.0, 0.0)),
+        (KIOSK, (100.0, 100.0)),
+        (BARBER, (100.0, 100.0)),
     ]
     .into_iter()
     .enumerate()
@@ -149,10 +161,14 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // still give the same bytes. Round P13u recorded them again: the house block's corner parcels
 // at the grid's outer bends (built parcels 3 and 5: a frontage run round the bend, which turns)
 // stand along one street, on its edge of 24.8 m and 25.5 m, where the run's chord stood them
-// tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`).
+// tilted (P13s's were `2820c67e528daf57`, `a47708abdc1fcfe7` and `d784c7431018b7f6`). Round
+// B2 (`PARCEL-23`, a tight turn parts the street side) recorded them again: the grid's outer
+// bends are street corners, so the house block is cut otherwise and holds seven parcel houses
+// (six before; P13u's were `0148ff2ad8b685b1`, `0e4029f7c8d6b7b5` and `d9784dd136d20711`); the
+// two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x0148ff2ad8b685b1, 0xd9784dd136d20711),
-    ("widening", 0x0e4029f7c8d6b7b5, 0xd9784dd136d20711),
+    ("stroke", 0xbbcceefb561c6f85, 0x5c7e8b7a7aa0ed5c),
+    ("widening", 0x3ad6fd8d0b81f260, 0x5c7e8b7a7aa0ed5c),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

@@ -355,9 +355,9 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a ring road alone",
             [0, 1, 0, 0],
-            [(27, 28), (28, 28), (25, 25)],
+            [(26, 27), (28, 28), (24, 24)],
         ),
-        ("a grid town", [4, 0, 0, 0], [(34, 34), (32, 32), (29, 29)]),
+        ("a grid town", [4, 0, 0, 0], [(32, 32), (32, 32), (27, 27)]),
         (
             "a block of 400 m",
             [0, 0, 1, 2],
@@ -366,7 +366,7 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a ring road and a road in a block",
             [0, 4, 0, 0],
-            [(114, 114), (125, 125), (103, 103)],
+            [(115, 115), (121, 121), (101, 101)],
         ),
         (
             "two roads in a block",
@@ -387,7 +387,7 @@ fn every_block_of_the_layouts_through_the_reach_rule() {
         (
             "a roundabout beside a block",
             [0, 1, 0, 0],
-            [(26, 26), (25, 25), (23, 23)],
+            [(26, 26), (24, 24), (23, 23)],
         ),
         (
             "a town with bends",

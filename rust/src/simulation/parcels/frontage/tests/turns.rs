@@ -4,9 +4,9 @@
 //! `PARCEL-23`, `docs/parcels.md` 20.30): the block maker's blocks of the save's road graph,
 //! zoned by the save's lines as the game zones them (20.2), and cut. Where the review's fixture
 //! (`review.rs`) holds the blocks as the save's block maker made them, this town is made by the
-//! block maker under test, so a rule of the block maker (round B's tight turn, built and not
-//! landed, 20.30) shows in it. The roads are a file of `blocks::bench::CityRoads` (each real by
-//! its bits) and the lines the save's rows, both written from a copy of the save.
+//! block maker under test, so a rule of the block maker (a tight turn parts a street side,
+//! 3.9) shows in it. The roads are a file of `blocks::bench::CityRoads` (each real by its bits)
+//! and the lines the save's rows, both written from a copy of the save.
 
 use super::review::{Measures, measure};
 use super::*;
@@ -102,11 +102,8 @@ fn parcel_at(block: &RoadBlock, cut: &FrontageCut, x: f64, z: f64) -> Option<usi
 /// bend of node 3 (row 1) and 78 degrees at the bend of node 9 (row 2), the street side round
 /// the turn is two sides, and the corner is cut as at any street corner. The 658 m2 of zoned
 /// land beside parcel 38 (the south curb's 32.8 m, x 2898.6 to 2931.4) is in a parcel, as is
-/// the land at both corners, and the town has no zoned land unused and no sliver. Fails on the
-/// block maker as landed (the 658 m2 piece is in no parcel): round B's rule mends it and was not
-/// landed (20.30), so the test waits for the round that lands fix B.
+/// the land at both corners, and the town has no zoned land unused and no sliver.
 #[test]
-#[ignore = "fix B (PARCEL-23) is not landed: round B's rule passes it, the landed block maker fails it (20.30)"]
 fn fix_b_a_tight_turn_parts_the_street_side() {
     let (_, zoned) = town_from_roads();
     assert_eq!(zoned.len(), 10, "the town's ten zoned blocks");

@@ -397,7 +397,7 @@ fn corners_between_two_roads_without_sidewalks_are_land() {
 }
 
 #[test]
-fn a_grid_of_four_blocks_runs_its_sides_round_the_outer_bends() {
+fn a_grid_of_four_blocks_turns_its_sides_at_the_outer_bends() {
     // nodes 1 to 9 at x = 0, 100, 200 and z = 0, 80, 160; the corners of the grid are bends
     let mut l = Layout::new();
     for j in 0..3 {
@@ -422,28 +422,22 @@ fn a_grid_of_four_blocks_runs_its_sides_round_the_outer_bends() {
     assert_eq!(closed.len(), 4);
     // ordered by smallest vertex: south-west, north-west, south-east, north-east
     let south_west = closed[0];
-    // the inside of the bend is rounded, and the west curb's last 2 cm before it are thinned
-    // into the chord
-    assert_eq!(south_west.input.outline[0], [5_000, 73_000]);
-    assert_eq!(south_west.input.outline[1], [5_020, 6_715]);
-    // Three curb returns (at the two T junctions and the crossing) and three sides: the bend
-    // at node 1 is no street corner, so one side runs from the T at node 4 down the west
-    // street, round the bend and along the south street to the T at node 2.
-    assert_eq!(south_west.input.sides.len(), 3);
-    assert_eq!(kinds(south_west), "s5 c4 s1 c4 s1 c4");
-    let round = side(south_west, key(4, Role::Start, 0));
-    assert_eq!(round.end_key, key(2, Role::End, 0));
-    assert_eq!(
-        side(south_west, key(2, Role::Start, 0)).end_key,
-        key(5, Role::End, 0)
-    );
-    assert_eq!(
-        side(south_west, key(5, Role::Start, 0)).end_key,
-        key(4, Role::End, 0)
-    );
+    // The bend at node 1 turns 90 degrees: a street corner (section 3.9, "A tight turn", round
+    // B), its inside rounded as a curb return. Four curb returns (the bend, the two T
+    // junctions and the crossing) and four sides, as a block of four streets: the west street
+    // from the T at node 4 down to the bend, the south street from the bend to the T at node
+    // 2. Before round B the bend was no corner, and one side ran round it from node 4 to
+    // node 2.
+    assert_eq!(south_west.input.outline[0], [5_000, 7_000]);
+    assert_eq!(south_west.input.outline[1], [5_081, 6_437]);
+    assert_eq!(south_west.input.sides.len(), 4);
+    assert_eq!(kinds(south_west), "c4 s1 c4 s1 c4 s1 c4 s1");
+    for (from, to) in [(4, 1), (1, 2), (2, 5), (5, 4)] {
+        assert_eq!(side(south_west, key(from, Role::Start, 0)).end_key, key(to, Role::End, 0));
+    }
     for block in &closed {
-        assert_eq!(block.input.sides.len(), 3);
-        assert_eq!(block.input.outline.len(), 19);
+        assert_eq!(block.input.sides.len(), 4);
+        assert_eq!(block.input.outline.len(), 20);
     }
     // four blocks, four keys
     let mut keys: Vec<u64> = closed.iter().map(|b| b.input.key).collect();
@@ -685,4 +679,183 @@ fn a_roundabouts_island_is_no_block() {
     check(&blocks);
     assert_eq!(causes(&blocks), []);
     assert_eq!(closed_blocks(&blocks).len(), 0);
+}
+
+// The block of four streets with its south street kinked at node [30] (60, -`dip`): the road
+// turns there by `2 atan(dip / 60)` towards the block. With `side_street`, node [32] stands
+// half way from [10] to [30] and a street leaves it south to [33] (30, -60), on the far
+// side of the road. With `reversed`, the roads are given in the opposite order and each drawn
+// the other way.
+fn kinked(dip: f32, side_street: bool, reversed: bool) -> Layout {
+    let mut l = Layout::new();
+    let mut nodes = vec![
+        (10, 0.0, 0.0),
+        (11, 120.0, 0.0),
+        (13, 0.0, 80.0),
+        (14, 120.0, 80.0),
+        (20, -60.0, 0.0),
+        (21, 180.0, 0.0),
+        (22, -60.0, 80.0),
+        (23, 180.0, 80.0),
+        (24, 0.0, -60.0),
+        (25, 0.0, 140.0),
+        (26, 120.0, -60.0),
+        (27, 120.0, 140.0),
+        (30, 60.0, -dip),
+    ];
+    let mut roads = OUTER.to_vec();
+    if side_street {
+        nodes.extend([(32, 30.0, -dip / 2.0), (33, 30.0, -60.0)]);
+        roads.extend([(10, 32), (32, 30), (32, 33)]);
+    } else {
+        roads.push((10, 30));
+    }
+    roads.push((30, 11));
+    for (id, x, z) in nodes {
+        l.node(id, x, z);
+    }
+    if reversed {
+        roads.reverse();
+    }
+    for (a, b) in roads {
+        if reversed {
+            l.road(b, a);
+        } else {
+            l.road(a, b);
+        }
+    }
+    l
+}
+
+// The south sides of the kinked block, as (start key, end key), in the block's order.
+fn south_sides(block: &RoadBlock) -> Vec<(u64, u64)> {
+    let ends = [key(10, Role::Start, 0), key(30, Role::Start, 0)];
+    (block.input.sides.iter())
+        .filter(|s| ends.contains(&s.start_key))
+        .map(|s| (s.start_key, s.end_key))
+        .collect()
+}
+
+/// Section 3.9, "A tight turn" (round B, `PARCEL-23`): where the road turns by more than 45
+/// degrees at a bend towards the block, the bend's sector is a curb return and the side ends
+/// and starts again at the bend's node, keyed as at any street corner; a turn of 45 degrees or
+/// less leaves one side round the bend.
+#[test]
+fn a_tight_turn_parts_the_street_side_and_a_gentle_one_does_not() {
+    // 50 and 40 degrees
+    for (dip, tight) in [(27.98, true), (21.84, false)] {
+        let blocks = kinked(dip, false, false).blocks();
+        assert_eq!(causes(&blocks), []);
+        let closed = closed_blocks(&blocks);
+        assert_eq!(closed.len(), 1, "{dip}");
+        let block = closed[0];
+        let want = if tight {
+            vec![
+                (key(10, Role::Start, 0), key(30, Role::End, 0)),
+                (key(30, Role::Start, 0), key(11, Role::End, 0)),
+            ]
+        } else {
+            vec![(key(10, Role::Start, 0), key(11, Role::End, 0))]
+        };
+        assert_eq!(south_sides(block), want, "{dip}");
+        assert_eq!(block.input.sides.len(), 4 + usize::from(tight), "{dip}");
+        let returns = (block.input.edge_kind.iter())
+            .filter(|&&k| k == EdgeKind::CurbReturn)
+            .count();
+        // the four corners' returns, and the bend's when it is tight
+        assert_eq!(returns > 16, tight, "{dip}: {}", kinds(block));
+        assert_eq!(block.input.key, block_key(block));
+    }
+}
+
+// A block's key and its sides' (start key, end key, dead end), the sides sorted.
+type BlockKeys = (u64, Vec<(u64, u64, bool)>);
+
+// The keys of `blocks`, in key order.
+fn sorted_keys<'a>(blocks: impl IntoIterator<Item = &'a RoadBlock>) -> Vec<BlockKeys> {
+    let mut keys: Vec<BlockKeys> = (blocks.into_iter())
+        .map(|b| {
+            let mut sides: Vec<(u64, u64, bool)> = (b.input.sides.iter())
+                .map(|s| (s.start_key, s.end_key, s.dead_end))
+                .collect();
+            sides.sort_unstable();
+            (b.input.key, sides)
+        })
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// The two sides of a tight turn do not depend on the order the roads were drawn in or the
+/// way each was drawn (the keys: a slanted road drawn the other way may round its curb's
+/// vertices to other millimetres, at the branch point too), nor on the order of the chains
+/// (where each loop's walk begins: the blocks whole).
+#[test]
+fn a_tight_turns_sides_do_not_depend_on_the_order_of_roads_or_chains() {
+    let want = kinked(27.98, false, false).blocks();
+    // each closed block's key and its sides' keys, in key order (the blocks are ordered by their
+    // least vertex and the sides by their first vertex, which a millimetre can move); the large
+    // land round the layout is left out: with every road drawn the other way one of its parts
+    // pairs its side ends otherwise, at the branch point too (round B, 20.30; `PARCEL-32`)
+    let keys = |blocks: &RoadBlocks| sorted_keys(closed_blocks(blocks));
+    let reversed = kinked(27.98, false, true).blocks();
+    assert_eq!(keys(&reversed), keys(&want));
+    assert_eq!(south_sides(closed_blocks(&want)[0]).len(), 2);
+    let mut l = kinked(27.98, false, false);
+    finalize(&mut l.graph);
+    let roadbed = compiled(&l.graph);
+    let mut defects = Vec::new();
+    let mut gathered = super::super::chains::gather(&l.graph, &roadbed, &mut defects);
+    assert!(defects.is_empty());
+    let mut r = Rng::for_case(0xB2_C5, 0);
+    for _ in 0..8 {
+        for i in (1..gathered.chains.len()).rev() {
+            gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
+        }
+        let got = super::super::blocks_of_chains(&gathered, &world(), Vec::new());
+        assert_eq!(got, want);
+    }
+}
+
+/// An edit on the road away from a tight turn (a street leaving the kinked road on its far
+/// side, half way between [10] and the turn) changes neither side's keys, nor the block, nor its
+/// parcels.
+#[test]
+fn an_edit_away_from_a_tight_turn_keeps_its_sides_and_parcels() {
+    use super::super::super::types::Profile;
+    use super::super::split_road_block;
+    let before = kinked(27.98, false, false).blocks();
+    let after = kinked(27.98, true, false).blocks();
+    assert_eq!(causes(&after), []);
+    let (was, is) = (closed_blocks(&before), closed_blocks(&after));
+    assert_eq!((was.len(), is.len()), (1, 1));
+    assert_eq!(south_sides(is[0]), south_sides(was[0]));
+    assert_eq!(is[0], was[0]);
+    for profile in [Profile::HOUSES, Profile::INDUSTRY] {
+        assert_eq!(
+            split_road_block(is[0], &profile),
+            split_road_block(was[0], &profile)
+        );
+    }
+}
+
+/// Round B2 (`PARCEL-32`, `docs/parcels.md` 20.30): every block of the kinked layout, the large
+/// land round it included, has the same key and the same sides (start key, end key, dead end)
+/// with every road drawn the other way and the roads in the opposite order. Fails on the block
+/// maker with and without the tight turn's rule: one part of the large land pairs its side ends'
+/// keys otherwise (the same start keys and end keys, joined differently), so a side's keys, and
+/// the parcels keyed from them, depend on the way its roads were drawn.
+#[test]
+#[ignore = "PARCEL-32: a large land part's sides pair their end keys by the way its roads were drawn"]
+fn every_blocks_sides_do_not_depend_on_the_way_its_roads_were_drawn() {
+    let keys = |blocks: &RoadBlocks| sorted_keys(&blocks.blocks);
+    for dip in [27.98, 21.84] {
+        let (drawn, turned) = (
+            kinked(dip, false, false).blocks(),
+            kinked(dip, false, true).blocks(),
+        );
+        let (a, b) = (keys(&drawn), keys(&turned));
+        let differing: Vec<_> = (a.iter().zip(&b)).filter(|(x, y)| x != y).collect();
+        assert!(a == b, "{dip}: {} blocks, differing {differing:?}", a.len());
+    }
 }
