@@ -8,6 +8,11 @@
 //! that keeps it raw) and a verbatim copy of the sidecar under the pack's `model_sources/`, so
 //! a test proves every manifest is the draft of its facts. Never writes beside the model.
 //! Runs once per command: O(file bytes) to hash and copy.
+//!
+//! **Yard props** (`PARCEL-13` round P13x, section 21.33): `metrum-asset yard-draft` drafts a
+//! model of a back yard (a grill shelter, a playhouse, a swing, a trampoline) the same way, as
+//! `prop.yard.<model>` with its `[prop.yard]` from the facts' footprint, variants and cutout. The
+//! facts state no front, so the command says which models have one (`--front`).
 
 use super::sidecar::{Facts, SidecarLine};
 use serde_json::{Value, json};
@@ -16,6 +21,8 @@ use std::path::{Path, PathBuf};
 
 /// The asset id prefix of a drafted line piece.
 pub(crate) const ID_PREFIX: &str = "prop.boundary.";
+/// The asset id prefix of a drafted yard prop (round P13x).
+pub(crate) const YARD_PREFIX: &str = "prop.yard.";
 /// The tiers' camera bands, metres: the nearest from 0, each to the next's start, the last
 /// open. A first set for a 2.5 m piece; the renderer's round owns them.
 const TIER_STARTS_M: [f32; 4] = [0.0, 30.0, 100.0, 300.0];
@@ -64,38 +71,10 @@ pub(crate) fn line_toml(facts: &Facts, family: Option<&str>) -> Result<String, S
         ));
     }
     let family = family.unwrap_or_else(|| family_of_name(&facts.name));
-    let (min, max) = (facts.bounds.min, facts.bounds.max);
     let mut t = String::new();
     let w = &mut t;
-    let _ = writeln!(w, "asset_id = \"{ID_PREFIX}{}\"", facts.name);
-    let _ = writeln!(w, "display_name = \"{}\"", display(&facts.name));
-    let _ = writeln!(w, "tags = [\"fence\", \"{family}\", \"{}\"]", line.role);
-    for (i, lod) in facts.lods.iter().enumerate() {
-        let _ = writeln!(w, "\n[[lods]]\nfile = \"{}\"", lod.file);
-        let _ = writeln!(
-            w,
-            "distance_min_m = {}",
-            num(TIER_STARTS_M[i.min(3)].into())
-        );
-        if let Some(next) = TIER_STARTS_M
-            .get(i + 1)
-            .filter(|_| i + 1 < facts.lods.len())
-        {
-            let _ = writeln!(w, "distance_max_m = {}", num((*next).into()));
-        }
-    }
-    let _ = writeln!(w, "\n[prop]\ncategory = \"boundary\"");
-    let _ = writeln!(
-        w,
-        "bounding_size_m = [{}, {}, {}]",
-        num(max[0] - min[0]),
-        num(max[1] - min[1]),
-        num(max[2] - min[2])
-    );
-    let _ = writeln!(
-        w,
-        "snap_mode = \"free\"\nterrain_behavior = \"conform_to_surface\""
-    );
+    let tags = format!("\"fence\", \"{family}\", \"{}\"", line.role);
+    head(w, facts, ID_PREFIX, &tags, "boundary");
     let _ = writeln!(
         w,
         "\n[prop.line]\nfamily = \"{family}\"\nrole = \"{}\"",
@@ -110,15 +89,7 @@ pub(crate) fn line_toml(facts: &Facts, family: Option<&str>) -> Result<String, S
     );
     let _ = writeln!(w, "shear_max = {}", num(line.shear_max));
     let _ = writeln!(w, "post_diameter_m = {}", num(line.post_diameter_m));
-    // the default variant first, then the others in the facts' order
-    let mut variants: Vec<&str> = vec![facts.default_variant.as_str()];
-    variants.extend(
-        (facts.variants.iter())
-            .map(|v| v.id.as_str())
-            .filter(|id| *id != facts.default_variant),
-    );
-    let quoted: Vec<String> = variants.iter().map(|v| format!("\"{v}\"")).collect();
-    let _ = writeln!(w, "variants = [{}]", quoted.join(", "));
+    let _ = writeln!(w, "variants = {}", variants(facts));
     if let Some(gate) = &line.gate {
         let hand = match gate.leaf_side.as_str() {
             "+x" => "right",
@@ -129,17 +100,96 @@ pub(crate) fn line_toml(facts: &Facts, family: Option<&str>) -> Result<String, S
         let _ = writeln!(w, "\n[prop.line.gate]\nopening_m = {}", num(gate.opening_m));
         let _ = writeln!(w, "hand = \"{hand}\"\npark_m = {}", num(park));
     }
+    cutout(w, facts, "[prop.line.cutout]");
+    // the manifest must read back as a valid line piece
+    t.parse::<crate::assets::AssetManifest>()
+        .map_err(|e| format!("{}: the drafted manifest is refused: {e}", facts.name))?;
+    Ok(t)
+}
+
+// The manifest's head: the id, the name, the tags, the tiers and the `[prop]` block.
+fn head(w: &mut String, facts: &Facts, prefix: &str, tags: &str, category: &str) {
+    let (min, max) = (facts.bounds.min, facts.bounds.max);
+    let _ = writeln!(w, "asset_id = \"{prefix}{}\"", facts.name);
+    let _ = writeln!(w, "display_name = \"{}\"", display(&facts.name));
+    let _ = writeln!(w, "tags = [{tags}]");
+    for (i, lod) in facts.lods.iter().enumerate() {
+        let _ = writeln!(w, "\n[[lods]]\nfile = \"{}\"", lod.file);
+        let _ = writeln!(
+            w,
+            "distance_min_m = {}",
+            num(TIER_STARTS_M[i.min(3)].into())
+        );
+        if let Some(next) = TIER_STARTS_M
+            .get(i + 1)
+            .filter(|_| i + 1 < facts.lods.len())
+        {
+            let _ = writeln!(w, "distance_max_m = {}", num((*next).into()));
+        }
+    }
+    let _ = writeln!(w, "\n[prop]\ncategory = \"{category}\"");
+    let _ = writeln!(
+        w,
+        "bounding_size_m = [{}, {}, {}]",
+        num(max[0] - min[0]),
+        num(max[1] - min[1]),
+        num(max[2] - min[2])
+    );
+    let _ = writeln!(
+        w,
+        "snap_mode = \"free\"\nterrain_behavior = \"conform_to_surface\""
+    );
+}
+
+// The variants as a TOML array: the default first, then the others in the facts' order.
+fn variants(facts: &Facts) -> String {
+    let mut variants: Vec<&str> = vec![facts.default_variant.as_str()];
+    variants.extend(
+        (facts.variants.iter())
+            .map(|v| v.id.as_str())
+            .filter(|id| *id != facts.default_variant),
+    );
+    let quoted: Vec<String> = variants.iter().map(|v| format!("\"{v}\"")).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+// The cutout's block under `table`, when the facts hold one.
+fn cutout(w: &mut String, facts: &Facts, table: &str) {
     if let Some(cutout) = &facts.cutout {
-        let _ = writeln!(w, "\n[prop.line.cutout]\nfile = \"{}\"", cutout.file);
+        let _ = writeln!(w, "\n{table}\nfile = \"{}\"", cutout.file);
         let _ = writeln!(w, "alpha_cutoff = {}", num(cutout.alpha_cutoff));
         let _ = writeln!(w, "coverage = {}", num(cutout.coverage));
         let pair = |p: [f64; 2]| format!("[{}, {}]", num(p[0]), num(p[1]));
         let _ = writeln!(w, "texels_per_m = {}", pair(cutout.texels_per_m));
         let _ = writeln!(w, "cell_m = {}", pair(cutout.cell_m));
     }
-    // the manifest must read back as a valid line piece
-    t.parse::<crate::assets::AssetManifest>()
+}
+
+/// The `asset.toml` the draft writes for a yard prop's `facts` (round P13x): `prop.yard.<model>`
+/// with its `[prop.yard]` (the facts' footprint, `front` as the command says, the variants with
+/// the default first) and the cutout as `[prop.yard.cutout]`. Refused for facts with a line
+/// block, without a footprint, or whose manifest is not a valid yard prop (4 m at most along
+/// every axis). O(the facts).
+pub(crate) fn yard_toml(facts: &Facts, front: bool) -> Result<String, String> {
+    if facts.line.is_some() {
+        return Err(format!("{}: the facts hold a line block (line-draft)", facts.name));
+    }
+    let mut t = String::new();
+    let w = &mut t;
+    head(w, facts, YARD_PREFIX, "\"yard\"", "yard");
+    let points: Vec<String> = (facts.footprint.iter())
+        .map(|p| format!("[{}, {}]", num(p[0]), num(p[1])))
+        .collect();
+    let _ = writeln!(w, "\n[prop.yard]\nfootprint = [{}]", points.join(", "));
+    let _ = writeln!(w, "front = {front}");
+    let _ = writeln!(w, "variants = {}", variants(facts));
+    cutout(w, facts, "[prop.yard.cutout]");
+    let manifest = t
+        .parse::<crate::assets::AssetManifest>()
         .map_err(|e| format!("{}: the drafted manifest is refused: {e}", facts.name))?;
+    if manifest.prop_yard().is_none() {
+        return Err(format!("{}: the drafted manifest holds no [prop.yard]", facts.name));
+    }
     Ok(t)
 }
 
@@ -170,14 +220,23 @@ fn asset_files(facts: &Facts) -> Vec<&str> {
     export.iter().map(|(file, _)| *file).collect()
 }
 
-/// Drafts the line piece of `sidecar` into the pack folder `pack` (`assets/<id>/` and
-/// `model_sources/<model>.model.json`), or only reports with `dry_run`. Refused when the
-/// facts are not a clean line piece's or a listed file's hash differs. Returns the report
-/// line: the asset id, its role and the files. O(file bytes).
+/// What a draft makes of a model's facts.
+pub(crate) enum DraftKind<'a> {
+    /// A line piece (`line-draft`), of the family named or its name's first word.
+    Line(Option<&'a str>),
+    /// A yard prop (`yard-draft`, round P13x), with a front or not.
+    Yard(bool),
+}
+
+/// Drafts the line piece or yard prop of `sidecar` into the pack folder `pack`
+/// (`assets/<id>/` and `model_sources/<model>.model.json`), or only reports with `dry_run`.
+/// Refused when the facts are not a clean piece's of that kind or a listed file's hash
+/// differs. Returns the report line: the asset id, its role (a yard prop's: `yard`) and the
+/// files. O(file bytes).
 pub(crate) fn draft(
     sidecar: &Path,
     pack: &Path,
-    family: Option<&str>,
+    kind: DraftKind<'_>,
     dry_run: bool,
 ) -> Result<Value, String> {
     let text = std::fs::read_to_string(sidecar)
@@ -190,8 +249,11 @@ pub(crate) fn draft(
     }
     let export = sidecar.parent().ok_or("the sidecar has no folder")?;
     facts.verify_files(export)?;
-    let toml = line_toml(&facts, family)?;
-    let id = format!("{ID_PREFIX}{}", facts.name);
+    let (toml, prefix) = match kind {
+        DraftKind::Line(family) => (line_toml(&facts, family)?, ID_PREFIX),
+        DraftKind::Yard(front) => (yard_toml(&facts, front)?, YARD_PREFIX),
+    };
+    let id = format!("{prefix}{}", facts.name);
     let files = asset_files(&facts);
     if !dry_run {
         let dir = pack.join("assets").join(&id);
@@ -211,7 +273,7 @@ pub(crate) fn draft(
         std::fs::write(sources.join(format!("{}.model.json", facts.name)), &text)
             .map_err(|e| e.to_string())?;
     }
-    let role = facts.line.as_ref().map_or("", |l| l.role.as_str());
+    let role = facts.line.as_ref().map_or("yard", |l| l.role.as_str());
     Ok(json!({"asset": id, "role": role, "files": files, "written": !dry_run}))
 }
 
@@ -258,5 +320,39 @@ mod tests {
         );
         assert_eq!(family.post_radius_mm, 33);
         assert_eq!(family.gates.len(), 4);
+    }
+
+    /// Bar P13x-1: every manifest of the yard props' test pack is the draft of the facts kept
+    /// beside it (`model_sources/`, `yard-draft`), the grill shelter and the playhouse drafted
+    /// with a front (`--front`: the facts state none), and every one a valid yard prop. Facts
+    /// with a line block are not a yard prop's.
+    #[test]
+    fn the_yard_pack_is_the_draft_of_its_facts() {
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/yard-props");
+        let mut sources: Vec<PathBuf> = std::fs::read_dir(pack.join("model_sources"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        sources.sort();
+        assert_eq!(sources.len(), 4);
+        let read = |path: &Path| {
+            Facts::from_value(serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
+                .unwrap()
+        };
+        for path in &sources {
+            let facts = read(path);
+            let front = matches!(facts.name.as_str(), "grillikatos" | "leikkimokki");
+            let toml = yard_toml(&facts, front).unwrap();
+            let id = format!("{YARD_PREFIX}{}", facts.name);
+            let written =
+                std::fs::read_to_string(pack.join("assets").join(&id).join("asset.toml")).unwrap();
+            assert_eq!(written, toml, "{id}");
+            let manifest = toml.parse::<crate::assets::AssetManifest>().unwrap();
+            let yard = manifest.prop_yard().unwrap();
+            assert_eq!(yard.cutout.is_some(), facts.name == "trampoliini", "{id}");
+        }
+        let fence = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../godot/tests/mods/verkkoaita-fence/model_sources/verkkoaita_post.model.json");
+        assert!(yard_toml(&read(&fence), false).is_err());
     }
 }

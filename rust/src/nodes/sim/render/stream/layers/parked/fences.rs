@@ -32,6 +32,13 @@ pub(crate) const FENCE_SPARE_LIMIT: usize = 1_024;
 /// 60 degree view, its chain link a veil of 18 % and its tubes a tenth of a pixel; beyond it the
 /// batches are dropped unseen and the last tier's material draws no instance.
 pub(crate) const FENCE_DRAW_DISTANCE_M: f32 = 500.0;
+/// How far the layer draws, metres: the yard props' far cut (round P13x), where a prop of the
+/// greatest size a yard prop may have (`YARD_PROP_MAX_M`, 4 m) covers 2 pixels on a 1080-line,
+/// 60 degree view. A fence's batches still end at [`FENCE_DRAW_DISTANCE_M`], its bands' end.
+pub(crate) const LOT_LAYER_DRAW_DISTANCE_M: f32 =
+    crate::assets::asset::YARD_PROP_MAX_M * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS;
+/// The pixels a yard prop's greatest extent covers where it is drawn no more (round P13x).
+pub(crate) const YARD_LAST_PIXELS: f32 = 2.0;
 /// Tiers a piece is drawn in.
 pub(crate) const FENCE_TIERS: u32 = 4;
 /// Variants a piece's buckets leave room for.
@@ -147,15 +154,86 @@ pub(crate) struct FenceCataloguePiece {
     /// spans (its cell times the texels a metre, the larger of the two axes) and the alpha
     /// cutoff; `None` for a piece without chain link.
     pub(crate) cutout: Option<[f32; 3]>,
+    /// Where its last tier ends, metres of camera distance: [`FENCE_DRAW_DISTANCE_M`] for a
+    /// fence's piece, [`yard_prop_end`] for a yard prop's.
+    pub(crate) end: f32,
 }
 
-/// The registered fence family's pieces as the renderer loads them, by code; empty when no
-/// family is registered (`AssetRegistry::fence_family`), and nothing is drawn. The post's tiers
-/// start by its diameter, every other piece's by the bay's frame depth (`bounding_size_m`'s
-/// depth). O(pieces).
+/// The camera distances, metres, at which a yard prop's tiers start (round P13x), of a prop whose
+/// greatest extent is `size_m` with `tiers` tiers: 0, then where it covers the building props'
+/// switch pixels (`lod_policy::switch_pixels`: 512, 256, ...), as a building's tiers. O(1).
+pub(crate) fn yard_tier_starts(size_m: f32, tiers: usize) -> Vec<f32> {
+    use crate::assets::lod_policy::{LodQuality, switch_pixels};
+    let mut starts = vec![0.0];
+    for k in 0..tiers.saturating_sub(1) {
+        starts.push(size_m * FENCE_PIXELS_PER_M_AT_1M / switch_pixels(k, LodQuality::Balanced));
+    }
+    starts
+}
+
+/// Where a yard prop of greatest extent `size_m` is drawn no more (round P13x): it covers
+/// [`YARD_LAST_PIXELS`] there. O(1).
+pub(crate) fn yard_prop_end(size_m: f32) -> f32 {
+    size_m * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS
+}
+
+// The registered yard props as pieces, by code (`lot_fences.rs` `YARD_PIECE_BASE` plus the
+// prop's index in the registry's yard props), appended to `pieces`. O(yard props).
+fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCataloguePiece>) {
+    let base = crate::nodes::sim::core::lot_fences::YARD_PIECE_BASE as u32;
+    for (index, id) in registry.yard_prop_ids().enumerate() {
+        let Some(entry) = registry.get(id) else {
+            continue;
+        };
+        let manifest = &entry.manifest;
+        let (Some(prop), Some(yard)) = (manifest.prop.as_ref(), manifest.prop_yard()) else {
+            continue;
+        };
+        let size = prop.bounding_size_m.iter().fold(0.0f32, |m, &v| m.max(v));
+        let lods = lod_files(entry);
+        let cutout = yard.cutout.as_ref().map(cutout_facts);
+        pieces.push(FenceCataloguePiece {
+            code: base + index as u32,
+            asset: id.to_string(),
+            dir: entry.asset_dir.clone(),
+            starts: yard_tier_starts(size, lods.len().min(FENCE_TIERS as usize)),
+            lods,
+            variants: yard.variants.clone(),
+            cutout,
+            end: yard_prop_end(size),
+        });
+    }
+}
+
+// An asset's tiers' model files, joined to its folder.
+fn lod_files(entry: &crate::assets::AssetEntry) -> Vec<String> {
+    (entry.manifest.lods.iter())
+        .map(|lod| {
+            std::path::Path::new(&entry.asset_dir)
+                .join(&lod.file)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
+}
+
+// A cutout's facts as the renderer reads them: its coverage, the texels a cell spans (the larger
+// of the two axes) and the alpha cutoff.
+fn cutout_facts(cut: &crate::assets::asset::LineCutout) -> [f32; 3] {
+    let texels = (cut.cell_m[0] * cut.texels_per_m[0]).max(cut.cell_m[1] * cut.texels_per_m[1]);
+    [cut.coverage, texels, cut.alpha_cutoff]
+}
+
+/// The registered fence family's pieces as the renderer loads them, by code, then the
+/// registered yard props' (round P13x, [`yard_tier_starts`]); empty when neither is registered
+/// (`AssetRegistry::fence_family`, `AssetRegistry::yard_prop_ids`), and nothing is drawn. The
+/// post's tiers start by its diameter, every other fence piece's by the bay's frame depth
+/// (`bounding_size_m`'s depth). O(pieces).
 pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<FenceCataloguePiece> {
+    let mut pieces = Vec::new();
+    yard_pieces(registry, &mut pieces);
     let Some(family) = registry.fence_family() else {
-        return Vec::new();
+        return pieces;
     };
     let ids = [&family.post, &family.bay, &family.half]
         .into_iter()
@@ -165,7 +243,7 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
         Some(manifest.prop.as_ref()?.bounding_size_m[2])
     };
     let frame = depth(&family.bay).unwrap_or(0.04);
-    let mut pieces = Vec::new();
+    let mut fence = Vec::new();
     for (code, id) in ids.enumerate() {
         let Some(entry) = registry.get(id) else {
             continue;
@@ -175,19 +253,9 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
             continue;
         };
         let member = if code == 0 { line.post_diameter_m } else { frame };
-        let lods: Vec<String> = (manifest.lods.iter())
-            .map(|lod| {
-                std::path::Path::new(&entry.asset_dir)
-                    .join(&lod.file)
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        let cutout = line.cutout.as_ref().map(|cut| {
-            let texels = (cut.cell_m[0] * cut.texels_per_m[0]).max(cut.cell_m[1] * cut.texels_per_m[1]);
-            [cut.coverage, texels, cut.alpha_cutoff]
-        });
-        pieces.push(FenceCataloguePiece {
+        let lods = lod_files(entry);
+        let cutout = line.cutout.as_ref().map(cutout_facts);
+        fence.push(FenceCataloguePiece {
             code: code as u32,
             asset: id.clone(),
             dir: entry.asset_dir.clone(),
@@ -195,9 +263,11 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
             lods,
             variants: line.variants.clone(),
             cutout,
+            end: FENCE_DRAW_DISTANCE_M,
         });
     }
-    pieces
+    fence.append(&mut pieces);
+    fence
 }
 
 #[cfg(test)]
@@ -276,6 +346,130 @@ mod tests {
             }
         }
         assert!((pieces[0].starts[3] - 30.87).abs() < 0.01 && (pieces[1].starts[3] - 19.83).abs() < 0.01);
+    }
+
+    /// Bar P13x-6: the yard props' catalogue, after the fence's pieces: codes 16 to 19 in the
+    /// registry's order, each prop's tiers starting where it covers 512 and 256 pixels and its
+    /// last ending where it covers 2 (the grill shelter, 3 m: 5.48 m, 10.96 m and 1,403 m), the
+    /// trampoline's net with its cutout's facts.
+    #[test]
+    fn the_yard_props_join_the_catalogue_after_the_fence() {
+        let mut registry = crate::assets::AssetRegistry::default();
+        for pack in ["yard-props", "verkkoaita-fence"] {
+            let dir = format!("{}/../godot/tests/mods/{pack}/assets", env!("CARGO_MANIFEST_DIR"));
+            for folder in std::fs::read_dir(dir).unwrap() {
+                let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
+                registry.register(pack, text.parse().unwrap(), "yard".into());
+            }
+        }
+        let pieces = fence_catalogue(&registry);
+        let codes: Vec<u32> = pieces.iter().map(|p| p.code).collect();
+        assert_eq!(codes, [0, 1, 2, 3, 4, 5, 6, 16, 17, 18, 19]);
+        let grill = &pieces[7];
+        assert!(grill.asset.ends_with("grillikatos"));
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert_eq!(grill.starts.len(), 3);
+        assert!(near(grill.starts[1], 5.48) && near(grill.starts[2], 10.96), "{:?}", grill.starts);
+        assert!(near(grill.end, 1_402.96), "{}", grill.end);
+        assert!(pieces[..7].iter().all(|p| p.end == FENCE_DRAW_DISTANCE_M));
+        assert!(pieces[7..].iter().all(|p| p.end <= LOT_LAYER_DRAW_DISTANCE_M));
+        assert!(near(LOT_LAYER_DRAW_DISTANCE_M, 1_870.61));
+        let cut: Vec<bool> = pieces[7..].iter().map(|p| p.cutout.is_some()).collect();
+        assert_eq!(cut, [false, false, false, true]);
+        assert_eq!(pieces[10].variants, ["green_pad", "blue_pad"]);
+    }
+
+    /// Bar P13x-6, the yard props' draw counts: 100 houses on a 10 by 10 grid (25 by 40 m),
+    /// 125 props (every fourth house two, the kinds and colours in turn) seen from above the
+    /// grid's middle at 40, 150, 700 and 1,500 m, every batch taken as in view (the worst case):
+    /// the batches whose range holds the camera's distance drawn (draw calls: their surfaces),
+    /// each submitting its every instance's triangles, each instance rasterizing its own tier's.
+    /// Recorded, with the bound that the far view draws no more than the near.
+    #[test]
+    fn a_hundred_yards_draw_counts() {
+        // the models' facts: greatest extent, triangles a tier, surfaces
+        const PROPS: [(f32, &[u64], u64); 4] = [
+            (3.0, &[642, 184, 160], 1),
+            (3.0, &[308, 196, 148], 1),
+            (2.6, &[524, 180], 1),
+            (3.72, &[620, 188], 2),
+        ];
+        let mut layer = ParkedLayer::lot_fences();
+        for (k, (size, tris, _)) in PROPS.iter().enumerate() {
+            let starts = yard_tier_starts(*size, tris.len());
+            for variant in 0..2 {
+                for tier in 0..tris.len() as u32 {
+                    let end = starts.get(tier as usize + 1).copied().unwrap_or(yard_prop_end(*size));
+                    let half = size / 2.0;
+                    let bounds = Aabb { position: [-half, 0.0, -half], size: [*size, *size, *size] };
+                    let code = 16 + k as u32;
+                    layer.register(fence_bucket(code, variant, tier), code * 16 + variant * 4 + tier, bounds,
+                        [starts[tier as usize], end], fence_cells(tier, tris.len() as u32));
+                }
+            }
+        }
+        let mut chunks: std::collections::BTreeMap<(i32, i32), Vec<f32>> = Default::default();
+        let mut n = 0usize;
+        for j in 0..10 {
+            for i in 0..10 {
+                let (x, z) = (-125.0 + 25.0 * i as f32, -200.0 + 40.0 * j as f32);
+                let key = ((x / 512.0).floor() as i32, (z / 512.0).floor() as i32);
+                for p in 0..1 + usize::from((i + j) % 4 == 0) {
+                    let code = 16.0 + (n % 4) as f32;
+                    let variant = ((n / 4) % 2) as f32;
+                    chunks.entry(key).or_default().extend_from_slice(&[
+                        1.0, 0.0, 0.0, x + 6.0 * p as f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z + 12.0, code, variant, 0.0, 0.0,
+                    ]);
+                    n += 1;
+                }
+            }
+        }
+        assert_eq!(n, 125);
+        let mut backend = Recorder::new();
+        let mut groups = FenceGroups::default();
+        for (&key, rows) in &chunks {
+            groups.split(rows, |bucket| layer.has_mesh(bucket));
+            assert!(layer.install(&mut backend, key, groups.buckets()));
+        }
+        let mut seen = Vec::new();
+        for height in [40.0f32, 150.0, 700.0, 1_500.0] {
+            let eye = [0.0, height, 0.0];
+            let (mut calls, mut batches, mut submitted, mut drawn, mut instances) = (0u64, 0u64, 0u64, 0u64, 0u64);
+            for (_, instance) in backend.visible(Scenario::Main) {
+                let multimesh = &backend.multimeshes[&instance.base];
+                let mesh = multimesh.mesh.unwrap();
+                let (k, tier) = ((mesh / 16 - 16) as usize, (mesh % 4) as usize);
+                let c = multimesh.aabb.center();
+                let d = ((c[0] - eye[0]).powi(2) + (c[1] - eye[1]).powi(2) + (c[2] - eye[2]).powi(2)).sqrt();
+                if d < instance.range[0] || d >= instance.range[1] {
+                    continue;
+                }
+                let (size, tris, surfaces) = PROPS[k];
+                let count = multimesh.visible_count.unwrap_or(multimesh.capacity) as usize;
+                calls += surfaces;
+                batches += 1;
+                submitted += count as u64 * tris[tier];
+                let starts = yard_tier_starts(size, tris.len());
+                let end = starts.get(tier + 1).copied().unwrap_or(yard_prop_end(size));
+                for pose in multimesh.rows[..count * 16].as_chunks::<16>().0 {
+                    let e = ((pose[3] - eye[0]).powi(2) + (pose[7] - eye[1]).powi(2) + (pose[11] - eye[2]).powi(2)).sqrt();
+                    if e >= starts[tier] && e < end {
+                        drawn += tris[tier];
+                        instances += 1;
+                    }
+                }
+            }
+            eprintln!(
+                "P13X budget: camera {height} m above the middle: batches {batches}, draw calls {calls}, \
+                 instances drawn {instances}, triangles submitted {submitted}, rasterized {drawn}"
+            );
+            seen.push((calls, submitted, drawn, instances));
+        }
+        // every prop drawn once from 40 to 700 m (all within its far cut); from 1,500 m only the
+        // trampolines (their far cut 1,740 m; the others' 1,216 to 1,403 m), a quarter
+        assert_eq!((seen[0].3, seen[1].3, seen[2].3), (125, 125, 125), "{seen:?}");
+        assert!(seen[3].3 > 0 && seen[3].3 <= 32, "{seen:?}");
+        assert!(seen[3].1 <= seen[0].1 && seen[3].2 <= seen[0].2, "{seen:?}");
     }
 
     // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls

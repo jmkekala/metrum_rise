@@ -63,11 +63,37 @@ pub(crate) fn asset_files(manifest: &AssetManifest, directory: &Path) -> Result<
         .into_iter()
         .map(|path| (path.to_owned(), directory.join(path)))
         .collect();
+    extras.extend(variant_albedos(manifest, directory)?);
     // Credits copied from other packs travel with the asset; see `files::working_copy`.
     if directory.join("attribution").is_dir() {
         extras.extend(files::attribution_files(directory)?);
     }
     files::plan(&models, &extras)
+}
+
+// A line piece's or a yard prop's colour variants (`PARCEL-13` rounds P13w and P13x): the
+// renderer reads `<material>_albedo_<variant>.png` beside the asset for every variant but the
+// default (`lot_fences.gd`), so each file of the folder so named for a listed variant is the
+// asset's. Sorted by name. O(folder entries x variants).
+fn variant_albedos(manifest: &AssetManifest, directory: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let Some(prop) = manifest.prop.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let variants = match (&prop.line, &prop.yard) {
+        (Some(line), _) => &line.variants,
+        (None, Some(yard)) => &yard.variants,
+        (None, None) => return Ok(Vec::new()),
+    };
+    let tails: Vec<String> = (variants.iter().skip(1)).map(|v| format!("_albedo_{v}.png")).collect();
+    let mut out = Vec::new();
+    for entry in fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name().to_string_lossy().into_owned();
+        if tails.iter().any(|tail| name.ends_with(tail.as_str())) {
+            out.push((name.clone(), directory.join(name)));
+        }
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// What a pack's share archive would contain. Paths are relative to the pack root and use `/`.

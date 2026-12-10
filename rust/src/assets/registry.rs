@@ -88,6 +88,9 @@ pub struct AssetRegistry {
     /// The qualified ids of props laid along a line (`[prop.line]`, `PARCEL-13` round P13v),
     /// sorted: the fence families' pieces ([`Self::fence_family`]).
     line_props: std::collections::BTreeSet<String>,
+    /// The qualified ids of yard props (`[prop.yard]`, `PARCEL-13` round P13x), sorted: a house's
+    /// back-yard props are drawn from them by index ([`Self::yard_kinds`]).
+    yard_props: std::collections::BTreeSet<String>,
 }
 
 /// Level-change pool key for assets outside any upgrade family.
@@ -232,6 +235,11 @@ impl AssetRegistry {
             self.line_props.insert(qid.clone());
         } else {
             self.line_props.remove(&qid);
+        }
+        if manifest.prop_yard().is_some() {
+            self.yard_props.insert(qid.clone());
+        } else {
+            self.yard_props.remove(&qid);
         }
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
@@ -474,6 +482,7 @@ impl AssetRegistry {
         self.upgrade_index.clear();
         self.unfamilied_tiers.clear();
         self.line_props.clear();
+        self.yard_props.clear();
     }
 
     /// The fence family a generated industrial plot's border is laid from (`docs/parcels.md`
@@ -499,6 +508,24 @@ impl AssetRegistry {
             .filter_map(|members| Some((members[0].0, crate::assets::family_of(members)?)))
             .min_by(|a, b| a.0.cmp(b.0))
             .map(|(_, family)| family)
+    }
+
+    /// The registered yard props (`docs/parcels.md` section 21.33, round P13x), by qualified id,
+    /// sorted: a house's props name one by its index here (the rows' piece code). Every one is
+    /// valid: an invalid `[prop.yard]` refuses its manifest. O(1) to start.
+    pub(crate) fn yard_prop_ids(&self) -> impl Iterator<Item = &str> {
+        self.yard_props.iter().map(String::as_str)
+    }
+
+    /// The plan's numbers of the registered yard props, in [`Self::yard_prop_ids`]' order,
+    /// written into `out` (cleared): no allocation once `out` has grown. O(yard props).
+    pub(crate) fn yard_kinds(&self, out: &mut Vec<crate::assets::YardKind>) {
+        out.clear();
+        for id in &self.yard_props {
+            if let Some(yard) = self.entries.get(id).and_then(|e| e.manifest.prop_yard()) {
+                out.push(yard.kind());
+            }
+        }
     }
 
     /// Revision of asset registration/removal, including replacement of an existing manifest.

@@ -1,0 +1,28 @@
+asset_id = "prop.yard.leikkimokki"
+display_name = "Leikkimokki"
+tags = ["yard"]
+
+[[lods]]
+file = "leikkimokki_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "leikkimokki_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "leikkimokki_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [2.1, 2.4747, 3.0]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-0.9, -1.35], [0.9, -1.35], [0.9, 1.25], [0.35, 1.25], [0.35, 1.5], [-0.35, 1.5], [-0.35, 1.25], [-0.9, 1.25]]
+front = true
+variants = ["red", "yellow"]

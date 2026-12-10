@@ -1418,6 +1418,15 @@ variant), and the stream node draws them through a fourth parked-style layer
   against the dither, a steady veil. Every other cutout material is built as before.
 - Shadows: cast; the posts plainly, the chain link by the same rule in the shadow pass's own
   pixels, a veil of the tile's coverage.
+- Yard props (round P13x, [21.33](parcels.md#2133-as-built-round-p13x)): a prop asset with a
+  `[prop.yard]` block (`footprint` in plan metres, `front` when one side faces the house,
+  `variants`, `[prop.yard.cutout]` for a net; under 4 m along every axis) stands in a house's
+  back yard. Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
+  [--front]`, checked by `metrum-asset check` (an invalid block refused with its message, the
+  footprint inside the plan, `LOD0` within `bounding_size_m`). The catalogue lists the props
+  after the fence's pieces from code 16 (the registry's yard props by id); the same layer
+  and bridge draw them, their tiers starting where the prop's greatest extent covers 512 and 256
+  pixels and ending where it covers 2. A pack's share archive carries each colour's albedo.
 
 ### Yard Hedges
 

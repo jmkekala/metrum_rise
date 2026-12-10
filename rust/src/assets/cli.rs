@@ -102,6 +102,13 @@ metrum-asset line-draft <pack folder> <model folder | folder of models>... [--fa
                                           block is a bay, post or gate: its tiers and textures
                                           copied, kept raw, the sidecar under model_sources/;
                                           the models are only read
+metrum-asset yard-draft <pack folder> <model folder | folder of models>... [--front]
+                         [--dry-run] [--json]
+                                          a prop asset (prop.yard.<model>) with its [prop.yard]
+                                          drafted from each model's facts (footprint, variants,
+                                          cutout), as line-draft writes a line piece; --front:
+                                          the models have a front (+Z, turned to the house), a
+                                          fact the sidecars do not state
 metrum-asset plot-needs <pack folder | folder of packs> [--json]
                                           read only: each zoned building's land use, cell lot and
                                           plot need, then each parcel profile's building
@@ -135,7 +142,7 @@ struct Args {
     switches: Vec<String>,
 }
 
-const SWITCHES: [&str; 6] = ["--json", "--dry-run", "--check", "--setback", "--help", "--solids"];
+const SWITCHES: [&str; 7] = ["--json", "--dry-run", "--check", "--setback", "--help", "--solids", "--front"];
 
 impl Args {
     fn parse(args: &[String]) -> Result<Self, String> {
@@ -273,13 +280,16 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         };
         return Ok((text, 0));
     }
-    if command == "line-draft" {
-        args.known(&["--family"])?;
+    if command == "line-draft" || command == "yard-draft" {
+        use crate::assets::authoring::model_draft::line::DraftKind;
+        let line = command == "line-draft";
+        args.known(if line { &["--family"] } else { &[] })?;
+        let usage = format!("Usage: {command} <pack folder> <model folder>...");
         let [_, pack, models @ ..] = args.positional.as_slice() else {
-            return Err("Usage: line-draft <pack folder> <model folder>...".into());
+            return Err(usage);
         };
         if models.is_empty() {
-            return Err("Usage: line-draft <pack folder> <model folder>...".into());
+            return Err(usage);
         }
         let pack = std::path::Path::new(pack);
         if !pack.join("pack.toml").is_file() {
@@ -288,7 +298,12 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         let (mut drafted, mut skipped) = (Vec::new(), Vec::new());
         for folder in models {
             for sidecar in crate::assets::authoring::model_draft::line::sidecars(std::path::Path::new(folder))? {
-                match crate::assets::authoring::model_draft::line::draft(&sidecar, pack, args.value("--family"), args.switch("--dry-run")) {
+                let kind = if line {
+                    DraftKind::Line(args.value("--family"))
+                } else {
+                    DraftKind::Yard(args.switch("--front"))
+                };
+                match crate::assets::authoring::model_draft::line::draft(&sidecar, pack, kind, args.switch("--dry-run")) {
                     Ok(line) => drafted.push(line),
                     Err(why) => skipped.push(json!({"sidecar": sidecar, "why": why})),
                 }
@@ -331,9 +346,14 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         ),
         _ => return Err("--pack and --id go together".into()),
     };
-    if command == "check" && line_check::is_line_piece(&folder) {
+    let yard = command == "check" && line_check::is_yard_prop(&folder);
+    if command == "check" && (yard || line_check::is_line_piece(&folder)) {
         args.known(&[])?;
-        let report = line_check::report(&folder)?;
+        let report = if yard {
+            line_check::yard_report(&folder)?
+        } else {
+            line_check::report(&folder)?
+        };
         let status = i32::from(report["verdict"] != "ready");
         let text = if args.switch("--json") {
             format!("{}\n", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?)

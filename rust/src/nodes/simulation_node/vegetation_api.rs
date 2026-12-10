@@ -30,6 +30,9 @@ mod placement;
 mod tree_clearance;
 mod world;
 mod yard_border;
+mod yard_props;
+#[cfg(test)]
+pub(crate) use yard_props::{inside_quad, plants_on_props, yard_plan_of};
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
 #[cfg(test)]
@@ -1200,7 +1203,11 @@ fn check_site(
                 refusal = AddRefusal::Water;
                 return None;
             }
-            if road.is_some() || (yard && core.blocks_yard_plant(p)) || core.field_covers(p) {
+            if road.is_some()
+                || (yard && core.blocks_yard_plant(p))
+                || core.field_covers(p)
+                || core.yard_prop_covers(p)
+            {
                 refusal = AddRefusal::BuiltSurface;
                 return None;
             }

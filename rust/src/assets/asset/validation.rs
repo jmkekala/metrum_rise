@@ -327,6 +327,17 @@ impl AssetManifest {
         if let Some(line) = self.prop_line() {
             line.validate(&self.asset_id)?;
         }
+        if let Some(prop) = &self.prop
+            && let Some(yard) = &prop.yard
+        {
+            if prop.line.is_some() {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': a prop is a line piece or a yard prop, not both",
+                    self.asset_id
+                )));
+            }
+            yard.validate(&self.asset_id, prop.bounding_size_m)?;
+        }
 
         Ok(())
     }

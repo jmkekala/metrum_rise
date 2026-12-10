@@ -2237,14 +2237,14 @@ locks
 Example:
   tools/game.py locks""",
     "stills": """\
-stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run]
+stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run] [--untimed]
 stills sheet NAME|DIR [--by side|lot|scene|images [--columns N]]
 stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
   job's specs and its own views (`metrum-game views` presets), then every save of the side in one
   Godot launch: the committed stills_capture.gd, isolated profile with the job's pack copy,
-  gamescope headless, P-cores, .run.lock then exclusive .timing.lock; the player's profile is
-  guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
+  gamescope headless, P-cores, .run.lock then exclusive .timing.lock (--untimed: shared, no
+  pin, beside a player or another round's builds); the player's profile is guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
   sheets. sheet: per view the sides side by side (by side), a scene's lots side by side with
   their verdicts (by lot), or one sheet a scene, a row per lot of its views' sides (by scene);
   far views add their centre enlarged (not by scene); INDEX.txt; phone/*.jpg.
@@ -2367,6 +2367,7 @@ def parser():
     stills.add_argument("--columns", type=int)
     stills.add_argument("--no-sheet", action="store_true")
     stills.add_argument("--dry-run", action="store_true")
+    stills.add_argument("--untimed", action="store_true")
     stills.add_argument("--out")
     stills.add_argument("--base")
     stills.add_argument("--branch")

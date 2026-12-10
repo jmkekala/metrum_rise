@@ -1,0 +1,28 @@
+asset_id = "prop.yard.grillikatos"
+display_name = "Grillikatos"
+tags = ["yard"]
+
+[[lods]]
+file = "grillikatos_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "grillikatos_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "grillikatos_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [3.0, 2.9, 2.6]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-1.345, -1.145], [1.345, -1.145], [1.345, 0.945], [-1.345, 0.945]]
+front = true
+variants = ["red", "brown"]

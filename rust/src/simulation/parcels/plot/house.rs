@@ -37,6 +37,20 @@ impl HousePlot {
         })
     }
 
+    /// The plots of `inputs` as [`Self::read`] makes them from an asset (tests by
+    /// coordinates).
+    #[cfg(test)]
+    pub(crate) fn of_inputs(inputs: HouseInputs) -> HousePlot {
+        let layouts: [PlotLayout; PlotForm::COUNT] =
+            std::array::from_fn(|i| PlotLayout::make(&inputs, PlotForm::of_index(i)));
+        let sites = layouts.each_ref().map(|layout| layout.to_site(&inputs));
+        HousePlot {
+            inputs,
+            layouts: Box::new(layouts),
+            sites: Box::new(sites),
+        }
+    }
+
     /// The layout of `form`. O(1).
     pub fn layout(&self, form: PlotForm) -> &PlotLayout {
         &self.layouts[form.index()]

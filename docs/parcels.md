@@ -15034,7 +15034,12 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      the lines it held and close the corners its hedge stood at. Authored yards (cell lots,
      player-placed buildings) are not read by it.
 9. **The land left over** takes the generator's open planting (18.4, `generated_candidate`); the
-   asset's `yard_hedge` and `yard_planting` are not read on a generated plot.
+   asset's `yard_hedge` and `yard_planting` are not read on a generated plot. Since round P13x
+   ([21.33](#2133-as-built-round-p13x)) a house's back yard first takes none, one or two yard
+   props (20, 55 and 25 houses in 100, the user's numbers of 2026-12-10) by a hash of the saved
+   plot, each standing inside the parcel 2 m from its edges, off the paving and the building, on
+   level enough ground; the open planting keeps clear of their footprints grown by 0.5 m. Drawn,
+   never simulated, never saved.
 
 **One paved area** (21.2, round P13p, [21.28](#2128-as-built-round-p13p)): checked on every form
 of every house of the pack (both drive sides, the own and the joined walk, the four gaps, with
@@ -15622,7 +15627,8 @@ default first; a row's variant code indexes it), a gate's `[prop.line.gate]` (`o
 renderer since round P13w ([21.32](#2132-as-built-round-p13w): the coverage and the texels a
 diamond spans set the chain link's far rule) and by nothing in the simulation. The renderer reads
 a piece's `[[lods]]` files (its tiers, their bands its own, not the manifest's distances) and each
-variant's albedo beside them (`<material>_albedo_<variant>.png`, as the models ship them). A family makes a fence (`family_issues`) with one
+variant's albedo beside them (`<material>_albedo_<variant>.png`, as the models ship them; since
+round P13x a pack's share archive carries them, `archive.rs` `variant_albedos`). A family makes a fence (`family_issues`) with one
 bay, one half bay of half its pitch and the same scale range, one post, the diameters and
 variants alike, and `3 lo <= 2 hi` (every length of two half pitches or more closes at one
 scale). `metrum-asset line-draft <pack> <model folder | folder of models>` drafts each model
@@ -15631,6 +15637,22 @@ by the building draft's strict reader, every hash checked; the tiers, maps and v
 copied, each with a `keep` import file; the sidecar under the pack's `model_sources/`), and
 `metrum-asset check` on a line piece reports the contract: the model's bounds against its pitch
 (a bay's X extent, a post's plan, a gate's leaf against `park_m`) and its family's issues.
+
+**The yard props** (round P13x, [21.33](#2133-as-built-round-p13x)). A house's back-yard prop is a
+prop asset with a `[prop.yard]` block mirroring its model's facts (`assets/asset/yard_prop.rs`
+`PropYard`): `footprint` (the facts' ground outline, `[x, z]` metres about the pivot in glTF
+axes, a simple polygon of three points or more within 2 m), `front` (whether its +Z faces the
+house; **not in the facts**, stated by the draft's `--front`), `variants` (the default first; a
+row's variant code indexes it) and the cutout tile `[prop.yard.cutout]` (the fields of
+`[prop.line.cutout]`, read by the renderer as the chain link's). Its `bounding_size_m` is under
+4 m along every axis (`YARD_PROP_MAX_M`, the renderer's far cut). An invalid block refuses the
+manifest; the registry lists the valid yard props sorted by id (`yard_prop_ids`), a house's
+props drawn from them by index; a pack without yard props gives none and no error.
+`metrum-asset yard-draft <pack> <model folder | folder of models>... [--front]` drafts each as
+`prop.yard.<model>` (the line draft's code: the facts read and hashed, the tiers, maps and
+variant albedos copied with `keep` import files, the sidecar under `model_sources/`), and
+`metrum-asset check` on a yard prop reports its contract: an invalid block blocks with the
+manifest's message, LOD0's bounds against `bounding_size_m` and the footprint inside LOD0's plan.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -19653,3 +19675,153 @@ tile's coverage, the posts and frames plain shadows.
 frame row's fence alone (its own primitives) was not split from the hedges it replaces; the
 counted coverage is the test wall's, not a still of the town (the town's stills hold too few
 chain-link pixels against a known background to count).
+
+### 21.33 As built: round P13x
+
+**Status (2026-12-10, for review): the houses' yard props.** A house's back yard takes a grill
+shelter, a playhouse, a garden swing or a trampoline as derived scenery: drawn, never simulated,
+never saved. The share is the user's (2026-12-10): 20 houses in 100 none, 55 one, 25 two.
+Amended: 21.3 step 9 (the props first, the planting clear of them), 21.5 (the contract
+`[prop.yard]` and `metrum-asset yard-draft`).
+
+**The contract** (`assets/asset/yard_prop.rs`, 21.5): `[prop.yard]` with `footprint`, `front`,
+`variants` and `[prop.yard.cutout]`; the bounds under 4 m; the registry's yard props sorted by id
+(`AssetRegistry::yard_prop_ids`, `yard_kinds`: each prop's footprint box in millimetres, its front
+and its colours). The model facts state no front: the grill shelter's open side and the
+playhouse's veranda (their +Z, the notes say) are stated by `yard-draft --front` (for the models'
+maintainers: a `front` fact in the sidecar would let the draft read it).
+
+**The rule** (`simulation/parcels/plot/yard_props.rs`, integers in the house recipe's frame `(a,
+b)`, millimetres):
+
+1. *The house's value*: the saved rectangle's lattice integers (block origin, anchor, direction,
+   start, street side) and the plot form's byte folded through `mix` (`yard_key`); every draw
+   `mix(value ^ mix(YARD_SALT + n))` for its own `n`.
+2. *The share*: draw 0 mod 100 below 20 none, below 75 one, else two (at most the kinds
+   registered). The kind uniform over the yard props (draw 1), the second a different kind (draw
+   2), the colour uniform over the prop's variants (draws 3 and 4).
+3. *The place*: the yard is the parcel behind the building's front face; a pose is the yard's box
+   on a 500 mm grid (draw `8 + 8p + t`: its low bits along, the next back, the high a pick) and a
+   turn of the 24-step table of 15 degrees (`TURNS`, cosine and sine in millionths): a prop with
+   a front faces the house (the table's turn nearest the direction to the building box's centre,
+   ties to the lower) turned by -30 to 30 degrees in 15-degree steps; one without, one of twelve
+   turns of 30 degrees.
+4. *A pose stands* when its footprint's box grown by 500 mm (four corners, rounded to the
+   millimetre) lies behind the front face and inside the parcel at least 2,000 mm
+   (`GROUND_STRIP_MM`) from every edge (vertex-to-edge distances both ways, exact in `i128`),
+   shares no area with a paved surface of the plot (the expanded site's surfaces read back into
+   the frame), with the building's box grown by 2,000 or with the first prop's grown footprint
+   (the kernel's `polygons_overlap`), and the visible ground's height at its four corners
+   differs by at most 250 mm. Else the next pose, at most 8; none standing, no prop. Refusals
+   counted in that order (parcel, paving, building, other prop, slope).
+
+Bound: `O(8 (n + s))` a prop for `n` parcel edges and `s` paved surfaces, at most four height
+reads a pose; no allocation once the plan's scratch (`YardScratch`, two buffers in the store)
+has grown (`the_yard_plan_allocates_nothing_once_its_scratch_has_grown`).
+
+**Rebuilt on explicit paths** (`nodes/simulation_node/vegetation_api/yard_props.rs`): a house's
+props are planned at each `YardEvent::Border` of its plot, after its border (its placement, a
+level change, the undo of its removal, an asset reload, a road edit that moved its attachment),
+and at the new `YardEvent::Props` a load queues for every house on a generated plot while a yard
+prop is registered (`queue_loaded_borders`, after the store was cleared); they go at
+`YardEvent::Removed` when the house of that build no longer stands (a neighbour's border laid
+again removes and lays its yard, its props stay). A plan replaces the parcel's props whole.
+Kept in the fences' store (`lot_fences.rs` `LotFences::yards`), their rows built and published
+with the fences'.
+
+**Planting keeps clear.** The grown footprints are kept in a clearance index (the fields' index,
+`FieldClearanceIndex`, by 16 m cells, `with_cell`); the vegetation's site test refuses a plant
+whose 3 x 3 sample meets one, as on a committed field (`check_site`, `yard_prop_covers`, the
+snapshot's window copied too), and the patches under a footprint that came or went are bumped
+(`invalidate_vegetation_over`). A generated tree there goes at the next fetch and comes back with
+the props gone; a plant the player placed is hidden while a prop stands on it, as under a road,
+and comes back with it (the props do not read the plants).
+
+**Ground.** The slope test reads the visible surface (`surface_height_at`) at plan time; a prop's
+row stands it upright at the visible ground under its pivot when its rows are built (as a fence
+post), so a terrain edit, an undo or a site's graded reach remarks it (`mark_lot_fence_ground`)
+and it follows the ground. The gap: the choice is not made again until the house's next plan
+event (a load, a reload, a level change), so a neighbour's grading that tilts the ground under a
+standing prop leaves it (no count of it in the fixtures: 0 stale plans in the town and on both
+hillsides).
+
+**Drawn** through the fences' layer and renderer (`fences.rs` `fence_catalogue`, `lot_fences.gd`
+unchanged but its header): a prop is a piece of code 16 plus its kind's index, its rows the
+fence's 16 floats (pose, code, variant), one MultiMesh a model, colour and tier (and cell of the
+chunk: 128 m for the near tiers, 256 m for the last). Tiers start where the prop's greatest
+extent covers 512 and 256 pixels on a 1080-line, 60-degree view (the building props' rule,
+`lod_policy::switch_pixels`: the grill shelter's 5.48 and 10.96 m); the last ends at the far cut,
+where it covers 2 pixels (`yard_prop_end`: 1,403 m for the grill shelter and the playhouse, 1,216
+m for the swing, 1,740 m for the trampoline; the layer draws to 1,871 m, a 4 m prop's, the
+fences' bands still ending at 500 m). Materials through `WindowMaterials.create`, each colour's
+albedo beside the model, the trampoline's net through the cutout path with its facts; the props
+cast the sun's shadow as the fences do. A pack's share archive now carries a line piece's or a
+yard prop's colour albedos (`archive.rs` `variant_albedos`; round P13w's 0.3.3 archive left the
+fence's 26 out, so only its default colour was importable).
+
+**Counts** (debug test runs, 2026-12-10; `yard_props.rs` tests and `yard_prop_cases.rs`):
+
+- *The kernel's house sets* (2,560 houses: the house recipe's sets on plain parcels, every form
+  and street side): the draw wanted none, one, two for 560, 1,346, 654 (21.9, 52.6, 25.5 %; the
+  share's own test over 100,000 values: 19,817, 55,016, 25,167); standing 978, 1,138, 444 (the
+  yards without room for the second or the first prop); by kind and colour 262/248, 292/278,
+  268/258, 232/188; first pose stood 680, a later one 1,346, none 628; refusals parcel 5,280,
+  paving 752, building 2,346, other prop 48, slope 0; poses tried a prop median 3, greatest 8;
+  the checker over every prop (inside the inset, behind the front face, off paving, out of the
+  building's clearance and the other prop): 0 faults.
+- *A street of 20 equal parcels* of one asset: 22 props, 22 distinct (kind, colour, place,
+  turn), no two neighbours equal.
+- *The painted town* grown 24 hours (`GrowthScenario::painted_town`, 12 houses): none, one, two
+  standing 2, 8, 2 (wanted 1, 9, 2); by kind and colour 0/1, 3/1, 2/0, 5/0; first pose 2, later
+  10, none 1; refusals 29, 2, 12, 0, 0; tried median 4, greatest 8; 0 faults, 0 stale plans,
+  **0 generated plants on a grown footprint**. With the user's pack copy's manifests: the same
+  props.
+- *A hillside* (22 houses): at a climb of 3 % and 2 % across, standing 6, 12, 4, the steepest
+  ground under a standing prop 0.224 m, 0 slope refusals; at 6 % and 5 %, none stands (43 poses
+  refused by the slope). The fixture places its houses without the border check: its corner
+  plot's hedge leaves a gap with or without the props (a border defect, owed below).
+- *Drawn* (`fences.rs` `a_hundred_yards_draw_counts`, 100 yards of 125 props on 25 x 40 m
+  plots, every prop in its last tier): from 40, 150 and 700 m above, 32 MultiMeshes, 40 draw
+  calls, 125 instances, 21,116 triangles; from 1,500 m, 8, 16, 31 and 5,828. The props add no
+  work to the hour's growth or to a tick: a plan runs only on the yard events above.
+
+**Bars.** P13x-1 to 4: the tests above, and in `yard_prop.rs`, `line.rs`
+(`the_yard_pack_is_the_draft_of_its_facts`), `cli/tests.rs`
+(`check_of_a_yard_prop_blocks_an_invalid_block`: an invalid block refused with its message) and
+`yard_prop_cases.rs` (`the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool`:
+the town's hour hashes with and without the pack equal, the save's bytes equal, 1 and 8 workers
+equal; the town test: a save and load and an asset reload give the same props and rows; a
+house's removal takes its props and changes no other house's, its undo (the house placed again)
+gives them back equal). P13x-5: by counts only (no
+timed run); `the_yard_plan_allocates_nothing_once_its_scratch_has_grown`. P13x-7: the debug lib
+suite whole with no failure, `cargo check --all-targets` clean, clippy's set equal to the
+branch point's, no `missing_docs`; the Godot tests of the parcel town, its save fixtures, the
+fence, parking, the asset reload and `godot/tests/yard_props_test.gd` (the props' rows reach the
+renderer: four codes, every tier and colour drawn once, no slot left) headless in throwaway
+profiles with no `SCRIPT ERROR`.
+
+**The pack copy** (for the user's own import): Kuopio 0.3.4, the 0.3.3 copy with the four props
+drafted by `yard-draft` (the grill shelter and the playhouse with `--front`), every other file
+byte for byte; `metrum-asset check` clean on its 43 assets; the archive
+`$ARTIFACTS/p13x/archive/kuopio-0.3.4.metrum.zip`, SHA-256
+`5a11b7765f0632de2954ed29966c34c23c76c43ca5e2033eca18f11d6ea192dc`, 761 files with its
+checksums (the pack folder's `model_sources/` sidecars are authoring files and stay out, as the
+editor's export leaves them). Import: Options > Mods > Import pack, choose the archive. The
+player's profile was not written (its 737 files' times equal before and after).
+
+**Seen**: four stills (`$ARTIFACTS/p13x/stills/yard/`: a yard near, a street of yards, 150 m, a
+sloped street), gamescope headless, a throwaway profile, `stills shoot --untimed` (the round
+beside a player: the launch holds `.timing.lock` shared); 0 `SCRIPT ERROR`, 0 errors.
+
+**Decided for review**: the grown box (500 mm) and the 2,000 mm strip from the parcel's edges
+and the building; the 24-step turn table; the front facing the house within 30 degrees; the
+pose draw on a 500 mm grid, at most 8 poses; the slope limit of 250 mm read at plan time; the
+clearance index by 16 m cells; the far cut at 2 pixels and the tiers by 512 and 256 pixels; the
+props casting shadows; a player's plant hidden under a prop; the share archive's colour albedos
+(`variant_albedos`); the `YardEvent::Props` a load queues; the hillside fixture placing without
+its border check; a player's switch for props (none: a later question).
+
+**Owed**: the timed rendered row (the stills' views' census of the props against the fence's
+and the houses' own, before the branch goes further than `parcel`); the hillside fixture's
+corner hedge gap; the 0.3.3 archive without the fence's colours (re-export it); a `front` fact
+in the models' sidecars (the draft takes `--front` today); the plan-time slope gap above.

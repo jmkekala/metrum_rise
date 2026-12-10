@@ -20,6 +20,7 @@ mod vehicle;
 pub(crate) mod walls;
 mod yard_hedge;
 mod yard_planting;
+pub(crate) mod yard_prop;
 
 pub use appearance::{BuildingAppearance, ColourScheme, MaterialOverride, SpawnAppearance};
 pub use building::{
@@ -44,6 +45,7 @@ pub use yard_hedge::{
 };
 pub(crate) use yard_hedge::plan_rectangle;
 pub use yard_planting::{YardPlantKind, YardPlanting};
+pub use yard_prop::{PropYard, YARD_PROP_MAX_M, YardKind};
 
 #[cfg(test)]
 mod tests;

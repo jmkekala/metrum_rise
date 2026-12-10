@@ -664,3 +664,29 @@ fn the_front_report_names_what_meets_the_street_edge() {
     assert_eq!(front["surfaces"][0]["setback"], true, "{front}");
     assert!(front["pad_gap_m"].as_f64().unwrap() >= 3.0, "{front}");
 }
+
+/// Bar P13x-1: `check` of a yard prop (round P13x) is the yard contract's: the test pack's swing
+/// is ready, and an invalid `[prop.yard]` blocks with the block's own message (never the
+/// building site check).
+#[test]
+fn check_of_a_yard_prop_blocks_an_invalid_block() {
+    let root = std::env::temp_dir().join(format!("metrum-asset-cli-yard-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/tests/mods/yard-props");
+    let dir = root.join("assets/prop.yard.pihakeinu");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(source.join("pack.toml"), root.join("pack.toml")).unwrap();
+    for entry in std::fs::read_dir(source.join("assets/prop.yard.pihakeinu")).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+    }
+    let check = || execute(&["check".to_owned(), dir.to_string_lossy().into_owned()]).unwrap();
+    let (text, status) = check();
+    assert_eq!((status, text.contains("Ready to export")), (0, true), "{text}");
+    let manifest = std::fs::read_to_string(dir.join("asset.toml")).unwrap();
+    std::fs::write(dir.join("asset.toml"), manifest.replace("variants = [\"red\", \"green\"]", "variants = []")).unwrap();
+    let (text, status) = check();
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("[prop.yard] variants"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}

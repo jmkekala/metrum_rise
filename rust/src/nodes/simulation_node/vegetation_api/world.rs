@@ -8,7 +8,7 @@
 //! The snapshot is the graded bakes' kind (`GradedInputs` in `graded_tiles_api.rs`): the
 //! heightmap, roadbed, road mesh chunks and water depth shared in `O(1)`, and for the patch's
 //! window only the building sites, the terrain query index entries, the committed fields, the
-//! vegetation edits and the paint chunks copied. Inside its window every answer equals the
+//! yard props' footprints, the vegetation edits and the paint chunks copied. Inside its window every answer equals the
 //! core's bitwise, so a patch built from a snapshot equals the live patch.
 
 use super::*;
@@ -49,6 +49,8 @@ pub(crate) trait VegetationWorld: Sync {
     fn water_depth(&self, pos: Vector2) -> f32;
     /// Whether a committed field covers the point.
     fn field_covers(&self, pos: Vector2) -> bool;
+    /// Whether a house's yard prop's grown footprint covers the point (`PARCEL-13` round P13x).
+    fn yard_prop_covers(&self, pos: Vector2) -> bool;
     /// Whether a building site stops an authored plant at the point.
     fn blocks_yard_plant(&self, pos: Vector2) -> bool;
     /// Whether the point lies in a building's yard planting area.
@@ -102,6 +104,10 @@ impl VegetationWorld for SimCore {
         self.allocator.field_clearance.covers_point(pos)
     }
 
+    fn yard_prop_covers(&self, pos: Vector2) -> bool {
+        self.lot_fences.clearance.covers_point(pos)
+    }
+
     fn blocks_yard_plant(&self, pos: Vector2) -> bool {
         self.allocator.building_site_blocks_yard_plant(pos)
     }
@@ -143,6 +149,8 @@ pub(crate) struct VegetationPatchInputs {
     sites: SiteSnapshot,
     index: TerrainQueryIndex,
     fields: FieldClearanceIndex,
+    // the houses' yard props' grown footprints (round P13x)
+    props: FieldClearanceIndex,
     water: VisibleDepth,
     // The paint chunks the window meets (`docs/parcels.md` section 18.4), and whether it holds
     // any: a window with none answers "none" without a lookup.
@@ -201,6 +209,7 @@ impl VegetationPatchInputs {
             sites,
             index: core.terrain_query_index.window(tiles),
             fields: core.allocator.field_clearance.window(low, high),
+            props: core.lot_fences.clearance.window(low, high),
             water: core.watermap.visible_depth(),
             paint,
             painted,
@@ -258,6 +267,14 @@ impl VegetationWorld for VegetationPatchInputs {
             "vegetation snapshot read outside its window"
         );
         self.fields.covers_point(pos)
+    }
+
+    fn yard_prop_covers(&self, pos: Vector2) -> bool {
+        debug_assert!(
+            self.holds(pos),
+            "vegetation snapshot read outside its window"
+        );
+        self.props.covers_point(pos)
     }
 
     fn blocks_yard_plant(&self, pos: Vector2) -> bool {

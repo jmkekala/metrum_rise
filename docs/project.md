@@ -948,6 +948,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   landing; released lots join again; on round S3's cut the benchmark city's shops 9,318 to
   11,492; the lot function allocates nothing once its scratch has grown; no save change; a
   whole-parcel landing that reshapes another free parcel of its region is `PARCEL-30`.
+  Round P13x (2026-12-10, for review; [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)):
+  a house's back yard takes none, one or two yard props (20, 55 and 25 in 100, the user's
+  numbers), a grill shelter, a playhouse, a swing or a trampoline, placed by exact integer rules
+  from the saved plot, drawn through the fences' layer, never simulated or saved; the planting
+  keeps clear of them; the contract `[prop.yard]`, `metrum-asset yard-draft`, the Kuopio pack
+  copy 0.3.4 with the four props.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

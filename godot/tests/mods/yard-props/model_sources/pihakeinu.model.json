@@ -1,0 +1,33 @@
+{
+  "schema": "metrum-model-facts",
+  "version": 4,
+  "name": "pihakeinu",
+  "path": "props/yard/pihakeinu",
+  "source": {"commit": "99325509eb47a26d6eddf100b6195853fd63dfc3", "dirty": false, "blender": "5.3.0"},
+  "license": "CC-BY-4.0",
+  "bounds": {"min": [-1.3, 0.0, -0.85], "max": [1.3, 2.05, 0.85]},
+  "footprint": [
+    [-1.3, -0.85],
+    [1.3, -0.85],
+    [1.3, 0.85],
+    [-1.3, 0.85]
+  ],
+  "storeys": [],
+  "dwellings": 0,
+  "doors": [],
+  "lods": [
+    {"file": "pihakeinu_lod0.glb", "triangles": 524, "sha256": "51747fa1d01381a5b1946b2325fb675bad2b1dd86558646ed0636ccccc28de22"},
+    {"file": "pihakeinu_lod1.glb", "triangles": 180, "sha256": "c15d646e657dc428e1fa1f160191f01971d791c9dbb999c0a5f08fdf180423d2"}
+  ],
+  "textures": {
+    "orm": {"file": "pihakeinu_orm.png", "sha256": "38246e5d2fa15608e064a259426370ca42b1aae0173367f62fb7c5b91ebffa01"},
+    "normal": {"file": "pihakeinu_normal.png", "sha256": "a91f323e4ff8857219d445cdb2d8f186c3fcf721bf557422b0861da5f753356d"}
+  },
+  "variants": [
+    {"id": "red", "albedo": "pihakeinu_albedo_red.png", "sha256": "5632b746665003030ba6656e78792e611601b4686ae2c2062bbf182b593d3b6a"},
+    {"id": "green", "albedo": "pihakeinu_albedo_green.png", "sha256": "d0d4aa0c0241e263535abf64d3cab18811c15754ac67c5295e00d330016ab770"}
+  ],
+  "default_variant": "red",
+  "preview": {"file": "../preview.png", "sha256": "92cb47b78087ba34a3321e145a256da5f894827d46abfbf235ce94798eaa5480"},
+  "hero": false
+}
