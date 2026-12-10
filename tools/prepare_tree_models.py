@@ -52,23 +52,62 @@ THRESHOLD = 0.4
 DEPTH_MIP = 4
 
 
+# Channels of the 8-bit PNG colour types read_png accepts: grey, RGB, grey and alpha, RGBA.
+PNG_CHANNELS = {0: 1, 2: 3, 4: 2, 6: 4}
+
+
+def _unfilter_row(kind, row, prior, bpp):
+    """One scanline of PNG filter `kind` (0 none, 1 sub, 2 up, 3 average, 4 Paeth) undone."""
+    if kind == 0:
+        return row
+    if kind == 2:
+        return row + prior
+    if kind == 1:
+        # Sub is a running sum per channel, modulo 256.
+        out = row.reshape(-1, bpp).astype(np.int64).cumsum(axis=0) % 256
+        return out.astype(np.uint8).reshape(-1)
+    out = np.zeros_like(row)
+    left = np.zeros(bpp, np.int64)
+    upper_left = np.zeros(bpp, np.int64)
+    for start in range(0, len(row), bpp):
+        up = prior[start:start + bpp].astype(np.int64)
+        if kind == 3:
+            predicted = (left + up) // 2
+        else:
+            p = left + up - upper_left
+            pa, pb, pc = np.abs(p - left), np.abs(p - up), np.abs(p - upper_left)
+            predicted = np.where((pa <= pb) & (pa <= pc), left, np.where(pb <= pc, up, upper_left))
+        value = (row[start:start + bpp].astype(np.int64) + predicted) % 256
+        out[start:start + bpp] = value
+        left, upper_left = value, up
+    return out
+
+
 def read_png(path):
-    """Decode the 8-bit RGBA, non-interlaced PNGs model_trees.py writes (filter type 0 only)."""
+    """Decode an 8-bit, non-interlaced PNG of any colour type but a palette, with any of the five
+    filters, as rows x columns x channels (RGBA for model_trees.py's files)."""
     data = path.read_bytes()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", path
     offset, idat, width = 8, b"", 0
     while offset < len(data):
         length, kind = struct.unpack(">I4s", data[offset:offset + 8])
         payload = data[offset + 8:offset + 8 + length]
         if kind == b"IHDR":
             width, height, depth, colour, _, _, interlace = struct.unpack(">2I5B", payload)
-            assert (depth, colour, interlace) == (8, 6, 0), path
+            assert depth == 8 and colour in PNG_CHANNELS and interlace == 0, path
+            channels = PNG_CHANNELS[colour]
         elif kind == b"IDAT":
             idat += payload
         offset += 12 + length
-    rows = np.frombuffer(zlib.decompress(idat), np.uint8).reshape(height, 1 + width * 4)
-    assert np.all(rows[:, 0] == 0), path
-    return rows[:, 1:].reshape(height, width, 4)
+    rows = np.frombuffer(zlib.decompress(idat), np.uint8).reshape(height, 1 + width * channels)
+    if np.all(rows[:, 0] == 0):
+        return rows[:, 1:].reshape(height, width, channels)
+    assert np.all(rows[:, 0] <= 4), path
+    out = np.zeros((height, width * channels), np.uint8)
+    prior = np.zeros(width * channels, np.uint8)
+    for y in range(height):
+        prior = out[y] = _unfilter_row(int(rows[y, 0]), rows[y, 1:], prior, channels)
+    return out.reshape(height, width, channels)
 
 
 def linear(srgb_bytes):
@@ -158,6 +197,8 @@ def strip_glb(source, target):
     for material in document.get("materials", []):
         pbr = material.get("pbrMetallicRoughness", {})
         pbr.pop("baseColorTexture", None)
+        # The garden plants bind ORM here (tools/prepare_garden_models.py); the trees bind none.
+        pbr.pop("metallicRoughnessTexture", None)
         for key in ("normalTexture", "occlusionTexture", "emissiveTexture"):
             material.pop(key, None)
     encoded = json.dumps(document, separators=(",", ":"), sort_keys=True).encode()
