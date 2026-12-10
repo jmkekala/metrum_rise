@@ -1197,6 +1197,14 @@ class StillsTests(StillsBase):
         self.assertIn("--backend", command)
         self.assertEqual(command[command.index("--resolution") + 1], "1600x1000")
 
+    def test_an_untimed_launch_takes_run_then_timing_shared_unpinned(self):
+        command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60,
+                                                                 untimed=True)]
+        self.assertEqual(lock_positions(command), [".run.lock", ".timing.lock"])
+        self.assertEqual(command[command.index(str(self.machine.lock("timing"))) - 1], "-s")
+        self.assertNotIn("taskset", command)
+        self.assertIn("--backend", command)
+
     def test_a_side_with_its_own_pack_copy_builds_its_scenes_from_it(self):
         # One build, the packs before and after an asset edit (`BUILD-07`).
         folder = self.fake_build("ctl", {"metrum-game": "", "libmetrum_rise.so": ""}, worktree=self.wt)

@@ -29,6 +29,7 @@ pub mod border;
 pub(crate) mod corner_tests;
 mod court;
 pub mod fence;
+pub mod yard_props;
 pub mod door_paths;
 mod form;
 mod house;

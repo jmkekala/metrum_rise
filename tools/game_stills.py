@@ -269,9 +269,11 @@ def side_build(rnd, tag, need_game):
     return library, binary, godot_dir, record
 
 
-def launch_command(machine, size, project, script, timeout_s, headless=False, user_args=()):
+def launch_command(machine, size, project, script, timeout_s, headless=False, user_args=(), untimed=False):
     """Godot under the locks (`.run.lock`, then `.timing.lock` exclusive) on the P-cores: in
-    gamescope's headless backend at `size`, or `--headless` for the editor."""
+    gamescope's headless backend at `size`, or `--headless` for the editor. `untimed` (stills
+    shoot --untimed, a round beside a player or another round's builds): `.timing.lock` shared
+    and no pin, as the builds hold it; the images are the same, their launch times no record."""
     w, h = size
     godot = ["godot"] + (["--headless"] if headless else ["--display-driver", "x11"]) + [
         "--path", str(project), "--audio-driver", "Dummy"] + (
@@ -281,13 +283,15 @@ def launch_command(machine, size, project, script, timeout_s, headless=False, us
     inner = godot if headless else godot_isolated.gamescope_command(
         ["--backend", "headless", "-W", str(w), "-H", str(h)], godot)
     # The line marks when the locks were taken, so a launch's time splits into waiting and running.
-    return game.locked(machine, ["run", "timing"],
+    pin = [] if untimed else ["taskset", "-c", P_CORES]
+    return game.locked(machine, ["run", "timing-shared" if untimed else "timing"],
                        ["sh", "-c", f'echo "{LOCKS_TAKEN} $(date +%s.%N)"; exec "$@"', "sh",
-                        "timeout", str(int(timeout_s)), "taskset", "-c", P_CORES, *inner])
+                        "timeout", str(int(timeout_s)), *pin, *inner])
 
 
 def launch(machine, rnd, label, godot_dir, library, script_source, script_name, job_env, job_value,
-           log, size, timeout_s, mods=None, headless=False, user_args=(), keep=False, after=None, extra_env=None):
+           log, size, timeout_s, mods=None, headless=False, user_args=(), keep=False, after=None, extra_env=None,
+           untimed=False):
     """One isolated Godot launch of `script_source` (copied into the profile's project), guarded.
     `after(profile, project, name)` runs before the profile is deleted. Returns the exit status."""
     profiles = rnd / "profiles"
@@ -299,7 +303,7 @@ def launch(machine, rnd, label, godot_dir, library, script_source, script_name, 
         job_file = profile / "job.json"
         job_file.write_text(json.dumps(job_value, indent=1, sort_keys=True))
         env.update({job_env: str(job_file), "RAYON_NUM_THREADS": "8", **(extra_env or {})})
-        command = launch_command(machine, size, project, f"res://{script_name}", timeout_s, headless, user_args)
+        command = launch_command(machine, size, project, f"res://{script_name}", timeout_s, headless, user_args, untimed)
         with game.Guarded(f"{label}'s Godot launch"):
             began = time.time()
             status = game.run_logged(command, log, cwd=project, env=env)
@@ -349,7 +353,7 @@ def command_shoot(args, machine):
               "title": job.get("title", ""), "sheet": job.get("sheet", {})}
     plans = []
     # Scenes and views first, under the shared timing lock, then the launches (each takes the
-    # exclusive one).
+    # exclusive one, or the shared one with --untimed).
     with game.Held(machine):
         for side in sides:
             tag = side["tag"]
@@ -408,7 +412,7 @@ def command_shoot(args, machine):
             status, waited, ran = launch(machine, rnd, f"stills-{tag}", godot_dir, library, CAPTURE, "metrum_stills_capture.gd",
                             "METRUM_STILLS_JOB", dict(capture, shots=group), log, size,
                             timeout_s=300 + 90 * images, mods=Path(side.get("mods", job["mods"])),
-                            extra_env=capture["env"])
+                            extra_env=capture["env"], untimed=args.untimed)
             record["launches"] += 1
             side_record["launches"].append({"saves": [Path(s["save"]).name for s in group], "exit": status,
                                             "waited_s": waited, "ran_s": ran, "log": str(log)})

@@ -1,0 +1,7 @@
+pack_id = "yard-props"
+schema_version = 1
+display_name = "Yard props (test pack)"
+version = "1.0.0"
+author = "Metrum Models"
+license = "CC-BY-4.0"
+description = "A house's back-yard props (a grill shelter, a playhouse, a garden swing and a trampoline), drafted from their models' facts by metrum-asset yard-draft (PARCEL-13 round P13x). Tests only, not shipped."

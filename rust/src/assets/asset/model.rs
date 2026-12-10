@@ -424,6 +424,10 @@ pub struct PropData {
     /// or gate. Absent for a free-standing prop.
     #[serde(default)]
     pub line: Option<super::line::PropLine>,
+    /// The prop's place in a house's back yard (`[prop.yard]`, `PARCEL-13` round P13x): a grill
+    /// shelter, a playhouse, a swing, a trampoline. Absent for every other prop.
+    #[serde(default)]
+    pub yard: Option<super::yard_prop::PropYard>,
 }
 
 // ── Top-level AssetManifest ───────────────────────────────────────────────────

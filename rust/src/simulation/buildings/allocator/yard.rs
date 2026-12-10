@@ -12,6 +12,7 @@ use crate::assets::asset::{
     AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, cut_row_least,
     plan_yard_hedge, structure_footprint,
 };
+use crate::simulation::parcels::plot::Recipe;
 use crate::simulation::parcels::plot::border::BorderStretch;
 use crate::simulation::parcels::plot::fence::{FenceDriveway, FencePiece};
 use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
@@ -61,6 +62,9 @@ pub(crate) enum YardEvent {
     /// The fence of the industrial plot of the key is planned again, as it stands, with no
     /// neighbour's border laid again: a load (`PARCEL-13` round P13v; fences are not saved).
     Fence(YardKey),
+    /// The yard props of the house on the generated plot of the key are planned again, as it
+    /// stands: a load (`PARCEL-13` round P13x; props are not saved).
+    Props(YardKey),
     /// A zoned building was removed.
     Removed(YardKey),
 }
@@ -516,20 +520,27 @@ impl BuildingAllocator {
     ///   has it removed, whole, and the borders it stood beside laid again, so they take the
     ///   lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
+    /// And the yard props of every house on a generated plot of the house recipe, while a yard
+    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`): props are not saved.
+    ///
     /// O(buildings).
     pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
         let fenced = self.registry.fence_family().is_some();
+        let propped = self.registry.yard_prop_ids().next().is_some();
         let mut events = Vec::new();
         for building in &self.buildings {
             let Some(site) = self.sites().site_of(building) else {
                 continue;
             };
-            let border = (site.asset.plots.as_ref())
+            let plots = (site.asset.plots.as_ref())
                 .and_then(|plots| plots.as_ref().ok())
-                .filter(|_| site.is_generated())
-                .map(|plots| plots.recipe().border());
+                .filter(|_| site.is_generated());
+            let border = plots.map(|plots| plots.recipe().border());
             let key = (building.parcel_id.raw(), building.build_generation);
+            if propped && plots.is_some_and(|plots| plots.recipe() == Recipe::House) {
+                events.push(YardEvent::Props(key));
+            }
             match border {
                 Some(BorderKind::Fence) if fenced => {
                     if has_hedge(key) {

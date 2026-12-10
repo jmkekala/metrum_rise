@@ -19,16 +19,28 @@
 //! up, Z the horizontal normal; its origin the joints' midpoint. A post stands plumb and
 //! unscaled on the ground at its place. A gate stands unscaled at its edge plane's point, X
 //! toward its opening's far side reversed (the pieces' +X), -Z into the plot.
+//!
+//! **The yard props** (round P13x, `plot/yard_props.rs`) share the store: each house's plan by
+//! built parcel (`vegetation_api/yard_props.rs` makes it), its rows in the same chunks and the
+//! same 16-float shape, a prop upright and unscaled with its pivot on the visible ground, its
+//! code [`YARD_PIECE_BASE`] plus its kind's index in the registry's yard props, its variant
+//! beside it; their grown footprints in a clearance index the vegetation reads. Marked, built
+//! and cleared with the fences (a ground change under them, a load, a reset).
 
 use std::collections::HashMap;
 
+use godot::prelude::Vector2;
 use rayon::prelude::*;
 
 use crate::nodes::sim::core::state::SimCore;
+use crate::assets::YardKind;
+use crate::simulation::agriculture::FieldClearanceIndex;
+use crate::simulation::buildings::allocator::LandId;
 use crate::simulation::buildings::allocator::yard::YardKey;
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parcels::plot::fence::FencePlan;
+use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardScratch};
 use crate::simulation::parcels::types::Point;
 
 /// Floats an instance.
@@ -71,11 +83,57 @@ pub(crate) struct FencedPlot {
     pub(crate) box_mm: [i64; 4],
 }
 
-/// The fences' store: the plans by built parcel and their rows by chunk.
-#[derive(Debug, Default)]
+/// Piece code of the first yard prop (round P13x): the kind's index in the registry's yard
+/// props is added, the fences' codes lying below it.
+pub(crate) const YARD_PIECE_BASE: f32 = 16.0;
+/// The yard props' clearance cells, metres a side: a plant's test meets the few props of its
+/// cell (a house's yard spans two or three).
+pub(crate) const YARD_CLEAR_CELL_M: f32 = 16.0;
+
+/// One house's yard props (round P13x, `plot/yard_props.rs`) and what their rows need.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct YardPlot {
+    /// The yard key's build generation: props of another build are not this one's.
+    pub(crate) generation: u32,
+    /// The plan in the plot's frame.
+    pub(crate) plan: YardPlan,
+    /// The plot's frame, to draw the props on the world.
+    pub(crate) frame: PlotFrame,
+    /// The 512 m chunk its rows publish in.
+    pub(crate) chunk: (i32, i32),
+    /// The grown footprints' bounds, world metres `[min x, min z, max x, max z]`.
+    pub(crate) bounds: [f32; 4],
+}
+
+/// The fences' store: the plans by built parcel and their rows by chunk. The houses' yard props
+/// (round P13x) share it: their plans by built parcel beside the fences', their rows in the same
+/// chunks (a parcel holds a fence or props, the rows of both built when it is marked), and their
+/// grown footprints in a clearance index the vegetation reads.
+#[derive(Debug)]
 pub(crate) struct LotFences {
     pub(crate) plans: HashMap<u64, FencedPlot>,
     rows: LotRows,
+    /// The yard props by built parcel.
+    pub(crate) yards: HashMap<u64, YardPlot>,
+    /// The props' grown footprints, by `built id << 1 | prop`, by [`YARD_CLEAR_CELL_M`] cells.
+    pub(crate) clearance: FieldClearanceIndex,
+    /// The yard plan's buffers, kept between houses.
+    pub(crate) scratch: YardScratch,
+    /// The registry's yard props, read again a plan (kept for its capacity).
+    pub(crate) kinds: Vec<YardKind>,
+}
+
+impl Default for LotFences {
+    fn default() -> Self {
+        Self {
+            plans: HashMap::new(),
+            rows: LotRows::default(),
+            yards: HashMap::new(),
+            clearance: FieldClearanceIndex::with_cell(YARD_CLEAR_CELL_M),
+            scratch: YardScratch::default(),
+            kinds: Vec::new(),
+        }
+    }
 }
 
 impl LotFences {
@@ -109,34 +167,93 @@ impl LotFences {
         true
     }
 
-    /// Drops every plan (a load: they are planned again from the loaded plots), their rows
-    /// cleared at the next snapshot. O(plans).
+    /// Drops every plan and every yard's props (a load: they are planned again from the loaded
+    /// plots), their rows cleared at the next snapshot. O(plans + yards).
     pub(crate) fn clear(&mut self) {
-        let keys: Vec<u64> = self.plans.drain().map(|(k, _)| k).collect();
+        let keys: Vec<u64> = (self.plans.drain().map(|(k, _)| k))
+            .chain(self.yards.drain().map(|(k, _)| k))
+            .collect();
         self.rows.mark_all(keys);
+        self.clearance = FieldClearanceIndex::with_cell(YARD_CLEAR_CELL_M);
     }
 
-    /// Marks every plan's rows (a ground reset). O(plans log plans).
+    /// Marks every plan's and yard's rows (a ground reset). O(k log k).
     pub(crate) fn mark_all(&mut self) {
-        let keys: Vec<u64> = self.plans.keys().copied().collect();
+        let keys: Vec<u64> = (self.plans.keys().copied())
+            .chain(self.yards.keys().copied())
+            .collect();
         self.rows.mark_all(keys);
     }
 
-    /// Marks the rows of the plot on built parcel `parcel` when its fence's bounds meet `rect`.
-    /// O(1).
+    /// Marks the rows of the plot on built parcel `parcel` when its fence's or its props'
+    /// bounds meet `rect`. O(1).
     pub(crate) fn mark_ground(&mut self, parcel: u64, rect: [f32; 4]) {
-        if let Some(plot) = self.plans.get(&parcel) {
-            let b = plot.bounds;
-            if b[0] <= rect[2] && rect[0] <= b[2] && b[1] <= rect[3] && rect[1] <= b[3] {
-                self.rows.mark(parcel);
-            }
+        let meets = |b: [f32; 4]| b[0] <= rect[2] && rect[0] <= b[2] && b[1] <= rect[3] && rect[1] <= b[3];
+        if self.plans.get(&parcel).is_some_and(|p| meets(p.bounds))
+            || self.yards.get(&parcel).is_some_and(|y| meets(y.bounds))
+        {
+            self.rows.mark(parcel);
         }
+    }
+
+    /// Whether the parcel of `key` holds yard props of its build. O(1).
+    pub(crate) fn holds_yard(&self, key: YardKey) -> bool {
+        self.yards.get(&key.0).is_some_and(|y| y.generation == key.1)
+    }
+
+    /// Keeps `plot` as the yard props of the parcel of `key`, or none: the grown footprints
+    /// (world metres, beside the plot) replace the parcel's in the clearance index, and its rows
+    /// are marked. Returns the bounds of the props it held before, if any.
+    /// `O(cells the footprints touch)`.
+    pub(crate) fn set_yard(
+        &mut self,
+        key: YardKey,
+        plot: Option<(YardPlot, [Option<[Vector2; 4]>; 2])>,
+    ) -> Option<[f32; 4]> {
+        let was = self.forget_yard(key.0);
+        if let Some((plot, grown)) = plot {
+            for (slot, quad) in grown.iter().enumerate() {
+                if let Some(quad) = quad {
+                    self.clearance.set(clear_id(key.0, slot), quad);
+                }
+            }
+            self.yards.insert(key.0, plot);
+        }
+        if was.is_some() || self.yards.contains_key(&key.0) {
+            self.rows.mark(key.0);
+        }
+        was
+    }
+
+    /// Drops the yard props of the parcel of `key` (of its build) and marks its rows; their
+    /// bounds when any were held. `O(cells the footprints touch)`.
+    pub(crate) fn remove_yard(&mut self, key: YardKey) -> Option<[f32; 4]> {
+        if !self.holds_yard(key) {
+            return None;
+        }
+        let was = self.forget_yard(key.0);
+        self.rows.mark(key.0);
+        was
+    }
+
+    // Forgets the parcel's props and their clearance, returning their bounds.
+    fn forget_yard(&mut self, parcel: u64) -> Option<[f32; 4]> {
+        for slot in 0..2 {
+            self.clearance.set(clear_id(parcel, slot), &[]);
+        }
+        self.yards.remove(&parcel).map(|y| y.bounds)
     }
 
     /// Whether any plot waits for its rows. O(1).
     pub(crate) fn has_dirty(&self) -> bool {
         self.rows.has_dirty()
     }
+}
+
+// The clearance index's id of a parcel's prop: its built id (below `LandId::BUILT_BIT`) and the
+// prop's slot.
+fn clear_id(parcel: u64, slot: usize) -> usize {
+    (((parcel & (LandId::BUILT_BIT - 1)) << 1) | slot as u64) as usize
 }
 
 /// The 512 m chunk of a world point in millimetres.
@@ -241,6 +358,40 @@ pub(crate) fn fence_rows(
     }
 }
 
+/// The rows of a house's yard props (round P13x) with `height` the visible ground at a world
+/// point, appended to `rows`: each prop upright, unscaled, its pivot on the ground under it, its
+/// +X and +Z the plan's turn on the world (`PlotFrame::turn_axes`), its code
+/// [`YARD_PIECE_BASE`] plus its kind's index, then its variant. One height read a prop.
+pub(crate) fn yard_rows(
+    yard: &YardPlot,
+    mut height: impl FnMut([f32; 2]) -> f32,
+    rows: &mut Vec<f32>,
+) {
+    for prop in yard.plan.props.iter().flatten() {
+        let at = yard.frame.to_world(prop.at).map(|v| v as f32);
+        let (x, z) = yard.frame.turn_axes(prop.turn);
+        let (x, z) = (x.map(|v| v as f32), z.map(|v| v as f32));
+        rows.extend_from_slice(&[
+            x[0],
+            0.0,
+            z[0],
+            at[0],
+            0.0,
+            1.0,
+            0.0,
+            height(at),
+            x[1],
+            0.0,
+            z[1],
+            at[1],
+            YARD_PIECE_BASE + f32::from(prop.kind),
+            f32::from(prop.variant),
+            0.0,
+            0.0,
+        ]);
+    }
+}
+
 impl SimCore {
     /// Builds the rows of the next marked fenced plots (a snapshot's share; every one after a
     /// load or a ground reset) in parallel on the visible ground and republishes their chunks.
@@ -252,7 +403,7 @@ impl SimCore {
         {
             return;
         }
-        let plans = &self.lot_fences.plans;
+        let (plans, yards) = (&self.lot_fences.plans, &self.lot_fences.yards);
         let weight = |key: u64| plans.get(&key).map_or(1, |p| p.plan.posts.len());
         let taken = self.lot_fences.rows.take(FENCE_POSTS_PER_SNAPSHOT, weight);
         crate::debug::work::add(crate::debug::work::Work::FenceRows, taken.len() as u64);
@@ -260,24 +411,26 @@ impl SimCore {
             taken
                 .into_par_iter()
                 .map(|key| {
-                    let Some(plot) = plans.get(&key) else {
+                    let (plot, yard) = (plans.get(&key), yards.get(&key));
+                    let Some(chunk) = plot.map(|p| p.chunk).or(yard.map(|y| y.chunk)) else {
                         return (key, None, Vec::new());
                     };
-                    let mut rows = Vec::with_capacity(
-                        (plot.plan.posts.len() + plot.plan.bays.len() + plot.plan.gates.len())
-                            * FENCE_STRIDE,
-                    );
+                    let pieces = plot.map_or(0, |p| {
+                        p.plan.posts.len() + p.plan.bays.len() + p.plan.gates.len()
+                    }) + 2;
+                    let mut rows = Vec::with_capacity(pieces * FENCE_STRIDE);
                     self.with_graded_surface(|surface, scratch| {
-                        fence_rows(
-                            plot,
-                            |[x, z]| {
-                                surface.surface_height_at(f64::from(x), f64::from(z), scratch)
-                                    as f32
-                            },
-                            &mut rows,
-                        )
+                        let mut height = |[x, z]: [f32; 2]| {
+                            surface.surface_height_at(f64::from(x), f64::from(z), scratch) as f32
+                        };
+                        if let Some(plot) = plot {
+                            fence_rows(plot, &mut height, &mut rows);
+                        }
+                        if let Some(yard) = yard {
+                            yard_rows(yard, &mut height, &mut rows);
+                        }
                     });
-                    (key, Some(plot.chunk), rows)
+                    (key, Some(chunk), rows)
                 })
                 .collect()
         });
@@ -288,7 +441,7 @@ impl SimCore {
     /// ground under them changed: the built parcels there, by the book's cell index.
     /// O(c log B) for the index's `c` cells.
     pub(crate) fn mark_lot_fence_ground(&mut self, rect: [f32; 4]) {
-        if self.lot_fences.plans.is_empty() {
+        if self.lot_fences.plans.is_empty() && self.lot_fences.yards.is_empty() {
             return;
         }
         let mm = rect.map(|v| (f64::from(v) * 1000.0).round() as i64);

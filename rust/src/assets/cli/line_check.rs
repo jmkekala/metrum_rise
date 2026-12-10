@@ -7,6 +7,11 @@
 //! end), and its family read from the pack's other line pieces (`family_issues`: a bay without
 //! a post or a half, a scale range that cannot close every length). O(the pack's manifests +
 //! one model read).
+//!
+//! A yard prop (`[prop.yard]`, round P13x, section 21.33) is checked here too: its manifest valid
+//! (an invalid block blocks with the manifest's own message, never falling to the site check),
+//! and its LOD0 model's bounds against its `bounding_size_m` and its footprint. O(one model
+//! read).
 
 use crate::assets::{AssetManifest, GateHand, LineRole, family_issues};
 use serde_json::{Value, json};
@@ -20,6 +25,62 @@ pub(super) fn is_line_piece(dir: &Path) -> bool {
     (std::fs::read_to_string(dir.join("asset.toml")).ok())
         .and_then(|text| text.parse::<AssetManifest>().ok())
         .is_some_and(|m| m.prop_line().is_some())
+}
+
+/// Whether the manifest in `dir` holds a `[prop.yard]` table, valid or not (round P13x).
+pub(super) fn is_yard_prop(dir: &Path) -> bool {
+    (std::fs::read_to_string(dir.join("asset.toml")).ok())
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|t| (t.get("prop").and_then(|p| p.get("yard"))).is_some())
+}
+
+/// The yard prop's report in `check`'s shape (round P13x): `verdict`, `issues`, `warnings`. An
+/// invalid manifest blocks with its error; else LOD0's plan and height are its
+/// `bounding_size_m` and its footprint lies inside LOD0's plan, to the facts' rounding.
+pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
+    let file = dir.join("asset.toml");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let manifest: AssetManifest = match text.parse() {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            return Ok(json!({"asset": name, "verdict": "blocked", "issues": [e.to_string()], "warnings": []}));
+        }
+    };
+    let (Some(prop), Some(yard)) = (manifest.prop.as_ref(), manifest.prop_yard()) else {
+        return Err("not a yard prop".into());
+    };
+    let mut issues: Vec<String> = Vec::new();
+    match manifest.lods.first() {
+        None => issues.push("no LOD file".into()),
+        Some(lod) => match crate::assets::authoring::glb_bounds::glb_bounds(&dir.join(&lod.file)) {
+            Err(e) => issues.push(format!("{}: {e}", lod.file)),
+            Ok([min, max]) => {
+                let off = |a: f32, b: f32| (a - b).abs() > BOUNDS_TOLERANCE_M;
+                let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+                if (0..3).any(|i| off(size[i], prop.bounding_size_m[i])) {
+                    issues.push(format!(
+                        "the model is {:.3} by {:.3} by {:.3} m; its bounding_size_m is {:?}",
+                        size[0], size[1], size[2], prop.bounding_size_m
+                    ));
+                }
+                let t = BOUNDS_TOLERANCE_M;
+                if (yard.footprint.iter()).any(|p| {
+                    p[0] < min[0] - t || p[0] > max[0] + t || p[1] < min[2] - t || p[1] > max[2] + t
+                }) {
+                    issues.push("the footprint reaches past the model's plan".into());
+                }
+            }
+        },
+    }
+    let verdict = if issues.is_empty() { "ready" } else { "blocked" };
+    Ok(json!({
+        "asset": name,
+        "verdict": verdict,
+        "issues": issues,
+        "warnings": [],
+        "yard": {"front": yard.front, "variants": yard.variants, "cutout": yard.cutout.as_ref().map(|c| c.file.clone())},
+    }))
 }
 
 /// The line piece's report in `check`'s shape: `verdict`, `issues`, `warnings`, `family`.

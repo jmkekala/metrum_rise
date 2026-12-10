@@ -1,0 +1,34 @@
+{
+  "schema": "metrum-model-facts",
+  "version": 4,
+  "name": "grillikatos",
+  "path": "props/yard/grillikatos",
+  "source": {"commit": "6b1b0fb248f1cae75b6e80f51d6d1129105d52db", "dirty": false, "blender": "5.3.0"},
+  "license": "CC-BY-4.0",
+  "bounds": {"min": [-1.5, 0.0, -1.3], "max": [1.5, 2.9, 1.3]},
+  "footprint": [
+    [-1.345, -1.145],
+    [1.345, -1.145],
+    [1.345, 0.945],
+    [-1.345, 0.945]
+  ],
+  "storeys": [],
+  "dwellings": 0,
+  "doors": [],
+  "lods": [
+    {"file": "grillikatos_lod0.glb", "triangles": 642, "sha256": "9cdee1962a7df599319ee258f5ffb94172d738e6797abca6faa55a54704e32f1"},
+    {"file": "grillikatos_lod1.glb", "triangles": 184, "sha256": "5d786ebc31ab5776100ad79bf5bebbffdfefb3dae552acf1ad8fd27052882f1e"},
+    {"file": "grillikatos_lod2.glb", "triangles": 160, "sha256": "445587a96de5076285fbe8f9f32395d73f41f98d2ee70f4612f44c7ba08c6098"}
+  ],
+  "textures": {
+    "orm": {"file": "grillikatos_orm.png", "sha256": "8ac74cf5696d76fc196a39902406f7850411639ea2cba22f230e827e169dda99"},
+    "normal": {"file": "grillikatos_normal.png", "sha256": "a78985aea1f9a42d9d94a4e426c26c04e345d570dacad2d13529e1bce2524864"}
+  },
+  "variants": [
+    {"id": "red", "albedo": "grillikatos_albedo_red.png", "sha256": "034c8ffd5029f60bbdd611c33dc2332c41887df27f3b76f4b63f84452cf28678"},
+    {"id": "brown", "albedo": "grillikatos_albedo_brown.png", "sha256": "2d67f3bf718b41f90e7059d6502038c96de7b573a02c324d4068f1d3bd82b3b3"}
+  ],
+  "default_variant": "red",
+  "preview": {"file": "../preview.png", "sha256": "b29831eb2b37b6e8c2dd80f892a129724ea2bf0bce7c8956131a45b8d60002c6"},
+  "hero": false
+}
