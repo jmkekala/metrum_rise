@@ -28,6 +28,8 @@ mod construction_cases;
 #[cfg(test)]
 mod freight_yard_cases;
 #[cfg(test)]
+mod garden_cases;
+#[cfg(test)]
 mod generated_plot_cases;
 #[cfg(test)]
 mod fence_cases;

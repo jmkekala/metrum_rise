@@ -14855,7 +14855,7 @@ the form. "Site source" is the one new reader below. Bounds of the consumers are
 | Docks, dock ways, gates | `lot_proof`; `parking/docks.rs`; `SimCore::dock_lines`, `rebuild_freight_gate` | not needed: no house has a loading door; a delivery stops at the kerb stop | Stays (21.4) |
 | Kerb stop (delivery without a dock) | `economy/agents/tick/access/geometry.rs` `kerb_stop_entrance`, from the door | nothing: derived from the door | Stays |
 | Hedge rows | `yard.rs` `queue_yard`; `publish_yards`, `plan_row` | step 8, on the parcel's polygon | Stays (`YardHedgeRowWorld`); new: the shared-stretch rule and its hand-over |
-| Planting areas, `planting_world` | `plant_area`; the site client (a yard tree nearer the house) | not needed: the land left over takes the generator's open planting (18.4, T3's rule) | Stays, empty |
+| Planting areas, `planting_world` | `plant_area`; the site client (a yard tree nearer the house) | not needed: the land left over takes the generator's open planting (18.4, T3's rule) and, since round P13y, the house's garden ([21.34](#2134-as-built-round-p13y): planned in the plot's frame, planted by `plant_garden` into the same yard planting record, rebuilt at the house's border event, saved with the record) | Stays, empty |
 | Corner side, `side_road` | `site/model.rs`; `door_road`; `lot_proof` | not needed: corner assets are refused on parcels (G1b) | Stays, none |
 
 **The site source.** Thirteen files of the game take a building's anchors, surfaces, ways or yard
@@ -15223,7 +15223,13 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    props (20, 55 and 25 houses in 100, the user's numbers of 2026-12-10) by a hash of the saved
    plot, each standing inside the parcel 2 m from its edges, off the paving and the building, on
    level enough ground; the open planting keeps clear of their footprints grown by 0.5 m. Drawn,
-   never simulated, never saved.
+   never simulated, never saved. Since round P13y ([21.34](#2134-as-built-round-p13y)) the back
+   yard then takes its garden by its own hash: a large tree 15 houses in 100 (a yard birch or a
+   yard spruce at mature size), apple trees 30 one and 20 two, a row of two to four red currant
+   bushes 50, each clear of the props, the paving, the building and the parcel's edges by exact
+   integer rules; planted as yard vegetation and saved in the yard's planting record (the apple
+   tree and the currant bush planned, planted when their forms exist, `VEG-41`). The open
+   planting keeps no wild plant inside a garden plant's room.
 
 **One paved area** (21.2, round P13p, [21.28](#2128-as-built-round-p13p)): checked on every form
 of every house of the pack (both drive sides, the own and the joined walk, the four gaps, with
@@ -20009,3 +20015,172 @@ its border check; a player's switch for props (none: a later question).
 and the houses' own, before the branch goes further than `parcel`); the hillside fixture's
 corner hedge gap; the 0.3.3 archive without the fence's colours (re-export it); a `front` fact
 in the models' sidecars (the draft takes `--front` today); the plan-time slope gap above.
+
+### 21.34 As built: round P13y
+
+**Status (2026-12-10, for review): the garden planting of a house's back yard.** The user
+(2026-12-10): "the backyard props looks quite empty. we need to have few "punaherukka pensas"
+and/or few omenapuu (apple trees) in there. nordic style. and maybe sometimes one large tree that
+already exist in our forests". A house on a generated plot of the house recipe takes, by a hash
+of its saved plot, sometimes one large tree, apple trees and a row of red currant bushes. The
+large tree is planted now, one of the canopy's yard forms; the apple tree and the currant bush
+are planned and tested, and planted when their forms exist (`VEG-41`, a richer contract for
+garden and yard plants, the user's decision of 2026-12-10). Amended: 21.2's row "Planting
+areas", 21.3 step 9.
+
+**The rule** (`simulation/parcels/plot/garden.rs`, integers in the house recipe's frame `(a, b)`,
+millimetres; the props' frame, scratch and pose grid, `yard_props.rs` `yard_frame`):
+
+1. *The house's value*: the props' words (the saved rectangle's lattice integers and the form's
+   byte) folded from the garden's own salt (`GARDEN_SALT`, `garden_key`), so a house's props do
+   not move with its garden; every draw `mix(value ^ mix(GARDEN_SALT + n))` for its own `n`.
+2. *The shares*, independent draws: a large tree 15 houses in 100; apple trees 30 one, 20 two;
+   a currant row 50, of two, three or four bushes alike. About 79 houses in 100 are wished some
+   planting (78,858 of 100,000 values; 21.25 % expected none: 0.85 x 0.5 x 0.5).
+3. *The places*, in this order, the props first (planned as before, unmoved): the large tree,
+   the first and the second apple tree, the row. A tree is tried at a point of the yard's box
+   on the props' 500 mm grid (draw `16 + 8 s + t` for slot `s`, try `t`); the row along an edge
+   of the parcel drawn uniformly (draw `48 + t`), from a start on the 500 mm grid along the edge,
+   its bushes 1,600 apart on the line 1,500 inside the edge (the point `(t e + 1500 left(e)) / |e|`
+   rounded to the millimetre by an integer square root); a row whose last bush passes the edge's
+   end, or whose bushes do not all stand, is tried one bush shorter down to two, then the next
+   try. At most 8 tries a plant or row.
+4. *A place stands* when its stem lies behind the building's front face, inside the parcel at
+   least its kind's distance from every edge, and at least its distances from every paved box,
+   the building's box, the props' grown footprints and the garden's plants before it (exact,
+   `i128`):
+
+   | Kind | Edges | Building | Paving | Props | Large tree | Apple tree |
+   | --- | --- | --- | --- | --- | --- | --- |
+   | Large tree | 3,000 | 6,000 | 2,000 | 1,500 | - | - |
+   | Apple tree | 2,500 | 3,000 | 1,500 | 1,500 | 5,000 | 4,000 |
+   | Currant bush (centre) | 1,500 | 1,800 | 800 | 2,300 | 2,300 | 2,300 |
+
+   A currant's numbers are its disc of 800 off the paving, off the building's box by 1,000, off
+   the props' grown footprints and the trees' stems by 1,500. Then the planting's own test
+   (below); its refusal is the next try's. Refusals counted by cause in that order (parcel,
+   paving, building, prop, plant, planting). A place on a neighbour's land is not possible: the
+   stem keeps inside its parcel, a neighbour's house its own side gap further.
+
+Bound: `O(8 (n + s))` a tree and `O(8 x 3 x 4 (n + s))` the row for `n` parcel edges and `s` paved
+surfaces, with the planting's tests a try that reaches them; the plan is fixed arrays (no
+allocation: `the_garden_plan_allocates_nothing_once_its_scratch_has_grown`).
+
+**Planted through the yard's planting record** (`nodes/simulation_node/vegetation_api/
+yard_planting.rs` `plant_garden`): at each `YardEvent::Border` of the house, after its border and
+its props (its placement, the undo of its removal, a level change, an asset reload, a road edit
+that moved its attachment). What its record held goes first (a plant the player removed is
+simply not found), then the plan; each place that passes the planting's tests is added as
+ordinary authored vegetation in its canopy cell and recorded under the yard's key, as an
+authored yard's areas are (`VEG-17`). So the garden is saved in the existing table
+`yard_planting_plants` with its plants in `vegetation_additions`: **no format change, no
+`SAVE_VERSION` change**. A load plants nothing (the props' `YardEvent::Props` plans props only).
+A removal (`YardEvent::Removed`) takes the plants still standing with the house; its undo plants
+the same set (the same plan on the same ground). A neighbour's removal lays a standing house's
+border again (`remove_yard` and `lay_border`, round P13k): the garden of a standing house is kept
+there (`garden_stands`), so a neighbour's placement or removal changes no other house's garden.
+A player's cut stays cut over a save and a load (the record keeps the plant, the cell does not),
+as an authored yard's; like an authored yard at a level change, the house's next border event
+(a level change, an asset reload, a road edit that moved it) plants the garden again whole.
+
+**The one place a kind becomes a form** (`garden_form`): the large tree is the canopy's yard form
+of the scattered trees' mix (brush preset 9), by that mix's weights over the yard forms the
+canopy models: the yard birch (`birch_2`, broadleaf variants 3 and 7) 45 in 55, the yard spruce
+(`spruce_2`, conifer variant 8) 10 in 55 (aspen has no yard form; the third pine model is a
+young edge pine). Its size is mature: scale 1.10 to 1.30 in steps of 0.01 (the yard birch's
+17.5 m model 19.3 to 22.8 m, crown 4.0 to 4.7 m across its radius); its turn a whole degree. The
+apple tree and the currant bush map to no form yet: their places are planned, counted and
+tested, and plant nothing (no stand-in form, no placeholder, no flag).
+
+**The planting's own tests**, where stricter than the plan's, decide (`check_garden`): the brush's
+authored site test of a tree out of a planting area (`check_authored_site`: its 3 x 3 footprint
+6 m out on open ground off walls, paving, roads, water, fields and props within 3 m of relief, and
+`VEG-26`'s 3 m off a walkway and 4 m off a lamp), the tree class's 2.5 m spacing to every plant
+of its class (`occupied`, the generator's trees included), and no wild plant of either layer with
+its stem within the tree's room of 1.5 m (the yard planting's room, `wild_within`). So the large
+tree breaks no rule of `VEG-26`: it keeps the wild tree's 6 m and walkway setback (the plan's
+6,000 from the building's box already keeps the walls). Refusals by code: 0 a wild plant in the
+room, 2 off the map, 3 water, 4 uneven, 5 a built surface, 6 the tree setback, 7 occupied.
+
+**The open planting** (21.3 step 9): the garden plants count as the open planting's plants where
+the existing spacing test sees them, and the garden refuses a place with a wild plant inside its
+room: a wild plant's place is fixed by the generator, so none stands inside a garden plant's
+room once planted (tested: 0 of the town's). The wild plants keep clear of the props as before.
+
+**Counts** (debug test runs, 2026-12-10; `garden/tests.rs` and `scenario/garden_cases.rs`):
+
+- *The kernel's house sets* (2,560 houses, the props' sweep, flat ground, the planting accepting
+  every place): wished a large tree 346, placed 280; apple trees wished one 632 and two 556,
+  placed one 642 and two 498; rows wished of two, three, four 380, 424, 388, placed 416, 418, 348
+  (a shortened row counts at its length); tries first / later / none: the tree 124 / 156 / 66,
+  the first apple tree 482 / 630 / 76, the second 232 / 294 / 30, the row 690 / 492 / 10;
+  refusals parcel 4,018, paving 436, building 1,590, prop 390, plant 96; tries a plant median 2,
+  greatest 8; houses wished nothing at all (no prop, no garden) 144, with nothing standing 260;
+  the checker over every plant (inside the inset, behind the front face, off paving, out of its
+  clearances of the building, the props and the plants before it, the row 1,600 apart on a line
+  1,500 inside an edge): 0 faults.
+- *A street of 20 equal parcels* of one asset: 18 gardens, 18 distinct, 57 plants, no two
+  neighbours equal.
+- *The painted town* grown 24 hours with the props' pack (12 houses): wished a large tree 3, all
+  3 planted (1 place refused by the planting, a built surface, and the next try planted); apple
+  trees wished two 8, placed one 1 and two 7; rows wished of three 3 and four 2, all placed;
+  refusals 29, 3, 15, 3, 1, 1; tries median 2, greatest 8; houses with nothing wished or standing
+  0; garden plants standing 3, with a wild plant in the room 0, plants on a prop 0. The wild
+  trees in the houses' box: 4, so the garden adds 3 tree instances against 4.
+- *The props unmoved* (bar P13y-2): the props' plans of the sweep and the painted town's plans,
+  rows and the hillside's counts fingerprinted at the branch point and equal after
+  (`the_props_plans_are_those_of_the_branch_point`, `the_towns_props_are_those_of_the_branch_point`).
+
+**Bars.** P13y-1: the plan's tests above. P13y-2: the fingerprints. P13y-3
+(`garden_cases.rs`): an asset reload and a save and a load give the same records and plants; a
+house's removal takes its garden alone, its undo plants the same set; a player's cut stays cut
+over a save and a load; one worker and eight alike; a town without houses saves as with no
+garden; `PARCEL-31`'s street removal tests compare the gardens too (their houses draw no large
+tree, so the cases hold none: the town's removal covers it). P13y-4: the town's counts above; no
+wild plant in a room. P13y-5: by counts only, no timed run. Round P13x's save comparison
+(`the_yard_props_change_no_growth_and_no_save_and_run_alike_on_any_pool`) now compares the hours
+and saves with no garden planted (`with_gardens_off`, tests only): a garden keeps clear of the
+props and is a yard's planting record, which the hour's hash and the save hold.
+
+**Cost**, by counts: a garden is planned and planted only at a house's border event, never in the
+hour's growth or a tick; a load plants nothing. A try that passes the plan's tests runs the
+planting's three tests once: one authored site test (one gather, 9 samples), the spacing over
+the cells within 2.5 m and the room over the cells within 1.5 m of both layers. Tries a plant:
+median 2, greatest 8.
+
+**Seen** (debug build, `tools/game.py stills shoot --untimed`, gamescope headless, a throwaway
+profile, round P13x's street of 21 houses with the frozen test pack): one house of the 21 plants a
+large tree (`query SAVE plants`: planted 1), drawn as the yard birch in its back yard behind the house and clear of the yard's prop; stills `tree_near`, `street_of_yards` and
+`yards_150m` under `$ARTIFACTS/stills/yard/`.
+
+**What the next round needs** (`VEG-41`'s apple tree and currant bush): the one place to edit is
+`garden_form` (a kind to what is planted, with its room). From whatever draws them it needs: a
+form id the yard's record can hold (today `AuthoredPlant`'s species and variant bytes: the save
+accepts species 0 to 3 and each species' variant table, `variant_in_range`, so a form outside
+today's tables needs a format step or a slot in a table), its room (the stem's disc no wild
+plant may stand in: the plan's 4,000 between apple trees and the row's 1,600 pitch assume rooms
+under 2,000 and 800) and its clearance disc for the site test (a tree's 6 m today; an apple tree
+near a house wants the planting area's lowered 1.5 m, which today only `in_yard_planting`, an
+authored site's `planting_world`, grants: a generated plot's row in 21.2 is empty), and its size
+class (the occupancy class and spacing: a currant as a landscape plant, 0.5 m, an apple tree as a
+tree, 2.5 m). Where a plant that is not one of today's forms enters: the yard's planting record
+(`VegetationEdits::record_yard_planting`, `save/vegetation.rs`), the clearance and spacing
+(`placement::check_authored_site`, `brush::PlantClass`), and the renderer's rows (the patch's
+packed placement, `scatter_layer`, and `tree_species.gd`'s variant tables). A row along a street
+edge (a corner plot's side street, behind the front face) stands 1,500 inside the edge, where the
+street's hedge row stands 750 inside and its 600 mm body reaches 1,050: a bush's 800 disc would
+overlap it by 350 (along a side or rear line the hedge's body reaches 300 in, and 400 mm stay
+free); the next round reads the frontage there.
+
+**Decided for review**: the shares and distances of the design as given; the large tree's forms
+(yard birch 45, yard spruce 10, by preset 9's weights) and its scale 1.10 to 1.30; a currant's
+distances read as its 800 disc plus the gap (centre 1,800 from the building, 2,300 from props and
+stems); a row's edge drawn uniformly over the parcel's edges and its start on the 500 mm grid; a
+place the planting refuses taking the next try (a refused bush is left out of its row); the room
+of 1.5 m against wild plants of both layers; the garden of a standing house kept through a
+neighbour's border refresh and planted again whole at its own border event (a cut plant comes
+back then, as at an authored yard's level change).
+
+**Owed**: the timed rows (the placement's and an undo's border event with the garden; the
+rendered row of the town's yards with the large trees); the currant row's inset along a street
+edge; the apple tree's and the currant bush's forms (`VEG-41`).

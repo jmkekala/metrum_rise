@@ -42,7 +42,7 @@ const ORIGIN: Point = [1_000_000, 2_000_000];
 
 // The house `name` on the plain parcel `w` by `d` (street edge first), in `form`, with the
 // block's key `key`: its plots, the world polygon and the saved rectangle.
-fn land(
+pub(crate) fn land(
     name: &str,
     w: i64,
     d: i64,
@@ -142,7 +142,7 @@ fn faults(inputs: &YardInputs<'_>, plan: &YardPlan) -> Vec<String> {
 }
 
 // The plan of one house as `house_yard` makes it, with its inputs kept for the checker.
-fn plan_of(
+pub(crate) fn plan_of(
     plots: &HousePlot,
     world: &[Point],
     saved: &super::super::super::place::SavedSite,
@@ -266,6 +266,39 @@ fn every_prop_stands_behind_the_house_inside_its_inset_and_clear() {
     assert!(houses >= 2_000 && by_props[1] > 0 && by_props[2] > 0);
     assert!(by_kind.iter().flatten().all(|&c| c > 0), "{by_kind:?}");
 }
+
+/// Bar P13y-2 (round P13y, the garden planting beside the props): the props' plans of every
+/// house of the pack in every form on the plain parcels of the sweep and of the street of twenty,
+/// as fingerprinted at the round's branch point (`f25f40d54`): the garden moves no prop.
+#[test]
+fn the_props_plans_are_those_of_the_branch_point() {
+    let mut scratch = YardScratch::default();
+    let mut plans = Vec::new();
+    for row in PACK {
+        for (w, d) in [
+            (24_000, 40_000),
+            (28_000, 50_000),
+            (35_000, 60_000),
+            (22_000, 32_000),
+        ] {
+            for key in [0x5EED, 0xBEEF] {
+                let Some((plots, world, saved)) = land(row.0, w, d, key) else {
+                    continue;
+                };
+                for i in 0..PlotForm::COUNT {
+                    let form = PlotForm::of_index(i);
+                    plans.push(plan_of(&plots, &world, &saved, form, |_| Some(0), &mut scratch).0);
+                }
+            }
+        }
+    }
+    let got = fingerprint(&plans);
+    eprintln!("P13Y props of {} houses: fingerprint {got:#x}", plans.len());
+    assert_eq!(got, PROPS_AT_BRANCH_POINT);
+}
+
+// The fingerprint of `the_props_plans_are_those_of_the_branch_point` at `f25f40d54`.
+const PROPS_AT_BRANCH_POINT: u64 = 0x367c_ae9b_9efc_8639;
 
 /// Bar P13x-2: twenty houses of one asset on twenty equal parcels side by side along a street
 /// (each 24 by 45 m): no two neighbours hold the same prop in the same colour at the same place
