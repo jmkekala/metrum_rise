@@ -260,11 +260,7 @@ fn lines_into(
         }
         // a chamfer laid at an earlier corner is long, and the runs after it are gone
         let first_short = (i + 1) % r;
-        if j != first_short
-            && j != i
-            && runs[first_short].kept
-            && (runs[i].street || runs[j].street)
-        {
+        if j != first_short && j != i && runs[first_short].kept {
             corner(polygon, runs, i, first_short, j);
         }
     }
@@ -277,12 +273,16 @@ fn lines_into(
 }
 
 // The corner rule (`border_lines`): the short runs `s..j` (cyclically) between the long runs
-// `i` and `j`, one of them a street run. `O(n)` for the inside test.
+// `i` and `j`. `O(n)` for the inside test.
 fn corner(polygon: &[Point], runs: &mut [Run], i: usize, s: usize, j: usize) {
     let r = runs.len();
     let (a, c) = (runs[i], runs[j]);
     let (da, dc) = (sub(a.b, a.a), sub(c.b, c.a));
     let turn = cross(da, dc);
+    if !a.street && !c.street {
+        step(polygon, runs, i, s, j);
+        return;
+    }
     // a concave corner (round P13u: the outside of a road's bend, the return bulging into the
     // plot) takes the meeting of two street rows alone; a chamfer there would cut across the
     // return into the road, so a side line beside it keeps its gap
@@ -328,6 +328,35 @@ fn corner(polygon: &[Point], runs: &mut [Run], i: usize, s: usize, j: usize) {
         kept: true,
     };
     drop(runs, 1);
+}
+
+// A step (round B2, `PARCEL-31`): the short runs `s..j` (cyclically) between two long runs `i`
+// and `j` that are no street rows and turn left, as a corner parcel's side line, square to one
+// street, meets its rear, square to the other, by a step under a metre at a street corner under
+// 90 degrees. The two rows run on, or stop, to the corner of their lines when it lies on the
+// plot (inside or on its outline), ahead of the first row's start and short of the second's end;
+// the short runs lay nothing. Otherwise nothing changes. `O(n)` for the inside test.
+fn step(polygon: &[Point], runs: &mut [Run], i: usize, s: usize, j: usize) {
+    let r = runs.len();
+    let (a, c) = (runs[i], runs[j]);
+    let (da, dc) = (sub(a.b, a.a), sub(c.b, c.a));
+    if cross(da, dc) <= 0 {
+        return;
+    }
+    let Some(x) = meet(a.from, da, c.from, dc) else {
+        return;
+    };
+    if !ahead(a.from, x, da)
+        || !ahead(x, c.to, dc)
+        || point_in_polygon(polygon, x) == Place::Outside
+    {
+        return;
+    }
+    runs[i].to = x;
+    runs[j].from = x;
+    for k in 0..(j + r - s) % r {
+        runs[(s + k) % r].kept = false;
+    }
 }
 
 /// The border stretches of the plot `polygon` (counter-clockwise, `front[i]` saying edge `i` is

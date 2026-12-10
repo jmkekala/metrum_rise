@@ -229,13 +229,13 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
     let want: [Counted; 12] = [
         ("four streets", 9, [(26, 0), (20, 0), (18, 0)]),
         ("a lone road in a block", 10, [(27, 0), (21, 0), (19, 0)]),
-        ("a ring road alone", 3, [(27, 0), (28, 0), (25, 0)]),
-        ("a grid town", 6, [(34, 0), (32, 0), (29, 0)]),
+        ("a ring road alone", 3, [(26, 0), (28, 0), (24, 0)]),
+        ("a grid town", 6, [(32, 0), (32, 0), (27, 0)]),
         ("a block of 400 m", 9, [(78, 0), (90, 0), (73, 0)]),
         (
             "a ring road and a road in a block",
             12,
-            [(114, 0), (125, 0), (103, 0)],
+            [(115, 0), (121, 0), (101, 0)],
         ),
         ("two roads in a block", 11, [(27, 0), (20, 0), (18, 0)]),
         ("a tunnel's approach", 2, [(4, 0), (4, 0), (4, 0)]),
@@ -244,7 +244,7 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
         (
             "a roundabout beside a block",
             5,
-            [(26, 0), (25, 0), (23, 0)],
+            [(26, 0), (24, 0), (23, 0)],
         ),
         ("a town with bends", 42, [(261, 0), (219, 0), (174, 0)]),
     ];
@@ -279,9 +279,9 @@ fn the_strips_are_clean_on_every_block_of_the_layouts() {
         ("four streets", [9, 34, 0, 0]),
         ("a lone road in a block", [10, 30, 0, 0]),
         ("a ring road alone", [3, 51, 0, 0]),
-        ("a grid town", [6, 59, 0, 0]),
+        ("a grid town", [6, 62, 0, 0]),
         ("a block of 400 m", [9, 133, 0, 0]),
-        ("a ring road and a road in a block", [12, 198, 0, 4]),
+        ("a ring road and a road in a block", [12, 202, 0, 4]),
         ("two roads in a block", [11, 28, 1, 0]),
         ("a tunnel's approach", [2, 13, 0, 0]),
         ("a cap at a border node", [9, 34, 0, 0]),

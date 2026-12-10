@@ -9,6 +9,7 @@
 //! and the **pass** of the outline through that node, which the keys of section 3.9 are made
 //! from. Nothing here looks at a neighbouring piece.
 
+use super::super::geom::{cross, dot};
 use super::super::types::{EdgeKind, Point};
 use super::{Defect, DefectCause, lattice};
 use crate::simulation::network::graph::RegionGraph;
@@ -371,7 +372,11 @@ fn sector_kinds(
             let border = graph.node(node).node_type == NodeType::Border;
             (run(from && to && !border && attached == 0), true)
         }
-        // two road arms: the side runs on through the bend when both are streets
+        // two road arms: the side runs on through the bend when both are streets, unless the
+        // road turns tightly towards this sector, which is then a street corner (round B)
+        NodeKind::Bend if from && to && tight_turn(layout, sector) => {
+            (EdgeKind::CurbReturn, false)
+        }
         NodeKind::Bend => (run(from && to), false),
         NodeKind::Junction => match s.kind {
             SectorKind::Concave if from || to => (EdgeKind::CurbReturn, false),
@@ -381,6 +386,26 @@ fn sector_kinds(
         },
     };
     ([run(from), samples, run(to)], cap)
+}
+
+// Whether the road turns tightly at a bend towards sector `sector` (`docs/parcels.md` section
+// 3.9, "A tight turn"): the sector lies inside the turn (its to-arm is counter-clockwise of its
+// from-arm by less than a half turn, `cross(a, b) > 0`), and the road's direction coming in
+// along the from-arm (`-a`) and going out along the to-arm (`b`) do not run together by 20.2
+// rule 1 (`dot > 0` and `|cross| <= dot`): the road turns by more than 45 degrees. `a` and `b`
+// are the arms' directions over the first metre of the centre line, each as the lattice point
+// 1 km along it (`lattice(1000 d)`), so the test is exact in integers. A turn spread over a
+// curve within a span, or over bends of 45 degrees or less each, is no tight turn. The piece's
+// own layout alone is read. `O(1)`.
+fn tight_turn(layout: &JunctionLayout, sector: usize) -> bool {
+    let s = &layout.sectors[sector];
+    let direction = |arm: usize| {
+        let d = layout.arms[arm].direction;
+        [lattice(1000.0 * d.x), lattice(1000.0 * d.y)]
+    };
+    let (a, b) = (direction(s.from_arm), direction(s.to_arm));
+    let (inward, along) = (cross(a, b), -dot(a, b));
+    inward > 0 && !(along > 0 && inward <= along)
 }
 
 // A node piece: one chain per sector, cut in two by each footpath attached in the sector, and

@@ -481,11 +481,15 @@ fn the_towns_props_are_those_of_the_branch_point() {
     assert_eq!(got, TOWN_PROPS_AT_BRANCH_POINT);
 }
 
-// The fingerprints of `the_towns_props_are_those_of_the_branch_point` at `f25f40d54`.
+// The fingerprints of `the_towns_props_are_those_of_the_branch_point` at `f25f40d54`, the
+// hillside's recorded again by round B4 (`PARCEL-23`): its block's four corners are bends of 90
+// degrees, street corners under the tight turn's rule (`docs/parcels.md` 3.9), so its houses
+// stand on parcels cut otherwise and their props' counts move (it was `0xf0ac_5327_5203_abef`);
+// the painted town's props and rows do not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
     0x9ebe_0a32_8cf7_a3a5,
     0x3b5d_dc7b_3979_742d,
-    0xf0ac_5327_5203_abef,
+    0x815c_8642_c1f6_3a46,
 ];
 
 /// Bar P13x-7: the user's pack copy (its folder in `P13X_PACK`, the Kuopio copy with the four yard

@@ -1053,12 +1053,29 @@ layouts with a sidewalk on one side only.
 
 **A street side** is a longest run of street edges that no break parts. A break is: a curb
 return; a land edge; the start or end of a road end's cap. A side so runs along one road through
-joints, bends, changes of road type and the straight-through sides of junctions, and ends at a
-street corner, at a road end, where the road stops being a street, or at a cut (a cell line, a
-hole cut). A side that is the whole outline is closed.
+joints, bends (but for a tight turn, below), changes of road type and the straight-through sides
+of junctions, and ends at a street corner, at a road end, where the road stops being a street,
+or at a cut (a cell line, a hole cut). A side that is the whole outline is closed.
 
 **Reason.** A joint or a bend is how a road was drawn, not a place. If a side ended at the far
 side of every T, a side street added across the road would re-cut the houses on this side.
+
+**A tight turn (round B, `PARCEL-23`).** A bend's sector on the inside of the turn is a street
+corner, its samples curb returns, when both arms are streets and the road turns there by more
+than 45 degrees. With `a` and `b` the directions of the sector's from-arm and to-arm (the
+layout's arm direction over the first metre of the centre line, each as the lattice point 1 km
+along it, so the test is exact in integers): the sector is inside the turn when
+`cross(a, b) > 0`, and the road turns by more than 45 degrees when its direction in, `-a`, and
+out, `b`, do not run together by [20.2](#202-the-model-what-is-stored) rule 1 (`dot > 0` and
+`|cross| <= dot`). So the side ends at the bend and a new side begins there, and the split's
+corner ownership (7.3 step 5) cuts the corner as at any other street corner. The outside of the
+turn stays one side, as does every bend of 45 degrees or less and a turn spread over a curve
+within a span or over several bends of 45 degrees or less each: no length is measured and
+nothing is searched. The rule reads the bend's own layout alone (the block maker reads it for
+the sector's kind already). Keys: the side before the turn ends at the bend node with role 1,
+the side after it starts there with role 0, each with the bend's `visit` (0 unless the outline
+passes the node more than once), as at any other side end at a node; the block's key folds the
+two new keys. **Bound:** `O(1)` per bend sector.
 
 **A dead end** is a road end: a node with one live arm (`NodeRole::RoadEnd`, the layout's
 `NodeKind::Terminal`). Its run is the cap's samples, a side of its own with the dead-end mark
@@ -1093,6 +1110,8 @@ wall run), at the joint.
 | A joint dissolves; a road is bulldozed and drawn again between the same nodes | Unchanged: the nodes keep their ids (3.1). |
 | A road is drawn the other way | Unchanged: roles come from the outline, not from the edge's direction. |
 | Save and load | Unchanged: node ids are saved state. |
+| An edit on a road away from a tight turn (another node of it moved, a street joining it elsewhere) | Unchanged: the turn's test reads only the bend's two arm directions over their first metre; the two sides' keys are those of the bend node (tested: `an_edit_away_from_a_tight_turn_keeps_its_sides_and_parcels`). |
+| A bend comes to turn by more than 45 degrees, or no longer does (the bend node or an arm's first metre moved) | The side parts at the bend, or the two join: the bend's two keys (roles 1 and 0) come or go, the sides' far keys stay, and the block's key, which folds them, is new. |
 
 **Where a key must change.** A side's end moves to another node (a new street corner on the
 side: only that end's key is new); a node is replaced by another (a roundabout takes a junction's
@@ -1413,6 +1432,11 @@ piece is a street edge, a curb return or land is read from the node's arms
 drawn from an edge's far end makes the whole edge an approach; the roadbed rebuilds the edge's
 span, but not the node at its near end. A node whose own arms change is rebuilt by the roadbed
 and needs no such rule.
+
+A tight turn ([3.9](#39-street-sides-dead-ends-and-keys), round B) needs no new mark: the turn's
+test reads the bend piece's own layout (its two arms' directions over the first metre), which
+changes only when the roadbed rebuilds that piece, and the streets of its two arms, which the
+rows above already mark.
 
 **What an update does**, for the marked pieces, in this order. Parallel steps run in the
 extension's shared pool and their results are installed in ascending order of piece, loop or
@@ -3726,7 +3750,10 @@ Integers only.
   or `cross >= dot`)) and the vector over one `look` of whole edges up to `j`'s start is not
   within 45 degrees of `j`'s direction. Every edge strictly between `i` and `j` is a *bend edge*.
   The side's other edges are numbered into *legs*, apart on either side of each run of bend
-  edges. No edge changes kind or side. A bend at one vertex parts nothing.
+  edges. No edge changes kind or side. A bend at one vertex parts nothing. A road's turn of more
+  than 45 degrees at one bend node parts the side on the inside of the turn in the block maker
+  ([3.9](#39-street-sides-dead-ends-and-keys), a tight turn): there it is a corner, not a leg's
+  bend.
 
 ### 7.3 Order of work
 
@@ -4022,7 +4049,9 @@ are not read.
         never gives the axis up either, and the first candidate refused by test 7 alone (its
         built parcels dealt) is kept: when no candidate of either attempt passes, it is taken
         (step 2.4). That candidate is the one the split took before test 7, so test 7 never
-        leaves a piece whole;
+        leaves a piece whole. Round B3 (`PARCEL-23`) measured the further places tried after a
+        frontage shortfall (test 1) and the rule was dropped
+        ([20.30](#2030-as-built-rounds-b-and-b2));
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
@@ -13845,6 +13874,11 @@ depth (`split_input` and `split_blocks` take the profile, a call-site change in 
 of `plot/`); parcel 65 keeps its chord under fix A as proposed; the fence scenario's hillside
 moved to the bend's block; the review test of F applies the needle drop to the saved outline.
 
+**Fix D after round B3.** Fix D stands as built: a cut of more than two pieces never gives the
+axis up. Round B3 measured the next step, a frontage shortfall (test 1) of a cut into two no
+longer giving it up either; dropped by the user's decision of 2026-12-10
+([20.30](#2030-as-built-rounds-b-and-b2)).
+
 
 ### 20.26 As built: round S2
 
@@ -14596,52 +14630,66 @@ the town with bends' shop parcels (171, every refusal but the building off its l
 the user's town's 8; the test-only `buffer_marks` accessors sit beside each scratch, in
 `rect.rs` and `cut.rs` too (no rule touched); the asks record keeps the early-refusal count.
 
-### 20.30 As built: round B
+### 20.30 As built: rounds B and B2
 
-**Status (round B, 2026-12-10, branch `parcel-split-b` from `parcel` at `32e04506c`, for
-review).** Fix B as [20.24](#2024-review-the-splits-oddities-of-2026-12-09) recommends it under
-**B** (a tight turn parts the street side) built and measured, **not landed**: with it ten tests
-outside the parcel system fail, five of them on three defects it brings to light (a yard hedge
-that does not close, a building lost through a street's removal and undo, a yard not given back
-by an undo; below). What landed: the reproduction (ignored until fix B lands), the town made from its
-own roads, the like-for-like probe of the alternate sides and the sweep's measure of land in no
-parcel beside a zoned street. Section 3.9 is unchanged; the rule, its repinned tests and its
-section 3.9 text are kept as the round's patch. `PARCEL-23` stays open.
+**Status (round B4, 2026-12-11, branch `parcel-split-b` with `parcel` at `0dfa79e38` merged).**
+Fix B as [20.24](#2024-review-the-splits-oddities-of-2026-12-09) recommends it under **B** (a
+tight turn parts the street side) is built alone, by the user's decision of 2026-12-10: the town's
+L round its unzoned hole is kept and the remnant of exactly `W` is accepted (`PARCEL-33`). Round
+B3's rule (8.3 step 2.3) was measured and dropped. `PARCEL-31`, round B2's part 1, landed before
+([19.25](#1925-as-built-round-r1), 21.3 step 8).
+One clause of its landing bar was missed (the benchmark city's sum of behind, oversized and
+slanted sides 2,801 -> 2,804, below) and accepted by the user's decision of 2026-12-11, so the
+rule is landed and `PARCEL-23` is done.
 
-**The rule as built.** In the block maker (`blocks/chains.rs`, `sector_kinds`), a bend's sector
-on the inside of the turn is a street corner, its samples curb returns, when both arms are
-streets and the road turns there by more than 45 degrees. With `a` and `b` the directions of the
-sector's from-arm and to-arm (the layout's arm direction over the first metre of the centre
-line, each as the lattice point 1 km along it, so the test is exact in integers): the sector is
-inside the turn when `cross(a, b) > 0`, and the road turns by more than 45 degrees when its
-direction in, `-a`, and out, `b`, do not run together by
-[20.2](#202-the-model-what-is-stored) rule 1. The outside of the turn stays one side, as does a
-bend of 45 degrees or less and a turn spread over a curve within a span or over several bends of
-45 degrees or less each; no length is measured, nothing is searched. It reads the bend's own
-layout alone, which the block maker reads for the sector's kind already, so an edit marks no new
-piece ([3.11](#311-which-blocks-an-edit-touches)). Keys ([3.9](#39-street-sides-dead-ends-and-keys)):
-the side before the turn ends at the bend node with role 1, the side after it starts there with
-role 0, each with the bend's `visit`; the far ends keep their keys; the block's key, which folds
-them, is new. Bound `O(1)` per bend sector; the block maker's other bounds as before.
+**The rule.** In the block maker (`blocks/chains.rs`, `sector_kinds`, `tight_turn`), a bend's
+sector on the inside of the turn is a street corner, its samples curb returns, when both arms
+are streets and the road turns there by more than 45 degrees (3.9, "A tight turn": the inside
+by `cross(a, b) > 0`, the turn by 20.2 rule 1 on the road's direction in, `-a`, and out, `b`,
+each arm's direction over its first metre as the lattice point 1 km along it). The outside of
+the turn stays one side, as does a bend of 45 degrees or less and a turn spread over a curve or
+over several gentle bends. It reads the bend's own layout alone, so an edit marks no new piece
+(3.11); keys as at any side end at a node (3.9). `O(1)` a bend sector.
 
-**The reproduction** (`frontage/tests/turns.rs`): the town's roads and lines written from a copy
-of the save (`review/town_2026_12_09.roads`, `.lines`), its blocks made by the block maker under
-test (9 of 10 zoned blocks equal the saved ones; the tenth is fix F's, as in 20.25) and zoned by
-the lines. `fix_b_a_tight_turn_parts_the_street_side` asks, by coordinates, that the 658 m2
-piece at parcel 38 (2915, -8790), its east end (2930, -8797) and the corner at node 3
-(2900, -8796) lie in parcels, that row 2's corner at node 9 (2902, -8537) does, and that the
-town has no zoned land unused and no sliver. At the branch point it fails ("row 1: the 658 m2
-piece beside 38"); with the rule it passes. Ignored until fix B lands.
+**The tests** (`frontage/tests/turns.rs`, on the town made from its own roads and lines,
+`town_from_roads`): `fix_b_a_tight_turn_parts_the_street_side` (the 658 m2 piece beside parcel
+38, its east end and both corners of rows 1 and 2 lie in parcels; the town has no zoned land
+unused and no sliver) and `the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused` (the L as it
+stands, by coordinates: one parcel of 5,100 m2 with 78 m of frontage; the 658 m2 piece in a
+parcel; zoned unused 0).
 
-**The town** (drawn before and after; S3's drawing numbers before, the new drawing's after): four
-blocks part a side at a tight turn, each gaining a side. Row 1's block (S3's 44 to 50) is eight
-parcels of 666 to 1,105 m2 (2 to 9), the 658 m2 piece among them; row 2's block (89 to 93, 97,
-98) is 57 to 60 and 64 to 67; the two industry blocks inside the other turns (0 to 13, 14 to 28)
-are 25 to 39 and 40 to 56. 48 of 116 parcels changed (111 before); the hole's enclosed land
-7,719 to 7,721 m2.
+**The town's L, kept.** Drawn by round B2 (drawing number 58 against round S3's): the rule parts
+the industrial block's east and north streets at its north-east bend, so the block's key, which
+folds its sides' keys, is new (`1504212986709241524` -> `7107703625760475378`) and every hashed
+cut place of the box split (8.3 step 2.3) is re-seeded; its zoned land is the same but for 0.003
+m at two vertices. The west root's first cut, at its hashed place 6.3 m south of the hole, leaves
+a foot under the hole; the C round the hole takes its first candidate refused by test 7 alone
+(`behind_taken`), which leaves the west column and the foot as one piece, the L (5,100 m2, 78 m
+of frontage). Its hashed places are refused for a street (across its short axis a piece of
+20.6 m of frontage, under the industry `W` of 21.1 m), which gives the further places up. Kept by
+the user's decision of 2026-12-10: since `PARCEL-28` a landing cuts a lot off an oversized
+parcel, so an oversized industrial parcel is no waste, and more cutting in the box split is the
+wrong direction. What would mend it, if ever wanted: the root's cut not leaving a foot thinner
+than the building depth beside a hole.
 
-**The sweep** (`measure`; branch point -> rule; whole zonings; the town with bends and the other
-layouts do not move: the town with bends turns 33 degrees at most):
+**Round B3's rule, measured and dropped.** A frontage shortfall (test 1) no longer giving the
+further places of an axis up (of three variants the best): it cut the L into a 2,367 m2 rectangle
+and a 2,733 m2 L that keeps the foot, so the L stood; on the benchmark city it raised the
+candidates tested by 181 % (28,622 -> 80,397 under the city), placed 3.3 % fewer factories in
+force (15,851 -> 15,322; test blocks 3.2 %) and broke five lot fixtures' premises. Its counters
+stay in test builds only (`BoxStats::tested` and `tried`, `#[cfg(test)]`, read by
+`the_causes_of_behind`); the candidate loop is `parcel`'s.
+
+**The remnant of exactly `W`** (`PARCEL-33`, accepted). Alternate sides zoned by lines, the
+benchmark city: land in no parcel beside a zoned street +1,425 m2, one block (x -2,392.5 to
+-2,007.5 m), whose west and east sides lose their corners to the long south side at 38.000 m
+(step 5), leaving exactly 18.000 m. The contract's steps read "under `W`" strictly (`< W`); the
+piece fails the building rectangle at the side's frontage beside the corner's curb return, and
+step 11 joins only within its own side.
+
+**The sweep** (`measure`; `parcel`'s head -> the rule, whole zonings; measured again by round B4
+after the merge, equal cell for cell to rounds B2's and B3's; the town with bends and the other
+layouts do not move):
 
 | Set | Zoned unused | Beside zoned curb | Slivers | Behind | Oversized | Slanted side | Spikes | Parcels |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -14657,97 +14705,98 @@ layouts do not move: the town with bends turns 33 degrees at most):
 | City, houses | 1 (73) | 3 (594) -> 1 (73) | 3 (551) -> 1 (29) | 0 | 0 | 4 -> 0 | 1 -> 0 | 20,652 |
 | City, city / shops / industry | 1 / 3 / 1 (73 / 3,190 / 73) | the same | 0 | 163 / 165 / 170 -> 163 / 166 / 170 | 1,872 / 259 / 169 -> 1,874 / 260 / 168 | 1 / 1 / 1 | 0 | 12,068 / 9,318 / 10,796 -> 12,071 / 9,322 / 10,799 |
 
-Whole zonings meet the landing bar: no set's zoned unused or land in no parcel beside a zoned
-street rises in count or area, slivers do not rise (they fall on the city and the grid town),
-`SLANTED_SIDES_LEFT` holds, slanted sides fall on every houses set. The rises: behind, oversized
-and slanted sides of the box split at the new corners, whose claim of 3.10 now carries a curb
-return round to the next street, so the pieces at a turn are cut otherwise: the ring road alone
-(its four bends turn 90 degrees; its inside is four sides, two of whose pieces under shops and
-industry lie beyond every street by the causes probe), the ring road and a road (city slanted
-sides +3), the roundabout (+1 behind under shops and industry), the grid town and the city (+1
-or +2 oversized), the town (+1 oversized in the block with the hole, 15 to 17 parcels).
+**The rises, by block and cause.** Every one is the box split's at a new street corner, whose
+3.10 claim now carries a curb return round to the next street, or its re-seeding by a block's
+new key: the town's +1 oversized is the L; the ring road alone (its four bends turn 90 degrees,
+its inside four sides; two of its inside pieces lie beyond every street by the causes probe);
+the ring road and a road (slanted sides 2 -> 5 under the city, its west piece cut otherwise at
+the new corner); the roundabout (+1 behind under shops and industry, the block beside the
+ring); the grid town (+1 oversized under the city, a corner block of the grid's outer bends);
+the city (+2 / +1 oversized under the city and shops, +1 behind under shops, at its tight
+turns).
 
-**The alternate sides, like for like.** The sweep's "alternate sides, houses and shops" zones a
-side by its index, so a parted side shifts the uses of the sides after it: on the two block
-makers it is other zoning (the city's row reads 1,379 to 1,381 zoned unused, the ring road
-alone's 2 to 4). The probe `the_alternate_sides_by_lines` draws the pattern as frontage lines on
-the branch point's sides and zones both block makers by those lines. Branch point -> rule:
-the city, zoned unused 1,379 (1,760,088 m2) -> 1,381 (1,761,687 m2), beside a zoned street 1,381
-(1,760,262 m2) -> 1,381 (1,761,687 m2), slivers 2 -> 0; the grid town, zoned unused 11 (5,726 m2)
--> 12 (5,369 m2), beside a zoned street 13 (5,900 m2) -> 12 (5,369 m2), slivers 3 -> 0; the other
-sets equal but for 1 m2. The counts that rise are slivers grown wider (the same land). The
-city's +1,425 m2 is one block (x -2,392.5 to -2,007.5 m, 60 m deep, the tight turn at its
-south-west corner): the west and east sides, 56 m each, lose their corners to the long south
-side at 38.000 m (step 5), which leaves exactly 18.000 m; that is not under `W` (18 m), so it is
-a piece that fails the building rectangle with no neighbour on its own side to join (step 11),
-799 m2 at each end. At the branch point the east cut fell at 38.002 m (the skeleton's floating
-point) and the owner took the 17.998 m. So the rise is the split's edge at exactly `W`, met at
-a new corner; on a strict reading of the bar it is a rise.
+**The alternate sides.** Like for like by lines (`the_alternate_sides_by_lines`, the lines of
+round B): the city zoned unused 1,379 (1,760,088 m2) -> 1,381 (1,761,687 m2), beside a zoned
+street (1,760,262 m2) -> (1,761,687 m2), the +1,425 m2 the remnant of exactly `W` and the rest
+its two former slivers (174 m2, slivers 2 -> 0); the grid town zoned unused 11 (5,726 m2) -> 12
+(5,369 m2), beside 13 (5,900 m2) -> 12 (5,369 m2), slivers 3 (175 m2) -> 0; the ring road and a
+road equal but for a sliver's 1 m2 (384 -> 385); the ring road alone and the roundabout equal.
+By the sides' own pattern (`the_sweep_on_the_game_sets`, every other street side zoned) the
+zoning itself changes, a side parted in two being zoned otherwise: zoned unused on the ring road
+alone 2 (4,086 m2) -> 4 (4,267 m2), the ring road and a road 20 (8,529 m2) -> 24 (8,891 m2),
+the roundabout 3 (1,611 m2) -> 5 (2,236 m2, slivers 1 -> 2), the city 1,379 -> 1,381 (beside a
+zoned street +1,512 m2); not like for like, so not read against the bar.
 
-**Moved expectations (in the round's patch, with the rule).** Every one from the layouts' outer
-bends, which turn 90 degrees, their inside now street corners: the grid of four blocks (renamed
-`a_grid_of_four_blocks_turns_its_sides_at_the_outer_bends`: 4 sides, outline from (5, 7), every
-closed block 4 sides and 20 vertices); the ring road alone (inside: 4 sides, 4 curb-return
-runs); the grid town (closed blocks 4 sides, 20 vertices); the ring road and a road (the inner
-key and the west piece's sides); large land's three sides (12 vertices, 3 sides); the roundabout
-beside a block (a new corner node, 4 sides); the box split's and the reach rule's layout counts
-(ring road alone 27 / 28 / 25 -> 26 / 28 / 24, grid town 34 / 32 / 29 -> 32 / 32 / 27, ring
-road and a road 114 / 125 / 103 -> 115 / 121 / 101, roundabout 25 -> 24; strips 59 -> 62, 198 ->
-202). New tests there: a tight turn of 50 degrees parts the side and one of 40 does not; its
-sides do not depend on the order of the roads or of the chains (8 shuffles); an edit away from
-it keeps the sides, the block and its houses' and industry's parcels.
+**The price lists** (the city; `parcel`'s head -> the rule): houses in force 368,776 -> 368,768;
+row houses 69,295 -> 69,310; industry in force 15,845 -> 15,851 (both cuts 12,534 -> 12,528);
+shops in force 37,332 -> 37,337 (by the grain 53,562 -> 53,538, the largest fall, 0.045 %). The
+test blocks' lists do not move.
 
-**Outside the parcel system, with the rule** (`cargo test --lib`, debug: 10 failed):
+**The landing bar** (round B3's, amended by the user's decision of 2026-12-10; round B4, the
+rule alone against `parcel`'s head): the town's zoned unused 0 with the 658 m2 piece in a
+parcel, met; oversized 4, the L, accepted; behind 2 (at most 3), slanted sides 11 (at most 12),
+no sliver, met; zoned unused and land in no parcel beside a zoned street, no rise on the whole
+zonings, by lines only the accepted remnant and the grid town's count +1 where its three slivers
+became one piece of less land (12 pieces of 5,369 m2 against 11 and 3 slivers of 5,901 m2);
+slivers rise on no set by lines or whole; the price lists' largest fall 0.045 %, met;
+`SLANTED_SIDES_LEFT` kept, met. **Not met: over the benchmark city's three whole-zoned sets the
+sum of behind, oversized and slanted sides rises 2,801 -> 2,804** (+2 oversized under the city,
++1 oversized and +1 behind under shops, -1 oversized under industry, at the city's tight
+turns). The +3 (0.1 % of the sum) is **accepted by the user's decision of 2026-12-11**, as the
+L was, and the rule is landed. For review, not asked apart: the grid town's count by lines
+above, and the alternate sides by the sides' pattern, whose rows rise because a parted side is
+zoned otherwise (the input changes, so they are not read against the bar).
 
-| Test | What | Kind |
-| --- | --- | --- |
-| `border_cases::a_corner_house_closes_its_hedge_round_the_curb_return` | The triangle town's 60-degree corner is now a street corner; its corner parcel has a 0.82 m step between its side line and its rear, and the hedge rows of those two edges do not meet (1.19 m) | defect brought to light (yards) |
-| `parcel_road_cases::buildings_on_parcels_follow_their_road_through_split_merge_and_reversal` | The grid town now places 7 parcel houses (6 before); built parcel 3 fronts only the south street. The street's removal takes its building and the removal's undo does not give it back: a built parcel lost | defect brought to light (road removal's undo) |
-| `parcel_road_cases::a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back`, `edit_kinds::a_batchs_undo_gives_back_what_its_strokes_took`, `road_undo_interleaves_with_paint_and_cell_edits_on_one_stack` | The stroke's undo gives building 3 back without its yard | defect brought to light (yards) |
-| `take_cost::the_take_leaves_the_city_as_recorded` | The recorded products (`PRODUCTS`) | pin |
-| `take_cost::a_takes_entrance_work_follows_its_neighbourhood` | Its premise, the grown town at least twice the buildings: 8 and 15 | fixture |
-| `paint::drag::tests::the_preview_of_the_last_move_is_what_the_release_zones`, `the_area_of_a_run_holds_its_edges` | The grid's corner at (-150, -150) is no longer one side with the south street: the run is the south curb (86 m, was 170 to 180 m) and the press at x = -140 snaps to its end at -143 | pin |
+**Moved expectations.** In the block maker's tests (round B's): every one from the layouts'
+outer bends, which turn 90 degrees, their inside now street corners (the grid of four blocks,
+the ring road alone, the grid town, the ring road and a road, large land's three sides, the
+roundabout beside a block, the box split's and the reach rule's layout counts), and new tests
+(a tight turn of 50 degrees parts the side, one of 40 does not; its sides do not depend on the
+order of the roads or of the chains; an edit away from it keeps the sides and parcels).
+Outside the parcel system, round B2, each with its cause written beside it: the paint drag
+tests (`the_preview_of_the_last_move_is_what_the_release_zones`: the houses' line starts at
+x = -143, the end of the south run at the grid corner's curb return, not at the press at -140;
+`the_area_of_a_run_holds_its_edges`: the south run is 86 m, the curb alone, not 170 to 180 m
+round the bend: what the player sees is a run that ends at the corner, as at any street
+corner); `take_cost::a_takes_entrance_work_follows_its_neighbourhood` (its premise kept by its
+fixture: the background zones the grid's far corner block for shops and places two more, so
+the grown town has 17 buildings to the town's 8; the locality assertions unchanged);
+`lot_tests::a_kiosk_lands_on_a_lot_cut_of_its_parcel` (`PARCEL-28`'s pin: the shop block's wide
+parcel is cut otherwise at its outer corner, 60.4 x 62.4 m, was 65.7 x 59.8 m; the lot 23.352 m
+as before). The corner hedge (`border_cases`): the corner parcel at the 60-degree corner steps
+0.82 m from its side line to its rear; the rows meet across it (`plot/border.rs` `step`, 21.3
+step 8). Round B4, on round P13y's gardens: `take_cost::the_take_leaves_the_city_as_recorded`
+(the house block's seven parcel houses, six without the rule, plant their gardens; the
+stroke's city and the undos' hashes move, the widening's is round B2's; the two undos still
+the same bytes) and `yard_prop_cases::the_towns_props_are_those_of_the_branch_point` (the
+gentle hillside's block turns 90 degrees at its four corner bends, so its houses stand on
+parcels cut otherwise and its props' counts move). Each moves because a parcel under it is cut
+otherwise: on the painted town grown a day 11 houses, 0 on a changed parcel, 0 with changed
+props or garden plants (its props, rows and gardens equal bit for bit); on the gentle hillside
+21 houses -> 22, every one on a parcel cut otherwise.
 
-**What landing needs:** the corner hedge closed over a short step at a corner parcel (or the
-step not made); a street's removal and its undo giving back the building on a parcel that fronts
-only that street, with its yard; the stroke's undo giving back the yard; the paint drag tests'
-and `take_cost`'s pins and premise written again. Optionally, step 5's remnant of exactly `W`.
-
-**Keys and determinism.** The town made from its roads and cut is equal made twice and on one
-worker or eight (`the_town_from_its_roads_does_not_depend_on_workers`). With the rule: the
-closed blocks' keys and their sides' keys are equal with every road drawn the other way and the
-roads in reverse order, and the blocks equal under 8 shuffles of the chains (each loop's walk
-begun elsewhere, the outline rotated); an edit away from the turn keeps the two sides' keys,
-the block and its parcels. Found on the way, at the branch point too: in the kinked layout with
-every road drawn the other way, one part of the large land round it (5 sides) pairs its side
-ends' keys otherwise (the same start keys and end keys, joined differently); not traced.
+**Keys and determinism.** The town made from its roads is equal on one worker or eight; with
+the rule, the closed blocks' keys and sides do not depend on the way or order the roads were
+drawn, nor on the order of the chains. The large land round the kinked layout does, with or
+without the rule: with every road drawn the other way, one of its parts (5 sides, the same block
+key) pairs its side ends' keys otherwise (`PARCEL-32`, its reproduction the ignored
+`blocks::tests::closed::every_blocks_sides_do_not_depend_on_the_way_its_roads_were_drawn`).
 
 **Saves.** The format is unchanged. A load makes every block from the roads (3.11) and cuts the
-free parcels again; built parcels are kept as saved, by polygon; the lines are matched by
-geometry. A block whose key changes (one with a tight turn now parted) finds no release count
-under its new key and counts from 0; the old key's count is kept, unread. On a copy of the save
-of 2026-12-09 (no built parcel in it), loaded by `metrum-game query COPY parcels` with the rule:
-10 blocks, 28 lines, 116 free parcels (111 before), the 658 m2 piece in a parcel. With the rule
-`a_painted_town_saved_at_any_moment_continues_as_the_running_game` passes (its cuts equal the
-fresh cut, the town continuing as the running game after each load).
+free parcels again; built parcels are kept as saved, by polygon. A block whose key changes (one
+with a tight turn now parted) finds no release count under its new key and counts from 0.
 
-**Counters** (untimed; the box split's cuts and test 7's overlays, branch point -> rule): the
-city 11,439 / 8,691 / 10,167 cuts -> 11,442 / 8,695 / 10,170, overlays 1,473 / 1,087 / 1,378 ->
-1,467 / 1,086 / 1,377 (city, shops, industry cut whole); the ring road alone 24 / 22 / 25 -> 23 /
-21 / 25 cuts; the grid town 28 / 23 -> 26 / 21 (city, shops); the town with bends unchanged. The
-timed records for a later session: `blocks::tests::split::the_town_with_bends_split_and_timed`
-(its products do not move) and `the_benchmark_citys_blocks_split_and_timed` (the block maker).
+**Cost.** The rule is `O(1)` a bend sector and reads nothing new. Not timed on the branch (the
+user at the machine): owed before landing, `blocks::tests::split::the_town_with_bends_split_and_timed`,
+`the_benchmark_citys_blocks_split_and_timed` and `blocks::tests::city::the_benchmark_citys_blocks_from_nothing`.
 
-**The price lists** (with the rule; the save's Kuopio copy, the city's roads): no placed count
-falls by more than 0.05 % (industry, both cuts, 12,534 -> 12,528); houses in force 368,776 ->
-368,768; row houses 69,295 -> 69,310; industry in force 15,845 -> 15,851; shops in force 37,332
--> 37,337. The test blocks' lists do not move.
-
-**Decided for review:** the inside sector of a bend only, and only when both arms are streets;
+**Decided for review.** The inside sector of a bend only, and only when both arms are streets;
 45 degrees from 20.2 rule 1; the arms' directions over their first metre; a turn spread over a
-curve within a span left one side; the alternate pattern measured by lines for like-for-like
-and its +1,425 m2 on the city reported as a rise; not landed for the tests outside the parcel
-system, whose fixes are outside this round's scope.
+curve within a span left one side; the alternate pattern measured by lines; the corner hedge's
+rows joined across a step under a metre (the length under which an edge lays no row, 21.3 step
+8) rather than the step not made (it is the strips' corner ownership meeting the other row's
+rear, step 5, whose change would move every corner parcel); round B3's counters kept in test
+builds only.
 
 ---
 
@@ -15119,7 +15168,12 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      side line's vertex. A concave corner (round P13u: the outside of a road's bend, the run
      turning right, the return bulging into the plot) takes the meeting alone, when both rows are
      street rows and the meeting lies ahead on both; a chamfer there would cross the return into
-     the road, so otherwise the gap stays;
+     the road, so otherwise the gap stays. **A step** (round B2, `plot/border.rs` `step`): the
+     short runs (under a metre: they lay no row) between two side or rear rows that turn left,
+     as a corner parcel's side line, square to one street, meets its rear, square to the other,
+     by a 0.82 m step at a street corner under 90 degrees: the two rows run on, or stop, to the
+     corner of their lines when it lies on the plot (inside or on its outline), ahead of the first
+     row's start and short of the second's end; otherwise nothing changes;
    - any other edge: a row on the line, split into stretches; **a stretch is laid unless a
      standing built parcel with a generated plot lies across it**: an edge of that parcel on the
      same line (both ends within the lattice rounding, `cross^2 <= 2 |e|^2`, section 6) running the
@@ -19567,8 +19621,10 @@ model folders with their four tiers and textures (4.9 MB), the facts under `mode
    outside. The leaf parks on the side away from the nearer end of the stretch (backward on a
    tie: a right gate; forward: a left one; -Z, the yard side, inward), where the piece on that
    side runs straight for its reach less a radius; it is laid where the ground under it (its
-   edge, middle and far end) varies 100 mm or less (`LEAF_LEVEL_M`); else the opening stands
-   open with its two posts. Other openings (a walk, a path, a wider mouth) take no leaf.
+   edge, middle and far end) varies 60 mm or less (`LEAF_LEVEL_M`: the leaf's bottom beam rides
+   90 mm above the ground on its carriages; first 100 mm, tightened 2026-12-10); else the
+   opening stands open with its two posts. Other openings (a walk, a path, a wider mouth) take
+   no leaf.
 4. Short pieces: a piece no one scale closes (under 1,000; 1,500 to 2,000) loses the post it
    shares with a neighbour running on in one line (the previous first) until it closes; else it
    stands open between its two posts.
@@ -19621,7 +19677,7 @@ publication plans and republishes nothing (tested by the store's revision; the w
 skips a fenced plot and counts a hedge plot's line covered where a fence's bay stands on it.
 
 **Decided for review.** The gate pieces in the test pack (seven pieces, not three). One leaf
-side by rule, no fall back to the other side. The leaf's level tolerance 100 mm. The fence on
+side by rule, no fall back to the other side. The leaf's level tolerance 60 mm (under the bottom beam's 90 mm; any value under 90 holds). The fence on
 the hedge's lines, 750 mm in from the street. The tiers' camera bands of the draft (0, 30, 100,
 300 m), the next round's to set. A fence beside an authored yard hedge (no generated plot) is
 not checked for doubling.

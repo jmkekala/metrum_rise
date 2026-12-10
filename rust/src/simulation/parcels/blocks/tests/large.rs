@@ -286,16 +286,22 @@ fn three_sides_of_a_square_make_one_block_inside_and_one_that_wraps_them() {
     assert_eq!(blocks.blocks.len(), 2);
     let (outside, inside) = (&blocks.blocks[0], &blocks.blocks[1]);
 
-    // Inside, the land is 70 m across: the aprons of the three curbs cover all of it. One
-    // street side runs round both inside bends, and the block is closed at x = 400 by one land
-    // edge, the two aprons' end edges in one line.
-    assert_eq!(inside.input.outline.len(), 10);
-    assert_eq!(kinds(inside), "s4 -1 s5");
-    assert_eq!(inside.input.outline[4], [400_000, 105_000]);
-    assert_eq!(inside.input.outline[5], [400_000, 175_000]);
+    // Inside, the land is 70 m across: the aprons of the three curbs cover all of it. Both
+    // inside bends turn 90 degrees, so each is a street corner with a curb return (section
+    // 3.9, "A tight turn", round B): three sides, road C's, the link's and road A's (one side
+    // round both bends before). The block is closed at x = 400 by one land edge, the two
+    // aprons' end edges in one line.
+    assert_eq!(inside.input.outline.len(), 12);
+    assert_eq!(kinds(inside), "c4 s1 -1 s1 c4 s1");
+    assert_eq!(inside.input.outline[5], [400_000, 105_000]);
+    assert_eq!(inside.input.outline[6], [400_000, 175_000]);
     assert_eq!(
         sides(inside),
-        [(key(3, Role::Start, 0), key(1, Role::End, 0))]
+        [
+            (key(2, Role::Start, 0), key(0, Role::End, 0)),
+            (key(0, Role::Start, 0), key(1, Role::End, 0)),
+            (key(3, Role::Start, 0), key(2, Role::End, 0))
+        ]
     );
 
     // Outside, one block wraps the three roads: its one side runs from the end of road A round
@@ -333,7 +339,7 @@ fn three_sides_of_a_square_make_one_block_inside_and_one_that_wraps_them() {
         .into_iter()
         .filter(|p| p[0] < 110_000)
         .collect();
-    assert_eq!(bends.len(), 8);
+    assert_eq!(bends.len(), 10);
     let ring = world_outline(ring[0]);
     assert!(bends.iter().all(|p| ring.contains(p)));
 }

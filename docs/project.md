@@ -948,7 +948,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   landing; released lots join again; on round S3's cut the benchmark city's shops 9,318 to
   11,492; the lot function allocates nothing once its scratch has grown; no save change; a
   whole-parcel landing that reshapes another free parcel of its region is `PARCEL-30`.
-  Round B (2026-12-10, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-round-b)):
+  Round B (2026-12-10, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
   fix B as recommended (a road's tight turn parts its street side, so the corner is cut as any
   street corner) built and measured: the town's 658 m2 of zoned land in a parcel, no whole-zoned
   set worse; not landed, as it brings to light a corner hedge that does not close and a building
@@ -958,6 +958,21 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   buildings on built parcels it takes on its undo record (the undo gives back building, parcel,
   yard and household); a road edit's undo lays the yards it gives back on the restored roads; a
   removed neighbour's hedge past a house's rear corner lays that house's border again.
+  Round B2 part 2 (2026-12-10, for review, not landable; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
+  fix B (a tight turn parts the street side) built on part 1 with the suite whole and the
+  corner hedge closed across its step; it misses its bar on the town (an L of 5,100 m2 round
+  the industrial block's hole, oversized 3 to 4: the box split's cut re-seeded by the block's new
+  key, not the corner) and leaves the city's remnant of exactly `W` (+1,425 m2); a determinism
+  defect of large land's side keys found on the way, `PARCEL-32`.
+  Round B3 (2026-12-10, for review, not landable; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
+  the box split's further places tried after a frontage shortfall cut the L, but leave a
+  2,733 m2 L round the hole (the root's foot), drop the city's factories in force 3.3 % and
+  expose a trip query assertion in a road edit test; the remnant of exactly `W` is `PARCEL-33`.
+  Round B4 (2026-12-11, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-rounds-b-and-b2)):
+  by the user's decision the tight turn's rule alone (round B3's dropped; the town's L and the
+  remnant of exactly `W` accepted), `parcel` merged, the suite whole; the one clause of its bar
+  it misses (the benchmark city's sum of behind, oversized and slanted sides 2,801 -> 2,804)
+  accepted by the user's decision of 2026-12-11, and the rule landed (`PARCEL-23` done).
   Round P13x (2026-12-10, for review; [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)):
   a house's back yard takes none, one or two yard props (20, 55 and 25 in 100, the user's
   numbers), a grill shelter, a playhouse, a swing or a trampoline, placed by exact integer rules

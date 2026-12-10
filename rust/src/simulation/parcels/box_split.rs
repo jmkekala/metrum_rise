@@ -109,6 +109,15 @@ pub struct BoxStats {
     pub behind_overlays: u32,
     /// Cuts taken although test 7 refused them, no candidate of the piece passing every test.
     pub behind_taken: u32,
+    /// Candidate cuts made and put to the tests of their pieces (a candidate that could not be
+    /// made is not counted). Kept in test builds only (round B3's cost probe), so the candidate
+    /// loop of a game build writes nothing for it.
+    #[cfg(test)]
+    pub tested: u32,
+    /// Pieces that tried candidate cuts, by how many they tried: entry `k` counts the pieces
+    /// that tried `k` candidates (at most five an axis, so at most ten). Test builds only.
+    #[cfg(test)]
+    pub tried: [u32; 11],
 }
 
 /// A block's box split with its tree.
@@ -525,6 +534,9 @@ impl<'a> Split<'a> {
         // took before test 7, taken when no candidate passes every test, so test 7 never
         // leaves a piece whole
         let mut first_behind: Option<KeptCut> = None;
+        // candidates tried by this piece, for the test builds' counts
+        #[cfg(test)]
+        let mut tried = 0;
         for attempt in 0..2 {
             // attempt 0 cuts across the long side, attempt 1 is turned by a quarter turn
             let axis = if attempt == 0 { long } else { 1 - long };
@@ -534,6 +546,10 @@ impl<'a> Split<'a> {
             for (ci, &tc) in places[..count].iter().enumerate() {
                 if ci >= first_tries && given_up && !self.along_frontage {
                     break;
+                }
+                #[cfg(test)]
+                {
+                    tried += 1;
                 }
                 let Some(kids) = cut_along_line(
                     &piece.rings,
@@ -545,6 +561,10 @@ impl<'a> Split<'a> {
                 ) else {
                     continue;
                 };
+                #[cfg(test)]
+                {
+                    self.stats.tested += 1;
+                }
                 if let Some(why) = self.judge(&kids, &mut boxes) {
                     if why == Refusal::Behind {
                         // never gives the axis up; the first is kept if its built parcels deal
@@ -565,9 +585,17 @@ impl<'a> Split<'a> {
                 let Some(dealt) = self.deal_built(&piece, &kids) else {
                     continue;
                 };
+                #[cfg(test)]
+                {
+                    self.stats.tried[tried] += 1;
+                }
                 self.take(&piece, me, kids, dealt, &boxes, depth);
                 return;
             }
+        }
+        #[cfg(test)]
+        {
+            self.stats.tried[tried] += 1;
         }
         if let Some((kids, dealt, boxes)) = first_behind {
             self.stats.behind_taken += 1;

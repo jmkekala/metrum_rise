@@ -55,8 +55,10 @@ pub(crate) const PIECE_HALF: f32 = 2.0;
 /// hand first) is added: 3 and 4 the 4.5 m right and left, 5 and 6 the 6 m.
 pub(crate) const PIECE_GATE: f32 = 3.0;
 /// The ground under a parked leaf may differ by this much along its reach, metres, and the
-/// leaf stands; else no leaf (it is never sheared).
-pub(crate) const LEAF_LEVEL_M: f32 = 0.1;
+/// leaf stands; else no leaf (it is never sheared). The leaf's bottom beam rides 90 mm above
+/// the ground on its carriages, so the limit stays under that with a margin: ground rising
+/// into the beam or a carriage in the air is never drawn.
+pub(crate) const LEAF_LEVEL_M: f32 = 0.06;
 // The posts of marked plots one snapshot builds at most (one plot at least).
 const FENCE_POSTS_PER_SNAPSHOT: usize = 2_048;
 
@@ -464,7 +466,7 @@ impl SimCore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::parcels::plot::fence::FenceBay;
+    use crate::simulation::parcels::plot::fence::{FenceBay, FenceGate};
 
     // One full bay from x = 0 to 2.5 m on ground rising `slope`.
     fn bay_on(slope: f32) -> Vec<f32> {
@@ -513,5 +515,49 @@ mod tests {
         );
         // the posts plumb on their ground
         assert_eq!((rows[7], rows[FENCE_STRIDE + 7]), (0.0, 0.75));
+    }
+
+    // The rows of one 6 m right gate parking from x = 0 over 8.42 m of ground rising `rise_m`
+    // over the leaf's reach.
+    fn leaf_on(rise_m: f32) -> Vec<f32> {
+        let plot = FencedPlot {
+            generation: 0,
+            front: Vec::new(),
+            plan: FencePlan {
+                gates: vec![FenceGate {
+                    edge: [0, 0],
+                    toward: [8_420, 0],
+                    opening: 6_000,
+                    right: true,
+                }],
+                ..Default::default()
+            },
+            chunk: (0, 0),
+            pitch_mm: 2_500,
+            shear_permille: 150,
+            gate_codes: vec![(6_000, true)],
+            bounds: [0.0; 4],
+            box_mm: [0; 4],
+        };
+        let mut rows = Vec::new();
+        fence_rows(&plot, |[x, _]| x * rise_m / 8.42, &mut rows);
+        rows
+    }
+
+    /// The parked leaf's rule: its bottom beam rides 90 mm above the ground, so the leaf is
+    /// laid only where the ground under it varies by at most [`LEAF_LEVEL_M`] (60 mm); on
+    /// ground that varies more (also the 61 to 100 mm the first rule let through) the opening
+    /// stands open.
+    #[test]
+    fn a_leaf_parks_only_on_ground_level_under_its_bottom_beam() {
+        assert!(LEAF_LEVEL_M < 0.09);
+        for level in [0.0, 0.03, 0.055] {
+            let rows = leaf_on(level);
+            assert_eq!(rows.len(), FENCE_STRIDE, "a leaf on {level} m");
+            assert_eq!(rows[12], PIECE_GATE);
+        }
+        for uneven in [0.065, 0.08, 0.095, 0.2] {
+            assert!(leaf_on(uneven).is_empty(), "no leaf on {uneven} m");
+        }
     }
 }
