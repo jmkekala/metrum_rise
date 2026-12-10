@@ -3553,6 +3553,20 @@ and a road bulldoze ([`roads.md`](roads.md) D7) therefore never route between th
 - `TransitNetwork::cch_current()` is false while a result waits to be installed or an edited
   chunk waits for a rebuild. Saved rolls, saved workplace quotes and border arrival costs treat
   that state as stale, as they treated dirty chunks.
+- **A route is queried only while `cch_current()` holds** (`TRAFFIC-47`). A query unpacks the
+  hierarchy's arcs to edge ids and walks those ids on the graph it is given, so on another
+  graph's hierarchy the walk leaves the route: a split's first half keeps its id and ends at the
+  new node. An edit's land take removes buildings after the edit changed the graph and before
+  its rebuild is installed; their occupants leave at the street with no route
+  (`AgentSystem::evacuate_referencing`), and the agent tick plans their trips after the
+  adoption. Until round T47 the take's evacuation planned those trips on the old hierarchy: in
+  the failing town, a walk from node 2 to node 4 over road 1, which the commit had split, ended
+  at the new node 11. A debug build stopped at the walk's assertion; a release build gave the
+  walk to the trip's pricing (`TripQueryScratch::network_seconds`), which priced it at the old
+  road's cost, or by the pedestrian connector search where the sidewalks along it missed the
+  destination's lane, and could store it as the evacuee's route. The query now keeps its
+  contract in release too: a walk that does not end at its end node is no path
+  (`CchGraph::find_path_in`, `CchBuckets::path_in`), one comparison after the walk.
 - Lane connection edits, crosswalk toggles, edge class changes and border
   connections schedule the same job on a copy of the live graph (since `ROAD-68-G` part 2).
   The allocator's cache repair and a frame's marked chunks still rebuild synchronously; such a
