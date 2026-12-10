@@ -606,6 +606,226 @@ fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i1
     )
 }
 
+// Twice the area of `polygon` farther than `depth` from every street edge and curb return of
+// the outline `outline` with the kinds `kinds` (the shapes of section 3.5, step 2, as the claim
+// lays them): land no street of that outline reaches.
+fn twice_area_beyond(polygon: &[Point], outline: &[Point], kinds: &[EdgeKind], depth: i64) -> i128 {
+    let n = outline.len();
+    let input = BlockInput {
+        key: 0,
+        outline: outline.to_vec(),
+        edge_kind: kinds.to_vec(),
+        edge_side: (0..n)
+            .map(|i| {
+                if kinds[i] == EdgeKind::Land {
+                    NO_SIDE
+                } else {
+                    0
+                }
+            })
+            .collect(),
+        sides: vec![StreetSide {
+            start_key: 0,
+            end_key: 0,
+            dead_end: false,
+        }],
+        built: Vec::new(),
+    };
+    let mut reach = Vec::new();
+    claim_shapes(&input, &[], depth, &mut reach);
+    let out = difference(polygon[0], &[polygon.to_vec()], &reach).unwrap();
+    out.iter()
+        .map(|s| twice_area(&s.outer) + s.holes.iter().map(|h| twice_area(h)).sum::<i128>())
+        .sum()
+}
+
+/// Why a box-split parcel lies behind its reach (round S3, the measure by cause), in the order
+/// the probe tells them apart: its land beyond its own frontage's reach and 5 m (the sweep's
+/// *behind*) is, for more than 5 % of the parcel's area,
+/// - `beyond`: beyond every street of its cut's copy (land out of every street's reach that the
+///   root holds: fix E's thin holes);
+/// - `other_cut`: within the reach of a street of the block that its cut's copy does not hold
+///   (an earlier cut's, such as the strips': their leftover given to this parcel);
+/// - `corner`: within its copy's streets' reach and the parcel fronts round a corner (two of its
+///   frontage edges of 1 m or more more than 45 degrees apart);
+/// - `arm`: within the reach of another street of its copy, the parcel fronting one way: a cut
+///   whose line left the piece an arm past its neighbour's rear.
+///
+/// `oversized` counts those over twice the grain (held whole: no cut of theirs passed).
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Causes {
+    pub(super) beyond: u64,
+    pub(super) other_cut: u64,
+    pub(super) corner: u64,
+    pub(super) arm: u64,
+    pub(super) oversized: u64,
+}
+
+impl Causes {
+    fn add(&mut self, o: &Causes) {
+        self.beyond += o.beyond;
+        self.other_cut += o.other_cut;
+        self.corner += o.corner;
+        self.arm += o.arm;
+        self.oversized += o.oversized;
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "behind {} | beyond every street {} | another cut's leftover {} | corner {} | arm {} | of them oversized {}",
+            self.beyond + self.other_cut + self.corner + self.arm,
+            self.beyond,
+            self.other_cut,
+            self.corner,
+            self.arm,
+            self.oversized
+        )
+    }
+}
+
+// Whether two frontage edges of `p` (flags `front`) of 1 m or more lie more than 45 degrees
+// apart: the parcel fronts round a corner.
+fn fronts_round_a_corner(p: &[Point], front: &[bool]) -> bool {
+    let n = p.len();
+    let edges: Vec<Point> = (0..n)
+        .filter(|&i| front[i])
+        .map(|i| sub(p[(i + 1) % n], p[i]))
+        .filter(|&e| len2(e) >= 1_000_000)
+        .collect();
+    edges.iter().enumerate().any(|(i, &a)| {
+        edges[i + 1..].iter().any(|&b| {
+            let (c, d) = (cross(a, b), dot(a, b));
+            d <= 0 || c * c > d * d
+        })
+    })
+}
+
+/// The causes of the box-split parcels of `cut` that lie behind their reach (see [`Causes`]),
+/// with a line for each through `each` (its index in the cut, the cause, its share behind in
+/// percent, its area in m2).
+pub(super) fn causes(
+    block: &RoadBlock,
+    cut: &FrontageCut,
+    mut each: impl FnMut(usize, &str, i128, i128),
+) -> Causes {
+    let mut out = Causes::default();
+    let mut flags = Vec::new();
+    let reach = APRON_DEPTH_MM + 5_000;
+    for (index, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+        let c = cut.cut_of(index).unwrap();
+        let profile = c.profile();
+        if profile.method != SplitMethod::BoxSplit {
+            continue;
+        }
+        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+        let p = &parcel.polygon;
+        frontage_flags(copy, p, &mut flags);
+        let area = twice_area(p);
+        let behind = twice_area_behind(p, &flags, reach).unwrap();
+        if behind * 20 <= area {
+            continue;
+        }
+        let far_copy = twice_area_beyond(p, copy.outline(), copy.edge_kinds(), reach);
+        let far_block = twice_area_beyond(p, &block.input.outline, &block.input.edge_kind, reach);
+        let why = if far_block * 20 > area {
+            out.beyond += 1;
+            "beyond every street"
+        } else if far_copy * 20 > area {
+            out.other_cut += 1;
+            "another cut's leftover"
+        } else if fronts_round_a_corner(p, &flags) {
+            out.corner += 1;
+            "corner"
+        } else {
+            out.arm += 1;
+            "arm"
+        };
+        if area > 4 * profile.greatest_area as i128 {
+            out.oversized += 1;
+        }
+        each(index, why, behind * 100 / area, area / 2_000_000);
+    }
+    out
+}
+
+/// Round S3's measure by cause: each box-split parcel of the town that lies behind its reach
+/// (the sweep's *behind*) with its drawing's number and the rule that put it there, and the
+/// counts by cause on the town, the town with bends and the benchmark city (when
+/// `PARCEL_CITY_ROADS` names its roads) under city, shops and industry cut whole.
+#[test]
+#[ignore = "the review's probe (round S3); PARCEL_CITY_ROADS names the benchmark city's roads"]
+fn the_causes_of_behind() {
+    use super::sweeps::{game_blocks, zoning_by};
+    use rayon::prelude::*;
+    let mut first = 0;
+    let mut all = Causes::default();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        let c = causes(&t.block, &cut, |i, why, share, m2| {
+            let key = free_parcel_key(t.block.input.key, &cut.parcels[i].polygon);
+            let number = (t.keys.iter().position(|&k| k == key))
+                .map_or("new".to_string(), |x| (first + x).to_string());
+            // the leaf's depth in its tree: 0 for a root (the block, a region or a piece of a
+            // hole cut), which no test of a cut's pieces judged
+            let (part, key) = leaf_of(&cut, i);
+            let tree = &part.tree.as_ref().unwrap().tree;
+            let mut at = tree.iter().position(|x| x.key == key).unwrap();
+            let mut depth = 0;
+            while let Some(p) = tree[at].parent {
+                depth += 1;
+                at = p as usize;
+            }
+            eprintln!(
+                "S3_CAUSE town block {} parcel {number} ({m2} m2, at {}, depth {depth}): {why}, {share} % behind",
+                t.block.input.key,
+                m(&t.block, cut.parcels[i].polygon[0])
+            );
+        });
+        all.add(&c);
+        first += t.keys.len();
+    }
+    eprintln!("S3_CAUSE the town: {}", all.line());
+    let whole: [(&str, super::sweeps::Pattern); 3] = [
+        ("city whole", |_, l| vec![(0, l, 1)]),
+        ("shops whole", |_, l| vec![(0, l, 2)]),
+        ("industry whole", |_, l| vec![(0, l, 3)]),
+    ];
+    for (set, blocks) in game_blocks() {
+        for &(label, pattern) in &whole {
+            let parts: Vec<(Causes, [u32; 3])> = crate::thread_pools::install(|| {
+                (blocks.blocks.par_iter())
+                    .filter_map(|b| {
+                        let z = zoning_by(b, pattern);
+                        let cut = cut_block(b, &z)?;
+                        // the box split's counters: cuts, test 7's overlays, cuts taken
+                        // although test 7 refused them
+                        let mut counts = [0; 3];
+                        for s in cut.parts.iter().filter_map(|p| p.tree.as_ref()) {
+                            counts[0] += s.stats.cuts;
+                            counts[1] += s.stats.behind_overlays;
+                            counts[2] += s.stats.behind_taken;
+                        }
+                        Some((causes(b, &cut, |_, _, _, _| {}), counts))
+                    })
+                    .collect()
+            });
+            let mut all = Causes::default();
+            let mut counts = [0; 3];
+            for (c, n) in &parts {
+                all.add(c);
+                (0..3).for_each(|k| counts[k] += n[k]);
+            }
+            eprintln!(
+                "S3_CAUSE {set}, {label}: {} | cuts {}, test 7's overlays {}, taken refused {}",
+                all.line(),
+                counts[0],
+                counts[1],
+                counts[2]
+            );
+        }
+    }
+}
+
 // The first edge of `p` that is a slanted side by [`Measures`]: an edge of 3 m or more, not
 // frontage (`flags`), leaving an end of a frontage run more than 10 degrees off square to the
 // frontage edge it leaves. Returns the edge and the frontage edge.
@@ -1205,10 +1425,10 @@ const LAND_OF_ROW_5_M2: i128 = 36_430;
 
 /// Fix D (`PARCEL-25`, section 20.24 row 5): a cut that makes more than two pieces is refused
 /// as one that cannot be made, so the box split tries the axis's further places. Parcel 20's
-/// land (19,231 m2 round the hole of row 5) is cut to parcels of the block's size; one leaf
-/// stays over twice the grain, held whole by test 3 of section 8.5: the L of 5,294 m2 south of
-/// the hole, whose hashed place on each axis leaves a piece without the building rectangle (a
-/// refusal that gives the axis's further places up, section 8.3 step 2.3).
+/// land (19,231 m2 round the hole of row 5) is cut to parcels of the block's size. After round
+/// S1 one leaf stayed over twice the grain, the L of 5,294 m2 south of the hole; since round S3
+/// (fix C) none does: the cut that made the L left it 11 % behind its own frontage's reach, and
+/// test 7 of section 8.5 takes another.
 #[test]
 fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
@@ -1227,34 +1447,32 @@ fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
         .map(|p| twice_area(&p.polygon))
         .sum();
     assert_eq!(cut.free, 15, "parcel 20 was one of 8");
-    assert_eq!(over, [(5_294, true)], "over twice the grain: the L alone");
+    assert_eq!(over, [], "over twice the grain");
     // the block's parcels hold the land they held before the fix, to the square metre
     assert_eq!(land / 2_000_000, LAND_OF_ROW_5_M2);
 }
 
 /// Fix E (`PARCEL-24` part E, section 20.24 row 4): a band beyond the reach thinner than the
 /// building depth is land of the root. The 11.7 x 95 m strip between parcels 7, 5, 3 and 1 is in
-/// parcels, and no parcel goes round it (no vertex of a parcel inside it); the hole of row 5
-/// (94 x 101 m, deeper than the building) stays in no parcel, to the square metre.
+/// parcels, and no parcel goes round it: since round S3 (fix C) the parcels of each street end
+/// in it, every one within its own frontage's reach (none of round S1's 86 m deep middle
+/// parcels); the hole of row 5 (94 x 101 m, deeper than the building) stays in no parcel, to the
+/// square metre.
 #[test]
 fn fix_e_the_thin_band_of_row_4_is_in_parcels() {
-    use crate::simulation::parcels::geom::{Place, point_in_polygon};
     let (t, cut) = town_cut(1_436_720_246_834_396_694);
     for x in (0..10).map(|k| 3135.0 + 10.0 * k as f64) {
         assert!(in_a_free_parcel(&t.block, &cut, x, -8758.2), "x {x}");
     }
-    let band = [
-        at(&t.block, 3133.6, -8767.3),
-        at(&t.block, 3227.6, -8767.3),
-        at(&t.block, 3227.6, -8749.1),
-        at(&t.block, 3133.6, -8749.1),
-    ];
-    for p in &cut.parcels[..cut.free as usize] {
+    let mut flags = Vec::new();
+    for (i, p) in cut.parcels[..cut.free as usize].iter().enumerate() {
+        let c = cut.cut_of(i).unwrap();
+        let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+        frontage_flags(copy, &p.polygon, &mut flags);
+        let behind = twice_area_behind(&p.polygon, &flags, APRON_DEPTH_MM + 5_000).unwrap();
         assert!(
-            p.polygon
-                .iter()
-                .all(|&v| point_in_polygon(&band, v) == Place::Outside),
-            "a parcel goes round the band: {}",
+            behind * 20 <= twice_area(&p.polygon),
+            "a parcel reaches behind its reach: {}",
             ms(&t.block, &p.polygon)
         );
     }
@@ -1383,18 +1601,18 @@ const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
         "row 5: the hole cut's line x = 3165.6 (3.6)",
     ),
     (
-        3249.1,
-        -8686.2,
+        3230.7,
+        -8684.7,
         "row 5: streets 72.2 degrees apart, square to the east",
     ),
     (
-        3243.7,
-        -8663.2,
+        3226.6,
+        -8667.2,
         "row 5: streets 72.2 degrees apart, square to the east",
     ),
     (
-        3166.1,
-        -8860.9,
+        3165.4,
+        -8854.0,
         "row 10: streets 79.8 degrees apart, square to the other",
     ),
     (
@@ -1472,5 +1690,98 @@ fn fix_g_cuts_run_square_to_a_street() {
     assert!(
         left.iter().all(|x| x.1),
         "a slanted side not named: {left:?}"
+    );
+}
+
+// A point in the land of each of parcels 1, 7, 15 and 55 of the drawing that lay behind their
+// own frontage's reach before round S3 (world metres; section 20.24, rows 4, 6 and 9): 1's
+// land past x = 3135.5, 7's arm round row 4's band, 15's land behind 14, 55's arm behind 49 to
+// 51.
+const BEHIND_BEFORE_S3: [(usize, f64, f64); 4] = [
+    (1, 3160.0, -8740.0),
+    (7, 3200.0, -8752.0),
+    (15, 3150.0, -8625.0),
+    (55, 3140.0, -8960.0),
+];
+
+// The box-split parcels of the town that still lie behind their reach after round S3 (fix C):
+// the first point of each (its smallest vertex, world metres), its share behind in percent and
+// why test 7 of section 8.5 leaves it.
+const BEHIND_LEFT: [(f64, f64, i128, &str); 3] = [
+    (
+        3165.6,
+        -8531.5,
+        5,
+        "row 5, on the hole cut x = 3165.6: no cut of its parent passes test 7, the first taken",
+    ),
+    (
+        3165.6,
+        -8528.3,
+        24,
+        "row 5, on the hole cut x = 3165.6: no cut of its parent passes test 7, the first taken",
+    ),
+    (
+        3083.4,
+        -8862.0,
+        20,
+        "55's land: no cut of its parent passes test 7, the first refused by it alone taken",
+    ),
+];
+
+/// Fix C (`PARCEL-24`, section 20.24 rows 4, 6 and 9): a box-split piece with more than 5 % of
+/// its area farther than the reach and 5 m from its own frontage is refused (test 7 of 8.5).
+/// The land of parcels 1, 7 and 15 is in parcels that lie within their own frontage's reach;
+/// 55's is named; the town's box-split parcels behind their reach are the three named, each
+/// with its share (eight before round S3).
+#[test]
+fn fix_c_no_parcel_reaches_behind_a_neighbour() {
+    use crate::simulation::parcels::geom::{Place, point_in_polygon};
+    let near = |block: &RoadBlock, p: Point, x: f64, z: f64| {
+        let d = sub(p, at(block, x, z));
+        d[0].abs() <= 100 && d[1].abs() <= 100
+    };
+    let mut flags = Vec::new();
+    let mut left = Vec::new();
+    let mut holders = Vec::new();
+    for t in town() {
+        let cut = cut_block(&t.block, &t.zoning).unwrap();
+        for (i, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
+            let c = cut.cut_of(i).unwrap();
+            if c.profile().method != SplitMethod::BoxSplit {
+                continue;
+            }
+            let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
+            let p = &parcel.polygon;
+            frontage_flags(copy, p, &mut flags);
+            let area = twice_area(p);
+            let behind = twice_area_behind(p, &flags, APRON_DEPTH_MM + 5_000).unwrap();
+            let named = BEHIND_LEFT
+                .iter()
+                .find(|&&(x, z, _, _)| near(&t.block, p[0], x, z));
+            if behind * 20 > area {
+                left.push((m(&t.block, p[0]), behind * 100 / area, named.map(|n| n.2)));
+            }
+            for (n, x, z) in BEHIND_BEFORE_S3 {
+                if point_in_polygon(p, at(&t.block, x, z)) == Place::Inside {
+                    holders.push((n, behind * 20 > area, named.is_some()));
+                }
+            }
+        }
+    }
+    assert_eq!(left.len(), BEHIND_LEFT.len(), "{left:?}");
+    assert!(
+        left.iter().all(|&(_, share, named)| named == Some(share)),
+        "a parcel behind its reach not named, or its share moved: {left:?}"
+    );
+    assert_eq!(
+        holders.len(),
+        4,
+        "each named land in a box-split parcel: {holders:?}"
+    );
+    assert!(
+        holders
+            .iter()
+            .all(|&(n, behind, named)| !behind || (n == 55 && named)),
+        "{holders:?}"
     );
 }

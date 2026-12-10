@@ -229,13 +229,13 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
     let want: [Counted; 12] = [
         ("four streets", 9, [(26, 0), (20, 0), (18, 0)]),
         ("a lone road in a block", 10, [(27, 0), (21, 0), (19, 0)]),
-        ("a ring road alone", 3, [(28, 0), (29, 0), (26, 0)]),
+        ("a ring road alone", 3, [(27, 0), (28, 0), (25, 0)]),
         ("a grid town", 6, [(34, 0), (32, 0), (29, 0)]),
         ("a block of 400 m", 9, [(78, 0), (90, 0), (73, 0)]),
         (
             "a ring road and a road in a block",
             12,
-            [(114, 0), (125, 0), (104, 0)],
+            [(114, 0), (125, 0), (103, 0)],
         ),
         ("two roads in a block", 11, [(27, 0), (20, 0), (18, 0)]),
         ("a tunnel's approach", 2, [(4, 0), (4, 0), (4, 0)]),
@@ -244,9 +244,9 @@ fn the_box_split_is_clean_on_every_block_of_the_layouts() {
         (
             "a roundabout beside a block",
             5,
-            [(26, 0), (25, 0), (20, 0)],
+            [(26, 0), (25, 0), (23, 0)],
         ),
-        ("a town with bends", 42, [(262, 0), (221, 0), (174, 0)]),
+        ("a town with bends", 42, [(261, 0), (219, 0), (174, 0)]),
     ];
     assert_eq!(got, want);
 }

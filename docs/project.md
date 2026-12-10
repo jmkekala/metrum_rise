@@ -933,6 +933,15 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   fix G built: a box-split piece whose rectangle runs off its streets is cut square to its
   longest street edge (the town's slanted sides 18 to 12, the benchmark city's 7 to 1); fix B
   traced and measured, not landed (it leaves corner wedges in no parcel); fix C waits for S3.
+  Round S3 (2026-12-10 night, for review; [`parcels.md` 20.27](parcels.md#2027-as-built-round-s3)):
+  fix C built: a box-split cut that leaves a piece more than 5 % behind its own frontage's
+  reach is refused unless no other cut passes (the town's parcels behind their reach 8 to 3,
+  the benchmark city's 905 / 586 / 886 to 163 / 165 / 170, oversized parcels fewer); the box
+  cut costs 1.5 to 1.6 times as long on the town with bends (2.2 to 2.5 before an exact bound
+  that skips most of test 7's overlays), still over the 10 % bar; round S3b measured why (the
+  bound itself, not the rule's extra candidates); a form of two bounds without fragments was
+  tried and cost more, so the bar stays not met. Landed on `parcel` 2026-12-10 by the user's
+  decision with that cost; the cut's cost is tracked as `PARCEL-29`.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

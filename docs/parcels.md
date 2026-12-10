@@ -3933,6 +3933,7 @@ are not read.
 | snap reach | 1 m |
 | sharp corner at a cut's end | refused under 45 degrees |
 | blocked frontage reach | the smaller of `W` and `D` |
+| land behind a piece's reach (test 7) | at most 5 % of its area farther than the reach and 5 m (65.5 m) from its own street frontage |
 | deepest split tree | 48 levels (a guard) |
 
 ### 8.2 Definitions
@@ -4017,7 +4018,11 @@ are not read.
         D, [20.24](#2024-review-the-splits-oddities-of-2026-12-09)):** a candidate that makes
         more than two pieces and is refused by any test counts as one that could not be made:
         its refusal never gives the axis up. One of more than two pieces that passes is taken
-        as before;
+        as before. **Round S3 (fix C):** a refusal by test 7 (land behind a piece's reach)
+        never gives the axis up either, and the first candidate refused by test 7 alone (its
+        built parcels dealt) is kept: when no candidate of either attempt passes, it is taken
+        (step 2.4). That candidate is the one the split took before test 7, so test 7 never
+        leaves a piece whole;
       - for each candidate in turn: make the cut ([section 8.4](#84-the-cut-of-a-piece-along-a-line)).
         If it cannot be made, the candidate is refused. Else every piece of the cut is tested
         ([section 8.5](#85-tests-of-a-piece)), and the first failure refuses the candidate. Then
@@ -4026,7 +4031,9 @@ are not read.
         too if it shares area with none).
       - The first candidate that passes is taken: the pieces get their keys and are cut in the
         same way, one level deeper.
-   4. If no candidate of either attempt passes, the piece stays whole: it is a leaf.
+   4. If no candidate of either attempt passes, the first candidate refused by test 7 alone is
+      taken, as one that passes would be; if there is none, the piece stays whole: it is a
+      leaf.
 3. **A leaf** that holds built parcels goes to the region step
    ([section 9.2](#92-box-split-the-tree-and-the-regions)); each region is a new root. A leaf
    with a hole goes to the hole step. Any other leaf is a parcel candidate.
@@ -4100,7 +4107,22 @@ In this order; the first failure refuses the cut that made the piece:
 6. no outward corner sharper than 45 degrees at an end point of the cut: at the vertex `v`, with
    `a` and `c` the nearest polygon vertices before and after it at least 1 m away, an outward
    corner (`cross(v - a, c - v) > 0`) with `dot(a - v, c - v) > 0` and
-   `2 dot^2 > |a - v|^2 |c - v|^2` fails.
+   `2 dot^2 > |a - v|^2 |c - v|^2` fails;
+7. (round S3, fix C of [20.24](#2024-review-the-splits-oddities-of-2026-12-09)) tried once
+   every piece of the cut has passed tests 1 to 6, for every piece whatever its area: at most
+   5 % of the piece's area lies farther than the reach and 5 m (`APRON_DEPTH_MM` + 5 m,
+   65.5 m) from its own street frontage. The land within that distance is the union of the
+   shapes of [3.5](#35-large-land), step 2, that the piece's street edges lay that deep (its
+   other edges taken as land edges, so a run of frontage stops with a quarter circle), as the
+   review's sweep measures *behind*; the piece less that union is one overlay, and the test
+   fails when twice its area times 20 exceeds twice the piece's area. A piece that lies in the
+   slab of its longest street edge (along the edge within its extent, at most 65.5 m in on the
+   land's side) passes without the overlay: the slab is convex and the edge's apron covers it
+   to within the apron's millimetre rounding. The strips' re-cut (7.3 step 14) does not try
+   it. A refusal by test 7 never gives the axis up, and when no candidate passes, the first
+   refused by test 7 alone is taken (8.3, step 2.3). Bound: `O(n)` for the slab, else
+   `O((n + s) log (n + s))` for the piece's `n` vertices and the `s` vertices of its shapes
+   (`box_split/behind.rs`).
 
 ---
 
@@ -13522,6 +13544,35 @@ needs the user's word; effects measured where said, else estimated):
   would change); the counts to bring to zero: town 5 (1, 7, 15, 55 and one more parcel of row 6's block), city 886 to 905
   under one box-split cut whole. Bound: one overlay per piece of the shapes of its frontage
   edges, `O(v log v)`. Risk: high: refusing cuts can leave larger leaves (as row 5).
+
+  *As built (round S3, `PARCEL-24` part C).* The measure by cause first (the probe
+  `the_causes_of_behind`): every parcel behind its reach, on the town (8 at the branch point)
+  and on the benchmark city (905 / 586 / 886 under city, shops and industry cut whole), is an
+  *arm*: its land beyond its own frontage's reach lies within another street's reach of its
+  cut, behind a neighbour, left there by the cut that made the piece. None is land beyond every
+  street (fix E's bands; only the ring road alone has two, under shops and industry), none an
+  earlier cut's leftover, none a corner parcel's. Of the city's, 594 / 53 / 99 are over twice
+  the grain, held whole. Rule (8.5 test 7, 8.3 step 2.3): a candidate one of whose pieces has
+  more than 5 % of its area farther than the reach and 5 m from its own street frontage is
+  refused; the refusal never gives the axis up; when no candidate of either attempt passes,
+  the first candidate refused by test 7 alone is taken, which is the cut the split took
+  before. Three forms were measured on the town and the game's sets (one build, decided under
+  the user's delegation, 2026-12-09 night, for review): the review's (a street refusal, every
+  piece): *behind* 0 everywhere, but the benchmark city's parcels 12,042 to 11,237 (city),
+  oversized 294 to 541 (shops) and 244 to 523 (industry); a refusal that keeps the axis, no
+  piece taken back: *behind* 0, the city's sets oversized 1,936 to 1,910, 294 to 391, 244 to
+  298, but the test blocks' price lists 27 to 33 % fewer placed buildings (deep test blocks
+  left whole); the rule built (the first refused cut taken back): *behind* 905 / 586 / 886 to
+  163 / 165 / 170, oversized 1,936 / 294 / 244 to 1,872 / 259 / 169, zoned unused unchanged,
+  every placed count of the price lists within -0.14 % (shops in force on the test blocks)
+  and up to +3.8 %. Test 7 on parcel-size pieces only (the length and thin tests' scope) left
+  the city cut's 905 and was not kept; land beyond every street left out of test 7 changed the
+  ring road alone only (one parcel and one oversized) and was not kept. In the town *behind*
+  8 to 3, oversized 5 to 3: parcels 1 and 7's land (row 4's three 86 m deep middle parcels,
+  24 % behind) is six parcels that end in the thin band, each within its own reach; 15 and the
+  5,294 m2 L of row 5 are cut again (the drawing's 14, 15, 16, 19 and 20's land change); 55's
+  land is a 2,810 m2 parcel 20 % behind (was 3,294 m2, 17 %), its parent passing no cut by
+  test 7. Each left is named in `fix_c_no_parcel_reaches_behind_a_neighbour`.
 - **D, a cut that meets a piece more than twice (row 5).** Rule: in 8.3 step 2.3 a candidate
   that makes more than two pieces is refused as one that cannot be made, so the axis's further
   places are still tried. Effect: 20's 4/8 place passes; cut further (each half as a root, an
@@ -13844,6 +13895,194 @@ lock, this tree's debug library: `road_tool_demolition_test`, `parcel_paint_noti
 edges of `W` or more and switches the frame only when it has more square frontage (both
 replayed, 20.24 under G); its tie rule; fix B not landed, with the recommendation to part a
 street side at a tight turn; parcel 82's diagonal left as fix A made it.
+
+### 20.27 As built: round S3
+
+**Status (round S3, 2026-12-10 night, branch `parcel-split-s3` from `parcel` at `0e163a049`,
+for review).** Fix C of [20.24](#2024-review-the-splits-oddities-of-2026-12-09) built
+(`PARCEL-24` part C, one commit; its causes, the three forms measured and the town's parcels are
+in 20.24 under C). Amended: 8.1 (the refusal's row), 8.3 steps 2.3 and 2.4, 8.5 (test 7). The
+probe `the_causes_of_behind` prints each parcel behind its reach with its drawing's number,
+cause and share, and the split's counters per set. `PARCEL-24` stays in progress: the town's
+*behind* is 3, not 0.
+
+**The causes** (`the_causes_of_behind`, at the branch point; an *arm* is land beyond its own
+frontage's reach that lies within another street's reach of its cut):
+
+| Set | Behind | Arm | Beyond every street | Another cut's leftover | Corner | Arms over twice the grain |
+| --- | --- | --- | --- | --- | --- | --- |
+| The town | 8 | 8 | 0 | 0 | 0 | 2 |
+| City, city cut whole | 905 | 905 | 0 | 0 | 0 | 594 |
+| City, shops whole | 586 | 586 | 0 | 0 | 0 | 53 |
+| City, industry whole | 886 | 886 | 0 | 0 | 0 | 99 |
+| Town with bends, city / shops / industry | 1 / 1 / 1 | 1 / 1 / 1 | 0 | 0 | 0 | - |
+
+The ring road alone has the only land beyond every street (2 under shops, 2 under industry).
+
+**The rule.** Test 7 of 8.5: a piece more than 5 % of whose area lies farther than the reach
+and 5 m (65.5 m) from its own street frontage refuses its cut, which never gives the axis up;
+when no candidate of either attempt passes, the first candidate refused by test 7 alone is
+taken (the cut taken before). Integers throughout: the frontage's claim shapes and one overlay
+`difference` (the block maker's), after an exit when the piece lies in the slab of its longest
+street edge and a bound that skips the overlay where it proves the piece clear (see Cost); at
+most one overlay a piece judged, no search.
+
+**The town's parcels** (by the drawing's numbers; 64 box parcels before and after): row 4's
+block (parcels 1 and 7's land) is six parcels of 1,957 to 3,193 m2 where 2,636, 1,441, 4,287,
+1,702, 1,862 and 2,419 m2 stood; row 5's block cuts 15 and the 5,294 m2 L again (14, 15, 16,
+19 and 20's land change); rows 6 and 10's block gives 55's land as 2,223, 2,810 and 2,604 m2
+where 2,797, 3,294 and 1,545 m2 stood. Left behind, each named in
+`fix_c_no_parcel_reaches_behind_a_neighbour`: row 5's two beside the hole cut (5 % and 24 %)
+and 55's 2,810 m2 (20 %), their parents passing no cut by test 7. Slanted sides stay 12
+(three of the named ones move, `SLANTED_SIDES_LEFT`); zoned unused stays the 658 m2 piece.
+
+**The sweep** (`measure`; box split; branch point -> S3; strips' columns, houses and the
+layouts not listed do not move):
+
+| Set | Behind | Oversized | Slanted side | Parcels |
+| --- | --- | --- | --- | --- |
+| The town | 8 -> 3 | 5 -> 3 | 12 -> 12 | 64 -> 64 |
+| City, city cut whole | 905 -> 163 | 1,936 -> 1,872 | 1 -> 1 | 12,042 -> 12,068 |
+| City, shops whole | 586 -> 165 | 294 -> 259 | 1 -> 1 | 9,314 -> 9,318 |
+| City, industry whole | 886 -> 170 | 244 -> 169 | 1 -> 1 | 10,763 -> 10,796 |
+| City, alternate sides (box parcels) | 64 -> 38 | 91 -> 88 | 0 -> 0 | 3,201 -> 3,208 |
+| Town with bends, city / shops / industry | 1 / 1 / 1 -> 1 / 0 / 1 | 39 / 16 / 10 unchanged | 52 / 22 / 26 -> 52 / 21 / 29 | 261 / 173 / 219 -> 260 / 171 / 220 |
+| A ring road alone, city / shops / industry | 1 / 2 / 2 -> 0 / 4 / 4 | 11 / 5 / 4 -> 11 / 6 / 5 | 0 | 28 / 26 / 29 -> 28 / 25 / 28 |
+| A block of 400 m, city / shops / industry | 3 / 3 / 3 -> 0 / 0 / 0 | 30 / 2 / 2 -> 29 / 0 / 2 | 0 | 76 / 75 / 87 -> 78 / 76 / 85 |
+| A ring road and a road, city / shops / industry | 6 / 5 / 5 -> 2 / 2 / 2 | 36 / 3 / 4 unchanged | 2 / 1 / 1 | 114 / 104 / 125 -> 114 / 103 / 125 |
+| A roundabout, city / shops / industry | 3 / 3 / 3 -> 0 / 1 / 1 | 8 / 6 / 4 -> 9 / 4 / 3 | 0 | 26 / 20 / 25 -> 26 / 23 / 25 |
+
+Zoned unused, slivers, enclosed land and spikes do not move on any set. The landing bar: on the
+benchmark city oversized falls with *behind* (-64 / -35 / -75 against -742 / -421 / -716),
+zoned unused unchanged. Rises: the ring road alone's shops and industry (+2 behind, +1
+oversized each: its ring's pieces beyond every street, whose every cut leaves land behind, are
+cut as before by a later candidate) and the town with bends' industry slanted sides (+3: pieces
+on curves cut at another place).
+
+**Moved digests and hashes** (all from test 7, written again from the port's cut):
+`expected.txt`'s box lists (city 1,718 -> 1,712 parcels, `f305a1fd8fe85276`; industry 1,508 ->
+1,503, `ba9d6dd14c7b9451`; shops 1,251 -> 1,239, `7ce0debd274c52e1`) and 76 box rows,
+`expected_built.txt` (226 cases), `expected_joined_box.txt` (76 rows), `outputs.txt` (3 box
+results; the stored parcels 619 -> 614, kinds `[398, 4, 212]`, the rectangle audit
+`(614, 614)`), the box split's `BUILT_COUNTS` `[2,643, 4,178, 9,019, 2,990]`, its tree leaves
+4,454, the built strips counts `[120, 390, 406, 226, 0]`, the joined nodes taken `(152, 76)`,
+the joined `BUILT_NODE_COUNTS`, the strips' `MIXED_COUNTS`, the layouts' rows (the split's and
+the reach rule's: the ring road alone, the block of 400 m, the ring road and a road, the
+roundabout, the town with bends), the block of 400 m's pins and the reach keys `(84, 104, 0)`.
+Fix D's test now finds no parcel over its bar; fix E's asks that no parcel of row 4's block lies
+behind its reach. `BoxStats` gains `behind_overlays` and `behind_taken`.
+
+**The price lists** (`PLOT_PACK` the save's Kuopio copy, the benchmark city's roads; branch
+point -> S3): houses and row houses unchanged. Industry in force, test blocks: free 1,508 ->
+1,503, placed 1,662 -> 1,678; the city: free 10,763 -> 10,796, placed 15,283 -> 15,845; the
+recipe cut placed 1,675 -> 1,677 (test blocks), 14,901 -> 14,952 (city). Shops in force, test
+blocks: free 1,251 -> 1,239, placed 4,941 -> 4,934 (-0.14 %, the only fall); the city: placed
+37,123 -> 37,332; the recipe cut placed 6,222 -> 6,270 (test blocks), 43,274 -> 44,930 (city);
+the recipe grain 7,073 -> 7,102 and 52,688 -> 53,562; small shops 6,073 -> 6,120 and 44,617 ->
+45,483.
+
+**Cost.** Test 7 is judged on each piece of a candidate that passes tests 1 to 6 (the order of
+8.5: frontage, area, rectangle, fit, length and thinness, the sharp corner, then test 7 on every
+piece), in three steps, each exact in its decision:
+
+1. *The slab exit*, `O(n)`, integers: the piece lies in the slab of its longest street edge, so
+   nothing of it is behind.
+2. *The bound* (`clear_by_bound`), added after the first record: the piece less the claim's
+   convex regions (each street edge's slab and the triangle between two aprons at a reflex
+   corner, as `blocks::large` lays them; longest edge first), kept as fragments cut by one
+   half-plane at a time (Sutherland-Hodgman, whose result keeps the source's winding within
+   the half-plane, so its signed area is exact for any piece). The piece is clear when what is
+   left plus a slop is at most a twentieth of its area. The slop covers what the claim's
+   millimetre rounding and the overlay's may leave uncovered: a strip 2 mm wide along each
+   region's far sides and the piece's perimeter, 2 m2, and the fragments under 500 mm2 dropped.
+   The bound is never below what the overlay finds, so the decision is the overlay's; where it
+   is not clear the overlay decides. `O(r f)` for `r` regions and `f` fragment vertices, the
+   fragments capped at 2,048 vertices (past that the overlay decides); `f64` arithmetic, but
+   only to skip an overlay whose answer it proves. Its buffers are the split's scratch: no
+   allocation once they have grown.
+3. *The overlay*: the piece's claim shapes `O(n)` and one overlay `O((n + s) log (n + s))` for
+   its `n` vertices and the shapes' `s`, allocating as the block maker's does.
+
+A refused candidate's pieces are kept until one passes (the first only). Counters
+(`behind_overlays`, `behind_taken`; cuts made), first record -> with the bound: the town with
+bends, city 443 -> 42 overlays on 218 cuts, 1 taken refused; shops 259 -> 25 on 129, 0;
+industry 365 -> 40 on 178, 2. The benchmark city: 11,161 -> 1,473 on 11,439 cuts (0.98 -> 0.13
+a cut), 163 taken; 9,561 -> 1,087 on 8,691 (1.10 -> 0.13), 165; 10,387 -> 1,378 on 10,167
+(1.02 -> 0.14), 170. No product moved: every pin of this round (`expected.txt`'s lists and
+rows, `expected_built.txt`, `expected_joined_box.txt`, `outputs.txt`, the counts) passes
+unedited, and the probe `the_causes_of_behind` prints the same causes on every set.
+
+**The cost split** (round S3b, 2026-12-10 night: counters and `Instant` in the ignored record
+of an instrumented release build of `0dfab170f`, one worker, the three passes' mean; city /
+industry / shops cut of the town with bends). Pieces judged by test 7: 445 / 357 / 267; the
+slab exit clears none of them (the town's frontage bends in short chords), 0.01 ms. The bound
+clears 404 / 322 / 238 in 5.6 / 5.2 / 4.8 ms (its regions 0.9 / 0.8 / 0.7 ms, the rest the
+fragments). The overlays: 41 / 35 / 29 (5 / 3 / 3 of them refusals), 0.93 / 0.68 / 0.65 ms,
+about 23 us each. The candidates a refusal lets the split try: 5 / 4 / 4, cut and judged in
+0.08 / 0.09 / 0.13 ms besides their own test 7. Together 6.6 ms on the city cut, the 6.7 ms
+over the branch point. A piece past the slab exit (city; median, 95th, greatest): 18 / 55 /
+128 vertices, 21 / 85 / 213 regions, 35 / 161 / 427 fragment vertices. So the rule itself
+costs under 1.2 % of the branch point; the bound is the cost, five times what the 10 % bar
+leaves.
+
+The timed record (`blocks::tests::split::the_town_with_bends_split_and_timed`, release test
+builds, `RAYON_NUM_THREADS=8`, P-cores, under the exclusive timing lock; the cut of every block,
+per-block median in brackets; houses 21.7 to 21.8 ms in every column):
+
+| Profile | Branch point | S3 first (no bound) | S3 with the bound (as built) | Two bounds (tried, not kept) |
+| --- | --- | --- | --- | --- |
+| City | 11.25 ms (220 us) | 27.85 ms (555 us), +148 % | 17.84 to 17.96 ms (310 us), +59 % | 25.99 to 26.02 ms (482 us), +131 % |
+| Industry | 11.06 ms (196 us) | 25.32 ms (453 us), +129 % | 16.85 to 16.92 ms (260 us), +53 % | 25.13 to 25.22 ms (454 us), +128 % |
+| Shops | 10.84 ms (203 us) | 23.86 ms (432 us), +120 % | 16.64 to 16.70 ms (250 us), +54 % | 24.24 to 24.30 ms (428 us), +124 % |
+
+The first two columns are one session (2026-12-10 01:49, base, tip, tip, base); the third the
+medians of the sessions of 02:28 and 03:03 and the two runs of `0dfab170f` in the session of
+04:35 (head, tried, tried, head); the fourth that session's two tried runs. The branch point's
+binary was not kept; its numbers of 01:49 (same boot) are reused. Making the blocks from
+nothing 3.4 ms on one thread, unchanged. **Every box row stays over 10 %** (bar: city 12.4 ms,
+industry 12.2, shops 11.9): the bound on the 445 pieces the slab exit does not clear (5.6 ms)
+and the overlays left (0.9 ms).
+
+Tried and dropped: a second fragment form (regions in the ring's order, ends on the bisectors)
+cost more (city 23.8 ms); two bounds without fragments (each region's part of the piece by one
+convex clip, quarter circles included; at most their sum less a tree's shared parts, at least
+the largest run of aprons cut back to the bisectors, whose parts do not overlap, else the
+parts less their shared pairs), equal to the overlay on every piece of the debug suite and
+deciding up to 437 of the city cut's 445 pieces, cost more again (the clips of the whole piece
+and the pairs).
+Further steps: the parent's regions and clips reused for its two pieces; a cheaper exact
+claim-in-piece test for a run of frontage with many short chords.
+
+**Standing towns.** A load cuts a save's free parcels again by these rules and keeps built
+parcels as saved; the save's format is unchanged. The user's dump: row 4's six parcels, row 5's
+(the drawing's 14, 15, 16, 19 and 20's land) and 55's land change keys; built parcels stay (the
+suite's save and load scenarios pass).
+
+**Gates** (fresh, at S3's commit and again with the bound). The debug suite: 4,211 passed, 0
+failed, 364 ignored;
+`simulation::parcels` 333 passed, 46 ignored, 21.6 s, 12.2 s with the bound (the new test
+`fix_c_no_parcel_reaches_behind_a_neighbour` failed at the branch point). Determinism:
+`the_split_does_not_depend_on_order_threads_or_how_the_outline_is_written` (twice serially, on
+four threads forward and reversed, the outline rotated, reversed and relabelled) against the
+new pins, the store's and the cache's worker tests and the parcel save and load scenarios pass;
+test 7 reads the piece alone, so a block's cut reads that block alone. `cargo check
+--all-targets` clean; `cargo clippy --all-targets`: the warning set equal to the one recorded
+at the branch point; `cargo doc --no-deps`: no `missing_docs`. Godot, headless in a throwaway
+profile under the run lock, this tree's debug library: `road_tool_demolition_test`,
+`parcel_paint_notice_test`, `road_edit_demolition_test`, `placement_demolition_test`,
+`paint_tool_test`, `parcel_paint_palette_test`, `parcel_paint_rest_test`,
+`parcel_zoning_face_test`: all pass, no `SCRIPT ERROR`.
+
+**Decided for review** (under the user's delegation, 2026-12-09 night): the rule's form (the
+first refused cut taken back, not a street refusal and not a refusal alone, each measured in
+20.24 under C); test 7 on every piece, not only parcel-size ones; land beyond every street not
+left out of test 7; the 3 parcels left behind on the town and 163 / 165 / 170 on the city kept
+until the user chooses; the rises named above; the bound's `f64` arithmetic and its slop (it only skips an overlay whose answer it proves); the cost left over the bar reported, not met (round S3b measured it: the bound, not the rule; the fragment bound kept, the two bounds tried cost more).
+
+**Landed by the user's decision, 2026-12-10:** the round is on `parcel` with the cost as
+measured above (the box cut 1.53 to 1.60 times the branch point's on the town with bends; an
+edit's and a load's path, not a tick's). Bringing the cut back within 10 %, or a cheaper exact
+measure, is `PARCEL-29`.
 
 ---
 

@@ -277,7 +277,7 @@ fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
 
 /// Cases, built parcels carried, free parcels and other parcels of the "kept" cases over the
 /// test blocks, as recorded with the prototype's results.
-const BUILT_COUNTS: [u32; 4] = [2_643, 4_190, 9_064, 3_007];
+const BUILT_COUNTS: [u32; 4] = [2_643, 4_178, 9_019, 2_990];
 
 // One case for the prototype, as one line: number, name, profile, case, then "outline" with
 // x y kind label per vertex and one "built" list per built parcel. A scratch tool turns such
@@ -407,7 +407,7 @@ fn built_strips_parcels_stand_in_a_block_cut_by_the_box_split() {
     }
     // 40 blocks, three box profiles: 130 built strips parcels in each cut, none of them a piece
     // of the box split's tree, so every one goes through the region step
-    assert_eq!(counts, [120, 390, 407, 226, 0]);
+    assert_eq!(counts, [120, 390, 406, 226, 0]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -825,8 +825,8 @@ fn the_tree_lists_every_piece_and_its_free_leaves_are_the_parcels() {
             leaves += parcel_nodes;
         }
     }
-    // the parcels of the three lists: 1,672 + 1,468 + 1,216
-    assert_eq!(leaves, 4_477);
+    // the parcels of the three lists: 1,712 + 1,503 + 1,239
+    assert_eq!(leaves, 4_454);
     assert!(
         nodes > leaves && tallest >= 4,
         "{nodes} nodes, height {tallest}"
@@ -889,8 +889,8 @@ fn a_node_taken_as_a_joined_plot_ends_its_branch_and_moves_no_other_parcel() {
         }
         blocks_used += used as u32;
     }
-    // every third test block, shops: 146 such nodes on 73 of the 100 blocks
-    assert_eq!((taken, blocks_used), (155, 76));
+    // every third test block, shops: 152 such nodes on 76 of the 100 blocks
+    assert_eq!((taken, blocks_used), (152, 76));
 }
 
 #[test]
@@ -988,6 +988,8 @@ fn a_hole_no_cut_can_part_goes_to_the_hole_step() {
             hole_steps: 1,
             built_leaves: 0,
             street_frames: 0,
+            behind_overlays: 0,
+            behind_taken: 0,
         }
     );
     assert!(split.parcels.is_empty());

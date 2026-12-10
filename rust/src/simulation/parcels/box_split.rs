@@ -21,8 +21,14 @@
 //! candidates against the outline of `N` vertices (`O(n N)`) and against the parcels accepted
 //! before it whose boxes meet its own. So a block costs
 //! `O((A / Amax) (n^2 + f n log n) + k n N)` with `n` the vertices of one piece; on the test
-//! blocks that is some tens of microseconds (`docs/parcels.md` section 13.2).
+//! blocks that is some tens of microseconds (`docs/parcels.md` section 13.2). Test 7 of 8.5
+//! (round S3, `behind`) adds, for each piece of a candidate that passes tests 1 to 6, `O(n)`
+//! where the piece lies in the slab of its longest street edge, `O(r f)` where a bound by the
+//! claim's convex regions (`r` of them, `f` fragment vertices) shows it clear, and else one
+//! overlay, `O(n log n)` with the shapes its frontage lays; a refusal by test 7 lets the piece's other
+//! candidates be tried, so a piece costs at most its ten candidates, as before.
 
+mod behind;
 pub mod cut;
 pub(super) mod regions;
 pub mod shape;
@@ -36,6 +42,7 @@ use super::geom::{
 use super::hash::mix;
 use super::rect::{RectScratch, rect_fit};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
+use behind::{BEHIND_REACH_MM, BehindScratch, behind};
 use cut::{CutPiece, CutScratch, Ring, TAG_BLOCKED, cut_along_line};
 use regions::{RegionInput, free_regions};
 use shape::{
@@ -97,6 +104,11 @@ pub struct BoxStats {
     /// Pieces cut in the frame of their longest street edge, their rectangle lying more than
     /// 10 degrees off every street edge (round S2, fix G).
     pub street_frames: u32,
+    /// Overlays made by test 7 of section 8.5 (round S3, fix C): pieces that do not lie in the
+    /// slab of their longest street edge.
+    pub behind_overlays: u32,
+    /// Cuts taken although test 7 refused them, no candidate of the piece passing every test.
+    pub behind_taken: u32,
 }
 
 /// A block's box split with its tree.
@@ -161,9 +173,16 @@ enum Refusal {
     Street,
     // a piece too long, too thin or with a sharp corner: another place on the axis is tried
     Shape,
+    // a piece with land behind its own frontage's reach (test 7): another place is tried, and
+    // the first such candidate is taken if none passes
+    Behind,
 }
 
 const NO_NODE: u32 = u32::MAX;
+
+// A candidate cut kept to be taken later: its pieces, the built parcels dealt to each and each
+// piece's rectangle.
+type KeptCut = (Vec<CutPiece>, Vec<Vec<u32>>, Vec<OrientedBox>);
 
 struct Split<'a> {
     block: &'a Block,
@@ -185,6 +204,7 @@ struct Split<'a> {
     shape: ShapeScratch,
     rect: RectScratch,
     front: Vec<bool>,
+    behind: BehindScratch,
     // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
     // hashed, and every further place is tried whatever the refusal
     along_frontage: bool,
@@ -231,6 +251,7 @@ impl<'a> Split<'a> {
             shape: ShapeScratch::default(),
             rect: RectScratch::default(),
             front: Vec::new(),
+            behind: BehindScratch::default(),
             along_frontage: false,
         }
     }
@@ -279,7 +300,8 @@ impl<'a> Split<'a> {
     }
 
     // The tests of the pieces of one candidate cut (section 8.5), in order; the first failure
-    // refuses the cut. On success `boxes` holds each piece's rectangle.
+    // refuses the cut. Test 7 is tried once every piece has passed tests 1 to 6. On success,
+    // and on a refusal by test 7, `boxes` holds each piece's rectangle.
     fn judge(&mut self, kids: &[CutPiece], boxes: &mut Vec<OrientedBox>) -> Option<Refusal> {
         boxes.clear();
         for kid in kids {
@@ -314,6 +336,34 @@ impl<'a> Split<'a> {
                 if kid.cut_ends.contains(&q[i]) && sharp_corner_at(q, i) {
                     return Some(Refusal::Shape);
                 }
+            }
+        }
+        // test 7, once every piece has passed tests 1 to 6: at most 5 % of a piece's area
+        // farther than the reach and 5 m from its own street frontage (round S3, fix C). The
+        // strips' re-cut keeps its own tests
+        if self.along_frontage {
+            return None;
+        }
+        for kid in kids {
+            let outer = &kid.rings[0];
+            self.front.clear();
+            for &t in &outer.tags {
+                let street = self.is_street(t);
+                self.front.push(street);
+            }
+            let area = piece_area(&kid.rings);
+            let Some((far, overlay)) = behind(
+                &outer.points,
+                &self.front,
+                BEHIND_REACH_MM,
+                area,
+                &mut self.behind,
+            ) else {
+                continue;
+            };
+            self.stats.behind_overlays += u32::from(overlay);
+            if far * 20 > area {
+                return Some(Refusal::Behind);
             }
         }
         None
@@ -471,6 +521,10 @@ impl<'a> Split<'a> {
             }
         }
         let mut boxes = Vec::new();
+        // the first candidate refused by test 7 alone (round S3, fix C): the cut the split
+        // took before test 7, taken when no candidate passes every test, so test 7 never
+        // leaves a piece whole
+        let mut first_behind: Option<KeptCut> = None;
         for attempt in 0..2 {
             // attempt 0 cuts across the long side, attempt 1 is turned by a quarter turn
             let axis = if attempt == 0 { long } else { 1 - long };
@@ -492,38 +546,66 @@ impl<'a> Split<'a> {
                     continue;
                 };
                 if let Some(why) = self.judge(&kids, &mut boxes) {
+                    if why == Refusal::Behind {
+                        // never gives the axis up; the first is kept if its built parcels deal
+                        if first_behind.is_none()
+                            && let Some(dealt) = self.deal_built(&piece, &kids)
+                        {
+                            first_behind = Some((kids, dealt, boxes.clone()));
+                        }
+                        continue;
+                    }
                     // a line that meets the piece more than twice makes more than two pieces:
                     // its refusal is as a cut that cannot be made, so the axis's further places
                     // are still tried (round S1, fix D)
-                    given_up |= why != Refusal::Shape && kids.len() == 2;
+                    given_up |= why == Refusal::Street && kids.len() == 2;
                     continue;
                 }
                 // every built parcel of the parent must share area with exactly one piece
                 let Some(dealt) = self.deal_built(&piece, &kids) else {
                     continue;
                 };
-                self.stats.cuts += 1;
-                let grandparent = self.parent;
-                if let Some(tree) = self.tree.as_mut() {
-                    tree[me as usize].leaf = false;
-                    self.parent = Some(me);
-                }
-                // the keys are fixed before any child is cut, so a change in one branch does
-                // not reseed another
-                for (k, (kid, built)) in kids.into_iter().zip(dealt).enumerate() {
-                    let child = Piece {
-                        rings: kid.rings,
-                        key: mix(piece.key ^ mix(0x51D + k as u64)),
-                        built,
-                    };
-                    self.split_piece(child, boxes[k], depth + 1);
-                }
-                self.parent = grandparent;
+                self.take(&piece, me, kids, dealt, &boxes, depth);
                 return;
             }
         }
+        if let Some((kids, dealt, boxes)) = first_behind {
+            self.stats.behind_taken += 1;
+            self.take(&piece, me, kids, dealt, &boxes, depth);
+            return;
+        }
         // no candidate of either attempt passed: the piece stays whole
         self.leaf(piece, me);
+    }
+
+    // The cut of `piece` (tree node `me`) into `kids` taken: each kid, with the built parcels
+    // dealt to it and its rectangle, is cut in the same way one level deeper.
+    fn take(
+        &mut self,
+        piece: &Piece,
+        me: u32,
+        kids: Vec<CutPiece>,
+        dealt: Vec<Vec<u32>>,
+        boxes: &[OrientedBox],
+        depth: u32,
+    ) {
+        self.stats.cuts += 1;
+        let grandparent = self.parent;
+        if let Some(tree) = self.tree.as_mut() {
+            tree[me as usize].leaf = false;
+            self.parent = Some(me);
+        }
+        // the keys are fixed before any child is cut, so a change in one branch does
+        // not reseed another
+        for (k, (kid, built)) in kids.into_iter().zip(dealt).enumerate() {
+            let child = Piece {
+                rings: kid.rings,
+                key: mix(piece.key ^ mix(0x51D + k as u64)),
+                built,
+            };
+            self.split_piece(child, boxes[k], depth + 1);
+        }
+        self.parent = grandparent;
     }
 
     // Step 3 of section 8.3: a piece that is not cut further is a parcel candidate, or, with
