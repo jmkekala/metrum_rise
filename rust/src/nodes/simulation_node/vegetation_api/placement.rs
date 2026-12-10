@@ -378,7 +378,7 @@ const LANDSCAPE_CLEAR_RADIUS_M: f32 = 0.3;
 const YARD_TREE_CLEAR_RADIUS_M: f32 = 1.5;
 
 /// How far a drawn hedge end reaches for a hedge already standing, in metres.
-const HEDGE_SNAP_M: f32 = 1.25;
+pub(super) const HEDGE_SNAP_M: f32 = 1.25;
 // Body widths of the low, medium and tall modules, as tools/model_landscape.py builds them.
 const HEDGE_WIDTH_M: [f32; 3] = [0.6, 0.8, 0.9];
 // A face on another module's centreline is a joint, not an end. Inner faces of a row all are,

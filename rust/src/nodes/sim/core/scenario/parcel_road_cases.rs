@@ -966,3 +966,5 @@ fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
 mod take_cost;
 // Round R1b: a batch's undo (step 2), the edit kinds round R1 left untested (step 3).
 mod edit_kinds;
+// `PARCEL-31`: a street's removal and a stroke's undo over built parcels.
+mod street_undo;

@@ -524,13 +524,20 @@ impl SimCore {
     /// the building revision, the entrance cache and the site publication. Every edit that
     /// deletes edges calls it after its attachment repair, which reattaches the buildings a live
     /// road takes, so after the edit no building names a removed edge; road undo does not bring
-    /// them back (`ZONE-09`). Returns whether it removed any. `O(candidates / P)`; a removal adds
-    /// its parallel remaps and one entrance rebuild, `O(B)`, as the cleanup's.
+    /// a lot's building back (`ZONE-09`). With `journal` (a street's removal, whose undo record
+    /// is the newest), the buildings on built parcels among them go after the rest as a road
+    /// edit's take removes one (`remove_building_journaled`, by handle, in descending order),
+    /// their journals kept on that record ([`Self::keep_taken_buildings`]), so its undo gives
+    /// them back with their parcels, yards and households (`PARCEL-31`). Returns whether it
+    /// removed any. `O(candidates / P)`; a removal adds its parallel remaps and one entrance
+    /// rebuild, `O(B)`, as the cleanup's; a journaled one the bulldoze's capture,
+    /// `O(A / P + H)`.
     pub(crate) fn remove_buildings_of_removed_roads(
         &mut self,
         candidates: Option<&[usize]>,
+        journal: bool,
     ) -> bool {
-        let stale = self
+        let mut stale = self
             .allocator
             .buildings_on_removed_roads(&self.region_graph, candidates);
         // Test builds prove the edit's candidates hold every such building of the city.
@@ -551,24 +558,56 @@ impl SimCore {
             "buildings of removed roads removed at the edit: {:?}",
             stale
         );
-        crate::thread_pools::install(|| {
-            for &building_idx in stale.iter().rev() {
-                // The edit takes or retires their lots itself (`ZONE-09`).
-                self.allocator.remove_incompatible_building(
-                    building_idx,
-                    &mut self.zoning,
-                    &mut self.agents,
-                    &mut self.households,
-                    &mut self.logistics,
-                    &mut self.treasury.balance,
-                    VacatedLot::Keep,
-                );
-            }
-            self.allocator.bump_building_ref_revision();
-            self.allocator
-                .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
-        });
-        self.publish_pending_building_site_changes();
+        // The buildings on built parcels the undo is to give back, by handle: the lots'
+        // removals below renumber them.
+        let on_parcels: Vec<_> = if journal {
+            let allocator = &self.allocator;
+            let built = |&index: &usize| {
+                matches!(
+                    allocator.buildings[index].parcel_id.kind(),
+                    crate::simulation::buildings::allocator::LandKind::Built(_)
+                )
+            };
+            let handles = (stale.iter().filter(|index| built(index)))
+                .map(|&index| allocator.building_handles.handle(index))
+                .collect();
+            stale.retain(|index| !built(index));
+            handles
+        } else {
+            Vec::new()
+        };
+        if !stale.is_empty() {
+            crate::thread_pools::install(|| {
+                for &building_idx in stale.iter().rev() {
+                    // The edit takes or retires their lots itself (`ZONE-09`).
+                    self.allocator.remove_incompatible_building(
+                        building_idx,
+                        &mut self.zoning,
+                        &mut self.agents,
+                        &mut self.households,
+                        &mut self.logistics,
+                        &mut self.treasury.balance,
+                        VacatedLot::Keep,
+                    );
+                }
+                self.allocator.bump_building_ref_revision();
+                self.allocator
+                    .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
+            });
+            self.publish_pending_building_site_changes();
+        }
+        if !on_parcels.is_empty() {
+            let mut indices: Vec<usize> = (on_parcels.iter())
+                .filter_map(|&handle| self.allocator.building_handles.resolve(handle))
+                .collect();
+            indices.sort_unstable_by(|a, b| b.cmp(a));
+            let journals = crate::thread_pools::install(|| {
+                (indices.into_iter())
+                    .filter_map(|index| self.remove_building_journaled(index))
+                    .collect()
+            });
+            self.keep_taken_buildings(journals);
+        }
         self.mark_changed_zone_flow_fields();
         true
     }
@@ -1431,14 +1470,15 @@ impl SimCore {
             .sync_new_lane_heights(&self.region_graph);
         self.rebuild_building_entrances_internal();
         // The buildings the repair could not reattach go with their road (`SAVE-07`): those
-        // within a lot's reach of it, through the 512 m chunk index (the city when stale).
+        // within a lot's reach of it, through the 512 m chunk index (the city when stale); those
+        // on built parcels as a take, on the removal's undo record (`PARCEL-31`).
         let fronting = self.allocator.attachment_repair_candidates(
             &self.region_graph,
             &HashSet::from([edge_idx]),
             [],
             self.config.zone_cell_m,
         );
-        self.remove_buildings_of_removed_roads(fronting.as_deref());
+        self.remove_buildings_of_removed_roads(fronting.as_deref(), true);
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);

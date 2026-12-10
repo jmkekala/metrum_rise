@@ -503,6 +503,9 @@ pub(super) struct Measures {
     pub(super) slivers: (u64, f64),
     pub(super) zoned_unused: (u64, f64),
     pub(super) enclosed: (u64, f64),
+    // round B: every piece wider than the rounding with any zoned curb on its boundary, by
+    // count and m2 (land in no parcel beside a zoned street, slivers and small pieces too)
+    pub(super) beside_zoned: (u64, f64),
     pub(super) failed: u64,
 }
 
@@ -523,12 +526,14 @@ impl Measures {
         self.zoned_unused.1 += o.zoned_unused.1;
         self.enclosed.0 += o.enclosed.0;
         self.enclosed.1 += o.enclosed.1;
+        self.beside_zoned.0 += o.beside_zoned.0;
+        self.beside_zoned.1 += o.beside_zoned.1;
         self.failed += o.failed;
     }
 
     pub(super) fn line(&self) -> String {
         format!(
-            "parcels strips {} box {} | spikes {}/{} | behind {}/{} | slanted rear {} | slanted side {}/{} | oversized {}/{} | unparcelled: rounding {}, slivers {} ({:.0} m2), zoned unused {} ({:.0} m2), enclosed {} ({:.0} m2) | unmeasured {}",
+            "parcels strips {} box {} | spikes {}/{} | behind {}/{} | slanted rear {} | slanted side {}/{} | oversized {}/{} | unparcelled: rounding {}, slivers {} ({:.0} m2), zoned unused {} ({:.0} m2), enclosed {} ({:.0} m2) | unmeasured {} | beside zoned curb {} ({:.0} m2)",
             self.parcels[0],
             self.parcels[1],
             self.spikes[0],
@@ -547,7 +552,9 @@ impl Measures {
             self.zoned_unused.1,
             self.enclosed.0,
             self.enclosed.1,
-            self.failed
+            self.failed,
+            self.beside_zoned.0,
+            self.beside_zoned.1
         )
     }
 }
@@ -931,6 +938,10 @@ pub(super) fn measure(block: &RoadBlock, zoning: &BlockZoning, cut: &FrontageCut
                 let width_um = u.twice_area * 1000 / i128::from(u.perimeter_mm.max(1));
                 let m2 = u.twice_area as f64 / 2.0e6;
                 let f = u.fronts;
+                if width_um >= 5_000 && f.zoned_mm > 0 {
+                    out.beside_zoned.0 += 1;
+                    out.beside_zoned.1 += m2;
+                }
                 if width_um < 5_000 {
                     out.rounding += 1;
                 } else if width_um < 2_000_000 {

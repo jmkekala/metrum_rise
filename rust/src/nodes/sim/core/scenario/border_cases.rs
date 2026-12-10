@@ -496,7 +496,7 @@ fn slot_on(
 
 // Builds `asset` on the free parcel holding `at` through the slot and the placement, publishes
 // it; its handle's bits.
-fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
+pub(super) fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
     core.adopt_pending_cell_lots();
     let key = free_parcel_at(core, at).expect("a free parcel there");
     let slot = slot_on(core, asset, key).expect("the asset fits");
@@ -1231,6 +1231,40 @@ fn a_corner_house_closes_its_hedge_round_the_curb_return() {
         for k in order {
             remove(&mut core, handles[k]);
             check_borders(&core, &format!("acute {s} removed {k}"));
+        }
+        assert_eq!(hedges(&core).1.len(), 0, "{s}: no hedge left");
+    }
+}
+
+/// `PARCEL-31` (the yards' row, step 8): the triangle town with its south street drawn on west
+/// past the 60-degree corner, so the corner is a junction (a street corner under 90 degrees
+/// without a tight turn). Without round B's rule its parcels have no step: the house's rear is
+/// one line. The house west of the east neighbour, built after it, finds the shared side line
+/// held by the neighbour, whose row runs on past the house's rear corner where three parcels
+/// meet; before `PARCEL-31` the neighbour's removal handed the house the modules on its edge,
+/// removed the one past its corner that its rear row had met, and laid no border again (the
+/// rows of the side and the rear 1.097 m apart). Both orders, the hedges equal after a save and
+/// a load, every border whole and every corner closed at every step (`check_borders`).
+#[test]
+fn a_house_at_an_acute_junction_closes_its_hedge_when_its_neighbour_goes() {
+    use crate::simulation::parcels::book::tests::commit;
+    for (s, order) in [[0usize, 1], [1, 0]].into_iter().enumerate() {
+        let mut core = triangle_town();
+        commit(&mut core, (-60.0, -40.0), (-160.0, -40.0));
+        core.adopt_pending_cell_lots();
+        let at = [[-20.0, -25.0], [40.0, -25.0]];
+        let mut handles = [0u64; 2];
+        for k in order {
+            handles[k] = build(&mut core, HOUSE, at[k]);
+            check_borders(&core, &format!("junction {s} built {k}"));
+        }
+        let path = temp(&format!("parcel31-junction{s}"));
+        let loaded = save_and_load(&mut core, &path);
+        std::fs::remove_file(path).unwrap();
+        assert_hedges_equal(&core, &loaded, "parcel31 junction");
+        for k in order {
+            remove(&mut core, handles[k]);
+            check_borders(&core, &format!("junction {s} removed {k}"));
         }
         assert_eq!(hedges(&core).1.len(), 0, "{s}: no hedge left");
     }

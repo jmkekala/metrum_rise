@@ -948,6 +948,16 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   landing; released lots join again; on round S3's cut the benchmark city's shops 9,318 to
   11,492; the lot function allocates nothing once its scratch has grown; no save change; a
   whole-parcel landing that reshapes another free parcel of its region is `PARCEL-30`.
+  Round B (2026-12-10, for review; [`parcels.md` 20.30](parcels.md#2030-as-built-round-b)):
+  fix B as recommended (a road's tight turn parts its street side, so the corner is cut as any
+  street corner) built and measured: the town's 658 m2 of zoned land in a parcel, no whole-zoned
+  set worse; not landed, as it brings to light a corner hedge that does not close and a building
+  lost through a street's removal and undo, outside the parcel system (`PARCEL-23` stays open).
+  Round B2 part 1 (2026-12-10, `PARCEL-31` done; [`parcels.md` 19.25](parcels.md#1925-as-built-round-r1)):
+  three defects of `parcel` shown and fixed without the rule: a street's removal keeps the
+  buildings on built parcels it takes on its undo record (the undo gives back building, parcel,
+  yard and household); a road edit's undo lays the yards it gives back on the restored roads; a
+  removed neighbour's hedge past a house's rear corner lays that house's border again.
   Round P13x (2026-12-10, for review; [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)):
   a house's back yard takes none, one or two yard props (20, 55 and 25 in 100, the user's
   numbers), a grill shelter, a playhouse, a swing or a trampoline, placed by exact integer rules

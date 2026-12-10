@@ -691,15 +691,23 @@ pub(super) fn lay_gaps_beside(
 
 // Whether the hedge module `plant` stands beside one of the border's row `lines`
 // (`border_lines`): running with it, its centre within `YARD_SHARE_M` across the line and
-// within its extent. `O(n)`.
+// within its extent widened at each end by `JOIN_REACH_M`. A row's end joins a hedge face
+// within `HEDGE_SNAP_M` of it, so a removed module past a line's end (a neighbour's row running
+// on past the house's corner, where three parcels meet, `PARCEL-31`) may have been the joint
+// the corner's other row met. `O(n)`.
 fn beside_a_row(lines: &[BorderLine], plant: &Plant) -> bool {
     let (p, along) = place_of(plant);
     lines.iter().any(|line| {
         against_line(line.from, line.to, p, along).is_some_and(|(t, left, length)| {
-            (0.0..=length).contains(&t) && left.abs() < f64::from(YARD_SHARE_M)
+            (-JOIN_REACH_M..=length + JOIN_REACH_M).contains(&t)
+                && left.abs() < f64::from(YARD_SHARE_M)
         })
     })
 }
+
+// How far past a row line's end a module's centre stands whose face a row end there could join:
+// the snap and half a module.
+const JOIN_REACH_M: f64 = (placement::HEDGE_SNAP_M + placement::HEDGE_MODULE_M * 0.5) as f64;
 
 // Whether the building whose yard is `key` still stands: a zoning lot's occupant or a built
 // parcel's building of that build.

@@ -55,7 +55,7 @@ pub(super) fn with_yard_props(core: &mut SimCore) {
 
 // Every house's props by parcel: (parcel, generation, plan), comparable across a save and a
 // load, a reload or another pool.
-fn props(core: &SimCore) -> Vec<(u64, u32, YardPlan)> {
+pub(super) fn props(core: &SimCore) -> Vec<(u64, u32, YardPlan)> {
     let mut out: Vec<_> = (core.lot_fences.yards.iter())
         .map(|(&k, y)| (k, y.generation, y.plan))
         .collect();
@@ -64,7 +64,7 @@ fn props(core: &SimCore) -> Vec<(u64, u32, YardPlan)> {
 }
 
 // The yard props' rows of every chunk, as bits, sorted (the rows built first).
-fn prop_rows(core: &mut SimCore) -> Vec<Vec<u32>> {
+pub(super) fn prop_rows(core: &mut SimCore) -> Vec<Vec<u32>> {
     while core.lot_fences.has_dirty() {
         core.build_lot_fences();
     }
