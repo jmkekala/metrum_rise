@@ -14214,7 +14214,8 @@ that fit by a hash; recipe rectangles of the pinned pack tables (kiosk 15.00 x 1
 factories 55.46 x 47.09 and 65.17 x 52.25; smallest house plot 17.70 x 21.44); every landing
 cuts its block again and compares; at the end every building is released alone. Limits: no site
 solve, no joined plots, growth's own selection is not modelled, so the counts are capacities,
-not a forecast of a played city.
+not a forecast of a played city. Measured on the split before round S3 (`parcel` at
+`0e163a049`); the same record on round S3's cut is in [20.29](#2029-as-built-round-p28) (round P28b).
 
 Shops (commercial low):
 
@@ -14339,8 +14340,11 @@ change):
 
 ### 20.29 As built: round P28
 
-**Status (round P28, 2026-12-10 night, branch `parcel-28`): built, for the user's review.** The
-rule of 20.28 runs in the game for shops and factories that growth lands on one free parcel.
+**Status (round P28, 2026-12-10 night, branch `parcel-28`): built, for the user's review; round
+P28b (2026-12-10, the same branch) merged round S3's split, ran the records again on its cut and
+made the lot function's clip write into its scratch; to land by the user's decision of
+2026-12-10 ("one small fix round, then land").** The rule of 20.28 runs in the game for shops
+and factories that growth lands on one free parcel.
 
 **Where it lives.**
 
@@ -14348,7 +14352,8 @@ rule of 20.28 runs in the game for shops and factories that growth lands on one 
   Result<bool, LotRefusal>`, rules 2 to 4 exactly (the cut rectangle by `rect_fit_room`, the low
   end then the high end, the line 2 mm beyond the rectangle square to the frame, the tests in
   the order of 20.28, the building's rectangle on the lot per end), writing the lot, its street
-  flags and the rest into the caller's `LotScratch`; `rest_in_parcels` and `lot_cut_stands`, the
+  flags and the rest into the caller's `LotScratch`; the clip is the box split's own cut in the
+  form `cut_in_two` (round P28b, below), which writes the two pieces into the scratch too; `rest_in_parcels` and `lot_cut_stands`, the
   trial's comparison. Its unit tests are one hand-made parcel per reason (`lot/tests.rs`).
 - The book (`book.rs`, `book/free.rs`): `add_built_lot` runs rule 6. The block is cut once with
   the lot as the newest built parcel (`FreeBlocks::trial_lot`); when every other free parcel is
@@ -14393,6 +14398,28 @@ On the town with bends a kiosk's first landing on each of 173 shop parcels finds
 no room 118, not two pieces 1, not square 6, the rest no parcel 12, the lot no parcel 3,
 the building off its lot 0 (`landing_flow.rs`).
 
+**On round S3's cut** (round P28b, 2026-12-10: `parcel` at `32e04506c` merged, the record run
+again at the merge commit; S3's test 7 of section 8.5 moved the free cut of shops and industry):
+
+| Set | Whole | Lot | Cuts (low, high) | On a rest | Lot, after the trial | Trial refused |
+|---|---|---|---|---|---|---|
+| The user's town, shops | 8 | 10 | 1, 1 | 1 | 10 | 0 |
+| The town with bends, shops | 170 (172) | 197 (199) | 26, 1 | 0 | 197 (199) | 0 |
+| The benchmark city, shops | 9,318 (9,314) | 11,495 (11,505) | 2,049, 0 (2,068, 0) | 115 (122) | 11,492 (11,502) | 4 |
+| The town with bends, factories | 10 | 10 | 0, 0 | 0 | 10 | 0 |
+| The benchmark city, factories | 629 (566) | 630 (567) | 16, 0 (14, 0) | 1 | 630 (567) | 0 |
+
+In brackets the counts above, on the cut before S3; the user's town's shops and the town with
+bends' factories do not move. The shop parcels are 171 on the town with bends (173) and 9,318
+on the city (9,314); the city's factory parcels 10,796 (10,763). Under `LotTried` rest lost and
+rest in part stay 0 on every set, land in no parcel after a single release 0 on every set and
+land use the rule covers (the user's town's houses keep their 1). Others moved: the city's
+shops 6, as before every one a whole-parcel landing on a rest's region (`PARCEL-30`); the
+user's town's factories 0 (1 on the old cut, a whole-parcel landing too). The trial refused 4 of
+2,047 cuts on the city. The kiosk on each of the town with bends' 171 shop parcels: a lot on 33
+(as before), no room 116, not two pieces 1, not square 7, the rest no parcel 11, the lot no
+parcel 3, the building off its lot 0.
+
 **Tests in the game's flow** (each fails at the branch point): `parcel_slot/lot_tests.rs` on the
 painted town (`painted_town`): a kiosk on the shop parcel at block `(100, -100)` stands on the
 lot `[97328,397239] [120680,397239] [120680,457000] [97328,457000]` with an 8-vertex rest; the
@@ -14417,10 +14444,10 @@ moved by the poses on lots: pharmacies placed 1,176 to 1,174, groceries 637 to 6
 the junction 15 to 14); factories unchanged. Bound: per lot asked one
 rectangle fit on the parcel and per end tried one clip (`O(n log n + n^2)` for the parcel's `n`
 vertices) and three rectangle fits on the pieces; the trial is the one block cut a landing
-already costs plus `O((F + G) log F)` over the block's free parcels. The lot function allocates
-nothing once its scratch has grown except the clip's result (`cut_along_line` returns its
-pieces as new rings, section 8.4, outside this round's scope): bar P28-6's "no allocation" is
-not met to the letter.
+already costs plus `O((F + G) log F)` over the block's free parcels. Round P28 left the clip's
+result as the lot function's one allocation (`cut_along_line` returns its pieces as new rings,
+section 8.4): bar P28-6's "no allocation" was not met to the letter. Round P28b removed it
+(below): the bar is met.
 
 **Cost, timed** (2026-12-10 night, after the round, at the coordinator's request; one timed
 record). The ignored record `landing_scan_timed_record_on_the_benchmark_city`
@@ -14442,7 +14469,7 @@ Per scan on 8 workers: shops 3.6 to 4.5 us a parcel, the lot adding 0.22 us of w
 The asks by result (`landing_lot_asks_on_the_benchmark_city`): shops 7,308 asks, 1,353 refused
 with no room before any fit, 3,700 with no room after the cut rectangle's fit, 1,028 lots at the
 low end, 0 at the high end, 1,227 refused after a clip; factories 4,496 asks, 4,262, 191, 32, 0
-and 11. The clip, the lot function's only allocation, runs 2,255 to 7,182 times a shop scan
+and 11. The clip, then the lot function's only allocation, runs 2,255 to 7,182 times a shop scan
 (43 to 245 a factory scan): once a low-end lot, once or twice a refusal after a clip, and at
 most once (the high end's) a no room after the fit. Every lot found took its pose
 (1,028 of 1,028), so no landing paid a second pose. The shops' row is 24 % over the base, more
@@ -14458,6 +14485,71 @@ landing's plot through `landing_plot` (a shop's pose is on its lot now). No pinn
 price list or hash moved: the debug suite passes whole (4,227 passed, 0 failed, 365 ignored),
 and houses, row houses and the cell zoning take no lot (bar P28-5).
 
+**Round P28b** (2026-12-10, branch `parcel-28`; the user at the machine, so no timed run: the
+timed record above is round P28's, on the old cut, and the next one is the coordinator's).
+
+- *The merge.* `parcel` at `32e04506c` (round S3, `PARCEL-24` fix C) merged; conflicts in the
+  docs only, both sides kept. The record's new counts are in the table on round S3's cut above.
+  One expectation of this round's moved, by S3's cut: `landing_flow::a_kiosk_on_every_shop_parcel_of_the_town_with_bends`
+  (171 shop parcels, not 173: no room 118 to 116, not square 6 to 7, the rest no parcel 12 to
+  11; lots 33 as before), re-pinned in the merge commit. No pin of the split failed.
+- *The clip into scratch.* `box_split/cut.rs`: one walk, `walk_loops` (steps 1 to 5 of the
+  cut and step 6's tests), gives each loop it keeps to its caller. `cut_along_line` is a thin
+  caller that copies each loop out as before, then places holes and sorts; `cut_in_two`, the
+  new form, copies the two loops into the caller's `[CutHalf; 2]` (ring and side, in the walk's
+  order) and is `false` for every other outcome (no cut, a third piece, a hole), which is
+  exactly when `cut_along_line` gives no two pieces of one ring each. `landing_lot` keeps the
+  two halves in `LotScratch` and tells lot and rest apart by side, as before; its three fits
+  were already on `RectScratch`. The same bound; nothing is allocated once the scratch has
+  grown.
+- *The proof.* The crate has no counting allocator, so: by reading, no `Vec` is made in
+  `landing_lot`, `lot_at_end`, `from_smallest`, `cut_in_two`, `walk_loops`, `rect_fit`,
+  `rect_fit_room` or `frontage_flags` (only `clear`, `extend`, `resize`, `reserve` and `push`
+  on the scratch's buffers, and `sort_unstable`); and the test
+  `landing_flow::the_lot_function_allocates_nothing_once_its_scratch_has_grown` runs the lot
+  function for a kiosk and a pharmacy on every shop parcel of the town with bends twice, and
+  every buffer of the scratch (the fits', the clip's, the two halves', the lot's and the rest's:
+  25 address and capacity pairs, test-only `buffer_marks` on `LotScratch`, `CutScratch` and
+  `RectScratch`) is unchanged through the second pass, whose results equal the first's.
+  `cut::tests::the_cut_in_two_is_the_cut_along_a_line_of_two_pieces` pins the two forms equal
+  on the cut's test shapes.
+- *No product moved* (bar P28b-3, against the merge commit): the record's 63 lines on the town
+  and the game's sets equal to the byte; the scan's counters equal (shops 1,824 parcels, 7,296
+  assets tried, 7,296 poses, 7,296 lots asked, 1,023 posed on a lot; factories 2,245, 4,490,
+  4,490, 4,490 and 32; the junction tally pharmacies 1,489 poses, 24 refused, 1,178 placed,
+  groceries 832, 14, 624; on the old cut 1,827, 7,308 and 1,028; 2,248, 4,496 and 32); the asks
+  by result equal (shops 7,296 asks: no room before any fit 1,343, after the fit 3,684, a lot at
+  the low end 1,023, at the high end 0, refused after a clip 1,246; factories 4,490: 4,245, 202,
+  32, 0, 11); every pin passes unchanged.
+- *A cheaper order* (item 3 of the round, not built). The 3,684 shop asks that end with no room
+  after the cut rectangle's fit are refused by the rest's extent along the fit's frame, which
+  only the fit gives. An exact test before the fit that cannot change a result: no frame can
+  hold `C` and the rest's `W_p` when the parcel's diameter (or its box's diagonal) is under
+  `max(W_R, W_p) + W_p`. Counted by the asks record: it refuses 18 of the 3,684 (and 291 of the
+  1,343 asks the fit refuses); on factories 2,757 by the box and 2,760 by the diameter of the
+  4,245 the fit refuses, 0 after it. Not one of the hot steps' asks, so nothing was built; the
+  record keeps the count.
+- *Gates* (fresh, the round's tree): debug `cargo test --lib` 4,230 passed, 0 failed, 368
+  ignored; `cargo check --all-targets` clean; `cargo clippy --all-targets` the warning set equal
+  to the one recorded at the merge commit (15 warnings, none in a file of this round); `cargo
+  doc --no-deps` no `missing_docs`. Godot, headless in throwaway profiles under the run lock,
+  this tree's debug library: `paint_tool_test`, `parcel_paint_notice_test`,
+  `parcel_paint_palette_test`, `parcel_paint_rest_test`, `parcel_zoning_face_test` and
+  `vegetation_land_cover_test` (round P28's set; the notice test on the parcel town the
+  fixture generator `record_road_demolition_fixture` writes): all pass, no `SCRIPT ERROR`. `vegetation_land_cover_test`'s
+  "1 resources still in use at exit" prints on `parcel`'s head too (its full gate after round
+  S3, with two other Godot tests): not this round's.
+
+**Decided by the user, 2026-12-10** (on round P28's hand-back):
+
+1. One small fix round, then land (round P28b).
+2. Bar P28-2's miss is **accepted by the user's decision, 2026-12-10**: the city's 6 other
+   parcels moved at whole-parcel landings on a rest's region (and the town's one factory landing
+   on the old cut, which is today's) lose no land and are not fixed now: `PARCEL-30`.
+3. The lot is cut whenever the tests pass, not only when it is under half its parcel (20.28's
+   decided 1).
+4. The shop profile stays 23.35 x 32.5 m (20.28's decided 2).
+
 **Decided under the user's delegation, 2026-12-10 night, for review.**
 
 1. A lot is kept only when the building's pose stands on it; else the landing takes the whole
@@ -14469,7 +14561,14 @@ and houses, row houses and the cell zoning take no lot (bar P28-5).
 4. A test-only hook (`BookTestHooks::refuse_lots`) forces a refused trial; no runtime switch.
 5. Others moved 6 on the city is reported, not fixed: the trial guards cuts, and a whole-parcel
    landing on a rest's region behaves as every region landing does today (section 9). A fix
-   would be the trial at every landing on a region parcel, a design change for the user.
+   would be the trial at every landing on a region parcel, a design change for the user
+   (accepted for now by the user's decision, 2026-12-10: `PARCEL-30`).
+
+**Decided in round P28b, for review.** `cut_in_two` gives its pieces in the walk's order, not
+sorted (the lot function finds them by side; a sort would only cost); the allocation test runs on
+the town with bends' shop parcels (171, every refusal but the building off its lot) rather than
+the user's town's 8; the test-only `buffer_marks` accessors sit beside each scratch, in
+`rect.rs` and `cut.rs` too (no rule touched); the asks record keeps the early-refusal count.
 
 ---
 

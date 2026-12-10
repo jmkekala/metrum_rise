@@ -766,8 +766,7 @@ fn landing_scan_timed_record_on_the_benchmark_city() {
 /// 20.29, cost, timed): every free parcel painted for shops, then for factories, asked once per
 /// shop's or factory's need, by result: the asks refused with no room (most before any clip; a
 /// refusal at the low end's extent may still clip the high end) and the asks past it, each of
-/// which clips the parcel once or twice (the clip's result is the lot function's only
-/// allocation). Run by hand:
+/// which clips the parcel once or twice (into the lot's scratch since round P28b). Run by hand:
 /// `$TEST_BINARY ...landing_lot_asks_on_the_benchmark_city --exact --ignored --nocapture`.
 #[test]
 #[ignore = "record of PARCEL-28 round P28 on the 30k benchmark city"]
@@ -801,6 +800,11 @@ fn landing_lot_asks_on_the_benchmark_city() {
         let mut rect = RectScratch::default();
         // [asks, no room with no cut rectangle, no room after it fits, low, high, refused]
         let mut n = [0u64; 6];
+        // the asks an exact test before the fit would refuse (round P28b): the parcel's box's
+        // diagonal, or its diameter (its greatest vertex distance), under `C`'s width plus the
+        // profile's, so that no frame can hold the cut rectangle and the rest's width; of them
+        // [by the box before any fit, after it, by the diameter before any fit, after it]
+        let mut early = [0u64; 4];
         for (key, entry) in core.parcels.painted_blocks() {
             let Some(road_block) = core.parcels.store().block(key) else {
                 continue;
@@ -826,6 +830,28 @@ fn landing_lot_asks_on_the_benchmark_city() {
                         Err(_) => 5,
                     };
                     n[at] += 1;
+                    let reach = (c.0 + profile.rect_width) as i128;
+                    let [x0, y0, x1, y1] = crate::simulation::parcels::geom::bounds(polygon);
+                    let (dx, dy) = ((x1 - x0) as i128, (y1 - y0) as i128);
+                    let diameter = (polygon.iter())
+                        .flat_map(|&a| {
+                            polygon.iter().map(move |&b| {
+                                let (dx, dy) = ((a[0] - b[0]) as i128, (a[1] - b[1]) as i128);
+                                dx * dx + dy * dy
+                            })
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    for (k, refused) in
+                        [dx * dx + dy * dy < reach * reach, diameter < reach * reach]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        if refused {
+                            assert!(at == 1 || at == 2, "an early refusal of an ask that passes");
+                            early[2 * k + (at == 2) as usize] += 1;
+                        }
+                    }
                 }
             }
         }
@@ -842,6 +868,11 @@ fn landing_lot_asks_on_the_benchmark_city() {
             n[5],
             n[3] + 2 * n[4] + n[5],
             n[3] + 2 * n[4] + 2 * n[5] + n[2]
+        );
+        eprintln!(
+            "P28A {land_use:?}: refused before the fit by the box {} (no room before any fit) and \
+             {} (after it), by the diameter {} and {}",
+            early[0], early[1], early[2], early[3]
         );
     }
 }

@@ -200,3 +200,45 @@ fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
     // 118, 1, 6, 12 and 3; the lots found stay 33)
     assert_eq!(got, [33, 116, 1, 7, 11, 3, 0], "{count:?}");
 }
+
+/// The lot function allocates nothing once its scratch has grown (`PARCEL-28` round P28b): a
+/// kiosk's and a pharmacy's landing on every shop parcel of the town with bends, twice over;
+/// every buffer of the scratch (the fits', the clip's, its two pieces', the lot's and the
+/// rest's) keeps its address and capacity through the second pass, and the second pass gives
+/// the first's results.
+#[test]
+fn the_lot_function_allocates_nothing_once_its_scratch_has_grown() {
+    let sets = super::sweeps::game_blocks();
+    let (_, blocks) = (sets.iter())
+        .find(|(name, _)| name.contains("bends"))
+        .unwrap();
+    let profile = LandUse::CommercialLow.profile_in_force();
+    let mut parcels = Vec::new();
+    for b in &blocks.blocks {
+        let zoning = super::sweeps::zoning_by(b, |_, l| vec![(0, l, 2)]);
+        let (Some(cut), Ok(whole)) = (cut_block(b, &zoning), Block::new(&b.input)) else {
+            continue;
+        };
+        for p in &cut.parcels[..cut.free as usize] {
+            let mut front = Vec::new();
+            frontage_flags(&whole, &p.polygon, &mut front);
+            parcels.push((whole.clone(), p.polygon.clone(), front));
+        }
+    }
+    let mut s = LotScratch::default();
+    let pass = |s: &mut LotScratch| {
+        let mut got = Vec::new();
+        for (whole, polygon, front) in &parcels {
+            for need in [KIOSK, (31_030, 38_540)] {
+                let at = landing_lot(whole, polygon, front, &profile, need, s);
+                got.push((at, at.is_ok().then(|| (s.lot.clone(), s.rest.clone()))));
+            }
+        }
+        got
+    };
+    let first = pass(&mut s);
+    let marks = s.buffer_marks();
+    assert_eq!(pass(&mut s), first);
+    assert_eq!(s.buffer_marks(), marks);
+    assert!(first.iter().filter(|(at, _)| at.is_ok()).count() > 0);
+}

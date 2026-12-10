@@ -11,10 +11,10 @@
 //! the rest found here ([`rest_in_parcels`]).
 //!
 //! Integers only. Everything is written into the caller's [`LotScratch`]; nothing is allocated
-//! once its buffers have grown, except the clip's own result (`cut_along_line` returns its
-//! pieces as new rings, section 8.4).
+//! once its buffers have grown (the clip writes its two pieces into the scratch too,
+//! `cut_in_two`, the box split's own cut of section 8.4).
 
-use super::box_split::cut::{CutScratch, Ring, TAG_CUT, cut_along_line};
+use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
 use super::check::{frontage_flags, frontage_length};
 use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
 use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room};
@@ -50,6 +50,8 @@ pub struct LotScratch {
     rect: RectScratch,
     cut: CutScratch,
     ring: Ring,
+    // the clip's two pieces, in the order its walk finds them
+    halves: [CutHalf; 2],
     flags: Vec<bool>,
     /// The lot: counter-clockwise from its smallest vertex, in the parcel's frame.
     pub lot: Vec<Point>,
@@ -79,7 +81,7 @@ pub struct LotScratch {
 /// `Ok(high)` (the end taken) with the lot, its flags and the rest in `s`; else the low end's
 /// reason. Bound: one rectangle fit on the parcel, and per end tried one clip `O(n log n +
 /// n^2)` (the clip's simple-polygon test) and three rectangle fits on pieces of `O(n)`
-/// vertices; no allocation but the clip's result once `s` has grown.
+/// vertices; no allocation once `s` has grown.
 pub fn landing_lot(
     whole: &Block,
     polygon: &[Point],
@@ -141,16 +143,10 @@ fn lot_at_end(
     if left <= 0 || left * left < w as i128 * w as i128 * l2 {
         return Err(LotRefusal::NoRoom);
     }
-    let pieces = cut_along_line(
-        std::slice::from_ref(&s.ring),
-        &[],
-        u,
-        0,
-        line + base,
-        &mut s.cut,
-    )
-    .filter(|p| p.len() == 2 && p.iter().all(|c| c.rings.len() == 1))
-    .ok_or(LotRefusal::NotTwoPieces)?;
+    let ring = std::slice::from_ref(&s.ring);
+    if !cut_in_two(ring, &[], u, 0, line + base, &mut s.cut, &mut s.halves) {
+        return Err(LotRefusal::NotTwoPieces);
+    }
     // the street edges the line meets run with the frame within 10 degrees
     let n = polygon.len();
     let mut met = false;
@@ -170,12 +166,12 @@ fn lot_at_end(
     }
     // the lot holds the rectangle: the line's negative side at the low end, positive at the high
     let side = if high { 1 } else { -1 };
-    let lot = pieces.iter().find(|p| p.side == side);
-    let rest = pieces.iter().find(|p| p.side == -side);
+    let lot = s.halves.iter().position(|h| h.side == side);
+    let rest = s.halves.iter().position(|h| h.side == -side);
     let (Some(lot), Some(rest)) = (lot, rest) else {
         return Err(LotRefusal::NotTwoPieces);
     };
-    from_smallest(&rest.rings[0].points, &mut s.rest);
+    from_smallest(&s.halves[rest].ring.points, &mut s.rest);
     frontage_flags(whole, &s.rest, &mut s.flags);
     if frontage_length(&s.rest, &s.flags) < w
         || rect_fit(&s.rest, &s.flags, w, d, &mut s.rect).is_none()
@@ -183,7 +179,7 @@ fn lot_at_end(
         return Err(LotRefusal::RestNoParcel);
     }
     // a lot is a parcel by the kernel's test too: it stands when it is freed alone
-    from_smallest(&lot.rings[0].points, &mut s.lot);
+    from_smallest(&s.halves[lot].ring.points, &mut s.lot);
     frontage_flags(whole, &s.lot, &mut s.lot_front);
     if frontage_length(&s.lot, &s.lot_front) < w
         || rect_fit(&s.lot, &s.lot_front, w, d, &mut s.rect).is_none()
@@ -194,6 +190,28 @@ fn lot_at_end(
         return Err(LotRefusal::BuildingOff);
     }
     Ok(())
+}
+
+#[cfg(test)]
+impl LotScratch {
+    // Every buffer's address and capacity, the clip's and the fits' included: a pass of the lot
+    // function that changes none of them allocated nothing.
+    pub(crate) fn buffer_marks(&self) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        self.rect.buffer_marks(&mut out);
+        self.cut.buffer_marks(&mut out);
+        let rings = [&self.ring, &self.halves[0].ring, &self.halves[1].ring];
+        for r in rings {
+            out.push((r.points.as_ptr() as usize, r.points.capacity()));
+            out.push((r.tags.as_ptr() as usize, r.tags.capacity()));
+        }
+        out.push((self.flags.as_ptr() as usize, self.flags.capacity()));
+        out.push((self.lot_front.as_ptr() as usize, self.lot_front.capacity()));
+        for v in [&self.lot, &self.rest] {
+            out.push((v.as_ptr() as usize, v.capacity()));
+        }
+        out
+    }
 }
 
 // `points` into `out`, turned to start at its smallest vertex (x, then y), as a built parcel's

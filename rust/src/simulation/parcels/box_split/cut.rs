@@ -77,6 +77,33 @@ pub struct CutScratch {
     ends: Vec<Point>,
 }
 
+#[cfg(test)]
+impl CutScratch {
+    // Each buffer's address and capacity, for the tests that show a run of cuts allocates
+    // nothing once the buffers have grown.
+    pub(crate) fn buffer_marks(&self, out: &mut Vec<(usize, usize)>) {
+        macro_rules! mark {
+            ($($v:expr),*) => { $(out.push(($v.as_ptr() as usize, $v.capacity()));)* };
+        }
+        mark!(
+            self.points,
+            self.tags,
+            self.side,
+            self.crossing,
+            self.next,
+            self.order
+        );
+        mark!(
+            self.partner,
+            self.seen,
+            self.values,
+            self.ring.points,
+            self.ring.tags,
+            self.ends
+        );
+    }
+}
+
 const NONE: usize = usize::MAX;
 
 // Takes repeated points and spikes (an edge that folds back exactly onto the one before it)
@@ -153,7 +180,8 @@ pub(super) fn clean_ring(r: &mut Ring) {
 ///
 /// `O(n log n)` for `n` vertices, plus the simple-polygon test of each piece, which is
 /// `O(n^2)`. The results are new rings, each made at its final length after it has passed the
-/// tests of steps 5 and 6; nothing else is allocated once `scratch` has grown.
+/// tests of steps 5 and 6; nothing else is allocated once `scratch` has grown. Steps 1 to 5
+/// and step 6's tests are [`cut_in_two`]'s too (one walk, `walk_loops`).
 pub fn cut_along_line(
     rings: &[Ring],
     outline_edges: &[(Point, Point)],
@@ -162,6 +190,97 @@ pub fn cut_along_line(
     tc: i128,
     scratch: &mut CutScratch,
 ) -> Option<Vec<CutPiece>> {
+    let mut outers: Vec<CutPiece> = Vec::new();
+    let mut holes: Vec<Ring> = Vec::new();
+    walk_loops(rings, outline_edges, u, axis, tc, scratch, |ring, outer| {
+        match outer {
+            Some((side, first_along, ends)) => outers.push(CutPiece {
+                rings: vec![ring.clone()],
+                side,
+                first_along,
+                cut_ends: ends.to_vec(),
+            }),
+            None => holes.push(ring.clone()),
+        }
+        Some(())
+    })?;
+    if outers.len() < 2 {
+        return None;
+    }
+    for hole in holes {
+        // an untouched hole lies in exactly one piece: the smallest that holds all its points
+        let mut best: Option<(i128, usize)> = None;
+        for (k, c) in outers.iter().enumerate() {
+            let outer = &c.rings[0].points;
+            let place = |q: &Point| point_in_polygon(outer, *q);
+            if hole.points.iter().all(|q| place(q) != Place::Outside)
+                && hole.points.iter().any(|q| place(q) == Place::Inside)
+            {
+                let area = twice_area(outer);
+                if best.is_none_or(|b| area < b.0) {
+                    best = Some((area, k));
+                }
+            }
+        }
+        outers[best?.1].rings.push(hole);
+    }
+    outers.sort_by_key(|piece| (piece.side, piece.first_along));
+    Some(outers)
+}
+
+/// One piece of a cut in two ([`cut_in_two`]), in a buffer the caller keeps.
+#[derive(Clone, Debug, Default)]
+pub struct CutHalf {
+    /// The piece's counter-clockwise outer ring, its tags as [`cut_along_line`] gives them.
+    pub ring: Ring,
+    /// Which side of the line the piece lies on: -1 the negative side, 1 the positive side.
+    pub side: i32,
+}
+
+/// The cut of [`cut_along_line`] when it makes exactly two pieces of one ring each, written
+/// into the caller's `halves` in the order the walk finds them (not sorted: the caller tells
+/// them apart by [`CutHalf::side`]); `false` for every other outcome (the cut cannot be made,
+/// more than two pieces, or a hole, which `cut_along_line` would give to a piece or refuse).
+/// The two rings are `cut_along_line`'s to the bit: the same walk (`walk_loops`) makes them.
+/// The same bound; nothing is allocated once `scratch` and `halves` have grown.
+pub fn cut_in_two(
+    rings: &[Ring],
+    outline_edges: &[(Point, Point)],
+    u: Point,
+    axis: usize,
+    tc: i128,
+    scratch: &mut CutScratch,
+    halves: &mut [CutHalf; 2],
+) -> bool {
+    let mut count = 0;
+    let walked = walk_loops(rings, outline_edges, u, axis, tc, scratch, |ring, outer| {
+        // a hole or a third piece: not two pieces of one ring each, whatever the walk finds next
+        let (side, _, _) = outer?;
+        let half = halves.get_mut(count)?;
+        half.ring.points.clear();
+        half.ring.points.extend_from_slice(&ring.points);
+        half.ring.tags.clear();
+        half.ring.tags.extend_from_slice(&ring.tags);
+        half.side = side;
+        count += 1;
+        Some(())
+    });
+    walked.is_some() && count == 2
+}
+
+// Steps 1 to 5 of `cut_along_line` and the tests of step 6, giving each loop that is kept to
+// `keep` (the loop's ring, and for a piece its side, least along value and cut ends; `None` for
+// an untouched hole). `None` when the cut cannot be made or `keep` stops the walk. The bound of
+// `cut_along_line`; nothing is allocated once `scratch` has grown.
+fn walk_loops(
+    rings: &[Ring],
+    outline_edges: &[(Point, Point)],
+    u: Point,
+    axis: usize,
+    tc: i128,
+    scratch: &mut CutScratch,
+    mut keep: impl FnMut(&Ring, Option<(i32, i128, &[Point])>) -> Option<()>,
+) -> Option<()> {
     let other = 1 - axis;
     let s = scratch;
     s.points.clear();
@@ -258,8 +377,6 @@ pub fn cut_along_line(
     // walk the loops
     s.seen.clear();
     s.seen.resize(total, false);
-    let mut outers: Vec<CutPiece> = Vec::new();
-    let mut holes: Vec<Ring> = Vec::new();
     for start in 0..total {
         if s.seen[start] {
             continue;
@@ -311,41 +428,16 @@ pub fn cut_along_line(
             if !is_simple(&s.ring.points) {
                 return None;
             }
-            outers.push(CutPiece {
-                rings: vec![s.ring.clone()],
-                side: if side == 0 { 1 } else { side },
-                first_along,
-                cut_ends: s.ends.clone(),
-            });
+            let side = if side == 0 { 1 } else { side };
+            keep(&s.ring, Some((side, first_along, &s.ends)))?;
         } else {
             if !s.ends.is_empty() {
                 return None;
             }
-            holes.push(s.ring.clone());
+            keep(&s.ring, None)?;
         }
     }
-    if outers.len() < 2 {
-        return None;
-    }
-    for hole in holes {
-        // an untouched hole lies in exactly one piece: the smallest that holds all its points
-        let mut best: Option<(i128, usize)> = None;
-        for (k, c) in outers.iter().enumerate() {
-            let outer = &c.rings[0].points;
-            let place = |q: &Point| point_in_polygon(outer, *q);
-            if hole.points.iter().all(|q| place(q) != Place::Outside)
-                && hole.points.iter().any(|q| place(q) == Place::Inside)
-            {
-                let area = twice_area(outer);
-                if best.is_none_or(|b| area < b.0) {
-                    best = Some((area, k));
-                }
-            }
-        }
-        outers[best?.1].rings.push(hole);
-    }
-    outers.sort_by_key(|piece| (piece.side, piece.first_along));
-    Some(outers)
+    Some(())
 }
 
 #[cfg(test)]
@@ -499,6 +591,46 @@ mod tests {
         // the outline's edge is at y = 2.25 where x = 750 (the point becomes 3, the nearest
         // corner on its left); the part's own line is at y = 3.79 there (it would give 4)
         assert_eq!(pieces[0].cut_ends[0], [750, 3]);
+    }
+
+    /// The cut in two gives `cut_along_line`'s two pieces of one ring each, ring and side to the
+    /// bit, and refuses every other outcome: more pieces, a piece with a hole, no cut.
+    #[test]
+    fn the_cut_in_two_is_the_cut_along_a_line_of_two_pieces() {
+        let notch = [[0, 0], [100, 0], [100, 100], [50, 50], [0, 100]];
+        let square = [[0, 0], [100, 0], [100, 60], [0, 60]];
+        let hole = Ring {
+            points: vec![[20, 20], [20, 40], [40, 40], [40, 20]],
+            tags: vec![TAG_BUILT; 4],
+        };
+        let mut halves: [CutHalf; 2] = Default::default();
+        let (mut s, mut t) = (CutScratch::default(), CutScratch::default());
+        let cases: [(Vec<Ring>, &[Point], usize, i128); 6] = [
+            (vec![ring(&notch)], &notch, 0, 50),
+            (vec![ring(&notch)], &notch, 1, 70),
+            (vec![ring(&notch)], &notch, 1, 50),
+            (vec![ring(&notch)], &notch, 0, 200),
+            (vec![ring(&square), hole.clone()], &square, 0, 30),
+            (vec![ring(&square), hole], &square, 0, 70),
+        ];
+        let mut two = 0;
+        for (rings, outline, axis, tc) in cases {
+            let e = edges(outline);
+            let pieces = cut_along_line(&rings, &e, [1, 0], axis, tc, &mut s)
+                .filter(|p| p.len() == 2 && p.iter().all(|c| c.rings.len() == 1));
+            let got = cut_in_two(&rings, &e, [1, 0], axis, tc, &mut t, &mut halves);
+            assert_eq!(got, pieces.is_some(), "axis {axis} at {tc}");
+            if let Some(pieces) = pieces {
+                two += 1;
+                for piece in pieces {
+                    let half = halves.iter().find(|h| h.side == piece.side).unwrap();
+                    assert_eq!(half.ring, piece.rings[0]);
+                }
+            }
+        }
+        // the notch cut through its inward vertex and the hole cut through: two pieces; the
+        // notch's line y = 70 makes three, y = 50 and x = 200 none, the untouched hole a hole
+        assert_eq!(two, 2);
     }
 
     #[test]

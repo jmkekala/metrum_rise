@@ -94,6 +94,21 @@ pub struct RectScratch {
     heights: Vec<i128>,
 }
 
+#[cfg(test)]
+impl RectScratch {
+    // Each buffer's address and capacity, for the tests that show a run of fits allocates
+    // nothing once the buffers have grown.
+    pub(crate) fn buffer_marks(&self, out: &mut Vec<(usize, usize)>) {
+        for (p, c) in [
+            (self.frame.as_ptr() as usize, self.frame.capacity()),
+            (self.intervals.as_ptr() as usize, self.intervals.capacity()),
+            (self.heights.as_ptr() as usize, self.heights.capacity()),
+        ] {
+            out.push((p, c));
+        }
+    }
+}
+
 // The least whole `r` with `r^2 >= v`.
 fn ceil_sqrt(v: i128) -> i128 {
     let v = v as u128;

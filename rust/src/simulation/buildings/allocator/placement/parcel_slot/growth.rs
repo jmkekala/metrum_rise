@@ -147,7 +147,7 @@ pub(crate) fn landing_plot(
 /// rest left in `lot`); else on the whole parcel as before (`false`). What the scan, a queued
 /// spawn's plot, the alternative and the proposed site's pose share, so they agree. Bound: the
 /// lot function's (one rectangle fit, and per end one clip and three fits) and one or two poses;
-/// no allocation beyond the scratches' and the clip's result. Nothing more for any other need.
+/// no allocation beyond the scratches' growth. Nothing more for any other need.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn landing_pose(
     need: &ParcelNeed<'_>,

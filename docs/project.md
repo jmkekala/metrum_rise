@@ -942,10 +942,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   bound itself, not the rule's extra candidates); a form of two bounds without fragments was
   tried and cost more, so the bar stays not met. Landed on `parcel` 2026-12-10 by the user's
   decision with that cost; the cut's cost is tracked as `PARCEL-29`.
-  `PARCEL-28` round P28 (2026-12-10 night, for review; [`parcels.md` 20.29](parcels.md#2029-as-built-round-p28)):
+  `PARCEL-28` rounds P28 and P28b (2026-12-10, to land by the user's decision; [`parcels.md` 20.29](parcels.md#2029-as-built-round-p28)):
   a shop or a factory growing on one free parcel takes a lot of the profile's size cut off one
   end when the cut passes its tests and the kernel's trial, leaving the rest free for the next
-  landing; released lots join again; the benchmark city's shops 9,314 to 11,502; no save change.
+  landing; released lots join again; on round S3's cut the benchmark city's shops 9,318 to
+  11,492; the lot function allocates nothing once its scratch has grown; no save change; a
+  whole-parcel landing that reshapes another free parcel of its region is `PARCEL-30`.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled
