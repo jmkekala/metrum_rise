@@ -499,6 +499,24 @@ fn the_parcels_query_gives_the_blocks_and_the_land_in_no_parcel() {
         .collect();
     assert!(why.contains(&"behind the zoned land"), "{why:?}");
     assert!(!why.contains(&"unzoned frontage"), "{why:?}");
+
+    // `--all-blocks` (round CL2): a row for every block of the store, the zoned ones as before
+    // with `zoned` true, the land south of the street as well, unzoned
+    let (all, all_summary) = query::parcels::parcels(&mut built.core, None, true);
+    let all_blocks: Vec<&serde_json::Value> = all.iter().filter(|r| r["kind"] == "block").collect();
+    let store = built.core.parcels.store().road_blocks().blocks.len();
+    assert_eq!(all_blocks.len(), store, "{all_summary}");
+    assert_eq!(all_summary["blocks"].as_u64(), Some(store as u64), "{all_summary}");
+    let zoned: Vec<&&serde_json::Value> = all_blocks.iter().filter(|r| r["zoned"] == true).collect();
+    assert_eq!(zoned.len(), blocks.len());
+    for (a, b) in zoned.iter().zip(&blocks) {
+        assert_eq!(a["outline"], b["outline"]);
+    }
+    for b in all_blocks.iter().filter(|r| r["zoned"] == false) {
+        assert_eq!(b["cuts"].as_array().map(Vec::len), Some(0), "{b}");
+        assert_eq!(b["edges"].as_array().unwrap().len(), b["outline"].as_array().unwrap().len());
+    }
+    assert!(all_blocks.len() > blocks.len(), "{all_summary}");
 }
 
 // `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses

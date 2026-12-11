@@ -5,7 +5,7 @@
 //! the preview of the last move against the cache after the release, the user's case by
 //! coordinates, and one undo step a gesture.
 
-use super::super::run::{Run, snap};
+use super::super::run::{Run, RunEdge, snap};
 use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::simulation::parcels::book::block_lines;
@@ -117,10 +117,12 @@ fn the_preview_of_the_last_move_is_what_the_release_zones() {
     assert_preview_is_commit(&mut core, &shops, "shops");
     // only the marked stretches: each line's points lie on its curb between its two ends; the
     // houses' press at x = -140 lies within the snap of the south run's end at the corner's
-    // curb return, x = -143 (round B2: the run ends at the street corner), and starts there
+    // curb return, x = -143 (round B2: the run ends at the street corner), and starts there;
+    // the shops' release at z = -62 lies 5 m from the east run's end at its curb return,
+    // z = -57, within the snap's reach since round CL2 (5 m, was 3 m), and ends there
     for (line, (axis, at, lo, hi)) in [
         (&houses.lines[0].1, (1, -145_000, -143_000, -75_000)),
-        (&shops.lines[0].1, (0, -55_000, -120_000, -62_000)),
+        (&shops.lines[0].1, (0, -55_000, -120_000, -57_000)),
     ] {
         let other = 1 - axis;
         for p in line {
@@ -325,6 +327,57 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
     assert_preview_is_commit(&mut core, &dragged, "round the cap");
 }
 
+/// Round CL2 (`PARCEL-37`): a run goes on across a street corner's land at a cell line. A cross
+/// whose junction stands 60 m west of the line x = 0 south of the grid, its east arm askew across
+/// the line: the corner's land east of the line is the corner block's, so the crossing side of
+/// that block ends past the line and the next block's begins there, across the seam the corner
+/// leaves. Both curbs of the east arm run on into the next block, and a drag along each zones
+/// both blocks, its preview the commit.
+#[test]
+fn the_run_goes_on_across_a_corners_land_at_a_cell_line() {
+    let mut core = grid_city();
+    let centre = (-60.0, -400.0);
+    for (a, b) in [
+        ((-60.0, -250.0), centre),
+        (centre, (-60.0, -480.0)),
+        ((-250.0, -400.0), centre),
+        (centre, (200.0, -370.0)),
+    ] {
+        road(&mut core, a, b);
+    }
+    check(&mut core, "the cross");
+    let world = *core.parcels.world();
+    // the east arm's centre line at x: z = -400 + 30 (x + 60) / 260
+    let on_arm = |x: f64, off: f64| (x, -400.0 + 30.0 * (x + 60.0) / 260.0 + off);
+    for off in [5.0, -5.0] {
+        let (x, z) = on_arm(-30.0, off);
+        let run = Run::pick(core.parcels.store(), &world, mm(x, z)).expect("a run");
+        let xs: Vec<i64> = run.edges.iter().flat_map(|e| [e.a[0], e.b[0]]).collect();
+        assert!(
+            xs.iter().min().unwrap() < &-50_000 && xs.iter().max().unwrap() > &150_000,
+            "from the corner across the line: {:?}",
+            run.pieces
+        );
+        let (from, to) = (on_arm(-40.0, off), on_arm(60.0, off));
+        let dragged = gesture(&mut core, DragControl::Street, HOUSES, &[from, to]);
+        assert_eq!(dragged.committed.written, 1);
+        assert_preview_is_commit(&mut core, &dragged, "across the corner's seam");
+        let (west, east) = (on_arm(-20.0, 2.0 * off), on_arm(20.0, 2.0 * off));
+        let zoned: Vec<u64> = (dragged.preview.entries.iter())
+            .filter(|(_, e)| e.is_some())
+            .map(|(&k, _)| k)
+            .collect();
+        for (x, z) in [west, east] {
+            let key = block_at(&core, x as f32, z as f32);
+            assert!(zoned.contains(&key), "the block at ({x}, {z}) zoned");
+        }
+        assert_ne!(
+            block_at(&core, west.0 as f32, west.1 as f32),
+            block_at(&core, east.0 as f32, east.1 as f32)
+        );
+    }
+}
+
 // The lines a drag from `from` to `to` (metres) would write with shops, then cancelled.
 fn drag_lines(
     core: &mut SimCore,
@@ -398,7 +451,7 @@ fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
                 .collect()
         })
         .collect();
-    let ends = run.frontage_ends(&polygons);
+    let ends = run.frontage_ends(&polygons, SNAP_MM);
     let inner: Vec<i64> = (ends.iter().copied())
         .filter(|&e| e > 5_000 && e < run.length - 5_000)
         .filter(|&e| (run.point_at(e)[1] + 145_000).abs() < 100)
@@ -677,6 +730,33 @@ fn the_area_of_a_run_holds_its_edges() {
         }
     }
     assert_eq!(run.length, 86_000);
+}
+
+/// Round CL2 (`PARCEL-38`): a parcel corner standing beside the curb without being on it gives
+/// its foot as a snap place, within the snap's reach and not beyond. A straight run of 100 m along
+/// z = 0 towards +x: a parcel fronting it from x = 10 to 30 m, the corners of a parcel 0.84 m off
+/// the curb at x = 45 and 50 m (CL1's corner house stood 0.84 m off), and those of one 5.2 m off
+/// at x = 70 and 80 m.
+#[test]
+fn a_parcel_corner_beside_the_curb_gives_its_foot_as_a_snap_place() {
+    let edge = |a: Point, b: Point, from: i64| RunEdge { a, b, from, to: from + (b[0] - a[0]) };
+    let run = Run {
+        pieces: Vec::new(),
+        edges: vec![
+            edge([0, 0], [40_000, 0], 0),
+            edge([40_000, 0], [100_000, 0], 40_000),
+        ],
+        length: 100_000,
+    };
+    let fronting = vec![[10_000, 0], [30_000, 0], [30_000, 40_000], [10_000, 40_000]];
+    let beside = vec![[45_000, 840], [50_000, 840], [50_000, 40_000], [45_000, 40_000]];
+    let far = vec![[70_000, 5_200], [80_000, 5_200], [80_000, 40_000], [70_000, 40_000]];
+    assert_eq!(
+        run.frontage_ends(&[fronting.clone(), beside, far], SNAP_MM),
+        [10_000, 30_000, 45_000, 50_000],
+        "the frontage's ends, and the feet of the corners 0.84 m off the curb; none 5.2 m off"
+    );
+    assert_eq!(run.frontage_ends(&[fronting], 0), [10_000, 30_000]);
 }
 
 fn median(values: &mut [f64]) -> (f64, f64) {

@@ -14,8 +14,8 @@
 //!
 //! **A move** ([`ZoningDrag::move_to`]) puts the cursor on the run at its nearest point; the
 //! stretch is the curb between the press's place and the cursor's, whichever way, each end put
-//! on the run's end or a parcel's frontage end within [`SNAP_MM`] (the nearest; the smaller place
-//! on a tie). Its line is the one the release writes: preview equals commit, both the cut of the
+//! on the run's end, a parcel's frontage end or the foot of a parcel's corner beside the curb
+//! within [`SNAP_MM`] (the nearest; the smaller place on a tie). Its line is the one the release writes: preview equals commit, both the cut of the
 //! same lines.
 //!
 //! **The release** ([`ZoningDrag::commit`], under the core): within [`CLICK_MM`] of the press it
@@ -60,9 +60,10 @@ mod undo_tests;
 
 /// A release within this of the press is a click, millimetres.
 pub(crate) const CLICK_MM: i64 = 1_000;
-/// A stretch's end within this of the run's end or a parcel's frontage end is put on it,
-/// millimetres.
-pub(crate) const SNAP_MM: i64 = 3_000;
+/// A stretch's end within this of the run's end, a parcel's frontage end or the foot of a
+/// parcel's corner beside the curb is put on it, millimetres: the road tool's network snap reach
+/// (`NETWORK_SNAP_REACH_M`; round CL2, was 3 m).
+pub(crate) const SNAP_MM: i64 = 5_000;
 /// How far a snap's mark reaches into the land from the curb, millimetres.
 pub(crate) const SNAP_MARK_MM: i64 = 5_500;
 /// The click's words on a parcel of another cut, or with a value that is no land use.
@@ -269,7 +270,7 @@ impl ZoningDrag {
         let mut ends = Vec::new();
         let mut press_place = 0;
         if let Some(run) = &run {
-            ends = run.frontage_ends(&parcels);
+            ends = run.frontage_ends(&parcels, SNAP_MM);
             ends.extend([0, run.length]);
             ends.sort_unstable();
             ends.dedup();
@@ -414,8 +415,8 @@ impl ZoningDrag {
         }
     }
 
-    /// The marks of the stretch's ends that lie on a snap place (the run's end or a parcel's
-    /// frontage end, within [`SNAP_MM`] of the pointer or the press), each a short line across
+    /// The marks of the stretch's ends that lie on a snap place (the run's end, a parcel's
+    /// frontage end or a parcel corner's foot, within [`SNAP_MM`] of the pointer or the press), each a short line across
     /// the curb into the land ([`Run::tick`]); none while the stretch has no length. `O(e + log
     /// m)`.
     pub(crate) fn marks(&self) -> Vec<Vec<Point>> {

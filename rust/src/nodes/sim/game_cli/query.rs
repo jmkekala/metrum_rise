@@ -20,7 +20,7 @@
 mod agents;
 mod day;
 mod ground;
-mod parcels;
+pub(super) mod parcels;
 mod trips;
 mod yard;
 
@@ -124,7 +124,7 @@ pub(super) fn run(
             Some(area) => ground::ground(core, area),
             None => Err("ground needs --box X0,Z0,X1,Z1".to_string().into()),
         },
-        "parcels" => Ok(parcels::parcels(core, area)),
+        "parcels" => Ok(parcels::parcels(core, area, false)),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -477,7 +477,11 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
             .transpose()?;
         super::stage::run_to(&mut core, &mut clock, &super::stage::RunTo::at(at, speed)?)?;
     }
-    let (rows, summary) = run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?;
+    let (rows, summary) = if kind == "parcels" && args.switch("--all-blocks") {
+        parcels::parcels(&mut core, area_arg(args)?, true)
+    } else {
+        run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?
+    };
     let filters = filters(args)?;
     let rows: Vec<Value> = rows.into_iter().filter(|r| passes(r, &filters)).collect();
     let mut summary = summary;

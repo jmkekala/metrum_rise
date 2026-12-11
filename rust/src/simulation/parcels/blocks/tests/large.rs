@@ -518,3 +518,92 @@ fn the_order_of_the_chains_does_not_matter_for_large_land() {
         assert_eq!(got, want);
     }
 }
+
+// Round CL2 (section 3.5, step 3, "The corner's land", worked example 8): a cross junction whose
+// north-south road runs 61 m west of the cell line x = 512. Its east curb x = 456 lays a band to
+// x = 516.5; the east-west road crosses the line, and its curbs' aprons in cell (1, 0) reach the
+// band's last 4.5 m. That land is the corner's: the corner blocks of cell (0, 0) reach x = 516.5
+// beside both curbs, and the blocks of cell (1, 0) start there, the seam on an axis exact. The
+// sides that the land moves keep their keys on the line, and their other ends theirs.
+fn cross_near_a_line(centre: (f32, f32), far: f32) -> Layout {
+    let mut l = Layout::new();
+    l.node(0, centre.0, 100.0);
+    l.node(1, centre.0, far);
+    l.node(2, 200.0, centre.1);
+    l.node(3, far, centre.1);
+    l.node(4, centre.0, centre.1);
+    l.road(0, 4);
+    l.road(4, 1);
+    l.road(2, 4);
+    l.road(4, 3);
+    l
+}
+
+#[test]
+fn a_street_corners_land_stays_with_its_block_across_a_cell_line() {
+    let world = positive_world();
+    let blocks = cross_near_a_line((451.0, 400.0), 1100.0).blocks_in(&world);
+    assert_eq!(causes(&blocks), []);
+    let holding = |p: Point| {
+        let held: Vec<&RoadBlock> = (blocks.blocks.iter())
+            .filter(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
+            .collect();
+        assert_eq!(held.len(), 1, "one block holds {p:?}");
+        held[0]
+    };
+    let xs = |b: &RoadBlock| world_outline(b).iter().map(|p| p[0]).collect::<Vec<i64>>();
+    let line = |role| line_key(0, 1, 0, role, 0);
+    for (z_in, z_out) in [(420_000, 480_000), (380_000, 320_000)] {
+        // beside the crossing road, within its aprons: the corner's land
+        let corner = holding([514_000, z_in]);
+        assert_eq!(corner.land, BlockLand::Large { cell: (0, 0) });
+        assert_eq!(xs(corner).iter().max(), Some(&516_500));
+        // beyond the crossing road's reach the band was the corner's already
+        assert!(std::ptr::eq(holding([514_000, z_out]), corner));
+        let east = holding([520_000, z_in]);
+        assert_eq!(east.land, BlockLand::Large { cell: (1, 0) });
+        assert_eq!(xs(east).iter().min(), Some(&516_500));
+        // the crossing side's ends keep the line's keys, and the next block's far end, on the
+        // line x = 1024, keeps that line's
+        let ends = |b: &RoadBlock| -> Vec<u64> {
+            sides(b).iter().flat_map(|&(s, e)| [s, e]).collect()
+        };
+        let far = |role| line_key(0, 2, 0, role, 0);
+        let north = z_in > 400_000;
+        assert_eq!(
+            sides(east),
+            if north {
+                [(line(Role::Start), far(Role::End))]
+            } else {
+                [(far(Role::Start), line(Role::End))]
+            }
+        );
+        let role = if north { Role::End } else { Role::Start };
+        assert!(ends(corner).contains(&line(role)), "{:x?}", ends(corner));
+        for block in [corner, east] {
+            assert_eq!(block.input.key, large_key(block));
+        }
+    }
+}
+
+// Round CL2: the same cross with its junction 61 m from two lines, at the corner of four cells.
+// Each crossing road's corner land goes to the corner's cell; the corner of the land at the
+// four cells' corner, which only the two crossing sides reach, is decision 39's.
+#[test]
+fn a_corner_at_the_corner_of_four_cells_takes_its_land_from_both() {
+    let world = positive_world();
+    let blocks = cross_near_a_line((451.0, 451.0), 900.0).blocks_in(&world);
+    assert_eq!(causes(&blocks), []);
+    let held = |p: Point| {
+        (blocks.blocks.iter())
+            .find(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
+            .map(|b| b.land)
+    };
+    let corner = Some(BlockLand::Large { cell: (0, 0) });
+    assert_eq!(held([514_000, 470_000]), corner);
+    assert_eq!(held([470_000, 514_000]), corner);
+    assert_eq!(held([514_000, 430_000]), corner);
+    assert_eq!(held([430_000, 514_000]), corner);
+    assert_eq!(held([520_000, 470_000]), Some(BlockLand::Large { cell: (1, 0) }));
+    assert_eq!(held([470_000, 520_000]), Some(BlockLand::Large { cell: (0, 1) }));
+}

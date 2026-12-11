@@ -942,3 +942,69 @@ fn a_street_out_of_the_benchmark_citys_edge_is_local() {
     assert_eq!(half, whole);
     assert_eq!(double, whole);
 }
+
+// Round CL2 (`PARCEL-37`): a junction drawn and bulldozed 61 m from a cell line, west of the line
+// `x = 512` and east of it on a street that crosses it, and one 61 m from both lines of the
+// corner of four cells at (1024, 1024) on a street that crosses the line askew. After each edit
+// the store is blocks from nothing, whole; each corner's land across the line is in a block of
+// the corner's cell while the junction stands.
+#[test]
+fn the_store_follows_a_street_corner_drawn_and_bulldozed_beside_a_cell_line() {
+    let world = WorldFrame::new((0.0, 0.0), (2048.0, 2048.0));
+    let mut l = Layout::new();
+    // the street along z = 400 across x = 512, with nodes 61 m each side of the line
+    l.node(0, 200.0, 400.0);
+    l.node(1, 451.0, 400.0);
+    l.node(2, 573.0, 400.0);
+    l.node(3, 800.0, 400.0);
+    l.road(0, 1);
+    l.road(1, 2);
+    l.road(2, 3);
+    // the street across the line x = 1024, askew, with a node 61 m from both lines
+    l.node(4, 800.0, 955.0);
+    l.node(5, 963.0, 963.0);
+    l.node(6, 1200.0, 975.0);
+    l.road(4, 5);
+    l.road(5, 6);
+    let mut town = Town::of(l, world, true);
+    let held = |town: &Town, p: Point| {
+        (town.store.road_blocks().blocks.iter())
+            .find(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
+            .map(|b| b.land)
+    };
+    let cell = |x, z| Some(BlockLand::Large { cell: (x, z) });
+    for (node, x, beside) in [(1, 451.0, [514_000, 420_000]), (2, 573.0, [510_000, 420_000])] {
+        let mut arms = Vec::new();
+        town.edit(|l| {
+            let (a, b) = (new_node(l, x, 300.0), new_node(l, x, 520.0));
+            arms = vec![l.road(a, node), l.road(node, b)];
+        });
+        // the corner's land across the line: the cell of the junction's
+        let corner = if node == 1 { cell(0, 0) } else { cell(1, 0) };
+        assert_eq!(held(&town, beside), corner);
+        town.edit(|l| {
+            for &arm in arms.iter().rev() {
+                l.graph.delete_edge_locally(arm);
+            }
+        });
+        // without it, the cell the land lies in
+        let lies = if node == 1 { cell(1, 0) } else { cell(0, 0) };
+        assert_eq!(held(&town, beside), lies);
+    }
+    let mut arms = Vec::new();
+    town.edit(|l| {
+        let (a, b) = (new_node(l, 963.0, 800.0), new_node(l, 963.0, 1200.0));
+        arms = vec![l.road(a, 5), l.road(5, b)];
+    });
+    assert_eq!(held(&town, [1_026_000, 990_000]), cell(1, 1));
+    // the north arm's corner across z = 1024 gives way: the askew street's own apron from the
+    // far cell (2, 1) leans 3 m over x = 1024 into the land beyond z = 1024, another cell's
+    // street reaching it, so decision 39 decides that corner: cell (1, 2)'s own north arm
+    assert_eq!(held(&town, [990_000, 1_026_000]), cell(1, 2));
+    town.edit(|l| {
+        for &arm in arms.iter().rev() {
+            l.graph.delete_edge_locally(arm);
+        }
+    });
+    assert_eq!(town.edits, 6);
+}

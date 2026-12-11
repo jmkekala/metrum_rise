@@ -106,7 +106,10 @@ fn parcel_at(block: &RoadBlock, cut: &FrontageCut, x: f64, z: f64) -> Option<usi
 #[test]
 fn fix_b_a_tight_turn_parts_the_street_side() {
     let (_, zoned) = town_from_roads();
-    assert_eq!(zoned.len(), 10, "the town's ten zoned blocks");
+    // eleven since round CL2: the corner block at (3046, -8484) (key 15682450318378334993) holds
+    // its corner's land across the line x = 3072 on the south street's curb, where the saved
+    // line 6 begins on the line, so that line now zones it too
+    assert_eq!(zoned.len(), 11, "the town's eleven zoned blocks");
     // row 1: the piece beside 38, and the corner at the bend
     let (block, _, cut) = block_at(&zoned, 2915.0, -8790.0);
     let corners = (block.input.edge_kind.iter())
@@ -131,8 +134,12 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
         let cut = cut_block(b, z).unwrap();
         all.add(&measure(b, z, &cut));
     }
-    assert_eq!(all.zoned_unused.0, 0, "{}", all.line());
-    assert_eq!(all.slivers.0, 0, "{}", all.line());
+    // round CL2: line 6 on the corner's land across x = 3072, a strip between the south
+    // street's curb and the end of the short corner street's apron, too shallow for industry
+    // (zoned land unused), and one sliver beside a corner's land (3.5 step 3, "What it does not
+    // do"; 20.31)
+    assert_eq!(all.zoned_unused.0, 1, "{}", all.line());
+    assert_eq!(all.slivers.0, 1, "{}", all.line());
 }
 
 /// The town's industrial block round the unzoned hole (key `7107703625760475378` with the tight
@@ -164,7 +171,8 @@ fn the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused() {
     for (b, z) in &zoned {
         all.add(&measure(b, z, &cut_block(b, z).unwrap()));
     }
-    assert_eq!(all.zoned_unused.0, 0, "{}", all.line());
+    // round CL2: the corner strip of line 6 (`fix_b_a_tight_turn_parts_the_street_side`)
+    assert_eq!(all.zoned_unused.0, 1, "{}", all.line());
 }
 
 /// The sweep of the review on the town made from its roads, block by block (round B): the

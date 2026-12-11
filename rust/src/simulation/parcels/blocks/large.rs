@@ -32,6 +32,7 @@ use super::super::geom::{
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
 use super::chains::{Chain, Gathered, Pass};
 use super::closed::finish;
+use super::corner::{self, Corner};
 use super::curb::{Curb, Stretch, cell_curb, cells_of, chain_cells};
 use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, fold, large_block_key, line_key, node_key, visit};
@@ -360,31 +361,41 @@ impl<'a> Near<'a> {
         None
     }
 
+    /// The stretch that runs on into stretch `s`, if the cell reads it.
+    pub(super) fn leader(&self, s: u32) -> Option<u32> {
+        self.leader[s as usize]
+    }
+
     /// The shapes of every curb edge of stretch `s` (see [`street_shapes`]), in the order of
     /// its edges, appended to `out`.
     pub(super) fn shapes(&self, s: u32, out: &mut Vec<Vec<Point>>) {
-        let st = self.stretches[s as usize];
-        for e in 0..st.edges.len() {
-            let kind = st.edges[e].kind;
-            if !has_apron(kind) {
-                continue;
-            }
-            let (a, b) = (st.points[e], st.end(e));
-            let next = (self.step((s, e), true))
-                .filter(|&n| has_apron(self.kind(n)))
-                .map(|(t, n)| self.stretches[t as usize].end(n));
-            if kind == EdgeKind::Street {
-                // the frontage stops where the curb goes on in land, directly or after a curb
-                // return; a curb return between two streets is a street corner
-                let starts = self.past(s, e, false) == Some(false);
-                let ends = self.past(s, e, true) == Some(false);
-                street_shapes(a, b, next, starts, ends, APRON_DEPTH_MM, out);
-                continue;
-            }
-            let from = out.len();
-            street_shapes(a, b, next, false, false, APRON_DEPTH_MM, out);
-            self.cut_return(s, e, from, out);
+        for e in 0..self.stretches[s as usize].edges.len() {
+            self.edge_shapes(s, e, out);
         }
+    }
+
+    /// The shapes of curb edge `e` of stretch `s`, appended to `out`: none for a land edge.
+    pub(super) fn edge_shapes(&self, s: u32, e: usize, out: &mut Vec<Vec<Point>>) {
+        let st = self.stretches[s as usize];
+        let kind = st.edges[e].kind;
+        if !has_apron(kind) {
+            return;
+        }
+        let (a, b) = (st.points[e], st.end(e));
+        let next = (self.step((s, e), true))
+            .filter(|&n| has_apron(self.kind(n)))
+            .map(|(t, n)| self.stretches[t as usize].end(n));
+        if kind == EdgeKind::Street {
+            // the frontage stops where the curb goes on in land, directly or after a curb
+            // return; a curb return between two streets is a street corner
+            let starts = self.past(s, e, false) == Some(false);
+            let ends = self.past(s, e, true) == Some(false);
+            street_shapes(a, b, next, starts, ends, APRON_DEPTH_MM, out);
+            return;
+        }
+        let from = out.len();
+        street_shapes(a, b, next, false, false, APRON_DEPTH_MM, out);
+        self.cut_return(s, e, from, out);
     }
 
     /// Cuts the shapes `out[from..]` of the curb return edge `e` of stretch `s` to its two
@@ -442,19 +453,8 @@ pub(super) fn cut_return_to_streets(
             out.truncate(from);
             return;
         }
-        // the street before the return, produced forwards past its end
-        (Some((a, b)), None) => {
-            let r = apron_reach(a, b, depth);
-            let f = [-r[1], r[0]];
-            let b = [b[0] + f[0], b[1] + f[1]];
-            vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
-        }
-        // the street after the return, produced backwards past its start
-        (None, Some((a, b))) => {
-            let r = apron_reach(a, b, depth);
-            let a = [a[0] + r[1], a[1] - r[0]];
-            vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
-        }
+        (Some((a, b)), None) => produced_strip(a, b, true, depth),
+        (None, Some((a, b))) => produced_strip(a, b, false, depth),
     };
     let cut = intersection(origin, &out[from..], &[strip]).unwrap_or_default();
     out.truncate(from);
@@ -462,6 +462,22 @@ pub(super) fn cut_return_to_streets(
         out.push(shape.outer);
         out.extend(shape.holes);
     }
+}
+
+/// The apron of the street edge from `a` to `b` (a chain edge) produced through a street
+/// corner by `depth`: forwards past `b` (`forward`, the street before the corner) or backwards
+/// past `a`, as a quadrilateral counter-clockwise. The strip a curb return beside a land edge is
+/// cut to (3.5 step 2), and the corner's shape of round CL2 (3.5 step 3). `O(1)`.
+pub(super) fn produced_strip(a: Point, b: Point, forward: bool, depth: i64) -> Vec<Point> {
+    let r = apron_reach(a, b, depth);
+    let (a, b) = if forward {
+        // produced forwards past its end
+        (a, [b[0] - r[1], b[1] + r[0]])
+    } else {
+        // produced backwards past its start
+        ([a[0] + r[1], a[1] - r[0]], b)
+    };
+    vec![b, a, [a[0] + r[0], a[1] + r[1]], [b[0] + r[0], b[1] + r[1]]]
 }
 
 /// A cell's rectangle `[x0, y0, x1, y1]`, cut to the world.
@@ -693,20 +709,28 @@ pub(super) fn cell_blocks(
     // land the cell's own can reach. A shape is made of a whole curb edge, so every cell sees
     // the same one; a curb edge ends at a cell's line, where the next cell's goes on.
     let mut own: Vec<Vec<Point>> = Vec::new();
-    let mut others: Vec<(Cell, Vec<Point>)> = Vec::new();
+    // each with its cell, stretch and edge
+    let mut others: Vec<(Cell, (u32, usize), Vec<Point>)> = Vec::new();
     let mut shapes: Vec<Vec<Point>> = Vec::new();
     for (index, &c) in cell_of.iter().enumerate() {
-        near.shapes(index as u32, &mut shapes);
         if index < own_count {
-            own.append(&mut shapes);
-        } else {
+            near.shapes(index as u32, &mut own);
+            continue;
+        }
+        for e in 0..stretches[index].edges.len() {
+            near.edge_shapes(index as u32, e, &mut shapes);
             let near_land = shapes.drain(..).filter(|s| meets(&bounds_of(s), window));
-            others.extend(near_land.map(|s| (c, s)));
+            others.extend(near_land.map(|s| (c, (index as u32, e), s)));
         }
     }
     if own.is_empty() {
         return None;
     }
+    // Round CL2: the street corners across a line whose land this cell takes from a cell round
+    // it, or gives to one (section 3.5, step 3, "The corner's land").
+    let mut edge_shapes = Vec::new();
+    let mut corners = corner::corners(&near, &cell_of, world, &mut edge_shapes);
+    corners.retain(|c| !c.void && (c.q == cell || c.n == cell));
 
     let no_block = |cause, at| Defect {
         cause,
@@ -732,7 +756,24 @@ pub(super) fn cell_blocks(
             continue;
         }
         let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
-        let Some(reach) = intersection(origin, &own, &[rectangle]) else {
+        // the corners whose land in `c` is ours
+        let taking: Vec<&Corner> = (corners.iter())
+            .filter(|k| k.q == cell && k.n == c)
+            .collect();
+        // in its own cell, the crossing side's aprons that lean back beside its corners' land
+        let back = (corners.iter())
+            .filter(|k| c == cell && k.q == cell)
+            .flat_map(|k| k.back.iter().cloned());
+        let mut back = back.peekable();
+        let reach = if taking.is_empty() && back.peek().is_none() {
+            intersection(origin, &own, &[rectangle])
+        } else {
+            let mut subject = own.clone();
+            subject.extend(taking.iter().flat_map(|k| k.pieces.iter().cloned()));
+            subject.extend(back);
+            intersection(origin, &subject, &[rectangle])
+        };
+        let Some(reach) = reach else {
             return out_of_range();
         };
         if reach.is_empty() {
@@ -749,10 +790,44 @@ pub(super) fn cell_blocks(
         let c_rings = rings.iter().find(|(rc, _)| *rc == c).map_or(&[][..], |(_, l)| l);
         let mut clip = road_clip(&c_stretches, c_rings, r);
         if c != cell {
-            // what the cell's own aprons, or those of a lesser cell, reach there is not ours
-            let taken = (others.iter())
-                .filter(|(o, s)| (*o == c || *o < cell) && meets(&bounds_of(s), r));
-            clip.extend(taken.map(|(_, shape)| widened(shape)));
+            // what the cell's own aprons, or those of a lesser cell, reach there is not ours;
+            // the crossing side of a corner of ours is taken out beside the corner's shapes
+            let crossing = |(t, e): (u32, usize), shape: &[Point]| {
+                let run = stretches[t as usize].edges[e].run;
+                (taking.iter()).find(|k| k.t == t && k.x_run == run && k.near(shape))
+            };
+            let mut beside: Vec<(&Corner, Vec<Point>)> = Vec::new();
+            for (o, at, shape) in &others {
+                if !((*o == c || *o < cell) && meets(&bounds_of(shape), r)) {
+                    continue;
+                }
+                match crossing(*at, shape) {
+                    Some(k) => beside.push((k, widened_by(shape, corner::CORNER_TAKE_OUT_MM))),
+                    None => clip.push(widened(shape)),
+                }
+            }
+            for k in &taking {
+                let x: Vec<Vec<Point>> = (beside.iter())
+                    .filter(|(b, _)| std::ptr::eq(*b, *k))
+                    .map(|(_, shape)| shape.clone())
+                    .collect();
+                if x.is_empty() {
+                    continue;
+                }
+                let Some(cut) = difference(origin, &x, &k.k) else {
+                    return out_of_range();
+                };
+                clip.extend(cut.into_iter().flat_map(|s| std::iter::once(s.outer).chain(s.holes)));
+            }
+            // the aprons of our crossing sides that lean back into the cell of a corner there
+            for k in corners.iter().filter(|k| k.n == cell && k.q == c) {
+                clip.extend(k.back_widened.iter().cloned());
+            }
+        } else {
+            // the land of a corner of a cell round it is that cell's, with a seam
+            for k in corners.iter().filter(|k| k.n == cell) {
+                clip.extend(k.widened.iter().cloned());
+            }
         }
         let Some(piece) = difference(origin, &reach, &clip) else {
             return out_of_range();
@@ -795,10 +870,19 @@ pub(super) fn cell_blocks(
         }
     }
     let lookup = Lookup::new([window[0], window[1]], &pieces);
+    let ends: Vec<CornerEnd> = (corners.iter())
+        .map(|k| CornerEnd {
+            t: k.t,
+            run: k.x_run,
+            crossing: k.crossing,
+            foreign: cell_of[k.t as usize] != cell,
+        })
+        .collect();
     let read = Read {
         pieces: &pieces,
         stretches,
         follower: &near.follower,
+        corners: &ends,
     };
     // What a part is before the cell's parts are ranked: a block that only lacks its key, or
     // land with a hole that is cut once it has one.
@@ -899,6 +983,12 @@ fn meets(b: &[i64; 4], r: [i64; 4]) -> bool {
 // an axis) is given as it is: a crossing with such an edge is exact across it, so no seam is
 // needed there. `O(n log n)` for `n` vertices (Andrew's monotone chain, in integers).
 fn widened(shape: &[Point]) -> Vec<Point> {
+    widened_by(shape, SEAM_MM)
+}
+
+/// [`widened`] by `seam` instead of `SEAM_MM`: a shape whose every edge runs along a world axis
+/// as it is, any other the hull of its vertices moved by `(+-seam, +-seam)`. `O(n log n)`.
+pub(super) fn widened_by(shape: &[Point], seam: i64) -> Vec<Point> {
     let n = shape.len();
     let on_axes = (0..n).all(|i| {
         let (a, b) = (shape[i], shape[(i + 1) % n]);
@@ -907,7 +997,7 @@ fn widened(shape: &[Point]) -> Vec<Point> {
     if on_axes {
         return shape.to_vec();
     }
-    seam_hull(shape)
+    seam_hull_by(shape, seam)
 }
 
 /// The convex hull of the points of `points`, each moved by `(+-SEAM_MM, +-SEAM_MM)`,
@@ -1149,9 +1239,26 @@ struct Read<'a> {
     pieces: &'a [Piece],
     stretches: &'a [&'a Stretch],
     follower: &'a [Option<u32>],
+    corners: &'a [CornerEnd],
+}
+
+// The crossing side of a corner across a line (round CL2): its run `run` in stretch `t` keeps
+// the key of its crossing at `crossing` wherever the corner's land ends it, and a stretch of
+// another cell (`foreign`) gives the corner's block no passes.
+struct CornerEnd {
+    t: u32,
+    run: u32,
+    crossing: Point,
+    foreign: bool,
 }
 
 impl Read<'_> {
+    // The corner whose crossing side edge `edge` of stretch `s` is.
+    fn corner_of(&self, s: u32, edge: usize) -> Option<&CornerEnd> {
+        let run = self.stretches[s as usize].edges[edge].run;
+        self.corners.iter().find(|k| k.t == s && k.run == run)
+    }
+
     fn stretch(&self, piece: &Piece) -> &Stretch {
         self.stretches[piece.s as usize]
     }
@@ -1419,6 +1526,10 @@ impl Part {
         // every pass of the part: the passes of the chain edges that lie on its rings
         let mut passes: Vec<Pass> = Vec::new();
         for piece in self.rings.iter().flat_map(|ring| ring.chains(read.pieces)) {
+            // a corner's crossing side in the cell across the line counts for that cell
+            if (read.corner_of(piece.s, piece.edge as usize)).is_some_and(|k| k.foreign) {
+                continue;
+            }
             let s = read.stretch(piece);
             let [lo, hi] = s.edges[piece.edge as usize].passes;
             passes.extend(&s.passes[lo as usize..hi as usize]);
@@ -1555,17 +1666,24 @@ impl Part {
             return Ok(SideEnd::Node(node_key(node, role, visit(passes, pass))));
         }
         let q = self.q;
-        for (axis, at, line, along) in [
-            (0u8, q[0], cell.0, cell.1),
-            (0, q[2], cell.0 + 1, cell.1),
-            (1, q[1], cell.1, cell.0),
-            (1, q[3], cell.1 + 1, cell.0),
-        ] {
-            if p[axis as usize] == at {
-                return Ok(SideEnd::Line(role, axis, line, along, p[1 - axis as usize]));
-            }
-        }
-        Err(DefectCause::SideEndUnanchored)
+        let line_of = |p: Point| {
+            [
+                (0u8, q[0], cell.0, cell.1),
+                (0, q[2], cell.0 + 1, cell.1),
+                (1, q[1], cell.1, cell.0),
+                (1, q[3], cell.1 + 1, cell.0),
+            ]
+            .into_iter()
+            .find(|&(axis, at, _, _)| p[axis as usize] == at)
+            .map(|(axis, _, line, along)| {
+                SideEnd::Line(role, axis, line, along, p[1 - axis as usize])
+            })
+        };
+        // an end on none of the lines on the crossing side of a corner is where the corner's
+        // land ends it: it keeps the key of the side's crossing of the line
+        (line_of(p))
+            .or_else(|| (read.corner_of(piece.s, edge)).and_then(|k| line_of(k.crossing)))
+            .ok_or(DefectCause::SideEndUnanchored)
     }
 }
 

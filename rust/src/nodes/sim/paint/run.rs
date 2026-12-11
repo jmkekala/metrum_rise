@@ -31,8 +31,11 @@ use std::cmp::Ordering;
 /// are searched, and a street edge farther than it is not taken.
 pub(crate) const PICK_REACH_MM: i64 = 50_000;
 /// A side of another block continues the run when it begins within this of the run's end on each
-/// axis, millimetres: the two blocks of a cut round their common vertex each on its own lattice.
-pub(crate) const JOIN_MM: i64 = 2;
+/// axis, millimetres: the two blocks of a cut round their common vertex each on its own lattice
+/// (2 mm), and since round CL2 a street corner's land across a cell line leaves a seam on the curb
+/// between the corner's block and the next of at most about 7.8 mm over the sine of the angle the
+/// two streets meet at (`docs/parcels.md` 3.5, step 3): 20 mm holds it down to 23 degrees.
+pub(crate) const JOIN_MM: i64 = 20;
 /// A parcel's vertex lies on the run when it is within this of one of the run's edges,
 /// millimetres: a parcel's curb vertex is the outline's, or a split's inward rounding.
 const ON_RUN_MM: i64 = 5;
@@ -101,6 +104,14 @@ fn dist2(a: Point, b: Point, q: Point) -> (i128, i128) {
         let c = cross(d, sub(q, a));
         (c * c, l2)
     }
+}
+
+// How near a point lies to a run (`Run::frontage_ends`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Nearness {
+    On,
+    Beside,
+    Off,
 }
 
 fn less(a: (i128, i128), b: (i128, i128)) -> bool {
@@ -360,43 +371,56 @@ impl Run {
             .map(|&p| (p, place - p.from))
     }
 
-    /// Whether `q` (world millimetres) lies within [`ON_RUN_MM`] of one of the run's edges.
-    /// `O(e)`.
-    fn holds_point(&self, q: Point) -> bool {
-        let t = i128::from(ON_RUN_MM) * i128::from(ON_RUN_MM);
-        (self.edges.iter()).any(|e| {
-            let (num, den) = dist2(e.a, e.b, q);
-            num <= t * den
-        })
+    // How near `q` (world millimetres) lies to the run: on it (within [`ON_RUN_MM`] of one of
+    // its edges), beside it (within `reach`), or neither. `O(e)`.
+    fn nearness(&self, q: Point, reach: i64) -> Nearness {
+        let near = |t: i64| {
+            let t = i128::from(t) * i128::from(t);
+            (self.edges.iter()).any(|e| {
+                let (num, den) = dist2(e.a, e.b, q);
+                num <= t * den
+            })
+        };
+        if near(ON_RUN_MM) {
+            Nearness::On
+        } else if near(reach) {
+            Nearness::Beside
+        } else {
+            Nearness::Off
+        }
     }
 
-    /// The places along the run where a parcel of `polygons` (world millimetres) ends its
-    /// frontage on it: each vertex on the run (within [`ON_RUN_MM`]) whose one polygon edge runs
-    /// along the run (both its ends on it) and whose other does not; ascending, each once.
-    /// `O(V e)` for the `V` vertices of the polygons that lie in the run's box.
-    pub(crate) fn frontage_ends(&self, polygons: &[Vec<Point>]) -> Vec<i64> {
-        let Some(area) = self.area(ON_RUN_MM) else {
+    /// The places along the run where a stretch's end may snap beside the parcels of `polygons`
+    /// (world millimetres), ascending, each once: each vertex on the run (within [`ON_RUN_MM`])
+    /// whose one polygon edge runs along the run (both its ends on it) and whose other does not,
+    /// a parcel's frontage end; and since round CL2 (`PARCEL-38`) the foot on the run of each
+    /// vertex that stands within `reach` of it without being on it, a parcel's corner beside the
+    /// curb (its rear's or side's continuation). `O(V e)` for the `V` vertices of the polygons
+    /// that lie in the run's box grown by `reach`.
+    pub(crate) fn frontage_ends(&self, polygons: &[Vec<Point>], reach: i64) -> Vec<i64> {
+        let Some(area) = self.area(reach.max(ON_RUN_MM)) else {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let mut on = Vec::new();
+        let mut near = Vec::new();
         for polygon in polygons {
-            on.clear();
-            on.extend(polygon.iter().map(|&p| {
-                p[0] >= area[0]
-                    && p[0] <= area[2]
-                    && p[1] >= area[1]
-                    && p[1] <= area[3]
-                    && self.holds_point(p)
+            near.clear();
+            near.extend(polygon.iter().map(|&p| {
+                if p[0] >= area[0] && p[0] <= area[2] && p[1] >= area[1] && p[1] <= area[3] {
+                    self.nearness(p, reach)
+                } else {
+                    Nearness::Off
+                }
             }));
             let v = polygon.len();
             for i in 0..v {
-                if !on[i] {
-                    continue;
-                }
-                let (before, after) = (on[(i + v - 1) % v], on[(i + 1) % v]);
-                if before != after {
-                    out.push(self.place_of(polygon[i]));
+                let on = |k: usize| near[k] == Nearness::On;
+                match near[i] {
+                    Nearness::On if on((i + v - 1) % v) != on((i + 1) % v) => {
+                        out.push(self.place_of(polygon[i]))
+                    }
+                    Nearness::Beside => out.push(self.place_of(polygon[i])),
+                    _ => {}
                 }
             }
         }
