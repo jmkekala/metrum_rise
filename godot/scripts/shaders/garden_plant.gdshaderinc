@@ -11,7 +11,10 @@
 //
 // The includer defines GARDEN_CUTOUT for the leaf cards' material and declares nothing else.
 
-// standard_light.gdshaderinc reads it as BaseMaterial3D's default; declared before its light().
+// BaseMaterial3D's default dielectric specular, the one value of both terms: the fragment's
+// SPECULAR (the sky's reflection) and standard_light.gdshaderinc's sun highlight, which reads it
+// by this name (so it is declared before its light()). garden_plant_test.gd sets it to zero to draw
+// a member with no specular term.
 uniform float specular = 0.5;
 
 // The share of the view-dependent terms a fragment keeps (see fragment()); light() reads it.
@@ -91,6 +94,7 @@ void fragment() {
 	AO = orm.r;
 	ROUGHNESS = orm.g;
 	METALLIC = orm.b;
+	SPECULAR = specular;
 	// A card's normal is its crown's outward normal (the models' contract), the same on both faces
 	// of a pair, so a face turned to the viewer can carry a normal turned away from it. Its diffuse
 	// and backlight are the crown's light as authored; its view-dependent terms are not: at a

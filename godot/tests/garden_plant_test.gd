@@ -51,16 +51,17 @@ const NEAREST_SHOT_M := 3.0
 # A real member's colour at LOD0 in the game's daylight, from the sun's side and against it. The
 # mean colour of the plant's pixels (linear) is green-dominant, and its hue stands within
 # LEAF_HUE_TOLERANCE_DEG of the hue of the member's leaf cells' mean_rgb (by coverage and area).
-# With every specular term removed the four views stood 5 to 13 degrees off (the sun's warm tint
-# and the sky's cool one); the tolerance is twice the worst of them, and the defect's views
-# against the sun stood 54 and 69 off. A blue-grey pixel, blue at least green and not a fruit's
-# red (red over 1.5 times both), is the sky's reflection or a dilation fill showing: at most
-# BLUE_GREY_MAX of the plant's pixels. With no specular at all the worst view (the apple against
-# the sun: sky light on near-black leaves) held 0.053; the bound is about twice that, and the
-# defect held 0.34 to 0.58 on every view.
+# With every specular term removed the ten views (five members, two sides) stood 4 to 13 degrees
+# off (the sun's warm tint and the sky's cool one); the tolerance is twice the worst of them, and
+# the defect's views against the sun stood 27 to 69 off. A blue-grey pixel is blue at least green
+# and not a fruit's red (red over 1.5 times both). Without any specular term a view already holds
+# some (the sky's light on near-black leaves and grey bark against the sun: up to 0.096 of the
+# leaning apple tree's pixels), so the view is drawn again with the material's `specular` at
+# zero, and the specular terms may add at most SPECULAR_BLUE_GREY_MAX of the pixels to that share;
+# the defect added 0.22 to 0.52 on every view, the fix 0.003 to 0.078.
 const GARDEN_HOUR := 11.0
 const LEAF_HUE_TOLERANCE_DEG := 25.0
-const BLUE_GREY_MAX := 0.10
+const SPECULAR_BLUE_GREY_MAX := 0.10
 
 var _failures := 0
 var _viewport: SubViewport
@@ -367,6 +368,38 @@ func _check_colour(index: int, sun: Vector3, side: float) -> void:
 	_camera.position = toward * distance_m + Vector3(0.0, height * 0.6, 0.0)
 	_camera.fov = 2.0 * rad_to_deg(atan(height * 0.7 / distance_m))
 	_camera.look_at(Vector3(0.0, height * 0.55, 0.0), Vector3.UP)
+	var lit: Array = await _colour()
+	var materials := _materials(Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)[0])
+	for material in materials:
+		material.set_shader_parameter("specular", 0.0)
+	var matte: Array = await _colour()
+	for material in materials:
+		material.set_shader_parameter("specular", 0.5)
+	var mean: Vector3 = lit[0]
+	var plant: int = lit[2]
+	var hue := Color(mean.x, mean.y, mean.z).h * 360.0
+	var leaf := _leaf_hue_deg(member)
+	var off := absf(fposmod(hue - leaf + 180.0, 360.0) - 180.0)
+	var added: float = lit[1] - matte[1]
+	print("garden_plant %s colour at LOD0, %s: mean linear (%.4f, %.4f, %.4f), hue %.1f against the leaves' %.1f (%.1f off), blue-grey %.4f of %d pixels, %.4f with no specular (added %.4f)"
+		% [member.name, "sunlit side" if side > 0.0 else "shaded side", mean.x, mean.y, mean.z, hue, leaf, off,
+			lit[1], plant, matte[1], added])
+	_expect(plant > 0 and mean.y > mean.x and mean.y > mean.z, "%s must draw green leaves: %s" % [member.name, mean])
+	_expect(off <= LEAF_HUE_TOLERANCE_DEG, "%s: hue %.1f must stand within %.0f degrees of the leaves' %.1f"
+		% [member.name, hue, LEAF_HUE_TOLERANCE_DEG, leaf])
+	_expect(added <= SPECULAR_BLUE_GREY_MAX, "%s: the specular terms turn %.4f of the pixels blue-grey, at most %.2f"
+		% [member.name, added, SPECULAR_BLUE_GREY_MAX])
+
+## The garden shader materials a member's mesh draws with (its family's, shared by its members).
+func _materials(mesh: Mesh) -> Array[ShaderMaterial]:
+	var materials: Array[ShaderMaterial] = []
+	for surface in range(mesh.get_surface_count()):
+		materials.append(mesh.surface_get_material(surface) as ShaderMaterial)
+	return materials
+
+## The frame's plant pixels (all but the magenta background): their mean colour (linear), the
+## share that is blue-grey and their count.
+func _colour() -> Array:
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -383,17 +416,7 @@ func _check_colour(index: int, sun: Vector3, side: float) -> void:
 			var linear := c.srgb_to_linear()
 			sum += Vector3(linear.r, linear.g, linear.b)
 			blue_grey += int(c.b >= c.g and not c.r > 1.5 * maxf(c.g, c.b))
-	var mean := sum / maxf(float(plant), 1.0)
-	var hue := Color(mean.x, mean.y, mean.z).h * 360.0
-	var leaf := _leaf_hue_deg(member)
-	var off := absf(fposmod(hue - leaf + 180.0, 360.0) - 180.0)
-	var share := float(blue_grey) / maxf(float(plant), 1.0)
-	print("garden_plant %s colour at LOD0, %s: mean linear (%.4f, %.4f, %.4f), hue %.1f against the leaves' %.1f (%.1f off), blue-grey %.4f of %d pixels"
-		% [member.name, "sunlit side" if side > 0.0 else "shaded side", mean.x, mean.y, mean.z, hue, leaf, off, share, plant])
-	_expect(plant > 0 and mean.y > mean.x and mean.y > mean.z, "%s must draw green leaves: %s" % [member.name, mean])
-	_expect(off <= LEAF_HUE_TOLERANCE_DEG, "%s: hue %.1f must stand within %.0f degrees of the leaves' %.1f"
-		% [member.name, hue, LEAF_HUE_TOLERANCE_DEG, leaf])
-	_expect(share <= BLUE_GREY_MAX, "%s: %.4f of the pixels are blue-grey, at most %.2f" % [member.name, share, BLUE_GREY_MAX])
+	return [sum / maxf(float(plant), 1.0), float(blue_grey) / maxf(float(plant), 1.0), plant]
 
 func _run() -> void:
 	_check_mirrors()
