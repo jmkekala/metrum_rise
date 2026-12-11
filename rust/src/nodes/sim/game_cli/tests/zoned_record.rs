@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Round U1's record (`PARCEL-39`, `docs/parcels.md` 20.32, "As built: round U1"): the zoned
+//! blocks the maker of zoned blocks gives, cut by the game's own cut of 20.3, beside today's
+//! blocks and parcels, on the user's two towns, the grid town, the Kuopio reference save and the
+//! benchmark city. Writes the parcels query's rows of each set (`--all-blocks --zoned-blocks`)
+//! for the record's script, and prints round U1's two probes: whether a run's parcels keep their
+//! bits when its block's frame moves, and the cost of one stroke and one road edit by counts;
+//! and round U2a's window: one stroke by the window rule, by counts and against from nothing,
+//! and `G`'s sufficiency (which asserts). Asserts nothing else.
+
+use super::super::packs::load_packs;
+use super::super::query;
+use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
+use crate::simulation::parcels::blocks::{
+    BlockLand, OpenBlocks, RoadBlock, WORLD_CELL_MM, ZonedBlocks, ZonedEdit,
+};
+use crate::simulation::parcels::book::free::with_built;
+use crate::simulation::parcels::book::{ParcelBook, block_lines};
+use crate::simulation::parcels::frontage::{
+    FrontageLines, LineValue, MatchCounters, blocks_of_line, cut_block, match_block,
+};
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::types::{Block, Point};
+use serde_json::Value;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+// The set's rows and summary to `OUT/NAME.jsonl` and `OUT/NAME.summary.json`.
+fn write_rows(out: &Path, name: &str, rows: &[Value], summary: &Value) {
+    let mut f = std::fs::File::create(out.join(format!("{name}.jsonl"))).unwrap();
+    for row in rows {
+        writeln!(f, "{row}").unwrap();
+    }
+    std::fs::write(
+        out.join(format!("{name}.summary.json")),
+        summary.to_string(),
+    )
+    .unwrap();
+    eprintln!("U1_RECORD {name}: {summary}");
+}
+
+// Every block of the store zoned whole with houses by the block gesture's lines, as the parcel
+// book's record zones the benchmark city (`free_parcels_record_on_the_benchmark_city`).
+fn zone_whole(book: &mut ParcelBook) {
+    let blocks = book.store().road_blocks().blocks;
+    let lines: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
+        .flat_map(|b| block_lines(b, book.lines(), &mut MatchCounters::default()))
+        .map(|p| (LineValue::Land(LandUse::ResidentialLow), p))
+        .collect();
+    book.write_lines(lines).expect("valid lines");
+}
+
+// The built parcels and taken land of the book, world millimetres.
+fn built_polygons(book: &ParcelBook) -> Vec<Vec<Point>> {
+    let built = book.built();
+    let mut polygons: Vec<Vec<Point>> = built.iter().map(|(_, r)| r.polygon.clone()).collect();
+    polygons.extend(
+        built
+            .taken_iter()
+            .flat_map(|(_, land)| land.iter().cloned()),
+    );
+    polygons
+}
+
+// A block's free parcels by its zoning, cut as the book cuts it, in world millimetres.
+fn free_parcels(book: &ParcelBook, block: &RoadBlock) -> Vec<Vec<Point>> {
+    free_parcels_by(book, book.lines(), block)
+}
+
+// A block's free parcels by its zoning from `lines`, in world millimetres.
+fn free_parcels_by(book: &ParcelBook, lines: &FrontageLines, block: &RoadBlock) -> Vec<Vec<Point>> {
+    let Ok(normal) = Block::new(&block.input) else {
+        return Vec::new();
+    };
+    let zoning = match_block(block, &normal, lines, &mut MatchCounters::default());
+    let Some(cut) = cut_block(&with_built(block, book.built(), book.world()), &zoning) else {
+        return Vec::new();
+    };
+    let o = block.origin;
+    (cut.parcels[..cut.free as usize].iter())
+        .map(|p| {
+            p.polygon
+                .iter()
+                .map(|q| [q[0] + o[0], q[1] + o[1]])
+                .collect()
+        })
+        .collect()
+}
+
+// `block` in a frame one world cell west of its own: the same land, its coordinates counted from
+// another origin.
+fn moved_frame(block: &RoadBlock) -> RoadBlock {
+    let mut moved = block.clone();
+    moved.origin = [block.origin[0] - WORLD_CELL_MM, block.origin[1]];
+    for p in &mut moved.input.outline {
+        p[0] += WORLD_CELL_MM;
+    }
+    for b in &mut moved.input.built {
+        for p in &mut b.polygon {
+            p[0] += WORLD_CELL_MM;
+        }
+    }
+    moved
+}
+
+// Probe 1 (risk 3): every zoned block cut in its own frame and in a frame one cell west; the
+// blocks whose free parcels, in world millimetres, differ by a bit.
+fn frame_probe(name: &str, book: &ParcelBook) {
+    let made = book
+        .store()
+        .zoned_blocks(book.lines(), &built_polygons(book));
+    let (mut same, mut differ, mut parcels) = (0, 0, 0);
+    for block in &made.blocks {
+        let here = free_parcels(book, block);
+        let there = free_parcels(book, &moved_frame(block));
+        parcels += here.len();
+        if here == there {
+            same += 1;
+        } else {
+            differ += 1;
+            let moved = (here.iter()).filter(|p| !there.contains(p)).count();
+            eprintln!(
+                "U1_FRAME {name}: block {:016x}: {moved} of {} parcels differ ({} after)",
+                block.input.key,
+                here.len(),
+                there.len()
+            );
+        }
+    }
+    eprintln!(
+        "U1_FRAME {name}: {same} zoned blocks the same bits, {differ} not ({parcels} parcels)"
+    );
+}
+
+// Probe 1 on the towns as the design asks it: each land-use line taken out in turn, the zoned
+// blocks made and cut without it and with it; of the parcels cut without it, those beyond the
+// line's reach (its box grown by two depths and `T`) that do not come back bit for bit, split by
+// whether their block's frame (origin) moved when the line was painted.
+fn neighbour_probe(name: &str, book: &ParcelBook) {
+    let lines = book.lines();
+    let built = built_polygons(book);
+    let with = book.store().zoned_blocks(lines, &built);
+    let with_parcels: Vec<(Point, [i64; 4], Vec<Vec<Point>>)> = (with.blocks.iter())
+        .map(|b| (b.origin, world_box(b), free_parcels(book, b)))
+        .collect();
+    let (mut far, mut far_kept, mut moved_frames, mut moved_kept, mut near) = (0, 0, 0, 0, 0);
+    // changed parcels whose block kept its land (the same world box) when the line was painted
+    let mut changed_same_land = 0;
+    for line in lines.iter().filter(|l| l.value.land_use().is_some()) {
+        let mut without = FrontageLines::with_counter(*lines.world(), lines.next_id());
+        for other in lines.iter().filter(|l| l.id != line.id) {
+            without.restore(other.clone()).unwrap();
+        }
+        let reach = grown(box_of(&line.points), 2 * 60_500 + 4_000);
+        for block in &book.store().zoned_blocks(&without, &built).blocks {
+            for parcel in free_parcels_by(book, &without, block) {
+                if meets(box_of(&parcel), reach) {
+                    near += 1;
+                    continue;
+                }
+                // the block that holds the parcel with the line painted
+                let q = parcel[0];
+                let home =
+                    (with_parcels.iter()).find(|(_, b, _)| meets(*b, [q[0], q[1], q[0], q[1]]));
+                let kept = with_parcels.iter().any(|(_, _, ps)| ps.contains(&parcel));
+                far += 1;
+                far_kept += kept as usize;
+                changed_same_land +=
+                    (!kept && home.is_some_and(|(_, b, _)| *b == world_box(block))) as usize;
+                if home.is_some_and(|(o, _, _)| *o != block.origin) {
+                    moved_frames += 1;
+                    moved_kept += kept as usize;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "U1_NEIGHBOUR {name}: {far} parcels beyond a painted line's reach, {far_kept} kept bit for bit; {moved_frames} of them in a block whose frame moved, {moved_kept} kept; {changed_same_land} changed in a block of unchanged box; {near} within reach not compared"
+    );
+}
+
+fn box_of(points: &[Point]) -> [i64; 4] {
+    points
+        .iter()
+        .fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        })
+}
+
+fn grown(b: [i64; 4], by: i64) -> [i64; 4] {
+    [b[0] - by, b[1] - by, b[2] + by, b[3] + by]
+}
+
+fn meets(a: [i64; 4], b: [i64; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+fn world_box(block: &RoadBlock) -> [i64; 4] {
+    let o = block.origin;
+    (block.input.outline.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+        let p = [p[0] + o[0], p[1] + o[1]];
+        [
+            b[0].min(p[0]),
+            b[1].min(p[1]),
+            b[2].max(p[0]),
+            b[3].max(p[1]),
+        ]
+    })
+}
+
+// Probe 2, by counts: the latest land-use stroke of the set drawn again, and a road edit of the
+// curb under it. Today: the store's blocks the line can zone (`blocks_of_line`) are cut again;
+// a road edit makes again the store's cells within reach of the curb and cuts the painted
+// blocks there again. The maker: the zoned blocks whose boxes the line's (grown by `T`) meets are
+// made again from the lines and built land near them (the maker's counters) and cut again.
+fn cost_probe(name: &str, book: &ParcelBook) {
+    let lines = book.lines();
+    let Some(line) = (lines.iter())
+        .filter(|l| l.value.land_use().is_some())
+        .last()
+    else {
+        return;
+    };
+    let line_box = box_of(&line.points);
+    let t = 4_000;
+    let painted: Vec<(u64, usize)> = book
+        .painted_blocks()
+        .map(|(k, e)| (k, e.cut.free as usize))
+        .collect();
+    let free_of = |key: u64| painted.iter().find(|p| p.0 == key).map_or(0, |p| p.1);
+    let mut keys = Vec::new();
+    blocks_of_line(
+        lines,
+        line,
+        book.store(),
+        &mut keys,
+        &mut MatchCounters::default(),
+    );
+    keys.retain(|&k| painted.iter().any(|p| p.0 == k));
+    let today_parcels: usize = keys.iter().map(|&k| free_of(k)).sum();
+    // closed blocks are cut the same way by both: the maker's stroke cuts them again too
+    let closed: Vec<u64> = (book.store().road_blocks().blocks.iter())
+        .filter(|b| b.land == BlockLand::Closed)
+        .map(|b| b.input.key)
+        .collect();
+    let closed_keys: Vec<u64> = keys
+        .iter()
+        .copied()
+        .filter(|k| closed.contains(k))
+        .collect();
+    let closed_parcels: usize = closed_keys.iter().map(|&k| free_of(k)).sum();
+    // a road edit: the store's cells within `LARGE_REACH_MM` (122 m) of the curb
+    let reach = 2 * 60_500 + 1_002;
+    let store = book.store();
+    let edit_blocks: Vec<u64> = (store.road_blocks().blocks.iter())
+        .filter(|b| meets(world_box(b), grown(line_box, reach)))
+        .map(|b| b.input.key)
+        .collect();
+    let edit_parcels: usize = edit_blocks.iter().map(|&k| free_of(k)).sum();
+    let edit_closed: Vec<u64> = edit_blocks
+        .iter()
+        .copied()
+        .filter(|k| closed.contains(k))
+        .collect();
+    let edit_closed_parcels: usize = edit_closed.iter().map(|&k| free_of(k)).sum();
+
+    let built = built_polygons(book);
+    let all = store.zoned_blocks(lines, &built);
+    let touched: Vec<&RoadBlock> = (all.blocks.iter())
+        .filter(|b| meets(world_box(b), grown(line_box, t)))
+        .collect();
+    let area = (touched.iter()).fold(grown(line_box, t), |a, b| {
+        let w = world_box(b);
+        [
+            a[0].min(w[0]),
+            a[1].min(w[1]),
+            a[2].max(w[2]),
+            a[3].max(w[3]),
+        ]
+    });
+    // the lines and built land of those blocks: the maker's work for them alone
+    let mut near = FrontageLines::with_counter(*lines.world(), lines.next_id());
+    let mut ids = Vec::new();
+    lines.in_box(area, &mut ids);
+    for id in ids {
+        near.restore(lines.get(id).unwrap().clone()).unwrap();
+    }
+    let near_built: Vec<Vec<Point>> = (built.iter())
+        .filter(|p| meets(box_of(p), area))
+        .cloned()
+        .collect();
+    let again = store.zoned_blocks(&near, &near_built);
+    let maker_parcels: usize = touched.iter().map(|b| free_parcels(book, b).len()).sum();
+    let c = again.counters;
+    // a road edit of the curb under the line: the zoned blocks within the same reach
+    let edit_zoned: Vec<&RoadBlock> = (all.blocks.iter())
+        .filter(|b| meets(world_box(b), grown(line_box, reach)))
+        .collect();
+    let edit_zoned_parcels: usize = edit_zoned.iter().map(|b| free_parcels(book, b).len()).sum();
+    eprintln!(
+        "U1_COST {name}: stroke (line {}): today {} blocks ({} closed) cut again, {today_parcels} parcels ({closed_parcels} closed); maker {} closed + {} zoned blocks made and cut again, {closed_parcels} + {maker_parcels} parcels, {} cells read, {} curb edges, {} shapes, {} overlays of {} vertices, largest outline {}",
+        line.id,
+        keys.len(),
+        closed_keys.len(),
+        closed_keys.len(),
+        touched.len(),
+        c.cells_read,
+        c.curb_edges,
+        c.shapes,
+        c.overlays,
+        c.overlay_vertices,
+        c.largest_outline
+    );
+    eprintln!(
+        "U1_COST {name}: road edit under it: today {} blocks ({} closed) within 122 m made again, {edit_parcels} parcels cut again; maker {} closed + {} zoned blocks, {edit_closed_parcels} + {edit_zoned_parcels} parcels, plus the store's curb",
+        edit_blocks.len(),
+        edit_closed.len(),
+        edit_closed.len(),
+        edit_zoned.len()
+    );
+    let w = all.counters;
+    eprintln!(
+        "U1_COST {name}: the whole set: {} zoned blocks ({} parted by the bound), largest outline {} vertices, {} shapes, {} overlays of {} vertices",
+        all.blocks.len(),
+        all.parted.len(),
+        w.largest_outline,
+        w.shapes,
+        w.overlays,
+        w.overlay_vertices
+    );
+}
+
+// Round U2a's window on the set (`docs/parcels.md` 20.32, "As built: round U2a"): the latest
+// land-use line painted again by the window rule on the book from nothing without it, its work
+// by counters and whether the entries then equal the blocks from nothing; and `G`'s
+// sufficiency on every `step`-th line.
+fn window_probe(name: &str, book: &ParcelBook, step: usize) {
+    let lines = book.lines();
+    let built = built_polygons(book);
+    let store = book.store();
+    let built_in = |b: [i64; 4]| -> Vec<Vec<Point>> {
+        (built.iter())
+            .filter(|p| meets(box_of(p), b))
+            .cloned()
+            .collect()
+    };
+    let Some(line) = (lines.iter())
+        .filter(|l| l.value.land_use().is_some())
+        .max_by_key(|l| l.id)
+    else {
+        return;
+    };
+    let mut without = lines.clone();
+    without.remove(line.id);
+    let mut open = OpenBlocks::new(*book.world());
+    open.apply(store.zoned_window(&without, &built_in, &open, &ZonedEdit::world()));
+    let edit = ZonedEdit {
+        boxes: vec![box_of(&line.points)],
+        ..ZonedEdit::default()
+    };
+    let done = store.zoned_window(lines, &built_in, &open, &edit);
+    let c = done.counters;
+    let (dropped, new) = (done.drop.len(), done.make.len());
+    open.apply(done);
+    let from_nothing = store.zoned_blocks(lines, &built);
+    let equal = open.zoned()
+        == ZonedBlocks {
+            counters: Default::default(),
+            ..from_nothing
+        };
+    eprintln!(
+        "U2A_WINDOW {name}: line {}: window {} cells (fall-back {}), {} cells read, {} curb edges, {} shapes, {} overlays of {} vertices, {} parts ({} over); {} entries in scope, {} blocks made ({} kept, {new} new), {dropped} dropped; equal to from nothing: {equal}",
+        line.id,
+        c.window_cells,
+        c.fall_back_cells,
+        c.cells_read,
+        c.curb_edges,
+        c.shapes,
+        c.overlays,
+        c.overlay_vertices,
+        c.parts,
+        c.parted,
+        c.in_scope,
+        c.made,
+        c.kept
+    );
+    let (most, past_g) = store.zoned_reach_check(lines, &built, step);
+    eprintln!(
+        "U2A_REACH {name}: every {step}th line: a changed shape reaches {most} mm past its line's box at most, {past_g} past G; all within the edit's region"
+    );
+}
+
+fn record_book(out: &Path, name: &str, book: &ParcelBook, step: usize) {
+    let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true, true);
+    write_rows(out, name, &rows, &summary);
+    frame_probe(name, book);
+    cost_probe(name, book);
+    window_probe(name, book, step);
+}
+
+#[test]
+#[ignore = "round U1's record: U1_OUT names a folder, U1_TOWNS NAME=SAVE=MODS pairs (;), \
+            PARCEL_CITY_ROADS the benchmark city's roads"]
+fn zoned_blocks_record() {
+    let out = PathBuf::from(std::env::var("U1_OUT").expect("U1_OUT"));
+    // the user's towns, from copies
+    for town in std::env::var("U1_TOWNS")
+        .unwrap_or_default()
+        .split(';')
+        .filter(|t| !t.is_empty())
+    {
+        let [name, save, mods] =
+            <[&str; 3]>::try_from(town.split('=').collect::<Vec<_>>()).expect("NAME=SAVE=MODS");
+        let (entries, _) = load_packs(&[mods.to_string()], &out).unwrap();
+        let mut core = query::load_save(Path::new(save), &entries).unwrap();
+        let (rows, summary) = query::parcels::parcels_with(&mut core, None, true, true);
+        write_rows(&out, name, &rows, &summary);
+        frame_probe(name, &core.parcels);
+        neighbour_probe(name, &core.parcels);
+        cost_probe(name, &core.parcels);
+        window_probe(name, &core.parcels, 1);
+    }
+    // the grid town of the book's tests, zoned whole with houses
+    let mut core = crate::simulation::parcels::book::tests::grid_city();
+    zone_whole(&mut core.parcels);
+    record_book(&out, "grid", &core.parcels, 1);
+    // the Kuopio reference save, zoned whole with houses
+    let mut core = crate::nodes::sim::core::street_scene::scene_core();
+    core.load_game_internal(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
+    ))
+    .expect("the reference save loads");
+    zone_whole(&mut core.parcels);
+    record_book(&out, "kuopio", &core.parcels, 4);
+    // the benchmark city, zoned whole with houses
+    if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
+        let city = CityRoads::read(Path::new(&path)).expect("the city's roads");
+        let mut graph = city.graph;
+        lay_out(&mut graph);
+        let mut roadbed = RoadbedSystem::new(512.0);
+        roadbed.compile_dirty(&graph);
+        let _ = roadbed.take_rebuilt_owners();
+        let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
+        zone_whole(&mut book);
+        record_book(&out, "city", &book, 40);
+    }
+}

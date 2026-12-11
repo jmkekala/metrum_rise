@@ -630,7 +630,7 @@ pub fn entry_from_nothing(
 /// `O(b (v + n))` for the `b` built parcels whose boxes touch the world cells of the block's box
 /// (the built parcels' cell index), each of `v` vertices tested against the outline of `n`,
 /// and the cost of [`taken_in_block`].
-pub(super) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
+pub(crate) fn with_built(block: &RoadBlock, built: &BuiltParcels, world: &WorldFrame) -> RoadBlock {
     with_built_and(block, built, world, None)
 }
 

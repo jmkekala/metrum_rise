@@ -10,6 +10,8 @@ use super::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+mod zoned_record;
+
 fn args(words: &[&str]) -> Args {
     Args::parse(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>()).unwrap()
 }
@@ -517,6 +519,38 @@ fn the_parcels_query_gives_the_blocks_and_the_land_in_no_parcel() {
         assert_eq!(b["edges"].as_array().unwrap().len(), b["outline"].as_array().unwrap().len());
     }
     assert!(all_blocks.len() > blocks.len(), "{all_summary}");
+}
+
+// `--zoned-blocks` (`PARCEL-39` round U1): beside today's rows, the maker of zoned blocks gives
+// the land north of the street zoned whole as one zoned block with today's outline, and the cut
+// of 20.3 gives it today's parcels; the rows without the flag stay as they were.
+#[test]
+fn the_parcels_query_lists_the_zoned_blocks_beside_todays() {
+    let dir = scratch("zoned_blocks");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "zone", "value": "residential_low", "block": [-60, 12]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (rows, summary) = query::parcels::parcels(&mut built.core, None, false);
+    let (with, with_summary) = query::parcels::parcels_with(&mut built.core, None, false, true);
+    let today: Vec<&serde_json::Value> = with.iter().filter(|r| !matches!(r["kind"].as_str(),
+        Some("zoned_block" | "zoned_free"))).collect();
+    assert_eq!(today, rows.iter().collect::<Vec<_>>(), "today's rows unchanged");
+    let zoned: Vec<&serde_json::Value> = with.iter().filter(|r| r["kind"] == "zoned_block").collect();
+    assert_eq!(zoned.len(), 1, "{with_summary}");
+    assert_eq!(with_summary["zoned_blocks"], 1, "{with_summary}");
+    assert_eq!(zoned[0]["parted"], false);
+    let block = rows.iter().find(|r| r["kind"] == "block").unwrap();
+    assert_eq!(zoned[0]["outline"], block["outline"]);
+    let polygons = |kind: &str| -> Vec<serde_json::Value> {
+        (with.iter().filter(|r| r["kind"] == kind)).map(|r| r["polygon"].clone()).collect()
+    };
+    assert!(!polygons("free").is_empty());
+    assert_eq!(polygons("zoned_free"), polygons("free"), "today's parcels");
+    assert_eq!(with_summary["free_parcels"], summary["free_parcels"]);
 }
 
 // `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses

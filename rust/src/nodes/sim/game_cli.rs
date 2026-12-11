@@ -35,7 +35,7 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
                                           setback ramps, the steepest street built
   query SAVE summary|buildings|lots|ways|yards|tiles|agents|trips|day|plants|edges [--packs LIST]
         [--free-lots] [--bulldoze I,J] [--at DAY:HH:MM|+HOURS] [--speed S] [--box X0,Z0,X1,Z1]
-        [--where FIELD=V|FIELD!=V] [--rows N] [--all-blocks]
+        [--where FIELD=V|FIELD!=V] [--rows N] [--all-blocks] [--zoned-blocks]
                                           --at runs the save's clock on first (whole frames);
                                           day: the SIM-02 day records it crossed
   views SAVE [--packs LIST] [--preset LIST] [--buildings I,J] [--h]
@@ -130,8 +130,16 @@ struct Args {
     switches: Vec<String>,
 }
 
-const SWITCHES: [&str; 7] =
-    ["--json", "--help", "--free-lots", "--bits", "--h", "--quiet", "--all-blocks"];
+const SWITCHES: [&str; 8] = [
+    "--json",
+    "--help",
+    "--free-lots",
+    "--bits",
+    "--h",
+    "--quiet",
+    "--all-blocks",
+    "--zoned-blocks",
+];
 
 impl Args {
     fn parse(args: &[String]) -> Outcome<Self> {

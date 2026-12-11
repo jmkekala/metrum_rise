@@ -477,8 +477,9 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
             .transpose()?;
         super::stage::run_to(&mut core, &mut clock, &super::stage::RunTo::at(at, speed)?)?;
     }
-    let (rows, summary) = if kind == "parcels" && args.switch("--all-blocks") {
-        parcels::parcels(&mut core, area_arg(args)?, true)
+    let (all, zoned) = (args.switch("--all-blocks"), args.switch("--zoned-blocks"));
+    let (rows, summary) = if kind == "parcels" && (all || zoned) {
+        parcels::parcels_with(&mut core, area_arg(args)?, all, zoned)
     } else {
         run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?
     };

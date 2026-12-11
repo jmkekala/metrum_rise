@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Zoned blocks on open land (`PARCEL-39`, `docs/parcels.md` section 20.32, rules 3 to 7, and
+//! "Amendment: round SU2", the window rule): the land of hand-painted stretches made from the
+//! painted curb alone, beside the blocks of large land of `large`. Called by its tests and the
+//! query's `--zoned-blocks` only: the game cuts the store's blocks as before.
+//!
+//! One function makes them: [`BlockStore::zoned_window`], the window rule, which makes the
+//! zoned land again from the lines, cell by cell, in a window round an edit, and gives the
+//! standing entries to drop, to keep and to make. From nothing
+//! ([`BlockStore::zoned_blocks`]) is the same call with the whole world as the edit. The steps
+//! and their files:
+//!
+//! - `land`: the zoned curb (rule 3, 20.2's matching), the shapes it lays (rule 4) and each
+//!   cell's land less its road land (rule 5), from the lines listed in the cells round the
+//!   window; the cells' pieces joined into parts (step 2).
+//! - `window`: the walk that classes a part as over or under the bound (step 3), the scope
+//!   (step 4), the tie ranks, and the entries kept, dropped and made (step 6); the standing
+//!   entries ([`OpenBlocks`]).
+//! - `make`: a part under the bound made whole (rule 6), and rule 7's fall-back per world cell
+//!   with round CL2's corner rule (decision 51) through `corner` (step 5).
+//!
+//! **No new spatial structure.** The curb is read per world cell from the store
+//! (`BlockStore::held_curb`), the rings of closed blocks per cell from its chunk index
+//! (`BlockStore::rings_in`), the lines by the cells of their boxes (`FrontageLines::in_box`),
+//! the built land by the caller's box query; the outline's labels use large land's 8 m lookup
+//! of curb edges (`large::Lookup`); the standing entries are listed per world cell by their
+//! boxes in an ordered set, the form of the lines' cell list.
+
+mod land;
+mod make;
+mod window;
+
+use super::super::frontage::{FrontageLines, LINE_TOLERANCE_MM};
+use super::super::types::Point;
+use super::curb::cells_of;
+use super::large::{Cell, LARGE_REACH_MM};
+use super::loops::bounds_of;
+use super::{BlockStore, Defect, RoadBlock};
+use land::Reads;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+pub(super) use window::one_key_for_ties;
+
+/// Rule 7's bound in millimetres: a zoned block whose box is at most this on both axes is made
+/// whole; a larger one is parted at world cell lines. The user's value for now (2026-12-11),
+/// to be set finally by timed rows.
+pub const ZONED_BLOCK_BOUND_MM: i64 = 1_024_000;
+
+/// The edit's reach `G` of the window rule, in millimetres: the store's reach after a changed
+/// curb (two aprons, the seam and its margin, section 3.11) and the lines' tolerance `T`. No
+/// zoned shape an edit changes lies farther from the edit's boxes.
+pub const ZONED_EDIT_REACH_MM: i64 = LARGE_REACH_MM + LINE_TOLERANCE_MM;
+
+/// What the maker did, counted: the proof that its work follows the edit and rule 7's box, and
+/// the counts of round U1's cost probe.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ZonedCounters {
+    /// World cells whose curb was read (summed over the window's growths).
+    pub cells_read: u64,
+    /// Curb edges read (the edges of those cells' stretches).
+    pub curb_edges: u64,
+    /// Curb edges zoned with a land use, in whole or in part.
+    pub zoned_edges: u64,
+    /// Shapes laid (rule 4), the built parcels and taken land among them.
+    pub shapes: u64,
+    /// Overlays run.
+    pub overlays: u64,
+    /// Vertices given to those overlays.
+    pub overlay_vertices: u64,
+    /// Connected parts of the zoned land in the window (rule 6) before any is dropped.
+    pub parts: u64,
+    /// Parts dropped: no zoned curb and no built parcel on them, or no street edge.
+    pub dropped: u64,
+    /// Parts seen over the bound, whose land rule 7's fall-back parts at cell lines.
+    pub parted: u64,
+    /// The most outline vertices of a block made.
+    pub largest_outline: u64,
+    /// World cells in the window at its end.
+    pub window_cells: u64,
+    /// Cells of the fall-back's scope `Q`.
+    pub fall_back_cells: u64,
+    /// Standing entries in scope (blocks and defects).
+    pub in_scope: u64,
+    /// Blocks made by the window, kept or new.
+    pub made: u64,
+    /// Standing blocks made again the same and kept.
+    pub kept: u64,
+}
+
+/// The zoned blocks of open land, and the land that gave none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZonedBlocks {
+    /// The blocks, in the order of [`super::RoadBlocks`]: by the world place of their smallest
+    /// vertex, then their outlines. Each is `BlockLand::Large` of the cell that holds its
+    /// smallest vertex (a whole block) or of the cell that parted it (rule 7's fall-back), its
+    /// origin the corner of the cell of its smallest vertex.
+    pub blocks: Vec<RoadBlock>,
+    /// The keys of the blocks that rule 7's fall-back made, ascending: parts of zonings larger
+    /// than the bound, parted at world cell lines.
+    pub parted: Vec<u64>,
+    /// The land that gave no block, ordered as [`super::RoadBlocks`] orders it.
+    pub defects: Vec<Defect>,
+    /// What the maker did.
+    pub counters: ZonedCounters,
+}
+
+/// An edit as the window rule reads it (`E`): boxes that are grown by
+/// [`ZONED_EDIT_REACH_MM`], world cells that are not, or the whole world.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZonedEdit {
+    /// The box of every line a step adds or drops, of a built parcel or taken land placed or
+    /// released: world millimetres, `[least x, least z, greatest x, greatest z]`.
+    pub boxes: Vec<[i64; 4]>,
+    /// The world cells a road edit made again (every cell whose curb of open land or whose
+    /// closed rings can differ: the store's cells within `LARGE_REACH_MM` of the changed curb),
+    /// taken as they are.
+    pub cells: Vec<(i32, i32)>,
+    /// The whole world: a load, or the book from nothing.
+    pub world: bool,
+}
+
+impl ZonedEdit {
+    /// The whole world as the edit: the blocks from nothing.
+    pub fn world() -> ZonedEdit {
+        ZonedEdit {
+            world: true,
+            ..ZonedEdit::default()
+        }
+    }
+}
+
+/// What a standing open entry is to the window rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ZonedClass {
+    /// A zoning under the bound, made whole (rule 6); its entry's box is its zoning's.
+    Whole,
+    /// A block of rule 7's fall-back, of the world cell that parted it; its entry's box is its
+    /// own.
+    Parted {
+        /// The cell (`BlockLand::Large`'s).
+        cell: (i32, i32),
+    },
+}
+
+/// A standing open entry: a zoned block with what the window rule reads of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenBlock {
+    /// The block.
+    pub block: RoadBlock,
+    /// Whole or parted.
+    pub class: ZonedClass,
+    /// For a whole block, the fold of its sides' end keys before its tie rank (its key, but
+    /// where two blocks share it); 0 for a parted block.
+    pub base: u64,
+    /// The box the entry is listed by, world millimetres: its zoning's land for a whole block,
+    /// its own outline for a parted one.
+    pub zoning: [i64; 4],
+}
+
+/// Land in the window that gave no block, with what the window rule reads of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenDefect {
+    /// The defect.
+    pub defect: Defect,
+    /// Of a zoning under the bound (or a cell's land), or of a fall-back cell.
+    pub class: ZonedClass,
+    /// The box it is listed by: its zoning's, its cell's.
+    pub zoning: [i64; 4],
+}
+
+/// What one edit does to the standing open entries: the result of
+/// [`BlockStore::zoned_window`], put in place by [`OpenBlocks::apply`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZonedWindow {
+    /// The keys of the standing blocks in scope that are not made again the same, ascending.
+    pub drop: Vec<u64>,
+    /// The keys of the standing blocks in scope made again the same (key, block, class and
+    /// box), ascending: their cut stands.
+    pub keep: Vec<u64>,
+    /// The blocks made that do not stand, in ascending key order: each is cut by 20.3.
+    pub make: Vec<OpenBlock>,
+    /// The standing defects in scope, by their numbers in [`OpenBlocks`].
+    pub drop_defects: Vec<u64>,
+    /// The defects found in scope.
+    pub make_defects: Vec<OpenDefect>,
+    /// What the window did.
+    pub counters: ZonedCounters,
+}
+
+// What an entry of the cell list names: a block by its key, a defect by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Held {
+    Block(u64),
+    Defect(u64),
+}
+
+/// The standing open entries, as the window rule reads and updates them: the blocks by key,
+/// the defects by number, both listed per 512 m world cell by their boxes, and the whole
+/// blocks by their base keys. Kept between edits by its caller; nothing of it is saved.
+#[derive(Clone, Debug)]
+pub struct OpenBlocks {
+    blocks: BTreeMap<u64, OpenBlock>,
+    defects: BTreeMap<u64, OpenDefect>,
+    next_defect: u64,
+    by_cell: BTreeSet<(Cell, Held)>,
+    by_base: BTreeSet<(u64, u64)>,
+    world: super::WorldFrame,
+}
+
+impl BlockStore {
+    /// The zoned blocks of open land that `lines` and `built` give on the store's curb
+    /// (`docs/parcels.md` section 20.32, rules 3 to 7), made from nothing: the window rule
+    /// with the whole world as the edit and no standing entry. The store does not change.
+    /// `built` are the built parcels and taken land, in world millimetres, either way round:
+    /// each is zoned land of its own, and those in a closed block are taken out with it.
+    ///
+    /// Cost as [`Self::zoned_window`] states for the whole world: it reads the curb of the
+    /// cells the lines and the built polygons touch and of the cells round them.
+    pub fn zoned_blocks(&self, lines: &FrontageLines, built: &[Vec<Point>]) -> ZonedBlocks {
+        let world = *self.frame();
+        let by_cell = built_by_cell(&world, built);
+        let built_in = |b: [i64; 4]| built_meeting(&world, built, &by_cell, b);
+        let mut open = OpenBlocks::new(world);
+        let made = self.zoned_window(lines, &built_in, &open, &ZonedEdit::world());
+        let counters = made.counters;
+        open.apply(made);
+        ZonedBlocks {
+            counters,
+            ..open.zoned()
+        }
+    }
+
+    /// Test only: every zoned shape (rule 4) that `lines` and `built` lay on the store's curb,
+    /// world millimetres, ascending.
+    #[cfg(test)]
+    pub(crate) fn zoned_shapes(
+        &self,
+        lines: &FrontageLines,
+        built: &[Vec<Point>],
+    ) -> Vec<Vec<Point>> {
+        let world = *self.frame();
+        let by_cell = built_by_cell(&world, built);
+        let built_in = |b: [i64; 4]| built_meeting(&world, built, &by_cell, b);
+        let reads = Reads {
+            curb_of: &|c| self.held_curb(c),
+            rings_of: &|c| self.rings_in(c),
+            lines,
+            built: &built_in,
+            world: &world,
+        };
+        let mut cells: BTreeSet<Cell> = BTreeSet::new();
+        for line in lines.iter() {
+            cells.extend(lines.cells_of_line(line));
+        }
+        for polygon in built {
+            cells.extend(cells_of(&world, bounds_of(polygon), 0));
+        }
+        let window = land::grown_cells(&cells, 1);
+        let ground = land::Ground::new(
+            &reads,
+            &land::Inputs::of(&reads, &window),
+            &mut ZonedCounters::default(),
+        );
+        let mut shapes: Vec<Vec<Point>> = ground.shapes.into_iter().map(|(_, _, s)| s).collect();
+        shapes.sort_unstable();
+        shapes
+    }
+
+    /// Test only: the boxes of the edit's region `E'` for `edit`, world millimetres.
+    #[cfg(test)]
+    pub(crate) fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
+        let reads = Reads {
+            curb_of: &|c| self.held_curb(c),
+            rings_of: &|c| self.rings_in(c),
+            lines,
+            built: &|_| Vec::new(),
+            world: self.frame(),
+        };
+        window::region_boxes(&reads, edit)
+    }
+
+    /// Test only, `G`'s sufficiency (section 20.32, "Amendment: round SU2", "not settled"):
+    /// every `step`-th line of `lines` taken out in turn, each zoned shape laid with it and not
+    /// without it, or the other way, must have every vertex in the edit's region `E'` (the
+    /// line's box grown by [`ZONED_EDIT_REACH_MM`], and the curb edges that meets, whole,
+    /// grown by as much); panics where one does not. Returns the greatest distance of a
+    /// changed shape past its line's box, in millimetres, and how many changed shapes reached
+    /// past the line's box grown by `G` (those the edges' boxes hold).
+    #[cfg(test)]
+    pub(crate) fn zoned_reach_check(
+        &self,
+        lines: &FrontageLines,
+        built: &[Vec<Point>],
+        step: usize,
+    ) -> (i64, usize) {
+        let all = self.zoned_shapes(lines, built);
+        let (mut most, mut past_g) = (0, 0);
+        for line in lines.iter().step_by(step.max(1)) {
+            let mut without = lines.clone();
+            without.remove(line.id);
+            let less = self.zoned_shapes(&without, built);
+            let lb = bounds_of(&line.points);
+            let edit = ZonedEdit {
+                boxes: vec![lb],
+                ..ZonedEdit::default()
+            };
+            let region = self.zoned_region(lines, &edit);
+            let differ = (all.iter().filter(|s| less.binary_search(s).is_err()))
+                .chain(less.iter().filter(|s| all.binary_search(s).is_err()));
+            for shape in differ {
+                let b = bounds_of(shape);
+                let past = [lb[0] - b[0], lb[1] - b[1], b[2] - lb[2], b[3] - lb[3]];
+                let reach = past.into_iter().max().unwrap_or(0);
+                most = most.max(reach);
+                past_g += usize::from(reach > ZONED_EDIT_REACH_MM);
+                let held = |p: &Point| {
+                    (region.iter())
+                        .any(|r| r[0] <= p[0] && p[0] <= r[2] && r[1] <= p[1] && p[1] <= r[3])
+                };
+                assert!(
+                    shape.iter().all(held),
+                    "a shape of line {} reaches out of the edit's region ({reach} mm past its box)",
+                    line.id
+                );
+            }
+        }
+        (most, past_g)
+    }
+
+    /// The window rule (section 20.32, "Amendment: round SU2", item 1) for `edit` on the state
+    /// after it: the zoned land made again from `lines` and the built land `built` gives (the
+    /// built parcels and taken land whose boxes meet a box, world millimetres), cell by cell in
+    /// a window round the edit, grown only until rule 7's question is answered; the standing
+    /// entries `standing` in scope to drop or keep and the blocks to make. A pure function of
+    /// what it reads: the store's curb and rings by cell, the lines' and the built land's cell
+    /// lists, the standing entries' cell list.
+    ///
+    /// **Bound**, never the zoning or the city: the window is the cells within one of the
+    /// edit's boxes grown by [`ZONED_EDIT_REACH_MM`] (`E'`), grown across a cell line only
+    /// while a part that meets `E'` (or lays land round a fall-back cell) is under the bound and
+    /// open there, so within the bound's 1,024 m and two cells of `E'`; the fall-back's cells
+    /// `Q` lie within 1,024 m and two cells of `E'`. Per window: `Ground::new`'s bound on the
+    /// cells within three of it, rule 5 once per cell (`O(v log v)`), the join `O(V log V)`,
+    /// the labels and keys of the blocks made (`O(n E_8 + n^2)` each), the fall-back `O(v log
+    /// v)` per cell of `Q`, and `O(d log B)` for the `d` standing entries in scope. Cells,
+    /// parts and fall-back cells are worked in parallel (Rayon); the result does not depend on
+    /// the worker count, the order of the lines or the order of the edit's boxes.
+    pub fn zoned_window(
+        &self,
+        lines: &FrontageLines,
+        built: &dyn Fn([i64; 4]) -> Vec<Vec<Point>>,
+        standing: &OpenBlocks,
+        edit: &ZonedEdit,
+    ) -> ZonedWindow {
+        let reads = Reads {
+            curb_of: &|c| self.held_curb(c),
+            rings_of: &|c| self.rings_in(c),
+            lines,
+            built,
+            world: self.frame(),
+        };
+        window::window(&reads, standing, edit)
+    }
+}
+
+// The built polygons by the cells their boxes touch.
+fn built_by_cell(world: &super::WorldFrame, built: &[Vec<Point>]) -> BTreeMap<Cell, Vec<usize>> {
+    let mut by_cell: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
+    for (index, polygon) in built.iter().enumerate() {
+        for c in cells_of(world, bounds_of(polygon), 0) {
+            by_cell.entry(c).or_default().push(index);
+        }
+    }
+    by_cell
+}
+
+// The built polygons whose boxes meet `b`, through their cell list. `O(c log B + k)`.
+fn built_meeting(
+    world: &super::WorldFrame,
+    built: &[Vec<Point>],
+    by_cell: &BTreeMap<Cell, Vec<usize>>,
+    b: [i64; 4],
+) -> Vec<Vec<Point>> {
+    let mut found: Vec<usize> = (cells_of(world, b, 0))
+        .flat_map(|c| by_cell.get(&c).into_iter().flatten().copied())
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    (found.into_iter())
+        .filter(|&i| super::large::meets(&bounds_of(&built[i]), b))
+        .map(|i| built[i].clone())
+        .collect()
+}
