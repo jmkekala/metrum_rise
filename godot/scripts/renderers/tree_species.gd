@@ -17,7 +17,7 @@ const ROCK := 3
 const SPECIES_COUNT := 4
 # The bushes end with the garden members: GARDEN_FIRST_VARIANT plus GARDEN_MEMBERS' count
 # (garden_plant_test.gd checks it).
-const VARIANT_COUNTS := [12, 12, 24, 6]
+const VARIANT_COUNTS := [12, 12, 26, 6]
 # Variants the appearance seed may pick when no brush named one. Bush variants past these are
 # named yard plants, which the generator must never scatter through a forest.
 const SEED_VARIANT_COUNTS := [12, 12, 6, 6]
@@ -150,7 +150,8 @@ static var _hedge_run_sources: Array[StandardMaterial3D] = []
 # (and edits.rs's GARDEN_MEMBERS); garden_plant_test.gd checks the three agree.
 const GARDEN_MODEL_DIR := "res://assets/models/vegetation/garden/"
 const GARDEN_FIRST_VARIANT := 21
-const GARDEN_MEMBERS: Array[String] = ["punaherukka", "punaherukka_nuori", "omenapuu_vanha"]
+const GARDEN_MEMBERS: Array[String] = [
+	"punaherukka", "punaherukka_nuori", "omenapuu_vanha", "omenapuu_kalteva", "omenapuu_nuori"]
 # Screen pixels per radian at 1080p and the 75-degree field of view (vegetation.gd's 703.7 px/rad):
 # a plant `h` metres tall covers GARDEN_PX_PER_RAD * h / d pixels at `d` metres. The models'
 # switches are stated in these pixels.

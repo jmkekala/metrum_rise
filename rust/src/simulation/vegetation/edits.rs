@@ -89,11 +89,12 @@ pub const GARDEN_MEMBERS: &[GardenMember] = &[
         spacing_m: 0.750_45,
         reserved: false,
     },
+    // the young red currant (round V41c): stems 0.0081 m, spread 0.0835 m; crown 1.2339 x 1.1868 m
     GardenMember {
         name: "punaherukka_nuori",
-        clear_radius_m: 0.0,
-        spacing_m: 0.0,
-        reserved: true,
+        clear_radius_m: 0.0916,
+        spacing_m: 0.616_95,
+        reserved: false,
     },
     // the old apple tree (round V41c): one trunk of 0.2253 m, spread 0.2255 m; crown 5.2336 x
     // 5.3239 m
@@ -101,6 +102,23 @@ pub const GARDEN_MEMBERS: &[GardenMember] = &[
         name: "omenapuu_vanha",
         clear_radius_m: 0.4508,
         spacing_m: 2.661_95,
+        reserved: false,
+    },
+    // the leaning apple tree (round V41c): one trunk of 0.2137 m, spread 0.2169 m; crown 5.0673 x
+    // 4.9228 m, its centre 1.75 m off the trunk (the 15 degree lean): room and clearance stand on
+    // the trunk, as for every member
+    GardenMember {
+        name: "omenapuu_kalteva",
+        clear_radius_m: 0.4306,
+        spacing_m: 2.533_65,
+        reserved: false,
+    },
+    // the young apple tree (round V41c): one trunk of 0.13 m, spread 0.1301 m; crown 3.7544 x
+    // 3.7364 m
+    GardenMember {
+        name: "omenapuu_nuori",
+        clear_radius_m: 0.2601,
+        spacing_m: 1.877_2,
         reserved: false,
     },
 ];
@@ -504,10 +522,10 @@ mod garden_tests {
         }
         assert_eq!(VARIANT_COUNTS[2], GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8);
         assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT), None, "the last flower is no garden plant");
-        // the fixed slots (round V41c): the mature currant first, its young form reserved, the old
-        // apple tree third
+        // the fixed slots (round V41c): the currants first, mature then young, then the apple
+        // trees, old, leaning and young; every slot imported
         let slots: Vec<&str> = GARDEN_MEMBERS.iter().map(|m| m.name).collect();
-        assert_eq!(slots, ["punaherukka", "punaherukka_nuori", "omenapuu_vanha"]);
-        assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT + 2), None, "a reserved slot");
+        assert_eq!(slots, ["punaherukka", "punaherukka_nuori", "omenapuu_vanha", "omenapuu_kalteva", "omenapuu_nuori"]);
+        assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT + 2).map(|m| m.name), Some("punaherukka_nuori"));
     }
 }

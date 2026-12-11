@@ -470,9 +470,465 @@
    ]
   },
   {
+   "alpha_cutoff": 0.5,
+   "cells": [
+    {
+     "coverage": 0.2074,
+     "id": "shoot_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0822,
+      0.104,
+      0.0304
+     ],
+     "mip_coverage": [
+      0.2061,
+      0.2061,
+      0.2061,
+      0.2061,
+      0.2061,
+      0.2063,
+      0.207,
+      0.2031,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      0,
+      256,
+      256
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.2099,
+     "id": "shoot_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.1016,
+      0.1131,
+      0.027
+     ],
+     "mip_coverage": [
+      0.2085,
+      0.2085,
+      0.2085,
+      0.2085,
+      0.2086,
+      0.2087,
+      0.21,
+      0.2188,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      256,
+      0,
+      256,
+      256
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.1619,
+     "id": "shoot_c",
+     "material": "cutout",
+     "mean_rgb": [
+      0.1292,
+      0.1519,
+      0.0641
+     ],
+     "mip_coverage": [
+      0.1605,
+      0.1605,
+      0.1605,
+      0.1605,
+      0.1605,
+      0.1606,
+      0.1611,
+      0.1797,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      512,
+      0,
+      256,
+      256
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.1256,
+     "id": "shoot_d",
+     "material": "cutout",
+     "mean_rgb": [
+      0.068,
+      0.0917,
+      0.0259
+     ],
+     "mip_coverage": [
+      0.1247,
+      0.1247,
+      0.1247,
+      0.1247,
+      0.1247,
+      0.125,
+      0.126,
+      0.1328,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      768,
+      0,
+      256,
+      256
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.2442,
+     "id": "cluster_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0762,
+      0.0997,
+      0.0285
+     ],
+     "mip_coverage": [
+      0.243,
+      0.243,
+      0.243,
+      0.243,
+      0.243,
+      0.2431,
+      0.2431,
+      0.2465,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      256,
+      384,
+      384
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.2094,
+     "id": "far",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0625,
+      0.0659,
+      0.0194
+     ],
+     "mip_coverage": [
+      0.2058,
+      0.2058,
+      0.2058,
+      0.2058,
+      0.2057,
+      0.2058,
+      0.2061,
+      0.2188,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      768,
+      256,
+      256,
+      256
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 0.1568,
+     "id": "far_young",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0591,
+      0.0846,
+      0.0237
+     ],
+     "mip_coverage": [
+      0.1531,
+      0.1531,
+      0.1532,
+      0.1531,
+      0.1531,
+      0.1533,
+      0.1533,
+      0.168,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      768,
+      512,
+      256,
+      256
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 0.0778,
+     "id": "strig_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.3827,
+      0.019,
+      0.016
+     ],
+     "mip_coverage": [
+      0.077,
+      0.077,
+      0.077,
+      0.077,
+      0.077,
+      0.0775,
+      0.0859,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      640,
+      128,
+      192
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.0926,
+     "id": "strig_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.3659,
+      0.0212,
+      0.0165
+     ],
+     "mip_coverage": [
+      0.0911,
+      0.0911,
+      0.0911,
+      0.0911,
+      0.0911,
+      0.0918,
+      0.099,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      128,
+      640,
+      128,
+      192
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.096,
+     "id": "strig_d",
+     "material": "cutout",
+     "mean_rgb": [
+      0.3693,
+      0.0214,
+      0.0164
+     ],
+     "mip_coverage": [
+      0.0947,
+      0.0947,
+      0.0947,
+      0.0947,
+      0.0947,
+      0.0957,
+      0.099,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      0,
+      832,
+      128,
+      192
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.0541,
+     "id": "strig_e",
+     "material": "cutout",
+     "mean_rgb": [
+      0.3699,
+      0.0255,
+      0.0176
+     ],
+     "mip_coverage": [
+      0.0525,
+      0.0525,
+      0.0526,
+      0.0526,
+      0.0527,
+      0.0527,
+      0.0625,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      128,
+      832,
+      128,
+      192
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.0499,
+     "id": "strig_f",
+     "material": "cutout",
+     "mean_rgb": [
+      0.3793,
+      0.026,
+      0.0174
+     ],
+     "mip_coverage": [
+      0.0486,
+      0.0486,
+      0.0486,
+      0.0487,
+      0.0487,
+      0.0488,
+      0.0521,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      256,
+      832,
+      128,
+      192
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.1244,
+     "id": "cluster_c",
+     "material": "cutout",
+     "mean_rgb": [
+      0.063,
+      0.0818,
+      0.0214
+     ],
+     "mip_coverage": [
+      0.1237,
+      0.1237,
+      0.1237,
+      0.1237,
+      0.1237,
+      0.124,
+      0.1241,
+      0.1285,
+      0.1289,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      384,
+      640,
+      384,
+      384
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.1383,
+     "id": "shoot_e",
+     "material": "cutout",
+     "mean_rgb": [
+      0.064,
+      0.0867,
+      0.019
+     ],
+     "mip_coverage": [
+      0.1376,
+      0.1376,
+      0.1376,
+      0.1376,
+      0.1376,
+      0.1377,
+      0.1377,
+      0.1484,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      768,
+      768,
+      256,
+      256
+     ],
+     "role": "leaf"
+    }
+   ],
+   "crown": {
+    "base_y_m": 0.2847,
+    "centre": [
+     0.0454,
+     0.7302,
+     0.0708
+    ],
+    "width_x_m": 1.2339,
+    "width_z_m": 1.1868
+   },
    "family": "punaherukka",
+   "height_m": 1.1758,
+   "kind": "shrub",
    "name": "punaherukka_nuori",
-   "reserved": true
+   "stem": {
+    "count": 11,
+    "radius_m": 0.0081,
+    "spread_radius_m": 0.0835
+   },
+   "tiers": [
+    {
+     "file": "punaherukka_nuori_lod0.glb",
+     "switch_px": null,
+     "triangles": 820
+    },
+    {
+     "file": "punaherukka_nuori_lod1.glb",
+     "switch_px": 150,
+     "triangles": 352
+    },
+    {
+     "file": "punaherukka_nuori_lod2.glb",
+     "switch_px": 50,
+     "triangles": 20
+    }
+   ]
   },
   {
    "alpha_cutoff": 0.5,
@@ -803,6 +1259,674 @@
     },
     {
      "file": "omenapuu_vanha_lod3.glb",
+     "switch_px": 12,
+     "triangles": 24
+    }
+   ]
+  },
+  {
+   "alpha_cutoff": 0.5,
+   "cells": [
+    {
+     "coverage": 0.3283,
+     "id": "leaf_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0427,
+      0.0813,
+      0.0187
+     ],
+     "mip_coverage": [
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3275,
+      0.3316,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.3014,
+     "id": "leaf_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.043,
+      0.0786,
+      0.0218
+     ],
+     "mip_coverage": [
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3006,
+      0.3021,
+      0.3125,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      336,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.2835,
+     "id": "leaf_c",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0701,
+      0.1009,
+      0.0263
+     ],
+     "mip_coverage": [
+      0.2826,
+      0.2826,
+      0.2826,
+      0.2826,
+      0.2827,
+      0.2827,
+      0.2819,
+      0.2812,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      664,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.5705,
+     "id": "cluster_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0501,
+      0.0867,
+      0.0269
+     ],
+     "mip_coverage": [
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5693,
+      0.5694,
+      0.5703,
+      0.625,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      336,
+      368,
+      368
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.5411,
+     "id": "cluster_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0512,
+      0.0853,
+      0.0222
+     ],
+     "mip_coverage": [
+      0.54,
+      0.54,
+      0.54,
+      0.54,
+      0.5401,
+      0.54,
+      0.5404,
+      0.5521,
+      0.5117,
+      0.0,
+      1.0
+     ],
+     "rect_px": [
+      384,
+      336,
+      368,
+      368
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.29,
+     "id": "leaf_sprout",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0663,
+      0.1116,
+      0.0319
+     ],
+     "mip_coverage": [
+      0.2877,
+      0.2877,
+      0.2877,
+      0.2877,
+      0.2876,
+      0.2878,
+      0.2917,
+      0.3125,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      760,
+      336,
+      96,
+      360
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.3914,
+     "id": "fruit_pale",
+     "material": "cutout",
+     "mean_rgb": [
+      0.2439,
+      0.2716,
+      0.1032
+     ],
+     "mip_coverage": [
+      0.39,
+      0.39,
+      0.39,
+      0.39,
+      0.39,
+      0.3906,
+      0.3924,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      864,
+      336,
+      152,
+      152
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.2762,
+     "id": "far_dome",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0318,
+      0.0503,
+      0.0174
+     ],
+     "mip_coverage": [
+      0.2715,
+      0.2715,
+      0.2715,
+      0.2715,
+      0.2716,
+      0.2713,
+      0.2719,
+      0.2734,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      712,
+      352,
+      304
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 0.4034,
+     "id": "far_top",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0303,
+      0.0535,
+      0.0155
+     ],
+     "mip_coverage": [
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.4025,
+      0.418,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      728,
+      712,
+      288,
+      288
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 1.0,
+     "id": "apple_pale",
+     "material": "opaque",
+     "mean_rgb": [
+      0.4062,
+      0.4211,
+      0.1607
+     ],
+     "mip_coverage": [],
+     "rect_px": [
+      600,
+      144,
+      128,
+      64
+     ],
+     "role": "fruit"
+    }
+   ],
+   "crown": {
+    "base_y_m": 1.0527,
+    "centre": [
+     -0.9772,
+     2.5273,
+     1.4482
+    ],
+    "width_x_m": 5.0673,
+    "width_z_m": 4.9228
+   },
+   "family": "omenapuu",
+   "height_m": 4.0019,
+   "kind": "tree",
+   "name": "omenapuu_kalteva",
+   "stem": {
+    "count": 1,
+    "radius_m": 0.2137,
+    "spread_radius_m": 0.2169
+   },
+   "tiers": [
+    {
+     "file": "omenapuu_kalteva_lod0.glb",
+     "switch_px": null,
+     "triangles": 3192
+    },
+    {
+     "file": "omenapuu_kalteva_lod1.glb",
+     "switch_px": 150,
+     "triangles": 1152
+    },
+    {
+     "file": "omenapuu_kalteva_lod2.glb",
+     "switch_px": 50,
+     "triangles": 234
+    },
+    {
+     "file": "omenapuu_kalteva_lod3.glb",
+     "switch_px": 12,
+     "triangles": 24
+    }
+   ]
+  },
+  {
+   "alpha_cutoff": 0.5,
+   "cells": [
+    {
+     "coverage": 0.3283,
+     "id": "leaf_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0427,
+      0.0813,
+      0.0187
+     ],
+     "mip_coverage": [
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3273,
+      0.3275,
+      0.3316,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.3014,
+     "id": "leaf_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.043,
+      0.0786,
+      0.0218
+     ],
+     "mip_coverage": [
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3003,
+      0.3006,
+      0.3021,
+      0.3125,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      336,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.2835,
+     "id": "leaf_c",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0701,
+      0.1009,
+      0.0263
+     ],
+     "mip_coverage": [
+      0.2826,
+      0.2826,
+      0.2826,
+      0.2826,
+      0.2827,
+      0.2827,
+      0.2819,
+      0.2812,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      664,
+      8,
+      320,
+      320
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.5705,
+     "id": "cluster_a",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0501,
+      0.0867,
+      0.0269
+     ],
+     "mip_coverage": [
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5694,
+      0.5693,
+      0.5694,
+      0.5703,
+      0.625,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      336,
+      368,
+      368
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.5411,
+     "id": "cluster_b",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0512,
+      0.0853,
+      0.0222
+     ],
+     "mip_coverage": [
+      0.54,
+      0.54,
+      0.54,
+      0.54,
+      0.5401,
+      0.54,
+      0.5404,
+      0.5521,
+      0.5117,
+      0.0,
+      1.0
+     ],
+     "rect_px": [
+      384,
+      336,
+      368,
+      368
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.29,
+     "id": "leaf_sprout",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0663,
+      0.1116,
+      0.0319
+     ],
+     "mip_coverage": [
+      0.2877,
+      0.2877,
+      0.2877,
+      0.2877,
+      0.2876,
+      0.2878,
+      0.2917,
+      0.3125,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      760,
+      336,
+      96,
+      360
+     ],
+     "role": "leaf"
+    },
+    {
+     "coverage": 0.386,
+     "id": "fruit_red",
+     "material": "cutout",
+     "mean_rgb": [
+      0.1884,
+      0.1279,
+      0.0399
+     ],
+     "mip_coverage": [
+      0.3842,
+      0.3842,
+      0.3842,
+      0.3842,
+      0.3843,
+      0.3844,
+      0.3854,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      864,
+      496,
+      152,
+      152
+     ],
+     "role": "fruit"
+    },
+    {
+     "coverage": 0.2762,
+     "id": "far_dome",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0318,
+      0.0503,
+      0.0174
+     ],
+     "mip_coverage": [
+      0.2715,
+      0.2715,
+      0.2715,
+      0.2715,
+      0.2716,
+      0.2713,
+      0.2719,
+      0.2734,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      8,
+      712,
+      352,
+      304
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 0.4034,
+     "id": "far_top",
+     "material": "cutout",
+     "mean_rgb": [
+      0.0303,
+      0.0535,
+      0.0155
+     ],
+     "mip_coverage": [
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.3997,
+      0.4025,
+      0.418,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rect_px": [
+      728,
+      712,
+      288,
+      288
+     ],
+     "role": "far"
+    },
+    {
+     "coverage": 1.0,
+     "id": "apple_red",
+     "material": "opaque",
+     "mean_rgb": [
+      0.3114,
+      0.1402,
+      0.0428
+     ],
+     "mip_coverage": [],
+     "rect_px": [
+      744,
+      144,
+      128,
+      64
+     ],
+     "role": "fruit"
+    }
+   ],
+   "crown": {
+    "base_y_m": 1.1557,
+    "centre": [
+     -0.0969,
+     2.3278,
+     -0.0407
+    ],
+    "width_x_m": 3.7544,
+    "width_z_m": 3.7364
+   },
+   "family": "omenapuu",
+   "height_m": 3.4999,
+   "kind": "tree",
+   "name": "omenapuu_nuori",
+   "stem": {
+    "count": 1,
+    "radius_m": 0.13,
+    "spread_radius_m": 0.1301
+   },
+   "tiers": [
+    {
+     "file": "omenapuu_nuori_lod0.glb",
+     "switch_px": null,
+     "triangles": 3460
+    },
+    {
+     "file": "omenapuu_nuori_lod1.glb",
+     "switch_px": 150,
+     "triangles": 992
+    },
+    {
+     "file": "omenapuu_nuori_lod2.glb",
+     "switch_px": 50,
+     "triangles": 246
+    },
+    {
+     "file": "omenapuu_nuori_lod3.glb",
      "switch_px": 12,
      "triangles": 24
     }

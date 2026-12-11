@@ -543,21 +543,38 @@ fn a_row_off_a_street_edge_keeps_clear_of_its_hedge() {
     assert!(houses[1] > 1_000 && moved[1] > 0 && overlaps_before[1] > 0);
 }
 
-/// Item 4 (round V41c): the old apple tree's real crown (`omenapuu_vanha`, 5.32 m across at
-/// scale 1, so a radius of 2.66 m, 2.93 m at the planting's greatest scale of 1.10) against the
-/// plan's distances on the sweep (the planting accepting every place): houses whose two apple
-/// trees' crowns overlap, whose apple crown reaches over the building's box, over the parcel's
-/// edge (a neighbour's land or the street) or over a currant bush's crown, with the greatest
-/// overlap of each, at scale 1 and at 1.10. Counts only, for review: no distance changes.
+/// Item 4 (round V41c): each apple tree's real crown (garden.json's: the old tree 5.32 m across,
+/// the leaning 5.07 m, the young 3.75 m; a radius of half that at scale 1, 1.10 times it at the
+/// planting's greatest scale) against the plan's distances on the sweep (the planting accepting
+/// every place), as if every apple tree were that member: houses whose two apple trees' crowns
+/// overlap, whose apple crown reaches over the building's box, over the parcel's edge (a
+/// neighbour's land or the street) or over a currant bush's crown (the mature bush's), with the
+/// greatest overlap of each, at scale 1 and at 1.10. The leaning tree's crown stands 1.75 m off
+/// its trunk, which the room and the plan's distances stand on: it is counted on its trunk and
+/// at its reach (the radius plus that offset, the crown leaning towards the neighbour). And the
+/// members the planting's draws name on the sweep (`yard_planting.rs`' shares: an apple tree's
+/// draw of 100, the old tree below 50, the leaning below 75, the young above; a row's of 4, the
+/// young bush at 3). Counts only, for review: no distance changes.
 #[test]
 fn the_apple_trees_real_crown_against_the_plans_distances() {
-    use crate::simulation::vegetation::edits::garden_variant;
-    let crown = f64::from(garden_variant("omenapuu_vanha").expect("imported").1.spacing_m) * 1000.0;
-    let bush = f64::from(garden_variant("punaherukka").expect("imported").1.spacing_m) * 1000.0;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/assets/models/vegetation/garden/garden.json");
+    let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let facts = |name: &str| {
+        let member = document["members"].as_array().unwrap().iter().find(|m| m["name"] == name).unwrap();
+        let crown = &member["crown"];
+        let at = |k: &str| crown[k].as_f64().unwrap();
+        let centre = |i: usize| crown["centre"][i].as_f64().unwrap();
+        (at("width_x_m").max(at("width_z_m")) * 500.0, centre(0).hypot(centre(2)) * 1000.0)
+    };
+    let (bush, _) = facts("punaherukka");
+    let (leaning, offset) = facts("omenapuu_kalteva");
+    // the crowns' radii, mm: the old tree, the leaning on its trunk and at its reach, the young
+    let crowns = [facts("omenapuu_vanha").0, leaning, leaning + offset, facts("omenapuu_nuori").0];
     let mut scratch = YardScratch::default();
-    // per scale: [apples apart, over the building, over an edge, over a bush]: houses, greatest mm
-    let mut found = [[(0usize, 0f64); 4]; 2];
-    let mut houses_with_apples = 0;
+    // per crown, per scale: [apples apart, over the building, over an edge, over a bush]: houses,
+    // greatest mm
+    let mut found = [[[(0usize, 0f64); 4]; 2]; 4];
+    let (mut houses_with_apples, mut apples_by_member, mut rows_by_member) = (0, [0usize; 3], [0usize; 2]);
     for row in super::super::tests::PACK {
         for (w, d) in [
             (24_000, 40_000),
@@ -573,6 +590,16 @@ fn the_apple_trees_real_crown_against_the_plans_distances() {
                     let form = PlotForm::of_index(i);
                     let (props, plan) = garden_of(&plots, &world, &saved, form, &mut scratch, |_, _, _| Ok(()));
                     let inputs = GardenInputs::of(&scratch, plots.layout(form).building(), &props, &saved, form.byte());
+                    if plan.plants[3].is_some() {
+                        rows_by_member[usize::from(row_pick(inputs.value) % 4 == 3)] += 1;
+                    }
+                    for g in plan.plants[1..3].iter().flatten() {
+                        apples_by_member[match g.pick % 100 {
+                            0..50 => 0,
+                            50..75 => 1,
+                            _ => 2,
+                        }] += 1;
+                    }
                     let apples: Vec<[f64; 2]> = (plan.plants[1..3].iter().flatten())
                         .map(|g| [g.at[0] as f64, g.at[1] as f64])
                         .collect();
@@ -593,27 +620,29 @@ fn the_apple_trees_real_crown_against_the_plans_distances() {
                         let db = (r[1] as f64 - p[1]).max(p[1] - r[3] as f64).max(0.0);
                         da.hypot(db)
                     };
-                    for (s, scale) in [1.0, 1.10].into_iter().enumerate() {
-                        let c = crown * scale;
-                        let mut over = [0f64; 4];
-                        if let [a, b] = apples[..] {
-                            over[0] = 2.0 * c - (a[0] - b[0]).hypot(a[1] - b[1]);
-                        }
-                        for a in &apples {
-                            over[1] = over[1].max(c - to_box(*a));
-                            let edge = (0..n)
-                                .map(|k| to_segment(*a, f(inputs.polygon[k]), f(inputs.polygon[(k + 1) % n])))
-                                .fold(f64::MAX, f64::min);
-                            over[2] = over[2].max(c - edge);
-                            for g in plan.plants[3..].iter().flatten() {
-                                let d = (a[0] - g.at[0] as f64).hypot(a[1] - g.at[1] as f64);
-                                over[3] = over[3].max(c + bush - d);
+                    for (m, crown) in crowns.into_iter().enumerate() {
+                        for (s, scale) in [1.0, 1.10].into_iter().enumerate() {
+                            let c = crown * scale;
+                            let mut over = [0f64; 4];
+                            if let [a, b] = apples[..] {
+                                over[0] = 2.0 * c - (a[0] - b[0]).hypot(a[1] - b[1]);
                             }
-                        }
-                        for (k, o) in over.into_iter().enumerate() {
-                            if o > 0.0 {
-                                found[s][k].0 += 1;
-                                found[s][k].1 = found[s][k].1.max(o);
+                            for a in &apples {
+                                over[1] = over[1].max(c - to_box(*a));
+                                let edge = (0..n)
+                                    .map(|k| to_segment(*a, f(inputs.polygon[k]), f(inputs.polygon[(k + 1) % n])))
+                                    .fold(f64::MAX, f64::min);
+                                over[2] = over[2].max(c - edge);
+                                for g in plan.plants[3..].iter().flatten() {
+                                    let d = (a[0] - g.at[0] as f64).hypot(a[1] - g.at[1] as f64);
+                                    over[3] = over[3].max(c + bush - d);
+                                }
+                            }
+                            for (k, o) in over.into_iter().enumerate() {
+                                if o > 0.0 {
+                                    found[m][s][k].0 += 1;
+                                    found[m][s][k].1 = found[m][s][k].1.max(o);
+                                }
                             }
                         }
                     }
@@ -621,11 +650,17 @@ fn the_apple_trees_real_crown_against_the_plans_distances() {
             }
         }
     }
+    for (m, name) in ["old", "leaning on its trunk", "leaning at its reach", "young"].into_iter().enumerate() {
+        eprintln!(
+            "V41C {name} apple crown {:.0} mm on {houses_with_apples} houses with apple trees: (houses, \
+             greatest mm) two crowns, over the building's box, over the parcel's edge, over a bush: \
+             scale 1 {:?}, scale 1.10 {:?}",
+            crowns[m], found[m][0], found[m][1]
+        );
+    }
     eprintln!(
-        "V41C apple crown {crown:.0} mm on {houses_with_apples} houses with apple trees: (houses, \
-         greatest mm) two crowns, over the building's box, over the parcel's edge, over a bush: \
-         scale 1 {:?}, scale 1.10 {:?}",
-        found[0], found[1]
+        "V41C members by the draws on the sweep: apple trees old, leaning, young {apples_by_member:?}; \
+         rows mature, young {rows_by_member:?}"
     );
     assert!(houses_with_apples > 0);
 }

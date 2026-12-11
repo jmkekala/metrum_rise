@@ -1348,12 +1348,14 @@ models repository's `CLAUDE.md`, "Vegetation" (its commit `125ab88` is the one r
 This section owns the game's side of it. Round V41a (2026-12-10) built the consumer on a
 synthetic family. Round V41c (2026-12-11) imported the first real members, the mature red
 currant `punaherukka` (models repository `4445895`) and the old apple tree `omenapuu_vanha`
-(`9e4e328`), and the house gardens of `PARCEL-13` plant them ([`parcels.md`
+(`9e4e328`), then the young currant `punaherukka_nuori` (`80a5bbe`, sidecar `a7a6a62`) and the
+apple trees `omenapuu_kalteva` (`073ac18`, `5ef584c`) and `omenapuu_nuori` (`f38c38e`,
+`1d5e243`), and the house gardens of `PARCEL-13` plant them ([`parcels.md`
 21.35](parcels.md#2135-as-built-round-v41c)). The forest's models, shaders, impostors, ranges and
 products are unchanged (the product goldens pass unedited; the stream layer's command digest
-moved only by the mesh numbering: the bush buckets grew from 21 to 24, so the rocks', the
-impostor's and the hedge runs' mesh indices are 9 higher, and with the bush count set back to 21
-the scripted sequence gives the old digest).
+moved only by the mesh numbering: the bush buckets grew from 21 to 26, so the rocks', the
+impostor's and the hedge runs' mesh indices are higher, and with the bush count set back the
+scripted sequence gives the earlier digests).
 
 **Converter.** `tools/prepare_garden_models.py <models root> <member>...` checks each member's
 `export/` against the contract and refuses a breach with its clause: two material slots named
@@ -1385,8 +1387,9 @@ four, each tier's cards a flat colour of their own) that `tools/test_prepare_gar
 and the Godot test read from `godot/tests/fixtures/garden/`.
 
 **Catalogue.** Garden members are bush variants from 21 (`GARDEN_FIRST_VARIANT`), after the
-flowers, in `garden.json`'s slot order (since round V41c: 21 `punaherukka`, 22 `punaherukka_nuori`
-reserved, 23 `omenapuu_vanha`; stored pins one more; `VARIANT_COUNTS[2]` 24): `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
+flowers, in `garden.json`'s slot order (since round V41c: 21 `punaherukka`, 22 `punaherukka_nuori`,
+23 `omenapuu_vanha`, 24 `omenapuu_kalteva`, 25 `omenapuu_nuori`; stored pins one more;
+`VARIANT_COUNTS[2]` 26): `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
 (with each member's clearance and spacing from its sidecar's `stem` and `crown`, and a reserved
 slot marked) and the bush variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
 check they agree. Each member's tiers are merged into one mesh of two surfaces (opaque, cutout),
@@ -1399,13 +1402,18 @@ fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and
 
 **Members as imported** (round V41c, from the sidecars and the converted files, every file
 checked against its sidecar's hash, zero refusals; a second conversion, the members named in the
-other order, gave the same 29 files byte for byte):
+other order, gave the same 29 files byte for byte; the last three, imported after the round's
+audit, the same: a second conversion gave the whole folder byte for byte, and they share their
+family's maps, whose cutout DDS gained the cells the new members use: `cluster_c` and
+`far_young` for the currants, `fruit_pale` for the apple trees):
 
 | Member (slot) | Height | Crown | Stems | Triangles a tier | Takes over at | Reach / last drawn | Merged mesh |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `punaherukka` (0, shrub) | 1.341 m | 1.416 x 1.501 m from 0.26 m | 14 of 0.0106 m, spread 0.106 m | 1,490 / 398 / 24 | 6.29, 18.87 m (150, 50 px) | 22.65 m / 420 m | 3,131 vertices, 1,912 triangles, about 187 kB |
-| `punaherukka_nuori` (1) | reserved | | | | | | none |
+| `punaherukka_nuori` (1, shrub) | 1.176 m | 1.234 x 1.187 m from 0.28 m | 11 of 0.0081 m, spread 0.084 m | 820 / 352 / 20 | 5.52, 16.55 m (150, 50 px) | 19.86 m / 420 m | 1,930 vertices, 1,192 triangles, about 115 kB |
 | `omenapuu_vanha` (2, tree) | 4.312 m | 5.234 x 5.324 m from 1.18 m | 1 of 0.225 m, spread 0.226 m | 3,446 / 1,004 / 246 / 24 | 20.23, 60.68, 252.84 m (150, 50, 12 px) | 303.41 m / 420 m | 7,140 vertices, 4,720 triangles, about 428 kB |
+| `omenapuu_kalteva` (3, tree) | 4.002 m | 5.067 x 4.923 m from 1.05 m, its centre 1.75 m off the trunk (a 15 degree lean) | 1 of 0.214 m, spread 0.217 m | 3,192 / 1,152 / 234 / 24 | 18.77, 56.32, 234.68 m | 281.61 m / 420 m | 6,978 vertices, 4,602 triangles, about 418 kB |
+| `omenapuu_nuori` (4, tree) | 3.500 m | 3.754 x 3.736 m from 1.16 m | 1 of 0.130 m, spread 0.130 m | 3,460 / 992 / 246 / 24 | 16.42, 49.26, 205.24 m | 246.29 m / 420 m | 7,063 vertices, 4,722 triangles, about 424 kB |
 
 The last tier of each hands over at 350 m and is last drawn at 420 m, the fine tier's end (round
 V41b's far tier is not built: an apple tree past 420 m is not drawn). Both cut at 0.5. The
@@ -1428,7 +1436,14 @@ a tier the plant draws no pixel of collapses to the plant's origin. The shadow p
 opaque wood draw whole the tier holding threshold 0.5, so the wood stays on the opaque path. The
 lighting is `standard_light.gdshaderinc` (cloud shadow) with its backlight branch, which only an
 includer defining `STANDARD_LIGHT_BACKLIGHT` compiles (the garden include alone); the backlight
-is `vegetation_backlight` per texel. Wind: the shared sway of `vegetation_wind.gdshaderinc`
+is `vegetation_backlight` per texel. The view-dependent terms, the sky's reflection
+(`RADIANCE`'s alpha) and the sun's highlight (the include's `STANDARD_LIGHT_SPECULAR_SCALE` hook,
+which no other includer defines), both from the material's one `specular` (0.5), keep `smoothstep(0, 0.6, N.V)` times the crown occlusion
+(`COLOR_0`'s grey) squared: a card carries its crown's outward normal on both faces, so a face
+the camera sees can hold a normal turned from it or grazing it, where the engine's Fresnel made
+the dark leaves blue-grey (round V41c's audit, [`parcels.md`
+21.35](parcels.md#2135-as-built-round-v41c)); 0.6 is where Schlick's `(1 - N.V)^5` passes 1 %, and
+the squared grey stands for the sky an inner leaf does not see. Wind: the shared sway of `vegetation_wind.gdshaderinc`
 (`vegetation_wind_offset`, the same phase, gust and screen gate as the trees beside it) at the
 vertex's `COLOR_0.a`, plus a branch term of 0.06 m times `COLOR_0.a` at the sway's own frequency
 shifted by `TEXCOORD_1.x` turns, across the wind, and a flutter of 0.015 m times `TEXCOORD_1.y`
@@ -1449,8 +1464,9 @@ and products are as before. Coarse patches draw no garden plant.
 class's ordinal salts the generator's proposals): its spacing to its own class is half its crown's
 wider width, and its authored site clears its stems' disc (spread plus one stem radius) with the
 yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets:
-26 the red currant, 27 the old apple tree (scale 0.90 to 1.10, accept 0.15 and 0.36), not yet in
-the vegetation tool's menu (its options need their baked pictures). A reserved slot names no
+26 the red currant, 27 the old apple tree, 28 the young currant, 29 the leaning apple tree, 30
+the young apple tree (scale 0.90 to 1.10, accept 0.15 for a currant and 0.36 for an apple tree),
+not yet in the vegetation tool's menu (its options need their baked pictures). A reserved slot names no
 member (`garden_member` is `None` for it): nothing plants it, and its meshes have no surface, so
 it draws nothing and costs no draw.
 
@@ -1500,7 +1516,12 @@ wind moving the plant; with `METRUM_GARDEN_STILLS` naming a folder it keeps the 
 25.8, 322 and 365 m; since round V41c also each imported member: each tier drawn alone in its
 own band against that tier drawn by itself, at most 1 % of the plant's pixels differing (0 % on
 both members), the far mesh drawing the same past the reach, nothing at its range plus 10 m, and a
-reserved slot drawing nothing); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
+reserved slot drawing nothing; and each member's colour at `LOD0` in the game's 11:00 daylight
+(`DayCycle`'s palette, the hemisphere sky) from the sun's side and against it: the mean of the
+plant's pixels green-dominant, its hue within 25 degrees of the leaf cells' `mean_rgb`, and the
+specular terms turning at most 0.10 of its pixels blue-grey beyond the same view drawn with the
+material's `specular` at zero (the defect: 0.22 to 0.52; the fix: 0.003 to 0.078); the fixture
+family cannot take this check, its cards being flat red, green, blue and yellow by tier); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
 variant's own range and box, the far mesh past the reach and the merged within, as the camera
 travels) and `edits.rs` `garden_members_mirror_garden_json` (with the reserved slots and the
 pins). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.

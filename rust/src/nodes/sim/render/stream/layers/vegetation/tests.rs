@@ -292,8 +292,9 @@ fn a_scripted_sequence_draws_one_version_and_its_command_digest_is_pinned() {
 // changes the uploaded transforms and bounds of trees above their knees. Round V41c (`VEG-41`)
 // re-pinned it: the garden members' bush buckets grew from 21 to 24, so the rocks' near meshes,
 // the impostor and the hedge runs register 9 places later and the same commands name them so
-// (with the bush count set back to 21 the sequence gives `0xd873186234cc4ec9` unedited).
-const GOLDEN_DIGEST: u64 = 0x2a6f_0d95_7099_e9f8;
+// (with the bush count set back to 21 the sequence gives `0xd873186234cc4ec9` unedited). The
+// round's last three members took them to 26 (with 24 the sequence gives `0x2a6f0d957099e9f8`).
+const GOLDEN_DIGEST: u64 = 0x3812_5340_6b7d_fc6f;
 
 #[test]
 fn installs_take_class_then_distance_then_key_order_within_the_budget() {

@@ -530,9 +530,8 @@ mod tests {
     /// Round V41c, item 3: the members a garden kind plants by its draw. With every member
     /// imported, a currant row is the mature bush 3 draws in 4 and the young 1, an apple tree the
     /// old 50 in 100, the leaning 25, the young 25; a member not imported falls to its family's
-    /// default; the default not imported, the kind plants nothing. With the members as imported
-    /// today (the mature currant, the old apple tree) every row is mature and every apple tree
-    /// old, and an import of the young currant alone (its slot made real) brings it in.
+    /// default; the default not imported, the kind plants nothing. Every member is imported today,
+    /// each at its slot's pin.
     #[test]
     fn a_garden_kind_plants_its_members_by_their_shares() {
         let share = |members: &[(&'static str, u32)], draws: u32, imported: &dyn Fn(&str) -> Option<u8>| {
@@ -552,21 +551,22 @@ mod tests {
         let no_default = |name: &str| all(name).filter(|_| name != "omenapuu_vanha");
         assert_eq!(share(APPLE_MEMBERS, 100, &no_default), [(None, 50), (Some(4), 25), (Some(5), 25)]);
         assert_eq!(share(CURRANT_MEMBERS, 4, &|_: &str| None), [(None, 4)]);
-        // today's members: the mature currant in slot 0, the old apple tree in slot 2
+        // today's members: the currants in slots 0 and 1, the apple trees in slots 2 to 4
         let first = crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT + 1;
-        assert_eq!(share(CURRANT_MEMBERS, 4, &imported_pin), [(Some(first), 4)]);
-        assert_eq!(share(APPLE_MEMBERS, 100, &imported_pin), [(Some(first + 2), 100)]);
-        // an import of the young currant makes its reserved slot real: it joins by its slot
-        let young = |name: &str| imported_pin(name).or((name == "punaherukka_nuori").then_some(first + 1));
-        assert_eq!(share(CURRANT_MEMBERS, 4, &young), [(Some(first), 3), (Some(first + 1), 1)]);
-        // the form: a whole turn of the props' 24, a scale of 0.90 to 1.10, the room its crown
-        for pick in [0u32, 0x00FF_FF00, u32::MAX] {
+        assert_eq!(share(CURRANT_MEMBERS, 4, &imported_pin), [(Some(first), 3), (Some(first + 1), 1)]);
+        assert_eq!(
+            share(APPLE_MEMBERS, 100, &imported_pin),
+            [(Some(first + 2), 50), (Some(first + 3), 25), (Some(first + 4), 25)]
+        );
+        // the form: a whole turn of the props' 24, a scale of 0.90 to 1.10, the room its crown;
+        // row 0 is a mature currant, and the picks' draws of 100 (0, 60, 95) name each apple tree
+        for (pick, tree) in [(0u32, first + 2), (0x00FF_FF00, first + 3), (u32::MAX, first + 4)] {
             let (plant, room) = garden_form(GardenKind::Currant, pick, 0, 1.0, 2.0).unwrap();
             assert_eq!(plant.variant, first);
             assert!((0.899..=1.101).contains(&plant.scale), "{}", plant.scale);
             assert_eq!(room, garden_member(2, first).unwrap().spacing_m * plant.scale);
             let (apple, _) = garden_form(GardenKind::Apple, pick, 0, 1.0, 2.0).unwrap();
-            assert_eq!(apple.variant, first + 2);
+            assert_eq!(apple.variant, tree);
         }
     }
 

@@ -61,11 +61,14 @@ pub(crate) fn hedge_index(species: u8, variant: u8) -> Option<u8> {
 // A yard shrub is planted near its authored size; the generator's band would span a lilac
 // from 2.6 m to 4.7 m tall before the renderer's own spread.
 const SHRUB_SCALE: (f32, f32) = (0.85, 1.10);
-// Garden members (`VEG-41`, round V41c) by their slot from GARDEN_FIRST_VARIANT: the mature red
-// currant in slot 0, the old apple tree in slot 2 (slot 1, the young currant, is reserved); each
-// planted at 0.90 to 1.10 of its authored size, as the garden planting plants it.
+// Garden members (`VEG-41`, round V41c) by their slot from GARDEN_FIRST_VARIANT: the red currants,
+// mature and young, in slots 0 and 1, the apple trees, old, leaning and young, in slots 2 to 4;
+// each planted at 0.90 to 1.10 of its authored size, as the garden planting plants it.
 const RED_CURRANT: &[u8] = &[GARDEN_FIRST_VARIANT];
+const YOUNG_RED_CURRANT: &[u8] = &[GARDEN_FIRST_VARIANT + 1];
 const OLD_APPLE_TREE: &[u8] = &[GARDEN_FIRST_VARIANT + 2];
+const LEANING_APPLE_TREE: &[u8] = &[GARDEN_FIRST_VARIANT + 3];
+const YOUNG_APPLE_TREE: &[u8] = &[GARDEN_FIRST_VARIANT + 4];
 const GARDEN_SCALE: (f32, f32) = (0.90, 1.10);
 
 /// One weighted choice inside a preset's mix.
@@ -388,8 +391,9 @@ pub(super) const PRESETS: &[BrushPreset] = &[
             variants: SUMMER_FLOWERS,
         }],
     },
-    // 26 Red currant, 27 Old apple tree: the garden members imported (round V41c), each its own
-    // preset after the existing ones, so no preset's ordinal moves.
+    // 26 Red currant, 27 Old apple tree, 28 Young red currant, 29 Leaning apple tree, 30 Young
+    // apple tree: the garden members (round V41c), each its own preset after the existing ones in
+    // the order they were imported, so no preset's ordinal moves.
     BrushPreset {
         accept: 0.15,
         scale: GARDEN_SCALE,
@@ -406,6 +410,33 @@ pub(super) const PRESETS: &[BrushPreset] = &[
             weight: 1,
             species: 2,
             variants: OLD_APPLE_TREE,
+        }],
+    },
+    BrushPreset {
+        accept: 0.15,
+        scale: GARDEN_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 2,
+            variants: YOUNG_RED_CURRANT,
+        }],
+    },
+    BrushPreset {
+        accept: 0.36,
+        scale: GARDEN_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 2,
+            variants: LEANING_APPLE_TREE,
+        }],
+    },
+    BrushPreset {
+        accept: 0.36,
+        scale: GARDEN_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 2,
+            variants: YOUNG_APPLE_TREE,
         }],
     },
 ];

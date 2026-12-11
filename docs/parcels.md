@@ -20256,10 +20256,11 @@ apple trees' forms and the timed rows stay owed ([21.35](#2135-as-built-round-v4
 repository's mature red currant `punaherukka` and old apple tree `omenapuu_vanha` are imported
 (`VEG-41`, [`terrain.md`](terrain.md#garden-and-yard-plants-veg-41)), and the garden rule of 21.34
 plants them: every currant row and apple tree a house's plan places now stands where the
-planting's own tests pass. The young currant `punaherukka_nuori` and the apple trees
-`omenapuu_kalteva` and `omenapuu_nuori` are not imported: they hold reserved slots (the first)
-or none yet, and each joins by its import alone (the converter's run, its row in the member
-tables, its brush preset); no rule changes then.
+planting's own tests pass. The round's audit then fixed the leaves' colour (blue-grey in the
+first stills; below) and imported the other three members, the young currant
+`punaherukka_nuori` and the apple trees `omenapuu_kalteva` (leaning) and `omenapuu_nuori`
+(young), each by its import alone (the converter's run, its row in the member tables, its brush
+preset): no slot is reserved now, and no rule changed.
 
 **The members a kind plants** (`garden_form`, `yard_planting.rs`, still the one place; its
 tables `APPLE_MEMBERS` and `CURRANT_MEMBERS`):
@@ -20267,16 +20268,21 @@ tables `APPLE_MEMBERS` and `CURRANT_MEMBERS`):
 - *Apple tree*: a member per tree by `pick % 100` of the tree's own pick (draw `4 + slot`, which
   no place reads): `omenapuu_vanha` 50, `omenapuu_kalteva` 25, `omenapuu_nuori` 25. A member not
   imported falls to the family's default, `omenapuu_vanha`; with it not imported the kind plants
-  nothing. Today every apple tree is `omenapuu_vanha`.
+  nothing. On the sweep's 1,638 apple trees the draws name 788 old, 362 leaning and 488 young;
+  in the painted town 8, 2 and 5.
 - *Currant row*: one member for the whole row by `row_pick` (draw 7, `ROW_MEMBER_DRAW`, which the
   plan reads for nothing else) `% 4`: `punaherukka` 3 rows in 4, `punaherukka_nuori` 1 in 4; the
-  young currant not imported, the default `punaherukka`. Today every row is `punaherukka`.
+  young currant not imported, the default `punaherukka`. On the sweep's 1,182 rows 954 mature
+  and 228 young; in the painted town 2 rows mature (7 bushes) and 3 young (10).
 - *Turn and scale* from the plant's own pick: one of the props' 24 turns of 15 degrees
   (`(pick >> 8) % 24`, `TURNS`' index as the world yaw) and scale 0.90 to 1.10 in steps of 0.01
   (`(pick >> 16) % 21`); a bush's pick is draw `8 + k` of its place in the row. Integers decide
   every place and pick; the floats are the plant's yaw and scale only.
 - *Room* (no wild plant's stem within it): the member's crown radius at its scale (half its
-  crown's wider width times the scale): a currant 0.68 to 0.83 m, an apple tree 2.40 to 2.93 m.
+  crown's wider width times the scale): the mature currant 0.68 to 0.83 m, the young 0.56 to
+  0.68 m; the old apple tree 2.40 to 2.93 m, the leaning 2.28 to 2.79 m, the young 1.69 to
+  2.06 m. The room and the clearance stand on the stem, as for every member, the leaning tree's
+  too, whose crown centre is 1.75 m off its trunk.
   The large tree keeps its 1.5 m.
 
 **Today's plan does not move** (bar V41c-3). The draws above are bits the plan does not read,
@@ -20300,7 +20306,7 @@ parcels (the sweep's rectangles with their second edge a street too, 2,560 house
 
 **Room, clearance, class** (item 4). A garden member is `PlantClass::Garden`, and that class's
 own relief grants the places the plan allows near the house: its authored site test clears its
-stems' disc (currant 0.117 m, apple tree 0.451 m) with 1 m of relief and takes neither the wild
+stems' disc (currants 0.117 and 0.092 m, apple trees 0.451, 0.431 and 0.260 m) with 1 m of relief and takes neither the wild
 tree's 6 m nor `VEG-26`'s tree setback, which apply to `PlantClass::Tree` alone; so the plan's
 3,000 (apple) and 1,800 (bush centre) from the building's box are never refused for the
 building. Its spacing to its class is half its crown's width (currant 0.75 m, apple tree 2.66 m),
@@ -20320,14 +20326,34 @@ trees, the apple crown 5.32 m across: radius 2.66 m at scale 1, 2.93 m at 1.10);
 | Large tree's crown (4.0 to 4.7 m) over an apple crown | 5,000 | not counted | 1.7 to 2.6 m at the least distance | 7,500 |
 
 The currant's crown (1.50 m) fits the row's 1,600 pitch (0.10 m between neighbours) and its
-800 disc.
+800 disc; the young currant's (1.23 m) leaves 0.37 m.
+
+The same count for each apple member, as if every apple tree of the sweep were it (houses at
+scale 1 / 1.10, greatest overlap in metres at scale 1 / 1.10). The leaning tree stands on its
+trunk like the others, and its crown leans 1.75 m one way: it is counted on its trunk and at its
+reach (the radius plus the lean, towards the other tree, the box or the edge: the worst turn):
+
+| Crown (radius) | Two apple crowns | Over the building's box | Over the parcel's edge | Over a currant's crown |
+| --- | --- | --- | --- | --- |
+| old (2.66 m) | 90 / 98; 1.29 / 1.83 | 0 / 0 | 186 / 186; 0.16 / 0.43 | 8 / 8; 0.86 / 1.13 |
+| leaning, on its trunk (2.53 m) | 78 / 90; 1.04 / 1.54 | 0 / 0 | 186 / 186; 0.03 / 0.29 | 8 / 8; 0.73 / 0.99 |
+| leaning, at its reach (4.28 m) | 212 / 226; 4.53 / 5.39 | 166 / 222; 1.26 / 1.69 | 538 / 634; 1.78 / 2.21 | 52 / 66; 2.48 / 2.91 |
+| young (1.88 m) | 0 / 22; 0 / 0.10 | 0 / 0 | 0 / 0 | 8 / 8; 0.08 / 0.26 |
+
+The young tree fits the plan's distances (its 3.75 m crown against the old tree's 5.32 m); the
+leaning tree's crown, turned by its plant's yaw, can reach over the house's box (by up to 1.69 m),
+a neighbour's land or the street (2.21 m) and the other apple tree. Its turn is one of the
+props' 24 and does not look at where the crown goes. For review: keep the leaning tree's crown
+over whatever it leans to (a real leaning tree does), or turn it from the box and the edges (its
+yaw from the plan's frame, the lean away from the nearest of them), or room it by the crown's
+centre. No distance or turn changed.
 
 **What is saved.** A garden plant is the yard's planting record's plant as before: bush
-species, its member's stored pin (22 the red currant, 24 the old apple tree),
-place, yaw and scale. The save bounds a bush pin by `VARIANT_COUNTS` (24 bushes now), so no format
+species, its member's stored pin (22 the red currant, 23 the young currant, 24 the old apple tree,
+25 the leaning, 26 the young), place, yaw and scale. The save bounds a bush pin by
+`VARIANT_COUNTS` (26 bushes now), so no format
 step: `SAVE_VERSION` stays `SAVE-14`, and a town without houses saves byte for byte as with no
 garden planting (`the_gardens_run_alike_on_any_pool_and_a_town_without_houses_saves_as_before`).
-Nothing plants the reserved slot's pin (23): it names no member, and its meshes draw nothing.
 
 **A cut plant, an undo, a neighbour** (item 6), now with the members standing
 (`garden_cases.rs`, `street_undo.rs`): an asset reload and a save and a load give the same
@@ -20341,8 +20367,8 @@ none in round P13y); one worker and eight alike, the town built twice.
 | | Planned | Planted | Refused |
 | --- | --- | --- | --- |
 | Large trees | 3 | 3 | the planting: 1 try on a built surface (then the next try) |
-| Apple trees | 16 (8 houses of two) | 15 (`omenapuu_vanha` 15) | 1 by the plan's tries (no place passed) |
-| Currant bushes | 17 (3 rows of 3, 2 of 4) | 17 (`punaherukka` 17) | 0 |
+| Apple trees | 16 (8 houses of two) | 15 (`omenapuu_vanha` 8, `omenapuu_kalteva` 2, `omenapuu_nuori` 5) | 1 by the plan's tries (no place passed) |
+| Currant bushes | 17 (3 rows of 3, 2 of 4) | 17 (`punaherukka` 7, `punaherukka_nuori` 10) | 0 |
 
 The plan's refusals over all tries: outside the parcel 29, paving 3, the building 15, a prop 3, a
 plant 1, the planting 1. Houses with nothing standing 0; garden plants standing 35, a wild plant
@@ -20365,6 +20391,26 @@ and `LOD3` dissolving) at 300 m; the currants past their 22.65 m reach draw thei
 ORM 0.17), the apple tree's 10.0 MiB (5.33, 1.33, 0.67; 0.67, 1.33, 0.67): round V41a's estimate,
 8 and 10 MiB.
 
+**The leaves' colour** (the round's audit; [`terrain.md`](terrain.md#garden-and-yard-plants-veg-41)'s
+shaders). The first stills showed the leaves dark blue-grey with whitish patches. The maps, the
+cutout DDS's mips (each cell's mean at mips 0, 2 and 4 equal to the source and the sidecar's
+`mean_rgb`), the import flags and the models' vertex grey were right; the specular terms were not:
+with every specular term off the plants were green, with the sky reflection and the sun's
+highlight on, 34 to 58 % of a plant's pixels were blue at least green. A card carries its crown's
+outward normal on both faces (the contract), so a face the camera sees can hold a normal turned
+from it (34.8 % of the currant's pixels, 24.6 % of the apple tree's) or grazing it, where the
+engine's Fresnel rises, over a leaf albedo near 0.05 linear. The garden include now keeps
+`smoothstep(0, 0.6, N.V)` times the crown occlusion squared of both view-dependent terms; diffuse
+and backlight are as authored, the forest's shaders untouched, the contract unchanged.
+`garden_plant_test.gd` checks every member in the game's 11:00 daylight from the sun's side and
+against it (green-dominant, hue within 25 degrees of its leaf cells, the specular terms turning at
+most 0.10 of the pixels blue-grey beyond the same view drawn without them): before the fix 15
+failures (the specular terms added 0.22 to 0.52), after 0 (0.003 to 0.078). The stills again
+with the same cameras (`_fixed`): the currants dark green with their red strigs, the apple trees
+dark green against the sun with their dark branches, no whitish patch; the leaves stay darker
+than the forest's birches beside them (the albedo near 0.08 linear times the crown grey of 0.66),
+for review.
+
 **Tests and bars.** V41c-1: the converter's six tests (one rewritten for the fixed slots: a
 member converted alone holds its slot, a later one fills the slot before it, an out-of-order
 `garden.json` is refused) and `garden_members_mirror_garden_json`; a second conversion byte-equal.
@@ -20376,13 +20422,16 @@ each imported member alone in its band (0 % of the plant's pixels differ from th
 itself; the currant at 4.3, 11.9 and 89.0 m, the apple tree at 7.8, 38.4, 135.7 and 325.9 m), the
 far mesh the same past the reach, nothing at its range plus 10 m (430 m); a reserved slot draws
 nothing. V41c-5: one and eight workers, the town twice; item 6's cases; the save as above.
-V41c-7: the whole debug library suite after the merge of `parcel` (4,277 tests, 0 failed), clippy's
+V41c-7 (again after the audit: the colour fix and the last three members): the whole debug
+library suite (4,277 tests, 0 failed), clippy's
 warning set equal to the branch point's, `cargo doc` without `missing_docs`; the Godot tests of a
 painted town, a parcel save, the fence (with its coverage), the yard props, the yard planting
 (`vegetation_edit_test`), the parcels' drawing, the vegetation appearance and wind gate and the
 garden plant, in throwaway profiles, no `SCRIPT ERROR`. Changed expectations: the stream layer's
 digest (above); the take's recorded products (`take_cost.rs`: the gardens' members now stand in
-its houses' yards); the save test's bush bound (24, was 21); the vegetation appearance test leaves
+its houses' yards); the save test's bush bound (26, was 21); the members' slot and share tests
+(`garden_members_mirror_garden_json`, `a_garden_kind_plants_its_members_by_their_shares`: every
+slot imported); the vegetation appearance test leaves
 the garden variants to the garden plant test (three near slots on the garden shaders, the
 contract's ceilings checked by the converter). `query plants` lists each building's garden
 members by name and place (`docs/agent_tools.md`), which placed the stills' cameras.
@@ -20391,12 +20440,13 @@ members by name and place (`docs/agent_tools.md`), which placed the stills' came
 row's member drawn by draw 7, a plant's member, turn and scale by its own pick; scale 0.90 to 1.10
 in steps of 0.01; the room as the crown's radius at scale; the street inset 2,000 for every bush
 of a row along a street edge (not the trees); the fixed slot order of the converter's `FAMILIES`
-with a reserved slot for a member not yet imported; brush presets 26 and 27 without a menu entry
+with a reserved slot for a member not yet imported; brush presets 26 to 30 without a menu entry
 until their pictures are baked; the distances of the table above unchanged (recommended: apple
-trees 5,500 apart and 3,000 from the parcel's edges, a large tree 7,500 from an apple tree).
+trees 5,500 apart and 3,000 from the parcel's edges, a large tree 7,500 from an apple tree); the
+leaning tree's crown left to lean over what its turn points it at; the garden leaves' view-dependent
+terms by N.V and the crown grey squared.
 
 **Owed**: the timed rows (the placement's and an undo's border event with the members; the
 stream frame benchmark's vegetation rows level with the control; a rendered row of a garden
-street); the members not yet imported (`punaherukka_nuori`, `omenapuu_kalteva`,
-`omenapuu_nuori`), each an import alone; the brush menu's entries with their baked pictures; round
+street); the brush menu's entries with their baked pictures; round
 V41b's far tier (an apple tree is last drawn at 420 m now).
