@@ -350,7 +350,6 @@ pub(crate) fn place_on_free_land(
         use crate::simulation::buildings::allocator::parcel_need;
         let need = (core.allocator.registry.get(asset))
             .and_then(|entry| parcel_need(entry, land_use))
-            .map(|need| need.rect())
             .ok_or_else(|| format!("no plot need for {asset}"))?;
         free_land_plot(&core.parcels, key, &need, &mut RectScratch::default()).ok_or("no plot")?
     } else {

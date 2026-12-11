@@ -603,3 +603,98 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
     assert!(stage::check(&[json!({"op": "place_parcel", "asset": row_house, "at": [0, 20], "joined": 1})]).is_err());
 }
 
+
+// Round NP1: the lot query says why a free parcel takes no building. On a street zoned for
+// industry each free parcel's row names its plot's parcels; a factory that fits no parcel alone
+// and whose parcel names no plot of the block's order (`noplot`) carries the refusing step with
+// what the parcel offers below the want and the block's pick; and the summary lists every joined
+// plot of the block with its verdict, the picked one among them. Since round NP2 each plot of
+// the order is named by a parcel of its own, so the street is short: three parcels, two plots
+// for the food processing factory.
+#[test]
+fn the_lot_query_says_why_a_free_parcel_is_refused() {
+    let dir = scratch("causes");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-70, 0], [70, 0]]}], "packs": ["test:setback"],
+        "ops": [{"op": "zone", "value": "industrial_low", "block": [-30, 40]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "lots", false, None).unwrap();
+    let factory = "kuopio-test:building.industrial.food_processing_factory_1";
+    let rows: Vec<_> = rows.iter().filter(|r| r["asset"] == factory).collect();
+    assert!(!rows.is_empty(), "{summary}");
+    for row in &rows {
+        assert_eq!(row["parcels"][0], row["lot"], "{row}");
+        assert_eq!(row["verdict"] == "ok", row.get("cause").is_none(), "{row}");
+    }
+    let refused = rows.iter().find(|r| r["verdict"] == "noplot").expect("a parcel too small alone");
+    let (cause, fit) = (&refused["cause"], &refused["cause"]["fit"]);
+    assert!(cause["step"].as_str().is_some_and(|s| s.starts_with("alone_")), "{refused}");
+    // the factory's plot is generated: the parcel alone fails its fit along one street
+    assert!(fit["street_widest_mm"].as_i64() < cause["want_mm"][0].as_i64(), "{refused}");
+    assert!(fit["area_m2"].as_f64() > Some(0.0) && fit["runs"].is_array(), "{refused}");
+    let joins = summary["joins"].as_array().unwrap();
+    let picked = (joins.iter())
+        .find(|j| j["asset"] == factory && j["picked"] == true)
+        .expect("the block's picked joined plot");
+    assert!(picked["parcels"].as_array().is_some_and(|p| p.len() > 1), "{picked}");
+    assert_eq!(picked["fits"], true, "{picked}");
+    assert_eq!((picked["order"].as_u64(), &picked["name"]), (Some(0), &picked["parcels"][0]));
+    // the row of the plot's first parcel is read on that plot, with its verdict
+    let first = (rows.iter()).find(|r| r["parcels"] == picked["parcels"]).expect("its row");
+    assert_eq!(first["verdict"], picked["verdict"], "{first}");
+    assert_eq!(cause["pick"], picked["parcels"], "{refused}");
+}
+
+// The record of `PARCEL-35` round NP2 on a saved town, by counters, no timing: the save
+// `$NP2_DUMP` loaded with the packs `$NP2_PACKS` as `scene` loads it, then the site solves of an
+// hour's growth scan and of the next hour's on the same land, and the candidates each offers on
+// free land. Run by hand on the branch point and the branch:
+// `NP2_DUMP=$ARTIFACTS/dump.sqlite NP2_PACKS=$ARTIFACTS/mods $TEST_BINARY ...next_plot_save_record
+// --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-35 round NP2"]
+fn next_plot_save_record() {
+    use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandKind};
+    use crate::simulation::economy::demand::DemandSpawnCandidate;
+    let (Ok(dump), Ok(packs)) = (std::env::var("NP2_DUMP"), std::env::var("NP2_PACKS")) else {
+        return;
+    };
+    let dir = scratch("np2-record");
+    let spec = json!({"v": 1, "save": dump, "packs": [packs]}).to_string();
+    let spec = SceneSpec::parse(&spec).unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let core = &mut build(&spec, &dir, &entries).unwrap().core;
+    core.adopt_pending_cell_lots();
+    core.transit_network.roadbed.compile_dirty(&core.region_graph);
+    let catalog = core.demand.shared_runtime_catalog();
+    let hour = || {
+        let solves = core.allocator.site_feasibility_solve_count();
+        let found = core.allocator.collect_demand_spawn_candidates_by_use(
+            &core.zoning,
+            &core.region_graph,
+            &catalog,
+            &[],
+            BuildingSiteEnvironment {
+                road_surface: &core.transit_network.roadbed,
+                terrain: &core.heightmap,
+                parcels: Some(&core.parcels),
+            },
+        );
+        let on_free = |c: &Vec<DemandSpawnCandidate>| {
+            let free = |c: &&DemandSpawnCandidate| {
+                matches!(c.action.parcel_id.kind(), LandKind::Free(_))
+            };
+            c.iter().filter(free).count()
+        };
+        let offered = [&found.residential, &found.commercial, &found.industrial].map(on_free);
+        (core.allocator.site_feasibility_solve_count() - solves, offered)
+    };
+    let (first, next) = (hour(), hour());
+    eprintln!(
+        "NP2R user_town: site solves and candidates on free land (r, c, i), first scan \
+         {first:?}, next scan {next:?}"
+    );
+}

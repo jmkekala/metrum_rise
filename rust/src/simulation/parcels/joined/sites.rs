@@ -383,9 +383,7 @@ pub enum StripPlot {
 }
 
 /// The plot a request takes from a cut of the strips, or `None` when nothing will do:
-/// [`pick_plot`] over the free parcels in which the wanted rectangle fits
-/// ([`parcels_that_fit`]), in list order, followed by every valid group of `sites`. Each has
-/// its area and its [`plot_key`].
+/// [`pick_plot`] over [`strip_candidates`].
 ///
 /// `sites` must be [`strip_sites`] of the same block, parcels and rectangle. A pure function
 /// of them and the request. The caller builds the picked polygon (a group's is its union) and
@@ -398,10 +396,30 @@ pub fn pick_strip_plot(
     sites: &StripSites,
     request: &PlotRequest,
 ) -> Option<StripPlot> {
+    let mut list = Vec::new();
+    strip_candidates(block, parcels, sites, request, &mut list);
+    pick_plot(request, list.iter().map(|c| c.0)).map(|at| list[at].1)
+}
+
+/// What the picking rule weighs on a cut of the strips, in its order: the free parcels in which
+/// the wanted rectangle fits ([`parcels_that_fit`]), in list order, followed by every valid
+/// group of `sites`, each with its area and its [`plot_key`]. `out` is cleared first. The one
+/// list [`pick_strip_plot`] and a block's order of plots (round NP2) pick from.
+///
+/// `sites` must be [`strip_sites`] of the same block, parcels and rectangle. The cost of
+/// [`parcels_that_fit`] plus `O(g)` for `g` groups.
+pub fn strip_candidates(
+    block: &Block,
+    parcels: &[Parcel],
+    sites: &StripSites,
+    request: &PlotRequest,
+    out: &mut Vec<(Candidate, StripPlot)>,
+) {
     debug_assert_eq!(
         (sites.rect_width, sites.rect_depth),
         (request.rect_width, request.rect_depth)
     );
+    out.clear();
     let mut fitting = Vec::new();
     parcels_that_fit(
         block,
@@ -410,27 +428,24 @@ pub fn pick_strip_plot(
         request.rect_depth,
         &mut fitting,
     );
-    let singles = fitting.iter().map(|&i| {
+    out.extend(fitting.iter().map(|&i| {
         let p = &parcels[i as usize];
-        Candidate {
+        let candidate = Candidate {
             twice_area: twice_area(&p.polygon),
             key: plot_key(block, p.anchor, p.front_start, p.front_end),
-        }
-    });
-    let groups = sites.groups.iter().map(|g| Candidate {
-        twice_area: twice_area(&g.polygon),
-        key: plot_key(
-            block,
-            parcels[g.parcels[0] as usize].anchor,
-            g.front_start,
-            g.front_end,
-        ),
-    });
-    pick_plot(request, singles.chain(groups)).map(|at| {
-        if at < fitting.len() {
-            StripPlot::Parcel(fitting[at])
-        } else {
-            StripPlot::Group((at - fitting.len()) as u32)
-        }
-    })
+        };
+        (candidate, StripPlot::Parcel(i))
+    }));
+    out.extend(sites.groups.iter().enumerate().map(|(g, group)| {
+        let candidate = Candidate {
+            twice_area: twice_area(&group.polygon),
+            key: plot_key(
+                block,
+                parcels[group.parcels[0] as usize].anchor,
+                group.front_start,
+                group.front_end,
+            ),
+        };
+        (candidate, StripPlot::Group(g as u32))
+    }));
 }

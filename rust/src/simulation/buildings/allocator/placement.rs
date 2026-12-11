@@ -22,6 +22,8 @@ pub(crate) use parcel_slot::shop_tests::junction_tally;
 #[cfg(test)]
 pub(crate) use parcel_slot::row_tests::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
+// What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
+pub(crate) use lot_verdicts::FitNumbers;
 
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
@@ -1752,6 +1754,10 @@ impl BuildingAllocator {
         terrain: &TerrainSystem,
         read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
+        #[cfg(test)]
+        if self.site_refused_at(placement.center_2d) {
+            return Err(DemandSpawnPlacementRejection::WallsOnRoad);
+        }
         if self.placement_walls_meet_roads(placement, road_surface) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
         }

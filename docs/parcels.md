@@ -3720,7 +3720,9 @@ The test is exact and uses integers only.
   round is one run from its first vertex and has no chord.
 - **A generated plot stands along one street** (round P13u, `rect_fit_room`, read by the
   recipes alone; the split, the checker, the price lists' authored needs and the authored sites
-  keep `rect_fit` above, bit for bit). A run *turns* when one of its edges does not run with its
+  keep `rect_fit` above, bit for bit; since round NP2 the joined plot a generated need is given
+  is picked by `rect_fit_room` too, and a single parcel holds it alone by that fit,
+  [section 10.1](#101-box-split)). A run *turns* when one of its edges does not run with its
   chord within 26.57 degrees (`dot > 0` and `2 |cross| <= dot`). A run that turns offers no chord
   and none of its edges under 5 m (a curb return's chords, a street's short pieces round a
   corner), only its edges of 5 m or more, each searched as above. A run that does not turn is
@@ -4390,6 +4392,10 @@ a single free parcel.
     the output's tests dropped is no piece.
   - The rectangle fits in a node by the test of [section 6](#6-the-building-rectangle), with
     the node's frontage found by geometry against the block's street edges, as for a parcel.
+    The test is the one the building's placement uses (round NP2, `PlotRequest::rule`): for a
+    generated plot (a house's, a shop's, a factory's recipe) the fit along one street,
+    `rect_fit_room`; for an authored site the fit at the street, `rect_fit`. A node the
+    placement could not stand the rectangle on is not picked.
   - A node above leaf height must also pass the output's exact tests before it is taken: a
     simple polygon of positive area, inside the land, sharing area with no built parcel. A
     parcel passed them at the output; a piece higher up was only ever tested as a piece of a
@@ -4397,6 +4403,13 @@ a single free parcel.
   - Large enough means `5 x (twice the piece's area) >= 8 x A`, in whole square millimetres.
   - Among the pieces left the smallest area wins. Equal areas are parted by
     `mix(node key ^ mix(request key))`, smallest first, then by node number.
+  - **The order** (round NP2, `PARCEL-35`, `ParcelBook::plot_order`): the pick is the first plot
+    of the block's order for a request; the second is the plot the same rule picks with the
+    first taken out of the list, and so on, a node above leaf height that fails the exact tests
+    being struck as it comes. So the order is the pieces sorted by area, then the hash, then
+    node number, at least 0.8 of the wanted area each. Growth walks it when the pick is refused
+    ([19.29](#1929-as-built-round-np2)); `plot_for` is its first plot. The strips' groups are
+    ordered the same way over their list ([section 10.2](#102-strips)).
 
 **As built (`PARCEL-03`).** `box_split_tree` returns the parcels with the tree: one node per
 piece, parents before their children, with the parent, the key, the polygon from its smallest
@@ -8722,11 +8735,18 @@ a city with buildings on painted land is refused (below).
    land and its block's release count as the generation. An asset whose need fits no single free
    parcel of its land use in the block asks the block once per distinct need for the plot the
    picking rule gives (`ParcelBook::plot_for`, keyed by the block's key), and the plot's best
-   asset is offered there.
+   asset is offered there. *Since round NP2* ([19.29](#1929-as-built-round-np2)) the block gives
+   its order of plots for the need (`ParcelBook::plot_order`, section 10.1), and each such asset
+   is offered on the first plot of the order whose pose, plot and site solve stand for it: a
+   refused pick passes the asset to the next plot, until one stands or the order is used up. The
+   plot is tested with the placement's own fit (`rect_fit_room` for a generated need).
 2. *The land of a candidate.* One parcel: its free key. A joined plot: the free key of its first
    parcel (its least place among the block's parcels), so the book finds the land again from the
    key alone, in a running game and a loaded one; where a single parcel's candidate names the
-   same land, it stands (one parcel is taken when one will do).
+   same land, it stands (one parcel is taken when one will do). *Since round NP2* a joined plot's
+   land is its *name*: going down the order, the least parcel of the plot that names no earlier
+   plot; the first plot's name is its first parcel, and a plot all of whose parcels name earlier
+   plots has no name and is not offered.
 3. *The order.* `DemandSpawnCandidateSortKey` gained `place`: a parcel's `frontage_t` along its
    attachment's edge, after the side and the "beside a building" rule; every cell lot has 0
    there, so the lots' order is unchanged. A parcel candidate sorts by its attachment's edge and
@@ -8738,7 +8758,8 @@ a city with buildings on painted land is refused (below).
    pass, so no `journal_*` hook was added and the books' fingerprints are unchanged.
 5. *At its minute* a queued spawn on free land reads its land again (`free_land_plot`): the free
    parcel, when the asset's need fits it; else the plot the picking rule gives the need in the
-   parcel's block now, when that plot's first parcel is still the land's. Anything else is gone:
+   parcel's block now, when that plot's first parcel is still the land's (since round NP2: the
+   plot of the block's order the land names now, by geometry alone). Anything else is gone:
    `ParcelUnavailable`, as a retired lot's. A found plot is resolved with every check of
    `resolve_parcel_slot` and placed by `place_on_parcel`, the applicant stream seeded with the
    queued land's key (19.16, 3). So a block's free parcels are read again after each building.
@@ -8746,7 +8767,8 @@ a city with buildings on painted land is refused (below).
 **Bound of the scan.** `O(F x N + J)` placements for the `F` zoned free parcels of the painted
 blocks, the `N` distinct needs of their land uses' assets (a pose and attachment once per need
 on a parcel) and the `J` joined requests (one per block and distinct need), each one `rect_fit`,
-the attachment and a cached site solve; `O(B / p)` blocks a worker. With nothing painted it is
+the attachment and a cached site solve (since round NP2 a joined request places at most every
+plot of its order, `O(J x K)` for `K` plots a block, [19.29](#1929-as-built-round-np2)); `O(B / p)` blocks a worker. With nothing painted it is
 one count: `O(1)` a slot. Per worker the rectangle scratch, the frontage flags, the poses of a
 parcel, the asset id of the placement tried and the block's flags are reused, so nothing is
 allocated per parcel or per asset tried; what is allocated: one `Block` per block read (its
@@ -10333,6 +10355,125 @@ darker by the parcel's place in its block's cut so that neighbours differ; the t
 times the open rate; hedges on the parcel's lines use the parcel's box; land left wild keeps the
 stand on park and keep-empty land too; the centred building is centred in the first gap that
 holds it.
+
+### 19.29 As built: round NP2
+
+**Round NP2 (`PARCEL-35`, 2026-12-11, branch `join-next`, for review).** Found by round NP1 on
+the user's town of day 4 (the dump's copy, the lot query of `TOOLS-54`): growth stalled with 23
+free industrial parcels in three blocks.
+
+- *Frontage arithmetic.* No parcel alone carries a factory's generated plot (machinery
+  55.443 x 47.094 m, food processing 65.075 x 52.250 m; the parcels' frontages are 22 to 57 m),
+  so every factory there needs a joined plot (section 10.1).
+- *One pick per block.* Growth asked a block one plot per need, the rule's smallest; when its
+  pose, plot or site solve refused it the block gave nothing, though larger plots of it stood
+  (block 15491: the machinery pick [1444+1801] refused `SiteSupportTieInInvalid` with five larger
+  plots standing; the food pick [2135+1444+1801] refused `SetbackRampTooSteep` with two standing).
+- *Slopes of block 57850.* Every plot of it that holds a factory lies on 14 to 19 % slopes and
+  is refused by the site solve. Left open (`PARCEL-36`), with the 24 neighbouring pairs and
+  triples by plain geometry that are no tree node.
+- *One fit.* The pick was tested with `rect_fit` while a generated plot is placed with
+  `rect_fit_room` (section 6), so a pick could pass and find no place (`NoFit`).
+
+**What was built.**
+
+1. *The order* (section 10.1). `ParcelBook::plot_order` gives a block's plots for a request in
+   the picking rule's order: the rule's pick, then its pick with that one taken out, and so on;
+   a node above leaf height failing the exact tests is struck as it comes. `plot_for` is its
+   first plot. Box split and strips alike (`free::PlotOrder`; the strips' list is
+   `joined::sites::strip_candidates`, the list `pick_strip_plot` already picked from).
+2. *One fit* (`PlotRequest::rule`, `RectRule`). A request carries the test its rectangle must
+   pass in a box-split piece: `rect_fit_room` for a generated need (`ParcelNeed::rule`),
+   `rect_fit` for an authored one. The single parcel's precedence in `free_land_plot` uses the
+   same rule. The strips' groups keep their own tests (decided for review).
+3. *The name of a plot.* Going down the order, each plot is named by its least parcel (in the
+   cut's order) that names no earlier plot; the first plot's name is its first parcel, as
+   before. A plot whose parcels all name earlier plots has no name and is not offered. The name
+   is the candidate's land (`LandId::free`), so a plot is found again from its land by geometry
+   alone (`free_land_plot`: the plot of the order whose name the key is), at the landing, in the
+   alternative, in the entrance preview, in supply's doors and in the lot query, without a site
+   solve: the same function gives the order everywhere.
+4. *The walk.* In the scan, each asset whose need fits no single free parcel of the block walks
+   its need's order: a plot with no name, or refused by its plot or pose, passes to the next; a
+   plot whose name holds a single parcel's own candidate ends the walk (one parcel is taken when
+   one will do); otherwise the site solve (`stand_parcel_asset`), refused passing to the next and
+   standing ending the walk. Among the assets standing at one name the least selection tuple is
+   offered, as before. Each plot of an order is placed once a scan whatever the assets that walk
+   it (`Walked`, kept per distinct need for the block); each asset's site solve rides the shared
+   feasibility cache (`SiteFeasibilityCache`, keyed by asset and `PoseKey`, refusals cached and
+   pruned by the scan's `prune_parcel_site_feasibility` on the land it read).
+5. *The lot query* (`TOOLS-54`, NP1's cause reader) follows: a row's plot is the plot its land
+   names (its key first in `parcels`); `noplot` is a need the parcel holds alone by no placement
+   fit and whose key names no plot; the summary's joins carry `order`, `name` and `offered`.
+
+**Bound.** Per block and distinct need, at most the `K` plots of its order (the fitting nodes of
+the tree, or the strips' list), each placed once a scan and each solved at most once a scan per
+asset that reaches it; `O(J x K)` placements for `J` joined requests where G2's was `O(J)`. A later
+read (`free_land_plot`) walks the order up to the plot named: at most `K` pick rounds,
+`O(K^2)` compares. Nothing new is saved and nothing runs in a tick or a frame. What the hour
+allocates per block and need asked: the order's list of pieces and of names and the plots walked,
+where `plot_for` allocated its list of pieces. The demand pass's books are not touched.
+
+**Counts** (no timing; `next_plot_record` and `next_plot_save_record`, ignored tests; the branch
+point `387d7d8b7` against the branch, both fresh, debug test profile).
+
+| Town | Site solves, first scan | Next scan | Candidates on free land (r, c, i) | Free-land rows standing |
+| --- | --- | --- | --- | --- |
+| The user's town (dump's copy, as saved) | 75 -> 96 | 0 -> 0 | (18, 11, 1) -> (18, 11, 3) | 202 -> 243 of 331 |
+| The same, every building bulldozed (`--free-lots`) | | | | 355 -> 431 of 517 |
+| The grid town (`painted_town`) | 53 -> 53 | 0 -> 0 | (22, 8, 3) -> (22, 8, 3) | 78 -> 98 of 123 |
+| The 30k benchmark city, every block industrial low | 0 -> 0 (after the record's own scan) | 0 -> 0 | (0, 0, 309) -> (0, 0, 317) | 391 -> 1,075 of 4,494 |
+
+No row that stood before is refused after on any of the four, row by row (gained: 41, 76, 20
+and 684). The city's first scan follows the record's own scan, so its solves were already cached
+and its cold count was not separated.
+
+**The user's town, per industrial block and factory** (`query ... lots`, the town as saved; plots
+by their parcels' areas in m2; "fit" counts the plots of the order that hold the rectangle and are
+sound, "stand" those the placement accepts):
+
+| Block | Factory | Fit / stand | Pick and its verdict | Offered before | Offered after |
+| --- | --- | --- | --- | --- | --- |
+| 15491 | machinery | 6 / 5 | [1444+1801] `SiteSupportTieInInvalid` | none | [2135+1444+1801] |
+| 15491 | food processing | 5 / 2 | [2135+1444+1801] `SetbackRampTooSteep` | none | [1892+2135+1444+1801+9345] |
+| 25439 | both | 2 / 2 | [3020+2249] stands | the pick | the pick |
+| 57850 | machinery | 3 / 0 | [1307+1975] `SiteSupportTieInInvalid` | none | none (`PARCEL-36`) |
+| 57850 | food processing | 1 / 0 | [2082+2079+1536+825] `SiteSupportTieInInvalid` | none | none (`PARCEL-36`) |
+
+The factory rows that stand rise from 1 to 7 (machinery) and 1 to 4 (food processing); the one
+`NoFit` row (the pick that passed `rect_fit` and failed `rect_fit_room`) is gone.
+
+**Ten days** (`metrum-game scene` from the dump's copy, `run` 10 days at the core's speed, day 4
+to day 14, debug build): before 37 buildings, 50 residents, 28 households, 40 jobs; after 44
+buildings, 57 residents, 33 households, 54 jobs. By asset the after run has two machinery
+factories more (5 against 3), a pharmacy, a row house and three houses more and one house less.
+
+**Tests.** `parcel_slot/next_plot_tests.rs`: a pick refused by the site solve (a test hook,
+`refuse_sites_at`, refuses a solve centred on a point) passes the factory to the next plot
+through the scan, the landing and the lot query alike, and the building's removal and undo give
+back and take the same parcels; a block whose every plot is refused offers nothing, places each
+plot of each order once a scan, solves at most once each and nothing the next hour; the same town
+twice and on 1 and 8 workers gives the same candidates, parcels and pose bits.
+`joined/tests.rs` `a_node_the_placements_fit_refuses_is_not_picked_and_the_next_is`: over the
+test blocks, profiles and requests the pick by `rect_fit_room` is the first node of the
+`rect_fit` order that `rect_fit_room` holds, and such nodes occur. The kernel's pinned hashes of
+the split and the tree are unchanged.
+
+**Expectations moved, with causes.** The lot query's NP1 tests: a row on a joined plot is read on
+the plot its land names (no longer only the pick), its key first in `parcels`; a generated need's
+`noplot` is read by `rect_fit_room` (`street_widest_mm`) and a join's `fits` likewise; the CLI
+test's street is shorter (three parcels), since on the long street every parcel now names a plot
+and no `noplot` is left to read. NP1's pinned `the_numbers_part_the_two_fits_at_a_street_corner`
+pins the fit numbers, not the pick, and is unchanged (its comment now says the mismatch was
+closed here).
+
+**Decided for review.** The land of a joined plot is its name (above) rather than the first
+plot that stands for the asset, so no later read needs a site solve; each asset walks the order
+for itself, and the landing, knowing its asset, finds the same plot; the strips' groups keep their
+own fit tests; a plot whose name parcel holds its own candidate ends the asset's walk.
+
+**Owed.** The timed rows of the landing: `PARCEL-28`'s growth scan record and the level R rows of
+the slot paths that walk the order (the zone slot's setup), against a control.
 
 ---
 

@@ -818,6 +818,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   the load instead of refusing it, a repaint starts the grace, levels change in place, every
   removal leaves nothing behind; the agent tools paint and build on an exact parcel. `PARCEL-08`
   done, for review (corner assets stay refused).
+  `PARCEL-35` round NP2 (2026-12-11, for review; [`parcels.md` 19.29](parcels.md#1929-as-built-round-np2)):
+  a block whose joined-plot pick is refused offers the next plot of its order, and a generated
+  plot's pick is tested with the placement's own fit; on the user's town block 15491 offers both
+  factories again and ten days grow 44 buildings where 37 grew.
   `PARCEL-10` round R1 (2026-12-07, for review; [`parcels.md` 19.25](parcels.md#1925-as-built-round-r1)):
   a road edit takes the buildings on the built parcels it covers, the hover counting them, and its
   undo gives them back whole; buildings on parcels follow their road through splits, merges and

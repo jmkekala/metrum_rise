@@ -179,7 +179,7 @@ fn beside(
     let keys = core.parcels.free_block(block)?.keys.clone();
     let mut scratch = Default::default();
     keys.into_iter().find_map(|key| {
-        let land = free_land_plot(&core.parcels, key, &need.rect(), &mut scratch)?;
+        let land = free_land_plot(&core.parcels, key, &need, &mut scratch)?;
         slot_on(core, asset, land).filter(|(_, polygon)| plot.is_empty() || shares(plot, polygon))
     })
 }

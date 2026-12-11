@@ -210,16 +210,17 @@ fn buildings(core: &SimCore) -> (Vec<Value>, Value) {
 }
 
 fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
-    let verdicts = core.allocator.lot_verdicts(
-        &core.zoning,
-        &core.region_graph,
-        core.demand.runtime_catalog(),
-        BuildingSiteEnvironment {
-            road_surface: &core.transit_network.roadbed,
-            terrain: &core.heightmap,
-            parcels: (!core.parcels.in_job()).then_some(&core.parcels),
-        },
-    );
+    let env = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: (!core.parcels.in_job()).then_some(&core.parcels),
+    };
+    let catalog = core.demand.runtime_catalog();
+    let (verdicts, causes) =
+        core.allocator.lot_causes(&core.zoning, &core.region_graph, catalog, env);
+    let joins = core.allocator.join_verdicts(&core.zoning, &core.region_graph, catalog, env);
+    // the free-land rows follow the cell lots' rows, one cause each (round NP1)
+    let cell_rows = verdicts.len() - causes.len();
     let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();
     let ok = verdicts.iter().filter(|v| v.refusal.is_none()).count();
     // a lot no candidate takes, and why: its first candidate's refusal (`docs/parcels.md` 18.3)
@@ -229,19 +230,57 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
         .collect();
     let rows = verdicts
         .into_iter()
-        .map(|v| {
+        .enumerate()
+        .map(|(i, v)| {
             let mut row = json!({"lot": v.parcel, "asset": v.asset,
                 "verdict": v.refusal.unwrap_or_else(|| "ok".into()), "support": v.support_m,
                 "lot_verdict": v.lot_refusal.unwrap_or_else(|| "ok".into())});
             if bits {
                 row["support_bits"] = v.support_m.to_bits().into();
             }
+            if let Some(cause) = i.checked_sub(cell_rows).and_then(|i| causes.get(i)) {
+                row["parcels"] = json!(cause.parcels);
+                if !cause.step.is_empty() {
+                    let mut why = json!({"step": cause.step, "want_mm": cause.want_mm});
+                    if cause.step.starts_with("alone_") {
+                        why["pick"] = json!(cause.pick);
+                    }
+                    if let Some(fit) = &cause.fit {
+                        why["fit"] = fit_numbers(fit);
+                    }
+                    row["cause"] = why;
+                }
+            }
             row
         })
         .collect::<Vec<_>>();
+    let joins: Vec<Value> = (joins.iter())
+        .map(|j| {
+            json!({"block": j.block, "land_use": super::stage::land_use_name(j.land_use),
+                "asset": j.asset, "want_mm": j.want_mm, "key": j.key, "parcels": j.parcels,
+                "fits": j.fits, "sound": j.sound, "picked": j.picked, "order": j.order,
+                "name": j.name, "offered": j.offered, "step": j.step,
+                "verdict": j.refusal.clone().unwrap_or_else(|| "ok".into()),
+                "fit": fit_numbers(&j.fit)})
+        })
+        .collect();
     let summary = json!({"free_lots": lots.len(), "candidates": rows.len(), "ok": ok,
-        "refused_lots": refused.len()});
+        "refused_lots": refused.len(), "joins": joins});
     (rows, summary)
+}
+
+// What a plot offers a wanted rectangle (`lot_verdicts::cause::FitNumbers`, round NP1): its
+// area in square metres, the greatest width at the wanted depth and depth at the wanted width
+// by the fit at the street (`widest_mm`, `deepest_mm`) and by a generated plot's fit along one
+// street (`street_*`), the greatest width on any edge's line (`any_widest_mm`), and each
+// frontage run as `[edges, length, longest edge, chord]` in millimetres.
+fn fit_numbers(
+    fit: &crate::simulation::buildings::allocator::FitNumbers,
+) -> Value {
+    json!({"area_m2": fit.area_mm2 as f64 / 1.0e6,
+        "widest_mm": fit.widest_mm, "deepest_mm": fit.deepest_mm,
+        "street_widest_mm": fit.street_widest_mm, "street_deepest_mm": fit.street_deepest_mm,
+        "any_widest_mm": fit.any_widest_mm, "runs": fit.runs})
 }
 
 fn ways(core: &SimCore) -> (Vec<Value>, Value) {
