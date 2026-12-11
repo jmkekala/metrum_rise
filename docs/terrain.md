@@ -1478,7 +1478,10 @@ in the near band, and 40 yards of props (about 50, every prop in its last tier,
 [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)) about 8,400 triangles in about 16
 draws. The trees' submitted vertices (about 11,000 a tree within 352 m) are the cost to time:
 level F, the stream frame benchmark's vegetation rows on the benchmark city's forest views
-(level with the control) and a rendered row of a garden street once a real member ships.
+(level with the control) and a rendered row of a garden street once a real member ships. With
+the real members (round V41c) the same street: the apple trees 188,800 submitted, 40,160,
+9,840 and 10,800 triangles drawn at 30, 100 and 300 m; the currants, past their 22.65 m reach,
+1,920 at each; the same draws ([`parcels.md` 21.35](parcels.md#2135-as-built-round-v41c)).
 
 **Round V41b (designed, not built).** A tree member's last tier drawn beyond the fine tier, to
 its 2 px distance (`703.7 h / 2`, about 1,760 m for a 5 m tree), from the coarse patches as a
@@ -1489,14 +1492,18 @@ matches the near patches' dither; the layer gives it a slot kind with no detail 
 1,000 houses with about 800 garden trees costs about 800 instances and 19,200 triangles, one
 MultiMesh and two draws per coarse patch and member.
 
-**Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, append order, per-cell
+**Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, fixed slots, per-cell
 mips, no leak, eleven breaches refused); `garden_plant_test.gd` (rendered: the mirrors, the
 merged and far meshes, the tier drawn alone at 12, 45, 150 and 365 m, two tiers at 25.8 and
 322 m, nothing at 430 m, the far mesh drawing what the merged one draws past the reach, the shared
 wind moving the plant; with `METRUM_GARDEN_STILLS` naming a folder it keeps the frames at 12,
-25.8, 322 and 365 m); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each variant's
-own range and box, the far mesh past the reach and the merged within, as the camera travels) and
-`edits.rs` `garden_members_mirror_garden_json`.
+25.8, 322 and 365 m; since round V41c also each imported member: each tier drawn alone in its
+own band against that tier drawn by itself, at most 1 % of the plant's pixels differing (0 % on
+both members), the far mesh drawing the same past the reach, nothing at its range plus 10 m, and a
+reserved slot drawing nothing); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
+variant's own range and box, the far mesh past the reach and the merged within, as the camera
+travels) and `edits.rs` `garden_members_mirror_garden_json` (with the reserved slots and the
+pins). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.
 
 ### Each tree hands over to its reduced level on its own distance (2026-09-30)
 
