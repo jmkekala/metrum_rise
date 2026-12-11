@@ -17,6 +17,10 @@
 //! land in no parcel (`kind` `unparcelled`, by [`unparcelled`]: its outline, area, perimeter,
 //! boundary on the block's outline and the reason). Their cost: the reader's two overlays a
 //! block.
+//!
+//! `--all-blocks` (round CL2, `docs/parcels.md` 3.5): a `block` row for every block of the store
+//! as well, zoned or not, each with `zoned` (false: no zoning, no cuts and no land in no parcel).
+//! `O(B log B)` more for the store's `B` blocks.
 
 use super::super::stage::land_use_name;
 use crate::nodes::sim::core::SimCore;
@@ -51,8 +55,12 @@ fn area_m2(polygon: &[Point]) -> f64 {
     crate::simulation::parcels::geom::twice_area(polygon) as f64 / 2.0e6
 }
 
-/// The rows and the summary.
-pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>, Value) {
+/// The rows and the summary; with `all_blocks` a `block` row for every block of the store.
+pub(in super::super) fn parcels(
+    core: &mut SimCore,
+    area: Option<[f32; 4]>,
+    all_blocks: bool,
+) -> (Vec<Value>, Value) {
     core.adopt_pending_cell_lots();
     let book = &core.parcels;
     let mut rows = Vec::new();
@@ -99,7 +107,9 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
             continue;
         }
         blocks += 1;
-        rows.push(block_row(key, block, &entry.zoning, &entry.cut, outline, &world));
+        let mut row = block_row(key, block, &entry.zoning, Some(&entry.cut), outline, &world);
+        row["zoned"] = true.into();
+        rows.push(row);
         for piece in unparcelled(block, &entry.zoning, &entry.cut).unwrap_or_default() {
             let why = match piece.why {
                 Leftover::Left(c) => format!("left by the {} cut", land_use_name(c.least())),
@@ -115,6 +125,29 @@ pub(super) fn parcels(core: &mut SimCore, area: Option<[f32; 4]>) -> (Vec<Value>
                 "mean_width": width,
                 "fronts": {"zoned": m(f.zoned_mm), "unzoned": m(f.unzoned_mm),
                     "curb_return": m(f.curb_return_mm), "land": m(f.land_mm)}}));
+        }
+    }
+    if all_blocks {
+        let none = BlockZoning::default();
+        let mut painted: Vec<u64> = book.painted_blocks().map(|(k, _)| k).collect();
+        painted.sort_unstable();
+        for block in book.store().road_blocks().blocks {
+            let key = block.input.key;
+            if painted.binary_search(&key).is_ok() {
+                continue;
+            }
+            let o = block.origin;
+            let world = |p: &[Point]| -> Vec<Point> {
+                p.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect()
+            };
+            let (outline, meets) = outline(&world(&block.input.outline), area);
+            if !meets {
+                continue;
+            }
+            blocks += 1;
+            let mut row = block_row(key, &block, &none, None, outline, &world);
+            row["zoned"] = false.into();
+            rows.push(row);
         }
     }
     let built = book.built();
@@ -147,7 +180,7 @@ fn block_row(
     key: u64,
     block: &RoadBlock,
     zoning: &BlockZoning,
-    cut: &FrontageCut,
+    cut: Option<&FrontageCut>,
     outline: Value,
     world: &dyn Fn(&[Point]) -> Vec<Point>,
 ) -> Value {
@@ -174,8 +207,8 @@ fn block_row(
             json!(pieces)
         })
         .collect();
-    let cuts: Vec<Value> = (cut.cuts.iter())
-        .map(|record| {
+    let cuts: Vec<Value> = (cut.iter().flat_map(|cut| cut.cuts.iter().map(move |r| (cut, r))))
+        .map(|(cut, record)| {
             let parts: Vec<Value> = (cut.parts.iter().filter(|p| p.cut == record.cut))
                 .map(|p| outline_of(&world(p.block.outline())))
                 .collect();
