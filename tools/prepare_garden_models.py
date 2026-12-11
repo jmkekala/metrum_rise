@@ -19,9 +19,13 @@ into godot/assets/models/vegetation/garden/ (or DIR):
                                byte copies; the engine imports them with its own compression and
                                mips (the .import files written beside them: normal maps as normal
                                maps, sRGB only through the albedo's shader hint).
-  garden.json                  what the game reads: the members in order (the one explicit list:
-                               an import appends, never reorders or drops, so no stored brush pin
-                               moves), their families, tiers, sizes, cells and cutoff.
+  garden.json                  what the game reads: the members in FAMILIES' fixed order up to the
+                               last one imported, their families, tiers, sizes, cells and cutoff;
+                               a member of that order not imported yet holds its slot as
+                               {"name", "family", "reserved": true} (no files: the game draws and
+                               plants nothing for it). A member's slot is its place in FAMILIES, so
+                               its bush variant is GARDEN_FIRST_VARIANT plus that place whatever
+                               is imported when, and no stored brush pin or saved plant moves.
 
 The members of a family share one texture set (each member's export carries a copy under its own
 name; the copies must be equal). Deterministic: NumPy only, sorted keys, no timestamps; the same
@@ -42,8 +46,10 @@ from bake_tree_impostors import correct_filtered, filtered_coverage
 from prepare_tree_models import MODELS, flood, linear, read_png, srgb_bytes, strip_glb
 
 OUTPUT = MODELS / "garden"
-# The garden families: member -> family, in the order the members join the game. A member not
-# listed here is refused; one listed is imported only when named or already in garden.json.
+# The garden families: member -> family, in the fixed order of the members' slots (`VEG-41`,
+# round V41c: garden.json's members, the game's bush variants from GARDEN_FIRST_VARIANT, and
+# saves record a slot). Never reorder or drop an entry; a new member is appended. A member not
+# listed here is refused; one listed is imported only when named or already imported.
 FAMILIES = {
     "punaherukka": "punaherukka",
     "punaherukka_nuori": "punaherukka",
@@ -393,17 +399,24 @@ def import_texture_settings(role):
 
 
 def prepare(root, members, output, families=FAMILIES, cutout_size=CUTOUT_SIZE):
-    """Converts `members` (with every member garden.json already lists) into `output`; returns
-    garden.json's document. `families` maps member to family and `cutout_size` is the cutout
-    atlas's side (the tests' fixture has its own of both)."""
+    """Converts `members` (with every member garden.json already holds imported) into `output`;
+    returns garden.json's document, every slot of `families`' order up to the last member
+    imported, a slot not imported reserved. `families` maps member to family in slot order and
+    `cutout_size` is the cutout atlas's side (the tests' fixture has its own of both)."""
     info_path = output / "garden.json"
     existing = json.loads(info_path.read_text())["members"] if info_path.exists() else []
-    order = [m["name"] for m in existing]
+    slots = list(families)
+    if [m["name"] for m in existing] != slots[:len(existing)]:
+        raise Refused(f"garden.json: Scope and layout: members {[m['name'] for m in existing]} "
+                      f"out of the fixed order {slots}")
+    imported = {m["name"] for m in existing if not m.get("reserved")}
     for member in members:
         if member not in families:
             raise Refused(f"{member}: Scope and layout: not a garden member ({', '.join(families)})")
-        if member not in order:
-            order.append(member)
+        imported.add(member)
+    # Every slot up to the last member imported; the members in slot order.
+    slots = slots[:max((slots.index(m) + 1 for m in imported), default=0)]
+    order = [m for m in slots if m in imported]
     output.mkdir(parents=True, exist_ok=True)
     # First every member is checked and each family's cells gathered: the members of a family
     # share one atlas, and each lists the cells its own cards use.
@@ -442,13 +455,14 @@ def prepare(root, members, output, families=FAMILIES, cutout_size=CUTOUT_SIZE):
             shutil.copyfile(path, target)
             target.with_name(target.name + ".import").write_text(import_texture_settings(role))
         entry["coverage"] = dict(zip(rects, cell_coverage(levels, rects, entry["cutoff"])))
-    entries = []
+    converted = {}
     for member, family, export, facts in checked:
         for n, lod in enumerate(facts["lods"]):
             strip_glb(export / lod["file"], output / f"{member}_lod{n}.glb")
         coverage = done[family]["coverage"]
         cell_rows = [coverage.get(tuple(c["rect_px"]), []) for c in facts["vegetation"]["cells"]]
-        entries.append(member_entry(member, family, facts, cell_rows))
+        converted[member] = member_entry(member, family, facts, cell_rows)
+    entries = [converted.get(m, {"name": m, "family": families[m], "reserved": True}) for m in slots]
     document = {"wind_version": WIND_VERSION, "members": entries,
                 "families": {name: {"alpha_cutoff": f["cutoff"]} for name, f in sorted(done.items())}}
     info_path.write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
@@ -459,7 +473,7 @@ def prepare(root, members, output, families=FAMILIES, cutout_size=CUTOUT_SIZE):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("root", type=Path, help="the models repository")
-    parser.add_argument("members", nargs="*", help="members to add (in FAMILIES' order)")
+    parser.add_argument("members", nargs="*", help="members to add (any order: each takes its slot in FAMILIES)")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     try:

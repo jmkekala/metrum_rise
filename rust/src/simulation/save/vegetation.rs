@@ -211,8 +211,9 @@ mod tests {
 
     #[test]
     fn variant_range_checks_the_pin_under_the_fixed_look_flag() {
-        assert!(variant_in_range(2, FIXED_LOOK | 21));
-        assert!(!variant_in_range(2, FIXED_LOOK | 22));
+        // the bushes end with the garden members' slots (round V41c: five)
+        assert!(variant_in_range(2, FIXED_LOOK | 26));
+        assert!(!variant_in_range(2, FIXED_LOOK | 27));
         assert!(!variant_in_range(4, FIXED_LOOK | 1));
     }
 

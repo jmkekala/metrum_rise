@@ -80,11 +80,29 @@ class GardenConverterTests(unittest.TestCase):
         assert header[2:4] == (garden_fixture.SIZE,) * 2 and header[6] == garden_fixture.SIZE.bit_length()
 
 
-    def test_members_append_and_never_move(self):
+    def test_members_keep_their_slots_whatever_is_imported_when(self):
+        # Round V41c: a member takes its slot in the families' fixed order; one of a two-member
+        # family imported alone converts, its earlier sibling's slot reserved, and the sibling
+        # fills that slot later without moving it. The same members in either import order give
+        # the same bytes.
         root, tmp_path = self.root, self.tmp
-        prepare(root, ["testi_puu"], tmp_path / "o", families=FAMILIES, cutout_size=garden_fixture.SIZE)
+        first = prepare(root, ["testi_puu"], tmp_path / "o", families=FAMILIES, cutout_size=garden_fixture.SIZE)
+        assert first["members"][0] == {"name": "testi_pensas", "family": FAMILY, "reserved": True}
+        assert first["members"][1]["name"] == "testi_puu" and "reserved" not in first["members"][1]
+        assert not (tmp_path / "o" / "testi_pensas_lod0.glb").exists()
         document = prepare(root, ["testi_pensas"], tmp_path / "o", families=FAMILIES, cutout_size=garden_fixture.SIZE)
-        assert [m["name"] for m in document["members"]] == ["testi_puu", "testi_pensas"]
+        assert [m["name"] for m in document["members"]] == ["testi_pensas", "testi_puu"]
+        assert not any(m.get("reserved") for m in document["members"])
+        convert(root, tmp_path / "all")
+        for path in (tmp_path / "all").iterdir():
+            assert path.read_bytes() == (tmp_path / "o" / path.name).read_bytes(), path.name
+        # A first member alone lists no slot after it.
+        alone = prepare(root, ["testi_pensas"], tmp_path / "p", families=FAMILIES, cutout_size=garden_fixture.SIZE)
+        assert [m["name"] for m in alone["members"]] == ["testi_pensas"]
+        # A garden.json out of the fixed order is refused.
+        (tmp_path / "o" / "garden.json").write_text(json.dumps({"members": [{"name": "testi_puu"}]}))
+        with self.assertRaises(Refused):
+            prepare(root, [], tmp_path / "o", families=FAMILIES, cutout_size=garden_fixture.SIZE)
 
 
     @staticmethod

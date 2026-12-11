@@ -17,7 +17,7 @@ const ROCK := 3
 const SPECIES_COUNT := 4
 # The bushes end with the garden members: GARDEN_FIRST_VARIANT plus GARDEN_MEMBERS' count
 # (garden_plant_test.gd checks it).
-const VARIANT_COUNTS := [12, 12, 21, 6]
+const VARIANT_COUNTS := [12, 12, 26, 6]
 # Variants the appearance seed may pick when no brush named one. Bush variants past these are
 # named yard plants, which the generator must never scatter through a forest.
 const SEED_VARIANT_COUNTS := [12, 12, 6, 6]
@@ -143,13 +143,15 @@ static var _hedge_run_meshes: Array[BoxMesh] = []
 static var _hedge_run_sources: Array[StandardMaterial3D] = []
 # Garden and yard plants (`VEG-41`): the models repository's plants, converted by
 # tools/prepare_garden_models.py into GARDEN_MODEL_DIR with garden.json. They are bush variants
-# from GARDEN_FIRST_VARIANT on, after the flowers, in garden.json's member order, which the
-# converter only ever appends to, so no stored pin moves. GARDEN_MEMBERS mirrors that list (and
-# edits.rs's GARDEN_MEMBERS); garden_plant_test.gd checks the three agree. Empty until the first
-# member's export is complete.
+# from GARDEN_FIRST_VARIANT on, after the flowers, in garden.json's member order: the converter's
+# fixed slot order (FAMILIES in tools/prepare_garden_models.py), up to the last member imported, a
+# member not imported yet holding its slot as a reserved entry that draws nothing and that nothing
+# plants, so no stored pin or saved plant moves when it arrives. GARDEN_MEMBERS mirrors that list
+# (and edits.rs's GARDEN_MEMBERS); garden_plant_test.gd checks the three agree.
 const GARDEN_MODEL_DIR := "res://assets/models/vegetation/garden/"
 const GARDEN_FIRST_VARIANT := 21
-const GARDEN_MEMBERS: Array[String] = []
+const GARDEN_MEMBERS: Array[String] = [
+	"punaherukka", "punaherukka_nuori", "omenapuu_vanha", "omenapuu_kalteva", "omenapuu_nuori"]
 # Screen pixels per radian at 1080p and the 75-degree field of view (vegetation.gd's 703.7 px/rad):
 # a plant `h` metres tall covers GARDEN_PX_PER_RAD * h / d pixels at `d` metres. The models'
 # switches are stated in these pixels.
@@ -351,11 +353,15 @@ static func garden_switches_m(member: Dictionary) -> PackedVector2Array:
 ## switch's dissolve): the stream node's detail distance for the member's variant. A patch draws
 ## the far mesh where none of its garden plants can be nearer.
 static func garden_near_reach_m(member: Dictionary) -> float:
+	if member.get("reserved", false):
+		return 0.0
 	var switches := garden_switches_m(member)
 	return switches[switches.size() - 1].x * GARDEN_FADE
 
-## Where a member's batch ends: the last tier's dissolve has ended there.
+## Where a member's batch ends: the last tier's dissolve has ended there (0 for a reserved slot).
 static func garden_range_m(member: Dictionary) -> float:
+	if member.get("reserved", false):
+		return 0.0
 	var switches := garden_switches_m(member)
 	return switches[switches.size() - 1].y * GARDEN_FADE
 
@@ -364,12 +370,16 @@ static func garden_range_m(member: Dictionary) -> float:
 ## carrying (tier, takes over at, hands over at, 0) in CUSTOM0 for the shader's per-plant pick;
 ## far is the last tier alone. COLOR_0 (rgb tint or occlusion, alpha the sway weight) and
 ## TEXCOORD_1 (branch phase, flutter) stay as authored; tangents are generated where the import
-## has none, as the rocks'. Startup only, O(vertices + indices) of the member's tiers.
+## has none, as the rocks'. Startup only, O(vertices + indices) of the member's tiers. A reserved
+## slot (a member not imported yet) has two empty meshes: no surface, so no draw.
 static func garden_meshes(directory: String, index: int) -> Array:
 	var info := garden_info(directory)
 	var member: Dictionary = info.members[index]
 	var key := directory + String(member.name)
 	if _garden_meshes.has(key):
+		return _garden_meshes[key]
+	if member.get("reserved", false):
+		_garden_meshes[key] = [ArrayMesh.new(), ArrayMesh.new()]
 		return _garden_meshes[key]
 	var materials := _garden_material_pair(directory, member.family)
 	var switches := garden_switches_m(member)

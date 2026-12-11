@@ -988,6 +988,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   converter that refuses a breach with its clause, each member's tiers merged into one mesh picked
   per plant in the shader, the forest's wind and cloud shadow, a detail distance and range per
   variant in the stream layer; no real member yet, so the game is unchanged.
+  Round V41c (2026-12-11, for review; [`parcels.md` 21.35](parcels.md#2135-as-built-round-v41c)):
+  the real members imported, the red currants `punaherukka` and `punaherukka_nuori` and the
+  apple trees `omenapuu_vanha`, `omenapuu_kalteva` and `omenapuu_nuori`, in fixed slots; the
+  house gardens plant them by their shares, a row along a street edge 2,000 mm in, clear of its
+  hedge; today's garden plans unmoved; the leaves green in daylight (the garden shaders' view-
+  dependent terms follow the crown, a rendered colour check per member).
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

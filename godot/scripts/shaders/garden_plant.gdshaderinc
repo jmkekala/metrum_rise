@@ -11,10 +11,16 @@
 //
 // The includer defines GARDEN_CUTOUT for the leaf cards' material and declares nothing else.
 
-// standard_light.gdshaderinc reads it as BaseMaterial3D's default; declared before its light().
+// BaseMaterial3D's default dielectric specular, the one value of both terms: the fragment's
+// SPECULAR (the sky's reflection) and standard_light.gdshaderinc's sun highlight, which reads it
+// by this name (so it is declared before its light()). garden_plant_test.gd sets it to zero to draw
+// a member with no specular term.
 uniform float specular = 0.5;
 
+// The share of the view-dependent terms a fragment keeps (see fragment()); light() reads it.
+varying float garden_gloss;
 #define STANDARD_LIGHT_BACKLIGHT
+#define STANDARD_LIGHT_SPECULAR_SCALE garden_gloss
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
@@ -88,6 +94,18 @@ void fragment() {
 	AO = orm.r;
 	ROUGHNESS = orm.g;
 	METALLIC = orm.b;
+	SPECULAR = specular;
+	// A card's normal is its crown's outward normal (the models' contract), the same on both faces
+	// of a pair, so a face turned to the viewer can carry a normal turned away from it. Its diffuse
+	// and backlight are the crown's light as authored; its view-dependent terms are not: at a
+	// grazing or reversed angle the sun's highlight and the sky's reflection take the engine's
+	// grazing Fresnel and paint dark leaves blue-grey. Both fade out as the normal turns from the
+	// viewer, below the 0.6 of N.V where Schlick's (1 - N.V)^5 passes 1%. Inside the crown the leaves
+	// also see less of the sky than its diffuse occlusion says: the vertex grey (the crown occlusion,
+	// already in ALBEDO) squared is their specular occlusion.
+	float crown_occlusion = min(COLOR.g, 1.0);
+	garden_gloss = smoothstep(0.0, 0.6, dot(NORMAL, VIEW)) * crown_occlusion * crown_occlusion;
+	RADIANCE = vec4(vec3(0.0), 1.0 - garden_gloss);
 	NORMAL_MAP = texture(garden_normal, UV).rgb;
 	// Light through leaves, per texel by its green dominance: a red or yellow fruit cell takes
 	// none, and does not switch it off for the leaves beside it.

@@ -404,6 +404,10 @@ func _check_geometry_budget(counts: Array) -> void:
 				assert(levels[1][1] * 3 < levels[0][1])
 			elif species == Species.ROCK:
 				assert(levels[0][1] <= 600)
+			elif variant >= Species.GARDEN_FIRST_VARIANT:
+				# A garden member's tiers keep the models' contract's ceilings, which the converter
+				# (tools/prepare_garden_models.py) refuses past; garden_plant_test.gd draws them.
+				continue
 			elif variant >= Species.LANDSCAPE_FIRST_VARIANT:
 				assert(levels[0][1] <= 2500)
 			else:
@@ -447,10 +451,16 @@ func _check_meshes(meshes: Array) -> void:
 	for species in range(Species.SPECIES_COUNT):
 		assert(meshes[species].size() == Species.VARIANT_COUNTS[species])
 		var silhouettes := {}
-		for levels in meshes[species]:
-			assert(levels.size() == (3 if species < Species.BUSH else 1))
+		for variant in range(meshes[species].size()):
+			var levels: Array = meshes[species][variant]
 			var bounds: AABB = levels[0].get_aabb()
 			silhouettes[bounds] = true
+			if species == Species.BUSH and variant >= Species.GARDEN_FIRST_VARIANT:
+				# A garden member's near slots (merged, last tier, merged) on the garden shaders:
+				# garden_plant_test.gd checks them.
+				assert(levels.size() == 3)
+				continue
+			assert(levels.size() == (3 if species < Species.BUSH else 1))
 			for level in range(levels.size()):
 				var mesh: ArrayMesh = levels[level]
 				var surfaces: int = mesh.get_surface_count()

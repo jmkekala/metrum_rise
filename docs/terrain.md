@@ -1346,9 +1346,16 @@ go. They and the yard plants now cast shadows; ground cover still does not.
 The yards' currant bushes and apple trees follow a richer model contract than the forest's: the
 models repository's `CLAUDE.md`, "Vegetation" (its commit `125ab88` is the one round V41a read).
 This section owns the game's side of it. Round V41a (2026-12-10) built the consumer on a
-synthetic family; no real member's export was complete then, so the game offers no garden plant
-yet and every shipped list below is empty. The forest's models, shaders, impostors, ranges and
-products are unchanged (the product and stream goldens pass unedited).
+synthetic family. Round V41c (2026-12-11) imported the first real members, the mature red
+currant `punaherukka` (models repository `4445895`) and the old apple tree `omenapuu_vanha`
+(`9e4e328`), then the young currant `punaherukka_nuori` (`80a5bbe`, sidecar `a7a6a62`) and the
+apple trees `omenapuu_kalteva` (`073ac18`, `5ef584c`) and `omenapuu_nuori` (`f38c38e`,
+`1d5e243`), and the house gardens of `PARCEL-13` plant them ([`parcels.md`
+21.35](parcels.md#2135-as-built-round-v41c)). The forest's models, shaders, impostors, ranges and
+products are unchanged (the product goldens pass unedited; the stream layer's command digest
+moved only by the mesh numbering: the bush buckets grew from 21 to 26, so the rocks', the
+impostor's and the hedge runs' mesh indices are higher, and with the bush count set back the
+scripted sequence gives the earlier digests).
 
 **Converter.** `tools/prepare_garden_models.py <models root> <member>...` checks each member's
 `export/` against the contract and refuses a breach with its clause: two material slots named
@@ -1366,16 +1373,25 @@ it, and alpha is corrected per cell (`bake_tree_impostors.correct_filtered`, the
 on cells of at most 256 texels) until the cell's bilinear-filtered coverage at the cutoff equals
 its mip-0 coverage; texels no cell owns stay clear with flooded colour. On the fixture the
 coverage holds within 0.5 % down to 4 px cells and no colour crosses a cell. The same input gives
-the same bytes. `garden.json` lists members in the order they were first converted and the
-converter only appends, so a member's bush variant never moves. `tools/garden_fixture.py` writes
+the same bytes, whatever order the members are named in. **Fixed slots** (round V41c): a member's
+slot is its place in the converter's `FAMILIES`, the one statement of the order (`punaherukka`,
+`punaherukka_nuori`, `omenapuu_vanha`, `omenapuu_kalteva`, `omenapuu_nuori`; a new member is
+appended there, never reordered or dropped). `garden.json` lists every slot up to the last member
+imported; a member not imported yet holds its slot as `{"name", "family", "reserved": true}` with
+no files, and its import later fills that slot. So a member's bush variant is
+`GARDEN_FIRST_VARIANT` plus its slot whenever it arrives, and no stored pin or saved plant moves; a
+`garden.json` out of that order is refused. One member of a two-member family converts alone
+(the fixture's `testi_puu` before `testi_pensas`, the currant before its young form). `tools/garden_fixture.py` writes
 the synthetic family (`testi_pensas`, a 1.2 m shrub of three tiers, and `testi_puu`, a 5 m tree of
 four, each tier's cards a flat colour of their own) that `tools/test_prepare_garden_models.py`
 and the Godot test read from `godot/tests/fixtures/garden/`.
 
 **Catalogue.** Garden members are bush variants from 21 (`GARDEN_FIRST_VARIANT`), after the
-flowers, in `garden.json`'s order: `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
-(with each member's clearance and spacing from its sidecar's `stem` and `crown`) and the bush
-variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
+flowers, in `garden.json`'s slot order (since round V41c: 21 `punaherukka`, 22 `punaherukka_nuori`,
+23 `omenapuu_vanha`, 24 `omenapuu_kalteva`, 25 `omenapuu_nuori`; stored pins one more;
+`VARIANT_COUNTS[2]` 26): `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
+(with each member's clearance and spacing from its sidecar's `stem` and `crown`, and a reserved
+slot marked) and the bush variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
 check they agree. Each member's tiers are merged into one mesh of two surfaces (opaque, cutout),
 each vertex carrying `(tier, takes over at, hands over at, 0)` in `CUSTOM0`; its three near
 slots are `[merged, last tier alone, merged]`. A tier takes over at `703.7 h / switch_px`
@@ -1384,6 +1400,35 @@ tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance ti
 is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
 fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and 16.9 m.
 
+**Members as imported** (round V41c, from the sidecars and the converted files, every file
+checked against its sidecar's hash, zero refusals; a second conversion, the members named in the
+other order, gave the same 29 files byte for byte; the last three, imported after the round's
+audit, the same: a second conversion gave the whole folder byte for byte, and they share their
+family's maps, whose cutout DDS gained the cells the new members use: `cluster_c` and
+`far_young` for the currants, `fruit_pale` for the apple trees):
+
+| Member (slot) | Height | Crown | Stems | Triangles a tier | Takes over at | Reach / last drawn | Merged mesh |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `punaherukka` (0, shrub) | 1.341 m | 1.416 x 1.501 m from 0.26 m | 14 of 0.0106 m, spread 0.106 m | 1,490 / 398 / 24 | 6.29, 18.87 m (150, 50 px) | 22.65 m / 420 m | 3,131 vertices, 1,912 triangles, about 187 kB |
+| `punaherukka_nuori` (1, shrub) | 1.176 m | 1.234 x 1.187 m from 0.28 m | 11 of 0.0081 m, spread 0.084 m | 820 / 352 / 20 | 5.52, 16.55 m (150, 50 px) | 19.86 m / 420 m | 1,930 vertices, 1,192 triangles, about 115 kB |
+| `omenapuu_vanha` (2, tree) | 4.312 m | 5.234 x 5.324 m from 1.18 m | 1 of 0.225 m, spread 0.226 m | 3,446 / 1,004 / 246 / 24 | 20.23, 60.68, 252.84 m (150, 50, 12 px) | 303.41 m / 420 m | 7,140 vertices, 4,720 triangles, about 428 kB |
+| `omenapuu_kalteva` (3, tree) | 4.002 m | 5.067 x 4.923 m from 1.05 m, its centre 1.75 m off the trunk (a 15 degree lean) | 1 of 0.214 m, spread 0.217 m | 3,192 / 1,152 / 234 / 24 | 18.77, 56.32, 234.68 m | 281.61 m / 420 m | 6,978 vertices, 4,602 triangles, about 418 kB |
+| `omenapuu_nuori` (4, tree) | 3.500 m | 3.754 x 3.736 m from 1.16 m | 1 of 0.130 m, spread 0.130 m | 3,460 / 992 / 246 / 24 | 16.42, 49.26, 205.24 m | 246.29 m / 420 m | 7,063 vertices, 4,722 triangles, about 424 kB |
+
+The last tier of each hands over at 350 m and is last drawn at 420 m, the fine tier's end (round
+V41b's far tier is not built: an apple tree past 420 m is not drawn). Both cut at 0.5. The
+currant's cutout atlas holds 14 cells (8 leaf, 6 fruit strigs, the far cell at [768, 256, 256,
+256], coverage 0.209, kept within 0.004 of it down to mip 6); the apple tree's 9 cutout cells
+(leaves, branch clusters, a sprout, fruit, two far cells `far_dome` and `far_top`) and its
+opaque `apple_red` cell (the apples on `LOD0`, 32 as geometry; 26 in cells on `LOD1`). Maps as
+imported, per family: the cutout albedo DDS 1024 RGBA8 with mips 5.33 MiB, cutout normal (BC5)
+1.33 MiB, cutout ORM 0.67 MiB; the opaque albedo, normal and ORM at 512 for the currant
+(0.67 MiB) and at 1024 for the apple tree (2.67 MiB): 8.0 MiB and 10.0 MiB, V41a's estimate.
+Imports (`TOOLS-15`): the GLBs as scenes and the PNGs as VRAM-compressed textures, each with its
+`.import` (both loaded with `load`); the DDS by Godot's DDS loader with its `.uid`, as the
+forest's foliage; `garden.json` read with `FileAccess` as `trees.json` is, a JSON resource the
+export packs as it stands. No script reads a raw `res://` file that is not exported.
+
 **Shaders.** `garden_plant_opaque.gdshader` and `garden_plant_cutout.gdshader` share
 `garden_plant.gdshaderinc`. Each plant picks its tier from its own distance to the main camera:
 a tier keeps the dither thresholds `[handed on, taken)` of the canopy's dissolve, and a vertex of
@@ -1391,7 +1436,14 @@ a tier the plant draws no pixel of collapses to the plant's origin. The shadow p
 opaque wood draw whole the tier holding threshold 0.5, so the wood stays on the opaque path. The
 lighting is `standard_light.gdshaderinc` (cloud shadow) with its backlight branch, which only an
 includer defining `STANDARD_LIGHT_BACKLIGHT` compiles (the garden include alone); the backlight
-is `vegetation_backlight` per texel. Wind: the shared sway of `vegetation_wind.gdshaderinc`
+is `vegetation_backlight` per texel. The view-dependent terms, the sky's reflection
+(`RADIANCE`'s alpha) and the sun's highlight (the include's `STANDARD_LIGHT_SPECULAR_SCALE` hook,
+which no other includer defines), both from the material's one `specular` (0.5), keep `smoothstep(0, 0.6, N.V)` times the crown occlusion
+(`COLOR_0`'s grey) squared: a card carries its crown's outward normal on both faces, so a face
+the camera sees can hold a normal turned from it or grazing it, where the engine's Fresnel made
+the dark leaves blue-grey (round V41c's audit, [`parcels.md`
+21.35](parcels.md#2135-as-built-round-v41c)); 0.6 is where Schlick's `(1 - N.V)^5` passes 1 %, and
+the squared grey stands for the sky an inner leaf does not see. Wind: the shared sway of `vegetation_wind.gdshaderinc`
 (`vegetation_wind_offset`, the same phase, gust and screen gate as the trees beside it) at the
 vertex's `COLOR_0.a`, plus a branch term of 0.06 m times `COLOR_0.a` at the sway's own frequency
 shifted by `TEXCOORD_1.x` turns, across the wind, and a flutter of 0.015 m times `TEXCOORD_1.y`
@@ -1411,7 +1463,12 @@ and products are as before. Coarse patches draw no garden plant.
 **Brush and occupancy.** A garden member is `PlantClass::Garden` (last among the classes, since a
 class's ordinal salts the generator's proposals): its spacing to its own class is half its crown's
 wider width, and its authored site clears its stems' disc (spread plus one stem radius) with the
-yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets.
+yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets:
+26 the red currant, 27 the old apple tree, 28 the young currant, 29 the leaning apple tree, 30
+the young apple tree (scale 0.90 to 1.10, accept 0.15 for a currant and 0.36 for an apple tree),
+not yet in the vegetation tool's menu (its options need their baked pictures). A reserved slot names no
+member (`garden_member` is `None` for it): nothing plants it, and its meshes have no surface, so
+it draws nothing and costs no draw.
 
 **Cost (counts, round V41a).** A near patch draws two draws per member present (one MultiMesh,
 two surfaces), the same again in the shadow pass where it casts. Every tier's vertices are
@@ -1437,7 +1494,10 @@ in the near band, and 40 yards of props (about 50, every prop in its last tier,
 [`parcels.md` 21.33](parcels.md#2133-as-built-round-p13x)) about 8,400 triangles in about 16
 draws. The trees' submitted vertices (about 11,000 a tree within 352 m) are the cost to time:
 level F, the stream frame benchmark's vegetation rows on the benchmark city's forest views
-(level with the control) and a rendered row of a garden street once a real member ships.
+(level with the control) and a rendered row of a garden street once a real member ships. With
+the real members (round V41c) the same street: the apple trees 188,800 submitted, 40,160,
+9,840 and 10,800 triangles drawn at 30, 100 and 300 m; the currants, past their 22.65 m reach,
+1,920 at each; the same draws ([`parcels.md` 21.35](parcels.md#2135-as-built-round-v41c)).
 
 **Round V41b (designed, not built).** A tree member's last tier drawn beyond the fine tier, to
 its 2 px distance (`703.7 h / 2`, about 1,760 m for a 5 m tree), from the coarse patches as a
@@ -1448,14 +1508,23 @@ matches the near patches' dither; the layer gives it a slot kind with no detail 
 1,000 houses with about 800 garden trees costs about 800 instances and 19,200 triangles, one
 MultiMesh and two draws per coarse patch and member.
 
-**Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, append order, per-cell
+**Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, fixed slots, per-cell
 mips, no leak, eleven breaches refused); `garden_plant_test.gd` (rendered: the mirrors, the
 merged and far meshes, the tier drawn alone at 12, 45, 150 and 365 m, two tiers at 25.8 and
 322 m, nothing at 430 m, the far mesh drawing what the merged one draws past the reach, the shared
 wind moving the plant; with `METRUM_GARDEN_STILLS` naming a folder it keeps the frames at 12,
-25.8, 322 and 365 m); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each variant's
-own range and box, the far mesh past the reach and the merged within, as the camera travels) and
-`edits.rs` `garden_members_mirror_garden_json`.
+25.8, 322 and 365 m; since round V41c also each imported member: each tier drawn alone in its
+own band against that tier drawn by itself, at most 1 % of the plant's pixels differing (0 % on
+both members), the far mesh drawing the same past the reach, nothing at its range plus 10 m, and a
+reserved slot drawing nothing; and each member's colour at `LOD0` in the game's 11:00 daylight
+(`DayCycle`'s palette, the hemisphere sky) from the sun's side and against it: the mean of the
+plant's pixels green-dominant, its hue within 25 degrees of the leaf cells' `mean_rgb`, and the
+specular terms turning at most 0.10 of its pixels blue-grey beyond the same view drawn with the
+material's `specular` at zero (the defect: 0.22 to 0.52; the fix: 0.003 to 0.078); the fixture
+family cannot take this check, its cards being flat red, green, blue and yellow by tier); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
+variant's own range and box, the far mesh past the reach and the merged within, as the camera
+travels) and `edits.rs` `garden_members_mirror_garden_json` (with the reserved slots and the
+pins). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.
 
 ### Each tree hands over to its reduced level on its own distance (2026-09-30)
 

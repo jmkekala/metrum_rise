@@ -16,11 +16,13 @@
 //! 3. *The places*, in this order, each kept clear of what stands before it (the props first,
 //!    planned as before): the large tree, the apple trees, the row. A tree is tried at a point of
 //!    the yard's box on the props' grid ([`STEP_MM`]); a row along an edge of the parcel drawn
-//!    uniformly, [`ROW_INSET_MM`] inside it, from a start on the grid along the edge, its bushes
-//!    [`ROW_PITCH_MM`] apart; a row that does not fit whole is tried shorter by one bush, down to
-//!    two. At most [`POSES`] tries a plant or row.
+//!    uniformly, [`ROW_INSET_MM`] inside it ([`ROW_STREET_INSET_MM`] inside an edge that fronts a
+//!    street, round V41c), from a start on the grid along the edge, its bushes [`ROW_PITCH_MM`]
+//!    apart; a row that does not fit whole is tried shorter by one bush, down to two. At most
+//!    [`POSES`] tries a plant or row.
 //! 4. *A place stands* when it lies behind the building's front face, inside the parcel at least
-//!    the kind's distance from every edge, and at least the kind's distances from the paving's
+//!    the kind's distance from every edge (its street distance from an edge that fronts a
+//!    street), and at least the kind's distances from the paving's
 //!    boxes, the building's box, the props' grown footprints and the garden's plants before it
 //!    ([`TREE`], [`APPLE`], [`CURRANT`]); then the planting's own test (the `plant` callback:
 //!    the vegetation's tests, where they are stricter, decide; its refusal is the next try's).
@@ -50,6 +52,13 @@ pub const ROW_BUSHES: [u8; 2] = [2, 4];
 pub const ROW_PITCH_MM: i64 = 1_600;
 /// How far inside its edge's line a row stands, millimetres.
 pub const ROW_INSET_MM: i64 = 1_500;
+/// How far inside an edge that fronts a street a row stands, millimetres (round V41c): the
+/// street's hedge row stands `border::STREET_INSET_MM` (750) inside that edge and its body
+/// reaches 1,050, so a bush's disc of 800 keeps 150 clear of it.
+pub const ROW_STREET_INSET_MM: i64 = 2_000;
+/// The draw a row's member is picked from (`row_pick`; round V41c): one the plan reads for nothing
+/// else, so the members' pick moves no place.
+pub const ROW_MEMBER_DRAW: u64 = 7;
 
 /// A garden plant's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +77,8 @@ pub enum GardenKind {
 pub struct Clearance {
     /// From every edge of the parcel.
     pub edge: i64,
+    /// From an edge of the parcel that fronts a street (round V41c).
+    pub street: i64,
     /// From the building's box.
     pub building: i64,
     /// From every paved box of the plot.
@@ -84,6 +95,7 @@ pub struct Clearance {
 /// paving, 1,500 from a prop.
 pub const TREE: Clearance = Clearance {
     edge: 3_000,
+    street: 3_000,
     building: 6_000,
     paving: 2_000,
     prop: 1_500,
@@ -94,6 +106,7 @@ pub const TREE: Clearance = Clearance {
 /// paving and a prop, 5,000 from the large tree, 4,000 from the other apple tree.
 pub const APPLE: Clearance = Clearance {
     edge: 2_500,
+    street: 2_500,
     building: 3_000,
     paving: 1_500,
     prop: 1_500,
@@ -102,9 +115,11 @@ pub const APPLE: Clearance = Clearance {
 };
 /// A currant bush's centre: its disc of 800 off the paving, off the building's box by 1,000,
 /// off the props' grown footprints and the trees' stems by 1,500; its row [`ROW_INSET_MM`]
-/// inside the edge it runs along, and every bush as far from every edge.
+/// inside the edge it runs along, and every bush as far from every edge, [`ROW_STREET_INSET_MM`]
+/// from an edge that fronts a street (its hedge's body).
 pub const CURRANT: Clearance = Clearance {
     edge: ROW_INSET_MM,
+    street: ROW_STREET_INSET_MM,
     building: 800 + 1_000,
     paving: 800,
     prop: 800 + 1_500,
@@ -177,6 +192,8 @@ pub struct GardenInputs<'a> {
     pub paving: &'a [[i64; 4]],
     /// The props' grown footprints that stand, counter-clockwise.
     pub props: [Option<[Point; 4]>; 2],
+    /// Whether each edge of `polygon` fronts a street (`YardScratch::front`; empty: none does).
+    pub front: &'a [bool],
     /// The house's value ([`garden_key`]).
     pub value: u64,
 }
@@ -197,6 +214,7 @@ impl<'a> GardenInputs<'a> {
             building,
             paving: &scratch.paving,
             props: props.props.map(|p| p.map(|p| p.grown)),
+            front: &scratch.front,
             value: garden_key(saved, form),
         }
     }
@@ -211,6 +229,21 @@ pub fn garden_key(saved: &super::super::place::SavedSite, form: u8) -> u64 {
 // The `n`th draw of a house's garden value.
 fn draw(value: u64, n: u64) -> u64 {
     mix(value ^ mix(GARDEN_SALT.wrapping_add(n)))
+}
+
+/// The draw a house's currant row picks its member from ([`ROW_MEMBER_DRAW`]), one for the whole
+/// row; the planting's mapping reads it. O(1).
+pub fn row_pick(value: u64) -> u32 {
+    draw(value, ROW_MEMBER_DRAW) as u32
+}
+
+// The least distance of clearance `c` from edge `i` of the inputs' parcel.
+fn edge_distance(inputs: &GardenInputs<'_>, c: &Clearance, i: usize) -> i64 {
+    if inputs.front.get(i) == Some(&true) {
+        c.street
+    } else {
+        c.edge
+    }
 }
 
 /// The shares of a house's value: the large tree (0 or 1), apple trees (0 to 2) and the row's
@@ -262,7 +295,9 @@ fn refusal(
     let n = polygon.len();
     if p[1] < inputs.building[1]
         || point_in_polygon(polygon, p) != Place::Inside
-        || !(0..n).all(|i| at_least(p, polygon[i], polygon[(i + 1) % n], c.edge))
+        || !(0..n).all(|i| {
+            at_least(p, polygon[i], polygon[(i + 1) % n], edge_distance(inputs, c, i))
+        })
     {
         return Some(GardenRefusal::Parcel);
     }
@@ -373,6 +408,7 @@ fn plan_row(
         let (p, e) = (polygon[i], sub(polygon[(i + 1) % n], polygon[i]));
         let l2 = len2(e);
         let length = isqrt(l2 as u128) as i64;
+        let inset = i128::from(edge_distance(inputs, &CURRANT, i));
         let start = STEP_MM * ((h >> 21) % (length / STEP_MM + 1) as u64) as i64;
         let mut stood = 0;
         for m in (ROW_BUSHES[0]..=wish).rev() {
@@ -387,7 +423,6 @@ fn plan_row(
                 // the point `along` the edge and `ROW_INSET_MM` to its left (inside), rounded to
                 // the millimetre: `(along e + inset left(e)) / |e|`
                 let along = i128::from(start + ROW_PITCH_MM * k as i64);
-                let inset = i128::from(ROW_INSET_MM);
                 let num = [
                     along * i128::from(e[0]) - inset * i128::from(e[1]),
                     along * i128::from(e[1]) + inset * i128::from(e[0]),

@@ -11,6 +11,14 @@
 ## mesh beyond the member's reach draws what the merged mesh draws there; and that the shared wind
 ## moves the plant close up. The stream layer's choice of the far mesh is Rust's
 ## (stream/layers/vegetation/garden_tests.rs).
+##
+## Then every real member imported into GARDEN_MODEL_DIR (round V41c): at a distance inside each
+## tier's own band the merged mesh draws what that tier alone draws (a copy of the merged mesh
+## whose other tiers never draw), the far mesh past the reach draws the same, nothing is drawn past
+## the member's range, and a reserved slot's meshes have no surface. And the colour each real member
+## draws at its LOD0 distance, lit by the test's sun and a sky that the leaves reflect: green, the
+## hue of its leaf cells' colour, and almost no blue-grey pixel (the sky's reflection on leaves
+## whose crown normal faces away from the viewer painted them blue-grey before round V41c's fix).
 extends SceneTree
 
 const Species = preload("res://scripts/renderers/tree_species.gd")
@@ -36,6 +44,24 @@ const LUMINANCE_STEP := 0.02
 # Off the origin, where the shared sway's phase is not a zero crossing.
 const WIND_ORIGIN := Vector3(7.3, 0.0, -3.1)
 const WIND_MOVED_MIN := 0.01
+# A real member's tier drawn alone: at most this share of the plant's pixels differ from the
+# tier's own frame. The nearest a tier-alone shot stands to the camera's height.
+const TIER_DIFF_MAX := 0.01
+const NEAREST_SHOT_M := 3.0
+# A real member's colour at LOD0 in the game's daylight, from the sun's side and against it. The
+# mean colour of the plant's pixels (linear) is green-dominant, and its hue stands within
+# LEAF_HUE_TOLERANCE_DEG of the hue of the member's leaf cells' mean_rgb (by coverage and area).
+# With every specular term removed the ten views (five members, two sides) stood 4 to 13 degrees
+# off (the sun's warm tint and the sky's cool one); the tolerance is twice the worst of them, and
+# the defect's views against the sun stood 27 to 69 off. A blue-grey pixel is blue at least green
+# and not a fruit's red (red over 1.5 times both). Without any specular term a view already holds
+# some (the sky's light on near-black leaves and grey bark against the sun: up to 0.096 of the
+# leaning apple tree's pixels), so the view is drawn again with the material's `specular` at
+# zero, and the specular terms may add at most SPECULAR_BLUE_GREY_MAX of the pixels to that share;
+# the defect added 0.22 to 0.52 on every view, the fix 0.003 to 0.078.
+const GARDEN_HOUR := 11.0
+const LEAF_HUE_TOLERANCE_DEG := 25.0
+const SPECULAR_BLUE_GREY_MAX := 0.10
 
 var _failures := 0
 var _viewport: SubViewport
@@ -62,6 +88,13 @@ func _check_mirrors() -> void:
 		"the bush variants must end with the garden members")
 	_expect(Species.GARDEN_RANGE_M == Vegetation.BUSH_RANGE_M,
 		"a garden plant's range is the fine tier's, BUSH_RANGE_M")
+	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
+	for index in range(members.size()):
+		if members[index].get("reserved", false):
+			var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+			_expect(meshes[0].get_surface_count() == 0 and meshes[1].get_surface_count() == 0,
+				"the reserved slot %s must draw nothing" % members[index].name)
+			_expect(Species.garden_range_m(members[index]) == 0.0, "a reserved slot has no range")
 
 func _vertices(mesh: Mesh, surface: int) -> int:
 	return (mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
@@ -221,6 +254,170 @@ func _moved(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 				moved += 1
 	return float(moved) / maxf(float(plant), 1.0)
 
+## A copy of the merged mesh `merged` in which tier `tier` is drawn whole at any distance and every
+## other tier never: its CUSTOM0 (tier, begin, end, 0) rewritten per vertex.
+func _tier_alone(merged: ArrayMesh, tier: int) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for surface in range(merged.get_surface_count()):
+		var arrays := merged.surface_get_arrays(surface)
+		var custom: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		for i in range(0, custom.size(), 4):
+			var mine := int(custom[i]) == tier
+			custom[i + 1] = 0.0 if mine else 1.0e6
+			custom[i + 2] = 1.0e6
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		mesh.surface_set_material(surface, merged.surface_get_material(surface))
+	return mesh
+
+## The share of plant pixels (in either frame) whose luminance differs between `a` and `b`, and
+## the plant pixels of `a`.
+func _differ(a: PackedFloat32Array, b: PackedFloat32Array) -> Array:
+	var plant := 0
+	for value in a:
+		plant += int(value >= 0.0)
+	return [_moved(a, b), plant]
+
+## A real member of GARDEN_MODEL_DIR: each tier alone in the middle of its own band (geometric,
+## from the end of the switch before it or NEAREST_SHOT_M to its own hand-over), the far mesh
+## past the reach, nothing past the range.
+func _check_member(index: int) -> void:
+	_origin = Vector3.ZERO
+	_set_wind(0.0)
+	var member: Dictionary = Species.garden_info(Species.GARDEN_MODEL_DIR).members[index]
+	var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+	var switches := Species.garden_switches_m(member)
+	var reach := Species.garden_near_reach_m(member)
+	for tier in range(switches.size()):
+		var near := maxf(switches[tier].x * Species.GARDEN_FADE, NEAREST_SHOT_M)
+		var distance_m := sqrt(near * switches[tier].y)
+		_show(meshes[0])
+		_place(distance_m)
+		var merged: PackedFloat32Array = (await _frame())[1]
+		_show(_tier_alone(meshes[0], tier))
+		var alone: PackedFloat32Array = (await _frame())[1]
+		var got := _differ(merged, alone)
+		print("garden_plant %s tier %d alone at %.1f m: %d plant pixels, %.4f differ from the tier's own"
+			% [member.name, tier, distance_m, got[1], got[0]])
+		_expect(got[1] > 0 and got[0] <= TIER_DIFF_MAX, "%s at %.1f m must draw tier %d alone: %s"
+			% [member.name, distance_m, tier, got])
+		if distance_m > reach:
+			_show(meshes[1])
+			var far: PackedFloat32Array = (await _frame())[1]
+			_expect(_moved(merged, far) == 0.0, "%s: the far mesh at %.1f m must draw what the merged one does"
+				% [member.name, distance_m])
+	var beyond := Species.garden_range_m(member) + 10.0
+	_show(meshes[0])
+	_place(beyond)
+	var past: PackedFloat32Array = (await _frame())[1]
+	var drawn: int = _differ(past, past)[1]
+	print("garden_plant %s: last drawn at %.1f m, %d pixels at %.1f m" % [member.name,
+		Species.garden_range_m(member), drawn, beyond])
+	_expect(drawn == 0, "%s must draw nothing past its range at %.1f m" % [member.name, beyond])
+
+## The hue in degrees of the coverage- and area-weighted mean of a member's leaf cells' mean_rgb.
+func _leaf_hue_deg(member: Dictionary) -> float:
+	var sum := Vector3.ZERO
+	for cell: Dictionary in member.cells:
+		if cell.role == "leaf":
+			var weight := float(cell.coverage) * float(cell.rect_px[2]) * float(cell.rect_px[3])
+			sum += Vector3(cell.mean_rgb[0], cell.mean_rgb[1], cell.mean_rgb[2]) * weight
+	return Color(sum.x, sum.y, sum.z).h * 360.0
+
+## The game's daylight at GARDEN_HOUR (DayCycle's palette, as scene_lighting.gd applies it): the
+## sun's colour, energy, direction and shadow, the ambient colour and energy, and the game's hemisphere sky
+## for reflections behind the magenta background, with no cloud deck. Returns the sun's direction.
+func _game_daylight(environment: Environment, light: DirectionalLight3D) -> Vector3:
+	var sample := DayCycle.create_sample()
+	DayCycle.sample_into(GARDEN_HOUR / 24.0, sample)
+	light.light_color = sample.key_color
+	light.light_energy = sample.key_energy
+	light.shadow_enabled = true
+	light.global_transform = Transform3D(Basis.looking_at(-sample.key_direction, Vector3.UP), Vector3.ZERO)
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = sample.ambient_color
+	environment.ambient_light_energy = sample.ambient_energy
+	var material := ShaderMaterial.new()
+	material.shader = SceneLighting.SKY_CLOUD_SHADER
+	material.set_shader_parameter("hemisphere_curve", SceneLighting.SKY_HEMISPHERE_CURVE)
+	material.set_shader_parameter("sun_curve", SceneLighting.SKY_SUN_CURVE)
+	material.set_shader_parameter("cloud_cover", 0.0)
+	for name in ["sky_zenith", "sky_horizon", "sky_nadir", "sun_disk_color"]:
+		material.set_shader_parameter(name + "_color" if name.begins_with("sky") else name, sample.get(name))
+	for name in ["sun_disk_direction", "sun_disk_intensity", "sun_disk_deg", "sun_halo_deg", "sun_halo_strength"]:
+		material.set_shader_parameter(name, sample.get(name))
+	var sky := Sky.new()
+	sky.sky_material = material
+	environment.sky = sky
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	RenderingServer.global_shader_parameter_set("weather_clouds", Vector4.ZERO)
+	return sample.key_direction
+
+## Each real member at the middle of its LOD0 band in the game's daylight, the camera on the sun's
+## side (`side` 1) or opposite it (-1): its colour (see LEAF_HUE_TOLERANCE_DEG).
+func _check_colour(index: int, sun: Vector3, side: float) -> void:
+	_origin = Vector3.ZERO
+	_set_wind(0.0)
+	var member: Dictionary = Species.garden_info(Species.GARDEN_MODEL_DIR).members[index]
+	var switches := Species.garden_switches_m(member)
+	_show(Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)[0])
+	var height := float(member.height_m)
+	var distance_m := sqrt(NEAREST_SHOT_M * switches[0].y)
+	var toward := Vector3(sun.x, 0.0, sun.z).normalized() * side
+	_camera.position = toward * distance_m + Vector3(0.0, height * 0.6, 0.0)
+	_camera.fov = 2.0 * rad_to_deg(atan(height * 0.7 / distance_m))
+	_camera.look_at(Vector3(0.0, height * 0.55, 0.0), Vector3.UP)
+	var lit: Array = await _colour()
+	var materials := _materials(Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)[0])
+	for material in materials:
+		material.set_shader_parameter("specular", 0.0)
+	var matte: Array = await _colour()
+	for material in materials:
+		material.set_shader_parameter("specular", 0.5)
+	var mean: Vector3 = lit[0]
+	var plant: int = lit[2]
+	var hue := Color(mean.x, mean.y, mean.z).h * 360.0
+	var leaf := _leaf_hue_deg(member)
+	var off := absf(fposmod(hue - leaf + 180.0, 360.0) - 180.0)
+	var added: float = lit[1] - matte[1]
+	print("garden_plant %s colour at LOD0, %s: mean linear (%.4f, %.4f, %.4f), hue %.1f against the leaves' %.1f (%.1f off), blue-grey %.4f of %d pixels, %.4f with no specular (added %.4f)"
+		% [member.name, "sunlit side" if side > 0.0 else "shaded side", mean.x, mean.y, mean.z, hue, leaf, off,
+			lit[1], plant, matte[1], added])
+	_expect(plant > 0 and mean.y > mean.x and mean.y > mean.z, "%s must draw green leaves: %s" % [member.name, mean])
+	_expect(off <= LEAF_HUE_TOLERANCE_DEG, "%s: hue %.1f must stand within %.0f degrees of the leaves' %.1f"
+		% [member.name, hue, LEAF_HUE_TOLERANCE_DEG, leaf])
+	_expect(added <= SPECULAR_BLUE_GREY_MAX, "%s: the specular terms turn %.4f of the pixels blue-grey, at most %.2f"
+		% [member.name, added, SPECULAR_BLUE_GREY_MAX])
+
+## The garden shader materials a member's mesh draws with (its family's, shared by its members).
+func _materials(mesh: Mesh) -> Array[ShaderMaterial]:
+	var materials: Array[ShaderMaterial] = []
+	for surface in range(mesh.get_surface_count()):
+		materials.append(mesh.surface_get_material(surface) as ShaderMaterial)
+	return materials
+
+## The frame's plant pixels (all but the magenta background): their mean colour (linear), the
+## share that is blue-grey and their count.
+func _colour() -> Array:
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var image := _viewport.get_texture().get_image()
+	var sum := Vector3.ZERO
+	var plant := 0
+	var blue_grey := 0
+	for y in range(image.get_height()):
+		for x in range(image.get_width()):
+			var c := image.get_pixel(x, y)
+			if c.r > 0.5 and c.b > 0.5 and c.g < 0.3:
+				continue
+			plant += 1
+			var linear := c.srgb_to_linear()
+			sum += Vector3(linear.r, linear.g, linear.b)
+			blue_grey += int(c.b >= c.g and not c.r > 1.5 * maxf(c.g, c.b))
+	return [sum / maxf(float(plant), 1.0), float(blue_grey) / maxf(float(plant), 1.0), plant]
+
 func _run() -> void:
 	_check_mirrors()
 	_check_meshes()
@@ -254,6 +451,15 @@ func _run() -> void:
 	var meshes := Species.garden_meshes(FIXTURE_DIR, TREE)
 	await _check_tiers(meshes)
 	await _check_wind(meshes)
+	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
+	for index in range(members.size()):
+		if not members[index].get("reserved", false):
+			await _check_member(index)
+	var sun := _game_daylight(environment, light)
+	for index in range(members.size()):
+		if not members[index].get("reserved", false):
+			for side in [1.0, -1.0]:
+				await _check_colour(index, sun, side)
 	_viewport.queue_free()
 	await process_frame
 	print("Garden plant tests: %d failures" % _failures)
