@@ -15626,6 +15626,122 @@ decided after that (not the whole road at once, as the round recommended: U1's r
 real counts in place of the prototype's, and three things are not settled: the bound's value,
 whether an untouched run keeps its bits when its block's frame moves, and the cost).
 
+**As built: round U1 (2026-12-11).** The maker of zoned blocks, rules 3 to 7, beside today's
+maker and called by nothing in the game: its tests, the `query ... parcels --zoned-blocks` flag
+([agent tools](agent_tools.md)) and the record below. The game cuts the store's blocks as before:
+the whole debug suite passes with no expectation edited, and the query without the flag gives the
+same bytes as before the round on both of the user's towns (with and without `--all-blocks`).
+
+*What it takes and gives.* `BlockStore::zoned_blocks(lines, built)`
+(`simulation/parcels/blocks/zoned.rs`): the curb as the store holds it, the frontage lines, and
+the built parcels and taken land as world polygons; out the zoned blocks as `RoadBlock`s in the
+form the cut of 20.3 takes today (outline from its smallest vertex, edge kinds, sides with their
+keys; land `Large` with the cell of the smallest vertex, origin that cell's corner), the keys of
+the blocks rule 7 parted, the defects, and counters (cells and curb edges read, zoned edges,
+shapes, overlays and their vertices, parts, dropped, parted, the largest outline). Rule 7's bound
+is `ZONED_BLOCK_BOUND_MM` (1,024 m). No new spatial structure: the curb is read per world cell from
+the store, the closed blocks' rings per cell from its chunk index, the lines by their cell index,
+the labels by large land's 8 m lookup of curb edges; a side's run across cell lines follows the
+next stretch by its first point (`Near::indexed`, a sort of the stretches read).
+
+*The open cases, decided for review.*
+
+| Case | Decided |
+| --- | --- |
+| A side through a cell line | The curb is walked from stretch to stretch across the lines, within the cells the lines reach; where two street edges of one side meet on a line in one straight line (within the lattice's rounding) the vertex goes, where the curb turns on the line it stays. No side end and no key on a line (rule 6). |
+| A run's end at a node | It takes the node's key (3.9); a side end where the zoned land ends takes its point's key. A run that reaches its side's end at a curb return lays the returns' shapes, cut to the zoned streets' strips as 3.5 step 2, and its first or last edge's apron produced through the corner up to the line of the next street's first edge, only where a street follows the returns, starting the seam of 3.5 (2 mm) back inside the run's own apron. No quarter circles on open land. |
+| A part across another road | Dropped unless an edge of it lies on zoned curb or it holds a built parcel's smallest vertex, and it has a street edge. |
+| A built parcel outside any zoned curb | Its polygon is zoned land (rule 4), so its part is kept: a building always lies in a block. Built parcels in closed blocks are taken out with the closed blocks. |
+| Two land uses beside each other | One piece of land, one zoned block (one reach); the cut's fixed order shares it (rule 8). The line's own depth is not read: every land use reaches 60.5 m. |
+| A block's key | `closed_block_key` over its sides' end keys; two blocks with the same keys (none seen) told apart by their rank by smallest vertex. |
+| Rule 7's fall-back | 3.5's rule per cell read with the zoned shapes only (the cell whose own shapes reach a place takes it, else the least cell; other cells' shapes taken out widened by the seam), keys of large land of that cell; side ends on a line keyed by the line, others by their point. **Not built: decision 51** (a street corner's land across a line); it shows as 6 stepped parcels on the benchmark city zoned whole. |
+
+*The record* (`zoned_blocks_record`, an ignored test of `nodes/sim/game_cli/tests/`, run on the
+debug library test executable with `U1_OUT=$ARTIFACTS`, `U1_TOWNS` naming copies of the two towns'
+dumps and packs and `PARCEL_CITY_ROADS` the benchmark city's roads; a scratch script measures its
+rows by round SU1's measures). Each set cut by the game's own cut of 20.3: today's blocks against
+the maker's on open land, closed blocks the same in both. The town of 2026-12-11 (six lines, no
+buildings), the older town (built, day 4), the grid town of the book's tests, the Kuopio reference
+save and the benchmark city, the last three zoned whole with houses by the block gesture's lines.
+
+| Measure | 12-11 today | 12-11 maker | Older today | Older maker | Grid today | Grid maker | Kuopio today | Kuopio maker | City today | City maker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Blocks of open land | 7 | 5 | 6 | 4 | 4 | 2 | 74 | 54 | 54 | 54 (all parted) |
+| Free parcels, houses | 14 (13,579 m2) | 15 (13,581) | 18 (17,695) | 19 (19,373) | 123 (123,552) | 125 (124,188) | 520 (495,987) | 532 (504,238) | 20,647 | 20,652 |
+| Free parcels, row houses | 0 | 0 | 30 (24,085) | 30 (24,085) | 0 | 0 | 0 | 0 | 0 | 0 |
+| Free parcels, shops | 3 (10,143) | 4 (10,155) | 11 (21,571) | 11 (21,571) | 0 | 0 | 0 | 0 | 0 | 0 |
+| Free parcels, industry | 9 (27,628) | 13 (27,628) | 23 (51,068) | 21 (51,057) | 0 | 0 | 0 | 0 | 0 | 0 |
+| Painted land in no parcel (m2) | 245 | 232 | 4,072 | 2,408 | 2,697 | 2,061 | 11,365 | 3,463 | 2,428 | 2,007 |
+| Gaps 2 m wide or more | 1, 133 m2 | 1, 133 | 4, 4,018 | 3, 2,343 | 1, 2,697 | 1, 2,061 | 20, 11,360 | 11, 3,457 | 2, 2,399 | 7, 1,978 |
+| Slivers under 2 m | 5, 113 m2 | 4, 99 | 1, 54 | 2, 65 | 0 | 0 | 1, 5 | 1, 5 | 1, 29 | 1, 29 |
+| Parcels with a step or notch | 3 | 3 | 4 | 3 | 25 | 25 | 36 | 35 | 0 | 6 |
+| Parcel sides within 6 m of a cell line | 2 | 1 | 0 | 0 | 24 | 23 | 5 | 1 | 451 | 450 |
+| Hold the house's plot | 14 | 15 | 48 | 48 | 121 | 122 | 516 | 530 | 20,643 | 20,648 |
+| Hold the kiosk's / pharmacy's / grocery's | 3 / 3 / 3 | 4 / 3 / 3 | 11 / 7 / 2 | 11 / 7 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold the factories' (55.4 x 47.1, 65.1 x 52.3) | 4, 2 | 0, 0 | 0, 0 | 1, 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Free parcels of open land that move (of today's) | | 26 of 26 | | 14 of 31 | | 51 of 51 | | 137 of 500 | | 109 of 1,070 |
+
+The junction of the town of 2026-12-11 gives the five parcels of round SU1's prototype (981, 1,004,
+809, 787 and 749 m2), no side forced by a line. Where the maker counts lower: the industry lands
+of that town are the same land as today's but cut by new keys, so the box split draws other sizes
+(13 parcels for 9, none holding a factory's plot; the prototype's keys gave 10 and four). The
+city is one connected zoning over the bound, so all its open land is rule 7's fall-back. The
+round's first record parted the 12-11 junction in two: the strip produced through the corner and
+the run's apron met along a line the clip rounds, a hole a millimetre wide that the cut of holes
+then parted; the strip now starts the seam back (above), and a test holds the case.
+
+*Probe 1 (risk 3, the frame).* Every zoned block of every set cut in its own frame and in a frame
+one cell west: the same bits in 5 of 5, 4 of 4, 2 of 2, 53 of 54 and 54 of 54 blocks; one Kuopio
+block of 8 parcels differs in 4. Each land-use line of both towns taken out in turn and painted
+again: of the parcels beyond its reach (two depths and `T`), 41 of 44 and 499 of 514 come back bit
+for bit; the 67 of them whose block's frame moved all come back; those that change lie in blocks
+whose land the line changed, cut whole (the skeleton reads the whole block). So a frame's move
+does change bits, rarely; fixing the frame per run (the corner of the world cell of the run's
+least end) would mean a block cut in more than one frame, which the cut of 20.3 does not do (one
+frame per block, a change to the cut); a frame per block fixed by its least side end's cell moves
+only when that end moves.
+
+*Probe 2, the cost by counts* (the latest land-use line of each set painted again, and an edit of
+the road under it; today: the store's blocks the line zones, and its cells within 122 m made again
+and their painted blocks cut again; the maker: the zoned blocks the line's box (grown by `T`) meets,
+made again from the lines and built land near them, closed blocks as today):
+
+| Set | Stroke today | Stroke maker | Road edit today | Road edit maker | Maker's work for the stroke | Largest outline |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12-11 town | 4 blocks, 23 parcels | 1 block, 5 | 6 blocks, 25 | 5 blocks, 32 | 3 cells, 134 curb edges, 26 shapes, 9 overlays of 489 vertices | 10 |
+| Older town | 10 (4 closed), 82 | 4 closed + 1, 51 + 12 | 6 (2 closed), 48 | 2 closed + 2, 30 + 19 | 2 cells, 325 edges, 249 shapes, 12 overlays of 2,204 | 81 |
+| Grid town | 8 (4 closed), 83 | 4 closed + 1, 32 + 26 | 8 (6 closed), 74 | 6 closed + 1, 48 + 26 | 4 cells, 72 edges, 140 shapes, 9 overlays of 1,052 | 70 |
+| Kuopio | 6, 24 | 3, 21 | 6, 24 | 4, 26 | 4 cells, 703 edges, 106 shapes, 5 overlays of 1,275 | 55 |
+| City | 11 (6 closed), 289 | 6 closed + 2, 205 + 27 | 4, 62 | 4, 62 | 10 cells, 64 edges, 88 shapes, 11 overlays of 710 | 51 |
+
+The maker reads the curb of the cells round the lines it is given, so a build of U2 passes the
+lines and built land near an edit (`FrontageLines::in_box`), as the probe did. Timed rows U2 owes:
+one stroke on open land and one road edit beside zoned open land on the town of 2026-12-11 and the
+Kuopio save, the maker's call and the cut of its blocks apart, against today's; the largest zoned
+block's skeleton on the older town (81 vertices).
+
+*Bounds.* Per call, in the lines `L` given, the cells `c` round them (at most nine per cell a line
+reaches) and their curb edges `e`: the cells by the lines' boxes `O(L)`; the stretches read and
+their followers `O(e log e)`; rule 3 by 20.2's matching on the lines of each side's cells; rule 4
+`O(z)` shapes for `z` zoned edge parts (a walk over a curb return at most 64 edges); rule 5 one
+overlay per cell, `O(v log v)` in its shapes' vertices, and one to join them; rule 6's labels
+`O(v log v)` by the 8 m lookup; rule 7 `O(c v log v)`. Nothing reads the city outside the cells
+round the lines and built land given. It runs in no tick or frame (called by tests and the query
+only), keeps no state, and leaves `SAVE_VERSION` alone. Determinism: the lines in either order, 1
+and 8 workers, give the same blocks bit for bit (a test).
+
+*Pinned results U2 moves.* Free parcels of open land on the record's sets move in every set (the
+last row of the table). By test file, the tests whose expectations name free parcels or blocks of
+partly zoned large land, counted by a search of their asserts (an estimate; U2 counts exactly): 15
+tests in 9 files (`game_cli/tests.rs` 5, `paint/drag/tests.rs` 3, and one each in
+`parcel_slot/tests.rs`, `demand/supply/parcel_owners.rs`, `book/tests.rs`,
+`paint/drag/preview_tests.rs`, `paint/drag/road_end_tests.rs`, `scenario/parcel_save_cases.rs`,
+`scenario/parcel_life_cases.rs`). The store's own tests of large land move only at U4.
+
+*Before U2.* Decide decision 51 in the fall-back (build it, or part an oversized zoning at street
+corners); decide whether the box split's draw should follow keys the maker gives (the 12-11
+town's industry); say whether the rare frame difference of probe 1 matters before the user plays.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

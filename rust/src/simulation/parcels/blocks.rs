@@ -46,6 +46,7 @@ mod reach;
 mod store;
 #[cfg(test)]
 pub(super) mod tests;
+mod zoned;
 
 use super::types::{BlockError, BlockInput, Point};
 use crate::simulation::core::config::WorldConfig;
@@ -60,6 +61,7 @@ pub(super) use large::needles_dropped;
 #[cfg(test)]
 pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
 pub use store::{BlockStore, StoreCounters};
+pub use zoned::{ZONED_BLOCK_BOUND_MM, ZonedBlocks, ZonedCounters};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.
 pub const WORLD_CELL_MM: i64 = 512_000;

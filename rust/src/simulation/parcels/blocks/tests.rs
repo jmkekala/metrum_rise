@@ -23,6 +23,7 @@ pub(in crate::simulation::parcels) mod reach;
 mod split;
 mod store;
 mod thin;
+mod zoned;
 
 // A world of 4,096 m about the origin: cell lines at multiples of 512 m.
 pub(super) fn world() -> WorldFrame {

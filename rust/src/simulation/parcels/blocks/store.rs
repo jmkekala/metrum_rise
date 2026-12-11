@@ -1196,18 +1196,7 @@ impl BlockStore {
             .collect();
         let mut by_cell: Vec<(Cell, Vec<&Loop>)> = Vec::new();
         for c in neighbourhood(cell) {
-            let mut rings: Vec<&Loop> = Vec::new();
-            for (index, class) in [
-                (&self.rings_by_cell, LoopClass::ClosedBlock),
-                (&self.islands_by_cell, LoopClass::EnclosedIsland),
-            ] {
-                for id in index.get(&c).into_iter().flatten() {
-                    let l = &self.loops[id];
-                    if l.class == class {
-                        rings.extend(l.thinned.as_ref());
-                    }
-                }
-            }
+            let rings = self.rings_in(c);
             if !rings.is_empty() {
                 by_cell.push((c, rings));
             }
@@ -1215,6 +1204,35 @@ impl BlockStore {
         let rings: Vec<(Cell, &[&Loop])> = by_cell.iter().map(|(c, l)| (*c, &l[..])).collect();
         let (blocks, defects) = cell_blocks(cell, &near, &rings, &self.world)?;
         Some(Made { blocks, defects })
+    }
+
+    // Every ring of a closed block and every island loop inside one whose bounding box touches
+    // `cell`, rings first, each list ascending: what a cell of large land reads of closed
+    // blocks. `O(k log L)` for the `k` loops of the cell.
+    pub(super) fn rings_in(&self, cell: Cell) -> Vec<&Loop> {
+        let mut rings: Vec<&Loop> = Vec::new();
+        for (index, class) in [
+            (&self.rings_by_cell, LoopClass::ClosedBlock),
+            (&self.islands_by_cell, LoopClass::EnclosedIsland),
+        ] {
+            for id in index.get(&cell).into_iter().flatten() {
+                let l = &self.loops[id];
+                if l.class == class {
+                    rings.extend(l.thinned.as_ref());
+                }
+            }
+        }
+        rings
+    }
+
+    // Large land's curb in `cell` as the store holds it, or `None` when the cell has none.
+    pub(super) fn held_curb(&self, cell: Cell) -> Option<&Curb> {
+        self.curbs.get(&cell)
+    }
+
+    // The world the store's blocks are made in.
+    pub(super) fn frame(&self) -> &WorldFrame {
+        &self.world
     }
 
     /// The store's entries, the unit of section 3.11: the count of closed blocks (one per

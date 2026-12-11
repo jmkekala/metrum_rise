@@ -27,3 +27,4 @@ pub use lines::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineV
 pub use matching::{
     BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, side_lengths,
 };
+pub(in crate::simulation::parcels) use matching::{edge_interval, resolve};

@@ -235,7 +235,10 @@ pub fn match_block(
 // The latest line wins: per side, the pieces between every two neighbouring ends take the value
 // of the greatest id that covers them; erase and nothing are unzoned; neighbours of one value
 // are joined. `O(k log k)`.
-fn resolve(zoned: &[(u32, i64, i64, u64, LineValue)], sides: usize) -> BlockZoning {
+pub(in crate::simulation::parcels) fn resolve(
+    zoned: &[(u32, i64, i64, u64, LineValue)],
+    sides: usize,
+) -> BlockZoning {
     let mut out = BlockZoning::unzoned(sides);
     // events per side: (side, place, opens, id, value), closings before openings at one place
     let mut events: Vec<(u32, i64, bool, u64, LineValue)> = Vec::with_capacity(2 * zoned.len());
@@ -291,7 +294,7 @@ fn resolve(zoned: &[(u32, i64, i64, u64, LineValue)], sides: usize) -> BlockZoni
 /// lies at or past `t0`, `last` the greatest whose last lies at or before `t1`. The band's ends
 /// are irrational, so no fraction is formed; every test is a comparison of integers. `O(log
 /// length)`.
-pub(super) fn edge_interval(
+pub(in crate::simulation::parcels) fn edge_interval(
     p: Point,
     q: Point,
     a: Point,
