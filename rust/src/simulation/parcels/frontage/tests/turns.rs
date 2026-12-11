@@ -4,9 +4,9 @@
 //! `PARCEL-23`, `docs/parcels.md` 20.30): the block maker's blocks of the save's road graph,
 //! zoned by the save's lines as the game zones them (20.2), and cut. Where the review's fixture
 //! (`review.rs`) holds the blocks as the save's block maker made them, this town is made by the
-//! block maker under test, so a rule of the block maker (round B's tight turn, built and not
-//! landed, 20.30) shows in it. The roads are a file of `blocks::bench::CityRoads` (each real by
-//! its bits) and the lines the save's rows, both written from a copy of the save.
+//! block maker under test, so a rule of the block maker (a tight turn parts a street side,
+//! 3.9) shows in it. The roads are a file of `blocks::bench::CityRoads` (each real by its bits)
+//! and the lines the save's rows, both written from a copy of the save.
 
 use super::review::{Measures, measure};
 use super::*;
@@ -102,11 +102,8 @@ fn parcel_at(block: &RoadBlock, cut: &FrontageCut, x: f64, z: f64) -> Option<usi
 /// bend of node 3 (row 1) and 78 degrees at the bend of node 9 (row 2), the street side round
 /// the turn is two sides, and the corner is cut as at any street corner. The 658 m2 of zoned
 /// land beside parcel 38 (the south curb's 32.8 m, x 2898.6 to 2931.4) is in a parcel, as is
-/// the land at both corners, and the town has no zoned land unused and no sliver. Fails on the
-/// block maker as landed (the 658 m2 piece is in no parcel): round B's rule mends it and was not
-/// landed (20.30), so the test waits for the round that lands fix B.
+/// the land at both corners, and the town has no zoned land unused and no sliver.
 #[test]
-#[ignore = "fix B (PARCEL-23) is not landed: round B's rule passes it, the landed block maker fails it (20.30)"]
 fn fix_b_a_tight_turn_parts_the_street_side() {
     let (_, zoned) = town_from_roads();
     assert_eq!(zoned.len(), 10, "the town's ten zoned blocks");
@@ -136,6 +133,38 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
     }
     assert_eq!(all.zoned_unused.0, 0, "{}", all.line());
     assert_eq!(all.slivers.0, 0, "{}", all.line());
+}
+
+/// The town's industrial block round the unzoned hole (key `7107703625760475378` with the tight
+/// turn's rule) keeps the L round the hole: its west column (x 3052.6 to 3113.4) and its foot
+/// under the hole (x 3120.1 to 3165.6 at z -8625.1) are one parcel of 5,099 m2 (whole m2 rounded
+/// down) with 78.237 m of frontage on the west street; and the town's zoned land is all in parcels, the 658 m2 piece
+/// beside parcel 38 with it. `PARCEL-23`: the L is kept by the user's decision of 2026-12-10, a
+/// landing's lot cut (`PARCEL-28`) taking a lot off an oversized parcel (section 20.30).
+#[test]
+fn the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused() {
+    let (_, zoned) = town_from_roads();
+    let (block, _, cut) = block_at(&zoned, 3080.0, -8560.0);
+    assert_eq!(block.input.key, 7_107_703_625_760_475_378, "the block with the hole");
+    let column = parcel_at(block, &cut, 3080.0, -8560.0).expect("the west column in a parcel");
+    let foot = parcel_at(block, &cut, 3150.0, -8622.0);
+    assert_eq!(foot, Some(column), "the foot under the hole is the column's parcel");
+    let l = &cut.parcels[column];
+    assert_eq!(
+        (twice_area(&l.polygon) / 2_000_000, l.front_end),
+        (5_099, 78_237),
+        "the L's area (m2) and frontage (mm)"
+    );
+    let (block, _, cut) = block_at(&zoned, 2915.0, -8790.0);
+    assert!(
+        parcel_at(block, &cut, 2915.0, -8790.0).is_some(),
+        "the 658 m2 piece beside 38"
+    );
+    let mut all = Measures::default();
+    for (b, z) in &zoned {
+        all.add(&measure(b, z, &cut_block(b, z).unwrap()));
+    }
+    assert_eq!(all.zoned_unused.0, 0, "{}", all.line());
 }
 
 /// The sweep of the review on the town made from its roads, block by block (round B): the

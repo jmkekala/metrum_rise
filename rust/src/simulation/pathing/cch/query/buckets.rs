@@ -283,7 +283,13 @@ impl CchBuckets {
             };
             scratch.nodes.push(node);
         }
-        debug_assert_eq!(node, self.targets[target].0);
+        // As `CchGraph::find_path_in`: no path rather than a walk off the target (`TRAFFIC-47`).
+        let end = self.targets[target].0;
+        debug_assert_eq!(node, end);
+        if node != end {
+            scratch.nodes.clear();
+            return None;
+        }
         Some((cost, &scratch.nodes))
     }
 }

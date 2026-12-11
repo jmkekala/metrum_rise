@@ -156,22 +156,25 @@ fn a_kiosk_lands_on_a_lot_cut_of_its_parcel() {
         (1, 0)
     );
     // by coordinates (the block's frame): the lot 23.352 m along the street and as deep as the
-    // parcel, the rest the parcel's other 42.3 m with its corner's curb return
+    // parcel, the rest the parcel's other 37.0 m with its corner's curb return. Round B2
+    // (`PARCEL-23`): the grid's outer bend at the block's east end is a street corner, so the
+    // block's parcels are cut otherwise (the wide parcel 60.4 m along the street and 62.4 m
+    // deep, was 65.7 m and 59.8 m)
     assert_eq!(
         plot.polygon,
         vec![
-            [97_328, 397_239],
-            [120_680, 397_239],
-            [120_680, 457_000],
-            [97_328, 457_000]
+            [92_036, 394_590],
+            [115_388, 394_590],
+            [115_388, 457_000],
+            [92_036, 457_000]
         ]
     );
     assert_eq!(
         rest,
         vec![
-            [55_000, 397_239],
-            [97_328, 397_239],
-            [97_328, 457_000],
+            [55_000, 394_590],
+            [92_036, 394_590],
+            [92_036, 457_000],
             [57_000, 457_000],
             [56_437, 456_919],
             [55_690, 456_511],

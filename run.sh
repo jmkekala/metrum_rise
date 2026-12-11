@@ -238,7 +238,8 @@ hash_stdin() {
 godot_import_signature_records() {
     local roots=()
     local root
-    for root in assets bootstrap; do
+    # tests/fixtures: fixtures a rendered test loads as imported resources (the garden plants).
+    for root in assets bootstrap tests/fixtures; do
         if [ -d "$GODOT_DIR/$root" ]; then
             roots+=("$root")
         fi
@@ -1031,7 +1032,7 @@ godot_import_report_changed_source() {
 godot_import_cache_needs_repair() {
     local root godot_import_recorded_md5
     local touched=()
-    for root in "$GODOT_DIR/assets" "$GODOT_DIR/bootstrap"; do
+    for root in "$GODOT_DIR/assets" "$GODOT_DIR/bootstrap" "$GODOT_DIR/tests/fixtures"; do
         if [ ! -d "$root" ]; then
             continue
         fi

@@ -1294,7 +1294,10 @@ Removed debug aliases:
 ### Import Cache Check
 
 Before Godot starts, every launch mode checks the import cache of each source image and model
-under `godot/assets` and `godot/bootstrap` (`png`, `jpg`, `jpeg`, `exr`, `hdr`, `glb`, `gltf`).
+under `godot/assets`, `godot/bootstrap` and `godot/tests/fixtures` (`png`, `jpg`, `jpeg`, `exr`,
+`hdr`, `glb`, `gltf`). The test fixtures are checked because a rendered test loads them as
+imported resources: in a checkout that had never imported them, the garden plants' test found no
+scene to load.
 The first asset in `find` order whose `.import` is missing, whose content changed since Godot
 imported it, or whose `.import` names a `res://.godot/imported/...` output that is not a file
 triggers one `godot --headless --import`.

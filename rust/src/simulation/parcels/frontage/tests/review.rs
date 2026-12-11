@@ -799,35 +799,56 @@ fn the_causes_of_behind() {
     ];
     for (set, blocks) in game_blocks() {
         for &(label, pattern) in &whole {
-            let parts: Vec<(Causes, [u32; 3])> = crate::thread_pools::install(|| {
+            let parts: Vec<(Causes, [u32; 4], [u32; 11])> = crate::thread_pools::install(|| {
                 (blocks.blocks.par_iter())
                     .filter_map(|b| {
                         let z = zoning_by(b, pattern);
                         let cut = cut_block(b, &z)?;
                         // the box split's counters: cuts, test 7's overlays, cuts taken
-                        // although test 7 refused them
-                        let mut counts = [0; 3];
+                        // although test 7 refused them, candidates made and tested; and the
+                        // pieces by the candidates they tried (round B3)
+                        let mut counts = [0; 4];
+                        let mut tried = [0; 11];
                         for s in cut.parts.iter().filter_map(|p| p.tree.as_ref()) {
                             counts[0] += s.stats.cuts;
                             counts[1] += s.stats.behind_overlays;
                             counts[2] += s.stats.behind_taken;
+                            counts[3] += s.stats.tested;
+                            (0..11).for_each(|k| tried[k] += s.stats.tried[k]);
                         }
-                        Some((causes(b, &cut, |_, _, _, _| {}), counts))
+                        Some((causes(b, &cut, |_, _, _, _| {}), counts, tried))
                     })
                     .collect()
             });
             let mut all = Causes::default();
-            let mut counts = [0; 3];
-            for (c, n) in &parts {
+            let mut counts = [0; 4];
+            let mut tried = [0u32; 11];
+            for (c, n, t) in &parts {
                 all.add(c);
-                (0..3).for_each(|k| counts[k] += n[k]);
+                (0..4).for_each(|k| counts[k] += n[k]);
+                (0..11).for_each(|k| tried[k] += t[k]);
             }
+            // the median, the 95th percentile and the greatest of the candidates a piece tried
+            let pieces: u32 = tried.iter().sum();
+            let at = |share: u32| {
+                let mut seen = 0;
+                (0..11)
+                    .find(|&k| {
+                        seen += tried[k];
+                        seen * 100 >= share * pieces
+                    })
+                    .unwrap_or(0)
+            };
+            let most = (0..11).rev().find(|&k| tried[k] > 0).unwrap_or(0);
             eprintln!(
-                "S3_CAUSE {set}, {label}: {} | cuts {}, test 7's overlays {}, taken refused {}",
+                "S3_CAUSE {set}, {label}: {} | cuts {}, test 7's overlays {}, taken refused {} | tested {}, pieces {pieces}, tried median {} 95th {} most {most}, by count {tried:?}",
                 all.line(),
                 counts[0],
                 counts[1],
-                counts[2]
+                counts[2],
+                counts[3],
+                at(50),
+                at(95)
             );
         }
     }
