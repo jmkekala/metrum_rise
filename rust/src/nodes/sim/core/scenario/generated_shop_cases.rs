@@ -87,7 +87,7 @@ fn force_in(
         else {
             continue;
         };
-        let road_block = book.store().block(block).unwrap().clone();
+        let road_block = book.block(block).unwrap().clone();
         let resolved = match form {
             None => core.allocator.resolve_parcel_slot(
                 asset,

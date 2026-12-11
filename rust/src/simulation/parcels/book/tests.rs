@@ -9,7 +9,7 @@
 //! by counters in towns of three lengths (F2-5); and the release record on the benchmark city.
 
 use crate::simulation::parcels::rect::RectRule;
-use super::free::{FreeBlock, check_free};
+use super::free::FreeBlock;
 use super::*;
 use crate::nodes::sim::core::{CityTreasury, RoadCommitRequest, SimCore};
 use crate::simulation::core::config::WorldConfig;
@@ -58,6 +58,12 @@ pub(crate) fn grid_city() -> SimCore {
 }
 
 pub(crate) fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
+    let rejection = try_commit(core, from, to);
+    assert!(rejection.is_none(), "{}", rejection.unwrap_or_default());
+}
+
+// A road from `from` to `to` committed through the road tool's commit; the rejection, if any.
+pub(crate) fn try_commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) -> Option<String> {
     let at = |core: &SimCore, (x, z): (f32, f32)| {
         Vector3::new(x, core.heightmap.sample_height_world(x, z), z)
     };
@@ -77,7 +83,7 @@ pub(crate) fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
         Instant::now(),
         Default::default(),
     );
-    assert!(outcome.committed, "{}", outcome.rejection);
+    (!outcome.committed).then(|| outcome.rejection.to_string())
 }
 
 // The live edge between the nodes nearest `a` and `b`.
@@ -111,9 +117,14 @@ pub(crate) fn edge_between(core: &SimCore, a: (f32, f32), b: (f32, f32)) -> usiz
         .expect("a road between the nodes")
 }
 
-// The key of the block that holds the world point `(x, z)` in metres.
+// The key of the block that holds the world point `(x, z)` in metres: the block that can hold
+// parcels there (a closed block, or a zoned block of open land, section 20.32), else the
+// store's block of large land (unzoned open land, the tool's curb).
 pub(crate) fn block_at(core: &SimCore, x: f32, z: f32) -> u64 {
     let p = [(x * 1000.0) as i64, (z * 1000.0) as i64];
+    if let Some((key, _)) = core.parcels.block_at(p) {
+        return key;
+    }
     let store = core.parcels.store();
     let world = core.parcels.world();
     let mut keys = Vec::new();
@@ -170,7 +181,7 @@ pub(crate) fn rezone_land(core: &mut SimCore, polygon: &[Point], value: LineValu
     core.adopt_pending_cell_lots();
     let book = &core.parcels;
     let key = book.blocks_of_built(polygon)[0];
-    let block = book.store().block(key).unwrap();
+    let block = book.block(key).unwrap();
     let whole = Block::new(&block.input).unwrap();
     let local: Vec<Point> = (polygon.iter())
         .map(|p| [p[0] - block.origin[0], p[1] - block.origin[1]])
@@ -205,15 +216,7 @@ pub(crate) fn check(core: &mut SimCore, name: &str) {
         &core.transit_network.roadbed,
         book.world(),
     );
-    let contents = book.contents();
-    check_free(
-        &contents.free,
-        &blocks,
-        &contents.store,
-        &contents.lines,
-        &contents.built,
-        book.world(),
-    );
+    book.contents().check_free(&blocks, book.world());
 }
 
 // A built parcel from what `pick` takes of the zoned block at `(x, z)` (a polygon in the block's
@@ -829,7 +832,7 @@ pub(crate) fn check_cuts(book: &ParcelBook) -> [usize; 4] {
             assert!(s.is_clean(), "block {key:#x} part {r}: {s:?}");
         }
         if cut.parts.len() > 1 || cut.parts.first().is_some_and(|r| r.tree.is_some()) {
-            let whole = Block::new(&book.store().block(*key).unwrap().input).unwrap();
+            let whole = Block::new(&book.block(*key).unwrap().input).unwrap();
             counts[2] += usize::from(cut.parts.len() > 1);
             let profile = cut.parts[0].cut.profile();
             let v = check_parcels(&whole, &profile, &cut.parcels);
@@ -1007,7 +1010,7 @@ fn free_parcels_record_on_the_benchmark_city() {
     let now = if drawn { &after } else { &graph };
     let fresh = blocks_from_roads(now, &live, zoned.world());
     let contents = zoned.contents();
-    check_free(&contents.free, &fresh, &contents.store, &contents.lines, &contents.built, zoned.world());
+    contents.check_free(&fresh, zoned.world());
     let (job, job_worst) = median(&mut jobs);
     eprintln!(
         "F2 record: a hundred mixed steps on the zoned city, the cache equals cuts from nothing; {} road jobs, median {job:.2} ms, worst {job_worst:.2} ms; {} lines held",

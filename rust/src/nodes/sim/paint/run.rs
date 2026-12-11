@@ -145,7 +145,11 @@ pub(crate) fn blocks_meeting(store: &BlockStore, world: &WorldFrame, area: [i64;
 }
 
 fn hold(store: &BlockStore, key: u64) -> Option<Held> {
-    let road: &RoadBlock = store.block(key)?;
+    hold_block(store.block(key)?, key)
+}
+
+// The block `road` of key `key` held for runs: its normal form.
+fn hold_block(road: &RoadBlock, key: u64) -> Option<Held> {
     Some(Held {
         key,
         origin: road.origin,
@@ -191,8 +195,8 @@ impl Run {
 
     /// The run of one side of one block alone: what the recolouring click puts a parcel's
     /// frontage on. `None` for a key the store does not hold or a side it does not have.
-    pub(crate) fn side(store: &BlockStore, key: u64, side: usize) -> Option<Run> {
-        let held = hold(store, key)?;
+    pub(crate) fn side(road: &RoadBlock, key: u64, side: usize) -> Option<Run> {
+        let held = hold_block(road, key)?;
         (side < held.block.sides().len()).then(|| Run::of(&[(&held, side)]))
     }
 
@@ -390,6 +394,12 @@ impl Run {
         }
     }
 
+    /// Whether `q` (world millimetres) lies on the run: within [`ON_RUN_MM`] of one of its
+    /// edges. `O(e)`.
+    pub(crate) fn holds_point(&self, q: Point) -> bool {
+        matches!(self.nearness(q, ON_RUN_MM), Nearness::On)
+    }
+
     /// The places along the run where a stretch's end may snap beside the parcels of `polygons`
     /// (world millimetres), ascending, each once: each vertex on the run (within [`ON_RUN_MM`])
     /// whose one polygon edge runs along the run (both its ends on it) and whose other does not,
@@ -475,12 +485,13 @@ impl Run {
 
 /// The lines of the recolouring click (`docs/parcels.md` section 20.6): one per part of the
 /// frontage of the parcel `polygon` (world millimetres, counter-clockwise) on the street sides of
-/// the store's block `key`, each from the place of its first curb vertex to its last along the
+/// the block `road` of key `key` (the book's, closed or zoned open land: a zoned block's street
+/// edges are the curb), each from the place of its first curb vertex to its last along the
 /// side (each rounded into the frontage), as a drag along that part writes it. A parcel edge is frontage when both its ends lie
 /// within [`ON_RUN_MM`] of one street edge and it runs that edge's way. Empty for a parcel with
-/// no frontage or a block the store does not hold. `O(v n)` for the parcel's `v` vertices.
-pub(crate) fn frontage_parts(store: &BlockStore, key: u64, polygon: &[Point]) -> Vec<Vec<Point>> {
-    let Some(held) = hold(store, key) else {
+/// no frontage or a block with no normal form. `O(v n)` for the parcel's `v` vertices.
+pub(crate) fn frontage_parts(road: &RoadBlock, key: u64, polygon: &[Point]) -> Vec<Vec<Point>> {
+    let Some(held) = hold_block(road, key) else {
         return Vec::new();
     };
     let block = &held.block;
@@ -523,7 +534,7 @@ pub(crate) fn frontage_parts(store: &BlockStore, key: u64, polygon: &[Point]) ->
             j += 1;
         }
         let (p, q) = (polygon[i], polygon[(start + j + 1) % v]);
-        if let Some(run) = Run::side(store, key, side) {
+        if let Some(run) = Run::side(road, key, side) {
             let (lo, hi) = (run.place_rounded(p, true), run.place_rounded(q, false));
             if lo < hi {
                 out.push(run.stretch(lo, hi));

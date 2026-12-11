@@ -328,7 +328,7 @@ impl BuildingAllocator {
         let mut out = Vec::new();
         let mut scratch = RectScratch::default();
         for (block_key, entry) in book.painted_blocks() {
-            let Some(block) = book.store().block(block_key) else {
+            let Some(block) = book.block(block_key) else {
                 continue;
             };
             let free = &entry.cut.land_use[..entry.cut.free as usize];

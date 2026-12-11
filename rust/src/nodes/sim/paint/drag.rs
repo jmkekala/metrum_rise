@@ -50,6 +50,8 @@ mod face_tests;
 #[cfg(test)]
 mod fill_tests;
 #[cfg(test)]
+mod open_tests;
+#[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
 mod road_end_tests;
@@ -192,11 +194,12 @@ impl ZoningDrag {
         match control {
             DragControl::Street => {
                 let run = Run::pick(store, &world, at)?;
+                let area = run.area(crate::simulation::parcels::frontage::LINE_TOLERANCE_MM)?;
+                // the snap's parcels: those of the entries, closed and open, that meet the run's
+                // area (section 20.32, "Amendment: round SU2", item 2)
                 let mut parcels = Vec::new();
-                for piece in &run.pieces {
-                    let (Some(entry), Some(block)) =
-                        (book.free_block(piece.block), store.block(piece.block))
-                    else {
+                for key in book.entries_meeting(area) {
+                    let (Some(entry), Some(block)) = (book.free_block(key), book.block(key)) else {
                         continue;
                     };
                     let o = block.origin;
@@ -206,7 +209,6 @@ impl ZoningDrag {
                             .collect::<Vec<Point>>()
                     }));
                 }
-                let area = run.area(crate::simulation::parcels::frontage::LINE_TOLERANCE_MM)?;
                 let copy = RestCopy::of(book, area)?;
                 Some(Press {
                     control,
@@ -523,15 +525,15 @@ impl ZoningDrag {
     }
 }
 
-// The free parcels of the lines' land uses in the blocks of the store whose boxes meet the lines'
-// boxes grown by `T` that front a line ([`fronting`]). What a release says it gave. `O(k (v P +
+// The free parcels of the lines' land uses in the entries (closed and open, `entries_meeting`)
+// whose boxes meet the lines' boxes grown by `T` that front a line ([`fronting`]). What a release says it gave. `O(k (v P +
 // p l))` for the `k` blocks found, their `P` free parcels of `p` vertices and the lines' `l`
 // points; at a release only.
 fn parcels_fronting(book: &ParcelBook, lines: &[(LineValue, Vec<Point>)]) -> usize {
     let Some(area) = lines_area(lines.iter().map(|(_, l)| l.as_slice())) else {
         return 0;
     };
-    (super::run::blocks_meeting(book.store(), book.world(), area).into_iter())
+    (book.entries_meeting(area).into_iter())
         .filter_map(|key| book.free_block(key))
         .map(|entry| fronting(entry, lines).count())
         .sum()
@@ -603,11 +605,11 @@ fn log_failed(why: EmptyStretch, name: &str, keys: &[u64]) {
 /// a book cut from lines. `O(B (P v + L p))` for the `B` zoned blocks, their `P` free parcels and
 /// the `L` lines of their cells: a tool's check, not a game path.
 pub(crate) fn stray_free_parcels(book: &ParcelBook) -> usize {
-    let (store, lines) = (book.store(), book.lines());
+    let lines = book.lines();
     let mut ids = Vec::new();
     let mut stray = 0;
     for (key, entry) in book.painted_blocks() {
-        let Some(block) = store.block(key) else {
+        let Some(block) = book.block(key) else {
             continue;
         };
         let o = block.origin;
@@ -649,7 +651,10 @@ fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
         return (0, Some(TOO_SHORT));
     }
     let book = &core.parcels;
+    // the closed blocks copied, and the curb of open land the window read (the store's update
+    // count at the press, section 20.32 round U2b)
     let stands = book.counters().line_steps == g.line_steps
+        && book.store().counters().updates == g.plan.store_updates()
         && (g.plan.blocks().iter()).all(|(&key, block)| book.store().block(key) == Some(block));
     if !stands {
         return (0, Some(CHANGED));
@@ -664,24 +669,18 @@ fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
 // it) recoloured when its land use shares a cut with `value`.
 fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&'static str>) {
     let book = &core.parcels;
-    let store = book.store();
-    let mut keys = Vec::new();
-    store.blocks_in_chunk(book.world().cell_of(at), &mut keys);
-    let found = keys.iter().find_map(|&key| {
-        let block = store.block(key)?;
+    // the book's block at the click, closed or zoned open land (section 20.32, round U2b)
+    let found = book.block_at(at).and_then(|(key, block)| {
         let local = [at[0] - block.origin[0], at[1] - block.origin[1]];
-        if !holds(&block.input.outline, local) {
-            return None;
-        }
         let entry = book.free_block(key)?;
         let i = (entry.cut.parcels.iter()).position(|p| holds(&p.polygon, local))?;
         let o = block.origin;
         let polygon: Vec<Point> = (entry.cut.parcels[i].polygon.iter())
             .map(|q| [q[0] + o[0], q[1] + o[1]])
             .collect();
-        Some((key, entry.cut.land_use[i], polygon))
+        Some((key, block.clone(), entry.cut.land_use[i], polygon))
     });
-    let Some((key, land_use, polygon)) = found else {
+    let Some((key, block, land_use, polygon)) = found else {
         return (0, None);
     };
     let (LineValue::Land(chosen), Some(standing)) = (value, land_use) else {
@@ -693,7 +692,7 @@ fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&
     if chosen == standing {
         return (0, None);
     }
-    let lines: Vec<(LineValue, Vec<Point>)> = (frontage_parts(store, key, &polygon).into_iter())
+    let lines: Vec<(LineValue, Vec<Point>)> = (frontage_parts(&block, key, &polygon).into_iter())
         .map(|points| (value, points))
         .collect();
     if lines.is_empty() {

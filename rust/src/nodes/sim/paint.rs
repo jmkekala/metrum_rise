@@ -103,7 +103,7 @@ impl SimCore {
         let mut keys = Vec::new();
         book.painted_blocks_in_chunk(book.world().cell_of(at), &mut keys);
         let (key, land_use) = keys.iter().find_map(|&block_key| {
-            let block = book.store().block(block_key)?;
+            let block = book.block(block_key)?;
             let local = [at[0] - block.origin[0], at[1] - block.origin[1]];
             if !holds(&block.input.outline, local) {
                 return None;

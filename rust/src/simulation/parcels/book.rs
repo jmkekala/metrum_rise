@@ -36,6 +36,16 @@
 //! finds a stale block. The texels of the zoned-land raster whose value came or went wait for
 //! the vegetation ([`ParcelBook::take_zoned_changes`]).
 //!
+//! **Zoned open land** (section 20.32, "As built: round U2b"). The book keeps the zoned blocks of
+//! open land itself ([`OpenBlocks`], read through [`Land`]): the window rule
+//! (`BlockStore::zoned_window`) runs after a line step (the boxes of its lines), a built parcel
+//! or taken land added or released (its polygon's box), a road update (every cell the store
+//! marked) and a load (the whole world, once the buildings' land is told); the blocks it drops
+//! and makes are cut again or dropped, those it keeps matched again. Every reader of parcels
+//! asks [`ParcelBook::block`], [`ParcelBook::block_at`] or [`ParcelBook::entries_meeting`]; the
+//! store's blocks of large land serve the zoning tool's curb only. Test builds check the open
+//! blocks against the window rule from nothing after every edit.
+//!
 //! **Cost.** Noting is `O(owners log pieces)`; a job or an in-place update costs the store's
 //! update (`BlockStore::update`, section 3.12) and the cut of the painted blocks it changed;
 //! spawning and adopting move the contents, `O(1)`. With no edit nothing is called: an idle
@@ -44,6 +54,9 @@
 mod built;
 pub mod free;
 mod lines;
+pub mod open;
+#[cfg(test)]
+pub(crate) mod open_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -54,8 +67,11 @@ pub use free::{
     free_parcel_key,
 };
 pub use lines::{BlockFill, LineStep, block_fill, block_lines, stretch_line};
+pub use open::Land;
 
-use super::blocks::{BlockStore, WorldFrame};
+use super::blocks::{
+    BlockLand, BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedCounters, ZonedEdit,
+};
 use super::frontage::{Cut, FrontageLines, LineError, LineValue, MatchCounters, blocks_of_line};
 use super::joined::PlotRequest;
 use super::land_use::LandUse;
@@ -132,17 +148,86 @@ struct Contents {
     lines: FrontageLines,
     built: BuiltParcels,
     free: FreeParcels,
+    // the zoned blocks of open land (section 20.32), kept by the window rule round every edit
+    open: OpenBlocks,
+    // Whether the open blocks wait to be made from nothing: from the book's making or a load's
+    // lines until the first edit that is not taken land (or `cut_loaded`, or the telling of
+    // every building's land). Taken land told before then is read by that one window, so a
+    // load or a city's first telling makes the zoned land once, not once a building.
+    open_pending: bool,
+    // what the window rule did, summed (section 20.32, round U2b's cost by counts)
+    zoned: ZonedCounters,
     // the keys of the blocks the store's updates changed since the last take, for the border
     // of a generated plot whose frontage a road edit moved (round P13k)
     road_changed: Vec<u64>,
 }
 
 impl Contents {
-    // The free parcels after the store's update: the painted blocks it changed cut again. Test
-    // builds then check the store and the cache against blocks and cuts from nothing.
+    // The land the book cuts: the store's closed blocks and the open blocks.
+    fn land(&self) -> Land<'_> {
+        Land::new(&self.store, &self.open)
+    }
+
+    // The window rule for `edit` (section 20.32, "Amendment: round SU2") on the state after it,
+    // put in place; returns the keys whose entries follow: those dropped and made (cut again,
+    // `false`) and those kept (matched again, `true`: a kept block whose lines changed is cut
+    // again). Nothing while the open blocks wait to be made from nothing. The window's cost.
+    fn open_edit(&mut self, edit: &ZonedEdit) -> Vec<(u64, bool)> {
+        if self.open_pending {
+            return Vec::new();
+        }
+        let done = open::window(&self.store, &self.lines, &self.built, &self.open, edit);
+        add_zoned(&mut self.zoned, &done.counters);
+        let mut keys: Vec<(u64, bool)> = (done.drop.iter().map(|&k| (k, false)))
+            .chain(done.make.iter().map(|m| (m.block.input.key, false)))
+            .chain(done.keep.iter().map(|&k| (k, true)))
+            .collect();
+        self.open.apply(done);
+        keys.sort_unstable();
+        // a key dropped and made again is cut again once
+        keys.dedup_by_key(|k| k.0);
+        keys
+    }
+
+    // The open blocks made from nothing when they wait (`open_pending`), with their entries:
+    // the window rule over the whole world. The window's cost for every line and built land.
+    fn open_catch_up(&mut self, world: &WorldFrame) {
+        if !self.open_pending {
+            return;
+        }
+        self.open_pending = false;
+        let keys = self.open_edit(&ZonedEdit::world());
+        let land = Land::new(&self.store, &self.open);
+        (self.free).recount(&keys, land, &self.lines, &self.built, world);
+    }
+
+    // The free parcels after the store's update: the closed blocks it changed cut again, and the
+    // window rule on the cells it marked. Test builds then check the store and the cache
+    // against blocks and cuts from nothing.
     fn after_update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem, world: &WorldFrame) {
-        (self.free).after_roads(&self.store, &self.lines, &self.built, world);
-        (self.road_changed).extend_from_slice(self.store.changed_keys());
+        let store = &self.store;
+        let mut keys: Vec<(u64, bool)> = (store.changed_keys().iter())
+            .filter(|&&k| store.block(k).is_none_or(|b| b.land == BlockLand::Closed))
+            .map(|&k| (k, false))
+            .collect();
+        let edit = match store.last_dirty_cells() {
+            Some(cells) => ZonedEdit {
+                cells: cells.to_vec(),
+                ..ZonedEdit::default()
+            },
+            None => ZonedEdit::world(),
+        };
+        let open = if edit.world || !edit.cells.is_empty() {
+            self.open_edit(&edit)
+        } else {
+            Vec::new()
+        };
+        (self.road_changed).extend(keys.iter().map(|k| k.0));
+        (self.road_changed).extend(open.iter().filter(|k| !k.1).map(|k| k.0));
+        keys.extend(open);
+        merge_keys(&mut keys);
+        let land = Land::new(&self.store, &self.open);
+        (self.free).recount(&keys, land, &self.lines, &self.built, world);
         #[cfg(all(test, debug_assertions))]
         {
             let want = check_store(&self.store, graph, roadbed, world);
@@ -152,36 +237,102 @@ impl Contents {
         let _ = (graph, roadbed);
     }
 
-    // The free parcels after a line step touched the blocks `keys`, checked in test builds.
-    fn after_lines(&mut self, keys: &[u64], world: &WorldFrame) {
-        let Contents {
-            store,
-            lines,
-            built,
-            free,
-            ..
-        } = self;
-        free.after_lines(keys, store, lines, built, world);
-        #[cfg(all(test, debug_assertions))]
-        self.check_free(&self.store.road_blocks(), world);
-    }
-
-    // The free parcels after a built parcel was added to or released from the blocks `keys`,
+    // The free parcels after a line step touched the store's blocks `keys` (its closed ones are
+    // matched again) and changed the lines whose boxes are `boxes` (the window rule on them),
     // checked in test builds.
-    fn after_built(&mut self, keys: &[u64], world: &WorldFrame) {
-        let Contents {
-            store, built, free, ..
-        } = self;
-        free.after_built(keys, store, built, world);
+    fn after_lines(&mut self, keys: &[u64], boxes: Vec<[i64; 4]>, world: &WorldFrame) {
+        self.open_catch_up(world);
+        let store = &self.store;
+        let mut all: Vec<(u64, bool)> = (keys.iter())
+            .filter(|&&k| store.block(k).is_some_and(|b| b.land == BlockLand::Closed))
+            .map(|&k| (k, true))
+            .collect();
+        if !boxes.is_empty() {
+            all.extend(self.open_edit(&ZonedEdit {
+                boxes,
+                ..ZonedEdit::default()
+            }));
+        }
+        merge_keys(&mut all);
+        let land = Land::new(&self.store, &self.open);
+        (self.free).recount(&all, land, &self.lines, &self.built, world);
         #[cfg(all(test, debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
     }
 
-    // Test builds: the cache against cuts from nothing on `blocks`, which the store equals.
-    #[cfg(all(test, debug_assertions))]
-    fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
-        free::check_free(&self.free, blocks, &self.store, &self.lines, &self.built, world);
+    // The free parcels after built land whose polygons are `polygons` (world millimetres) was
+    // added or released: the window rule on their boxes, then the blocks under them before
+    // (`before`) and after cut again with their zoning; checked in test builds.
+    fn after_built(&mut self, before: &[u64], polygons: &[&[Point]], world: &WorldFrame) {
+        let boxes: Vec<[i64; 4]> = polygons.iter().map(|p| polygon_box(p)).collect();
+        let mut keys = if boxes.is_empty() {
+            Vec::new()
+        } else {
+            self.open_edit(&ZonedEdit {
+                boxes,
+                ..ZonedEdit::default()
+            })
+        };
+        keys.extend(before.iter().map(|&k| (k, false)));
+        let mut under = Vec::new();
+        for polygon in polygons {
+            free::blocks_under(&self.land(), world, polygon, &mut under);
+            keys.extend(under.iter().map(|&k| (k, false)));
+        }
+        merge_keys(&mut keys);
+        let land = Land::new(&self.store, &self.open);
+        (self.free).recount(&keys, land, &self.lines, &self.built, world);
+        #[cfg(all(test, debug_assertions))]
+        self.check_free(&self.store.road_blocks(), world);
     }
+
+    // Test builds: the open blocks against the window rule from nothing (blocks, parted keys,
+    // defects; skipped while they wait), and the cache against cuts from nothing on the closed
+    // blocks of `blocks` (which the store equals) and the open blocks.
+    #[cfg(test)]
+    pub(crate) fn check_free(&self, blocks: &super::blocks::RoadBlocks, world: &WorldFrame) {
+        let open: Vec<RoadBlock> = if self.open_pending {
+            Vec::new()
+        } else {
+            let want = self.store.zoned_blocks(&self.lines, &self.built.all_land());
+            let held = self.open.zoned();
+            assert_eq!(
+                (&held.blocks, &held.parted, &held.defects),
+                (&want.blocks, &want.parted, &want.defects),
+                "the book's open blocks against the window rule from nothing"
+            );
+            want.blocks
+        };
+        let closed = (blocks.blocks.iter()).filter(|b| b.land == BlockLand::Closed);
+        let all: Vec<&RoadBlock> = closed.chain(open.iter()).collect();
+        free::check_free(&self.free, &all, self.land(), &self.lines, &self.built, world);
+    }
+}
+
+// Sorts `keys` by key, one each: a key asked to be cut again (`false`) wins over one asked to
+// be matched again (`true`).
+fn merge_keys(keys: &mut Vec<(u64, bool)>) {
+    keys.sort_unstable();
+    keys.dedup_by_key(|k| k.0);
+}
+
+// Adds what one window did to the sums.
+fn add_zoned(sum: &mut ZonedCounters, c: &ZonedCounters) {
+    sum.cells_read += c.cells_read;
+    sum.curb_edges += c.curb_edges;
+    sum.zoned_edges += c.zoned_edges;
+    sum.shapes += c.shapes;
+    sum.overlays += c.overlays;
+    sum.overlay_vertices += c.overlay_vertices;
+    sum.parts += c.parts;
+    sum.dropped += c.dropped;
+    sum.parted += c.parted;
+    sum.largest_outline = sum.largest_outline.max(c.largest_outline);
+    sum.window_cells += c.window_cells;
+    sum.fall_back_cells += c.fall_back_cells;
+    sum.in_scope += c.in_scope;
+    sum.made += c.made;
+    sum.kept += c.kept;
 }
 
 /// A free plot as a placement reads it ([`ParcelBook::plot_to_build`]): everything
@@ -296,6 +447,9 @@ impl ParcelBook {
                 lines: FrontageLines::new(world),
                 built: BuiltParcels::default(),
                 free: FreeParcels::new(world),
+                open: OpenBlocks::new(world),
+                open_pending: true,
+                zoned: ZonedCounters::default(),
                 road_changed: Vec::new(),
             }),
             job: None,
@@ -549,7 +703,7 @@ impl ParcelBook {
             &mut counters,
         )?;
         contents.free.add_matching(&counters);
-        contents.after_lines(&touched, &world);
+        contents.after_lines(&touched, step_boxes(&step), &world);
         self.counters.line_steps += 1;
         Ok(step)
     }
@@ -576,7 +730,7 @@ impl ParcelBook {
             &mut counters,
         );
         contents.free.add_matching(&counters);
-        contents.after_lines(&touched, &world);
+        contents.after_lines(&touched, step_boxes(step), &world);
         self.counters.line_steps += 1;
     }
 
@@ -613,12 +767,13 @@ impl ParcelBook {
     pub fn add_built(&mut self, record: BuiltRecord) -> u64 {
         let world = self.world;
         let contents = self.contents_mut();
+        contents.open_catch_up(&world);
         let mut keys = Vec::new();
-        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
+        let polygon = record.polygon.clone();
         let id = contents.built.insert(&world, record);
-        contents.after_built(&keys, &world);
-        let polygon = polygon_box(&contents.built.get(id).expect("just recorded").polygon);
-        self.mark_built(polygon);
+        contents.after_built(&keys, &[&polygon], &world);
+        self.mark_built(polygon_box(&polygon));
         id
     }
 
@@ -630,13 +785,14 @@ impl ParcelBook {
     pub fn release_built(&mut self, id: u64) -> Option<BuiltRecord> {
         let world = self.world;
         let contents = self.contents_mut();
-        let record = contents.built.remove(&world, id)?;
+        contents.open_catch_up(&world);
         let mut keys = Vec::new();
-        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        free::blocks_under(&contents.land(), &world, &contents.built.get(id)?.polygon, &mut keys);
+        let record = contents.built.remove(&world, id)?;
         for &key in &keys {
             contents.built.release_from(key);
         }
-        contents.after_built(&keys, &world);
+        contents.after_built(&keys, &[&record.polygon], &world);
         self.mark_built(polygon_box(&record.polygon));
         Some(record)
     }
@@ -670,20 +826,19 @@ impl ParcelBook {
         #[cfg(test)]
         let refuse = self.hooks.refuse_lots;
         let contents = self.contents_mut();
+        contents.open_catch_up(&world);
         let entry = match (&plot.rest, plot.parcels.as_slice()) {
             (Some(rest), &[parcel]) => {
                 let mut keys = Vec::new();
-                free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+                free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
                 let held = (contents.free.block(plot.block))
                     .and_then(|e| e.keys.get(parcel as usize))
                     .is_some_and(|&key| key == plot.key);
                 (keys == [plot.block] && held)
                     .then(|| {
                         let lot = (plot.polygon.as_slice(), parcel as usize, rest.as_slice());
-                        let Contents {
-                            store, built, free, ..
-                        } = &*contents;
-                        free.trial_lot(plot.block, store, built, &world, lot)
+                        let land = contents.land();
+                        (contents.free).trial_lot(plot.block, land, &contents.built, &world, lot)
                     })
                     .flatten()
             }
@@ -699,6 +854,13 @@ impl ParcelBook {
         let id = contents.built.insert(&world, record);
         contents.built.set_site(id, Some(site));
         contents.free.install_entry(plot.block, entry);
+        // the lot lies in its block's land: the window keeps the block and its new cut
+        let keys = contents.open_edit(&ZonedEdit {
+            boxes: vec![polygon],
+            ..ZonedEdit::default()
+        });
+        let land = Land::new(&contents.store, &contents.open);
+        (contents.free).recount(&keys, land, &contents.lines, &contents.built, &world);
         #[cfg(all(test, debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
         self.land.built_added += 1;
@@ -731,15 +893,17 @@ impl ParcelBook {
     ) {
         let world = self.world;
         let contents = self.contents_mut();
+        contents.open_catch_up(&world);
         let mut keys = Vec::new();
-        free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
+        free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
         for &key in released.unwrap_or(&keys) {
             contents.built.unrelease_from(key);
         }
         let b = polygon_box(&record.polygon);
+        let polygon = record.polygon.clone();
         contents.built.restore(&world, id, record);
         contents.built.set_site(id, site);
-        contents.after_built(&keys, &world);
+        contents.after_built(&keys, &[&polygon], &world);
         self.land.built_restored += 1;
         self.mark_built(b);
     }
@@ -763,10 +927,13 @@ impl ParcelBook {
         let mut polygons = old;
         polygons.extend_from_slice(contents.built.taken(owner));
         let mut keys = Vec::new();
-        free::painted_blocks_under(&contents.store, &contents.free, &world, &polygons, &mut keys);
-        // no painted block under it (a load's telling, before any block is cut): nothing to cut
-        if !keys.is_empty() {
-            contents.after_built(&keys, &world);
+        free::painted_blocks_under(contents.land(), &contents.free, &world, &polygons, &mut keys);
+        // Taken land is zoned land of its own (section 20.32, rule 4): the window on its boxes.
+        // While the open blocks wait (a load's or a new book's telling) the window that makes
+        // them reads it; with nothing painted under it and no window, nothing is cut.
+        if !keys.is_empty() || !contents.open_pending {
+            let polygons: Vec<&[Point]> = polygons.iter().map(Vec::as_slice).collect();
+            contents.after_built(&keys, &polygons, &world);
         }
         self.land.taken_changed += 1;
         self.land.blocks_cut += keys.len() as u64;
@@ -797,10 +964,15 @@ impl ParcelBook {
         let contents = self.contents_mut();
         contents.lines = lines;
         contents.built = BuiltParcels::loaded(next_id, releases);
+        // the open blocks are made once the buildings' land is told (`cut_loaded`)
+        contents.open = OpenBlocks::new(world);
+        contents.open_pending = true;
         let mut left_out = Vec::new();
         let (mut keys, mut near, mut marked) = (Vec::new(), Vec::new(), Vec::new());
         for SavedBuilt { id, record, site } in built {
             debug_assert!(id < next_id);
+            // a built parcel on land the roads give no block (decided for review in round U2b:
+            // the store's blocks, closed and large, as before the switch)
             free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
             if keys.is_empty() {
                 left_out.push((id, BuiltLeftOut::NoBlock));
@@ -845,17 +1017,15 @@ impl ParcelBook {
         }
         keys.sort_unstable();
         keys.dedup();
-        let Contents {
-            store,
-            lines,
-            built,
-            free,
-            road_changed,
-        } = contents;
-        free.after_load(&keys, store, lines, built, &world);
-        free.take_changes();
+        // the store's closed blocks the lines reach; open land by the window over the world
+        let store = &contents.store;
+        keys.retain(|&k| store.block(k).is_some_and(|b| b.land == BlockLand::Closed));
+        let land = Land::new(&contents.store, &contents.open);
+        (contents.free).after_load(&keys, land, &contents.lines, &contents.built, &world);
+        contents.open_catch_up(&world);
+        contents.free.take_changes();
         // a load lays no border: the saved yard records hold the hedges
-        road_changed.clear();
+        contents.road_changed.clear();
         #[cfg(all(test, debug_assertions))]
         contents.check_free(&contents.store.road_blocks(), &world);
     }
@@ -871,8 +1041,15 @@ impl ParcelBook {
         !self.told_all_land
     }
 
-    /// Notes that the allocator told the book every building's land.
+    /// Notes that the allocator told the book every building's land. The open blocks that wait
+    /// for it (a new book's: its taken land told whole) are made now, once.
     pub fn told_all_land(&mut self) {
+        let world = self.world;
+        if let Some(contents) = self.contents.as_mut()
+            && !contents.lines.is_empty()
+        {
+            contents.open_catch_up(&world);
+        }
         self.told_all_land = true;
     }
 
@@ -891,7 +1068,7 @@ impl ParcelBook {
         land_use: LandUse,
     ) -> Option<PlotToBuild> {
         let contents = self.contents();
-        let road_block = contents.store.block(key)?;
+        let road_block = contents.land().block(key)?;
         let whole = super::types::Block::new(&road_block.input).ok()?;
         let mut front = Vec::new();
         match plot.side {
@@ -997,8 +1174,45 @@ impl ParcelBook {
     /// `O(k log B)` for the `k` blocks of the cell.
     pub fn painted_blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
         let contents = self.contents();
-        contents.store.blocks_in_chunk(chunk, out);
+        contents.land().blocks_in_chunk(chunk, out);
         out.retain(|key| contents.free.block(*key).is_some());
+    }
+
+    /// The land the book cuts (section 20.32, round U2b): the store's closed blocks and the
+    /// zoned blocks of open land, with the three accessors every reader of parcels asks through
+    /// ([`Land::block`], [`Land::block_at`], [`Land::entries_meeting`]). Adopt first. `O(1)`.
+    pub fn land(&self) -> Land<'_> {
+        self.contents().land()
+    }
+
+    /// The block of an entry's key: the zoned block of open land of that key, else the store's
+    /// closed block ([`Land::block`]). Adopt first. `O(log B)`.
+    pub fn block(&self, key: u64) -> Option<&RoadBlock> {
+        self.contents().land().block(key)
+    }
+
+    /// The block that can hold parcels at the world point `at` ([`Land::block_at`]). Adopt
+    /// first.
+    pub fn block_at(&self, at: Point) -> Option<(u64, &RoadBlock)> {
+        self.contents().land().block_at(&self.world, at)
+    }
+
+    /// The keys of the blocks, closed and open, whose outlines' boxes meet the box `b` (world
+    /// millimetres), ascending ([`Land::entries_meeting`]). Adopt first.
+    pub fn entries_meeting(&self, b: [i64; 4]) -> Vec<u64> {
+        self.contents().land().entries_meeting(&self.world, b)
+    }
+
+    /// The zoned blocks of open land (section 20.32): every standing block with its class and
+    /// listed box. Adopt first.
+    pub fn open_blocks(&self) -> &OpenBlocks {
+        &self.contents().open
+    }
+
+    /// What the window rule of zoned open land did since the book was made, summed (section
+    /// 20.32, round U2b's cost by counts).
+    pub fn zoned_counters(&self) -> ZonedCounters {
+        self.contents().zoned
     }
 
     /// The free parcel with key `key` (section 19.5), when exactly one free parcel of the
@@ -1050,7 +1264,7 @@ impl ParcelBook {
     /// placement records as a built parcel. `None` for a key the store does not offer. Adopt
     /// first. `O(n + log B)`.
     pub fn to_world(&self, key: u64, points: &[Point]) -> Option<Vec<Point>> {
-        let origin = self.contents().store.block(key)?.origin;
+        let origin = self.contents().land().block(key)?.origin;
         Some(points.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect())
     }
 
@@ -1081,7 +1295,7 @@ impl ParcelBook {
     pub fn blocks_of_built(&self, polygon: &[Point]) -> Vec<u64> {
         let contents = self.contents();
         let mut keys = Vec::new();
-        free::blocks_under(&contents.store, &self.world, polygon, &mut keys);
+        free::blocks_under(&contents.land(), &self.world, polygon, &mut keys);
         keys
     }
 
@@ -1121,6 +1335,14 @@ impl ParcelBook {
             .as_mut()
             .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
     }
+}
+
+// The boxes of the lines a step added or dropped (section 20.32: the window rule's edit of a
+// line step). `O(l v)`.
+fn step_boxes(step: &LineStep) -> Vec<[i64; 4]> {
+    (step.added.iter().chain(&step.dropped))
+        .map(|line| polygon_box(&line.points))
+        .collect()
 }
 
 // A polygon's bounding box, `[least x, least y, greatest x, greatest y]`. `O(v)`.

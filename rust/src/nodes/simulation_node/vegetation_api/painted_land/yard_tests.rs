@@ -182,7 +182,7 @@ fn place(
     let plot = (book.plot_for(block, &request, land_use))
         .and_then(|plot| book.plot_to_build(block, &plot, land_use))
         .ok_or("no plot")?;
-    let road_block = book.store().block(block).expect("a block").clone();
+    let road_block = book.block(block).expect("a block").clone();
     let slot = core
         .allocator
         .resolve_parcel_slot(
@@ -776,8 +776,12 @@ fn a_placement_bumps_the_patches_its_site_touches() {
             assert!(near, "terrain patch {x}, {z} far from the site");
         }
         // the counts: the building stands at its block's first place, which the longer street
-        // moves, so the patches are compared by number
-        counts.push((bumped.len(), changed.len(), layout.span));
+        // moves, so the patches are compared by number. Since round U2b (`PARCEL-39`, 20.32) the
+        // zoned land is one block across the cell line x = 0, so the first place of the shorter
+        // street straddles the terrain patches' line there: its site's terrain touches at most
+        // the two by two patches round a lot, each within the reach checked above
+        assert!(changed.len() <= 4, "{changed:?}");
+        counts.push((bumped.len(), layout.span));
     }
     assert_eq!(
         counts[0], counts[1],

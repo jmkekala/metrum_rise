@@ -261,6 +261,42 @@ impl BuiltParcels {
         out.dedup();
     }
 
+    /// The polygons of the built parcels (by ascending id) and then of the taken land (by
+    /// ascending owner) whose bounding boxes meet the box `b`, world millimetres: the built land
+    /// the window rule of zoned open land reads (`docs/parcels.md` section 20.32, rule 4; every
+    /// built parcel and taken land is zoned land of its own). `O(c log n + k v)` for the `c`
+    /// cells of the box and the `k` polygons of `v` vertices found there.
+    pub fn land_meeting(&self, world: &WorldFrame, b: [i64; 4]) -> Vec<Vec<Point>> {
+        let meets = |polygon: &[Point]| {
+            let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
+            for p in polygon {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            lo[0] <= b[2] && hi[0] >= b[0] && lo[1] <= b[3] && hi[1] >= b[1]
+        };
+        let mut found = Vec::new();
+        self.in_box(world, b, &mut found);
+        let mut out: Vec<Vec<Point>> = (found.iter())
+            .filter_map(|id| self.records.get(id))
+            .filter(|record| meets(&record.polygon))
+            .map(|record| record.polygon.clone())
+            .collect();
+        self.taken_in_box(world, b, &mut found);
+        for &owner in &found {
+            out.extend(self.taken(owner).iter().filter(|p| meets(p)).cloned());
+        }
+        out
+    }
+
+    /// Every built parcel's polygon and every taken land polygon: the built land of the book
+    /// from nothing (test builds' check). `O(n)`.
+    #[cfg(test)]
+    pub(super) fn all_land(&self) -> Vec<Vec<Point>> {
+        let parcels = self.records.values().map(|record| record.polygon.clone());
+        parcels.chain(self.taken.values().flatten().cloned()).collect()
+    }
+
     /// Puts into `out` (cleared first) the ids of the built parcels whose bounding boxes touch a
     /// world cell that the box `b` (`[least x, least y, greatest x, greatest y]`, world
     /// millimetres) touches, ascending and each once: the built parcels a block's cut or a

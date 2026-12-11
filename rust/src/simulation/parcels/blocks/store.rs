@@ -57,6 +57,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{PieceId, RebuiltOwners, RoadbedSystem};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 // A chain of the store: its piece and its number among the piece's chains. The order of these
 // is the order in which the pure function gathers the chains.
@@ -254,7 +255,9 @@ pub struct BlockStore {
     islands_by_cell: BTreeMap<Cell, BTreeSet<LoopId>>,
     curb_by_cell: BTreeMap<Cell, BTreeSet<ChainId>>,
     // large land's curb per cell, as its chains give it; a cell without any has no entry
-    curbs: BTreeMap<Cell, Curb>,
+    // (behind a shared pointer: the zoning tool's live preview copies the cells it may read
+    // under the core at a press, `CurbCopy`, section 20.32 round U2b)
+    curbs: BTreeMap<Cell, Arc<Curb>>,
     // the entries: closed blocks by their ring, large land by its cell
     closed: BTreeMap<LoopId, Made>,
     cells: BTreeMap<Cell, Made>,
@@ -264,6 +267,11 @@ pub struct BlockStore {
     // the entries the last update that found something to do made, in the order made
     made_closed: Vec<LoopId>,
     made_cells: Vec<Cell>,
+    // Every cell the last update that found something to do marked in its step 9 (within
+    // `LARGE_REACH_MM` of a curb edge that came out otherwise, a cell whose curb went empty
+    // too), ascending; `None` after a rebuild from nothing: every cell. What the window rule of
+    // zoned open land reads as a road edit's cells (section 20.32, round U2b).
+    dirty: Option<Vec<Cell>>,
     // The block indices of section 3.13: every block held by its key, and by every world cell
     // its outline's bounding box touches; each names the block by its entry and number.
     by_key: BTreeSet<(u64, EntryId, u32)>,
@@ -381,6 +389,7 @@ impl BlockStore {
             counters: StoreCounters::default(),
             made_closed: Vec::new(),
             made_cells: Vec::new(),
+            dirty: Some(Vec::new()),
             by_key: BTreeSet::new(),
             by_cell: BTreeSet::new(),
             gone: Vec::new(),
@@ -462,7 +471,9 @@ impl BlockStore {
         self.made_closed.clear();
         self.made_cells.clear();
         self.changed.clear();
-        let done = if self.all || self.irregular.is_some() {
+        let whole = self.all || self.irregular.is_some();
+        self.dirty = (!whole).then(Vec::new);
+        let done = if whole {
             self.make_all(graph, roadbed)
         } else {
             let marked = std::mem::take(&mut self.marked);
@@ -472,6 +483,7 @@ impl BlockStore {
             // land the store cannot follow by its parts: the pure function's result, whole
             self.forget();
             self.all = false;
+            self.dirty = None;
             let whole = blocks_from_roads(graph, roadbed, &self.world);
             for (index, block) in whole.blocks.iter().enumerate() {
                 let at = (EntryId::Whole, index as u32);
@@ -519,6 +531,8 @@ impl BlockStore {
         *self = BlockStore::new(world);
         self.counters = counters;
         self.gone = gone;
+        // everything was forgotten: every cell may differ
+        self.dirty = None;
     }
 
     // Every block from nothing, by the same steps as an edit: every grounded piece is marked.
@@ -1062,19 +1076,22 @@ impl BlockStore {
         let mut dirty_cells: BTreeSet<Cell> = BTreeSet::new();
         let none = Curb::default();
         for (cell, curb) in cells.into_iter().zip(curbs) {
-            let held = self.curbs.get(&cell).unwrap_or(&none);
+            let held = self.curbs.get(&cell).map_or(&none, |c| &**c);
             if let Some(bounds) = changed_bounds(held, &curb) {
                 dirty_cells.extend(cells_of(&world, bounds, LARGE_REACH_MM));
             }
             if curb.stretches.is_empty() {
                 self.curbs.remove(&cell);
             } else {
-                self.curbs.insert(cell, curb);
+                self.curbs.insert(cell, Arc::new(curb));
             }
         }
 
         // 10. The marked cells of large land. A cell that no apron touches has no entry.
         let cells: Vec<Cell> = dirty_cells.into_iter().collect();
+        if let Some(dirty) = self.dirty.as_mut() {
+            dirty.extend_from_slice(&cells);
+        }
         let made: Vec<Option<Made>> = crate::thread_pools::install(|| {
             cells.par_iter().map(|&cell| self.cell(cell)).collect()
         });
@@ -1192,7 +1209,7 @@ impl BlockStore {
     // distance by which cells are marked (`LARGE_REACH_MM`).
     fn cell(&self, cell: Cell) -> Option<Made> {
         let near: Vec<(Cell, &Curb)> = neighbourhood(cell)
-            .filter_map(|c| self.curbs.get(&c).map(|curb| (c, curb)))
+            .filter_map(|c| self.curbs.get(&c).map(|curb| (c, &**curb)))
             .collect();
         let mut by_cell: Vec<(Cell, Vec<&Loop>)> = Vec::new();
         for c in neighbourhood(cell) {
@@ -1227,7 +1244,12 @@ impl BlockStore {
 
     // Large land's curb in `cell` as the store holds it, or `None` when the cell has none.
     pub(super) fn held_curb(&self, cell: Cell) -> Option<&Curb> {
-        self.curbs.get(&cell)
+        self.curbs.get(&cell).map(|c| &**c)
+    }
+
+    // The shared curb of `cell`, for a copy (`CurbCopy`). `O(log C)`.
+    pub(super) fn shared_curb(&self, cell: Cell) -> Option<Arc<Curb>> {
+        self.curbs.get(&cell).cloned()
     }
 
     // The world the store's blocks are made in.
@@ -1252,6 +1274,15 @@ impl BlockStore {
         let closed = (self.made_closed.iter()).filter_map(|id| self.closed.get(id));
         let cells = (self.made_cells.iter()).filter_map(|cell| self.cells.get(cell));
         closed.chain(cells).map(|made| &made.blocks[..])
+    }
+
+    /// The world cells the last update with something to do marked for large land (its step 9:
+    /// the cells within `LARGE_REACH_MM` of every curb edge that came out otherwise, a cell
+    /// whose curb went empty included), ascending and each once; `None` after a rebuild from
+    /// nothing, when every cell may differ. What the book's zoned open land reads as a road
+    /// edit's cells (`docs/parcels.md` section 20.32, the window rule). `O(1)`.
+    pub fn last_dirty_cells(&self) -> Option<&[(i32, i32)]> {
+        self.dirty.as_deref()
     }
 
     /// The keys of the blocks that the last update with something to do made new, dropped, or

@@ -338,7 +338,7 @@ pub(crate) fn junction_tally_on(
                 &mut RectScratch::default(),
             )
             .unwrap();
-            let block = book.store().block(plot.block).unwrap();
+            let block = book.block(plot.block).unwrap();
             let slot = core.allocator.resolve_parcel_slot(
                 asset,
                 &plot,

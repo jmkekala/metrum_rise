@@ -193,7 +193,7 @@ impl BuildingAllocator {
             let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use));
             let plot = (need.as_ref())
                 .and_then(|need| parcel_slot::free_land_plot(book, key, need, scratch));
-            let block = plot.as_ref().and_then(|p| book.store().block(p.block));
+            let block = plot.as_ref().and_then(|p| book.block(p.block));
             let (Some(plot), Some(block)) = (plot, block) else {
                 if let Some(causes) = causes.as_deref_mut() {
                     let need = need.as_ref();

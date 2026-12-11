@@ -1920,6 +1920,11 @@ benchmark and documents; the store and the block maker are as timed.
 
 ### 3.13 What paint reads
 
+*Since round U2b (2026-12-11) every reader of parcels asks the book (`ParcelBook::land`,
+`block`, `block_at`, `entries_meeting`): the store's closed blocks and the book's zoned blocks of
+open land; the store's blocks of large land answer the zoning tool's curb only
+([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b").*
+
 The paint round (`PARCEL-09`) needs these from the block store and nothing else of this section:
 
 | Need of [section 2](#2-what-the-player-does) | What blocks give | Bound |
@@ -10595,8 +10600,10 @@ counter or a point off the world. Nothing derived is saved.
 ([19.4](#194-free-parcels-as-a-cache), [19.5](#195-ids-keys-and-seeds)); a free parcel's key stays
 `free_parcel_key(block key, polygon)` (`book/free.rs`). A block with no zoned land use has no
 entry. What the block maker gives is unchanged.
-*A design for the user's decision (round SU1, 2026-12-11, not built) makes the zoned land the
-block on open land: [20.32](#2032-design-the-zoned-land-as-the-block-parcel-39).*
+*Since round U2b (2026-12-11) this holds for the store's closed blocks only: on open land the
+block is the zoned land the book keeps itself, a free parcel there is keyed by `OPEN_LAND_KEY`
+and its world polygon, and the store's blocks of large land have no entry
+([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b").*
 
 **A cut** is a profile in force; land uses whose profiles in force are equal share it
 (`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
@@ -16172,6 +16179,260 @@ store's `made_cells` holds only cells that made an entry. (3) `built` is the boo
 zoning by the lines did not change: `keep` compares the block, not the lines over it, so the
 book still cuts again a kept block whose lines changed (as `FreeParcels::after_lines` does
 today). (5) The test switch `one_key_for_ties` is thread-local and test-only.
+
+**As built: round U2b (2026-12-11).** The switch: the book's entries of open land are the zoned
+blocks the window rule of round U2a keeps, every reader of parcels goes through the book's three
+accessors, and the zoning tool's switched paths and its live preview follow, the preview through
+the same function as the commit. The store still makes its blocks of large land; they are the
+tool's curb only and never get an entry. No save table, column or `SAVE_VERSION` changes.
+
+*What the book holds.* Beside its entries (`FreeParcels`) the book keeps the `OpenBlocks` of
+round U2a (`book.rs`, `Contents::open`), listed per 512 m cell in the lines' list's form; an open
+entry is a `FreeBlock` with `open` set. `Land` (`book/open.rs`) is the pair of the store and the
+open blocks, and answers for every reader:
+
+| Accessor | Answers | Bound |
+| --- | --- | --- |
+| `block(key)` | The open block of the key, else the store's closed block (a store block of large land is never answered). | `O(log B)` |
+| `blocks_in_chunk(cell)` | The store's closed blocks listed in the cell, then the open entries listed there, ascending. | `O(k)` for the `k` listed |
+| `block_at(point)` | Among those of the point's cell, the first by ascending key whose outline holds the point. | `O(k (log B + n))` |
+| `entries_meeting(box)` | The keys of the entries, closed and open, whose block's box meets the box, ascending, deduplicated. | `O(c k log B)` for the `c` cells of the box |
+
+*The keys of "Identity".* A free parcel of open land is keyed by `OPEN_LAND_KEY` and its polygon
+in world millimetres (`free.rs`, `parcel_key_in`), so it keeps its key when its block's key or
+frame changes. A run's end key in the copy the strips cut (`frontage/cut.rs`, `copy_of`) is its
+world point's key for a block of large land, and the copy's key is the fold of those end keys
+(`closed_block_key`), so a root of the box split is keyed by the end keys of its runs. A joined
+plot is keyed by its polygon, as before. The release count stays per block key. The frame of an
+open block is the world cell corner of its least side end (`blocks/zoned/make.rs`, `frame_of`):
+the cut is not changed, only where its integer frame lies.
+
+*Each edit's call.* `open_edit` runs `zoned_window` with the edit, `OpenBlocks::apply` puts the
+result in place, the dropped entries go, the made ones are cut by 20.3 (Rayon, as the recount
+does) and the kept ones are matched again (a kept block whose lines changed is cut again).
+
+| Edit | `ZonedEdit` | Bound |
+| --- | --- | --- |
+| A line step, its undo and redo (`after_lines`) | The boxes of the lines added and dropped. | U2a's window: the edit's region grown by `G` and the cells round it; rule 7's box when a part is over the bound. |
+| A road commit (`after_update`) | The cells the store marked (`dirty` of its update, kept as `last_dirty_cells`), those whose curb went empty included. | The marked cells and the window round them. |
+| A built parcel or taken land placed or released (`after_built`, `set_taken_land`) | The polygon's box. | The box and the window round it. |
+| A load, a new book (`cut_loaded`, `told_all_land`, the first edit) | `ZonedEdit::world()`, once: the windows wait (`open_pending`) until every building's land is told, so a load makes the zoned land once and not once a building. | Every line and built parcel, once a load (as the recount from nothing is today). |
+
+Test builds (`#[cfg(all(test, debug_assertions))]`, never in release) check after every edit that
+the open blocks equal `zoned_blocks` from nothing and every entry its cut from nothing
+(`Contents::check_free`).
+
+*The readers, as built.* Every reader of parcels named by item 2 reads `block(key)`, `block_at`
+or `entries_meeting`: the free cache (`recount`, `after_load`, `trial_lot`), growth's indices
+and plot order (`growth.rs`), lot verdicts and causes, the plot's and the yard's border, the
+outlines, the mask and the land in no parcel (`paint_mask.rs`, `parcels_in_chunk` through
+`Land::blocks_in_chunk`), the street scene and its scenario cases, the query and the stage tool
+(`stray_free_parcels` reads open land again), `empty_parcel_at`. The save's `parcel_blocks` keeps
+the release counts per block key, unchanged. A search shows no `store().block(` on a path that
+asks for parcels outside the store's own tests.
+
+*The tool, as built.*
+
+| Path | As built |
+| --- | --- |
+| Press, run, the drag's extend and erase, `wins`, `hides`, `zone_stretch`, the Street hover on unzoned open land, the Block click and its hover on open land | Unchanged: the store's street sides (the curb). |
+| The snap places | The parcels of `entries_meeting` the run's area. |
+| The commit, undo and redo | The line step's boxes as the window's edit (`after_lines`). |
+| "The land changed under the drag" at release | The copied closed blocks equal the store's, as before, and the store's update count equals the press's (`preview_stamp`'s second word): the copied curb of open land is the store's. |
+| The release words, the hover's empty-stretch words | `entries_meeting` the lines' area or the pointer's box. |
+| The recolour click, the hover's parcel, `empty_parcel_at` | `block_at(point)` and its entry. |
+| The live preview of a drag and of the hover (`paint_mask/rest.rs`) | `RestCopy::of` copies at the press, besides the closed blocks, lines and built land as before: the store's curb of the cells within the edit's region grown by the bound and five cells (`CurbCopy`, each cell's curb behind an `Arc` the store shares, so a pointer a cell), the open entries listed there (`OpenBlocks::copy_in`), the store's update count, and the standing chunk lists of every render chunk within the bound and three cells. Each move (`cut_marked`) draws the gesture's lines into the copy of the lines and runs `CurbCopy::zoned_window` with the drawn lines' boxes as the edit; the made and kept blocks are cut from nothing in parallel, the dropped ones leave their chunks. |
+| Curb lines of frontage kept empty | A block of large land draws its keep-empty pieces only. |
+
+*Decided where the design was silent (for review).*
+
+| Case | Decided |
+| --- | --- |
+| Taken land | Zoned land of its own (rule 4): the window on its boxes, as built land. |
+| A load's windows | Deferred (`open_pending`) until every building's land is told: one window from nothing a load. |
+| `restore_saved`'s check that a built parcel lies on a block | On the store's blocks, as before (the open blocks are made after it). |
+| The frame | The cell corner of the least side end. |
+| A copy's key | The fold of its runs' world end keys; on a store block of large land cut in a test the same. |
+| A key on both a closed and an open block | `Land::block` answers the open block (no such key was seen). |
+| Keep-empty pieces on open land | Drawn from the store's blocks of large land; where a zoned block's zoning also holds keep-empty pieces they can be drawn twice (the same line, no visible difference). |
+| The store's irregular mode (no curb) | No open land and no open entries. |
+| `--zoned-blocks` | A no-op alias (`docs/agent_tools.md`). |
+| Supply's owner slots | A key that moves from one block to another between two syncs keeps its slot (`parcel_owners.rs`, `sync`): with open entries a block's key can change while its parcels stay, and without this a save and its load gave different owners after an hour. |
+| A street side's key | The side's key on open land comes from its ends' points, so it changes when its zoning grows; the "one street side, one gap" readers (`line_of_key`) see a new side. No test or record row moved by it. |
+
+*The record, by the game itself* (round U1's `zoned_blocks_record` on this round's debug test
+executable: the query's rows with `--all-blocks`; before is round U1's "today", the store's
+blocks cut; `$ARTIFACTS/u2b/record.py` with round SU1's measures).
+
+| Measure | Town of 2026-12-11 before | after | Older town before | after | Grid town before | after | Kuopio before | after | Benchmark city before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Blocks of open land | 7 | 5 | 6 | 4 | 4 | 2 | 74 | 54 | 54 | 54 (54 parted) |
+| Free parcels, houses | 14 (13579 m2) | 15 (13581 m2) | 18 (17695 m2) | 19 (19373 m2) | 123 (123552 m2) | 125 (124188 m2) | 520 (495987 m2) | 532 (504238 m2) | 20647 (17806752 m2) | 20647 (17806752 m2) |
+| Free parcels, row houses | 0 (0 m2) | 0 (0 m2) | 30 (24085 m2) | 30 (24085 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) |
+| Free parcels, shops | 3 (10143 m2) | 4 (10155 m2) | 11 (21571 m2) | 11 (21571 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) |
+| Free parcels, industry | 9 (27628 m2) | 13 (27628 m2) | 23 (51068 m2) | 21 (51057 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) | 0 (0 m2) |
+| Painted land | 51598 m2 | 51592 m2 | 155888 m2 | 155721 m2 | 126241 m2 | 126241 m2 | 507332 m2 | 506459 m2 | 17809169 m2 | 17809169 m2 |
+| In no parcel | 245 m2 | 227 m2 | 4072 m2 | 2241 m2 | 2697 m2 | 2061 m2 | 11365 m2 | 2246 m2 | 2428 m2 | 2428 m2 |
+| Gaps (2 m wide or more) | 1, 133 m2 | 1, 133 m2 | 4, 4018 m2 | 2, 2187 m2 | 1, 2697 m2 | 1, 2061 m2 | 20, 11360 m2 | 5, 2241 m2 | 2, 2399 m2 | 2, 2399 m2 |
+| Slivers (under 2 m) | 5, 113 m2 | 2, 94 m2 | 1, 54 m2 | 1, 54 m2 | 0, 0 m2 | 0, 0 m2 | 1, 5 m2 | 1, 5 m2 | 1, 29 m2 | 1, 29 m2 |
+| Parcels with a step or notch | 3 | 3 | 4 | 3 | 25 | 25 | 36 | 35 | 0 | 0 |
+| Parcel sides within 6 m of a cell line | 2 | 1 | 0 | 0 | 24 | 23 | 5 | 1 | 451 | 451 |
+| Hold house 17.7 x 23.1 | 14 | 15 | 48 | 48 | 121 | 122 | 516 | 530 | 20643 | 20643 |
+| Hold row house 35.4 x 27.4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold kiosk 15 x 18.4 | 3 | 4 | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold pharmacy 31 x 38.5 | 3 | 3 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold grocery 39 x 41.7 | 3 | 2 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold factory 55.4 x 47.1 | 4 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Hold factory 65.1 x 52.3 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Worse after, with their causes:
+
+- Town of 2026-12-11, industry in 13 parcels where there were 9 (the same 27,628 m2), and
+  single parcels holding a factory's plot 4 and 2 to 0, a grocery's 3 to 2: the town's industrial
+  land is two zoned blocks cut with the keys of "Identity", whose strips' widths are seeded by the
+  side keys, so the strips are narrower (round U1's maker gave the same 13). The factories stand on
+  joined plots instead (the plots below): 10 joined plots for the machinery factory where there
+  were 4 single and 4 joined, 5 for the food factory where there were 4.
+- Older town, industry in 21 parcels where there were 23 (11 m2 less): the same keys; the
+  factories' plots are as many as before or one more (below).
+- Painted land 6 m2 and 167 m2 less on the town of 2026-12-11 and the older town, 873 m2 on
+  Kuopio: the measure clips the painted band to the blocks' land, whose outlines are now the
+  zoned blocks'; no zoned frontage is lost (the lines are the same).
+- Every other count is the same or better: land in no parcel 245 to 227, 4,072 to 2,241, 2,697
+  to 2,061 and 11,365 to 2,246 m2; gaps 4 to 2 and 20 to 5; sides within 6 m of a cell line 2 to
+  1, 24 to 23 and 5 to 1; the benchmark city (all over the bound, so parted) row for row the same.
+
+*Stepped or notched parcels on the two towns.* By round SU1's test (an inward corner of more than 10 degrees off the curb), with the corner's point:
+
+| Town | Parcel (land use, m2) | Inward corner | Before | Cause |
+| --- | --- | --- | --- | --- |
+| 2026-12-11 | industry, 1,326 | (3019.6, -8925.5) | the same corner (2,718 m2) | The corner strip: the industrial strips stop about 1.5 m short of the unpainted cross street's curb at the junction (the corner strip, out of this round's scope). |
+| 2026-12-11 | industry, 2,673 | (3004.1, -8927.3) | the same corner (4,194 m2) | The same, at the junction's other corner. |
+| 2026-12-11 | house, 981 | (3018.5, -8911.1) | the same corner (1,343 m2) | The same, at the house row's junction corner. |
+| Older town | industry, 8,330 | (3420.1, -8527.0) | the same corner (9,345 m2) | The parcel reaches round a junction where two streets' curbs meet; the corner lies at the junction, not at a cell line. |
+| Older town | row houses, 850 and 517 | (3250.3, -8713.8), (3169.0, -8739.9) | the same | Closed blocks, byte-equal before and after (not this round's). |
+
+None is caused by a cell line, an unzoned band or a pre-made block; the older town's fourth
+(a house of 1,088 m2 at the cell line z = -8704, (3125.7, -8704.0)) is gone.
+
+*Land in no parcel along an unpainted street.* The town of 2026-12-11's 133 m2 and 43 m2 of land in no parcel lie along
+the unpainted south curb of its street at z = -8918 and the cross street's corner, the same pieces
+as before (the same areas and points): the corner strip of the three notched parcels above, about
+1.5 m wide. The older town's 2,099 m2 piece (3157, -8930) and its 54 m2 sliver are the same as
+before (not read further); its 1,675 m2 piece at the cell line z = -8704 and its 156 m2 piece are gone. No block is
+listed along an unpainted street: every open block's outline is its zoned land.
+
+*Closed blocks hash for hash.* Every closed block's row, its free parcels and its rows of land in
+no parcel are byte-equal before and after: 4 on the older town, 9 on the grid town, 2 on Kuopio,
+576 on the benchmark city (the town of 2026-12-11 has none).
+
+*The plots* (`query ... lots`, before on round U2a's binary and after on this round's). Plots that stand for each factory and shop, as single
+parcels and joined plots (distinct plots with the placement's verdict `ok`; `free_lots` the
+free lots and parcels):
+
+| Asset | 2026-12-11 before | after | Older town before | after |
+| --- | --- | --- | --- | --- |
+| Free lots | 26 | 32 | 82 | 81 |
+| Machinery factory | 4 single, 4 joined | 0, 10 | 0, 7 | 1, 6 |
+| Food processing factory | 0, 4 | 0, 5 | 0, 4 | 0, 5 |
+| Grocery | 3, 0 | 2, 2 | 2, 6 | 2, 6 |
+| Pharmacy | 3, 0 | 3, 1 | 7, 4 | 7, 4 |
+| Kiosk, barber, hair salon | 3 each | 4 each | 11 each | 11 each |
+
+On the town of 2026-12-11 no single industrial parcel holds a factory's plot, as round U1's keys
+gave, and the joined plots carry both factories.
+
+*Ten days.* From the older town's copy (day 4), `query ... day --at +240` (the core's speed,
+whole frames), before on round U2a's binary and after on this round's, at day 14 14:00:
+
+| | Buildings | Residents | Households | Jobs | Employed | Vacant homes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | 44 | 57 | 32 | 54 | 46 | 4 |
+| After | 46 | 65 | 35 | 60 | 52 | 8 |
+
+By asset the mix moved (one machinery factory fewer, one food factory more; more of the third
+house type and its level 2, no `house_4`, one row house): growth places on other parcels. Nothing
+is below the run before.
+
+*What a save of today loses on load* (the older town, built, day 4; the town of 2026-12-11 has no
+buildings). The 23 built parcels load as they were (their rows byte-equal), so every building
+keeps its parcel. No pending spawn and no release count is saved. Of the 81 supply owner slots
+saved, 51 name a key the book still holds after the load (all on closed blocks) and 30 a key it
+no longer holds (every slot on open land, by the new keys; today's build already drops 2): those
+slots are let go at the first sync and taken again by the new keys in key order. The player sees
+nothing at the load; the next demand pass may offer those parcels in another order.
+
+*Moved expectations* (each with its cause; no expectation of a closed block moved).
+
+| File | Test | Moved | Cause |
+| --- | --- | --- | --- |
+| `scenario/garden_cases.rs` | `the_towns_gardens_are_those_of_the_branch_point` | The trees' fingerprint, recorded again. | The town's zoned land is the book's open blocks: its houses stand on parcels cut otherwise. |
+| `scenario/garden_tier_cases.rs` | the town without gardens | The fingerprint, recorded again. | The same. |
+| `scenario/yard_prop_cases.rs` | the town's props | Three fingerprints, recorded again. | The same. |
+| `parcel_road_cases/take_cost.rs` | `PRODUCTS` | The stroke's and the widening's product hashes. | The same, on the take cost's fixture. |
+| `parcel_slot/industry_tests.rs` | the food factory's rungs | `stands` false to true. | The fixture's industrial land is a zoned block whose plot for the old rectangle holds the new one: it changes in place. |
+| `painted_land/yard_tests.rs` | `a_placement_bumps_the_patches_its_site_touches` | At most four patches changed, and the counts compared without them. | The zoned land is one block across the cell line x = 0, so the first place of the shorter street straddles the patches' line. |
+| `frontage/tests/review.rs` | `BEHIND_LEFT`, `SLANTED_SIDES_LEFT` | 3 to 2; 12 to 16 (two gone, six new, each named in the table's comments). | The strips' widths are seeded by side keys, which are the world keys of a copy of open land now; not read further. |
+| `frontage/tests/landing_flow.rs` | the shop parcels' refusals | `[33, 116, 1, 7, 11, 3, 0]` to `[33, 118, 1, 7, 9, 1, 0]`; the lots found stay 33. | The same keys. |
+| `paint/drag/tests.rs` | `the_press_takes_the_run_of_the_nearest_street_edge`; `the_run_goes_on_across_a_corners_land_at_a_cell_line` | One zoned block across the cell line, where there were two. | Model C: the zoned land is one block across a cell line. |
+| `paint/drag/road_end_tests.rs`, `face_tests.rs`, `plot_tests.rs`, `book/tests.rs`, `game_cli/tests.rs` | helpers and the query's test | The blocks read through the book; `from_nothing_in` makes the zoned blocks from nothing; the query lists the open blocks; round U1's `--zoned-blocks` test is replaced by one on the book's zoned block. | Readers, not results. |
+
+*New tests.* `book/open_tests.rs`: a seeded sequence of 80 edits through the game's paths
+(strokes, erases, undo, redo, a side street committed and undone, built land placed and
+released) on a town with a zoning over the bound, checked from nothing after every step, equal
+on 1 and 8 workers; four strokes in either order, then built land, then a save and two loads:
+the same book, keys included. `paint/drag/open_tests.rs`: the preview equals the commit on four
+drags on open land (a new stretch; one joining two zonings across a gap; an erase splitting a
+zoning; one across the cell line x = 0 beside a built parcel), parcel for parcel, every block
+with free parcels near the lines previewed.
+
+*The stage play* (`metrum-game scene` on a copy of the town of 2026-12-11, the same spec on
+both binaries): a hover, a drag of houses along 80 m of the unpainted south side of its east-west
+street across the cell line x = 3072, a hover on the new parcels, an erase within that stretch, a
+click, a hover, three undos and a redo. Before and after alike: the drag writes one line, "3
+parcels on 80 m"; the hovers find the run (217 m, 4 sides) and the parcel under the pointer; the
+click (off the street) writes nothing and says to drag; the undos and the redo give the books
+back; `stray` 0 after every step. What differs: the erase snaps once where it snapped twice (19 m
+before, 24 m after: the parcels' ends differ), and the book holds 5 zoned blocks and 7 curb lines
+in one render chunk where it held 7 to 8 blocks and 9 to 11 curb lines in three (the lines are
+no longer cut at cell lines).
+
+*Cost, by counts and by reading* (no timed row). Per edit the book runs round U2a's window, whose counts on
+the five sets are the table of "As built: round U2a" (the same function, called with the step's
+boxes): on the town of 2026-12-11 a stroke reads 3 cells, 134 curb edges and 26 shapes, makes 9
+overlays of 489 vertices and has 4 entries in scope; on the city's fringe 39 cells and 7 blocks
+made. Then the made blocks and the kept ones whose lines changed are cut (1 to 7 blocks a stroke
+on those sets, where today 4 to 11 store blocks were matched and cut). A road commit's window
+covers the store's marked cells and the window round them; a building placed or released, its
+polygon's box. Every new line is bounded by the edit's region grown by `G`, the cells round it
+and rule 7's box (1,024 m), never the zoning or the city; nothing is added to the hourly growth
+scan, a frame or a tick (the readers' accessors are `O(log B)` lookups; `Land::blocks_in_chunk`
+appends to its caller's buffer).
+
+The live preview per move is the same window on the copies plus the cut of every made and kept
+block in scope, so per move it is the commit's order of work, bounded as above. **Per press it is
+not**: `RestCopy::of` copies, besides today's blocks near the drag, the curb pointers (one `Arc`
+a cell) and the open entries (by value) of every cell within 1,024 m and five cells of the drag's
+region, and the standing parcel lists of every render chunk within 1,024 m and three cells
+(about 11 by 11 chunks round a short drag: on the benchmark city most of its parcels), where
+today it copies the lists of the chunks that draw the copied blocks only. That is a fixed radius,
+not the city, but larger than today's press; reading those lists lazily (only the chunks the
+window's made or dropped blocks own, found off the core) is the narrowing to make if the timed
+row shows the press. Not done in this round.
+
+*Left visible to the player.* (1) The corner strip: hand-zoned parcels stop about 1.5 m short of an
+unzoned cross street's curb at a junction, leaving a notch at the parcel's corner and a thin piece
+in no parcel along that curb (3 parcels and 176 m2 on the town of 2026-12-11; out of this round's
+scope, for the user after playing). (2) The Block click on open land still stops at world cell
+lines (decision A, until U3). (3) A zoning over 1,024 m is parted at cell lines (rule 7; 54 blocks
+on the benchmark city zoned whole). (4) Loading a save of today cuts its open land again with the
+new keys: the parcels' widths differ from what the player saw (the town of 2026-12-11's industry
+in 13 parcels where it was 9); built parcels do not move.
+
+*Timed rows owed at the landing.* `drag_record_on_the_benchmark_city` with a drag across a cell
+line and one on the fringe (the preview's window against today's cuts); the level R session for
+edit paths (a stroke, a road edit and a building placed on the benchmark city); a load of the
+benchmark city (the window from nothing once).
 
 ## 21. Generated plots (`PARCEL-13`)
 

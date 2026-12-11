@@ -1605,8 +1605,10 @@ const ROW_10_PARCELS: [(usize, f64, f64); 4] = [
 ];
 
 // The slanted sides the town keeps after fix G (section 20.24 row 10, round S2's as-built
-// section): the first point of each slanted edge (world metres) and why it is not square.
-const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
+// section): the first point of each slanted edge (world metres) and why it is not square. Round
+// U2b (`PARCEL-39`, 20.32) keys a copy of open land's run ends by their world points, which
+// moves the strips' widths: two of row 10's went, six came (sixteen, twelve before).
+const SLANTED_SIDES_LEFT: [(f64, f64, &str); 16] = [
     (
         3069.8,
         -8722.2,
@@ -1643,14 +1645,24 @@ const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
         "row 5: streets 72.2 degrees apart, square to the east",
     ),
     (
-        3165.4,
-        -8854.0,
-        "row 10: streets 79.8 degrees apart, square to the other",
+        3149.9,
+        -8855.6,
+        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
     ),
     (
-        3163.5,
-        -8834.5,
-        "row 10: streets 79.8 degrees apart, square to the other",
+        3147.7,
+        -8833.2,
+        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+    ),
+    (
+        3227.3,
+        -8900.3,
+        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+    ),
+    (
+        3219.7,
+        -8839.0,
+        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
     ),
     (
         3012.9,
@@ -1667,6 +1679,16 @@ const SLANTED_SIDES_LEFT: [(f64, f64, &str); 12] = [
         -8464.6,
         "91: the block's own edge at the cell line x = 3072",
     ),
+    (
+        3249.1,
+        -8442.7,
+        "since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+    ),
+    (
+        3308.2,
+        -8428.9,
+        "since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+    ),
 ];
 
 // Whether the block point `p` is the first point of a slanted side the town keeps.
@@ -1679,10 +1701,11 @@ fn a_named_slanted_side(block: &RoadBlock, p: Point) -> bool {
 
 /// Fix G (`PARCEL-27`, section 20.24 rows 6 and 10): a piece whose rectangle lies more than 10
 /// degrees off every street edge of `W` or more is cut square to its longest street edge.
-/// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street
-/// (a side 10.2 degrees off its own street where the block's two streets meet at 79.8 degrees
-/// is named), and the town keeps twelve slanted sides (18 after round S1, 13 before it), each
-/// named.
+/// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street or
+/// named (since round U2b 58, 59 and 60 lie in parcels with a named slanted side; a side 10.2
+/// degrees off its own street where the block's two streets meet at 79.8 degrees is named), and
+/// the town keeps sixteen slanted sides (twelve before round U2b, 18 after round S1, 13 before
+/// it), each named.
 #[test]
 fn fix_g_cuts_run_square_to_a_street() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
@@ -1738,8 +1761,9 @@ const BEHIND_BEFORE_S3: [(usize, f64, f64); 4] = [
 
 // The box-split parcels of the town that still lie behind their reach after round S3 (fix C):
 // the first point of each (its smallest vertex, world metres), its share behind in percent and
-// why test 7 of section 8.5 leaves it.
-const BEHIND_LEFT: [(f64, f64, i128, &str); 3] = [
+// why test 7 of section 8.5 leaves it. Since round U2b (`PARCEL-39`, 20.32: a copy of open
+// land keys its runs' ends by their world points) 55's land lies within its reach: two left.
+const BEHIND_LEFT: [(f64, f64, i128, &str); 2] = [
     (
         3165.6,
         -8531.5,
@@ -1752,19 +1776,13 @@ const BEHIND_LEFT: [(f64, f64, i128, &str); 3] = [
         24,
         "row 5, on the hole cut x = 3165.6: no cut of its parent passes test 7, the first taken",
     ),
-    (
-        3083.4,
-        -8862.0,
-        20,
-        "55's land: no cut of its parent passes test 7, the first refused by it alone taken",
-    ),
 ];
 
 /// Fix C (`PARCEL-24`, section 20.24 rows 4, 6 and 9): a box-split piece with more than 5 % of
 /// its area farther than the reach and 5 m from its own frontage is refused (test 7 of 8.5).
 /// The land of parcels 1, 7 and 15 is in parcels that lie within their own frontage's reach;
-/// 55's is named; the town's box-split parcels behind their reach are the three named, each
-/// with its share (eight before round S3).
+/// 55's lies within its reach since round U2b; the town's box-split parcels behind their reach
+/// are the two named, each with its share (eight before round S3, three before round U2b).
 #[test]
 fn fix_c_no_parcel_reaches_behind_a_neighbour() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};

@@ -48,7 +48,6 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     let press =
         ZoningDrag::press(&mut core, DragControl::Street, SHOPS, mm(190.0, 200.0)).expect("a run");
     let run = press.run.clone().expect("a Street press");
-    let blocks: Vec<u64> = run.pieces.iter().map(|p| p.block).collect();
     eprintln!(
         "F6_ROAD_END run {} m, pieces {:?}",
         run.length / 1000,
@@ -72,30 +71,35 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     let committed = drag.commit(&mut core, mm(210.0, 200.0));
     assert_eq!(committed.written, 1, "{committed:?}");
     core.adopt_pending_cell_lots();
-    // both sides zoned with shop parcels; nothing past the road end
-    let o = |key: u64| core.parcels.store().block(key).expect("stored").origin;
-    let mut sides_with_shops = 0;
-    let mut blocks_seen = blocks.clone();
+    // both sides zoned with shop parcels; nothing past the road end. Since round U2b
+    // (`PARCEL-39`, 20.32) the zoned land is the book's block of open land: the blocks holding
+    // the land beside each curb, one block when the zoning runs round the end
+    let mut blocks_seen: Vec<u64> = [(192.0, 225.0), (208.0, 225.0)]
+        .iter()
+        .map(|&(x, z)| core.parcels.block_at(mm(x, z)).expect("a zoned block").0)
+        .collect();
     blocks_seen.sort_unstable();
     blocks_seen.dedup();
+    let mut sides = [false; 2];
     for &key in &blocks_seen {
         let entry = core.parcels.free_block(key).expect("zoned");
-        let origin = o(key);
-        let mut shops = 0;
+        let origin = entry.origin;
         for (parcel, land_use) in entry.free_parcels().iter().zip(&entry.cut.land_use) {
             if *land_use != Some(LandUse::CommercialLow) {
                 continue;
             }
-            shops += 1;
+            let mut west = true;
             for q in &parcel.polygon {
                 assert!(
                     q[1] + origin[1] <= END_Z_MM + 5,
                     "a shop parcel past the end: {q:?}"
                 );
+                west &= q[0] + origin[0] <= 200_000;
             }
+            sides[usize::from(!west)] = true;
         }
-        sides_with_shops += usize::from(shops > 0);
     }
+    let sides_with_shops = sides.iter().filter(|&&s| s).count();
     assert_eq!(sides_with_shops, 2, "both sides zoned with shops");
     for p in &line {
         assert!(p[1] <= END_Z_MM + 5, "the line stays on the curb: {p:?}");

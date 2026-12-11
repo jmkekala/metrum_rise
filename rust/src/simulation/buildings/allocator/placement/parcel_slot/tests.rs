@@ -65,7 +65,7 @@ pub(crate) fn place_at(
     let book = &core.parcels;
     let plot = book.plot_for(block, &request, land_use).ok_or(None)?;
     let plot = book.plot_to_build(block, &plot, land_use).ok_or(None)?;
-    let road_block = book.store().block(block).expect("a block").clone();
+    let road_block = book.block(block).expect("a block").clone();
     let slot = core.allocator.resolve_parcel_slot(
         asset,
         &plot,
@@ -548,7 +548,7 @@ fn no_free_parcel_across(core: &mut SimCore, key: u64, taken: &[Vec<Point>], nam
     use crate::simulation::parcels::geom::polygons_overlap;
     check(core, name);
     check_cuts(&core.parcels);
-    let origin = core.parcels.store().block(key).unwrap().origin;
+    let origin = core.parcels.block(key).unwrap().origin;
     let free = core.parcels.free_parcels(key);
     assert!(!free.is_empty(), "{name}: the block keeps free parcels");
     for polygon in taken {
@@ -843,7 +843,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
         let plot = (core.parcels)
             .plot_to_build(block, &plot, LandUse::ResidentialLow)
             .unwrap();
-        let road_block = core.parcels.store().block(block).unwrap().clone();
+        let road_block = core.parcels.block(block).unwrap().clone();
         let t = Instant::now();
         let slot = core.allocator.resolve_parcel_slot(
             HOUSE,

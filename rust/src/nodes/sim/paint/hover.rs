@@ -29,8 +29,11 @@ use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
 use crate::nodes::sim::render::paint_mask::rest::RestCopy;
-use crate::simulation::parcels::book::{EmptyStretch, ParcelBook, block_fill, empty_stretch};
-use crate::simulation::parcels::frontage::{LineValue, MatchCounters};
+use crate::simulation::parcels::blocks::BlockLand;
+use crate::simulation::parcels::book::{
+    EmptyStretch, FreeBlock, ParcelBook, block_fill, empty_stretch,
+};
+use crate::simulation::parcels::frontage::{LINE_TOLERANCE_MM, LineValue, MatchCounters};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
@@ -247,15 +250,40 @@ pub(crate) fn takes_over(
 // no cut. `O(s + z + e)` for the run's `s` sides, the side's `z` pieces and the run's `e` edges,
 // then `O(P (v + p l))` for the block's free parcels against the piece's line.
 fn empty_frontage(book: &ParcelBook, run: &Run, at: Point) -> Option<(LandUse, EmptyStretch)> {
-    let (piece, along) = run.side_at(run.place_of(at))?;
-    let entry = book.free_block(piece.block)?;
-    let zoned = (entry.zoning.sides.get(piece.side)?.iter())
-        .find(|z| z.start <= along && along <= z.end)?;
-    let land_use = zoned.value.land_use()?;
-    let line = [(
-        zoned.value,
-        run.stretch(piece.from + zoned.start, piece.from + zoned.end),
-    )];
+    let place = run.place_of(at);
+    let (piece, along) = run.side_at(place)?;
+    let closed = (book.store().block(piece.block)).is_some_and(|b| b.land == BlockLand::Closed);
+    if closed {
+        let entry = book.free_block(piece.block)?;
+        let zoned = (entry.zoning.sides.get(piece.side)?.iter())
+            .find(|z| z.start <= along && along <= z.end)?;
+        let line = [(
+            zoned.value,
+            run.stretch(piece.from + zoned.start, piece.from + zoned.end),
+        )];
+        return said_empty(entry, line);
+    }
+    // Open land (section 20.32, round U2b): the open entry among those meeting the pointer's
+    // place (grown by `T`) with a street side on that place, its own side and zoned piece.
+    let q = run.point_at(place);
+    let t = LINE_TOLERANCE_MM;
+    (book.entries_meeting([q[0] - t, q[1] - t, q[0] + t, q[1] + t]).into_iter()).find_map(|key| {
+        let block = book.block(key).filter(|b| b.land != BlockLand::Closed)?;
+        let entry = book.free_block(key)?;
+        (0..entry.zoning.sides.len()).find_map(|s| {
+            let side = Run::side(block, key, s).filter(|r| r.holds_point(q))?;
+            let along = side.place_of(q);
+            let zoned = (entry.zoning.sides[s].iter()).find(|z| z.start <= along && along <= z.end)?;
+            said_empty(entry, [(zoned.value, side.stretch(zoned.start, zoned.end))])
+        })
+    })
+}
+
+// A zoned piece `line` of `entry` with no free parcel of its land use fronting it: that land
+// use and why ([`empty_stretch`] of the entry); `None` for a piece not zoned with a land use or
+// one a parcel fronts.
+fn said_empty(entry: &FreeBlock, line: [(LineValue, Vec<Point>); 1]) -> Option<(LandUse, EmptyStretch)> {
+    let land_use = line[0].0.land_use()?;
     if fronting(entry, &line).next().is_some() {
         return None;
     }
@@ -265,8 +293,8 @@ fn empty_frontage(book: &ParcelBook, run: &Run, at: Point) -> Option<(LandUse, E
 // The parcel under `at`: a parcel of the cut of the zoned block holding it (free or built), else
 // a built parcel whose polygon holds it (by ascending id).
 fn parcel_at(book: &ParcelBook, at: Point) -> Option<HoverParcel> {
-    let (store, world) = (book.store(), *book.world());
-    if let Some((key, block)) = block_at(store, &world, at)
+    let world = *book.world();
+    if let Some((key, block)) = book.block_at(at)
         && let Some(entry) = book.free_block(key)
     {
         let o = block.origin;

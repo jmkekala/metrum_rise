@@ -62,7 +62,7 @@ pub(super) fn fold(keys: &mut [u64]) -> u64 {
 }
 
 /// The key of a closed block: `mix(0xB10C ^ fold)` over the keys of its sides' ends.
-pub(super) fn closed_block_key(side_end_keys: &mut [u64]) -> u64 {
+pub(in crate::simulation::parcels) fn closed_block_key(side_end_keys: &mut [u64]) -> u64 {
     mix(0xB10C ^ fold(side_end_keys))
 }
 

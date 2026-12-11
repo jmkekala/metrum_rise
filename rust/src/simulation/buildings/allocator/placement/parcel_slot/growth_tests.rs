@@ -806,7 +806,7 @@ fn landing_lot_asks_on_the_benchmark_city() {
         // [by the box before any fit, after it, by the diameter before any fit, after it]
         let mut early = [0u64; 4];
         for (key, entry) in core.parcels.painted_blocks() {
-            let Some(road_block) = core.parcels.store().block(key) else {
+            let Some(road_block) = core.parcels.block(key) else {
                 continue;
             };
             let Ok(whole) = Block::new(&road_block.input) else {

@@ -25,14 +25,14 @@ const INDUSTRY: LineValue = LineValue::Land(LandUse::IndustrialLow);
 // A gesture driven as the bridge drives it: the press at the first point, a move to each point
 // after it, the preview of the last move cut from the press's copies, then the release at the
 // last point.
-struct Dragged {
-    preview: RestCut,
-    lines: Vec<(LineValue, Vec<Point>)>,
+pub(super) struct Dragged {
+    pub(super) preview: RestCut,
+    pub(super) lines: Vec<(LineValue, Vec<Point>)>,
     length: i64,
-    committed: Committed,
+    pub(super) committed: Committed,
 }
 
-fn gesture(
+pub(super) fn gesture(
     core: &mut SimCore,
     control: DragControl,
     value: LineValue,
@@ -60,7 +60,7 @@ fn gesture(
 
 // F3-1: the previewed entries of the touched blocks are the cache's after the release, polygons,
 // land uses, keys and zoning; the cache equals cuts from nothing.
-fn assert_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &str) {
+pub(super) fn assert_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &str) {
     core.adopt_pending_cell_lots();
     assert!(
         !dragged.preview.entries.is_empty(),
@@ -285,10 +285,19 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
         .filter(|(_, e)| e.is_some())
         .map(|(&k, _)| k)
         .collect();
+    // since round U2b (`PARCEL-39`, 20.32) the zoned land is the book's block of open land, one
+    // block across the cell line for a zoning under the bound: the land on both sides of the
+    // line is zoned, in the preview as committed (the stretch runs from the press the long way
+    // round the grid's outer curb to the release, so the land between them stays unzoned)
+    let (west, east) = (
+        block_at(&core, -30.0, -170.0),
+        block_at(&core, 30.0, -170.0),
+    );
     assert!(
         zoned.contains(&west) && zoned.contains(&east),
-        "both blocks zoned"
+        "the land on both sides of the line zoned"
     );
+    assert_eq!(west, east, "one zoned block across the cell line");
 
     // the same stretch either way from the press
     let there = drag_lines(&mut core, (60.0, -47.0), (90.0, -47.0));
@@ -371,7 +380,9 @@ fn the_run_goes_on_across_a_corners_land_at_a_cell_line() {
             let key = block_at(&core, x as f32, z as f32);
             assert!(zoned.contains(&key), "the block at ({x}, {z}) zoned");
         }
-        assert_ne!(
+        // since round U2b (`PARCEL-39`, 20.32) the zoned land across the seam is one block of
+        // open land: the corner's seam at the cell line parts no zoning under the bound
+        assert_eq!(
             block_at(&core, west.0 as f32, west.1 as f32),
             block_at(&core, east.0 as f32, east.1 as f32)
         );

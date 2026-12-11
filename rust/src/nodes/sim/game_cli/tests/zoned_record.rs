@@ -398,7 +398,7 @@ fn window_probe(name: &str, book: &ParcelBook, step: usize) {
 }
 
 fn record_book(out: &Path, name: &str, book: &ParcelBook, step: usize) {
-    let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true, true);
+    let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true);
     write_rows(out, name, &rows, &summary);
     frame_probe(name, book);
     cost_probe(name, book);
@@ -420,7 +420,7 @@ fn zoned_blocks_record() {
             <[&str; 3]>::try_from(town.split('=').collect::<Vec<_>>()).expect("NAME=SAVE=MODS");
         let (entries, _) = load_packs(&[mods.to_string()], &out).unwrap();
         let mut core = query::load_save(Path::new(save), &entries).unwrap();
-        let (rows, summary) = query::parcels::parcels_with(&mut core, None, true, true);
+        let (rows, summary) = query::parcels::parcels(&mut core, None, true);
         write_rows(&out, name, &rows, &summary);
         frame_probe(name, &core.parcels);
         neighbour_probe(name, &core.parcels);

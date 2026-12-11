@@ -34,7 +34,7 @@ struct Ordered {
 fn order_of(core: &SimCore, asset: &str, block: u64) -> Vec<Ordered> {
     let book = &core.parcels;
     let entry = book.free_block(block).expect("a zoned block");
-    let road_block = book.store().block(block).expect("a block");
+    let road_block = book.block(block).expect("a block");
     let need = (core.allocator.registry.get(asset))
         .and_then(|entry| parcel_need(entry, LAND))
         .expect("a factory's need");

@@ -59,34 +59,30 @@ fn cached_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
     curbs_of(&parcels)
 }
 
-// The curb lines of chunk `chunk` from nothing: every block of the store whose smallest outline
-// vertex lies in it, matched to the lines afresh, each zoned piece a line in its value's look.
+// The curb lines of chunk `chunk` from nothing: every block that can hold parcels whose smallest
+// outline vertex lies in it (the store's closed blocks, and the zoned blocks of open land made
+// from nothing on the book's lines and built land, round U2b), matched to the lines afresh, each
+// zoned piece a line in its value's look; and the keep-empty pieces of the store's blocks of
+// large land, which hold the curb no zoned block holds.
 fn from_nothing(core: &SimCore, chunk: [i32; 2]) -> Curbs {
     from_nothing_in(&core.parcels, chunk)
 }
 
-// `from_nothing` on a book: the blocks of the world cells under the chunk (a block the chunk
-// draws touches them).
+// `from_nothing` on a book.
 fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
-    let (store, world) = (book.store(), *book.world());
-    let mut keys = Vec::new();
-    let base = [i64::from(chunk[0]) * CHUNK_MM, i64::from(chunk[1]) * CHUNK_MM];
-    let (lo, hi) = (
-        world.cell_of(base),
-        world.cell_of([base[0] + CHUNK_MM - 1, base[1] + CHUNK_MM - 1]),
-    );
-    let mut all = Vec::new();
-    for i in lo.0..=hi.0 {
-        for j in lo.1..=hi.1 {
-            store.blocks_in_chunk((i, j), &mut keys);
-            all.extend_from_slice(&keys);
-        }
-    }
-    all.sort_unstable();
-    all.dedup();
+    use crate::simulation::parcels::blocks::BlockLand;
+    let store = book.store();
+    let land: Vec<Vec<Point>> = (book.built().iter().map(|(_, r)| r.polygon.clone()))
+        .chain(book.built().taken_iter().flat_map(|(_, l)| l.iter().cloned()))
+        .collect();
+    let open = store.zoned_blocks(book.lines(), &land).blocks;
+    let mut blocks: Vec<&crate::simulation::parcels::blocks::RoadBlock> = Vec::new();
+    let stored = store.road_blocks().blocks;
+    blocks.extend(stored.iter());
+    blocks.extend(open.iter());
     let mut out: Curbs = Vec::new();
-    for key in all {
-        let block = store.block(key).unwrap();
+    for block in blocks {
+        let key = block.input.key;
         let p = block.input.outline[0];
         let owner = [
             ((p[0] + block.origin[0]).div_euclid(CHUNK_MM)) as i32,
@@ -96,7 +92,13 @@ fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
             continue;
         }
         let normal = Block::new(&block.input).unwrap();
-        let zoning = match_block(block, &normal, book.lines(), &mut MatchCounters::default());
+        let mut zoning = match_block(block, &normal, book.lines(), &mut MatchCounters::default());
+        let large = store.block(key).is_some_and(|b| b == block && b.land != BlockLand::Closed);
+        if large {
+            for side in &mut zoning.sides {
+                side.retain(|z| z.value == LineValue::KeepEmpty);
+            }
+        }
         let mut lines = Vec::new();
         zoned_curbs(block, key, &zoning, &mut lines);
         if lines.is_empty() {
@@ -120,6 +122,7 @@ fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
             .collect();
         out.push((key, lines));
     }
+    out.sort_by_key(|(key, _)| *key);
     out
 }
 

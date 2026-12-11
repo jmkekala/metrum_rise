@@ -652,6 +652,59 @@ impl OpenBlocks {
         self.blocks.get(&key)
     }
 
+    /// Puts into `out` (cleared first) the keys of the blocks listed in world cell `cell` (by
+    /// the boxes they are listed by), ascending, each once. `O(k)` for the `k` entries listed
+    /// there and `O(log B)` to find them; no allocation once `out` has grown.
+    pub fn blocks_in_cell(&self, cell: (i32, i32), out: &mut Vec<u64>) {
+        out.clear();
+        self.push_blocks_in_cell(cell, out);
+    }
+
+    /// [`Self::blocks_in_cell`] appended to `out` as it stands, with no clearing.
+    pub fn push_blocks_in_cell(&self, cell: (i32, i32), out: &mut Vec<u64>) {
+        let from = (cell, Held::Block(0));
+        for &(_, held) in self.by_cell.range(from..).take_while(|(at, _)| *at == cell) {
+            if let Held::Block(key) = held {
+                out.push(key);
+            }
+        }
+    }
+
+    /// A copy of the entries (blocks and defects) listed in a world cell the box `b` (world
+    /// millimetres) touches, each with all its listings: what the zoning tool's live preview
+    /// gives the window rule off the core (section 20.32, round U2b). Equal to the whole for
+    /// every question the window asks of the cells in the box. `O(c log B + k (log B + c'))`
+    /// for the box's `c` cells and the `k` entries listed there.
+    pub fn copy_in(&self, b: [i64; 4]) -> OpenBlocks {
+        let mut out = OpenBlocks::new(self.world);
+        out.next_defect = self.next_defect;
+        let cells: BTreeSet<Cell> = cells_of(&self.world, b, 0).collect();
+        let held: BTreeSet<Held> = self.listed(&cells).collect();
+        for h in held {
+            match h {
+                Held::Block(key) => {
+                    let entry = self.blocks[&key].clone();
+                    out.list(entry.zoning, h);
+                    if entry.class == ZonedClass::Whole {
+                        out.by_base.insert((entry.base, key));
+                    }
+                    out.blocks.insert(key, entry);
+                }
+                Held::Defect(n) => {
+                    let entry = self.defects[&n].clone();
+                    out.list(entry.zoning, h);
+                    out.defects.insert(n, entry);
+                }
+            }
+        }
+        out
+    }
+
+    /// Every standing block by ascending key. `O(1)` to start.
+    pub fn iter(&self) -> impl Iterator<Item = (u64, &OpenBlock)> + '_ {
+        self.blocks.iter().map(|(&key, entry)| (key, entry))
+    }
+
     /// How many blocks stand.
     pub fn len(&self) -> usize {
         self.blocks.len()

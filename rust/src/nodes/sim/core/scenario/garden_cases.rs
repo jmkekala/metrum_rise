@@ -305,5 +305,7 @@ fn the_towns_gardens_are_those_of_the_branch_point() {
     assert_eq!(got, TOWN_TREES_AT_BRANCH_POINT);
 }
 
-// The fingerprint of `the_towns_gardens_are_those_of_the_branch_point`'s large trees at `cac21cb91`.
-const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x6686_b68a_0e7e_5b4f;
+// The fingerprint of `the_towns_gardens_are_those_of_the_branch_point`'s large trees at `cac21cb91`,
+// recorded again by round U2b (`PARCEL-39`, 20.32: the town's zoned land is the book's blocks of
+// open land, so its houses stand on parcels cut otherwise; it was `0x6686_b68a_0e7e_5b4f`).
+const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x51b4_53b3_6c21_2e3a;
