@@ -136,6 +136,10 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     assert_eq!(plants.len(), core.allocator.buildings.len());
     assert_eq!(summary["buildings"], plants.len());
     assert!(plants.iter().all(|r| r["hedge_in_box"].as_u64() <= r["hedge"].as_u64()), "{plants:?}");
+    // `VEG-41` round V41c: the garden members among the planted plants, by name and place.
+    let garden = |r: &serde_json::Value| r["garden"].as_array().map(|g| g.len() as u64);
+    assert!(plants.iter().all(|r| garden(r) <= r["planted"].as_u64()), "{plants:?}");
+    assert_eq!(summary["garden"].as_u64(), Some(plants.iter().filter_map(garden).sum()));
     let (edges, _) = query::run(&mut core, &Default::default(), "edges", false, None).unwrap();
     assert!(!edges.is_empty());
     assert!(edges.iter().all(|r| r["kerb_in_box_m"].as_f64() <= r["kerb_m"].as_f64()), "{edges:?}");
