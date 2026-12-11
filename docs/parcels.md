@@ -20476,3 +20476,11 @@ terms by N.V and the crown grey squared.
 stream frame benchmark's vegetation rows level with the control; a rendered row of a garden
 street); the brush menu's entries with their baked pictures; round
 V41b's far tier (an apple tree is last drawn at 420 m now).
+*Brought to the present (round V41b, 2026-12-11, for review):* the far tier is built
+([`terrain.md`](terrain.md#garden-and-yard-plants-veg-41)): an apple tree is drawn past the fine
+tier to its 2 px distance (1,517, 1,408 and 1,231 m for the old, leaning and young tree) from the
+same records as its near batch, and a patch between the middle distance and the reach submits a
+middle mesh of the two last tiers (270 triangles, not 4,720); the currants keep the 420 m end
+(2 px at 471.8 m and 413.8 m). The yard planting record, the plan and the save are unchanged.
+Still owed: the timed rows above (with the far tier's draws in the stream frame benchmark's
+vegetation rows and the rendered garden street from about 600 m) and the brush menu's entries.
