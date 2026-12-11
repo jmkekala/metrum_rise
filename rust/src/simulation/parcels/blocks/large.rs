@@ -777,7 +777,14 @@ pub(super) fn cell_blocks(
     // Round CL2: the street corners across a line whose land this cell takes from a cell round
     // it, or gives to one (section 3.5, step 3, "The corner's land").
     let mut edge_shapes = Vec::new();
-    let mut corners = corner::corners(&near, &cell_of, world, &mut edge_shapes);
+    let mut corners = corner::corners(
+        &near,
+        &cell_of,
+        world,
+        &|s, e, out| near.edge_shapes(s, e, out),
+        &|_, _| true,
+        &mut edge_shapes,
+    );
     corners.retain(|c| !c.void && (c.q == cell || c.n == cell));
 
     let no_block = |cause, at| Defect {
@@ -804,21 +811,13 @@ pub(super) fn cell_blocks(
             continue;
         }
         let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
-        // the corners whose land in `c` is ours
-        let taking: Vec<&Corner> = (corners.iter())
-            .filter(|k| k.q == cell && k.n == c)
-            .collect();
-        // in its own cell, the crossing side's aprons that lean back beside its corners' land
-        let back = (corners.iter())
-            .filter(|k| c == cell && k.q == cell)
-            .flat_map(|k| k.back.iter().cloned());
-        let mut back = back.peekable();
-        let reach = if taking.is_empty() && back.peek().is_none() {
+        // the corners' land in `c` that is ours
+        let corner_land = corner::reach_in(&corners, cell, c);
+        let reach = if corner_land.is_empty() {
             intersection(origin, &own, &[rectangle])
         } else {
             let mut subject = own.clone();
-            subject.extend(taking.iter().flat_map(|k| k.pieces.iter().cloned()));
-            subject.extend(back);
+            subject.extend(corner_land);
             intersection(origin, &subject, &[rectangle])
         };
         let Some(reach) = reach else {
@@ -837,45 +836,13 @@ pub(super) fn cell_blocks(
             .collect();
         let c_rings = rings.iter().find(|(rc, _)| *rc == c).map_or(&[][..], |(_, l)| l);
         let mut clip = road_clip(&c_stretches, c_rings, r);
-        if c != cell {
-            // what the cell's own aprons, or those of a lesser cell, reach there is not ours;
-            // the crossing side of a corner of ours is taken out beside the corner's shapes
-            let crossing = |(t, e): (u32, usize), shape: &[Point]| {
-                let run = stretches[t as usize].edges[e].run;
-                (taking.iter()).find(|k| k.t == t && k.x_run == run && k.near(shape))
-            };
-            let mut beside: Vec<(&Corner, Vec<Point>)> = Vec::new();
-            for (o, at, shape) in &others {
-                if !((*o == c || *o < cell) && meets(&bounds_of(shape), r)) {
-                    continue;
-                }
-                match crossing(*at, shape) {
-                    Some(k) => beside.push((k, widened_by(shape, corner::CORNER_TAKE_OUT_MM))),
-                    None => clip.push(widened(shape)),
-                }
-            }
-            for k in &taking {
-                let x: Vec<Vec<Point>> = (beside.iter())
-                    .filter(|(b, _)| std::ptr::eq(*b, *k))
-                    .map(|(_, shape)| shape.clone())
-                    .collect();
-                if x.is_empty() {
-                    continue;
-                }
-                let Some(cut) = difference(origin, &x, &k.k) else {
-                    return out_of_range();
-                };
-                clip.extend(cut.into_iter().flat_map(|s| std::iter::once(s.outer).chain(s.holes)));
-            }
-            // the aprons of our crossing sides that lean back into the cell of a corner there
-            for k in corners.iter().filter(|k| k.n == cell && k.q == c) {
-                clip.extend(k.back_widened.iter().cloned());
-            }
-        } else {
-            // the land of a corner of a cell round it is that cell's, with a seam
-            for k in corners.iter().filter(|k| k.n == cell) {
-                clip.extend(k.widened.iter().cloned());
-            }
+        // what the cell's own aprons, or those of a lesser cell, reach in a cell round it is
+        // not ours, with the corners' land either way
+        let theirs = (others.iter())
+            .filter(|(o, _, shape)| (*o == c || *o < cell) && meets(&bounds_of(shape), r))
+            .map(|(_, at, shape)| (Some(*at), &shape[..]));
+        if corner::take_out(&corners, &near, (cell, c), origin, theirs, &mut clip).is_none() {
+            return out_of_range();
         }
         let Some(piece) = difference(origin, &reach, &clip) else {
             return out_of_range();
@@ -918,14 +885,7 @@ pub(super) fn cell_blocks(
         }
     }
     let lookup = Lookup::new([window[0], window[1]], &pieces);
-    let ends: Vec<CornerEnd> = (corners.iter())
-        .map(|k| CornerEnd {
-            t: k.t,
-            run: k.x_run,
-            crossing: k.crossing,
-            foreign: cell_of[k.t as usize] != cell,
-        })
-        .collect();
+    let ends = CornerEnd::all(&corners, &cell_of, cell);
     let read = Read {
         pieces: &pieces,
         stretches,
@@ -1298,6 +1258,22 @@ pub(super) struct CornerEnd {
     run: u32,
     crossing: Point,
     foreign: bool,
+}
+
+impl CornerEnd {
+    /// The crossing sides of the corners of `corners` that the cell `cell` takes part in, as it
+    /// reads them, `cell_of` the cell of each stretch. `O(k)`.
+    pub(super) fn all(corners: &[Corner], cell_of: &[Cell], cell: Cell) -> Vec<CornerEnd> {
+        (corners.iter())
+            .filter(|k| k.q == cell || k.n == cell)
+            .map(|k| CornerEnd {
+                t: k.t,
+                run: k.x_run,
+                crossing: k.crossing,
+                foreign: cell_of[k.t as usize] != cell,
+            })
+            .collect()
+    }
 }
 
 impl Read<'_> {

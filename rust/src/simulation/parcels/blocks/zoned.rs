@@ -24,7 +24,8 @@
 //!    is dropped. Edge kinds and labels as large land's; sides and keys by 3.9, a side's end
 //!    where the zoned land ends keyed by its point, `mix(mix(x) ^ y)` in world millimetres.
 //! 7. *The bound*: a part whose box is over [`ZONED_BLOCK_BOUND_MM`] on an axis is parted at
-//!    world cell lines by 3.5's rule of the cell whose own shapes reach a place (`parted`).
+//!    world cell lines by 3.5's rule of the cell whose own shapes reach a place, with round
+//!    CL2's corner rule (decision 51) through `corner` (`parted`).
 //!
 //! **No new spatial structure.** The curb is read per world cell from the store
 //! (`BlockStore::held_curb`), the rings of closed blocks per cell from its chunk index
@@ -38,14 +39,14 @@ use super::super::geom::{
 use super::super::hash::mix;
 use super::super::types::{EdgeKind, NO_SIDE, Point};
 use super::closed::{Draft, finish};
-use super::corner::convex_meet;
+use super::corner::{self, Corner, convex_meet};
 use super::curb::{Curb, Stretch, cells_of};
 use super::holes::{Land, cut_holes};
 use super::keys::{closed_block_key, large_block_key};
 use super::large::{
-    Ends, Lookup, Near, Part, Piece, Read, SEAM_MM, apron_reach, cell_rectangle, corner_triangle,
-    cut_return_to_streets, has_apron, meets, neighbourhood, road_clip, seam_hull_by, street_shapes,
-    widened,
+    CornerEnd, Ends, Lookup, Near, Part, Piece, Read, SEAM_MM, apron_reach, cell_rectangle,
+    corner_triangle, cut_return_to_streets, has_apron, meets, neighbourhood, road_clip,
+    seam_hull_by, street_shapes,
 };
 use super::loops::{Loop, bounds_of};
 use super::overlay::{Shape, difference, intersection};
@@ -276,8 +277,8 @@ pub(super) fn zoned_blocks<'a>(
     let zoned = zoning(&sides, lines, &line_cells);
     counters.zoned_edges = zoned.iter().flatten().filter(|z| !z.is_empty()).count() as u64;
 
-    // Rule 4: the shapes, each with the cell of the curb edge that lays it.
-    let mut shapes: Vec<((i32, i32), Vec<Point>)> = Vec::new();
+    // Rule 4: the shapes, each with the cell and the curb edge that lay it.
+    let mut shapes: Vec<Laid> = Vec::new();
     lay(&sides, &zoned, &mut shapes);
     for polygon in built {
         let mut polygon = polygon.clone();
@@ -285,13 +286,13 @@ pub(super) fn zoned_blocks<'a>(
             polygon.reverse();
         }
         let smallest = polygon.iter().copied().min().unwrap_or([0, 0]);
-        shapes.push((world.cell_of(smallest), polygon));
+        shapes.push((world.cell_of(smallest), None, polygon));
     }
     counters.shapes = shapes.len() as u64;
 
     // Rule 5: per cell, the shapes within it less its road land and closed blocks.
     let mut by_cell: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
-    for (index, (_, shape)) in shapes.iter().enumerate() {
+    for (index, (_, _, shape)) in shapes.iter().enumerate() {
         for c in cells_of(world, bounds_of(shape), 0) {
             by_cell.entry(c).or_default().push(index);
         }
@@ -308,7 +309,7 @@ pub(super) fn zoned_blocks<'a>(
                 let origin = [r[0], r[1]];
                 let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
                 let subject: Vec<Vec<Point>> =
-                    indices.iter().map(|&i| shapes[i].1.clone()).collect();
+                    indices.iter().map(|&i| shapes[i].2.clone()).collect();
                 let mut vertices = subject.iter().map(Vec::len).sum::<usize>() as u64 + 4;
                 let Some(reach) = intersection(origin, &subject, &[rectangle]) else {
                     return (1, vertices, None);
@@ -457,9 +458,15 @@ pub(super) fn zoned_blocks<'a>(
 
     // Rule 7: the parts over the bound, parted at cell lines.
     let mut parted_keys = Vec::new();
+    let corners = if over.is_empty() {
+        Vec::new()
+    } else {
+        fall_back_corners(&sides, &zoned, &shapes, world)
+    };
     for shape in over {
         counters.parted += 1;
-        let (made, faults) = parted(&shape, &shapes, &pieces, &lookup, &read, world);
+        let given = (&pieces[..], &lookup, &sides, &corners[..]);
+        let (made, faults) = parted(&shape, &shapes, given, world);
         parted_keys.extend(made.iter().map(|b| b.input.key));
         blocks.extend(made);
         defects.extend(faults);
@@ -584,6 +591,19 @@ fn zoning(
     out
 }
 
+// Whether the curb edge `(s, e)` is zoned with a land use up to its end, or from its start
+// (`start`). `O(k)` for its `k` zoned parts.
+fn zoned_at(
+    sides: &Sides,
+    zoned: &[Vec<Vec<(i64, i64)>>],
+    (s, e): (u32, usize),
+    start: bool,
+) -> bool {
+    let (a, b) = sides.ends((s, e));
+    let l = round_len(len2(sub(b, a)));
+    (zoned[s as usize][e].iter()).any(|&(from, to)| if start { from == 0 } else { to == l })
+}
+
 // The point `o` millimetres along the chain edge `a -> b` of rounded length `l`: the inward
 // rounding of its fraction of the edge, towards the land on the edge's right (section 20.3,
 // step 1).
@@ -610,21 +630,22 @@ fn ccw(mut polygon: Vec<Point>) -> Vec<Point> {
     polygon
 }
 
-// Rule 4: the shapes of every zoned piece of curb, each with the cell of the curb edge that
-// lays it, appended to `out`. `O(z)` shapes for the `z` zoned edge parts, besides the walks
-// over curb returns (at most `RETURN_WALK` edges each) and one overlay per return cut to one
-// street.
-fn lay(sides: &Sides, zoned: &[Vec<Vec<(i64, i64)>>], out: &mut Vec<((i32, i32), Vec<Point>)>) {
+// A shape of the zoned land (rule 4): the cell of the curb edge that lays it and that edge (as
+// stretch and edge of the maker's `Near`), none for a built parcel or taken land.
+type Laid = ((i32, i32), Option<(u32, usize)>, Vec<Point>);
+
+// Rule 4: the shapes of every zoned piece of curb, each with the cell and the curb edge that
+// lays it (a curb return's own shapes with the return edge), appended to `out`. `O(z)` shapes
+// for the `z` zoned edge parts, besides the walks over curb returns (at most `RETURN_WALK`
+// edges each) and one overlay per return cut to one street.
+fn lay(sides: &Sides, zoned: &[Vec<Vec<(i64, i64)>>], out: &mut Vec<Laid>) {
     let near = &sides.near;
     let depth = APRON_DEPTH_MM;
-    let zoned_at = |(s, e): (u32, usize), start: bool| {
-        let (a, b) = sides.ends((s, e));
-        let l = round_len(len2(sub(b, a)));
-        (zoned[s as usize][e].iter()).any(|&(from, to)| if start { from == 0 } else { to == l })
-    };
+    let zoned_at = |at: (u32, usize), start: bool| zoned_at(sides, zoned, at, start);
     let mut shapes: Vec<Vec<Point>> = Vec::new();
+    // the curb edge that laid each shape
+    let mut owners: Vec<(u32, usize)> = Vec::new();
     for (s, st) in near.stretches.iter().enumerate() {
-        let cell = sides.cell_of[s];
         for e in 0..st.edges.len() {
             let (a, b) = (st.points[e], st.end(e));
             let l = round_len(len2(sub(b, a)));
@@ -653,7 +674,10 @@ fn lay(sides: &Sides, zoned: &[Vec<Vec<(i64, i64)>>], out: &mut Vec<((i32, i32),
                                 }
                             }
                         }
-                        Some(_) => corner(sides, (s as u32, e), true, &zoned_at, &mut shapes),
+                        Some(_) => {
+                            let laid = (&mut shapes, &mut owners);
+                            corner(sides, (s as u32, e), true, &zoned_at, laid)
+                        }
                         None => {}
                     }
                 }
@@ -661,10 +685,13 @@ fn lay(sides: &Sides, zoned: &[Vec<Vec<(i64, i64)>>], out: &mut Vec<((i32, i32),
                     && let Some(n) = near.step((s as u32, e), false)
                     && near.stretches[n.0 as usize].edges[n.1].kind == EdgeKind::CurbReturn
                 {
-                    corner(sides, (s as u32, e), false, &zoned_at, &mut shapes);
+                    let laid = (&mut shapes, &mut owners);
+                    corner(sides, (s as u32, e), false, &zoned_at, laid);
                 }
             }
-            out.extend(shapes.drain(..).map(|shape| (cell, shape)));
+            owners.resize(shapes.len(), (s as u32, e));
+            let laid = shapes.drain(..).zip(owners.drain(..));
+            out.extend(laid.map(|(shape, at)| (sides.cell_of[at.0 as usize], Some(at), shape)));
         }
     }
 }
@@ -674,14 +701,17 @@ fn lay(sides: &Sides, zoned: &[Vec<Vec<(i64, i64)>>], out: &mut Vec<((i32, i32),
 // shapes, cut to the strips of the zoned streets beside them (3.5 step 2: a return between
 // two zoned streets is kept whole, one beside a single zoned street is cut to that street's
 // strip), and where a street follows the returns, `x`'s apron produced through the corner, up
-// to the line of that street's first edge (the claim's shape of 20.3 step 2.3).
+// to the line of that street's first edge (the claim's shape of 20.3 step 2.3). `owners` holds
+// the curb edge that laid each shape of `out`: the returns' shapes are the returns', the rest
+// `x`'s.
 fn corner(
     sides: &Sides,
     x: (u32, usize),
     forward: bool,
     zoned_at: &dyn Fn((u32, usize), bool) -> bool,
-    out: &mut Vec<Vec<Point>>,
+    (out, owners): (&mut Vec<Vec<Point>>, &mut Vec<(u32, usize)>),
 ) {
+    owners.resize(out.len(), x);
     let near = &sides.near;
     let depth = APRON_DEPTH_MM;
     let kind = |at: (u32, usize)| near.stretches[at.0 as usize].edges[at.1].kind;
@@ -726,6 +756,7 @@ fn corner(
         corner_triangle(xa, xb, sides.ends(chain[0]).1, depth, &mut triangle);
         if !triangle.is_empty() {
             out.push(triangle);
+            owners.push(x);
         }
     }
     for (index, &r) in chain.iter().enumerate() {
@@ -739,6 +770,7 @@ fn corner(
         let from = out.len();
         street_shapes(a, b, next, false, false, depth, out);
         cut_return_to_streets(before, after, a, from, depth, out);
+        owners.resize(out.len(), r);
     }
     // `x`'s apron produced through the corner, up to the next street's first edge's line
     let Some(y) = street else {
@@ -784,6 +816,7 @@ fn corner(
         let hull = seam_hull_by(&meet, 0);
         if twice_area(&hull) > 0 {
             out.push(hull);
+            owners.push(x);
         }
     }
 }
@@ -824,28 +857,63 @@ fn join_on_lines(draft: &mut Draft, world: &WorldFrame) {
     }
 }
 
+// Round CL2's corners across a line (decision 51) as rule 7's fall-back reads them: found on
+// the maker's curb by `corner::corners`, each curb edge's shapes its zoned shapes, a corner
+// given only where its side `C` is zoned up to the curb return. The void ones dropped. Made once
+// for all the parts over the bound: `O(z log z)` to list the `z` shapes by edge, then
+// `corner::corners`'s cost.
+fn fall_back_corners(
+    sides: &Sides,
+    zoned: &[Vec<Vec<(i64, i64)>>],
+    shapes: &[Laid],
+    world: &WorldFrame,
+) -> Vec<Corner> {
+    let mut by_edge: BTreeMap<(u32, usize), Vec<usize>> = BTreeMap::new();
+    for (index, (_, at, _)) in shapes.iter().enumerate() {
+        if let Some(at) = at {
+            by_edge.entry(*at).or_default().push(index);
+        }
+    }
+    let edge_shapes = |s: u32, e: usize, out: &mut Vec<Vec<Point>>| {
+        let laid = by_edge.get(&(s, e)).into_iter().flatten();
+        out.extend(laid.map(|&index| shapes[index].2.clone()));
+    };
+    let at_corner = |at: (u32, usize), start: bool| zoned_at(sides, zoned, at, start);
+    let mut edge_shapes_made = Vec::new();
+    let mut corners = corner::corners(
+        &sides.near,
+        &sides.cell_of,
+        world,
+        &edge_shapes,
+        &at_corner,
+        &mut edge_shapes_made,
+    );
+    corners.retain(|k| !k.void);
+    corners
+}
+
 // Rule 7's fall-back: the part `shape`, larger than the bound, parted at world cell lines by
 // 3.5's rule read with the zoned curb only. A place of the part belongs to the cell it lies in
 // when that cell's own zoned shapes reach it, else to the least cell (by `x`, then `z`) whose
-// zoned shapes reach it; the shapes of other cells are taken out widened by 3.5's seam. Each
-// cell's land is labelled with the cell's lines, its sides' ends on them keyed by the line
-// (3.5), any other end by its point; its key is a block of large land's of that cell. Not
-// built: round CL2's corner rule (decision 51).
+// zoned shapes reach it; the shapes of other cells are taken out widened by 3.5's seam. A
+// street corner's land across a line goes to the corner's cell (decision 51, `corners`, by
+// `corner::reach_in` and `corner::take_out` as today's maker takes it). Each cell's land is
+// labelled with the cell's lines, its sides' ends on them keyed by the line (3.5), a corner's
+// crossing side keeping its line's key, any other end by its point; its key is a block of
+// large land's of that cell.
 //
 // `O(c (v log v))` for the `c` cells of the part and the `v` vertices of the shapes near each,
 // besides the labels.
 fn parted(
     shape: &Shape,
-    shapes: &[((i32, i32), Vec<Point>)],
-    pieces: &[Piece],
-    lookup: &Lookup,
-    read: &Read,
+    shapes: &[Laid],
+    (pieces, lookup, sides, corners): (&[Piece], &Lookup, &Sides, &[Corner]),
     world: &WorldFrame,
 ) -> (Vec<RoadBlock>, Vec<Defect>) {
     let part = rings(vec![shape.clone()]);
     let pb = bounds_of(&shape.outer);
     let mut by_cell: BTreeMap<(i32, i32), Vec<&Vec<Point>>> = BTreeMap::new();
-    for (c, s) in shapes {
+    for (c, _, s) in shapes {
         if meets(&bounds_of(s), pb) {
             by_cell.entry(*c).or_default().push(s);
         }
@@ -862,24 +930,26 @@ fn parted(
             }
             let origin = [r[0], r[1]];
             let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
-            let subject: Vec<Vec<Point>> = own
+            let mut subject: Vec<Vec<Point>> = own
                 .iter()
                 .filter(|s| meets(&bounds_of(s), r))
                 .map(|s| (*s).clone())
                 .collect();
+            subject.extend(corner::reach_in(corners, q, c));
             if subject.is_empty() {
                 continue;
             }
             let Some(reach) = intersection(origin, &subject, &[rectangle]) else {
                 continue;
             };
+            // what this cell's shapes, or a lesser cell's, reach in a cell round it is not
+            // ours, with the corners' land either way
             let mut clip: Vec<Vec<Point>> = Vec::new();
-            if c != q {
-                for (o, s) in shapes {
-                    if (*o == c || *o < q) && meets(&bounds_of(s), r) {
-                        clip.push(widened(s));
-                    }
-                }
+            let theirs = (shapes.iter())
+                .filter(|(o, _, s)| (*o == c || *o < q) && meets(&bounds_of(s), r))
+                .map(|(_, at, s)| (*at, &s[..]));
+            if corner::take_out(corners, &sides.near, (q, c), origin, theirs, &mut clip).is_none() {
+                continue;
             }
             let Some(piece) = difference(origin, &rings(reach), &clip) else {
                 continue;
@@ -890,13 +960,20 @@ fn parted(
             continue;
         };
         let q_rect = cell_rectangle(q, world);
+        let ends = CornerEnd::all(corners, &sides.cell_of, q);
+        let read = Read {
+            pieces,
+            stretches: &sides.near.stretches,
+            follower: &sides.near.follower,
+            corners: &ends,
+        };
         for s in region {
             let at = s.outer[0];
             let p = Part::read(&s, pieces, lookup, q_rect);
-            if !p.has_street(read) {
+            if !p.has_street(&read) {
                 continue;
             }
-            match p.land(Ends::LinesThenPoints(q), read) {
+            match p.land(Ends::LinesThenPoints(q), &read) {
                 Ok((rings, sides, folded)) => {
                     let smallest = rings[0].points.iter().copied().min().unwrap_or(at);
                     let land = Land {
@@ -910,7 +987,7 @@ fn parted(
                 Err(cause) => defects.push(Defect {
                     cause,
                     at,
-                    owners: p.owners(read),
+                    owners: p.owners(&read),
                 }),
             }
         }

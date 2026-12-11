@@ -29,8 +29,9 @@ use super::super::geom::sub;
 use super::super::types::{EdgeKind, Point};
 use super::curb::Stretch;
 use super::large::{
-    Cell, Near, cell_rectangle, produced_strip, seam_hull_by, widened_by,
+    Cell, Near, cell_rectangle, produced_strip, seam_hull_by, widened, widened_by,
 };
+use super::overlay::difference;
 use super::{APRON_DEPTH_MM, WorldFrame};
 
 /// How far a corner's land is widened where the far cell takes it out of its own land, and how
@@ -96,16 +97,26 @@ pub(super) struct EdgeShapes {
     pub(super) shapes: Vec<Vec<Point>>,
 }
 
+/// What lays the shapes of curb edge `e` of stretch `s` into `out` (see [`corners`]).
+pub(super) type EdgeShapesOf<'a> = dyn Fn(u32, usize, &mut Vec<Vec<Point>>) + 'a;
+
 /// Every corner across a line that the stretches of `near` show (`cell_of` the cell of each),
-/// with its land and whether it gives it, or nothing when there is none. `shapes` are the
-/// shapes of every curb edge the cell reads, made on the first corner found. `O(s r)` for the
-/// `s` stretches and the curb return edges walked, then for each corner `O(k x)` convex meets
-/// of its `k` corner shapes and the `x` aprons of its crossing side, and `O(p a)` for its `p`
-/// pieces against the `a` shapes near them.
+/// with its land and whether it gives it, or nothing when there is none. `edge_shapes` lays the
+/// shapes of a curb edge: [`Near::edge_shapes`] for large land; the zoned shapes of the edge
+/// for the fall-back of a zoned block over the bound (section 20.32, rule 7), which reads the
+/// zoned curb only. `at_corner` says whether the street edge of a corner's side `C` at the curb
+/// return is zoned up to the return (at its end, or at its start where `true` is given): a
+/// corner whose `C` is not gives nothing (always `true` for large land, where every street
+/// lays its land). `shapes` are the shapes of every curb edge the cell reads, made on the first
+/// corner found. `O(s r)` for the `s` stretches and the curb return edges walked, then for each
+/// corner `O(k x)` convex meets of its `k` corner shapes and the `x` aprons of its crossing
+/// side, and `O(p a)` for its `p` pieces against the `a` shapes near them.
 pub(super) fn corners(
     near: &Near,
     cell_of: &[Cell],
     world: &WorldFrame,
+    edge_shapes: &EdgeShapesOf,
+    at_corner: &dyn Fn((u32, usize), bool) -> bool,
     shapes: &mut Vec<EdgeShapes>,
 ) -> Vec<Corner> {
     let mut found = Vec::new();
@@ -117,10 +128,10 @@ pub(super) fn corners(
         // the crossing side leaves the corner's cell at the stretch's end, or comes in at its
         // start
         if let Some(t) = near.follower[s] {
-            found.extend(corner_at(near, cell_of, s as u32, t, true));
+            found.extend(corner_at(near, cell_of, s as u32, t, true, at_corner));
         }
         if let Some(t) = near.leader(s as u32) {
-            found.extend(corner_at(near, cell_of, s as u32, t, false));
+            found.extend(corner_at(near, cell_of, s as u32, t, false, at_corner));
         }
     }
     // a corner whose shapes come nowhere near the band across the line has no land there
@@ -138,10 +149,10 @@ pub(super) fn corners(
     if found.is_empty() {
         return found;
     }
-    for s in 0..near.stretches.len() {
-        for e in 0..near.stretches[s].edges.len() {
+    for (s, st) in near.stretches.iter().enumerate() {
+        for e in 0..st.edges.len() {
             let mut out = Vec::new();
-            near.edge_shapes(s as u32, e, &mut out);
+            edge_shapes(s as u32, e, &mut out);
             shapes.push(EdgeShapes {
                 s: s as u32,
                 e: e as u32,
@@ -259,9 +270,84 @@ pub(super) fn corners(
     found
 }
 
+/// The corners' land that the cell `cell` reaches in the cell `c` besides its own shapes, in
+/// the order its maker takes them: the land of its corners that lies in `c`, then, where `c` is
+/// its own cell, the crossing sides' aprons that lean back beside its corners' land. `corners`
+/// are the corners the cell takes part in, none void. `O(p)` for their pieces.
+pub(super) fn reach_in(corners: &[Corner], cell: Cell, c: Cell) -> Vec<Vec<Point>> {
+    let taking = (corners.iter())
+        .filter(|k| k.q == cell && k.n == c)
+        .flat_map(|k| k.pieces.iter().cloned());
+    let back = (corners.iter())
+        .filter(|k| c == cell && k.q == cell)
+        .flat_map(|k| k.back.iter().cloned());
+    taking.chain(back).collect()
+}
+
+/// What the cell `cell` takes out of its land in the cell `c` for the corners, pushed onto
+/// `clip`. In its own cell: the land of a corner of a cell round it, widened by the seam. In a
+/// cell round it: each shape of `others` (the shapes of `c` and of the cells less than `cell`
+/// that meet `c`, each with the curb edge of `near` that laid it, if one did) widened by 3.5's
+/// seam, but the crossing side's shapes of a corner of ours near the corner's shapes, which are
+/// cut by those shapes first and widened by [`CORNER_TAKE_OUT_MM`]; and the aprons of our
+/// crossing sides that lean back into the cell of a corner there. `None` when an overlay finds
+/// its input out of range. `O(o k)` for the `o` shapes against the `k` corners, and one overlay
+/// per corner of ours in `c`.
+pub(super) fn take_out<'a>(
+    corners: &[Corner],
+    near: &Near,
+    (cell, c): (Cell, Cell),
+    origin: Point,
+    others: impl Iterator<Item = (Option<(u32, usize)>, &'a [Point])>,
+    clip: &mut Vec<Vec<Point>>,
+) -> Option<()> {
+    if c == cell {
+        for k in corners.iter().filter(|k| k.n == cell) {
+            clip.extend(k.widened.iter().cloned());
+        }
+        return Some(());
+    }
+    let taking: Vec<&Corner> = (corners.iter())
+        .filter(|k| k.q == cell && k.n == c)
+        .collect();
+    let crossing = |(t, e): (u32, usize), shape: &[Point]| {
+        let run = near.stretches[t as usize].edges[e].run;
+        (taking.iter()).find(|k| k.t == t && k.x_run == run && k.near(shape))
+    };
+    let mut beside: Vec<(&Corner, Vec<Point>)> = Vec::new();
+    for (at, shape) in others {
+        match at.and_then(|at| crossing(at, shape)) {
+            Some(k) => beside.push((k, widened_by(shape, CORNER_TAKE_OUT_MM))),
+            None => clip.push(widened(shape)),
+        }
+    }
+    for k in &taking {
+        let x: Vec<Vec<Point>> = (beside.iter())
+            .filter(|(b, _)| std::ptr::eq(*b, *k))
+            .map(|(_, shape)| shape.clone())
+            .collect();
+        if x.is_empty() {
+            continue;
+        }
+        let cut = difference(origin, &x, &k.k)?;
+        clip.extend(cut.into_iter().flat_map(|s| std::iter::once(s.outer).chain(s.holes)));
+    }
+    for k in corners.iter().filter(|k| k.n == cell && k.q == c) {
+        clip.extend(k.back_widened.iter().cloned());
+    }
+    Some(())
+}
+
 // The corner at stretch `s`'s end (`leaves`: its last run goes on into stretch `t` across a
 // line) or at its start (its first run comes from `t`), if there is one.
-fn corner_at(near: &Near, cell_of: &[Cell], s: u32, t: u32, leaves: bool) -> Option<Corner> {
+fn corner_at(
+    near: &Near,
+    cell_of: &[Cell],
+    s: u32,
+    t: u32,
+    leaves: bool,
+    at_corner: &dyn Fn((u32, usize), bool) -> bool,
+) -> Option<Corner> {
     let (q, n) = (cell_of[s as usize], cell_of[t as usize]);
     if (q.0 - n.0).abs() + (q.1 - n.1).abs() != 1 {
         return None;
@@ -302,6 +388,10 @@ fn corner_at(near: &Near, cell_of: &[Cell], s: u32, t: u32, leaves: bool) -> Opt
         return None;
     }
     let c_edge = e;
+    // `C` before the return ends there; after it, starts there
+    if !at_corner((s, c_edge), !leaves) {
+        return None;
+    }
     let c_run = st.edges[e].run;
     let mut c_end = e;
     while let Some(next) = step(c_end).filter(|&x| st.edges[x].run == c_run) {

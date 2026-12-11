@@ -4,7 +4,7 @@
 //! layouts zoned by frontage lines, against the rules and against today's block maker.
 
 use super::super::super::frontage::{FrontageLines, LineValue};
-use super::super::super::geom::{len2, polygons_overlap, sub, twice_area};
+use super::super::super::geom::{Place, len2, point_in_polygon, polygons_overlap, sub, twice_area};
 use super::super::super::hash::mix;
 use super::super::super::land_use::LandUse;
 use super::super::overlay::intersection;
@@ -364,4 +364,42 @@ fn a_zoning_over_the_bound_falls_back_to_todays_maker_on_the_zoned_curb() {
     let mut keys: Vec<u64> = north.iter().map(|b| b.input.key).collect();
     keys.sort_unstable();
     assert_eq!(made.parted, keys);
+}
+
+#[test]
+fn the_fall_back_keeps_a_corners_land_across_a_line_as_todays_maker() {
+    // round CL2's cross with its junction 61 m west of the line x = 512 (section 3.5, worked
+    // example 8), its roads 1.6 km long: the north-east quadrant zoned whole is over the bound,
+    // and its corner's land across the line goes to the corner's block (decision 51) as today
+    let world = positive_world();
+    let mut l = Layout::new();
+    for (id, (x, z)) in [(451.0, 100.0), (451.0, 1600.0), (200.0, 400.0), (1600.0, 400.0)]
+        .into_iter()
+        .enumerate()
+    {
+        l.node(id as u32, x, z);
+    }
+    l.node(4, 451.0, 400.0);
+    for (a, b) in [(0, 4), (4, 1), (2, 4), (4, 3)] {
+        l.road(a, b);
+    }
+    let (store, today) = store_of(&mut l, world);
+    let lines = houses(
+        world,
+        &[&[(456.0, 405.0), (1600.0, 405.0)], &[(456.0, 1600.0), (456.0, 405.0)]],
+    );
+    let made = zoned(&store, &today, &lines);
+    assert_eq!(made.counters.parted, 1);
+    let quadrant: Vec<RoadBlock> = (today.blocks.iter())
+        .filter(|b| {
+            let o = world_outline(b);
+            o.iter().all(|p| p[0] >= 455_000 && p[1] >= 404_000)
+        })
+        .cloned()
+        .collect();
+    let corner = (quadrant.iter())
+        .find(|b| point_in_polygon(&world_outline(b), [514_000, 420_000]) == Place::Inside)
+        .expect("today's corner block holds its land across the line");
+    assert_eq!(corner.land, BlockLand::Large { cell: (0, 0) });
+    assert_eq!(made.blocks, quadrant);
 }

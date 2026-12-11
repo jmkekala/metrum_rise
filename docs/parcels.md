@@ -15654,7 +15654,7 @@ next stretch by its first point (`Near::indexed`, a sort of the stretches read).
 | A built parcel outside any zoned curb | Its polygon is zoned land (rule 4), so its part is kept: a building always lies in a block. Built parcels in closed blocks are taken out with the closed blocks. |
 | Two land uses beside each other | One piece of land, one zoned block (one reach); the cut's fixed order shares it (rule 8). The line's own depth is not read: every land use reaches 60.5 m. |
 | A block's key | `closed_block_key` over its sides' end keys; two blocks with the same keys (none seen) told apart by their rank by smallest vertex. |
-| Rule 7's fall-back | 3.5's rule per cell read with the zoned shapes only (the cell whose own shapes reach a place takes it, else the least cell; other cells' shapes taken out widened by the seam), keys of large land of that cell; side ends on a line keyed by the line, others by their point. **Not built: decision 51** (a street corner's land across a line); it shows as 6 stepped parcels on the benchmark city zoned whole. |
+| Rule 7's fall-back | 3.5's rule per cell read with the zoned shapes only (the cell whose own shapes reach a place takes it, else the least cell; other cells' shapes taken out widened by the seam), keys of large land of that cell; side ends on a line keyed by the line, others by their point. Decision 51 (a street corner's land across a line) was not built in U1 (6 stepped parcels on the benchmark city zoned whole); round U2 built it (below). |
 
 *The record* (`zoned_blocks_record`, an ignored test of `nodes/sim/game_cli/tests/`, run on the
 debug library test executable with `U1_OUT=$ARTIFACTS`, `U1_TOWNS` naming copies of the two towns'
@@ -15741,6 +15741,25 @@ tests in 9 files (`game_cli/tests.rs` 5, `paint/drag/tests.rs` 3, and one each i
 *Before U2.* Decide decision 51 in the fall-back (build it, or part an oversized zoning at street
 corners); decide whether the box split's draw should follow keys the maker gives (the 12-11
 town's industry); say whether the rare frame difference of probe 1 matters before the user plays.
+
+**As built: round U2 (2026-12-11).**
+
+*Decision 51 in rule 7's fall-back.* The fall-back reads round CL2's corners through
+`blocks/corner.rs`, the one implementation of the rule: `corner::corners` takes what lays a curb
+edge's shapes (large land's aprons for today's maker, the edge's zoned shapes for the fall-back)
+and whether a corner's side `C` is zoned up to the curb return (a corner whose `C` is not gives
+nothing; always so for large land), and `corner::reach_in` and `corner::take_out` give a cell
+the corner's land it reaches and takes out, moved out of `large::cell_blocks` unchanged (the
+store's tests hold today's blocks bit for bit). The maker records the curb edge that laid each
+zoned shape (a curb return's own shapes with the return edge, and that edge's cell), and finds
+the corners once for all the parts over the bound. Test: "the fall-back keeps a corner's land
+across a line as today's maker" (round CL2's cross 61 m from the line, roads of 1.6 km, the
+quadrant zoned whole: the fall-back's blocks equal today's). The record (U1's ignored
+`zoned_blocks_record` and script, run again): the benchmark city zoned whole now gives the same
+counts as today's maker in every row (20,647 house parcels of 17,806,752 m2, 2,428 m2 in no
+parcel, 2 gaps of 2,399 m2, 1 sliver of 29 m2, **no stepped parcel**, 451 sides near a cell
+line), where U1 gave 6 stepped parcels and 7 gaps; the other four sets are unchanged from U1's
+table.
 
 ## 21. Generated plots (`PARCEL-13`)
 
