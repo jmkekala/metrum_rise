@@ -15242,7 +15242,9 @@ far cell's block wraps behind it (the town of 2026-12-09).
 
 **Status (round SU1, 2026-12-11): designed; accepted by the user on 2026-12-11 ("go") as
 recorded under "Decided" at the end of this section; rounds U1 and U2 are to be built, then the
-user plays before U3 and U4 are decided.** No game source is changed by this round. The evidence is a scratch experiment
+user plays before U3 and U4 are decided.** Round U2 stopped on two holes; "Amendment: round
+SU2" at the end of this section closes them (the invalidation, and what the tool reads at the
+switch). No game source is changed by this round. The evidence is a scratch experiment
 on the user's two towns (under "Evidence"); its drawings are in `$ARTIFACTS/su1/`. The rules
 below are a proposal until the user accepts them; sections 3.5, 20.3 and 20.31 describe the
 game.
@@ -15439,7 +15441,10 @@ the hover shows (a decision for the user, below).
 - *Undo.* No road edit writes zoning and no zoning edit writes roads, as today. A zoning step's
   journal is the lines it changed; the blocks follow from the lines. Nothing new is journalled.
 
-**Cost and locality.**
+**Cost and locality.** *Amended by "Amendment: round SU2" below (item 1): the invalidation of
+"A paint stroke", "A road edit" and "A building placed or removed" is the window rule there,
+not "the zoned blocks whose boxes it touches"; an open entry also holds its block's class and
+its zoning's box.*
 
 - *The cache entry* is today's: one entry per block with its `RoadBlock`, its zoning, its cut and
   its free keys. A zoned block is listed in the book's 512 m cell index by its box, as the lines
@@ -15575,6 +15580,11 @@ A).
 | U3 | The tool on the curb: the run, the hover, the drag and the snap read curb sides, not blocks of large land; the click on open land by the user's decision. | The tool's tests on large land. | The hover and the drag no longer stop or change at anything unseen. |
 | U4 | The store makes blocks of large land only for rule 7's fall-back; the timed rows; sections 2, 3.5, 3.13 and 20.3 brought to the present. | The store's records on large land. | Nothing; open land without zoning costs nothing. |
 | U5 (by decision) | The corner strip goes to the corner parcel. | Every pinned parcel at a stretch's end at a corner, in closed blocks too. | Corner parcels reach the next street's curb. |
+
+*Row U2 is amended by "Amendment: round SU2" below (items 2 and 3): it is built as two rounds,
+U2a (the maker in a window) and U2b (the switch), and at the switch the tool reads the store's
+blocks of large land for the curb only; every question about parcels and entries goes through
+the book.*
 
 It can stop after U2 (the user's complaint is answered; the tool is today's) or after U3 (whole
 for the player; the old maker still runs and costs what it costs today).
@@ -15804,6 +15814,268 @@ for the run's blocks (`drag.rs`, `press_on`), the recolour click finds no parcel
 (`drag.rs`, `recolour`), the hover's block and its parcels (`hover.rs`, `paint.rs`) and a Block
 click on open land show the store's large block (shaped by cell lines), and the agent tools'
 `stray_free_parcels` passes open land over.
+
+**Amendment: round SU2 (2026-12-11).** A design round, nothing built: it closes the two holes
+round U2 found, so that the next build rounds need no further stop. It amends "Cost and
+locality" (the invalidation) and row U2 of "The road to it" (what the tool reads); the rules 1
+to 9, the user's decisions and everything else of this section stand. Two scratch probes on the
+maker back it (under "The probes"); they are not in the tree.
+
+*1. The invalidation: the window rule (option (b), in an exact form).* One rule for a paint
+stroke, an erase, a recolouring, an undo or redo of any of them, a road edit and its undo, a
+building placed or removed, taken land set, and a load. It never reads the standing blocks to
+learn what a zoning is: it makes the zoned land again from the lines, cell by cell, in a window
+round the edit, and grows the window only until rule 7's question is answered. So the book from
+nothing is the same code with the whole world as the edit.
+
+Words. *The edit's boxes* `E`: for a line step the box of every line it adds or drops; for a
+road edit the rectangles of the world cells the store made again (its `made_cells`: the cells
+within `LARGE_REACH_MM` of the chains that changed, 3.11; every cell whose curb of open land or
+whose closed rings can differ), which are grown no further; for a built parcel or taken land
+the polygon's box; for a load every line's and every built polygon's box. *The edit's reach* `G`: the store's
+`LARGE_REACH_MM` (122.002 m: two reaches, the seam and its margin, the distance within which a
+changed curb changes large land today, 3.11) plus `T`; no zoned shape that an edit changes lies
+farther from `E` (a piece's rectangle reaches 60.5 m, a corner's produced strip 60.5 m along
+and 60.5 m deep from the run's end). *A zoning* is one shape of the output of rule 5's join
+(the union of the cells' pieces by the integer overlay with the block maker's settings), with
+its holes. So "connected" is what that overlay gives and nothing else: across a world cell
+line always (the two cells' pieces share the line); across a built parcel or taken land (its
+polygon is zoned land, rule 4); through a corner of two streets when both are zoned up to the
+return (rule 4's fills and returns); never across road land; never across a gap, however
+small: two pieces that come within the seam of each other and do not touch are two zonings,
+and two that touch in one point are what the overlay makes of them, the same in a window as
+from nothing because both run the one join on the same pieces. *The class* of a zoning: over
+when its outer ring's box is more than 1,024 m on an axis (rule 7), else under.
+
+What the book holds for open land, beside today's entry (`FreeBlock`): the zoned block's
+`RoadBlock` (the store holds none for it), its class (whole, or parted with its cell `q`, which
+is `BlockLand::Large { cell }` of a fall-back block), and the box of its zoning's land (for a
+parted block, its own box). The entries are listed per 512 m world cell by that box in an
+ordered set of `(cell, key)`, the form of the lines' and the built parcels' cell lists. No new
+spatial structure; nothing saved.
+
+The algorithm, on the state after the edit:
+
+| Step | What | Reads, by which index | Bound |
+| --- | --- | --- | --- |
+| 1 | `E'` is `E` grown by `G` (a road edit's cells as they are); `C0` the world cells `E'` touches; the window `W` starts as `C0` and the cells round it. | Arithmetic. | `O(cells of E')`. |
+| 2 | *The land of a cell of `W`* (rules 3 to 5, the maker's own steps, per cell): the shapes of the curb edges of the cell and the eight round it, zoned by the lines listed in those cells, and the built land there; cut to the cell, less its road land and closed blocks. Then the pieces of `W` are joined: the *parts*. A cell's land is made once per edit. | The store's curb and rings per cell (`held_curb`, `rings_in`); the lines' cell list (`FrontageLines::in_box`); the built parcels' (`in_box`, `taken_in_box`). | Per cell `O(e + l e_c log L)` to zone its `e` curb edges by the `l` lines there, one overlay of `O(v log v)` for its `v` shape and curb vertices; the join `O(V log V)`. Cells in parallel (Rayon). |
+| 3 | *The class of a part*, asked of every part whose box meets `E'` (and in step 4 of every part that lays land in a cell round a cell of `Q`). Its box in the window is over the bound: **over**, and the walk stops for it. Else no vertex of it lies on a line between a cell of `W` and a cell outside `W`: it is a whole zoning, **under**. Else the cells across those lines join `W` (step 2 for them) and it is asked again. | The parts' outlines. | A part still asked has a box of at most 1,024 m and meets the region, so only cells within 1,024 m of the region join, and one cell beyond to see the land end. |
+| 4 | *The scope.* Whole entries: those whose land box meets `E'`. Parted entries: those of the cells `Q`. `Q` is empty when no part of step 3 is over and no parted entry is listed in `C0` and the cells round it (the common case: steps 4's rest and 5's fall-back are skipped). Else `Q` is `C0` and the cells round it, with the cells of, and round, the land box of every whole entry in scope (its land may now lie in an over zoning) and of every under part of step 3 in whose cells a parted entry is listed (parted blocks may stand on its land). When `Q` grows, `W` must hold `Q` and the cells round it, and the parts that lay land there are classed (step 3), until nothing grows. | The book's cell list of open entries. | A whole entry in scope and an under part have boxes of at most 1,024 m that meet `E'`, so `Q` lies within 1,024 m and two cells of `E'`. |
+| 5 | *The blocks made.* Every under part whose box meets `E'`: its whole block by rule 6 (its pieces, where it has holes). Every cell `q` of `Q`: rule 7's fall-back for `q` with the over parts as its land, as `parted` does today for one part (the cell's own shapes, 3.5's parting against the cells round it, decision 51's corners). | The shapes of step 2 by the cell of the edge that laid them. | Rule 6 `O(n E_8 + n^2)` per block; the fall-back `O(v log v)` per cell of `Q`. In parallel. |
+| 6 | *Put in place.* A standing entry in scope whose block is made again the same (key, `RoadBlock`, its zoning by the lines, the built parcels and taken land in it) is kept; any other standing entry in scope is dropped; every made block not standing is cut by 20.3 and put in. Ascending key order, as `FreeParcels::install` today. A built parcel placed or released also cuts again the entries whose land it shares area with, as today (`blocks_under`). | The book's map by key and its cell list. | The cut of 20.3 only for blocks that changed; `O(d log B)` for the `d` entries in scope. |
+
+Why it is exact. (i) A cell's land is a function of the curb, the lines and the built land of
+that cell and the eight round it: the same function from nothing and in a window. (ii) A part
+that step 3 calls under is closed in the window, so it is a zoning whole, with the outline the
+join gives it from nothing; a part it calls over is a connected piece of a zoning, whose box
+can only be larger. The answer is a property of the zoning; the walk's order decides only when
+it stops, never what it finds: "over" is said once and never unsaid, "under" only when the land
+is seen to end. (iii) A fall-back block of cell `q` is a function of the zoned shapes of the
+cells within two of `q`, the corners there, and the over land in the cells round `q`; nothing
+farther. (iv) Every block that differs between the book before the edit and the book from
+nothing after it is in scope: its land changed (it meets `E'`, or its cell is in `C0` or beside
+it), or its zoning changed class, and then its zoning before or after is at most 1,024 m, meets
+`E'` and brings its cells into `Q` (step 4). (v) The scope is one test on a block, the same
+before and after, so an entry out of scope is a block from nothing out of scope, unchanged.
+
+Two things the build must change in the maker for (iii) and (v) to hold in every case; neither
+moves a result on the record's sets, where no two blocks share a key or a fold:
+
+- *The fall-back's tie rank* (`parted`: blocks of one cell with equal folds, by smallest
+  vertex) is taken today among the blocks of one zoning. It becomes the rank among all
+  fall-back blocks of the cell, whatever their zoning: what 3.9 says for large land ("parts of
+  one cell with equal folds"), and a function of the cell alone, so it does not change when an
+  erase far away parts a zoning in two.
+- *A whole block's tie rank* (equal keys, none seen) is among whole blocks with one key. Two
+  such blocks share every side end, so they stand at one stretch of curb. The build takes the
+  rank among the blocks made together and the standing entries with that key, and where a
+  made block's key meets a standing entry out of scope, that entry's zoning joins the scope.
+  One lookup by key per made block.
+
+Whether the join's output for one zoning has the same bits whatever other zonings are joined
+beside it is not proved by reading; the second probe measured it on four sets (below) and the
+build's "book from nothing" check holds it on every edit of the suite.
+
+The cases, by hand (a straight street zoned on one side unless said; cells of 512 m):
+
+| Case | The walk | Dropped and made | From nothing |
+| --- | --- | --- | --- |
+| Under before and after: 300 m lengthened to 400 m | The part is closed in `C0` and the cells round it: under. `Q` empty. | The old whole entry (its box meets `E'`; its end's key moved), one whole block made. | The same block. |
+| A stroke takes it over: 900 m and 200 m more | The part is open at first; cells along it join until its box passes 1,024 m: over. | The whole entry is in scope, so its box's cells are in `Q` with the stroke's: every cell of the zoning. Its fall-back blocks made. | The zoning of 1,100 m parted in all its cells: the same. |
+| An erase takes it under: 1,100 m less 200 m at an end | The 900 m left end inside the window after at most 1,024 m: under. Parted entries stand in its cells, so they are `Q`. | Every parted entry of the old zoning (its cells are the rest's and the erased end's); one whole block made; the fall-back in `Q` finds no over land. | One whole block. |
+| An erase splits a zoning over the bound | Both pieces meet `E'`; each is walked until over, or until its end. | Both over: only the cells of `C0` and round it, both pieces' blocks ranked together per cell; entries farther off stand. One under: it is made whole and its cells join `Q`, where its parted entries fall. Both under: both whole, every parted entry of the old zoning falls. | The same in each. |
+| A stroke joins two zonings | One part. Both under and the sum under: closed, under. The sum over: as "takes it over", both old boxes' cells in `Q`. One over: over at once or after cells along it; the under one's box's cells in `Q`. Both over: `Q` is `C0` and round it. | Both old whole entries meet `E'` (the stroke lies on their curb) and fall. | The same. |
+| A road edit through a zoning over the bound | The new road's land parts it: an erase's split, with new curb, a new node and new side ends, all in the cells the store made again (`C0`). The lines whose curb is gone match nothing and stay, as today. | As the split. The undo is the same rule on the cells the store makes again then, and gives the book as it was: keys are functions of geometry and node ids. | The same. |
+| Round U2's failing case: three lines of 500 m, the third painted again | `E'` reaches the cells from 512 m; the window holds the cells round them, and the lines listed there are all three. The part is 1,500 m in the window: over at once. | `Q` holds every cell of the zoning: its four fall-back blocks are made the same and kept (or cut again where the new line's id changes an entry's zoning). | Four blocks. Round U2's attempt read the lines of the touched blocks only, and so missed the first line. |
+| A building placed on a zoned block, or removed | The land does not change. | The entries in scope are made the same; those whose land the polygon shares are cut again, as today. A removed building that stood beyond zoned curb takes its land with it: its part has no zoned curb and no built parcel and is dropped (rule 6). | The same. |
+| A load | `E` is everything; every part is closed. | Every block made. | By definition. |
+
+Cost. The common case (no zoning over the bound near the edit: both of the user's towns and the
+Kuopio save zoned whole) is step 2 on `C0` and the cells round it, and the cut of the blocks
+that changed: the work of round U1's probe 2 (2 to 10 cells, 64 to 703 curb edges, 26 to 249
+shapes, overlays of 489 to 2,204 vertices, 1 to 3 open blocks cut). Over the bound, one stroke
+on the benchmark city's fringe (the latest line of the city zoned whole; its zoning is 5,888 x
+1,261 m):
+
+| | Open blocks made again | Open parcels cut again | Other work |
+| --- | --- | --- | --- |
+| Today | 5 of large land, matched and cut again | 84 | A match per block. |
+| Round U1's local attempt (not exact) | 2 | 27 | 10 cells read, 64 curb edges, 88 shapes, overlays of 710 vertices. |
+| (a) every touched zoning whole | 15 | 319 | The zoning's whole land: grows with the zoning. |
+| (b) the window rule | 7 in scope (the cells of the line and round them), the changed ones cut: at most 7 | At most 124 | 17 cells read, 83 curb edges of open land, 119 shapes, overlays of 1,076 vertices; 452 lines listed in the window's cells. |
+
+Over all 135 lines that lie on a zoning over the bound in that city, (b) reads 17 cells in the
+mean and 25 at most, lays 114 and 207 shapes, gives its overlays 1,382 and 2,256 vertices, and
+has 6.1 and 12 blocks with 124 and 234 parcels in scope. The worst case by the bounds above is
+the cells within about two kilometres and five cells of the edit (some hundreds of cells, when
+zonings just under the bound are chained by land the walk must follow to its end): a constant
+that does not grow with the zoning or the city. No timed measurement was allowed in this round;
+the timed rows of "Cost and locality" stand as owed, with one more: a stroke on the city's
+fringe under the window rule.
+
+**Recommended: build (b) in this form at once; (a) is not an acceptable first landing.** By the
+project's rules a stroke and a road edit are local today, and under (a) their cost follows the
+zoning (319 parcels for one stroke on today's benchmark city, against 84 today, and a zoned city
+edge grows with the city); "cost follows the affected neighbourhood" is a bar, not a later row.
+By the work: (a) needs its own closure through the standing blocks ("grown through the blocks
+that touch them, within the seam"), a geometric test that must agree with the overlay's
+connectivity, and (b) would then replace it. The window rule needs no such closure, and its
+from-nothing path is itself. (c), a rule 7 that is local by itself, was looked at again in one
+form (part a zoning at a cell line only where its land near the line is over the bound): it
+makes blocks that are parted at some lines and not at others, of no bounded size, which is what
+rule 7 is for. Not recommended; rule 7 stands as the user accepted it.
+
+*2. The tool on zoned blocks: what each path reads at the switch.* One fact carries most of it:
+**the curb is the store's**. Until round U4 the store still makes its blocks of large land, and
+their street sides are the curb of open land, cut at cell lines and followed across them by the
+run (`JOIN_MM`). Everything the tool asks of the *curb* (the run, its places, a stretch's
+points, the Block click's unzoned run, whether a line wins or hides) is answered rightly by
+those blocks. What changes is every question about *parcels and entries*: after the switch a
+block of large land never has an entry, and an open entry's block is the book's. Three
+accessors on the book answer them, each through the book's cell list and the store's:
+
+- `block(key)`: the block of an entry: the book's zoned block for an open entry, else the
+  store's closed block. `O(log B)`.
+- `block_at(point)`: the block that can hold parcels at a point: among the store's closed
+  blocks and the book's open entries listed in the point's cell, the first by ascending key
+  whose outline holds it. `O(k (log B + n))` for the `k` listed.
+- `entries_meeting(box)`: the keys of the entries whose block's box meets a box, closed and
+  open, ascending. `O(c log B + k)`.
+
+| Path | Reads today | At the switch | Round |
+| --- | --- | --- | --- |
+| The press and the run (`Run::pick`, `follow`), the drag's extend and its erase (`move_to`: places on the run, the stretch's points) | The street sides of the store's blocks, closed and large. | Unchanged. The run crosses cell lines already and ends at curb returns, so the player sees a street side from corner to corner. | Switch: nothing. U3 reads the curb sides themselves. |
+| The snap places (`press_on`'s parcels, `begin`, `frontage_ends`; round CL2's snap to line ends) | The parcels of the entries of the run's blocks, by `free_block(piece.block)`. | The parcels of `entries_meeting` the run's area (the run's box grown by `T`); `frontage_ends` already keeps only vertices on the run. Line ends: the lines, unchanged. | Switch. |
+| The live preview of a drag and of the hover (`RestCopy::of`, `RestPlan::cut`, `cut_hover`) | Copies of the store's blocks near; each move cuts the touched ones from nothing. | Closed blocks as today. Open land: the window rule itself, on copies (below). | Switch. |
+| The commit (`zone_lines`, `lines::write`, `apply`, `FreeParcels::after_lines`) | The store's blocks near each line of the step, matched again. | Closed blocks as today. Open land: the window rule with the step's lines as `E`. `wins` and `hides` keep reading the zoning along the store's blocks: the same curb. | Switch. |
+| "The land changed under the drag" (`drag`: the copied blocks equal the store's) | Block by block. | Closed blocks as today; open land: the copied cells' curb is the store's still (the store's update count of the press, `preview_stamp`'s second word). | Switch. |
+| What a release says (`parcels_fronting`, `empty_stretch` of `run.blocks_along`) | Entries by the keys of the store's blocks near the lines. | `entries_meeting` the lines' area; `fronting` and `empty_stretch` unchanged. | Switch. |
+| The recolour click (`recolour`, `frontage_parts`, `Run::side`) | The store's block of the point's cell that holds it, its entry, the parcel's frontage on that block's sides. | `block_at(point)`, its entry, and `frontage_parts` on that block (it takes the block, not a store key): a zoned block's street edges are the curb. | Switch. |
+| The hover's parcel (`parcel_at`) and the empty parcel under the pointer (`empty_parcel_at`) | `block_at` on the store, then the entry. | The book's `block_at`; `block(key)` for the listed entries. | Switch. |
+| The hover's words for zoned frontage with no parcel (`empty_frontage`) | The entry of the run's piece under the pointer and that side's zoned piece. | In a closed block as today. On open land: the open entry among `entries_meeting` the pointer's box (grown by `T`) with a street edge within 5 mm of the run's point there; its own side and zoned piece. | Switch. |
+| The hover with the Street control on unzoned open land | The run's curb; no parcel; the words for what a press takes. | The same: the run is curb, and no block is shown or needed. | Nothing. |
+| The Block control on open land: hover, click and its preview (`block_at` on the store, `block_fill`) | The store's block of large land under the pointer: the unzoned run of curb at the pointer, inside one world cell. | The same lines (they are curb), with the parcel preview through the window rule, so it equals the commit. The click still stops at world cell lines: a stretch it writes ends on a line until the next cell is clicked, and then the two are one run (same land use, end to end). The pointer more than 60.5 m from every street still takes nothing. | Switch: as it is. U3 builds decision 6 (the street side, node to node), unless the user wants it sooner (decision A below). |
+| The Block control in a closed block | The closed block. | Unchanged. | Nothing. |
+| The outlines, the mask and the land in no parcel (`parcels_in_chunk`, `owned_blocks`, `parcels_revision`, `outline_box`, `rest.rs`) | `painted_blocks_in_chunk` through the store's cell list, `store.block(key)`. | The book's list (closed entries by the store's, open by the book's) and `block(key)`. | Switch. |
+| Curb lines of frontage kept empty (`kept_blocks`) | Every block with no entry near a keep-empty line: its whole zoning drawn. | A block of large land draws its keep-empty pieces only (its land-use pieces are drawn from the open entries, else they are drawn twice). | Switch. |
+| `stray_free_parcels` (the agent tools' check), the query, the stage tool | `store.block(key)` per painted block: open land would be passed over. | `block(key)`; the query lists the zoned blocks, and `--all-blocks` the closed blocks and the fall-back's, as the table of "What stays of the blocks" says. | Switch. |
+| `zone_stretch` (the agent tools' stretch by two points) | The store's block holding the first point. | Unchanged: curb. | U3. |
+
+*The preview equals the commit because both call one function.* The window rule is written as
+a pure function of what it reads (the maker already takes its curb and rings as two lookups by
+cell): the curb and the rings by cell, the lines, the built land, the standing open entries in
+scope; out the keys dropped and the blocks made. The book calls it on itself. The preview
+copies under the core, once a press, what the rule can read for any stretch of the gesture: the
+curb and rings of the cells of the drag's area (the box of every line the drag can write, grown
+by `G`) and of the cells within steps 3's and 4's bounds of it (by pointer, the store holding
+each cell's curb shared: a change of the build; by value the copy would be the bound's cells
+at every press), the open entries listed there, and, as today, the closed blocks, the lines,
+the built land near and the standing chunk lists. Off the core each move draws the gesture's
+lines into the copy of the lines and runs the function; a render chunk's list is its standing
+list less the dropped entries and with the made ones, in ascending key order among the blocks
+it owns, as `parcels_in_chunk` gives it after the commit. Per move, by
+counts: step 2 on the cells of the stretch so far and round them (round U1's probe 2: 2 to 10
+cells, at most 703 curb edges, 249 shapes, overlays of 2,204 vertices) and the cut of the open
+blocks that changed (1 to 3, 5 to 27 parcels), where today each move matches and cuts 4 to 11
+store blocks with 23 to 289 parcels. So fewer cuts and the overlays new; what bounds it is the
+window (the stretch and rule 7's box), never the run's whole length or the zoning. Whether the
+overlays cost more than the cuts saved is not known without a timed row (owed:
+`drag_record_on_the_benchmark_city` with a drag across a cell line and one on the fringe). It
+runs off the core as today's does.
+
+*3. The rounds again.* Two build rounds where row U2 had one; the user plays after the second.
+
+| Round | What it changes, by file | Pinned results that move | Bars its brief carries | The player sees |
+| --- | --- | --- | --- | --- |
+| U2a, the maker in a window | `blocks/zoned.rs` split into its steps (a cell's land; the join and the parts; a whole block; the fall-back per cell with the rank per cell) and the window rule as a pure function beside them, with `zoned_blocks` (from nothing) as the same function over everything; its tests in `blocks/tests/zoned.rs`; the record (`game_cli/tests/zoned_record.rs`) with a stroke on the city's fringe. If time is left: the book's three accessors with today's meaning (`book.rs`, `book/free.rs`) and the readers of item 2's table moved onto them, behaviour unchanged (the whole suite then passes with no expectation edited). | None: the game does not call the rule. The query's bytes with `--zoned-blocks` on the five record sets are the same before and after. | (1) *From nothing*: after every edit of each case of the table above, and of a fixed sequence of 200 strokes, erases and road edits on the grid town and on the city's fringe, the blocks held equal `zoned_blocks` from nothing, bit for bit (blocks, parted keys, defects). (2) *Local*: the cells read per edit, by counter, with the neighbourhood held and the background grown to three sizes: the same counts. (3) *Determinism*: 1 and 8 workers, the lines in either order, the edits' cells in either order. (4) Round U1's and U2's tests unchanged. | Nothing. |
+| U2b, the switch | `book.rs`, `book/free.rs` (open entries, their cell list, the window rule after a line step, a road commit, a built parcel and a load; the free key of open land by "Identity"); `book/lines.rs` (the step's boxes); the readers of the table of "What stays of the blocks" through `block(key)`; `nodes/sim/paint/` (`drag.rs`, `hover.rs`, `run.rs`, `paint.rs`) and `render/paint_mask.rs`, `paint_mask/rest.rs` by item 2; the query and the stage tool. | Those of row U2: every pinned free parcel on partly zoned large land (15 tests in 9 files by round U1's count, the review table of 20.24, round CL2's two tests), each listed with its cause. Closed blocks: none. | (1) *The book from nothing*: test builds check the open entries against the rule from nothing after every edit, as `check_free` does today. (2) *The preview equals the commit*: for a drag on one street, one across a cell line, one that joins two zonings and one on a zoning over the bound, the preview's entries and chunk lists equal the book's after the release, polygon for polygon. (3) *Closed blocks hash for hash*: every closed block's entry, keys and parcels as before the round, on the suite and on the five record sets. (4) *Determinism*: a save and a load give the same book, keys included; 1 and 8 workers. (5) `stray_free_parcels` is 0 after every drag of the tool's tests on open land. (6) Every path of item 2's table reads as its row says: a search shows no `store.block` of a block of large land on a path that asks for parcels. (7) A play by the stage tool on a copy of the town of 2026-12-11: a press, a drag across a cell line, an erase, a recolour click and a hover on open land, by counts. (8) The level R session for edit paths and the timed rows owed, at the landing. | Row U2's: even rows across cell lines, full-depth parcels beside a junction, no land taken by an unpainted street; and the tool whole on it: press, drag, erase, recolour, hover and the preview. |
+
+Left for U3: the run, the hover and the Block click read curb sides, not blocks of large land;
+decision 6; `wins`, `hides`, `kept_blocks` and `zone_stretch` on the curb. Left for U4: the
+store makes blocks of large land for the fall-back only; the timed rows; the bound's value;
+sections 2, 3.5, 3.13 and 20.3 brought to the present. U5 by decision 5.
+
+*4. Decisions for the user.*
+
+| # | Decision | Options | Recommended |
+| --- | --- | --- | --- |
+| A | The Block click on open land between the switch and U3. Recorded: "6: a click on open land zones the street side under the pointer, node to node (built with U3, if U3 is built)" (2026-12-11). Until then one click zones the unzoned curb of one world cell under the pointer, and its stretches end on cell lines until the next cell is clicked. | (i) As it is until U3. (ii) Decision 6 built in round U2b: the click writes the unzoned part of the street side under the pointer (the Street control's run); by estimate an hour more in a round that is full. | (i); the user sees it while playing and says whether U3 comes next. |
+
+Nothing else here is the user's. The user's order stands ("rounds U1 and U2 are built now; the
+user plays the result", 2026-12-11): what is left of U2 takes two rounds where it had one, and
+the user plays after the second, since a book switched without the tool's paths would show a
+preview the commit does not give. The window rule shows the player nothing that rule 7 does not
+already (a stroke that takes a zoning over 1,024 m parts it at cell lines, and its parcels
+within that kilometre are cut again: risk 2 of the design, accepted with it), and no recorded
+decision is reversed.
+
+*The probes* (scratch, on the debug library test executable at `7042e68c3` with two ignored
+tests added to `game_cli/tests/zoned_record.rs` and taken out again; `$ARTIFACTS/su2/probe.patch`,
+logs beside it; they assert nothing).
+
+```bash
+PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads SU2_STEP=1 $TEST_BINARY --ignored --exact \
+  nodes::sim::game_cli::tests::zoned_record::su2_probe --nocapture
+U1_OUT=$ARTIFACTS/su2/out U1_TOWNS="..." $TEST_BINARY --ignored --exact \
+  nodes::sim::game_cli::tests::zoned_record::su2_probe_whole --nocapture
+```
+
+Probe 1, the fall-back in a window (reason (iii)): the benchmark city zoned whole (54 fall-back
+blocks, 2,370 lines). For each of the 135 lines on a zoning over the bound, the maker was run on
+the lines listed in the cells within `r` cells of the line's cells only, and its blocks compared
+with the maker's on every line, cell by cell.
+
+| `r` | Cells at distance 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 259 of 259 the same | 315 of 365 | 201 of 349 | | | |
+| 2 | 259 of 259 | 365 of 365 | 262 of 343 | 149 of 399 | | |
+| 3 | 259 of 259 | 365 of 365 | 343 of 343 | 245 of 382 | 171 of 357 | |
+| 4 | 259 of 259 | 365 of 365 | 343 of 343 | 382 of 382 | 302 of 357 | 198 of 369 |
+
+So with the lines of the cells within `r`, every block of every cell within `r - 1` is the block
+from nothing, bit for bit, though the window's zoning ends at the window. The rule above reads
+one cell more than that (the lines of the cells within three for blocks within one), by the
+reading of the code and not by need on this city.
+
+Probe 2, whole blocks in a window (reason (ii) and the join's bits): on the town of 2026-12-11,
+the older town, the grid town and the Kuopio save zoned whole (no zoning over the bound), for
+every land-use line the maker was run on the lines listed in the cells within `r` cells of the
+line's cells, with `r` from 1 to 4, and every block from nothing whose box the line's box
+(grown by 126 m) meets was looked for among its blocks.
+
+| Set | Lines | Blocks from nothing | Touched blocks made the same, at every `r` | Lines in the window at `r = 1`, mean |
+| --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 6 | 5 | 30 of 30 | 6 (all) |
+| Older town | 29 | 4 | 78 of 78 | 29 (all) |
+| Grid town | 40 | 2 | 74 of 74 | 40 (all) |
+| Kuopio | 148 | 54 | 713 of 713 | 37 |
+
+Only Kuopio tests a real subset (the other three lie within the cells round any of their
+lines): there every one of the 713 is the block from nothing, bit for bit, with a quarter of
+the lines read. Not probed: the walk itself, the scope and the keep-or-drop of step 6 (they do
+not exist yet; bar (1) of round U2a is their test), built land in a window on a set over the
+bound, and a case of equal keys.
 
 ## 21. Generated plots (`PARCEL-13`)
 
