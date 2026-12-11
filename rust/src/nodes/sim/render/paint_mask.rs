@@ -33,7 +33,6 @@
 
 use crate::nodes::sim::core::FrameQueries;
 use crate::nodes::sim::paint::zoned_curbs;
-use crate::simulation::parcels::blocks::BlockLand;
 use crate::simulation::parcels::book::{FreeBlock, ParcelBook};
 use crate::simulation::parcels::frontage::{LineValue, MatchCounters, match_block};
 use crate::simulation::parcels::types::{Block, Point};
@@ -158,8 +157,9 @@ pub(crate) struct ChunkParcels {
     pub(crate) curb_starts: Vec<u32>,
     /// Each curb line's look ([`OutlineLook::Curb`] of its value).
     pub(crate) curb_looks: Vec<OutlineLook>,
-    /// Each block drawn with curb lines (the painted blocks, then by key the blocks kept empty
-    /// only), by ascending key, with its first curb line (`parcels_in_chunk` only).
+    /// Each block drawn with curb lines (the painted blocks, the closed blocks kept empty only
+    /// and the street sides of open land kept empty, [`open_kept`]), by ascending key, with its
+    /// first curb line (`parcels_in_chunk` only).
     pub(crate) curb_blocks: Vec<(u64, u32)>,
     // scratch: the painted blocks or built parcels found
     found: Vec<u64>,
@@ -167,6 +167,9 @@ pub(crate) struct ChunkParcels {
     // the blocks the chunk draws that have no entry but frontage kept empty, ascending, with the
     // revision of the lines that can zone them (`kept_blocks`)
     kept: Vec<(u64, u64)>,
+    // the street sides of open land kept empty the chunk draws, by ascending key, with their
+    // curb lines (`open_kept`, round U4)
+    open: Vec<(u64, open_kept::KeptLines)>,
     // scratch: line ids, and a block's curb lines in world millimetres
     line_ids: Vec<u64>,
     curbs: Vec<(LineValue, Vec<Point>)>,
@@ -269,6 +272,7 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
     out.clear();
     owned_blocks(book, chunk, out);
     kept_blocks(book, chunk, out);
+    open_kept_of(book, chunk, out);
     let keys = std::mem::take(&mut out.keys);
     for &key in &keys {
         let (Some(block), Some(entry)) = (book.block(key), book.free_block(key)) else {
@@ -277,44 +281,32 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         out.blocks.push((key, out.starts.len() as u32));
         push_free_parcels(out, block.origin, entry);
     }
-    // the curb lines of the painted blocks and the blocks kept empty only, by ascending key
+    // the curb lines of the painted blocks, the closed blocks kept empty only and the street
+    // sides of open land kept empty, by ascending key
     let kept = std::mem::take(&mut out.kept);
+    let open = std::mem::take(&mut out.open);
     let mut curbs = std::mem::take(&mut out.curbs);
-    let (mut a, mut b) = (0, 0);
-    while a < keys.len() || b < kept.len() {
-        let painted = b == kept.len() || (a < keys.len() && keys[a] < kept[b].0);
-        let key = if painted { keys[a] } else { kept[b].0 };
-        if painted {
-            a += 1;
-        } else {
-            b += 1;
-        }
-        // a painted block is the book's (closed or open); a block kept empty only is the
-        // store's, and one of large land draws its keep-empty pieces only: its land-use pieces
-        // are drawn from the open entries (section 20.32, round U2b)
-        let block = if painted {
-            book.block(key)
-        } else {
-            book.store().block(key)
-        };
-        let Some(block) = block else {
-            continue;
-        };
+    let mut drawn: Vec<(u64, Curbs)> = (keys.iter().map(|&key| (key, Curbs::Painted)))
+        .chain(kept.iter().map(|&(key, _)| (key, Curbs::Kept)))
+        .chain(open.iter().enumerate().map(|(at, &(key, _))| (key, Curbs::Open(at))))
+        .collect();
+    drawn.sort_unstable_by_key(|&(key, _)| key);
+    for (key, from) in drawn {
         curbs.clear();
-        match book.free_block(key).filter(|_| painted) {
-            Some(entry) => zoned_curbs(block, key, &entry.zoning, &mut curbs),
-            None => {
-                if let Ok(normal) = Block::new(&block.input) {
-                    let mut zoning =
-                        match_block(block, &normal, book.lines(), &mut MatchCounters::default());
-                    if block.land != BlockLand::Closed {
-                        for side in &mut zoning.sides {
-                            side.retain(|z| z.value == LineValue::KeepEmpty);
-                        }
-                    }
-                    zoned_curbs(block, key, &zoning, &mut curbs);
+        match from {
+            // a painted block is the book's (closed or open), drawn from its entry's zoning
+            Curbs::Painted => match (book.block(key), book.free_block(key)) {
+                (Some(block), Some(entry)) => zoned_curbs(block, key, &entry.zoning, &mut curbs),
+                (Some(block), None) => matched_curbs(book, block, key, &mut curbs),
+                _ => {}
+            },
+            // a closed block with no entry draws the zoning its lines give it (kept empty)
+            Curbs::Kept => {
+                if let Some(block) = book.store().block(key) {
+                    matched_curbs(book, block, key, &mut curbs);
                 }
             }
+            Curbs::Open(at) => curbs.extend(open[at].1.iter().cloned()),
         }
         if !curbs.is_empty() {
             out.curb_blocks.push((key, out.curb_starts.len() as u32));
@@ -322,6 +314,7 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         }
     }
     out.curbs = curbs;
+    out.open = open;
     out.kept = kept;
     out.keys = keys;
     out.built_first = out.starts.len() as u32;
@@ -337,6 +330,36 @@ pub(crate) fn parcels_in_chunk(book: &ParcelBook, chunk: [i32; 2], out: &mut Chu
         }
     }
     out.found = ids;
+}
+
+// Where a curb line list of `parcels_in_chunk` comes from: a painted block, a closed block kept
+// empty only, or a street side of open land kept empty (its index in `ChunkParcels::open`).
+#[derive(Clone, Copy)]
+enum Curbs {
+    Painted,
+    Kept,
+    Open(usize),
+}
+
+// The curb lines of block `block` (key `key`) by the zoning the book's lines give it. `O(n)`
+// and `match_block`'s.
+fn matched_curbs(
+    book: &ParcelBook,
+    block: &crate::simulation::parcels::blocks::RoadBlock,
+    key: u64,
+    curbs: &mut Vec<(LineValue, Vec<Point>)>,
+) {
+    if let Ok(normal) = Block::new(&block.input) {
+        let zoning = match_block(block, &normal, book.lines(), &mut MatchCounters::default());
+        zoned_curbs(block, key, &zoning, curbs);
+    }
+}
+
+// The street sides of open land kept empty chunk `chunk` draws, into `parcels.open`
+// (`open_kept`).
+fn open_kept_of(book: &ParcelBook, chunk: [i32; 2], parcels: &mut ChunkParcels) {
+    let (store, lines) = (book.store(), book.lines());
+    open_kept::open_kept_in_chunk(store, lines, chunk, &mut parcels.line_ids, &mut parcels.open);
 }
 
 // The blocks chunk `chunk` draws (their smallest outline vertex lies in it) that have no entry
@@ -426,9 +449,11 @@ fn push_free_parcels(out: &mut ChunkParcels, origin: Point, entry: &FreeBlock) {
 /// Chunk `chunk`'s parcels' revision: 0 when it draws none, else a hash of the keys and origins
 /// of its painted blocks, their free parcels' keys (which hash their polygons) and land uses,
 /// their zoning (the curb lines), the blocks it draws kept empty only with the ids of the lines
-/// that can zone them (`kept_blocks`), and its built parcels' ids (a built parcel's polygon never changes under its id), land uses
-/// and generations. `scratch` takes the keys found. Adopt first. `O(c k log B + p)` for the
-/// `p` parcels: no polygon is read.
+/// that can zone them (`kept_blocks`), the street sides of open land it draws kept empty with
+/// their curb lines ([`open_kept`]), and its built parcels' ids (a built parcel's polygon never
+/// changes under its id), land uses and generations. `scratch` takes the keys found. Adopt
+/// first. `O(c k log B + p)` for the `p` parcels (no polygon is read), and a match of each street
+/// side of open land near a keep-empty line round the chunk ([`open_kept`]; none without one).
 pub(crate) fn parcels_revision(
     book: &ParcelBook,
     chunk: [i32; 2],
@@ -437,7 +462,12 @@ pub(crate) fn parcels_revision(
     owned_blocks(book, chunk, scratch);
     owned_built(book, chunk, scratch);
     kept_blocks(book, chunk, scratch);
-    if scratch.keys.is_empty() && scratch.found.is_empty() && scratch.kept.is_empty() {
+    open_kept_of(book, chunk, scratch);
+    if scratch.keys.is_empty()
+        && scratch.found.is_empty()
+        && scratch.kept.is_empty()
+        && scratch.open.is_empty()
+    {
         return 0;
     }
     let mut h = revision_hasher();
@@ -460,6 +490,15 @@ pub(crate) fn parcels_revision(
     for &(key, lines) in &scratch.kept {
         h.write_u64(key);
         h.write_u64(lines);
+    }
+    // open land kept empty: its curb lines themselves (round U4; nothing without them, so a
+    // chunk without any keeps its revision)
+    if !scratch.open.is_empty() {
+        h.write_u8(0xfd);
+        for (key, lines) in &scratch.open {
+            h.write_u64(*key);
+            lines.hash(&mut h);
+        }
     }
     h.write_u8(0xff);
     for &id in &scratch.found {
@@ -651,9 +690,10 @@ fn drape_strip(strip: &mut [[f64; 3]], surface: &GradedSurface<'_>, scratch: &mu
 
 /// The box holding every outline chunk `chunk` draws, world millimetres
 /// `[min_x, min_z, max_x, max_z]`: its painted blocks' outlines (their free parcels lie inside)
-/// and its built parcels' polygons; `None` when it draws none. Reads the keys
-/// [`parcels_revision`] left in `scratch`, so call it after that. `O(k v + b)` for the outline
-/// vertices of its `k` blocks and the `b` points of its built parcels.
+/// its built parcels' polygons and its curb lines of open land kept empty; `None` when it draws
+/// none. Reads the keys [`parcels_revision`] left in `scratch`, so call it after that. `O(k v +
+/// b)` for the outline vertices of its `k` blocks and the `b` points of its built parcels and
+/// curb lines.
 pub(crate) fn outline_box(book: &ParcelBook, scratch: &ChunkParcels) -> Option<[i64; 4]> {
     let store = book.store();
     let kept = (scratch.kept.iter()).filter_map(|&(key, _)| store.block(key));
@@ -665,7 +705,9 @@ pub(crate) fn outline_box(book: &ParcelBook, scratch: &ChunkParcels) -> Option<[
     let built = (scratch.found.iter())
         .filter_map(|&id| book.built().get(id))
         .flat_map(|record| record.polygon.iter().copied());
-    blocks.chain(built).fold(None, |held, p| {
+    let open = (scratch.open.iter())
+        .flat_map(|(_, lines)| lines.iter().flat_map(|(_, points)| points.iter().copied()));
+    blocks.chain(built).chain(open).fold(None, |held, p| {
         let [x0, z0, x1, z1] = held.unwrap_or([p[0], p[1], p[0], p[1]]);
         Some([x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1])])
     })
@@ -862,6 +904,9 @@ impl OutlineMesh {
 pub(crate) const FAR_END: f32 = 0.5;
 
 pub(crate) mod fill;
+mod open_kept;
+#[cfg(test)]
+pub(crate) use open_kept::piece_key as open_side_key;
 pub(crate) mod rest;
 #[cfg(test)]
 mod tests;

@@ -468,7 +468,14 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
     let bare = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     // every block of the city painted with houses
-    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+    // the blocks of the block maker with large land (the store's before round U4)
+    let points: Vec<(f32, f32)> = (crate::simulation::parcels::blocks::blocks_with_large_land(
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &world,
+    )
+    .blocks
+    .iter())
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();
@@ -628,7 +635,14 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     let assets = core
         .allocator
         .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
-    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+    // the blocks of the block maker with large land (the store's before round U4)
+    let points: Vec<(f32, f32)> = (crate::simulation::parcels::blocks::blocks_with_large_land(
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &world,
+    )
+    .blocks
+    .iter())
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();

@@ -813,7 +813,14 @@ fn parcel_placement_record_on_the_benchmark_city() {
         core.parcels.land_counters()
     );
     // the large land round the city, painted with houses
-    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+    // the blocks of the block maker with large land (the store's before round U4)
+    let points: Vec<(f32, f32)> = (crate::simulation::parcels::blocks::blocks_with_large_land(
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &world,
+    )
+    .blocks
+    .iter())
         .filter(|b| matches!(b.land, BlockLand::Large { .. }))
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))

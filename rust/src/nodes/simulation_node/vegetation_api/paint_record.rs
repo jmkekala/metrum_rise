@@ -125,7 +125,14 @@ fn vegetation_patch_record_on_the_benchmark_city() {
         report(name, &times, hash.unwrap(), plants);
     };
     run(&mut core, "unpainted");
-    let points: Vec<(f32, f32)> = (core.parcels.store().road_blocks().blocks.iter())
+    // every block of the block maker with large land, as the store made them before round U4
+    let world = *core.parcels.world();
+    let blocks = crate::simulation::parcels::blocks::blocks_with_large_land(
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &world,
+    );
+    let points: Vec<(f32, f32)> = (blocks.blocks.iter())
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();

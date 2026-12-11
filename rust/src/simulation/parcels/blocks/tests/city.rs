@@ -34,7 +34,7 @@ fn the_benchmark_citys_blocks_from_nothing() {
     let city_s = started.elapsed().as_secs_f64();
     let world = WorldFrame::of_world(&core.config);
     let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
-    let run = || blocks_from_roads(graph, roadbed, &world);
+    let run = || blocks_with_large_land(graph, roadbed, &world);
     let (one, blocks) = timed(1, run);
     let (eight, again) = timed(8, run);
     assert_eq!(blocks, again, "the thread count changes nothing");

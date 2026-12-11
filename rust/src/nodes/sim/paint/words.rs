@@ -173,17 +173,22 @@ pub(crate) fn drag_status(name: &str, length: i64, least: i64, empty: Option<&st
 }
 
 /// The status line of a Block press (round F7): what its click zones, the whole block or the
-/// metres of curb ("Shops: 120 m of this block's curb"), never the whole block for a part; the
+/// metres of curb ("Shops: 120 m of this block's curb"), never the whole block for a part; on
+/// open land (`open`, round U4) the street side under the pointer, from node to node, in its own
+/// words ("Shops: the whole street side, 240 m", "Shops: 60 m of this street side"); the
 /// refusal's words (`refusal`, [`BLOCK_ZONED`]) when it zones nothing.
 pub(crate) fn block_status(
     name: &str,
     length: i64,
     whole: bool,
+    open: bool,
     refusal: Option<&str>,
 ) -> String {
     match refusal {
         Some(refusal) => refusal.to_owned(),
+        None if whole && open => format!("{name}: the whole street side, {} m", metres(length)),
         None if whole => format!("{name}: the whole block, {} m", metres(length)),
+        None if open => format!("{name}: {} m of this street side", metres(length)),
         None => format!("{name}: {} m of this block's curb", metres(length)),
     }
 }
@@ -191,7 +196,8 @@ pub(crate) fn block_status(
 /// The line a release leaves (round F4): what happened, in one short line. `written` lines were
 /// written and the touched blocks give `parcels` parcels of the value fronting them; `length` is
 /// the stretch's or the Block click's curb and `whole` whether a Block click took every side of
-/// its block whole (round F7: a part is said in metres, never as the block); `reason` is
+/// its block whole (round F7: a part is said in metres, never as the block), or on open land
+/// (`open`, round U4) its street side whole, said as the street side; `reason` is
 /// the drag's reason when nothing was written; `click` a recolouring click; `empty` why a land
 /// use's stretch gave no parcel ([`no_parcel_words`], [`NO_PARCEL_FITS`] without one); `stocked`
 /// false for a land use no enabled pack builds, which the line then says, as the tile's tooltip
@@ -206,13 +212,14 @@ pub(crate) fn release_line(
     parcels: usize,
     length: i64,
     whole: bool,
+    open: bool,
     least: i64,
     reason: Option<&'static str>,
     empty: Option<&str>,
     stocked: bool,
 ) -> String {
     let line = release_words(
-        name, value, control, click, written, parcels, length, whole, least, reason, empty,
+        name, value, control, click, written, parcels, length, whole, open, least, reason, empty,
     );
     if written > 0 && value.land_use().is_some() && !stocked {
         format!("{line}; {NO_STOCK}")
@@ -231,6 +238,7 @@ fn release_words(
     parcels: usize,
     length: i64,
     whole: bool,
+    open: bool,
     least: i64,
     reason: Option<&'static str>,
     empty: Option<&str>,
@@ -262,15 +270,17 @@ fn release_words(
     if click {
         return format!("Recoloured to {name}");
     }
+    // what a whole Block click took: the block, or on open land the street side (round U4)
+    let what = if open { "street side" } else { "block" };
     match (value, control) {
-        (LineValue::Erase, DragControl::Block) if whole => "Unzoned the whole block".to_owned(),
+        (LineValue::Erase, DragControl::Block) if whole => format!("Unzoned the whole {what}"),
         (LineValue::Erase, _) => format!("Unzoned {} m", metres(length)),
         (LineValue::KeepEmpty, DragControl::Block) if whole => {
-            "Kept the whole block empty".to_owned()
+            format!("Kept the whole {what} empty")
         }
         (LineValue::KeepEmpty, _) => format!("Kept {} m empty", metres(length)),
         (_, DragControl::Block) if whole => format!(
-            "{name}: the whole block zoned, {}",
+            "{name}: the whole {what} zoned, {}",
             plural(parcels, "parcel", "parcels")
         ),
         (_, DragControl::Block) => format!(
@@ -347,6 +357,7 @@ mod tests {
                 parcels,
                 60_000,
                 false,
+                false,
                 23_000,
                 None,
                 None,
@@ -372,6 +383,7 @@ mod tests {
             0,
             10_000,
             false,
+            false,
             0,
             None,
             None,
@@ -387,11 +399,65 @@ mod tests {
             0,
             10_000,
             false,
+            false,
             23_000,
             Some(super::super::drag::TOO_SHORT),
             None,
             false,
         );
         assert!(!refused.contains(NO_STOCK), "{refused}");
+    }
+
+    /// Round U4: a Block click on open land says the street side, never the block, whole or in
+    /// part; a closed block's words are as before.
+    #[test]
+    fn a_block_click_on_open_land_says_the_street_side() {
+        let shops = LineValue::Land(LandUse::CommercialLow);
+        assert_eq!(
+            block_status("Shops", 240_000, true, true, None),
+            "Shops: the whole street side, 240 m"
+        );
+        assert_eq!(
+            block_status("Shops", 60_000, false, true, None),
+            "Shops: 60 m of this street side"
+        );
+        assert_eq!(
+            block_status("Shops", 240_000, true, false, None),
+            "Shops: the whole block, 240 m"
+        );
+        let release = |value, parcels, whole, open| {
+            release_line(
+                "Shops",
+                value,
+                DragControl::Block,
+                false,
+                1,
+                parcels,
+                240_000,
+                whole,
+                open,
+                23_000,
+                None,
+                None,
+                true,
+            )
+        };
+        assert_eq!(
+            release(shops, 4, true, true),
+            "Shops: the whole street side zoned, 4 parcels"
+        );
+        assert_eq!(
+            release(LineValue::Erase, 0, true, true),
+            "Unzoned the whole street side"
+        );
+        assert_eq!(
+            release(LineValue::KeepEmpty, 0, true, true),
+            "Kept the whole street side empty"
+        );
+        assert_eq!(
+            release(shops, 4, true, false),
+            "Shops: the whole block zoned, 4 parcels"
+        );
+        assert_eq!(release(shops, 1, false, true), "Shops: 240 m zoned, 1 parcel");
     }
 }

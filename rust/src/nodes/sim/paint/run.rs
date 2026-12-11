@@ -794,6 +794,36 @@ pub(crate) fn zoned_curbs(
     }
 }
 
+/// The pieces of `zoning` (a street side of open land's zoning, [`match_run`] on `edges`, the
+/// side's edges in the run's order) whose value `keep` takes, as curb lines in world
+/// millimetres: each a value and the points the drag's stretch over the same places puts
+/// ([`Run::stretch`] on the side's own run), in order along the side. What the outlines draw of
+/// open land's keep-empty frontage (`docs/parcels.md` 20.32, round U4). `O(e + q e)` for the
+/// side's `e` edges and the `q` pieces taken.
+pub(crate) fn open_curbs(
+    edges: &[[Point; 2]],
+    zoning: &[crate::simulation::parcels::frontage::Zoned],
+    keep: impl Fn(LineValue) -> bool,
+    out: &mut Vec<(LineValue, Vec<Point>)>,
+) {
+    if !zoning.iter().any(|z| keep(z.value)) {
+        return;
+    }
+    let side = OpenSide {
+        edges: edges.to_vec(),
+        streets: Vec::new(),
+        ring: false,
+        breaks: Vec::new(),
+        cells_read: 0,
+    };
+    let Some(run) = Run::of_open(&side) else {
+        return;
+    };
+    for piece in zoning.iter().filter(|z| keep(z.value)) {
+        out.push((piece.value, run.stretch(piece.start, piece.end)));
+    }
+}
+
 /// `place` put on the nearest of `ends` (ascending) within `reach` millimetres of it, the smaller
 /// place on a tie; `place` itself when none is that near. `O(log m)` for the `m` ends.
 pub(crate) fn snap(place: i64, ends: &[i64], reach: i64) -> i64 {

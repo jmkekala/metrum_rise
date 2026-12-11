@@ -285,8 +285,8 @@ fn cycles(city: &CityRoads, street: CityStreet) -> (usize, Vec<Cycle>, StoreCoun
             cycle.tell();
             let did = cycle.update();
             let fits = match street {
-                CityStreet::Through => cycle.closed() == closed + 1 && did.cells_made == 0,
-                CityStreet::Out => did.cells_made > 0 && did.full_rebuilds == 0,
+                CityStreet::Through => cycle.closed() == closed + 1 && did.cells_marked == 0,
+                CityStreet::Out => did.cells_marked > 0 && did.full_rebuilds == 0,
             };
             cycle.undo();
             cycle.tell();

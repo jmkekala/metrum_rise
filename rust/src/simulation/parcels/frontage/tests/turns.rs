@@ -12,7 +12,7 @@ use super::review::{Measures, measure};
 use super::*;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::bench::CityRoads;
-use crate::simulation::parcels::blocks::{RoadBlocks, WorldFrame, blocks_from_roads};
+use crate::simulation::parcels::blocks::{RoadBlocks, WorldFrame, blocks_with_large_land};
 use crate::simulation::parcels::geom::{Place, point_in_polygon, twice_area};
 
 /// The town's frontage lines under their saved ids, on `world`.
@@ -50,7 +50,8 @@ fn parse_lines(text: &str, world: WorldFrame) -> FrontageLines {
     lines
 }
 
-/// The town made from its roads: every block of the block maker, and the zoned ones (a land
+/// The town made from its roads: every block of the block maker with large land (the tests'
+/// reference since round U4: the store makes no block of open land), and the zoned ones (a land
 /// use on some curb) with their zoning by the town's lines, in the blocks' order.
 pub(super) fn town_from_roads() -> (RoadBlocks, Vec<(RoadBlock, BlockZoning)>) {
     let roads = CityRoads::parse(include_str!("review/town_2026_12_09.roads"));
@@ -58,7 +59,7 @@ pub(super) fn town_from_roads() -> (RoadBlocks, Vec<(RoadBlock, BlockZoning)>) {
     let mut roadbed = RoadbedSystem::new(512.0);
     roadbed.compile_dirty(&roads.graph);
     assert!(roadbed.failed_nodes().is_empty(), "every node lays out");
-    let blocks = blocks_from_roads(&roads.graph, &roadbed, &roads.world);
+    let blocks = blocks_with_large_land(&roads.graph, &roadbed, &roads.world);
     let lines = town_lines(roads.world);
     let mut counters = MatchCounters::default();
     let zoned = (blocks.blocks.iter())

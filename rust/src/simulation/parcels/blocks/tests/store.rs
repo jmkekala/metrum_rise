@@ -600,7 +600,7 @@ fn a_bridge_deleted_from_the_records_leaves_the_towns_graph_and_blocks() {
         }
         assert!(graph.edge(bridge).deleted);
         let roadbed = compiled(&graph);
-        let got = blocks_from_roads(&graph, &roadbed, &world());
+        let got = blocks_with_large_land(&graph, &roadbed, &world());
         assert!(got == want);
     }
 }
@@ -641,7 +641,7 @@ fn a_street_through_a_block_costs_the_same_in_a_larger_town() {
         town.check()
     };
     let inside = through(4, 1);
-    assert_eq!((inside.full_rebuilds, inside.cells_made), (0, 0));
+    assert_eq!((inside.full_rebuilds, inside.cells_marked), (0, 0));
     // The block's ring goes and the two new rings come; the blocks across the two split
     // streets are traced again, since each has a new junction on its curb (their blocks come
     // out the same). The pieces read are the roadbed's rebuilt owners and the nodes at the
@@ -697,7 +697,10 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
     // split inner street, and one walk along the town's edge that stops after 512 m. The
     // edge's curb comes out as it was but for the nodes its sections name, so the cell and
     // the cell east of it, within reach of that edge, are made again. The street out of the
-    // town changes the curb of the one cell it stands in.
+    // town changes the curb of the one cell it stands in. Since round U4 no block of large land
+    // is made: the cells within reach of a changed curb edge are marked for the book's zoned
+    // land (`cells_marked`), those with no curb of their own (open land south of the town)
+    // included, where the cells made counted only cells whose land gave a block.
     let want = [
         StoreCounters {
             updates: 1,
@@ -708,7 +711,7 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
             loops_thinned: 4,
             closed_made: 4,
             curbs_made: 1,
-            cells_made: 2,
+            cells_marked: 2,
             ..StoreCounters::default()
         },
         StoreCounters {
@@ -720,7 +723,7 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
             loops_thinned: 2,
             closed_made: 2,
             curbs_made: 1,
-            cells_made: 2,
+            cells_marked: 4,
             ..StoreCounters::default()
         },
         StoreCounters {
@@ -730,7 +733,7 @@ fn an_edit_on_a_towns_edge_costs_the_same_in_a_longer_town() {
             loops_traced: 1,
             vertices_traced: 308,
             curbs_made: 1,
-            cells_made: 1,
+            cells_marked: 2,
             ..StoreCounters::default()
         },
     ];
@@ -760,7 +763,7 @@ fn street_counts(
     town.edit(|l| drawn = CityStreet::Through.draw(&mut l.graph, edge));
     drawn?;
     let did = town.check();
-    let inside = town.closed() == closed + 1 && did.cells_made == 0;
+    let inside = town.closed() == closed + 1 && did.cells_marked == 0;
     if !inside {
         // a record's candidate that is not inside the town: said, and the next one is tried
         let now = town.closed();
@@ -803,8 +806,10 @@ fn the_store_follows_edits_beside_a_cell_line() {
     // north of the town and across the line z = 512 too. Its west land reaches 60.5 m across
     // the line. It is drawn, drawn on, a second street is drawn 22 m west of the line within
     // reach of the same land, and the first is bulldozed.
+    // large land as the store made it before round U4 (the store holds closed blocks and the
+    // curb, checked against blocks from nothing after every edit)
     let in_a_block = |town: &Town, p: Point| {
-        (town.store.road_blocks().blocks.iter())
+        (blocks_with_large_land(&town.l.graph, &town.roadbed, &town.world).blocks.iter())
             .any(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
     };
     let (mut first, mut second) = (0, 0);
@@ -868,7 +873,7 @@ fn edge_counts(
     town.edit(|l| drawn = CityStreet::Out.draw(&mut l.graph, edge));
     drawn?;
     let did = town.check();
-    (did.cells_made > 0 && did.full_rebuilds == 0).then_some(did)
+    (did.cells_marked > 0 && did.full_rebuilds == 0).then_some(did)
 }
 
 // B4-4 with the helpers of the city's record, on a grid of 8 by 5 blocks: the same street
@@ -882,7 +887,8 @@ fn a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town() {
     let edge = edge_between(&l, 2 + 9 * 2, 3 + 9 * 2);
     let counts = |scale: u32| street_counts(&l.graph, world, edge, scale, 2048.0);
     let (whole, blocks) = counts(1).expect("a block inside the town");
-    assert_eq!(blocks, 40 + 4);
+    // the closed blocks only: the store makes no block of large land since round U4
+    assert_eq!(blocks, 40);
     assert_eq!(
         (whole.loops_traced, whole.closed_made, whole.pieces_changed),
         (4, 4, 7)
@@ -967,8 +973,10 @@ fn the_store_follows_a_street_corner_drawn_and_bulldozed_beside_a_cell_line() {
     l.road(4, 5);
     l.road(5, 6);
     let mut town = Town::of(l, world, true);
+    // large land as the store made it before round U4 (the store holds closed blocks and the
+    // curb, checked against blocks from nothing after every edit)
     let held = |town: &Town, p: Point| {
-        (town.store.road_blocks().blocks.iter())
+        (blocks_with_large_land(&town.l.graph, &town.roadbed, &town.world).blocks.iter())
             .find(|b| point_in_polygon(&world_outline(b), p) == Place::Inside)
             .map(|b| b.land)
     };

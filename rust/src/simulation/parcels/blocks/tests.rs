@@ -7,7 +7,7 @@ use super::super::types::{Block, EdgeKind, NO_SIDE, Point};
 use super::keys::{Role, node_key};
 use super::{
     APRON_DEPTH_MM, BlockLand, DefectCause, RoadBlock, RoadBlocks, WORLD_CELL_MM, WorldFrame,
-    blocks_from_roads,
+    blocks_from_roads, blocks_with_large_land,
 };
 use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkSides};
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -81,7 +81,7 @@ impl Layout {
     pub(super) fn blocks_in(&mut self, world: &WorldFrame) -> RoadBlocks {
         finalize(&mut self.graph);
         let roadbed = compiled(&self.graph);
-        let blocks = blocks_from_roads(&self.graph, &roadbed, world);
+        let blocks = blocks_with_large_land(&self.graph, &roadbed, world);
         check(&blocks);
         blocks
     }

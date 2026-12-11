@@ -3,8 +3,9 @@
 //! The window rule of the maker of zoned blocks (`docs/parcels.md` section 20.32, "Amendment:
 //! round SU2", round U2a): after every edit the standing open entries, kept by the window rule
 //! alone, equal the blocks from nothing bit for bit (blocks, parted keys, defects); the work
-//! follows the edit, not the background; the result does not depend on the order of the lines,
-//! the worker count or the order of the edit's boxes.
+//! follows the edit, not the background, the zoning's length or a row of zonings beside it
+//! (round U4c); the result does not depend on the order of the lines, the worker count or the
+//! order of the edit's boxes.
 
 use super::super::super::frontage::{FrontageLines, LineValue};
 use super::super::super::hash::mix;
@@ -513,6 +514,225 @@ fn the_work_of_an_edit_follows_the_edit_not_the_background() {
     }
     assert_eq!(seen[0], seen[1], "1x and 4x background");
     assert_eq!(seen[0], seen[2], "1x and 16x background");
+}
+
+// Round U4b's town on a world of 8,192 m: a street of `length` metres from x = 100 m along
+// z = 200 m, its north side zoned whole when `over` (over the bound, parted in every cell),
+// else on its first 300 m only (under the bound), and, when `row`, its south side zoned 100 m
+// in every 300 m (each zoning under the bound, in a cell that lists a parted block of the
+// north side); `n` zoned streets of background more than ten cells north. The counters of two
+// strokes: the north side's first 100 m painted again, and (with the row) the south side's
+// first zoning lengthened by 30 m.
+fn chain_town(length: f64, over: bool, row: bool, n: usize) -> (ZonedCounters, ZonedCounters) {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 8192.0));
+    let end = 100.0 + length;
+    let mut l = street((100.0, 200.0), (end as f32, 200.0));
+    let mut far = Vec::new();
+    for k in 0..n {
+        let (x, z) = (200.0 + 230.0 * k as f32, 6200.0);
+        let id = 2 + 2 * k as u32;
+        l.node(id, x, z);
+        l.node(id + 1, x + 180.0, z);
+        l.road(id, id + 1);
+        far.push(((x + 10.0) as f64, (z + 5.0) as f64));
+    }
+    let mut book = Book::new(l, world);
+    for &(x, z) in &far {
+        book.houses(&[(x, z), (x + 160.0, z)]);
+    }
+    book.houses(&[(150.0, 205.0), (if over { end - 50.0 } else { 450.0 }, 205.0)]);
+    let mut x = 200.0;
+    while row && x + 100.0 < end - 50.0 {
+        book.houses(&[(x + 100.0, 195.0), (x, 195.0)]);
+        x += 300.0;
+    }
+    book.houses(&[(150.0, 205.0), (250.0, 205.0)]);
+    let north = book.last;
+    if row {
+        book.houses(&[(330.0, 195.0), (290.0, 195.0)]);
+    }
+    (north, book.last)
+}
+
+/// Round U4c's locality (`docs/parcels.md` section 20.32, "As built: round U4c"; round U4b's
+/// counter-case (a), mended): the work of a stroke on a zoning under the bound, on one over
+/// it, of the same stroke with a row of zonings under the bound beside it, and of a stroke on
+/// a zoning of the row, each in counts, is the same on a street of 4 km and of 7 km and beside
+/// 1, 4 and 16 zoned streets of background. Before the scope was narrowed the third was a
+/// window of 65 cells on 4 km and 95 on 7 km (33 and 51 of them `Q`).
+#[test]
+fn the_work_of_a_stroke_follows_neither_the_zonings_length_nor_a_row_beside_it() {
+    let work = |c: ZonedCounters| {
+        (
+            (c.window_cells, c.fall_back_cells, c.cells_read, c.in_scope),
+            (c.curb_edges, c.shapes, c.overlay_vertices, c.made),
+        )
+    };
+    for (over, row) in [(false, false), (true, false), (true, true)] {
+        let seen: Vec<_> = [(4000.0, 1), (7000.0, 1), (7000.0, 4), (7000.0, 16)]
+            .map(|(length, n)| chain_town(length, over, row, n))
+            .map(|(north, south)| (work(north), work(south)))
+            .into();
+        for other in &seen[1..] {
+            assert_eq!(
+                seen[0], *other,
+                "over {over}, row {row}: 4 km at 1x against 7 km at 1x, 4x and 16x"
+            );
+        }
+        let (north, under) = seen[0];
+        // the fall-back is read on the zoning over the bound and only there
+        assert_eq!(north.0.1 > 0, over, "the fall-back's scope: {north:?}");
+        let over = north;
+        if row {
+            // the window holds the stroke's cells and `Q` about them, not the street
+            assert_eq!(over.0, (36, 15, 21, 5), "with the row");
+            assert!(under.0.0 <= over.0.0, "the row's stroke: {under:?}");
+        }
+    }
+}
+
+// Round U4c's town for the sequence, on the world of 4,096 m: a street along z = 500 m (its
+// north apron crosses the cell line z = 512 m) and one along z = 700 m, both from x = 100 to
+// 3,700 m with a node every 300 m, so that zonings cross the cell lines at every 512 m of x.
+fn rows_town() -> Layout {
+    let mut l = Layout::new();
+    for (first, z) in [(0u32, 500.0), (13, 700.0)] {
+        for i in 0..13u32 {
+            l.node(first + i, 100.0 + 300.0 * i as f32, z);
+        }
+        for i in 0..12u32 {
+            l.road(first + i, first + i + 1);
+        }
+    }
+    l
+}
+
+// The street sides of the rows' town, each a curb's line 5 m off its centre line from x = 150
+// to 3,650 m: the first street's north side (the zoning over the bound) and south side, the
+// second street's south and north sides (the rows).
+const ROW_SIDES: [f64; 4] = [505.0, 495.0, 695.0, 705.0];
+
+// A stretch of side `side` from x = `from` to `to` metres, in the side's direction.
+fn row_stretch(side: usize, from: f64, to: f64) -> [(f64, f64); 2] {
+    let z = ROW_SIDES[side];
+    if matches!(side, 0 | 3) {
+        [(from, z), (to, z)]
+    } else {
+        [(to, z), (from, z)]
+    }
+}
+
+// One step of the rows' sequence.
+fn rows_step(book: &mut Book, rng: &mut Seeded, drawn: &mut Vec<u64>, crossing: &mut bool) {
+    match rng.below(20) {
+        0..=5 => {
+            // a stroke: long on the first side, a row's length on the others
+            let side = rng.below(4) as usize;
+            let from = rng.metres(150.0, 3400.0);
+            let length = if side == 0 {
+                rng.metres(50.0, 1500.0)
+            } else {
+                rng.metres(30.0, 150.0)
+            };
+            let value = if rng.below(4) == 0 {
+                LineValue::Land(LandUse::CommercialLow)
+            } else {
+                LineValue::Land(LandUse::ResidentialLow)
+            };
+            let to = (from + length).min(3650.0);
+            drawn.push(book.draw(value, &row_stretch(side, from, to)));
+        }
+        6..=8 => {
+            // a short erase on any side
+            let side = rng.below(4) as usize;
+            let from = rng.metres(150.0, 3500.0);
+            let to = from + rng.metres(20.0, 150.0);
+            drawn.push(book.erase(&row_stretch(side, from, to)));
+        }
+        9 => {
+            // an erase that takes the first side's zoning under the bound: two rests under it
+            let (from, to) = (rng.metres(900.0, 1100.0), rng.metres(2700.0, 2900.0));
+            drawn.push(book.erase(&row_stretch(0, from, to)));
+        }
+        10 => {
+            // and back: the first side zoned whole again
+            drawn.push(book.draw(
+                LineValue::Land(LandUse::ResidentialLow),
+                &row_stretch(0, 150.0, 3650.0),
+            ));
+        }
+        11..=13 => {
+            if let Some(id) = drawn.pop() {
+                book.undo_line(id);
+            }
+        }
+        14..=15 => {
+            // a side street north from the first street through its zoning, and its undo
+            if *crossing {
+                book.undo_road();
+            } else {
+                book.road(|l| {
+                    l.node(26, 1600.0, 600.0);
+                    l.road(5, 26);
+                });
+            }
+            *crossing = !*crossing;
+        }
+        16..=18 => {
+            // built land in the first street's north apron or the second's
+            let x = rng.metres(150.0, 3600.0);
+            let z = if rng.below(2) == 0 {
+                rng.metres(515.0, 540.0)
+            } else {
+                rng.metres(715.0, 740.0)
+            };
+            book.place(lot(x, z, 18.0, 22.0));
+        }
+        _ => {
+            if !book.built.is_empty() {
+                let index = rng.below(book.built.len() as u64) as usize;
+                book.release(index);
+            }
+        }
+    }
+}
+
+/// Round U4c's proof by test of the narrowed scope (section 20.32, "As built: round U4c"): a
+/// zoning over the bound on a street of 3.6 km with rows of zonings under the bound on the
+/// three sides beside it, across the cell lines of both axes; xorshift64 from
+/// `0x5EED_0C1A_2026_1212`: 240 strokes, erases (some take the zoning under the bound, a
+/// stroke takes it back), undos, a side street through the zoning and its undo, built land
+/// placed and released. After every edit the standing entries equal the book from nothing, bit
+/// for bit (`Book::apply`).
+#[test]
+fn a_fixed_sequence_of_240_edits_beside_rows_keeps_the_book_from_nothing() {
+    let mut book = Book::new(rows_town(), positive_world());
+    book.houses(&row_stretch(0, 150.0, 3650.0));
+    for side in 1..4 {
+        let mut x = 200.0 + 100.0 * side as f64;
+        while x + 100.0 < 3650.0 {
+            book.houses(&row_stretch(side, x, x + 100.0));
+            x += 300.0;
+        }
+    }
+    assert!(book.open.zoned().parted.len() > 6, "the first side is over the bound");
+    let mut rng = Seeded(0x5EED_0C1A_2026_1212);
+    let (mut drawn, mut crossing) = (Vec::new(), false);
+    let (mut over, mut under, mut flips) = (0, 0, 0);
+    let mut was_over = true;
+    for _ in 0..240 {
+        rows_step(&mut book, &mut rng, &mut drawn, &mut crossing);
+        let is_over = !book.open.zoned().parted.is_empty();
+        flips += usize::from(is_over != was_over);
+        was_over = is_over;
+        if is_over {
+            over += 1;
+        } else {
+            under += 1;
+        }
+    }
+    // the sequence reads the zoning over the bound, under it, and the way between
+    assert!(over > 24 && under > 0 && flips >= 2, "{over} over, {under} under, {flips} flips");
 }
 
 #[test]

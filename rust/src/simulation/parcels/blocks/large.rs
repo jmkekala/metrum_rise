@@ -3,6 +3,14 @@
 //! Large land (`docs/parcels.md` section 3.5): the land beside roads that no closed block
 //! holds, made into blocks by reach, one world cell at a time.
 //!
+//! **Since round U4** (section 20.32) the game makes no block of large land: open land has no
+//! block until it is zoned. What stays in the game is large land's rule per cell as rule 7's
+//! fall-back of zoned blocks reads it (`zoned/make.rs`: the parts, their labels, sides, keys and
+//! holes, decision 51's corners) and the shapes and lookups the zoned land is made of. The maker
+//! of every street edge's aprons ([`large_land`], [`cell_blocks`] and what only they call,
+//! marked `cfg_attr(not(test), allow(dead_code))`) stays as the tests' reference: the blocks the
+//! store made before round U4 (`blocks_with_large_land`), which the fall-back is held to.
+//!
 //! For a cell `Q`: every street edge and curb return of large land's curb lays an **apron** on
 //! its land side, as deep as the reach and half a metre; a street side whose frontage stops at
 //! a land edge lays a quarter circle round its end, and a curb return beside a land edge is cut
@@ -84,6 +92,7 @@ pub(super) fn neighbourhood(cell: (i32, i32)) -> impl Iterator<Item = (i32, i32)
 /// cell that has curb of its own. Cells are independent and are worked in parallel;
 /// the result is in the cells' order. The costs are stated at [`cell_curb`] and
 /// [`cell_blocks`].
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn large_land(
     traced: &Traced,
     gathered: &Gathered,
@@ -268,6 +277,7 @@ pub(super) fn corner_triangle(a: Point, v: Point, w: Point, depth: i64, out: &mu
 
 // How many curb edges a walk over a curb return reads at most: a return is the samples of one
 // sector, cut by cell lines at most a few times.
+#[cfg_attr(not(test), allow(dead_code))]
 const RETURN_WALK: usize = 64;
 
 /// The stretches a cell reads, with the stretch each open one runs on into across a cell's
@@ -283,6 +293,7 @@ pub(super) struct Near<'a> {
 
 impl<'a> Near<'a> {
     /// `O(s^2)` for `s` stretches: each open stretch's follower is found among all of them.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn new(stretches: Vec<&'a Stretch>) -> Near<'a> {
         let follower: Vec<Option<u32>> = (stretches.iter())
             .map(|s| {
@@ -303,6 +314,7 @@ impl<'a> Near<'a> {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn kind(&self, (s, e): (u32, usize)) -> EdgeKind {
         self.stretches[s as usize].edges[e].kind
     }
@@ -330,6 +342,7 @@ impl<'a> Near<'a> {
     // on in a land edge that is no road end's cap, `None` where it ends in a cap, does not
     // link, or goes on past what the cell reads in a curb return (only far from the cell, at a
     // line of the cells round it). `O(length of the curb return)`.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn past(&self, s: u32, e: usize, forward: bool) -> Option<bool> {
         let mut at = (s, e);
         for _ in 0..RETURN_WALK {
@@ -400,6 +413,7 @@ impl<'a> Near<'a> {
 
     /// The shapes of every curb edge of stretch `s` (see [`street_shapes`]), in the order of
     /// its edges, appended to `out`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn shapes(&self, s: u32, out: &mut Vec<Vec<Point>>) {
         for e in 0..self.stretches[s as usize].edges.len() {
             self.edge_shapes(s, e, out);
@@ -407,6 +421,7 @@ impl<'a> Near<'a> {
     }
 
     /// The shapes of curb edge `e` of stretch `s`, appended to `out`: none for a land edge.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn edge_shapes(&self, s: u32, e: usize, out: &mut Vec<Vec<Point>>) {
         let st = self.stretches[s as usize];
         let kind = st.edges[e].kind;
@@ -433,6 +448,7 @@ impl<'a> Near<'a> {
     /// Cuts the shapes `out[from..]` of the curb return edge `e` of stretch `s` to its two
     /// streets' aprons (section 3.5, step 2), as [`cut_return_to_streets`] says, with the street
     /// edges the curb reaches past the return each way.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn cut_return(&self, s: u32, e: usize, from: usize, out: &mut Vec<Vec<Point>>) {
         let beside = |forward: bool| {
             let mut at = (s, e);
@@ -693,6 +709,7 @@ enum SideEnd {
 #[derive(Clone, Copy)]
 pub(super) enum Ends {
     /// The key of the line of world cell `cell` it lies on (section 3.5): large land.
+    #[cfg_attr(not(test), allow(dead_code))]
     Lines(Cell),
     /// The key `mix(mix(x) ^ y)` of its point in world millimetres: a zoned block (section
     /// 20.32, rule 6).
@@ -720,6 +737,7 @@ pub(super) enum Ends {
 /// the `c` curb edges in their 8 m lookup cell, and `O(n^2)` for each outline's exact test. A
 /// part with a hole costs what [`cut_holes`] states besides. A cell without a curb edge inside
 /// it reads the `R` vertices of its rings once, `O(R)`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn cell_blocks(
     cell: Cell,
     curbs: &[(Cell, &Curb)],
@@ -976,6 +994,7 @@ pub(super) fn cell_blocks(
 }
 
 // Whether the box `b` and the rectangle `r` (both `[x0, y0, x1, y1]`) share area.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn overlaps(b: [i64; 4], r: [i64; 4]) -> bool {
     b[0] < r[2] && r[0] < b[2] && b[1] < r[3] && r[1] < b[3]
 }

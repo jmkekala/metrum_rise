@@ -6,8 +6,10 @@
 //! [`blocks_from_roads`] is a pure function of a road graph and its roadbed. It reads the outer
 //! chains and wall runs of every grounded piece, follows them corner to corner into loops, puts
 //! them on the millimetre lattice, thins them, and gives out one [`RoadBlock`] per closed block
-//! and per part of large land, with edge kinds, street sides, dead-end marks and stable keys.
-//! Nothing in the running game calls it yet, and it keeps nothing between calls.
+//! with edge kinds, street sides, dead-end marks and stable keys; it keeps nothing between
+//! calls. Since round U4 (section 20.32) it makes no block of large land: open land has no block
+//! until it is zoned, and the book's zoned blocks are made from the curb (`zoned`), large land's
+//! rule per cell serving only rule 7's fall-back.
 //!
 //! The steps and their files:
 //!
@@ -17,12 +19,13 @@
 //! 3. `closed`: a closed block from its ring and the island loops inside it; `keys`: sides'
 //!    and blocks' keys (section 3.9).
 //! 4. `curb`: large land's curb by place, the chains inside one world cell cut at the cell's
-//!    lines and thinned; `large`: large land per world cell, with `overlay` (section 3.5).
+//!    lines and thinned; `large`: large land's rule per world cell, with `overlay` (section
+//!    3.5), read by rule 7's fall-back of zoned blocks (`zoned`) and, whole, by tests only.
 //! 5. `holes`: land that goes round road land, cut along a line through each hole (section
 //!    3.6), for closed blocks and large land alike.
 //!
-//! 6. `store`: the blocks kept between edits and brought up to date by working only the land
-//!    an edit touches (section 3.11). Called by its tests and its benchmark only.
+//! 6. `store`: the closed blocks and the curb kept between edits and brought up to date by
+//!    working only the land an edit touches (section 3.11); the parcel book holds one.
 //! 7. `reach`: what the split is given for a block (section 3.10): a deep closed block under
 //!    the box split is trimmed to its streets' reach ([`split_input`], [`split_road_block`]).
 //!    A function of one block; the blocks themselves and the store do not change for it.
@@ -69,7 +72,7 @@ pub use open_curb::{OpenSide, OpenStreet};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{
     CurbCopy, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
-    ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
+    ZonedClass, ZonedCounters, ZonedEdit, ZonedReach, ZonedWindow,
 };
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.
@@ -261,15 +264,30 @@ pub fn blocks_from_roads(
     blocks_of_chains(&gathered, world, defects)
 }
 
-// Everything after the chains are read: loops, thinning, closed blocks, large land. The result
-// does not depend on the order of `gathered.chains`.
+// Everything after the chains are read: loops, thinning, closed blocks. The result does not
+// depend on the order of `gathered.chains`. Large land is made by no one here since round U4
+// (section 20.32): open land has no block until it is zoned, and the book's zoned blocks are
+// made by the window rule from the store's curb.
 fn blocks_of_chains(
     gathered: &chains::Gathered,
     world: &WorldFrame,
     mut defects: Vec<Defect>,
 ) -> RoadBlocks {
     let traced = loops::trace(gathered, world, &mut defects);
+    let blocks = closed_of(&traced, gathered, world, &mut defects);
+    let made = in_order(blocks, defects);
+    #[cfg(test)]
+    tests::record_products(&made);
+    made
+}
 
+// The closed blocks of the traced loops, in parallel; their defects appended to `defects`.
+fn closed_of(
+    traced: &loops::Traced,
+    gathered: &chains::Gathered,
+    world: &WorldFrame,
+    defects: &mut Vec<Defect>,
+) -> Vec<RoadBlock> {
     let closed: Vec<(Vec<RoadBlock>, Vec<Defect>)> = crate::thread_pools::install(|| {
         traced
             .loops
@@ -288,12 +306,38 @@ fn blocks_of_chains(
         blocks.extend(made);
         defects.extend(faults);
     }
+    blocks
+}
 
+/// Test only: [`blocks_from_roads`] with the blocks of large land of every world cell besides,
+/// as the store made them before round U4 (`docs/parcels.md` section 3.5): the reference that
+/// large land's rule, which rule 7's fall-back of zoned blocks reads per cell, is held to by its
+/// tests. Nothing in the game makes these blocks.
+#[cfg(test)]
+pub(crate) fn blocks_with_large_land(
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    world: &WorldFrame,
+) -> RoadBlocks {
+    let mut defects = Vec::new();
+    let gathered = chains::gather(graph, roadbed, &mut defects);
+    blocks_of_chains_with_large_land(&gathered, world, defects)
+}
+
+// Test only: [`blocks_of_chains`] with the blocks of large land besides
+// ([`blocks_with_large_land`]).
+#[cfg(test)]
+fn blocks_of_chains_with_large_land(
+    gathered: &chains::Gathered,
+    world: &WorldFrame,
+    mut defects: Vec<Defect>,
+) -> RoadBlocks {
+    let traced = loops::trace(gathered, world, &mut defects);
+    let mut blocks = closed_of(&traced, gathered, world, &mut defects);
     let (large, large_defects) = large::large_land(&traced, gathered, world);
     blocks.extend(large);
     defects.extend(large_defects);
     let made = in_order(blocks, defects);
-    #[cfg(test)]
     tests::record_products(&made);
     made
 }

@@ -250,6 +250,7 @@ fn the_book_follows_every_road_edit_of_the_game() {
     for (name, edit) in edits() {
         core.parcels.hooks.changed.clear();
         let counters = core.parcels.counters();
+        let curbs_made = core.parcels.store().counters().curbs_made;
         edit(&mut core);
         check(&mut core, name);
         let after = from_nothing(&core);
@@ -263,7 +264,13 @@ fn the_book_follows_every_road_edit_of_the_game() {
         if now.jobs + now.updates_in_place == counters.jobs + counters.updates_in_place + 1 {
             assert_eq!(got, want, "{name}: changed keys");
         }
-        assert!(!want.is_empty(), "{name}: the edit changes blocks");
+        // an edit on open land changes its curb, not a block: the store makes no block of open
+        // land since round U4 (`docs/parcels.md` 20.32)
+        let curb_changed = core.parcels.store().counters().curbs_made > curbs_made;
+        assert!(
+            !want.is_empty() || curb_changed,
+            "{name}: the edit changes blocks or open land's curb"
+        );
         before = after;
     }
 
@@ -619,7 +626,7 @@ fn parcel_book_record_on_the_benchmark_city() {
                     "in_place_ms": adopted.in_place_ms,
                     "pieces_read": did.pieces_read - counters.pieces_read,
                     "closed_made": did.closed_made - counters.closed_made,
-                    "cells_made": did.cells_made - counters.cells_made,
+                    "cells_marked": did.cells_marked - counters.cells_marked,
                     "changed_keys": core.parcels.store().changed_keys().len()})
             );
             core.adopt_pending_cell_lots();

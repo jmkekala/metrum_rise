@@ -422,14 +422,14 @@ fn blocks_on(layout: &mut Layout, world: &WorldFrame, threads: usize) -> RoadBlo
         .num_threads(threads)
         .build()
         .expect("a worker pool")
-        .install(|| blocks_from_roads(&layout.graph, &roadbed, world))
+        .install(|| blocks_with_large_land(&layout.graph, &roadbed, world))
 }
 
 // The same blocks from chains in eight shuffled orders, and on one worker and on eight.
 pub(super) fn assert_order_free(layout: &mut Layout, world: &WorldFrame, seed: u64) -> RoadBlocks {
     finalize(&mut layout.graph);
     let roadbed = compiled(&layout.graph);
-    let want = blocks_from_roads(&layout.graph, &roadbed, world);
+    let want = blocks_with_large_land(&layout.graph, &roadbed, world);
     check(&want);
     let mut defects = Vec::new();
     let mut gathered = super::super::chains::gather(&layout.graph, &roadbed, &mut defects);
@@ -439,7 +439,7 @@ pub(super) fn assert_order_free(layout: &mut Layout, world: &WorldFrame, seed: u
         for i in (1..gathered.chains.len()).rev() {
             gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
         }
-        let got = super::super::blocks_of_chains(&gathered, world, Vec::new());
+        let got = super::super::blocks_of_chains_with_large_land(&gathered, world, Vec::new());
         assert_eq!(got, want);
     }
     assert_eq!(blocks_on(layout, world, 1), want);

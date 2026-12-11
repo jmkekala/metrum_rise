@@ -374,19 +374,32 @@ fn book_summary(core: &SimCore) -> Value {
             free.insert(name, (n + 1).into());
         }
     }
-    // every block's chunk: the store's (its large land carries keep-empty curb lines) and the
-    // zoned blocks of open land (round U2b)
+    // every block's chunk: the store's closed blocks and the zoned blocks of open land (round
+    // U2b), and the chunks round each keep-empty line, which draw open land's keep-empty curb
+    // (round U4: a piece is drawn by the chunk of its start, within `T` of its line)
     let blocks = book.store().road_blocks().blocks;
     let open = book.open_blocks().iter().map(|(_, e)| &e.block);
+    let chunk = |mm: i64| mm.div_euclid(512_000) as i32;
     let mut chunks: Vec<[i32; 2]> = (blocks.iter().chain(open))
         .map(|b| {
             let p = b.input.outline[0];
-            [
-                (p[0] + b.origin[0]).div_euclid(512_000) as i32,
-                (p[1] + b.origin[1]).div_euclid(512_000) as i32,
-            ]
+            [chunk(p[0] + b.origin[0]), chunk(p[1] + b.origin[1])]
         })
         .collect();
+    let t = crate::simulation::parcels::frontage::LINE_TOLERANCE_MM;
+    for line in book.lines().iter() {
+        if line.value != LineValue::KeepEmpty {
+            continue;
+        }
+        let (xs, zs) = (line.points.iter().map(|p| p[0]), line.points.iter().map(|p| p[1]));
+        let (x0, x1) = (xs.clone().min().unwrap_or(0) - t, xs.max().unwrap_or(0) + t);
+        let (z0, z1) = (zs.clone().min().unwrap_or(0) - t, zs.max().unwrap_or(0) + t);
+        for i in chunk(x0)..=chunk(x1) {
+            for j in chunk(z0)..=chunk(z1) {
+                chunks.push([i, j]);
+            }
+        }
+    }
     chunks.sort_unstable();
     chunks.dedup();
     let mut parcels = ChunkParcels::default();
