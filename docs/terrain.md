@@ -1589,6 +1589,37 @@ tiers and out-of-band garden batches; 1 and 8 workers and the town built twice e
 removal and undo, a player's old apple tree planted and cut, a street's removal and undo, each
 changed product's owner patch revision moved). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.
 
+**Timed (round TM1, 2026-12-11, level F, after rounds V41a, V41c and V41b landed).** The stream
+frame benchmark on the 30k benchmark city (its save, nothing painted, so its forest and yards
+and no garden), the default matrix, gamescope headless, throwaway profiles, one boot, the machine
+otherwise idle: `parcel` at `eb766bdbd`'s release library (SHA-256 `38e40b59bdfbbccb`) and
+scripts against `0dfa79e38`'s, before V41c and V41b (library `2fc411d5684dd98d`, its
+`godot/scripts`), one C B B C series a row (06:26 to 06:31 uninstrumented, 06:31 to 06:37 with
+`--detail`), no noise chased:
+
+```bash
+tools/stream_benchmark.py series --input-label 30k --out "$ARTIFACTS" --save <populated_city_30000.sqlite> \
+    --ctl-library <control .so> --ctl-scripts <control godot/scripts> --library <branch .so>
+tools/stream_benchmark.py series --input-label 30kd --detail ...   # the same, the renderers' shares
+tools/stream_benchmark.py compare "$ARTIFACTS" 30k
+```
+
+Frame time: every phase's p50 level (within its same-binary spread, `pan_out` +0.1 ms on a 0.1
+spread); the maxima `worse` in four phases by `compare`'s test (`turn_out` 0.5 s 34 and 29 against
+25 and 25 ms, `pan_out` 14 and 12 against 8 and 10, `far_zoom_out` 26 and 25 against 23 and 19,
+`night_turn_back` 19 against 18), `better` in one (`far_to_ground` 14 and 15 against 24 and 42),
+level elsewhere. The vegetation renderer's own ms a frame (`--detail`, C1 C2 against B1 B2):
+level in 19 of 23 phases (0.03 on pans and zooms, 0.15 to 0.16 on the 1 s turns, 0.21 to 0.23 on
+the far zoom-out); 0.03 against 0.04 on `still`, 0.05 against 0.06 on `jump`, and 0.19, 0.19
+against 0.24, 0.23 on the 0.5 s `turn_out` and 0.17, 0.20 against 0.22, 0.23 on its
+`turn_back` (`turn_repeat` the other way: 0.19, 0.26 against 0.18, 0.18). The forest is level
+with the control within a few hundredths of a millisecond; the fast turns' entering patches
+show the one measurable rise, about 0.04 ms a frame. The branch's first rows failed on the
+worktree's import (the new garden textures not imported: five script errors in
+`tree_species.gd` and `vegetation.gd`); an isolated `--import` fixed it and both series ran
+again whole. Still owed: a rendered garden street from 30 m to 1,200 m (no fixture: the
+benchmark city has no painted town, and no timed pose looks along a garden street).
+
 ### Each tree hands over to its reduced level on its own distance (2026-09-30)
 
 A patch used to swap every near tree between the full and the reduced level at once, when the
