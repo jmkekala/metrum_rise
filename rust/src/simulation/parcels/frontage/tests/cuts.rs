@@ -58,8 +58,9 @@ fn checked(block: &RoadBlock, z: &BlockZoning) -> FrontageCut {
 // Example 2, the user's case: houses along the south street, shops along the east street, west
 // and north unzoned. Houses first: six parcels along the south curb, 40 m deep, the corner ones
 // with their curb returns; shops: the east band less the houses' claim, two parcels from
-// y = 45 m, the north one with its curb return. The strip along the east curb between the
-// houses' corner parcel and y = 45 m is in the houses' claim and in no parcel.
+// y = 45 m, the north one with its curb return. Since round U5 the houses' corner parcel at the
+// east street takes the strip along the east curb up to y = 45 m and follows the curb return (a
+// run's corner, section 7.3 step 2); before, it stopped 2.4 m short of that curb.
 #[test]
 fn the_users_case_by_coordinates() {
     let (block, lengths) = example_block();
@@ -86,7 +87,7 @@ fn the_users_case_by_coordinates() {
         boxes(&of_cut(&cut, LandUse::CommercialLow)),
         vec![[94.5, 45.0, 155.0, 69.3], [94.5, 69.3, 155.0, 115.0]]
     );
-    // the houses' corner parcels stop 2.4 m short of the next street's curb
+    // the houses' east corner parcel reaches the east street's curb
     let houses = of_cut(&cut, LandUse::ResidentialLow);
     let east_end = houses[5]
         .polygon
@@ -94,14 +95,14 @@ fn the_users_case_by_coordinates() {
         .filter(|p| p[1] > 7_000)
         .map(|p| p[0])
         .max();
-    assert_eq!(east_end.map(|x| (x + 50) / 100), Some(1_526));
+    assert_eq!(east_end.map(|x| (x + 50) / 100), Some(1_550));
     let in_any = |p: Point| {
         (cut.parcels.iter()).any(|q| {
             crate::simulation::parcels::geom::point_in_polygon(&q.polygon, p)
                 != crate::simulation::parcels::geom::Place::Outside
         })
     };
-    assert!(!in_any([154_000, 30_000]));
+    assert!(in_any([154_000, 30_000]));
     assert!(in_any([154_000, 50_000]));
     // every parcel's land use is its stretch's
     assert_eq!(

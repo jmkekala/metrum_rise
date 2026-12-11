@@ -150,7 +150,11 @@ type Piece = (u32, i64, i64);
 ///    millimetre (whole millimetres tested exactly, see `edge_interval`);
 /// 3. a line's pieces on one side are joined across gaps shorter than `T`;
 /// 4. at each place of a side the line of the greatest id that zones it gives the value; erase
-///    or no line: unzoned. Neighbouring pieces of one value are one piece.
+///    or no line: unzoned. Neighbouring pieces of one value are one piece;
+/// 5. a side's first piece that starts within the lattice rounding of the side's start (1 mm)
+///    starts there, and its last piece that ends within it of the side's end ends there (round
+///    U5, rule 5: a corner zoned on both its sides by one cut is never cut as a run's corner
+///    for a millimetre of unzoned curb, section 20.32).
 ///
 /// `O(e l log L)` for the `e` street edges and the `l` segments of the lines found, `L` the
 /// edges' rounded lengths (each pair's ends are found by halving), then `O(k log k)` for the
@@ -229,7 +233,26 @@ pub fn match_block(
             zoned.push((side, start, end, id, line.value));
         }
     }
-    resolve(&zoned, normal.sides().len())
+    let mut zoning = resolve(&zoned, normal.sides().len());
+    to_side_ends(&mut zoning, &side_lengths(normal));
+    zoning
+}
+
+// Step 5 of `match_block`: the pieces within the lattice rounding (1 mm) of their side's ends
+// taken to them. `O(s)` for the `s` sides.
+fn to_side_ends(zoning: &mut BlockZoning, lengths: &[i64]) {
+    for (list, &length) in zoning.sides.iter_mut().zip(lengths) {
+        if let Some(first) = list.first_mut()
+            && first.start <= 1
+        {
+            first.start = 0;
+        }
+        if let Some(last) = list.last_mut()
+            && last.end >= length - 1
+        {
+            last.end = length;
+        }
+    }
 }
 
 // The latest line wins: per side, the pieces between every two neighbouring ends take the value

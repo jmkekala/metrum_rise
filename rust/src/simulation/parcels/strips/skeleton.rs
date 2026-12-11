@@ -115,6 +115,9 @@ struct Wavefront<'a> {
     ridge_next: Vec<usize>,
     t: f64,
     tmax: f64,
+    // outline edges at which no standing wall is put (a run's open corner, section 7.3 step 2):
+    // a moving edge's end slides along them; empty, none
+    slides: &'a [bool],
 }
 
 impl Wavefront<'_> {
@@ -195,14 +198,18 @@ impl Wavefront<'_> {
 
     // A node between edges `a` and `b` at `pos`. Where a moving edge meets a standing edge at
     // an interior angle of the open-end angle or more (straight or reflex included), a standing
-    // wall square to the moving edge is put between them: two nodes.
+    // wall square to the moving edge is put between them: two nodes. Not where the standing
+    // edge is an outline edge flagged in `slides` and the outline turns left there (a curb
+    // return of a run's open corner, section 7.3 step 2): the node slides along it.
     fn make_node(&mut self, a: usize, b: usize, pos: F2, t: f64, pid: usize) -> (usize, usize) {
         let (wa, wb) = (self.ew[a], self.ew[b]);
         if (wa == 0.0) != (wb == 0.0) {
             let c = fcross(self.ed[a], self.ed[b]);
             let d = fdot(self.ed[a], self.ed[b]);
             let folded = d < 0.0 && fabs(c) < 1e-9;
-            if !folded && (c <= 0.0 || (d > 0.0 && c <= d * TAN_OPEN_END)) {
+            let standing = if wa == 0.0 { a } else { b };
+            let slides = c > 0.0 && self.slides.get(standing).copied().unwrap_or(false);
+            if !folded && !slides && (c <= 0.0 || (d > 0.0 && c <= d * TAN_OPEN_END)) {
                 let dir = if wb > 0.0 {
                     self.en[b]
                 } else {
@@ -807,8 +814,10 @@ impl Wavefront<'_> {
 }
 
 /// Grows the skeleton of the counter-clockwise outline `pts` into the empty mesh `m`.
-/// `moves[i]`: edge `i` moves into the land at speed 1; every other edge stands still. The
-/// growth stops at time (depth) `tmax`.
+/// `moves[i]`: edge `i` moves into the land at speed 1; every other edge stands still.
+/// `slides[i]` (empty: none): no standing wall is put at standing outline edge `i` where a
+/// moving edge meets it turning left (section 7.3, step 2: a run's open corner); one test per
+/// new node. The growth stops at time (depth) `tmax`.
 ///
 /// Returns the outline half-edge of every edge and the greatest depth of every edge's face.
 /// Mesh points `0..n` are the outline's vertices, exact.
@@ -816,6 +825,7 @@ pub(super) fn skeleton(
     m: &mut Mesh,
     pts: &[Point],
     moves: &[bool],
+    slides: &[bool],
     tmax: f64,
 ) -> Res<(Vec<usize>, Vec<f64>)> {
     let n = pts.len();
@@ -864,6 +874,7 @@ pub(super) fn skeleton(
         ridge_next: Vec::new(),
         t: 0.0,
         tmax,
+        slides,
     };
     for i in 0..n {
         let (a, b) = (fp(pts[i]), fp(pts[(i + 1) % n]));

@@ -678,9 +678,11 @@ fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&
         let polygon: Vec<Point> = (entry.cut.parcels[i].polygon.iter())
             .map(|q| [q[0] + o[0], q[1] + o[1]])
             .collect();
-        Some((key, block.clone(), entry.cut.land_use[i], polygon))
+        // a free parcel's lines run along its own cut's zoned curb only (round U5)
+        let own = entry.cut.own_frontage(i);
+        Some((key, block.clone(), entry.cut.land_use[i], polygon, own))
     });
-    let Some((key, block, land_use, polygon)) = found else {
+    let Some((key, block, land_use, polygon, own)) = found else {
         return (0, None);
     };
     let (LineValue::Land(chosen), Some(standing)) = (value, land_use) else {
@@ -692,9 +694,9 @@ fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&
     if chosen == standing {
         return (0, None);
     }
-    let lines: Vec<(LineValue, Vec<Point>)> = (frontage_parts(&block, key, &polygon).into_iter())
-        .map(|points| (value, points))
-        .collect();
+    let parts = frontage_parts(&block, key, &polygon, own.as_deref());
+    let lines: Vec<(LineValue, Vec<Point>)> =
+        parts.into_iter().map(|points| (value, points)).collect();
     if lines.is_empty() {
         return (0, None);
     }

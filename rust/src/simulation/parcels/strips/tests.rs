@@ -298,7 +298,7 @@ fn the_skeleton_of_a_square_meets_at_its_centre() {
     // four moving edges of a 40 m square meet at its centre after 20 m
     let square = [[0, 0], [40_000, 0], [40_000, 40_000], [0, 40_000]];
     let mut m = Mesh::default();
-    let (outline_he, depth) = skeleton(&mut m, &square, &[true; 4], 40_000.0).expect("grows");
+    let (outline_he, depth) = skeleton(&mut m, &square, &[true; 4], &[], 40_000.0).expect("grows");
     assert_eq!(depth, vec![20_000.0; 4]);
     let mut poly = Vec::new();
     for (e, &h) in outline_he.iter().enumerate() {
@@ -310,7 +310,7 @@ fn the_skeleton_of_a_square_meets_at_its_centre() {
     // a face of no edge
     let mut m = Mesh::default();
     let moves = [true, false, false, false];
-    let (outline_he, depth) = skeleton(&mut m, &square, &moves, 15_000.0).expect("grows");
+    let (outline_he, depth) = skeleton(&mut m, &square, &moves, &[], 15_000.0).expect("grows");
     assert_eq!(depth[0], 15_000.0);
     assert!(m.cycle_poly(outline_he[0], &square, &mut poly));
     assert_eq!(
@@ -322,7 +322,7 @@ fn the_skeleton_of_a_square_meets_at_its_centre() {
     let mut m = Mesh::default();
     let spiked = [[0, 0], [40_000, 0], [40_000, 0], [0, 40_000]];
     assert_eq!(
-        skeleton(&mut m, &spiked, &[true; 4], 40_000.0).err(),
+        skeleton(&mut m, &spiked, &[true; 4], &[], 40_000.0).err(),
         Some(SkeletonFault::EdgeWithoutLength)
     );
 }
@@ -843,7 +843,7 @@ pub(in crate::simulation::parcels) fn skeleton_walls(
         })
         .collect();
     let mut m = Mesh::with_room(3 * n + 32, 8 * n + 64);
-    if skeleton(&mut m, pts, &moves, to_f64(profile.depth)).is_err() {
+    if skeleton(&mut m, pts, &moves, &[], to_f64(profile.depth)).is_err() {
         return Vec::new();
     }
     let mut out = Vec::new();

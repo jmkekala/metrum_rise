@@ -3866,6 +3866,21 @@ Integers only.
      both sides.
    - Land not swept when the growth stops (beyond the profile depth, or reached by no street) is
      unbuilt.
+   - *A run's corner* (round U5, by the user's order of 2026-12-11; section 20.32, "As built:
+     round U5"). In a cut's copy of a block zoned by frontage ([20.3](#203-the-cut), step 2.1),
+     a run of curb returns with a live street edge on one side and unzoned curb (a land edge the
+     copy marks as curb its cut does not zone) on the other does not move: it stands still. The
+     corner is *open* when the outline turns left from the edge before the run to the edge
+     after it by more than 45 degrees (integers: `cross > 0` and `dot <= 0` or `cross > dot`),
+     that is when the two streets meet at under 135 degrees. At an open corner no standing wall
+     is put between a moving edge and one of these returns where the outline turns left: the
+     street edge's end slides round the returns and then along the unzoned curb by the rule
+     above (it slides there under 135 degrees). At a closed corner the rule above puts the wall
+     at the street edge's own end, square to it. So the corner parcel takes the land along the
+     side street up to its curb and its outline follows the back of the sidewalk round the
+     return. Nothing else changes, and a block with no unzoned curb (every block the old zoning
+     and the block gesture give, and every cut zoned on both sides of its corners) is cut byte
+     for byte as before.
 3. **Shallow blocks.** A live street edge gives up when its whole face is shallower than half the
    shallow-block limit and its face touches the face of an edge of another, outranking side whose
    direction differs from its own by more than 150 degrees (exact: dot product negative and
@@ -4008,7 +4023,11 @@ A different skeleton would give other parcels, never an unchecked one.
   prototype's platform computed it (`0.9999999999999999`, one unit in the last place under 1):
   a standing wall is put where the two edges run straight on or turn right, or turn left with a
   positive dot product of their directions and a cross product of at most that constant times
-  the dot product.
+  the dot product. Not where the standing edge is a curb return of a run's open corner (7.3,
+  step 2) and the two edges turn left (cross product positive): the growth is given those
+  returns as outline edges at which no wall is put (round U5; none for a block without unzoned
+  curb, so its growth is unchanged), and the node slides along the return. One test per new
+  node.
 - The faces are kept as a half-edge mesh from the start, linked at the events; no polygon is
   assembled from coordinates.
 - The run fails, and the block gets no parcels, on an edge without length, a fold at an outline
@@ -10643,6 +10662,17 @@ medium and high too.
       (`large.rs`, `street_shapes`, lays one only where the curb goes on in a land edge of the
       block itself). Since round S1 (fix E) a band of the copy's land out of reach thinner than
       the cut's building depth is land of the root, as 3.10 has it; so it is in the claim too.
+      *A run's corner* (round U5, rules 1 to 3 of 20.32's "Design: the corner parcel"; the
+      strips' side is 7.3 step 2): a run of curb returns with a street edge of the copy on one
+      side and unzoned curb on the other lays no shapes of its own (before round U5 it laid its
+      aprons cut to its one street's strip, the notch of 20.32). Where the outline turns left
+      from the street edge to the unzoned curb's first edge past the returns by more than 45
+      degrees (the streets meet at under 135 degrees), the street edge's apron is produced
+      through the corner and cut at that edge's line, a crossing rounded to the road's side so
+      the land reaches the curb once the block cuts it (`reach.rs`, `produced_to_line`);
+      otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
+      Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
+      side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
    3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
