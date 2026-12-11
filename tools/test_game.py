@@ -259,6 +259,30 @@ class ChainTests(Temp):
         self.assertEqual([s["state"] for s in record["steps"]], ["failed", "not run"])
         self.assertIn("FileNotFoundError", record["steps"][0]["note"])
 
+    def test_a_stop_while_a_step_starts_still_stops_its_children(self):
+        # The stop arrives inside the start itself, before the runner knows the step's group:
+        # the runner holds it and stops the group once it does.
+        started, real = [], subprocess.Popen
+
+        def popen_then_stop(*args, **kwargs):
+            child = real(*args, **kwargs)
+            started.append(child.pid)
+            os.kill(os.getpid(), 15)
+            return child
+        chain = self.chain([{"kind": "cmd", "cmd": "sleep 60"}, {"kind": "cmd", "cmd": "true"}])
+        game.subprocess.Popen = popen_then_stop
+        try:
+            status, record = chain.run()
+        finally:
+            game.subprocess.Popen = real
+        self.assertEqual(status, game.FAIL)
+        self.assertEqual([s["state"] for s in record["steps"]], ["killed", "not run"])
+        self.assertEqual(len(started), 1)
+        deadline = time.monotonic() + 5
+        while game.pid_alive(started[0]) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(game.pid_alive(started[0]))
+
     def test_a_stopped_chain_stops_its_steps_children(self):
         file = self.round / "k.json"
         file.write_text(json.dumps({"v": 1, "steps": [

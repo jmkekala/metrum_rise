@@ -1720,6 +1720,10 @@ class Chain:
         for step in self.steps:
             step.plan()  # every step is checked before the first runs
         self.status_path = self.dir / "status.json"
+        # The stop signal seen by `run`, and whether a step is being started: a stop that
+        # comes then is held until the step's process group is known (`run_step`).
+        self._stop = {"signal": None}
+        self._spawning = False
 
     def log(self, step):
         return self.dir / f"{step.index:02d}-{step.name}.log"
@@ -1739,11 +1743,12 @@ class Chain:
                              "exit": None, "seconds": None, "log": str(self.log(s)), "note": ""} for s in self.steps]}
         self.save(status)
         started, final = time.monotonic(), OK
-        stop = {"signal": None}
+        stop = self._stop = {"signal": None}
 
         def on_signal(number, frame):
             stop["signal"] = number
-            raise KeyboardInterrupt
+            if not self._spawning:
+                raise KeyboardInterrupt
         previous = signal.signal(signal.SIGTERM, on_signal)
         try:
             for step in self.steps[first:]:
@@ -1799,11 +1804,23 @@ class Chain:
                     out.flush()
                     # Its own process group, so a stopped chain stops the whole step (a gate's
                     # cargo and Godot children too), not only flock.
-                    child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
-                                             stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+                    # A stop that comes while the step starts is held (the handler only
+                    # records it) and raised inside the `try` below: raised here, between the
+                    # start and the `try`, it would leave the step's group running.
+                    self._spawning = True
+                    try:
+                        child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
+                                                 stdout=out, stderr=subprocess.STDOUT,
+                                                 start_new_session=True)
+                    except BaseException:
+                        self._spawning = False
+                        raise
                     # A stop from here on stops the step's group: the signal can come while
                     # the status is saved, before the wait.
                     try:
+                        self._spawning = False
+                        if self._stop["signal"] is not None:
+                            raise KeyboardInterrupt
                         entry["child"] = child.pid
                         self.save(status)
                         code = child.wait()
