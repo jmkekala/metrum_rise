@@ -10595,6 +10595,8 @@ counter or a point off the world. Nothing derived is saved.
 ([19.4](#194-free-parcels-as-a-cache), [19.5](#195-ids-keys-and-seeds)); a free parcel's key stays
 `free_parcel_key(block key, polygon)` (`book/free.rs`). A block with no zoned land use has no
 entry. What the block maker gives is unchanged.
+*A design for the user's decision (round SU1, 2026-12-11, not built) makes the zoned land the
+block on open land: [20.32](#2032-design-the-zoned-land-as-the-block-parcel-39).*
 
 **A cut** is a profile in force; land uses whose profiles in force are equal share it
 (`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
@@ -15235,6 +15237,383 @@ included; all of a corner's land or none; the seams of 4 and 3 mm; the crossing 
 leaning back into `Q` taken with the corner; `JOIN_MM` 20 mm; the snap reach 5 m. Seen and not
 changed: where the corner street is shorter than the reach the corner's land is shallow and the
 far cell's block wraps behind it (the town of 2026-12-09).
+
+### 20.32 Design: the zoned land as the block (PARCEL-39)
+
+**Status (round SU1, 2026-12-11, branch `stretch-unit-design`): designed, not built, for the
+user's decision.** No game source is changed by this round. The evidence is a scratch experiment
+on the user's two towns (under "Evidence"); its drawings are in `$ARTIFACTS/su1/`. The rules
+below are a proposal until the user accepts them; sections 3.5, 20.3 and 20.31 describe the
+game.
+
+**What was asked.** The user painted a town by hand, stretch by stretch (2026-12-11): the
+parcels beside a junction came out shorter than the rest and with gaps, though nothing stood
+near them. The user's question: "why does these limit matter with the frontage tool? i mean the
+player is in control of what is going to be parceled?", and whether the skeleton is the best
+method for stretches marked by hand. Round CL2 ([20.31](#2031-as-built-round-cl2)) patched the
+corner that the user showed. This round asks whether the model is right: a stretch on open land
+should give plain, full-depth parcels along its whole length, shaped by nothing the player
+cannot see.
+
+**What shapes a painted parcel today that the player cannot see.**
+
+1. *World cell lines.* Large land is made per 512 m world cell ([3.5](#35-large-land)), so a
+   block of large land ends at a cell line (decisions 24, 39 and 41 of 3.14). A parcel never
+   spans a line: along a straight street a parcel side falls on it, and the parcel beside it has
+   the width that was left.
+2. *Unzoned streets.* A block of large land is the reach of every street of its cell, zoned or
+   not. Across a line, land belongs to the cell whose own aprons reach it (decision 39), so an
+   unpainted side street of the next cell takes land from a painted stretch. Decision 51 (round
+   CL2) gives a corner's land back, unless a third street reaches it.
+3. *Nothing else.* In a closed block, and inside one cell's block, the cut of
+   [20.3](#203-the-cut) reads only the zoned curb, the road land and the built parcels.
+
+So the fault is in what a block of open land is. It is not in the cut of 20.3 and not in the two
+methods.
+
+**The models weighed.**
+
+| Model | The unit of land | In short |
+| --- | --- | --- |
+| Today, with round CL2 | A block of the store: a closed block, or one world cell's part of large land. | A stretch marks which part of a block made beforehand is parcelled. |
+| A, every run alone | One cut's run on one street side: its curb, back to its depth, square ends. | Runs are cut one by one in a fixed order (the cut, then the longer run, then the line's id); an earlier run takes shared land whole. |
+| B, a block per street side | Each street side of open land owns the land nearer to it than to another side, made before zoning, with no cell lines. | A stretch marks a part of its side's block. |
+| **C, the zoned land is the block (recommended)** | On open land: the land within the reach of the *zoned* curb, less road land, in connected pieces. Closed blocks as today. | The cut of 20.3 runs on that land unchanged. |
+
+B was not cut on the towns; it is rejected on its rules. It answers the cell lines but not the
+user's point: an unzoned street 70 m behind a painted stretch still owns its half of the land
+between them, and an unzoned street at a corner still owns its half of the corner, so parcels
+are cut short by land where nothing is. It also needs a border between sides that is a curve or
+a new rule (the "nearest street" option that decision 39 set aside), and a side has no bounded
+length.
+
+**Model C: the rules.**
+
+1. *Closed blocks are as today.* The store makes them and 20.3 cuts them. In a closed block the
+   cut already reads only zoned curb, so nothing unseen shapes it; nothing in this section
+   changes its parcels or its pinned results.
+2. *Open land has no blocks before it is zoned.* Open land is all land in no closed block. The
+   block maker keeps what it has today below the blocks: the curb runs of each world cell, cut
+   at cell lines and thinned per cell ([3.3](#33-the-lattice-and-the-curb-as-sampled), decision
+   24), the road land, and the keys of street sides at nodes
+   ([3.9](#39-street-sides-dead-ends-and-keys)). It no longer lays aprons along unzoned curb,
+   parts land between cells, or keeps blocks of large land.
+3. *The zoned curb.* A frontage line is matched to the curb of open land by the rule of
+   [20.2](#202-the-model-what-is-stored), unchanged (`T` = 4 m, 45 degrees, gaps under `T`
+   joined, the greatest id gives the value). A side of open land is a curb run from node to node
+   by 3.9. It runs through cell lines: the vertex the curb has on a line is a vertex like any
+   other.
+4. *The zoned land.* For every piece of curb zoned with a land use, the shape of 3.5 step 2 at
+   the reach (60.5 m, one value for every land use, as today's aprons): the edge's rectangle on
+   the land side and the fill where the curb turns outward between two zoned edges. At the end
+   of a run the shape ends square to the curb (decision 1 of 20.1; 20.3 step 2.2 has the same at
+   unzoned curb). Where a run reaches its side's end at a curb return, the return's shapes and
+   the last edge's shape produced through the corner up to the next street's curb (the claim's
+   shape of 20.3 step 2.3). A road end in open land gives no land round its cap (decision 4 of
+   3.14). Keep empty and erase give no land. Every built parcel and taken land of open land is
+   zoned land with its own polygon, so a building always lies in a block.
+5. *Less road land.* The union of 4 less the road land of the cells it touches, by the integer
+   overlay with the settings the block maker pins, with the seam of 3.5.
+6. *The connected parts are the zoned blocks.* A part that has no zoned curb and no built parcel
+   on its outline (land across another road) is dropped. Edge kinds as today: every curb edge on
+   the outline is a street edge, zoned or not; the rest are curb returns and land edges. Sides
+   and keys by 3.9: a side's end at a node takes the node's key; a side that ends where the
+   zoned land ends takes the key `mix(mix(x) ^ y)` of that point in world millimetres. No side
+   end has a cell line's key.
+7. *The bound.* A zoned block whose box is at most 1,024 m on both axes is made whole. A larger
+   one is parted at world cell lines by today's rule of 3.5 (decisions 39, 41 and 51), read with
+   the zoned curb only. This is the one place a cell line can still show: in a single connected
+   zoning longer than a kilometre.
+8. *The cut* is 20.3 on a zoned block, word for word: the curb split at the runs' ends, a copy
+   per cut, the fixed order houses, city, shops, industry, claims and seams, built parcels.
+9. *Determinism.* The land is a function of the roads, the set of zoned intervals and the built
+   parcels. It does not read the order the lines were drawn in, but for 20.2's rule that the
+   greatest id gives the value where lines overlap. All of 4 to 7 is integer work on the
+   lattice; the overlay gives the same output whatever the order of its inputs (the order test
+   of 3.14).
+
+**What a stretch owns.**
+
+| Where | The land | Taken from it |
+| --- | --- | --- |
+| A straight street | The rectangle from its curb back 60.5 m, between square ends. Houses stop at 40 m; the land behind them is in no parcel (decision 8 of 20.1). | Road land; built parcels hold theirs; an earlier cut's claim. |
+| The inside of a bend | The union of the edges' rectangles: the land narrows to the rear, and so do the parcels. | The same. |
+| The outside of a bend | The rectangles and the fills between them: the land widens to the rear. The strips leave their known remainder in the fan (unchanged; in both towns' drawings). | The same. |
+| Round a street corner | Both streets' land and the corner between them: one block. | The same. |
+| A stretch that ends at a corner | Its land produced through the corner to the next street's curb. The parcel itself still ends square today (the strip of about 2 m; under "Stretches that meet"). | The same. |
+| A dead end's cap | In a closed block the dead-end side, as today. In open land nothing round a road's end (decision 4 of 3.14); the two sides' lands are two blocks. | The same. |
+| Past a junction's mouth | On the far side of a T the side runs on and so does the land. On the near side the side street's road land parts it; the parts are one block only where they join behind a stub shorter than the reach. | The same. |
+| Across a world cell line | Nothing happens at the line. | The same. |
+
+**Stretches that meet.** "Order" asks whether the result depends on the order of painting.
+
+| Case | Options | Order | Recommended |
+| --- | --- | --- | --- |
+| End to end, one cut | (a) one run, cut together, as today (20.14) | No | (a). |
+| End to end, two cuts | (a) the fixed order of 20.3: the earlier cut's claim ends square at the shared point, the later takes the rest behind a 5 mm seam: one shared edge, no overlap. (b) The paint order: the first painted keeps its land, or the last takes it. | (a) no. (b) yes: a recolouring or a repaint makes a new line with a new id, so painting the same thing again would move the neighbours' parcels; that breaks decision 5 of 20.1 ("nothing moves"). Undo, redo and a load would be exact (ids are saved) but the result would hang on history. | (a). |
+| A corner from two streets, one cut | (a) one block, as a closed block's corner today: the strips meet on the skeleton's line, the box split cuts one root round the corner. | No | (a). |
+| A corner from two streets, two cuts | (a) the earlier cut takes the corner (the user's answer 3 of 2026-12-07). (b) The paint order. | As above | (a). |
+| The strip of about 2 m at a corner | (a) kept, as accepted on 2026-12-07 (20.13, risk 2). (b) The corner parcel takes it. No choice of land removes it: the box split's land ends square at unzoned curb and the strips put a wall at the return's end, so (b) is a change beside the frozen split: the land of a run at its side's end is produced through the corner for both methods, and the strips join the strip to their last parcel when the joined polygon passes the parcel tests. | No | (b), as its own round after the model; the user's decision. |
+| Back to back in land shallower than two depths, one cut | (a) one block: the skeleton's rear on the middle line; one root for the box split. (b) Each run alone (model A): the first takes its depth, the second the rest or nothing. | (a) no. (b) by the runs' order. | (a). It is what model A fails (below). |
+| Back to back, two cuts | (a) the earlier cut takes its depth, the later the rest; too shallow a rest gives no parcels and the cut's record says so (`NoParcels::TooSmall`), seen in the live preview. | No | (a). |
+| A stretch painted over another's free parcels | On the same curb the greatest id gives the value and the run is cut again (20.2). From another street, with shared land: one cut, the rows are cut together; two cuts, the fixed order decides. (b) Standing free parcels hold. | (a) no. (b) yes. | (a): free parcels are previews until built. |
+| Beside built parcels | A built parcel never moves and holds its land against every cut ([section 9](#9-built-parcels)). | No | As today. |
+
+**The methods on such land.**
+
+*Houses: the skeleton against a plain band sliced square to the street.* On one straight stretch
+they are the same parcels: the strips end at walls square to the curb and their sides are square
+to it (20.3, example 1). They differ where bands meet:
+
+| Place | Plain slices | The skeleton (as built) |
+| --- | --- | --- |
+| A corner | Two bands overlap in a square of 40 x 40 m. A rule must give it to one row; the other starts 40 m in. | The corner is parted on the line between the two streets; each street keeps a corner parcel. |
+| Back to back, under 80 m | The bands overlap in the middle. A rule must part them: the middle line. | The rear falls on the middle line. |
+| The inside of a bend | Square slices cross at the rear and must be trimmed against each other. | Trimmed by construction. |
+| The outside of a bend | Slices leave wedges between them. | The same remainder in the fan. |
+| Cost | Under half of a strips cut would go. A strips cut is 81 us for a mean city block and 0.5 ms for a town block with bends (the timed session of 2026-12-09, 3.15); the skeleton is 44 to 51 % of it. The saving is tens to hundreds of microseconds a block, on a worker, never in a frame. | As recorded. Its square growth with the outline's vertices (`fill_cands`) is why rule 7 bounds a block. |
+
+Each rule the plain slices need is what the skeleton already computes. A slicer would be a third
+method to freeze, pin and keep exact, for parcels that differ only where it needs those rules.
+**Recommended: keep the skeleton.** The user's short parcel came from the land, not from the
+method: with the same skeleton on model C's land the row at the junction is even (drawing 2).
+
+*Shops and industry: the box split on a band.* On a band of 60.5 m the box split cuts square to
+the street at its hashed places: a row of full-depth parcels (drawings 1 and 3). It never cuts a
+front from a back: a piece with less than the least frontage is refused (8.5). Round a corner it
+cuts one root, and corner parcels can be L-shaped within the tests. A row rule (slices like the
+houses', wider) would give the same row on a straight band and would need the corner and
+back-to-back rules again. **Recommended: keep the box split; no row rule.**
+
+*Depths.* 40 m for houses and 60.5 m for the others stand. Decision 7 of 20.1 (the player sets
+the depth later) fits this model better than today's: a line's own depth replaces the reach in
+rule 4 for that line's curb, and nothing else changes.
+
+**What stays of the blocks.** Closed blocks stay whole, with the click that zones every side of
+one. Large land stays only as rule 7's fall-back. On open land the click has no block the player
+can see; proposed: it zones the one street side under the pointer, from node to node, the side
+the hover shows (a decision for the user, below).
+
+| Reader of a block of large land today | Needs in model C |
+| --- | --- |
+| The store's entries per cell, `curb_by_cell`, `blocks_in_chunk` (`blocks/store.rs`) | The curb and road land per cell: kept. The blocks: neither, but in rule 7's fall-back. |
+| Keys: `large_block_key`, a side end on a line (`blocks/keys.rs`) | Neither, but in the fall-back. A zoned block's key is the fold of its sides' end keys, as a closed block's. |
+| The paint's `block_at`, the run, the drag, the hover (`nodes/sim/paint/`), `blocks_meeting` | The curb side under the pointer (the store's curb and node keys); no block. |
+| The Block fill (`book/lines/fill.rs`) | The closed block; on open land the street side. |
+| The free cache (`book/free.rs`: `with_built`, `plot_for`, `joined_pieces`) | The zoned block, in the same entry. |
+| Growth's indices and plot order (`placement/parcel_slot/growth.rs`, round NP2) | The zoned block: "a block's joined plots in one order" reads the same with the zoned block as the block. |
+| Lot verdicts and causes (`lot_verdicts.rs`) | The zoned block. |
+| The plot's and the yard's border (`parcels/plot/border.rs`, `vegetation_api/yard_border.rs`) | The zoned block's outline and neighbours. |
+| The vegetation's paint record (`vegetation_api/paint_record.rs`) | The derived raster of parcels: unchanged. |
+| The outlines, the mask and the land in no parcel (`render/paint_mask.rs`, `paint_mask/rest.rs`) | The zoned block: its land less its parcels. |
+| The street scene (`core/street_scene.rs`) | The zoned block. |
+| The joined plots' tree nodes | The zoned block's cut, unchanged. |
+| The query (`game_cli/query/parcels.rs`), the stage tool | The zoned blocks; `--all-blocks` lists closed blocks and the fall-back's. |
+| The save's `parcel_blocks` (`save/parcels.rs`) | The zoned block's key (below). |
+
+**Identity, saves, undo.**
+
+- *A built parcel* never moves and keeps its id; nothing changes.
+- *A free parcel's key* on open land is `free_parcel_key` of one constant for zoned open land
+  and the parcel's polygon in world millimetres, not of the block's key: a zoned block's key
+  changes when a stroke joins more land to it, and a parcel that did not change must keep its
+  key (the supply owners, pending spawns and the applicant seed hang on it). In a closed block
+  the key is as today.
+- *Hashed places.* A run's end key comes from its world point (rule 6), and a box-split root's
+  key from the end keys of its runs, so a run cut again with the same land and the same ends
+  gives the same parcels whatever else joined its block.
+- *A joined plot's key* is that of its polygon (19.5), and round NP2 names it by its parcels'
+  keys: the same rule as a free parcel's.
+- *The growth scan's caches* are keyed by free keys and block entries: they fall with the entry
+  that is cut again, as today.
+- *The release count* (`parcel_blocks`) stays per block key. A stroke that changes a zoned
+  block's sides forgets its count, so the land may draw the first asset again: cosmetic, and the
+  same as a road edit that gives a block new keys today.
+- *The save.* `parcel_lines`, `parcel_built`, `parcel_state` and `parcel_supply_owners` keep
+  their form; no table and no column changes, so the save version need not move. A save of today
+  loads into the new model with no migration branch: lines and built parcels are read as they
+  are, and free parcels are derived on load. What breaks: free parcels of open land are cut on
+  new land, so their keys differ; supply owners and pending spawns that name such a key are
+  dropped as for any parcel cut again; release counts of large-land blocks are forgotten.
+- *Undo.* No road edit writes zoning and no zoning edit writes roads, as today. A zoning step's
+  journal is the lines it changed; the blocks follow from the lines. Nothing new is journalled.
+
+**Cost and locality.**
+
+- *The cache entry* is today's: one entry per block with its `RoadBlock`, its zoning, its cut and
+  its free keys. A zoned block is listed in the book's 512 m cell index by its box, as the lines
+  and the built parcels are. No new spatial structure: the curb is found per cell in the store,
+  the lines and built parcels through the book's cell index. The tool's question "which curb
+  is under the pointer" reads the store's curb of the pointer's cell and its neighbours, where
+  `block_at` reads that cell's blocks today.
+- *A paint stroke.* The cells under the new line's box, grown by the reach, give the lines and
+  built parcels near it; the zoned blocks whose boxes it touches are dropped and made again with
+  it. Work: `O(L)` box tests for the `L` lines of those blocks, an overlay of `O(v log v)` for
+  the `v` vertices of their shapes and the road land of the cells touched, and the cut of 20.3
+  on each block made, `O(n^2)` in its outline's vertices (the bounds' standing in 13.5). None
+  of it reads the city. Rule 7 bounds `n` by the curb in a box of 1,024 m; the towns' two
+  largest zoned blocks have 94 and 97 vertices, in boxes of 265 x 524 m and 184 x 488 m.
+- *A road edit.* As [3.11](#311-which-blocks-an-edit-touches): the store reads the changed
+  pieces and makes their cells' curb again, with less work than today (no aprons, no parting
+  between cells). The book then makes again the zoned blocks whose boxes touch the changed
+  curb. A block can be larger than today's (up to rule 7's box), so one edit can cut more
+  parcels again than today; the cost still follows the neighbourhood.
+- *A building placed or removed.* As today: the entry of its block is cut again with the built
+  parcels it now has. The land does not change, but where a removed building stood on curb that
+  is no longer zoned; then its block is made again.
+- *In parallel.* Blocks made again by one edit are independent: Rayon over them, as the book
+  cuts entries today. On a load the lines are grouped into connected sets through the cell index
+  (one pass, single-threaded, `O(L)`), then every set in parallel.
+- *Nothing in a tick or a frame.* The job runs where the store's job runs today and the frame
+  pays the adoption only (3.12). Open land with no zoning costs nothing: no block is made for
+  it.
+- *Timed rows a build owes.* The block maker's and the split's records of the session of
+  2026-12-09 (3.15: `the_benchmark_citys_blocks_from_nothing` and the three split records);
+  3.12's "cost follows the edit" check with a zoned block beside the edited street at three
+  background sizes; `drag_record_on_the_benchmark_city` with a drag across a cell line;
+  `free_parcels_record_on_the_benchmark_city` and `parcel_book_record_on_the_benchmark_city`;
+  `parcel_placement_record_on_the_benchmark_city` and `parcel_take_record_on_the_benchmark_city`;
+  one new record, a stroke that joins a block at rule 7's bound; the level R session for edit
+  paths, and level L at the landing.
+
+**Evidence: the user's two towns.** The town of 2026-12-11 (6 lines, no buildings) and the
+older town of the same player (29 lines, 23 built parcels, 4 closed blocks). "Today" is
+`metrum-game query SAVE parcels --all-blocks --json` at `parcel` `2f9f05619` (with round CL2).
+The models' land was made from those rows by a script, and each unit was cut by the game's own
+`cut_block` through a test-only experiment that reads block rows in the query's shape. The
+experiment is scratch and is not in the tree (`$ARTIFACTS/su1/su1.rs` and its one-line patch,
+applied before `$TEST_BINARY` is built); it asserts nothing.
+
+```bash
+metrum-game query $ARTIFACTS/town.sqlite parcels --all-blocks --json > $ARTIFACTS/su1/today.jsonl
+python3 $ARTIFACTS/su1/units.py $ARTIFACTS/su1/today.jsonl C > $ARTIFACTS/su1/in-C.jsonl
+SU1_IN=$ARTIFACTS/su1/in-C.jsonl SU1_OUT=$ARTIFACTS/su1/out-C.jsonl $TEST_BINARY --ignored --exact \
+  simulation::parcels::frontage::tests::su1::su1_cut_the_units
+python3 $ARTIFACTS/su1/analyze.py
+```
+
+What the prototype does not model: the shapes of 3.5 step 2 are made in floating point and
+rounded to the lattice; road land is everything outside the save's own blocks, healed by 0.15 m
+(the save's blocks leave a slit of up to 12 cm at a cell line); a side's and a block's keys are
+the save's own where an end or a block coincides and come from coordinates elsewhere, so hashed
+cut places are not the future game's; a stretch's end at a corner is produced by 6 m and cut by
+the land; the 4 m matching is not run again; the box split's land is today's (`frontage_land`),
+so the corner strips stay; closed blocks are the save's own parcels in every model. Model A is
+cut the same way, each run on its own land less the earlier runs' claims with a 5 mm seam.
+
+| Measure | 12-11 town, today | 12-11, C | 12-11, A | Older town, today | Older, C | Older, A |
+| --- | --- | --- | --- | --- | --- | --- |
+| Blocks of open land (A: runs) | 8 | 5 | 6 | 8 | 4 | 22 |
+| Free parcels, houses | 14 (13,579 m2) | 15 (13,581) | 15 (13,581) | 18 (17,695 m2) | 19 (19,403) | 19 (19,035) |
+| Free parcels, row houses | 0 | 0 | 0 | 30 (24,085 m2) | 30 (24,085) | 20 (19,315) |
+| Free parcels, shops | 3 (10,143 m2) | 3 (10,159) | 4 (10,159) | 11 (21,571 m2) | 11 (21,571) | 11 (21,460) |
+| Free parcels, industry | 9 (27,628 m2) | 10 (27,628) | 10 (27,628) | 23 (51,068 m2) | 23 (50,993) | 23 (53,100) |
+| Painted land (each line's band at its cut's depth) | 51,598 m2 | 51,598 | 51,598 | 155,888 m2 | 155,888 | 155,888 |
+| Of it in no parcel | 245 m2 | 229 | 229 | 4,072 m2 | 2,441 | 8,309 |
+| Gaps 2 m wide or more | 1, 133 m2 | 1, 133 | 1, 133 | 4, 4,018 m2 | 3, 2,312 | 11, 7,935 |
+| Slivers under 2 m | 5, 113 m2 | 3, 96 | 3, 96 | 1, 54 m2 | 2, 129 | 12, 374 |
+| Parcels with a step or a notch | 3 | 3 | 3 | 4 | 3 | 18 |
+| Parcel sides within 6 m of a cell line | 2 | 1 | 1 | 0 | 0 | 0 |
+| Hold the house's plot, 17.7 x 23.1 m | 14 | 15 | 15 | 48 | 48 | 38 |
+| Hold the kiosk's, 15 x 18.4 m | 3 | 3 | 4 | 11 | 11 | 11 |
+| Hold the pharmacy's, 31 x 38.5 m | 3 | 3 | 4 | 7 | 7 | 4 |
+| Hold the grocery's, 39 x 41.7 m | 3 | 2 | 2 | 2 | 2 | 1 |
+| Hold the factory's, 55.4 x 47.1 m | 4 | 3 | 3 | 0 | 1 | 0 |
+| Hold the factory's, 65.1 x 52.3 m | 2 | 1 | 1 | 0 | 0 | 0 |
+
+How to read it:
+
+- *The junction of the town of 2026-12-11.* Today the house row is 1,343, 1,026, 747 and
+  1,214 m2 with a parcel side at `x = 3077.3`, the edge of the corner's land beside the line
+  `x = 3072`. In C the same stretch gives five parcels of 981, 1,004, 809, 787 and 749 m2 with
+  no side forced anywhere (drawing 2). The one side "within 6 m of a line" in C is a hashed
+  side 4.4 m from it, by chance.
+- *The older town at the line `z = -8704`.* Today a gap and a stepped parcel of 1,088 m2 stand
+  at the line; in C one parcel of 1,936 m2 lies across it (drawing 5). Today's L-shaped
+  industry parcel of 9,345 m2 is gone in C.
+- *What C does not change.* The three stepped parcels of the newer town are its corner parcels
+  beside the 2 m strips, in every model. The gap of 133 m2 is the player's own 4.6 m between two
+  lines (round CL2's snap closes such a gap at the next drag). The fan at an outward bend of the
+  older town is the strips' remainder in both.
+- *Where C counts lower.* In the newer town one parcel fewer holds each of the three largest
+  plots: the same land is cut into one more parcel. Cut places are hashed and the prototype's
+  keys are not the future game's, so these rows say only that the model makes parcels neither
+  larger nor smaller by rule. The "hold" rows count single parcels by a rectangle test of the
+  script (5 cm of slack), not the game's fit; the row house's plot (35.4 x 27.4 m) takes a
+  joined plot in every model and is left out.
+- *Model A fails back-to-back rows of one cut.* In the older town its second row gets the rest
+  of the land or none: 20 row-house parcels against 30, twice the land in no parcel, 18 stepped
+  parcels (drawings 5 and 6).
+
+The drawings (`$ARTIFACTS/su1/`, a pair at one scale and crop, zoned blocks outlined in red):
+`su1_1_town1211_whole.png` (the newer town, today and C), `su1_2_town1211_junction.png` (its
+junction, today, C and A), `su1_3_town1211_north_west.png` (two industry lines, today and C),
+`su1_4_town1054_whole.png` (the older town, today and C), `su1_5_town1054_cell_line.png` (the
+older town at the cell line, today, C and A), `su1_6_town1054_rival.png` (the older town, C and
+A).
+
+**The models compared.**
+
+| Question | Today, with CL2 | A, every run alone | B, a block per side | C, the zoned land |
+| --- | --- | --- | --- | --- |
+| Can a parcel side be forced by a cell line? | Yes, on every line a stretch crosses | No | No | Only in one zoning over 1,024 m (rule 7) |
+| Does unzoned land or an unzoned street shape a parcel? | Yes, across a line; a corner of two streets is mended (decision 51) | No | Yes: every side owns land, zoned or not | No; an unzoned street is road land only |
+| Rows of one cut back to back in shallow land | Shared on the middle line, inside one cell | The first run takes its depth (fails on the older town) | Parted on a fixed border | Shared on the middle line |
+| A corner of one cut | One block, inside one cell | The earlier run takes it | Parted on a fixed border | One block, as a closed block's corner |
+| Does the result depend on the order of painting? | No | Through the line's id, the last tie of its order | No | No |
+| Closed blocks | As pinned | Change, if runs are cut alone there too | As pinned | As pinned |
+| What is new | Nothing | The runs' order and take-out rules | A parting of open land between sides | A maker of zoned blocks from today's shapes, overlay, labels and keys |
+| The bound of one cut | A cell's block | A run | A side: none | The connected zoned land, at most 1,024 m, then today's rule |
+
+**The road to it.** Each round is one agent and one gate.
+
+| Round | What it changes | Pinned results that move | What the player sees |
+| --- | --- | --- | --- |
+| U1 | The maker of zoned blocks (rules 3 to 7) as a function beside `blocks/large.rs`, reusing its shapes, the overlay, the labels and the keys; its tests (a straight street across a line, a corner, back to back, land across a road dropped, any order of lines, the fall-back equal to today's maker on zoned curb only); `query parcels` lists the zoned blocks. A record on both towns and the benchmark city counts the blocks of large land that would change. | None: the game does not call it. | Nothing. |
+| U2 | The book cuts zoned blocks on open land: entries, the keys of "Identity", the invalidation of "Cost and locality", every reader of the table through the book. The tool still finds its run through the store's blocks of large land. | Every pinned free parcel on partly zoned large land: 8 test files name large land; the review table of 20.24; round CL2's two tests of the user's corner; the large-land blocks of the benchmark city and the reference save zoned whole (counted by U1's record). Closed blocks: none. | Even rows across cell lines; full-depth parcels beside a junction; no land taken by an unpainted street. |
+| U3 | The tool on the curb: the run, the hover, the drag and the snap read curb sides, not blocks of large land; the click on open land by the user's decision. | The tool's tests on large land. | The hover and the drag no longer stop or change at anything unseen. |
+| U4 | The store makes blocks of large land only for rule 7's fall-back; the timed rows; sections 2, 3.5, 3.13 and 20.3 brought to the present. | The store's records on large land. | Nothing; open land without zoning costs nothing. |
+| U5 (by decision) | The corner strip goes to the corner parcel. | Every pinned parcel at a stretch's end at a corner, in closed blocks too. | Corner parcels reach the next street's curb. |
+
+It can stop after U2 (the user's complaint is answered; the tool is today's) or after U3 (whole
+for the player; the old maker still runs and costs what it costs today).
+
+*Of rounds CL2 and NP2 and of section 20.* Kept: all of 20.1's decisions; 20.2 (lines on the
+ground, the matching); the cut of 20.3 from step 1 on; round CL2's snap (`PARCEL-38`), which
+answers gaps the player leaves between lines and is not replaced by any model; round NP2's
+order of a block's plots. Replaced on open land: "the unit stays the block of the store"
+(20.3), by rule 6's block. Moot but in the fall-back: decisions 39, 41 and 51 for zoning,
+`blocks/corner.rs` (`PARCEL-37`), a side end's key on a line. The three things that can still
+show after CL2: a parcel side on a cell line goes; a third street's reach goes; the strip of
+2 m stays until U5.
+
+*Risks.* (1) A larger block makes one stroke or one road edit cut more parcels again, and the
+skeleton grows with the square of the outline; the bound of rule 7 is a first value and only a
+timed row can set it. (2) A stroke that takes a block over the bound parts it at cell lines, far
+from the stroke; rare, and stated. (3) The strips work in restricted floating point in the
+block's frame: whether a run gives the same bits when its block's frame moves is not known; if
+not, the frame is fixed per run (the corner of the world cell of the run's least end), and U2
+tests it by painting beside a standing row. (4) The fall-back keeps `blocks/large.rs` alive for
+a case that seldom runs; its tests stay to hold it. (5) Free keys of open land change once, at
+the first load.
+
+*Not settled.* The bound's value (1,024 or 512 m) and whether a fall-back is the right answer
+to an oversized block, against a parting at street corners; the frame of risk 3; the cost of
+all of it (no timed measurement was allowed in this round); whether U5's join of the strip
+passes the parcel tests at every corner of the towns (the prototype keeps today's land for the
+box split).
+
+**Decisions for the user.**
+
+| # | Decision | Options | Recommended |
+| --- | --- | --- | --- |
+| 1 | The model for stretches on open land. It replaces, on open land, "the unit stays the block of the store" (20.3; the design accepted on 2026-12-07) and makes decision 51 moot there ("A street corner's land across a cell line goes to the corner's block", the user, 2026-12-11, "option 2 + snap"). | Today with CL2; A; B; C. | C. |
+| 2 | The bound of one zoned block. | None but the kernel's 2 km; 1,024 m, then cell lines as today; 512 m. | 1,024 m, set finally by the timed rows of U4. |
+| 3 | Who takes shared land between two cuts. Recorded: "At a corner between two land uses of different cuts the houses take it; the player gives a corner to shops by stopping the houses short of it" (2026-12-07). | The fixed order, kept; the paint order. | Kept. |
+| 4 | The houses' method on a painted stretch. Recorded: "The split rules are frozen" (2026-12-05). | The skeleton, kept; plain slices square to the street. | Kept. |
+| 5 | The strip of about 2 m at a corner. Recorded: accepted with the design on 2026-12-07 (20.13, risk 2: "A stretch's end at a corner leaves 2 to 2.5 m along the next street's curb in no parcel"). | Kept; the corner parcel takes it (round U5, a change beside the frozen split). | The corner parcel takes it, after U3, seen first in drawings. |
+| 6 | The click on open land. Recorded: "A click in a block zones every side of the block, as a gesture of its own" (2026-12-07); on open land that block is one the player cannot see. | The street side under the pointer, node to node; closed blocks only. | The street side. |
+| 7 | How far to go. | U1 and U2; to U3; to U4. | To U4, U5 by decision 5. |
 
 ## 21. Generated plots (`PARCEL-13`)
 
