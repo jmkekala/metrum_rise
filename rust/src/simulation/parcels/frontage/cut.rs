@@ -20,7 +20,7 @@ use super::super::geom::{
 };
 use super::super::hash::point_key;
 use super::super::land_use::LandUse;
-use super::super::split_block;
+use super::super::strips::strips_beside_unzoned;
 use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
     StreetSide,
@@ -140,6 +140,20 @@ impl FrontageCut {
         }
         let part = self.parts.partition_point(|p| p.first as usize <= index);
         self.parts.get(part.checked_sub(1)?).map(|p| p.cut)
+    }
+
+    /// Which edges of free parcel `index` front curb its own cut zones: the frontage rule of
+    /// section 6 (`frontage_flags`) on its cut's copy, whose street edges are that curb. What
+    /// the recolouring click writes its lines along (round U5): a corner parcel of a run's
+    /// corner also runs along the next street's curb, which its cut does not zone. `None` for a
+    /// built parcel, whose land use reads any cut's frontage. `O(v e)` for the parcel's `v`
+    /// edges and the copy's `e` street edges.
+    pub fn own_frontage(&self, index: usize) -> Option<Vec<bool>> {
+        let cut = self.cut_of(index)?;
+        let record = self.cuts.iter().find(|r| r.cut == cut)?;
+        let mut flags = Vec::new();
+        frontage_flags(&record.copy, &self.parcels[index].polygon, &mut flags);
+        Some(flags)
     }
 }
 
@@ -264,7 +278,8 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             let first = parcels.len() as u32;
             let tree = match profile.method {
                 SplitMethod::Strips => {
-                    parcels.extend(split_block(&g, &profile));
+                    // the copy with its unzoned curb: a run's corner (section 7.3, step 2)
+                    parcels.extend(strips_beside_unzoned(&g, &profile, &unzoned).0);
                     None
                 }
                 SplitMethod::BoxSplit => {

@@ -3866,6 +3866,21 @@ Integers only.
      both sides.
    - Land not swept when the growth stops (beyond the profile depth, or reached by no street) is
      unbuilt.
+   - *A run's corner* (round U5, by the user's order of 2026-12-11; section 20.32, "As built:
+     round U5"). In a cut's copy of a block zoned by frontage ([20.3](#203-the-cut), step 2.1),
+     a run of curb returns with a live street edge on one side and unzoned curb (a land edge the
+     copy marks as curb its cut does not zone) on the other does not move: it stands still. The
+     corner is *open* when the outline turns left from the edge before the run to the edge
+     after it by more than 45 degrees (integers: `cross > 0` and `dot <= 0` or `cross > dot`),
+     that is when the two streets meet at under 135 degrees. At an open corner no standing wall
+     is put between a moving edge and one of these returns where the outline turns left: the
+     street edge's end slides round the returns and then along the unzoned curb by the rule
+     above (it slides there under 135 degrees). At a closed corner the rule above puts the wall
+     at the street edge's own end, square to it. So the corner parcel takes the land along the
+     side street up to its curb and its outline follows the back of the sidewalk round the
+     return. Nothing else changes, and a block with no unzoned curb (every block the old zoning
+     and the block gesture give, and every cut zoned on both sides of its corners) is cut byte
+     for byte as before.
 3. **Shallow blocks.** A live street edge gives up when its whole face is shallower than half the
    shallow-block limit and its face touches the face of an edge of another, outranking side whose
    direction differs from its own by more than 150 degrees (exact: dot product negative and
@@ -4008,7 +4023,11 @@ A different skeleton would give other parcels, never an unchecked one.
   prototype's platform computed it (`0.9999999999999999`, one unit in the last place under 1):
   a standing wall is put where the two edges run straight on or turn right, or turn left with a
   positive dot product of their directions and a cross product of at most that constant times
-  the dot product.
+  the dot product. Not where the standing edge is a curb return of a run's open corner (7.3,
+  step 2) and the two edges turn left (cross product positive): the growth is given those
+  returns as outline edges at which no wall is put (round U5; none for a block without unzoned
+  curb, so its growth is unchanged), and the node slides along the return. One test per new
+  node.
 - The faces are kept as a half-edge mesh from the start, linked at the events; no polygon is
   assembled from coordinates.
 - The run fails, and the block gets no parcels, on an edge without length, a fold at an outline
@@ -10510,6 +10529,8 @@ user's questions in [20.13](#2013-risks-decided-for-review-and-questions).
 | 7 | Later, as an option: the player sets the depth by pulling back after the drag; the number and width of plots stay the profile's. Room is left; nothing is built. | 20.10 |
 | 8 | Only the marked stretch is zoned and parcelled; the rest of the block's frontage and the land behind it stay without parcels. Zoning a block's sides at once is a separate gesture with its own tile. | 20.3, 20.6 |
 | 9 | Parks are dropped from the tool. | 20.7 |
+| 10 | (2026-12-11, round U5, **decided by the user** from round CN1's drawing of the options: "we do the (a)".) The corner parcel of a stretch that reaches a curb return beside a street its cut does not zone takes the strip along that street and follows the back of the sidewalk round the return: "the coner for example in T-junction is somewhat odd. it is not clear angle but some odditiy going on. [...] fix this". It reverses the strip's acceptance of 2026-12-07 (20.13, risk 2). | 7.3, 20.3, 20.32 |
+| 11 | (2026-12-11, round U5, taken with decision 10 under the user's order "fix this and do the U3, U4 and U5", for review.) One rule of the split changes despite "the split rules are frozen" (2026-12-05): 7.3 step 2 for curb returns beside unzoned curb in a cut's copy (they stand still, and at an open corner no standing wall is put at them). Nothing else of sections 6 to 12 changes, and a block with no unzoned curb is cut byte for byte as before. | 7.3, 7.4 |
 
 Earlier decisions stand: shipped assets as they are, profiles in force, a building on a whole
 parcel or a joined plot, residential medium on the houses' cut, free parcels previews until built,
@@ -10643,6 +10664,18 @@ medium and high too.
       (`large.rs`, `street_shapes`, lays one only where the curb goes on in a land edge of the
       block itself). Since round S1 (fix E) a band of the copy's land out of reach thinner than
       the cut's building depth is land of the root, as 3.10 has it; so it is in the claim too.
+      *A run's corner* (round U5, rules 1 to 3 of 20.32's "Design: the corner parcel"; the
+      strips' side is 7.3 step 2): a run of curb returns with a street edge of the copy on one
+      side and unzoned curb on the other lays no shapes of its own (before round U5 it laid its
+      aprons cut to its one street's strip, the notch of 20.32). Where the outline turns left
+      from the street edge to the unzoned curb's first edge past the returns by more than 45
+      degrees (the streets meet at under 135 degrees), the street edge's apron, lengthened
+      through the corner by its depth, is cut at that edge's line, a crossing rounded to the
+      road's side so the land reaches the curb once the block cuts it (`reach.rs`,
+      `produced_to_line`);
+      otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
+      Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
+      side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
    3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
@@ -10711,13 +10744,15 @@ maker's own returns are sampled finer.
 2. *The user's case: houses along the south street, shops along the east street*, the west and
    north unzoned. Houses first: six parcels along the south curb, `x` 7 to 32.5, 32.5 to 57.7,
    57.7 to 81.9, 81.9 to 106.1, 106.1 to 133.6 and 133.6 to 153, 40 m deep. The corner parcels
-   take their curb returns and end at `x = 7.4` and `x = 152.6`, 2.4 m short of the unzoned or
-   shop curb (the standing wall at the return's end). The houses' claim is `y` 5 to 45 from the
+   follow their curb returns and reach the unzoned and the shop curb, `x = 5` and `x = 155` (a
+   run's corner, 7.3 step 2; before round U5 they ended at `x = 7.4` and `x = 152.6`, 2.4 m
+   short, at the standing wall put at the return's end). The houses' claim is `y` 5 to 45 from the
    west curb to the east curb. Shops: the east band (`x` 94.5 to 155) less that claim: two
    parcels, `y` 45 to 69.3 and 69.3 to 113 (with the north-east curb return), both from
    `x = 94.5` to the east curb. **The line between them** is `y = 45`, the houses' rear, from
-   `x = 94.5` to the east curb; the strip `x` 152.6 to 155, `y` 7.5 to 45 along the east curb is
-   in the houses' claim and in no parcel. Of the shops' 106 m, 68 m front shop parcels.
+   `x = 94.5` to the east curb; the strip `x` 152.6 to 155, `y` 7.5 to 45 along the east curb,
+   in no parcel before round U5, is the houses' corner parcel's. Of the shops' 106 m, 68 m front
+   shop parcels.
 3. *The corner.* At a corner between two cuts the earlier cut takes it (houses before shops): its
    claim reaches the other street's curb, as in example 2. The player who wants a shop on the
    corner stops the house stretch short of it: the shops' band then reaches the south curb there.
@@ -11053,7 +11088,12 @@ runs (not a measurement): about 0.9 ms a block for houses alone, 1.4 ms for shop
    their zoned frontage (20.12, 4). The player sees it in the preview and can leave corners to the
    later cut by stopping the earlier stretch short.
 2. *Slivers.* A stretch's end at a corner leaves 2 to 2.5 m along the next street's curb in no
-   parcel (example 2); land behind a strips stretch is in none (decision 8).
+   parcel (example 2); land behind a strips stretch is in none (decision 8). **Closed by round
+   U5 (2026-12-11, by the user's order of that day, reversing the acceptance of 2026-12-07):**
+   at a corner where the streets meet at under 135 degrees the corner parcel takes the strip and
+   follows the back of the sidewalk round the curb return (20.32, "As built: round U5"); from
+   135 degrees the parcel ends square at its street's end, and the wedge beyond is in no
+   parcel, as at any open end.
 3. *Land that cannot be made* after taking out: 2 to 67 cuts in the sweeps give no parcels; safe,
    counted, to be watched in F1.
 4. *Today's reach rule leaves parcels outside the land* by under a millimetre (20.12, 2). Every
@@ -16656,6 +16696,317 @@ a fixed start. (5) `zone_stretch` on open land takes the nearest street within 6
 (the stage tool's `zone` no longer stops at a cell line). (6) On open land the words for a whole
 side stay F7's ("the whole block", "this block's curb"): new words for a street side are owed to
 the user's choice.
+
+**Design: the corner parcel (round CN1, for round U5; 2026-12-11).** Analysis and design; no
+game source is changed. The user played the switch and reported the corner parcel at a
+T-junction: "it is not clear angle but some oddity going on. this was even before U1 and U2."
+The rules below are a proposal until the user decides (under "Decisions for the user"). The
+evidence is a scratch probe (under "Evidence"); its drawings are in `$ARTIFACTS/cn1/`.
+
+*Words.* A *run's corner*: in a cut's copy (20.3, step 2.1), a run of curb returns with a
+street edge `S` of the copy on one side and unzoned curb `U` on the other (curb of the next
+street that this cut does not zone: unzoned, keep empty, or another cut's). The corner is
+*open* when the outline turns left from the one to the other, through the return, by more than
+45 degrees (the streets meet at under 135 degrees inside the block), else *closed*.
+
+*1. What the player sees, and the rule that makes it.* Read on the game's own rows at `parcel`
+`935ce8c76` (the record test of round U1 run again on a debug library test executable of that
+head: its rows equal round U2b's byte for byte). The town of 2026-12-11 has one junction, a
+cross, with three run's corners; all three show both things. Metres, world `x` and `z`.
+
+The house corner (the picture's case): the corner parcel of 981 m2, vertex by vertex:
+
+| Vertex | Is |
+| --- | --- |
+| (3018.172, -8912.986) | The start of its street's side: the return's end. The front runs from here. |
+| (3042.971, -8912.400) | The front's other end (24.8 m of frontage). |
+| (3042.027, -8872.412), (3017.562, -8872.989) | The rear, 40 m deep. |
+| (3018.462, -8911.117) | **The inward corner.** The side comes down square to the parcel's own street, 1.83 m off the side street's curb here and 0.85 m at the rear (the streets meet at 91.35 degrees). |
+| (3016.637, -8911.483) | The return's far end, on the side street's curb. The edge to here is **the step**: 1.86 m long, 11.3 degrees off the street's direction. |
+| (3016.754, -8912.067), (3017.088, -8912.559), (3017.587, -8912.882) | The curb return: four chords of 0.60 m, radius 1.5 m. |
+
+| Seen | Size | The rule that makes it |
+| --- | --- | --- |
+| The strip in no parcel along the side street, houses | 51 m2: 38.5 m long, 1.83 m wide at the front (1.22 times the return's radius; 2.4 m at the 2 m radius of 20.3's example 2), less or more to the rear by the streets' angle. | [7.3](#73-order-of-work) step 2, `strips/rows.rs` (`cut_rows`: a run of returns beside a live street edge moves) and `strips/skeleton.rs` (`make_node`: the standing wall). The return's first chord is a moving edge and meets the unzoned curb, a standing edge, at 169 degrees: a wall is put at the return's far end, square to that chord. The chords' faces close after 1.86 m; the street edge's end then meets that wall at 169 degrees and gets a second wall, square to the street. The parcel's side is the second wall; the land beyond it is swept by nothing. |
+| The step at the corner, houses | One edge of 1.86 m and an inward corner of 101 degrees. | The first wall, above: it is square to the return's first chord, not to the street. |
+| The strip, shops and industry | 133 m2 along 59 m of the unzoned curb (1.5 m wide at the corner, the return's radius, to 3.0 m by the streets' angle) and 43 m2 (1.35 m to nothing) at the two industry corners. | [20.3](#203-the-cut) step 2.2, `blocks/reach.rs` (`frontage_land`, `ring_shapes`): the box split's land ends square at the street edge's end where unzoned curb follows. The zoned block itself reaches the next curb (rule 4 above); the cut's land does not. |
+| The notch at the return, shops and industry | Three edges of 1.15, 0.10 and 1.33 m back from the return's far end: the parcel touches the next street's curb at one point. | `ring_shapes` and `large.rs` (`cut_return_to_streets`): the return lays its own shapes, cut to its one street's strip, beside the square end. |
+| A stretch that stops short of the corner | The same town's house line on the junction's fourth corner ends about 3.5 m before its return: its last parcel ends square about 5 m from the cross street's sidewalk (measured against the curb line of the corner across the street; no row holds that return). | The player's own stretch end (decision 1 of 20.1). Whether the drag's snap should take a side's end at a return as a place is round U3's; the snap's code was not read here. |
+
+Where and how often. The rules read the copy only, so a closed block and open land give the
+same shapes, and a T-junction, a cross and an L-bend with a return (a tight turn parts the side,
+3.9) are the same corner to a block. Every run's corner shows both the strip and the step; a
+corner between two sides zoned with one cut shows neither (7.3 step 5; one root).
+
+| Set | Corners with a return between two streets | Both sides one cut | A run's corner | Of them with the strip and the step |
+| --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 3 | 0 | 3 (1 houses, 2 industry) | 3 |
+| Older town | 23 | 22 | 1 (houses; its corner parcel is built) | 1 |
+| Grid town, zoned whole | 36 | 36 | 0 | |
+| Kuopio, zoned whole | 72 | 72 | 0 | |
+| One closed block, a 1.5 m return at 60 to 150 degrees, houses, shops and industry, the run before and after the return (48 cuts) | | | 48 | The strip 47, the step 45 (one cut at 75 degrees gives no corner parcel: a failing group, today and under every option; two box-split cuts at 150 degrees have no step) |
+
+No corner of the sets lies in a partly zoned closed block (the older town's four are zoned on
+every side), and no street corner of the sets is without a return. On the skew corners the land
+in no parcel within 12 m of the corner is 3, 6, 21, 39, 55 and 65 m2 for houses at 60, 75, 90,
+105, 120 and 130 degrees (1.5 to 63 m2 for the box split): the square end leaves a wedge that
+grows with the angle.
+
+Also found: one Kuopio block has a zoned interval that ends 1 mm before its side's end
+(155,364 of 155,365 mm). Its copy has 1 mm of unzoned curb before the return, so that corner is
+cut as a run's corner today (two walls of millimetres in the two parcels there), not as a corner
+of two sides.
+
+*2. The options.* The user wants one clear angle and no strip.
+
+| | (a) Round the sidewalk | (b) A chamfer | (c) A square corner |
+| --- | --- | --- | --- |
+| The outline at the corner | The front, the return's own chords, then the next street's curb back to the rear. | As (a) with one straight edge for the return (2.1 m). | As (a) with the meeting point of the two curb lines for the return. |
+| Land in no parcel | None. | 0.6 m2 a corner between the edge and the sidewalk. | None. |
+| Against the land | Inside it: the block's own outline. | Inside it; the block's outline is no longer the parcel's there, so the land in no parcel, the mask and the plot's border meet a new kind of edge off the curb. | 0.5 to 0.56 m2 of the parcel lies on the sidewalk's paving (measured on the three corners): outside the block, so the cut's own test refuses it (7.3 step 10.6, 8.5). Possible only where a corner has no return: nowhere on the sets. Else it is (b). |
+| What changes | One rule of 7.3 step 2 and the land of 20.3 step 2.2 (below). | The same, and the copy's outline. | The same, the block maker's corner and the test of the land. |
+| Cut by the probe | Yes. | Yes: every count as (a), 5 vertices for 8. | No: drawn only. |
+
+**Recommended: (a).** It is the only one with no land left and no new edge: every corner parcel
+of a block zoned whole already carries its return's chords, so the plot's border, hedge and
+garden meet nothing new, and the two edges of the step go.
+
+*The rule of (a).*
+
+1. *The mark.* The copy's unzoned curb is already recorded (`CutRecord::unzoned`); a run's
+   corner and whether it is open are read from the copy's outline alone, in integers (`cross > 0`
+   and (`dot <= 0` or `cross > dot`) of the two edges beside the return).
+2. *Strips (7.3 step 2 changes).* The returns of a run's corner stand still. At an open corner
+   no standing wall is put between a moving edge and one of these returns: the street edge's end
+   slides round them, and then along the unzoned curb by the rule as it stands (it slides under
+   135 degrees). At a closed corner the rule as it stands puts the wall at the street edge's own
+   end, square to it. Nothing else of sections 6 to 12 changes; a block with no unzoned curb is
+   given to the kernel byte for byte as today.
+3. *Box split (20.3 step 2.2 changes; no rule of section 8).* The returns of a run's corner lay
+   no shapes of their own. At an open corner the street edge's apron is produced through the
+   corner up to the line of the next street's first edge (the shape the strips' claim and rule
+   4's `corner` lay today); at a closed corner the land ends square at the street edge's end.
+4. *The claim* (step 2.3) is unchanged: it reaches the next curb already.
+5. *A zoned interval that ends within the lattice rounding of its side's end* ends at the side's
+   end (the Kuopio block above), so a corner of two sides of one cut is never a run's corner.
+
+| Question | Answer under (a) |
+| --- | --- |
+| Where a stretch ends | At its side's end, as today. The parcel's side beyond it is the next street's curb. |
+| One cut on both streets | No run's corner: 7.3 step 5 and one root, as today. |
+| Two cuts | The earlier cut's corner parcel takes the corner (its copy sees the other's curb as unzoned) and runs along the other street for its depth; the later cut gets its land less that claim, as today (the user's answer 3 of 2026-12-07). |
+| Only one street zoned | Its corner parcel takes the corner. |
+| The side street zoned later | With the same cut the corner becomes a corner of two sides and is cut again by step 5; with a later cut the corner parcel does not move; with an earlier cut that cut takes the corner. Each result is the same whichever stretch was painted first: the land and the mark read the zoned curb only. |
+| A corner of 135 degrees or more | The parcel ends square at its street's end with no step; the wedge beyond is in no parcel, as at any open end. |
+| A built corner parcel | Does not move; the strip beside it stays until the building goes. |
+| The parcel's fitness | The kernel tests the building rectangle against the copy's street edges, so it faces the zoned street. Frontage is unchanged for houses (24.8 m; 981 to 1,033 m2). Readers of the block's edge kinds see the next street's curb as a second street, as at any corner of a block zoned whole. |
+| Cost | Strips: one test per return run in a loop that is there, one test in `make_node`. Box split: one rectangle a corner into an overlay that is there, and one overlay fewer per return. `O(n)` in the copy's edges; nothing in a tick or a frame; no new structure; nothing new is stored or saved. |
+| Determinism | Integer tests on the copy's outline; no order of lines is read. |
+
+*3. Evidence.* A test-only probe, not in the tree (`$ARTIFACTS/cn1/probe.patch`, `cn1.rs`,
+`cn1.py`, `cn1_synth.py`): rules 2 and 3 behind a switch in `strips/rows.rs`,
+`strips/skeleton.rs` and `blocks/reach.rs`, and a scratch test that cuts block rows of the
+record with the game's `cut_block`. With the switch off it gives the record's free parcels in
+every zoned block of the four sets (5, 8, 11 and 56 blocks; the script hands the older
+town's built parcels to their blocks, the record's block rows carry none). `$TEST_BINARY` is
+here the debug library test executable: no release build was allowed beside the player.
+
+```bash
+U1_OUT=$ARTIFACTS/cn1/rec U1_TOWNS="cut2=...;stall=..." $TEST_BINARY --ignored --exact \
+  nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record
+python3 $ARTIFACTS/cn1/cn1.py make
+CN1=sb CN1_IN=$ARTIFACTS/cn1/in-cut2-a.jsonl CN1_OUT=$ARTIFACTS/cn1/out-cut2-a.jsonl $TEST_BINARY \
+  --ignored --exact simulation::parcels::frontage::tests::cn1::cn1_cut_the_units
+python3 $ARTIFACTS/cn1/cn1.py measure
+```
+
+What it does not model: the produced apron is not cut at the next street's line (it is as long
+as the reach and cut by the block); the mark reaches the strips through a thread-local; rule 5
+and the reader of the land in no parcel (`frontage/leftover.rs`) are not changed; (c) is not
+cut; no placement was run on the new parcels; the checks of 20.24 (`check_parcels`, the slab
+check) were not called on the outputs, so "passes" below means the kernel's own tests gave the
+parcel.
+
+| Measure, the town of 2026-12-11 (32 free parcels) | Today | (a) | (b) |
+| --- | --- | --- | --- |
+| Land in no parcel at the three corners (the strips) | 51, 133 and 43 m2 | 0 | 0.6 m2 each |
+| Stepped or notched parcels (round SU1's test) | 3 | 0 | 0 |
+| Free parcels: houses, shops, industry | 15, 4, 13 | 15, 4, 12 | 15, 4, 12 |
+| Their land, m2 | 13,581; 10,155; 27,628 | 13,632; 10,155; 27,804 | 13,632; 10,155; 27,803 |
+| The house corner parcel | 981 m2, 24.8 m of frontage, 9 vertices | 1,033 m2, 24.8 m, 8 | 1,032 m2, 24.8 m, 5 |
+| The industry corner parcels | 1,326 m2 (21.9 m) and 2,673 m2 (44.2 m) | 2,714 (42.6 m) and 4,338 (70.9 m) | the same |
+| Free parcels that move | | The house corner parcel, 1 of its row's 5; the two industry roots at a corner whole, 10 parcels today and 9 under (a); the other 21 not | the same |
+| Hold the house's plot / the kiosk's / the pharmacy's / the grocery's / the factory's 55.4 x 47.1 | 15 / 4 / 3 / 2 / 0 | 15 / 4 / 3 / 2 / 1 | the same |
+| Cuts that failed or gave no parcels | 0 | 0 | 0 |
+
+| Other sets | Under (a) |
+| --- | --- |
+| Older town (81 free parcels, 4 closed blocks) | Nothing moves: its one run's corner holds a built parcel. Closed blocks 0 of 0 corners. |
+| Grid town, zoned whole (125) | Nothing moves. |
+| Kuopio, zoned whole (532) | 2 parcels move, in the block with the 1 mm of unzoned curb (rule 5 takes that corner out); both are given, and one more parcel counts as stepped by round SU1's test. |
+| The closed block at 60 to 130 degrees (36 cuts) | 35 corner parcels reach the next curb with no land in no parcel within 12 m and no step; the 75-degree group fails as today. No cut fails. |
+| The same at 140 and 150 degrees (12 cuts) | 12 square ends with no step (today 10 of 12 have one). |
+| The parcel, paint, query and placement tests of the debug library (526, the ignored records not run; the rest of the suite not run) | 4 fail, all pinned results at a run's corner: `the_users_case_by_coordinates` (example 2 of 20.3), `the_land_in_no_parcel_tiles_the_block_with_the_parcels` (it expects the strip), `the_take_leaves_the_city_as_recorded` (one hash), and `a_click_recolours_within_a_cut_and_nothing_else`. |
+
+The last of them is a fault the rule uncovers, not a pin: the click that recolours a parcel takes
+every curb edge of the parcel as its frontage, so on the new corner parcel it zoned 38 m of the
+side street. The click must take the parcel's edges on curb its own cut zones.
+
+So "whether U5's join of the strip passes the parcel tests at every corner" ("Not settled"
+above) is answered for the sets: no join is needed, the kernel cuts the corner parcel itself,
+and it gives a parcel at every run's corner of the towns and at 35 of 36 skew corners. The
+box split draws its root again: a run of shops or industry that ends at an open corner gets
+other widths, as a load did at the switch.
+
+The drawings (`$ARTIFACTS/cn1/`, one scale and crop in each):
+`cn1_1_house_corner_today_and_options.png` (the picture's corner: today, (a), (b), (c)),
+`cn1_2_industry_corner_today_and_options.png` (the box split's corner, the same four),
+`cn1_3_junction_today_and_recommended.png` (the junction, today beside (a)).
+
+*5. Round U5, by file.* One round, one agent, after round U3 lands (the click lives in U3's
+files).
+
+| File | Change |
+| --- | --- |
+| `frontage/cut.rs` | Hands the copy's unzoned curb to the strips with the copy. |
+| `strips/rows.rs`, `strips/skeleton.rs`, `strips.rs` | Rule 2: which returns move; the edges no wall is put at, as an argument of `skeleton`. |
+| `blocks/reach.rs` | Rule 3 in `ring_shapes` and `reach_land`, the produced apron cut at the next street's line (one shape for the land, the claim and rule 4). |
+| `frontage/matching.rs` | Rule 5. |
+| `frontage/leftover.rs` | The cause of land in no parcel at a closed corner. |
+| `nodes/sim/paint/drag` | The click's stretch: the parcel's edges on its own cut's zoned curb. |
+| Tests | The four above pinned again; new: each angle from 60 to 150 degrees for both methods and both directions, two cuts at a corner, a built corner parcel, a stretch painted on the side street before and after, the preview equal to the commit at a corner. |
+| This document | 7.3 step 2, 7.4, 20.3 (steps 2.2 and 2.3, examples 2, 3 and 5), 20.13 risk 2, the tables above. |
+
+Its bars: (1) no land in no parcel between a corner parcel and either street at an open
+corner: the three strips of the town of 2026-12-11 (228 m2) and the sweep's; (2) no stepped or
+notched parcel at a run's corner on the record's sets, or each named; (3) a block with no
+unzoned curb bit for bit: the 299 test blocks' recorded hashes, the benchmark city zoned whole,
+the grid town 125 of 125, every closed block of the sets hash for hash; (4) in a strips run only
+the corner parcel moves; a box-split root at an open corner is cut again whole and counted;
+(5) built parcels do not move; (6) the book equals from nothing and the preview equals the
+commit; (7) a house is placed on each new house corner parcel and faces its zoned street
+(`query lots`); (8) the checks of 20.24 on every set; (9) the split's timed records at level R.
+From round U3 it needs the click's stretch only; the snap to a side's end at a return (the
+5 m above) is U3's own.
+
+*6. Decisions for the user.*
+
+| # | Decision | Options | Recommended |
+| --- | --- | --- | --- |
+| 1 | The corner's look. | (a) round the sidewalk; (b) a chamfer; (c) a square corner (on the sidewalk's paving, so only (b) in practice); kept as today. | (a). |
+| 2 | The strip. Recorded: accepted with the design on 2026-12-07 (20.13, risk 2: "A stretch's end at a corner leaves 2 to 2.5 m along the next street's curb in no parcel"). | Kept; the corner parcel takes it. | The corner parcel takes it. Free parcels of a shops or industry stretch that ends at a corner are cut again once, with other widths. |
+| 3 | One rule of the split. Recorded: "The split rules are frozen" (2026-12-05). | Rule 2 changes 7.3 step 2 for a copy's returns beside unzoned curb, and nothing for a block zoned whole; or the split stays frozen and the strip is joined to the corner parcel after the cut by an overlay (a step of its own with its own tests, and a step in the outline wherever the parcel's rear is not the depth's line). | The rule changes. |
+
+*Not settled.* Which street a building faces on the new corner parcel when placement reads the
+block's edge kinds (not run); the ignored records and the rest of the suite under the rule; the
+cost (no timed measurement was allowed); the failing 75-degree group; an L-bend's corner and a
+partly zoned closed block's corner are on no set (the sweep's closed block stands for them).
+
+**As built: round U5 (2026-12-11).** Option (a) of round CN1, the user's choice from the
+options' drawing ("we do the (a)"): at a run's corner the corner parcel takes the strip beside the side street
+and follows the back of the sidewalk round the curb return. The two reversals are decisions 10
+and 11 of [20.1](#201-what-the-user-decided-2026-12-07); risk 2 of 20.13 is closed.
+
+*The rules as built.*
+
+| Rule | Where | As built |
+| --- | --- | --- |
+| 1, the mark | `frontage/cut.rs`, `strips.rs` (`strips_beside_unzoned`, `region_unzoned`) | The copy's unzoned curb (`CutRecord::unzoned`) goes to the strips with the copy; a region of free land cut again round built parcels (9.1) takes the flags of the outline edges its edges lie on. Empty flags: the strips as before, byte for byte. |
+| 2, strips | `strips/rows.rs` (`cut_rows`), `strips/skeleton.rs` (`make_node`) | A run of returns between a live street edge and unzoned curb stands still. Where the outline turns left from the edge before the run to the edge after it by more than 45 degrees (`cross > 0` and (`dot <= 0` or `cross > dot`)), its returns are marked and `make_node` puts no standing wall at a marked edge where the two edges turn left: the street edge's end slides round the returns and on along the unzoned curb (7.3 step 2, 7.4). |
+| 3, box split | `blocks/reach.rs` (`ring_shapes`, `produced_to_line`) | Only in the land of 20.3 step 2.2 (`frontage_land`): the returns of a run's corner lay no shapes; at an open corner the street edge's apron, lengthened through the corner by its depth, is cut at the line of the unzoned curb's first edge (crossings rounded to the road's side). The shape is the whole apron lengthened, its front through the edge's own two ends: a shape of only the part past the edge's end left 46 m2 at the town's south-west industry corner, where the apron's side and the curb's line meet at one degree and the rounded crossing opened a seam of a millimetre between the two (`the_town_s_industry_corner_reaches_the_side_street`). |
+| 4, the claim | `claim_shapes` | Unchanged (`corners: false`). |
+| 5, a side's ends | `frontage/matching.rs` (`match_block` step 5, `to_side_ends`) | A side's first piece starting within 1 mm of the side's start starts there; its last piece ending within 1 mm of the side's end ends there, whatever its value (keep empty too). |
+
+*Item 2's cases, each by a test in `frontage/tests/corner.rs` unless named.*
+
+| Case | Settled by |
+| --- | --- |
+| The land in no parcel (`frontage/leftover.rs`) | Land in a strips cut's claim that fronts at least 1 m of unzoned curb and under 1 m of zoned curb is `Unzoned` (decision 8), not `Left`: the wedge past a strip's square end at a closed corner is land the rule leaves, not a group that failed (`the_land_past_a_closed_corner_fronts_unzoned_curb`, 140 degrees). |
+| The failing group at 75 degrees | The kernel's own, not the corner's: houses zoned along `U`, the stretch's last piece has 20.4 m of frontage; the unzoned street's line takes 22 m / tan 75 = 5.9 m off its width at the rectangle's depth, so the 18 x 22 m rectangle fits neither the piece with the strip (before) nor the piece taken to the curb (now): one `unbuilt` group either way (`a_run_s_corner_by_angle`, its one listed miss). |
+| An L-bend's corner | The same rule: a tight turn parts the side (3.9), so the bend is a run's corner of two sides (`an_l_bend_s_corner`). |
+| A partly zoned closed block | Each run's corner of a closed block zoned on one street reaches the next curb; its corners of two sides of one cut are as before (`a_partly_zoned_closed_block_s_corners`). |
+| The side street zoned later | With the same cut the corner becomes a corner of two sides and is cut as one root; with a later cut of another use the earlier cut's corner parcel does not move and the later cut gets its land less the claim; the same parcels whichever stretch is painted first (`the_side_street_zoned_later`). |
+
+*The sweep on the built rule* (`a_run_s_corner_by_angle`, `CORNER_TABLE=1`): the closed block of
+round CN1 with a 1.5 m return, 60 to 150 degrees, houses, shops and industry, zoned along either
+street (54 cuts). Under 135 degrees, 47 of 48 cuts give a corner parcel that reaches the next
+curb and holds the return's chords, with no metre of that curb within the reach in no parcel;
+the 48th is the 75-degree group above. At 140 and 150 degrees all 12 end square at the street's
+end with no step (59 to 118 m of the side street's curb within the reach in no parcel, as at any
+open end). Corner parcels at 90 degrees: 837 and 1,104 m2 for houses, 1,975 m2 for shops and
+industry.
+
+*The record* (round U1's record test, `zoned_blocks_record`, on the debug library test executable
+of this round's tree against round U2c's rows of `parcel` `935ce8c76`):
+
+| Measure | Town of 2026-12-11 before | after | Older town, grid town, Kuopio, benchmark city |
+| --- | --- | --- | --- |
+| Land in no parcel in the painted bands | 227 m2 | 0 | Unchanged (2,241; 2,061; 2,246; 2,428 m2) |
+| Gaps 2 m wide or more / slivers | 1 (133 m2) / 2 (94 m2) | 0 / 0 | Unchanged |
+| Parcels with a step or notch (round SU1's test) | 3 | 0 | Unchanged (3, 25, 35, 0; none at a run's corner) |
+| Free parcels: houses, shops, industry | 15, 4, 13 (13,581; 10,155; 27,628 m2) | 15, 4, 12 (13,632; 10,155; 27,804 m2) | Unchanged |
+| Hold the house / kiosk / pharmacy / grocery plot | 15 / 4 / 3 / 2 | 15 / 4 / 3 / 2 | Unchanged |
+| Hold the factory 55.4 x 47.1 / 65.1 x 52.3 | 0 / 0 | 1 / 1 | Unchanged |
+
+Block by block (the book's free parcels; blocks with every side zoned by one cut compared by
+hash): the town of 2026-12-11, 2 of 5 such blocks equal; of its 3 blocks with a run's corner,
+the house block moves only its corner parcel (1 of 9) and the two industry blocks are cut again
+whole (5 to 4 and 5 to 5 parcels, the box split's roots drawn again). The older town 7 of 7
+equal and its 23 built parcels equal; the grid town 11 of 11; the benchmark city 630 of 630.
+Kuopio 55 of 56: the block whose zoned interval ended 1 mm before its side's end is cut by rule 5
+as a corner of two sides (8 parcels, 5 moved). Every set's rows are equal at 1 and 8 workers.
+
+*The corner parcels as places to build* (`metrum-game scene` on a copy of the town of
+2026-12-11, the growth's `place_parcel`, then `query parcels`, `buildings` and `plants`; base
+and this round's build):
+
+| Building | Before round U5 | After |
+| --- | --- | --- |
+| A house on the house corner parcel | Built; its parcel 981 m2, 9 vertices (the step); 51 m2 strip beside it | Built, facing its zoned street; its parcel 1,033 m2, 8 vertices: the front, the rear, the side street's curb and the return's four chords; hedge 127 modules (128) |
+| A kiosk, and a pharmacy, on a shops corner parcel (the south-east block's industry erased, its north curb zoned shops up to the return) | Built; parcel 3,136 m2, 12 vertices (the notch); 133 m2 strip in no parcel | Built, facing the zoned street; parcel 3,268 m2, 9 vertices along the curb and round the return; no land in no parcel there |
+
+`query lots` on the town of 2026-12-11: free lots 32 to 31, lots with an asset that fits 29 to
+27; both are in the south-west industry block, cut again whole: its new corner lot fits both
+factories but the site refuses them (`Site(SetbackRampTooSteep)`, the slope towards the side
+street, the generator's and site's own verdict, not mended here), and one lot is left only to a
+joined plot picked elsewhere. The plots growth picks in that block are the same (one machinery
+factory). The older town: every row equal. Ten days from the older town's copy (`run`, 32x):
+46 buildings and 65 residents before and after, the saves byte for byte.
+
+*Moved expectations, by test file.* `frontage/tests/cuts.rs`
+(`the_users_case_by_coordinates`): the house corner parcel's east end 1,526 to 1,550 and the
+strip's point in a parcel (example 2 of 20.3). `frontage/tests/review.rs`
+(`the_land_in_no_parcel_tiles_the_block_with_the_parcels`): it expected the strip; it now
+expects no land left by a cut that fronts zoned curb. `core/scenario/parcel_road_cases/
+take_cost.rs`: the stroke product's hash (its new street meets the house block's zoned curb at
+corners its curb does not zone); the widening and the undos unchanged.
+
+*The recolour click* (`a_click_recolours_within_a_cut_and_nothing_else`) failed under the rule:
+the click took every curb edge of the parcel as frontage, so on the new corner parcel it zoned
+the side street with the same cut. `nodes/sim/paint/run.rs` `frontage_parts` takes the parcel's
+own frontage flags (`FrontageCut::own_frontage`: the edges on curb its own cut zones) and skips
+the others; `nodes/sim/paint/drag.rs` `recolour` passes them.
+
+*Cost, by reading* (no timed measurement): strips, one integer test per run of returns in the
+loop there and one flag read per new node in `make_node`; the marks in one buffer per cut
+(cleared, grown only at a run's corner); the box split, one shape of at most six vertices per
+open corner into the overlay there and one overlay fewer per such return; rule 5, `O(s)` per
+block; the click, `O(n)` in the parcel's block. All of it within a cut or a click; nothing in a
+tick or a frame; no new spatial structure; nothing stored or saved (`SAVE_VERSION` untouched).
+
+*Decided for review.* (1) Rule 5 at 1 mm, for every value, keep empty included. (2) The
+leftover rule above (1 m of each curb, as the reader's other tests). (3) The claim unchanged
+(rule 4): the strips' claim already reaches the next curb. (4) The flags carried to a region
+cut again round built parcels by the outline edge each region edge lies on. (5) An L-bend is
+cut by the same rule, nothing of its own. (6) At 135 degrees or more the end stays square and
+the wedge stays in no parcel, as the design has it. (7) The shape of rule 3 is the lengthened
+apron (above), not the design's piece past the corner.
+
+*Owed.* The preview equal to the commit for a drag that ends at a corner was added at the
+landing (the fifth drag of `the_preview_on_open_land_is_what_the_release_commits`: a stretch to
+the side's end at the open town's junction). No drawing beyond
+`$ARTIFACTS/u5/u5_junction1211_before_after.png`. The site refusal at the new south-west industry
+corner lot is the site's (a row if it matters to the user).
 
 ## 21. Generated plots (`PARCEL-13`)
 

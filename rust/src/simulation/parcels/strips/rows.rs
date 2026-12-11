@@ -696,10 +696,24 @@ fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     }
 }
 
+// Whether outline edge `e` is unzoned curb of a cut's copy: a land edge flagged in `unzoned`.
+// `O(1)`.
+fn unzoned_curb(unzoned: &[bool], kind: &[EdgeKind], e: usize) -> bool {
+    kind[e] == EdgeKind::Land && unzoned.get(e).copied().unwrap_or(false)
+}
+
 /// Cuts one block into strips parcels, working round `v.built`: free parcels only, in side
 /// and frontage order, large parcels not yet cut again. The built parcels' curb is cut out of
 /// the frontage and nothing overlaps them; they do not change the skeleton.
-pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
+///
+/// `unzoned` flags the outline's land edges that are unzoned curb of a cut's copy (section
+/// 20.3, step 2.1; empty: none). A run of curb returns between a live street edge and such an
+/// edge is a *run's corner* (section 7.3, step 2): its returns stand still, and where the
+/// outline turns left through them by more than 45 degrees (the streets meet at under 135
+/// degrees) the skeleton puts no standing wall at them, so the street edge's end slides round
+/// the return and on along the unzoned curb. A block without unzoned curb is cut as before,
+/// byte for byte.
+pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<Parcel> {
     let n = v.pts.len();
     let ns = v.sides.len();
     let pr = v.prof;
@@ -715,7 +729,11 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
     let shallow = to_f64(2 * pr.rect_depth) / 2.0;
     let mut given = vec![false; n];
     let mut twice = false;
+    // the outline edges no standing wall is put at (a run's open corner); made only when the
+    // block has unzoned curb, so a block without stays byte for byte
+    let mut slides: Vec<bool> = Vec::new();
     let (m, outline_he, strip_of) = loop {
+        slides.clear();
         // which edges move: live street edges, and curb returns beside one
         let live: Vec<bool> = (0..n)
             .map(|j| street(j) && side_of[j] != NONE && !given[j])
@@ -747,6 +765,25 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
                 (false, true) => side_of[ne],
                 _ => NONE,
             };
+            // a run's corner (section 7.3, step 2; round U5): a live street edge on one side,
+            // unzoned curb on the other. Its returns stand still. Open (the outline turns left
+            // from the one to the other by more than 45 degrees, in integers): no standing
+            // wall is put at them, the street edge's end slides round them and then along the
+            // unzoned curb by the rule as it stands. Closed: that rule puts the wall at the
+            // street edge's own end, square to it.
+            let beyond = if live[pe] { ne } else { pe };
+            let own = if live[pe] != live[ne] && unzoned_curb(unzoned, kind, beyond) {
+                let (c, d) = (cross(dirs[pe], dirs[ne]), dot(dirs[pe], dirs[ne]));
+                if c > 0 && (d <= 0 || c > d) {
+                    slides.resize(n, false);
+                    for i in 0..len {
+                        slides[(j + i) % n] = true;
+                    }
+                }
+                NONE
+            } else {
+                own
+            };
             for i in 0..len {
                 strip_of[(j + i) % n] = own;
             }
@@ -754,7 +791,8 @@ pub(super) fn cut_rows(v: &Prep, st: &mut StripsStats) -> Vec<Parcel> {
         let moves: Vec<bool> = strip_of.iter().map(|&s| s != NONE).collect();
         // on the test blocks a cut makes about 2 points and 5 to 8 half-edges per outline edge
         let mut m = Mesh::with_room(3 * n + 32, 8 * n + 64);
-        let Ok((outline_he, etmax)) = skeleton(&mut m, pts, &moves, to_f64(pr.depth)) else {
+        let Ok((outline_he, etmax)) = skeleton(&mut m, pts, &moves, &slides, to_f64(pr.depth))
+        else {
             st.skeleton_failed += 1;
             return Vec::new();
         };

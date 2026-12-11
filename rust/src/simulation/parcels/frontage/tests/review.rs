@@ -1249,9 +1249,9 @@ fn row_4_with_the_thin_hole_given_back() {
 
 // The reader of the land in no parcel (`unparcelled`, round Q1) on the worked example 2 of
 // section 20.3 (houses along the south street, shops along the east, the west and north
-// unzoned): the parcels and the pieces tile the block, the strip along the east curb that the
-// houses' claim holds and no parcel takes is the houses' leftover with the shops' zoned curb
-// in front of it, and the land before the unzoned curb is said to be so.
+// unzoned): the parcels and the pieces tile the block, and the land before the unzoned curb is
+// said to be so. Since round U5 the houses' corner parcel takes the strip along the east curb
+// (a run's corner, section 7.3 step 2): no piece of the houses' claim fronts the shops' curb.
 #[test]
 fn the_land_in_no_parcel_tiles_the_block_with_the_parcels() {
     let block = closed_at(&super::rounded_block(160_000, 120_000), [0, 0]);
@@ -1274,10 +1274,11 @@ fn the_land_in_no_parcel_tiles_the_block_with_the_parcels() {
     );
     let houses = Cut::of(LandUse::ResidentialLow);
     assert!(
-        pieces
+        !pieces
             .iter()
-            .any(|u| u.why == Leftover::Left(houses) && u.fronts.zoned_mm >= 30_000),
-        "the east curb's strip in the houses' claim"
+            .any(|u| u.why == Leftover::Left(houses) && u.fronts.zoned_mm >= 1_000),
+        "the east curb's strip is the corner parcel's: {:?}",
+        pieces.iter().map(|u| (u.why, u.fronts)).collect::<Vec<_>>()
     );
     assert!(
         pieces

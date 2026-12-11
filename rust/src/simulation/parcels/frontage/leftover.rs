@@ -22,7 +22,9 @@ pub enum Leftover {
     /// cut's claim without a parcel there, or land a cut's reach did not lay.
     ZonedNotGiven,
     /// The land fronts curb that is not zoned with a land use (unzoned or kept empty) and lies
-    /// in no cut's land: decision 8 of section 20.1.
+    /// in no cut's land, or in a strips cut's claim with no zoned curb before it (at least a
+    /// metre of unzoned curb, under a metre of zoned: the land past a strip's square end at a
+    /// run's closed corner, round U5): decision 8 of section 20.1.
     Unzoned,
     /// The land fronts no curb and lies in no cut's land: behind the strips' depth or beyond
     /// the box split's reach.
@@ -154,7 +156,17 @@ fn piece(
             add_front(whole, zoning, starts, p, q, l, &mut fronts);
         }
     }
+    // land of a strips cut's claim that fronts unzoned curb and no zoned curb is land the
+    // strips stop short of by their rule, not a group that failed: at a run's closed corner
+    // (7.3 step 2, round U5) they end square at the street's end and the claim's corner reaches
+    // past it to the next curb
+    let strips_stop = |c: Cut| {
+        c.profile().method == SplitMethod::Strips
+            && fronts.zoned_mm < 1_000
+            && fronts.unzoned_mm >= 1_000
+    };
     let why = match cut {
+        Some(c) if strips_stop(c) => Leftover::Unzoned,
         Some(c) => Leftover::Left(c),
         None if fronts.zoned_mm >= 1_000 => Leftover::ZonedNotGiven,
         None if fronts.unzoned_mm >= 1_000 => Leftover::Unzoned,

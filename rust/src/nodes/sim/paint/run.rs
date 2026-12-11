@@ -563,9 +563,16 @@ impl Run {
 /// the block `road` of key `key` (the book's, closed or zoned open land: a zoned block's street
 /// edges are the curb), each from the place of its first curb vertex to its last along the
 /// side (each rounded into the frontage), as a drag along that part writes it. A parcel edge is frontage when both its ends lie
-/// within [`ON_RUN_MM`] of one street edge and it runs that edge's way. Empty for a parcel with
+/// within [`ON_RUN_MM`] of one street edge and it runs that edge's way, and, when `own` is given
+/// (a free parcel's `FrontageCut::own_frontage`), the edge fronts curb its own cut zones (round
+/// U5). Empty for a parcel with
 /// no frontage or a block with no normal form. `O(v n)` for the parcel's `v` vertices.
-pub(crate) fn frontage_parts(road: &RoadBlock, key: u64, polygon: &[Point]) -> Vec<Vec<Point>> {
+pub(crate) fn frontage_parts(
+    road: &RoadBlock,
+    key: u64,
+    polygon: &[Point],
+    own: Option<&[bool]>,
+) -> Vec<Vec<Point>> {
     let Some(held) = hold_block(road, key) else {
         return Vec::new();
     };
@@ -581,6 +588,9 @@ pub(crate) fn frontage_parts(road: &RoadBlock, key: u64, polygon: &[Point]) -> V
     let sides: Vec<Option<usize>> = (0..v)
         .map(|i| {
             let (p, q) = (local(polygon[i]), local(polygon[(i + 1) % v]));
+            if own.is_some_and(|own| !own.get(i).copied().unwrap_or(false)) {
+                return None;
+            }
             (0..block.outline().len()).find_map(|e| {
                 let (a, b) = block.edge(e);
                 (block.edge_kinds()[e] == EdgeKind::Street
