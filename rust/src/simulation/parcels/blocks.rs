@@ -61,7 +61,10 @@ pub(super) use large::needles_dropped;
 #[cfg(test)]
 pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
 pub use store::{BlockStore, StoreCounters};
-pub use zoned::{ZONED_BLOCK_BOUND_MM, ZonedBlocks, ZonedCounters};
+pub use zoned::{
+    OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
+    ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
+};
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.
 pub const WORLD_CELL_MM: i64 = 512_000;

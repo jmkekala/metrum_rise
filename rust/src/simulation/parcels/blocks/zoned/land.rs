@@ -1,0 +1,685 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A cell's zoned land (`docs/parcels.md` section 20.32, rules 3 to 5, and step 2 of the window
+//! rule of "Amendment: round SU2"): the zoned curb, the shapes it lays, each cell's land within
+//! the cell less its road land, and the cells' pieces joined into parts.
+//!
+//! What is read, and by which list: the curb per world cell from the store (`curb_of`), the
+//! rings of closed blocks per cell from its chunk index (`rings_of`), the lines listed in a cell
+//! by `FrontageLines::in_box`, the built land meeting a cell by the caller's `built`.
+
+use super::super::super::frontage::{
+    FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineValue, edge_interval, resolve,
+};
+use super::super::super::geom::{len2, round_inward, round_len, sub, twice_area};
+use super::super::super::types::{EdgeKind, NO_SIDE, Point};
+use super::super::corner::convex_meet;
+use super::super::curb::{Curb, Stretch, cells_of};
+use super::super::large::{
+    Cell, Lookup, Near, Piece, SEAM_MM, apron_reach, cell_rectangle, corner_triangle,
+    cut_return_to_streets, has_apron, neighbourhood, road_clip, seam_hull_by, street_shapes,
+};
+use super::super::loops::{Loop, bounds_of};
+use super::super::overlay::{Shape, difference, intersection};
+use super::super::{APRON_DEPTH_MM, WorldFrame};
+use super::ZonedCounters;
+use rayon::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+// How many curb edges a walk over a curb return reads at most, as large land's walk.
+const RETURN_WALK: usize = 64;
+
+/// What the maker reads, each by its own list: never the city.
+pub(in crate::simulation::parcels) struct Reads<'a> {
+    /// A world cell's curb of open land, as the block store holds it.
+    pub(super) curb_of: &'a (dyn Fn(Cell) -> Option<&'a Curb> + Sync),
+    /// The rings of closed blocks and the island loops inside them that touch a cell.
+    pub(super) rings_of: &'a (dyn Fn(Cell) -> Vec<&'a Loop> + Sync),
+    /// The frontage lines, read through their cell list.
+    pub(super) lines: &'a FrontageLines,
+    /// The built parcels and taken land whose boxes meet a box, world millimetres.
+    pub(super) built: &'a dyn Fn([i64; 4]) -> Vec<Vec<Point>>,
+    /// The world.
+    pub(super) world: &'a WorldFrame,
+}
+
+// Where a curb edge stands on its side: the side's number and where the edge starts along
+// it, in millimetres in the chain's direction from the first edge read, by section 7.2's
+// lengths (each edge's rounded to the millimetre).
+type SidePlace = (u32, i64);
+
+// The curb the maker reads: the stretches of the cells read, with their cells, the sides
+// (runs of street edges walked across cell lines) and each edge's place on its side.
+pub(super) struct Sides<'a> {
+    pub(super) near: Near<'a>,
+    pub(super) cell_of: Vec<Cell>,
+    // per stretch, per edge: its place, for street edges of the cells of the lines
+    place: Vec<Vec<Option<SidePlace>>>,
+    // per side, its edges in order: stretch, edge, start, rounded length
+    edges: Vec<Vec<(u32, usize, i64, i64)>>,
+}
+
+impl<'a> Sides<'a> {
+    // Walks every run of street edges of the stretches of `walk` cells, across cell lines,
+    // from its first edge read. `O(E)` for the `E` edges of those stretches.
+    fn new(near: Near<'a>, cell_of: Vec<Cell>, walk: &BTreeSet<Cell>) -> Sides<'a> {
+        let mut sides = Sides {
+            place: (near.stretches.iter())
+                .map(|s| vec![None; s.edges.len()])
+                .collect(),
+            near,
+            cell_of,
+            edges: Vec::new(),
+        };
+        for s in 0..sides.near.stretches.len() as u32 {
+            if !walk.contains(&sides.cell_of[s as usize]) {
+                continue;
+            }
+            for e in 0..sides.near.stretches[s as usize].edges.len() {
+                if sides.kind((s, e)) == EdgeKind::Street && sides.place[s as usize][e].is_none() {
+                    sides.walk((s, e), walk);
+                }
+            }
+        }
+        sides
+    }
+
+    fn kind(&self, (s, e): (u32, usize)) -> EdgeKind {
+        self.near.stretches[s as usize].edges[e].kind
+    }
+
+    // The edge after (`forward`) or before `at` on its run, among the cells `walk`: in the
+    // stretch by the run's number, across a cell line a street edge that its stretch runs on
+    // into.
+    fn along(
+        &self,
+        at: (u32, usize),
+        forward: bool,
+        walk: &BTreeSet<Cell>,
+    ) -> Option<(u32, usize)> {
+        let n = self.near.step(at, forward)?;
+        let st = self.near.stretches[at.0 as usize];
+        let same = if n.0 == at.0 {
+            st.edges[n.1].run == st.edges[at.1].run
+        } else {
+            self.kind(n) == EdgeKind::Street && walk.contains(&self.cell_of[n.0 as usize])
+        };
+        same.then_some(n)
+    }
+
+    // One side from the street edge `seed`: back to its first edge read, then forwards, each
+    // edge given its place. A run all round a closed stretch starts at `seed`.
+    fn walk(&mut self, seed: (u32, usize), walk: &BTreeSet<Cell>) {
+        let mut first = seed;
+        while let Some(before) = self.along(first, false, walk) {
+            if before == seed {
+                break;
+            }
+            first = before;
+        }
+        let side = self.edges.len() as u32;
+        let mut list = Vec::new();
+        let (mut at, mut start) = (first, 0i64);
+        loop {
+            let st = self.near.stretches[at.0 as usize];
+            let length = round_len(len2(sub(st.end(at.1), st.points[at.1])));
+            self.place[at.0 as usize][at.1] = Some((side, start));
+            list.push((at.0, at.1, start, length));
+            start += length;
+            match self.along(at, true, walk) {
+                Some(next) if next != first => at = next,
+                _ => break,
+            }
+        }
+        self.edges.push(list);
+    }
+
+    pub(super) fn ends(&self, (s, e): (u32, usize)) -> (Point, Point) {
+        let st = self.near.stretches[s as usize];
+        (st.points[e], st.end(e))
+    }
+}
+
+// Per stretch, per edge, its parts zoned with a land use, as offsets along it.
+pub(super) type Zoned = Vec<Vec<Vec<(i64, i64)>>>;
+
+// A shape of the zoned land (rule 4): the cell of the curb edge that lays it and that edge (as
+// stretch and edge of the maker's `Near`), none for a built parcel or taken land.
+pub(super) type Laid = (Cell, Option<(u32, usize)>, Vec<Point>);
+
+/// The curb, its zoning and the shapes it lays, read for a window of cells: what the steps
+/// after rule 5 read of the ground.
+pub(super) struct Ground<'a> {
+    pub(super) sides: Sides<'a>,
+    pub(super) zoned: Zoned,
+    pub(super) shapes: Vec<Laid>,
+    // the shapes by the cells their boxes touch, indices ascending
+    pub(super) by_cell: BTreeMap<Cell, Vec<usize>>,
+    // the shapes by the cell of the curb edge (or built polygon) that laid them, ascending
+    pub(super) by_owner: BTreeMap<Cell, Vec<usize>>,
+    // the built parcels and taken land read, ascending
+    pub(super) built: Vec<Vec<Point>>,
+    pub(super) pieces: Vec<Piece>,
+    pub(super) lookup: Lookup,
+}
+
+// The box of world cell `c` less one millimetre at its far sides: it touches `c` alone.
+fn inner_box(c: Cell, world: &WorldFrame) -> [i64; 4] {
+    let corner = world.cell_corner(c);
+    let far = super::super::WORLD_CELL_MM - 1;
+    [corner[0], corner[1], corner[0] + far, corner[1] + far]
+}
+
+// The cells within `k` cells of any of `cells`.
+pub(super) fn grown_cells(cells: &BTreeSet<Cell>, k: i32) -> BTreeSet<Cell> {
+    let mut out = BTreeSet::new();
+    for &(x, y) in cells {
+        for i in -k..=k {
+            for j in -k..=k {
+                out.insert((x + i, y + j));
+            }
+        }
+    }
+    out
+}
+
+/// What the ground of a window reads: the lines listed in the cells within two of it, the
+/// cells of those lines within those cells, the built land meeting the window's cells, and the
+/// cells whose curb is read. Two windows with equal inputs have the same ground.
+#[derive(PartialEq, Eq)]
+pub(super) struct Inputs {
+    lines: BTreeSet<u64>,
+    line_cells: BTreeSet<Cell>,
+    built: Vec<Vec<Point>>,
+    read_cells: BTreeSet<Cell>,
+}
+
+impl Inputs {
+    /// The inputs of the window `window`. `O(c (log L + k))` for its `c` cells within two.
+    pub(super) fn of(reads: &Reads, window: &BTreeSet<Cell>) -> Inputs {
+        let world = reads.world;
+        let zone = grown_cells(window, 2);
+        let mut lines: BTreeSet<u64> = BTreeSet::new();
+        let mut found = Vec::new();
+        for &c in &zone {
+            reads.lines.in_box(inner_box(c, world), &mut found);
+            lines.extend(&found);
+        }
+        // the cells whose curb the lines can zone (their boxes grown by `T`), within the zone
+        let mut line_cells: BTreeSet<Cell> = BTreeSet::new();
+        for line in lines.iter().filter_map(|&id| reads.lines.get(id)) {
+            line_cells.extend(reads.lines.cells_of_line(line).filter(|c| zone.contains(c)));
+        }
+        let mut built: Vec<Vec<Point>> = Vec::new();
+        for &c in window {
+            let r = cell_rectangle(c, world);
+            if r[0] < r[2] && r[1] < r[3] {
+                built.extend((reads.built)(r));
+            }
+        }
+        built.sort_unstable();
+        built.dedup();
+        let built_cells = (built.iter()).flat_map(|p| cells_of(world, bounds_of(p), 0));
+        let mut read_cells: BTreeSet<Cell> = BTreeSet::new();
+        for c in line_cells.iter().copied().chain(built_cells) {
+            read_cells.extend(neighbourhood(c));
+        }
+        Inputs {
+            lines,
+            line_cells,
+            built,
+            read_cells,
+        }
+    }
+}
+
+impl<'a> Ground<'a> {
+    /// The ground of the window `window`: the lines listed in the cells within two of it (so
+    /// that every curb edge within one cell of the window, and the edges after it that its
+    /// shapes read, is zoned as from every line: a line that zones an edge is listed in the
+    /// edge's cell); the built land meeting the window's cells; the curb of the cells round
+    /// those lines' cells (within two of the window) and that built land.
+    ///
+    /// **Bound**, for the `c` cells within three of the window and their `E` curb edges, the
+    /// `L` lines listed there and their `l` segments: the lines by `O(c (log L + k))`; the sides
+    /// `O(E log E)`; rule 3 `O(l E_c log L)` against the `E_c` street edges of each line's
+    /// cells; rule 4 `O(z)` shapes for the `z` zoned edge parts.
+    pub(super) fn new(
+        reads: &Reads<'a>,
+        inputs: &Inputs,
+        counters: &mut ZonedCounters,
+    ) -> Ground<'a> {
+        let world = reads.world;
+        let Inputs {
+            lines,
+            line_cells,
+            built,
+            read_cells,
+        } = inputs;
+        let lines: Vec<&FrontageLine> =
+            lines.iter().filter_map(|&id| reads.lines.get(id)).collect();
+        let built = built.clone();
+        let mut stretches: Vec<&Stretch> = Vec::new();
+        let mut cell_of: Vec<Cell> = Vec::new();
+        for &c in read_cells {
+            if let Some(curb) = (reads.curb_of)(c) {
+                counters.cells_read += 1;
+                for st in &curb.stretches {
+                    counters.curb_edges += st.edges.len() as u64;
+                    stretches.push(st);
+                    cell_of.push(c);
+                }
+            }
+        }
+        let sides = Sides::new(Near::indexed(stretches), cell_of, line_cells);
+
+        // Rule 3: per curb edge, the parts zoned with a land use, as offsets along it in the
+        // chain's direction.
+        let zoned = zoning(&sides, &lines, reads.lines, line_cells);
+        counters.zoned_edges += zoned.iter().flatten().filter(|z| !z.is_empty()).count() as u64;
+
+        // Rule 4: the shapes, each with the cell and the curb edge that lay it.
+        let mut shapes: Vec<Laid> = Vec::new();
+        lay(&sides, &zoned, &mut shapes);
+        for polygon in &built {
+            let polygon = ccw(polygon.clone());
+            let smallest = polygon.iter().copied().min().unwrap_or([0, 0]);
+            shapes.push((world.cell_of(smallest), None, polygon));
+        }
+        counters.shapes += shapes.len() as u64;
+        let mut by_cell: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
+        let mut by_owner: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
+        for (index, (owner, _, shape)) in shapes.iter().enumerate() {
+            for c in cells_of(world, bounds_of(shape), 0) {
+                by_cell.entry(c).or_default().push(index);
+            }
+            by_owner.entry(*owner).or_default().push(index);
+        }
+
+        // the curb edges for rule 6's labels
+        let mut pieces: Vec<Piece> = Vec::new();
+        for (s, st) in sides.near.stretches.iter().enumerate() {
+            for edge in 0..st.edges.len() {
+                pieces.push(Piece {
+                    a: st.points[edge],
+                    b: st.end(edge),
+                    s: s as u32,
+                    edge: edge as u32,
+                });
+            }
+        }
+        let lookup = Lookup::new(world.origin, &pieces);
+        Ground {
+            sides,
+            zoned,
+            shapes,
+            by_cell,
+            by_owner,
+            built,
+            pieces,
+            lookup,
+        }
+    }
+
+    /// Rule 5 for the cells `cells`, in parallel: each cell's shapes within it less its road
+    /// land and closed blocks, by the integer overlay; `None` where a coordinate is out of the
+    /// overlay's range. Per cell one overlay of its shapes and one less its road land,
+    /// `O((v + P) log (v + P))` for its `v` shape vertices and the `P` points of its curb.
+    /// Returns per cell the overlays run, the vertices given them and the pieces.
+    pub(super) fn cell_land(
+        &self,
+        reads: &Reads<'a>,
+        cells: &[Cell],
+    ) -> Vec<(u64, u64, Option<Vec<Shape>>)> {
+        let world = reads.world;
+        crate::thread_pools::install(|| {
+            cells
+                .par_iter()
+                .map(|&c| {
+                    let Some(indices) = self.by_cell.get(&c) else {
+                        return (0, 0, Some(Vec::new()));
+                    };
+                    let r = cell_rectangle(c, world);
+                    if r[0] >= r[2] || r[1] >= r[3] {
+                        return (0, 0, Some(Vec::new()));
+                    }
+                    let origin = [r[0], r[1]];
+                    let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+                    let subject: Vec<Vec<Point>> =
+                        indices.iter().map(|&i| self.shapes[i].2.clone()).collect();
+                    let mut vertices = subject.iter().map(Vec::len).sum::<usize>() as u64 + 4;
+                    let Some(reach) = intersection(origin, &subject, &[rectangle]) else {
+                        return (1, vertices, None);
+                    };
+                    if reach.is_empty() {
+                        return (1, vertices, Some(Vec::new()));
+                    }
+                    let reach = rings(reach);
+                    let own: Vec<&Stretch> = (reads.curb_of)(c)
+                        .map_or(Vec::new(), |curb| curb.stretches.iter().collect());
+                    let clip = road_clip(&own, &(reads.rings_of)(c), r);
+                    vertices += (reach.iter().chain(&clip)).map(Vec::len).sum::<usize>() as u64;
+                    (2, vertices, difference(origin, &reach, &clip))
+                })
+                .collect()
+        })
+    }
+}
+
+// Every ring of the shapes, outer and holes.
+pub(super) fn rings(shapes: Vec<Shape>) -> Vec<Vec<Point>> {
+    (shapes.into_iter())
+        .flat_map(|shape| std::iter::once(shape.outer).chain(shape.holes))
+        .collect()
+}
+
+// Rule 3: per stretch, per edge, its parts zoned with a land use, as `(from, to)` offsets
+// along it in the chain's direction, ascending. Each line's segment is matched against the
+// street edges of the cells its box (grown by `T`) touches by 20.2's rule, as `match_block`
+// matches a block's: the edge as the outline runs (the land on its left), so its offsets
+// measured from the chain edge's end. A line's pieces on one side are joined across gaps
+// under `T`; at each place the greatest id gives the value (`resolve`). Neighbouring pieces of
+// land uses are one piece: every land use lays land at the one reach. `O(l E_c log L)`, then
+// `O(k log k)` for the `k` pieces.
+fn zoning(
+    sides: &Sides,
+    lines: &[&FrontageLine],
+    all: &FrontageLines,
+    line_cells: &BTreeSet<Cell>,
+) -> Zoned {
+    // the street edges by cell, for the lines' lookups
+    let mut by_cell: BTreeMap<Cell, Vec<(u32, usize)>> = BTreeMap::new();
+    for (s, places) in sides.place.iter().enumerate() {
+        let c = sides.cell_of[s];
+        if !line_cells.contains(&c) {
+            continue;
+        }
+        for (e, place) in places.iter().enumerate() {
+            if place.is_some() {
+                by_cell.entry(c).or_default().push((s as u32, e));
+            }
+        }
+    }
+    let t = LINE_TOLERANCE_MM;
+    let mut zoned: Vec<(u32, i64, i64, u64, LineValue)> = Vec::new();
+    let mut pieces: Vec<(u32, i64, i64)> = Vec::new();
+    for line in lines {
+        pieces.clear();
+        for c in all.cells_of_line(line) {
+            for &(s, e) in by_cell.get(&c).into_iter().flatten() {
+                let (a, b) = sides.ends((s, e));
+                let (side, start) = sides.place[s as usize][e].unwrap_or((NO_SIDE, 0));
+                let length = round_len(len2(sub(b, a)));
+                for w in line.points.windows(2) {
+                    let (p, q) = (w[0], w[1]);
+                    if p[0].min(q[0]) - t > a[0].max(b[0])
+                        || p[0].max(q[0]) + t < a[0].min(b[0])
+                        || p[1].min(q[1]) - t > a[1].max(b[1])
+                        || p[1].max(q[1]) + t < a[1].min(b[1])
+                    {
+                        continue;
+                    }
+                    // the outline runs from the chain edge's end to its start
+                    if let Some((m0, m1)) = edge_interval(p, q, b, a, length) {
+                        pieces.push((side, start + length - m1, start + length - m0));
+                    }
+                }
+            }
+        }
+        pieces.sort_unstable();
+        let mut k = 0;
+        while k < pieces.len() {
+            let (side, start, mut end) = pieces[k];
+            k += 1;
+            while k < pieces.len() && pieces[k].0 == side && pieces[k].1 - end < t {
+                end = end.max(pieces[k].2);
+                k += 1;
+            }
+            zoned.push((side, start, end, line.id, line.value));
+        }
+    }
+    let resolved = resolve(&zoned, sides.edges.len());
+    let mut out: Zoned = (sides.near.stretches.iter())
+        .map(|st| vec![Vec::new(); st.edges.len()])
+        .collect();
+    for (side, list) in resolved.sides.iter().enumerate() {
+        // neighbouring land-use pieces as one
+        let mut runs: Vec<(i64, i64)> = Vec::new();
+        for z in list.iter().filter(|z| z.value.land_use().is_some()) {
+            match runs.last_mut() {
+                Some(last) if last.1 == z.start => last.1 = z.end,
+                _ => runs.push((z.start, z.end)),
+            }
+        }
+        for &(s, e, start, length) in &sides.edges[side] {
+            for &(from, to) in &runs {
+                let (lo, hi) = (from.max(start), to.min(start + length));
+                if hi > lo {
+                    out[s as usize][e].push((lo - start, hi - start));
+                }
+            }
+        }
+    }
+    out
+}
+
+// Whether the curb edge `(s, e)` is zoned with a land use up to its end, or from its start
+// (`start`). `O(k)` for its `k` zoned parts.
+pub(super) fn zoned_at(sides: &Sides, zoned: &Zoned, (s, e): (u32, usize), start: bool) -> bool {
+    let (a, b) = sides.ends((s, e));
+    let l = round_len(len2(sub(b, a)));
+    (zoned[s as usize][e].iter()).any(|&(from, to)| if start { from == 0 } else { to == l })
+}
+
+// The point `o` millimetres along the chain edge `a -> b` of rounded length `l`: the inward
+// rounding of its fraction of the edge, towards the land on the edge's right (section 20.3,
+// step 1).
+fn at_offset(a: Point, b: Point, o: i64, l: i64) -> Point {
+    if o <= 0 {
+        return a;
+    }
+    if o >= l {
+        return b;
+    }
+    let (o, l128) = (i128::from(o), i128::from(l));
+    let num = [
+        i128::from(a[0]) * l128 + i128::from(b[0] - a[0]) * o,
+        i128::from(a[1]) * l128 + i128::from(b[1] - a[1]) * o,
+    ];
+    round_inward(num, l128, b, a)
+}
+
+// `polygon` counter-clockwise.
+fn ccw(mut polygon: Vec<Point>) -> Vec<Point> {
+    if twice_area(&polygon) < 0 {
+        polygon.reverse();
+    }
+    polygon
+}
+
+// Rule 4: the shapes of every zoned piece of curb, each with the cell and the curb edge that
+// lays it (a curb return's own shapes with the return edge), appended to `out`. `O(z)` shapes
+// for the `z` zoned edge parts, besides the walks over curb returns (at most `RETURN_WALK`
+// edges each) and one overlay per return cut to one street.
+fn lay(sides: &Sides, zoned: &Zoned, out: &mut Vec<Laid>) {
+    let near = &sides.near;
+    let depth = APRON_DEPTH_MM;
+    let zoned_at = |at: (u32, usize), start: bool| zoned_at(sides, zoned, at, start);
+    let mut shapes: Vec<Vec<Point>> = Vec::new();
+    // the curb edge that laid each shape
+    let mut owners: Vec<(u32, usize)> = Vec::new();
+    for (s, st) in near.stretches.iter().enumerate() {
+        for e in 0..st.edges.len() {
+            let (a, b) = (st.points[e], st.end(e));
+            let l = round_len(len2(sub(b, a)));
+            let r = apron_reach(a, b, depth);
+            for &(from, to) in &zoned[s][e] {
+                // the piece's rectangle: the edge's apron between the piece's ends, square
+                let (p0, p1) = (at_offset(a, b, from, l), at_offset(a, b, to, l));
+                shapes.push(vec![
+                    p1,
+                    p0,
+                    [p0[0] + r[0], p0[1] + r[1]],
+                    [p1[0] + r[0], p1[1] + r[1]],
+                ]);
+                if to == l {
+                    let next = near.step((s as u32, e), true);
+                    match next {
+                        // the fill where the curb turns outward between two zoned edges
+                        Some(n)
+                            if near.stretches[n.0 as usize].edges[n.1].kind == EdgeKind::Street =>
+                        {
+                            if zoned_at(n, true) {
+                                let mut triangle = Vec::new();
+                                corner_triangle(a, b, sides.ends(n).1, depth, &mut triangle);
+                                if !triangle.is_empty() {
+                                    shapes.push(triangle);
+                                }
+                            }
+                        }
+                        Some(_) => {
+                            let laid = (&mut shapes, &mut owners);
+                            corner(sides, (s as u32, e), true, &zoned_at, laid)
+                        }
+                        None => {}
+                    }
+                }
+                if from == 0
+                    && let Some(n) = near.step((s as u32, e), false)
+                    && near.stretches[n.0 as usize].edges[n.1].kind == EdgeKind::CurbReturn
+                {
+                    let laid = (&mut shapes, &mut owners);
+                    corner(sides, (s as u32, e), false, &zoned_at, laid);
+                }
+            }
+            owners.resize(shapes.len(), (s as u32, e));
+            let laid = shapes.drain(..).zip(owners.drain(..));
+            out.extend(laid.map(|(shape, at)| (sides.cell_of[at.0 as usize], Some(at), shape)));
+        }
+    }
+}
+
+// A zoned run's end at a curb return (rule 4): the street edge `x` is zoned up to its end
+// (`forward`) or from its start, and the curb goes on in curb returns. Lays the returns'
+// shapes, cut to the strips of the zoned streets beside them (3.5 step 2: a return between
+// two zoned streets is kept whole, one beside a single zoned street is cut to that street's
+// strip), and where a street follows the returns, `x`'s apron produced through the corner, up
+// to the line of that street's first edge (the claim's shape of 20.3 step 2.3). `owners` holds
+// the curb edge that laid each shape of `out`: the returns' shapes are the returns', the rest
+// `x`'s.
+fn corner(
+    sides: &Sides,
+    x: (u32, usize),
+    forward: bool,
+    zoned_at: &dyn Fn((u32, usize), bool) -> bool,
+    (out, owners): (&mut Vec<Vec<Point>>, &mut Vec<(u32, usize)>),
+) {
+    owners.resize(out.len(), x);
+    let near = &sides.near;
+    let depth = APRON_DEPTH_MM;
+    let kind = |at: (u32, usize)| near.stretches[at.0 as usize].edges[at.1].kind;
+    let mut returns: Vec<(u32, usize)> = Vec::new();
+    let mut street = None;
+    let mut at = x;
+    for _ in 0..RETURN_WALK {
+        let Some(n) = near.step(at, forward) else {
+            break;
+        };
+        match kind(n) {
+            EdgeKind::CurbReturn => returns.push(n),
+            EdgeKind::Street => {
+                street = Some(n);
+                break;
+            }
+            EdgeKind::Land => break,
+        }
+        at = n;
+    }
+    if returns.is_empty() {
+        return;
+    }
+    let (xa, xb) = sides.ends(x);
+    // the street past the returns, if zoned at the end that meets them
+    let other = street
+        .filter(|&y| zoned_at(y, forward))
+        .map(|y| sides.ends(y));
+    let (before, after) = if forward {
+        (Some((xa, xb)), other)
+    } else {
+        (other, Some((xa, xb)))
+    };
+    // the returns in the chain's order, each with the edge after it
+    let mut chain: Vec<(u32, usize)> = returns.clone();
+    if !forward {
+        chain.reverse();
+    }
+    if forward {
+        // the fill between `x` and the first return
+        let mut triangle = Vec::new();
+        corner_triangle(xa, xb, sides.ends(chain[0]).1, depth, &mut triangle);
+        if !triangle.is_empty() {
+            out.push(triangle);
+            owners.push(x);
+        }
+    }
+    for (index, &r) in chain.iter().enumerate() {
+        let (a, b) = sides.ends(r);
+        // the edge after the return as the chain runs: the next return, the street past them,
+        // or `x`; each lays an apron, so the turn to it is filled
+        let following = (chain.get(index + 1).copied())
+            .or(if forward { street } else { Some(x) })
+            .filter(|&n| has_apron(kind(n)));
+        let next = following.map(|n| sides.ends(n).1);
+        let from = out.len();
+        street_shapes(a, b, next, false, false, depth, out);
+        cut_return_to_streets(before, after, a, from, depth, out);
+        owners.resize(out.len(), r);
+    }
+    // `x`'s apron produced through the corner, up to the next street's first edge's line
+    let Some(y) = street else {
+        return;
+    };
+    // The strip starts the seam of 3.5 (`SEAM_MM`) back inside `x`'s own apron: the clip below
+    // rounds the strip's far corner off the line it shares with that apron, and the overlap
+    // keeps the two from leaving a sliver between them (seen as a hole a millimetre wide at the
+    // user's corner, which parted the block).
+    let r = apron_reach(xa, xb, depth);
+    let along = |r: Point| {
+        if forward {
+            [-r[1], r[0]]
+        } else {
+            [r[1], -r[0]]
+        }
+    };
+    let g = along(r);
+    let s = along(apron_reach(xa, xb, SEAM_MM));
+    let v = if forward { xb } else { xa };
+    let v = [v[0] - s[0], v[1] - s[1]];
+    let produced = ccw(vec![
+        v,
+        [v[0] + g[0] + s[0], v[1] + g[1] + s[1]],
+        [v[0] + g[0] + s[0] + r[0], v[1] + g[1] + s[1] + r[1]],
+        [v[0] + r[0], v[1] + r[1]],
+    ]);
+    // the land side of the next street's edge at the corner, as far as the produced strip
+    // reaches
+    let (ya, yb) = sides.ends(y);
+    let far = 4 * depth;
+    let n = apron_reach(ya, yb, far);
+    let d = [-n[1], n[0]];
+    let half = ccw(vec![
+        [ya[0] - d[0], ya[1] - d[1]],
+        [yb[0] + d[0], yb[1] + d[1]],
+        [yb[0] + d[0] + n[0], yb[1] + d[1] + n[1]],
+        [ya[0] - d[0] + n[0], ya[1] - d[1] + n[1]],
+    ]);
+    let mut meet = Vec::new();
+    convex_meet(&[&produced, &half], &mut meet);
+    if meet.len() >= 3 {
+        let hull = seam_hull_by(&meet, 0);
+        if twice_area(&hull) > 0 {
+            out.push(hull);
+            owners.push(x);
+        }
+    }
+}

@@ -5,14 +5,17 @@
 //! blocks and parcels, on the user's two towns, the grid town, the Kuopio reference save and the
 //! benchmark city. Writes the parcels query's rows of each set (`--all-blocks --zoned-blocks`)
 //! for the record's script, and prints round U1's two probes: whether a run's parcels keep their
-//! bits when its block's frame moves, and the cost of one stroke and one road edit by counts.
-//! Asserts nothing.
+//! bits when its block's frame moves, and the cost of one stroke and one road edit by counts;
+//! and round U2a's window: one stroke by the window rule, by counts and against from nothing,
+//! and `G`'s sufficiency (which asserts). Asserts nothing else.
 
 use super::super::packs::load_packs;
 use super::super::query;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
-use crate::simulation::parcels::blocks::{BlockLand, RoadBlock, WORLD_CELL_MM};
+use crate::simulation::parcels::blocks::{
+    BlockLand, OpenBlocks, RoadBlock, WORLD_CELL_MM, ZonedBlocks, ZonedEdit,
+};
 use crate::simulation::parcels::book::free::with_built;
 use crate::simulation::parcels::book::{ParcelBook, block_lines};
 use crate::simulation::parcels::frontage::{
@@ -334,11 +337,72 @@ fn cost_probe(name: &str, book: &ParcelBook) {
     );
 }
 
-fn record_book(out: &Path, name: &str, book: &ParcelBook) {
+// Round U2a's window on the set (`docs/parcels.md` 20.32, "As built: round U2a"): the latest
+// land-use line painted again by the window rule on the book from nothing without it, its work
+// by counters and whether the entries then equal the blocks from nothing; and `G`'s
+// sufficiency on every `step`-th line.
+fn window_probe(name: &str, book: &ParcelBook, step: usize) {
+    let lines = book.lines();
+    let built = built_polygons(book);
+    let store = book.store();
+    let built_in = |b: [i64; 4]| -> Vec<Vec<Point>> {
+        (built.iter())
+            .filter(|p| meets(box_of(p), b))
+            .cloned()
+            .collect()
+    };
+    let Some(line) = (lines.iter())
+        .filter(|l| l.value.land_use().is_some())
+        .max_by_key(|l| l.id)
+    else {
+        return;
+    };
+    let mut without = lines.clone();
+    without.remove(line.id);
+    let mut open = OpenBlocks::new(*book.world());
+    open.apply(store.zoned_window(&without, &built_in, &open, &ZonedEdit::world()));
+    let edit = ZonedEdit {
+        boxes: vec![box_of(&line.points)],
+        ..ZonedEdit::default()
+    };
+    let done = store.zoned_window(lines, &built_in, &open, &edit);
+    let c = done.counters;
+    let (dropped, new) = (done.drop.len(), done.make.len());
+    open.apply(done);
+    let from_nothing = store.zoned_blocks(lines, &built);
+    let equal = open.zoned()
+        == ZonedBlocks {
+            counters: Default::default(),
+            ..from_nothing
+        };
+    eprintln!(
+        "U2A_WINDOW {name}: line {}: window {} cells (fall-back {}), {} cells read, {} curb edges, {} shapes, {} overlays of {} vertices, {} parts ({} over); {} entries in scope, {} blocks made ({} kept, {new} new), {dropped} dropped; equal to from nothing: {equal}",
+        line.id,
+        c.window_cells,
+        c.fall_back_cells,
+        c.cells_read,
+        c.curb_edges,
+        c.shapes,
+        c.overlays,
+        c.overlay_vertices,
+        c.parts,
+        c.parted,
+        c.in_scope,
+        c.made,
+        c.kept
+    );
+    let (most, past_g) = store.zoned_reach_check(lines, &built, step);
+    eprintln!(
+        "U2A_REACH {name}: every {step}th line: a changed shape reaches {most} mm past its line's box at most, {past_g} past G; all within the edit's region"
+    );
+}
+
+fn record_book(out: &Path, name: &str, book: &ParcelBook, step: usize) {
     let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true, true);
     write_rows(out, name, &rows, &summary);
     frame_probe(name, book);
     cost_probe(name, book);
+    window_probe(name, book, step);
 }
 
 #[test]
@@ -361,11 +425,12 @@ fn zoned_blocks_record() {
         frame_probe(name, &core.parcels);
         neighbour_probe(name, &core.parcels);
         cost_probe(name, &core.parcels);
+        window_probe(name, &core.parcels, 1);
     }
     // the grid town of the book's tests, zoned whole with houses
     let mut core = crate::simulation::parcels::book::tests::grid_city();
     zone_whole(&mut core.parcels);
-    record_book(&out, "grid", &core.parcels);
+    record_book(&out, "grid", &core.parcels, 1);
     // the Kuopio reference save, zoned whole with houses
     let mut core = crate::nodes::sim::core::street_scene::scene_core();
     core.load_game_internal(concat!(
@@ -374,7 +439,7 @@ fn zoned_blocks_record() {
     ))
     .expect("the reference save loads");
     zone_whole(&mut core.parcels);
-    record_book(&out, "kuopio", &core.parcels);
+    record_book(&out, "kuopio", &core.parcels, 4);
     // the benchmark city, zoned whole with houses
     if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
         let city = CityRoads::read(Path::new(&path)).expect("the city's roads");
@@ -385,6 +450,6 @@ fn zoned_blocks_record() {
         let _ = roadbed.take_rebuilt_owners();
         let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
         zone_whole(&mut book);
-        record_book(&out, "city", &book);
+        record_book(&out, "city", &book, 40);
     }
 }

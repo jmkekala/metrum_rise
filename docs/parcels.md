@@ -16077,6 +16077,102 @@ the lines read. Not probed: the walk itself, the scope and the keep-or-drop of s
 not exist yet; bar (1) of round U2a is their test), built land in a window on a set over the
 bound, and a case of equal keys.
 
+**As built: round U2a (2026-12-11).** The window rule of the amendment's item 1, as a pure
+function with its proof by tests; nothing in the game calls it (the query's `--zoned-blocks`
+and the tests only). The whole debug suite passes with no expectation edited.
+
+*The function.* `BlockStore::zoned_window(lines, built, standing, edit)`
+(`simulation/parcels/blocks/zoned.rs`) reads the store's curb and rings by cell, the lines'
+cell list, the built land by a box query (`built(box)`: the built parcels and taken land whose
+boxes meet it) and the standing open entries (`OpenBlocks`), and gives a `ZonedWindow`: the
+keys to drop and to keep, the blocks to make (`OpenBlock`: the `RoadBlock`, its class `Whole`
+or `Parted { cell }`, its base key, the box it is listed by: its zoning's for a whole block,
+its own for a parted one), the defects to drop and to make, and counters. `OpenBlocks::apply`
+puts it in place; `OpenBlocks` lists its entries per 512 m cell by their boxes in an ordered
+set, and the whole blocks by base key. The edit (`ZonedEdit`) is boxes grown by `G`
+(`ZONED_EDIT_REACH_MM`, 126.002 m), cells taken as they are, or the whole world. From nothing
+(`zoned_blocks`, round U1's entry point, kept with its signature) is the same call with the
+whole world as the edit on no standing entry, so round U1's and U2's tests and the query call
+it unchanged. The module is split by its steps: `zoned/land.rs` (rules 3 to 5: the ground of a
+window and each cell's land), `zoned/window.rs` (steps 1, 3, 4 and 6, the tie ranks,
+`OpenBlocks`), `zoned/make.rs` (rule 6 whole, rule 7's fall-back per cell).
+
+| Step | As built | Reads, by which list | Bound |
+| --- | --- | --- | --- |
+| 1 | `E'`: the edit's boxes grown by `G`, its cells' rectangles, **and every curb edge of the cells they touch that meets them, whole, grown by `G`** (below); `C0` the cells `E'` touches; the window starts as `C0` and the cells round it. | The store's curb of the cells of `E'`. | `O(c E)`. |
+| 2 | A window's ground: the lines listed in the cells within two of the window, their cells within those, the built land meeting the window's cells, the curb of the cells round those; rules 3 and 4 on them; each cell's land made once per edit (kept across the window's growths) and the cells' pieces joined. The ground and the join are made again only when a growth changes what they read. | `FrontageLines::in_box` per cell; `built(box)` per cell; `held_curb`, `rings_in`. | Rules 3 and 4 on the cells within three of the window; rule 5 `O(v log v)` per cell, in parallel; the join `O(V log V)`. |
+| 3 | Every part whose box meets `E'`, or lays land in a cell of `Q` or round one: over when its box passes the bound; under when no vertex lies on a line between a cell of the window and one outside; else the cells across join the window. | The parts' outlines. | Within the bound's 1,024 m and two cells of `E'`. |
+| 4 | `Q` as the amendment: empty unless a part is over or a parted entry is listed in `C0` and round it; then `C0` and round it, the cells of and round every whole entry in scope and every under part with a parted entry listed in its cells; the window then holds `Q` and the cells round it. | `OpenBlocks`' cell list. | `Q` within 1,024 m and two cells of `E'`. |
+| 5 | Under parts whose box meets `E'` made whole (rule 6, in parallel); for every cell `q` of `Q` with land over the bound round it, the fall-back (in parallel). | The ground's shapes by cell and by the cell that laid them. | `O(n E_8 + n^2)` per block; `O(v log v)` per cell of `Q`. |
+| 6 | The scope: whole entries whose box meets `E'`, parted entries of the cells of `Q`, their defects alike. A standing entry in scope made again equal (key, block, class, box) is kept, any other dropped; the rest made, in key order. | `OpenBlocks`' cell list and map. | `O(d log B)`. |
+
+*Decided where the amendment was silent or wrong (for review).*
+
+| Case | Decided |
+| --- | --- |
+| `G` is not enough by itself | A zoned piece's shape is the rectangle of the piece's whole length along its curb edge (rule 4), and an edge of open land runs up to a cell's side, so a stroke that zones a few metres at the end of a long edge changes a shape 300 m long: the test of `G` failed by 276 m on the test town. `E'` therefore also holds every curb edge of the cells of the edit's grown boxes that meets them, whole, grown by `G`: still local (one cell past the edit at most), and the test passes. On the five record sets no changed shape reached past `G` (at most 60.5 m; 81.1 m on Kuopio). |
+| Rule 7's land in the fall-back | The land given to the fall-back of `q` is the pieces of rule 5 in the cells round `q` that lie in a part over the bound (each piece's part found among the parts listed in its cell, by its vertices), not the joined zoning; `q`'s own shapes are taken unfiltered (round U2 took those meeting the part's box). Both are functions of the cells round `q` alone, so the window and from nothing give the same; the record moved no bit. |
+| The tie rank of whole blocks | Among all whole blocks with one base key. A standing entry out of scope that shares a base key with a block made **or with an entry in scope** (the first of three taken out moves the other two) joins the scope by its zoning's box, and the window runs again. |
+| Defects | Held as entries with a class and a box (a whole part's: its zoning's; the fall-back's: its cell's; a cell's land out of the overlay's range: the cell's), scoped as blocks; dropped and made, never kept. |
+| Parts asked for `Q` | A part "lays land round a cell of `Q`" when its box touches such a cell: more than needed, never fewer (a wider scope stays exact). |
+| The ground across growths | The curb, its zoning and its shapes are made again for each grown window unless what they read is unchanged (from nothing reads them once); each cell's land is made once. The counters sum every reading. |
+| Equal keys | None can be made on real land (two blocks would share every side end); the test makes every whole block's base key one by a test-only switch on its thread. |
+
+*The proof* (`blocks/tests/zoned_window.rs`; each edit checked against `zoned_blocks` from
+nothing, bit for bit: blocks, parted keys and defects).
+
+| Test | The cases |
+| --- | --- |
+| `a_stroke_lengthens_takes_over_erases_under_and_joins_as_from_nothing` | A 2.6 km street: under before and after (300 m to 400 m); a stroke that takes it over (1,100 m); an erase that takes it under (950 m); a stroke that joins two under into one over; the whole street (2,500 m); erases that split it into two over, one over and one under, two under, each with its undo; the other side beside it. |
+| `round_u2s_failing_street_is_made_as_from_nothing` | Three lines of 500 m on 1.6 km, the third painted again: four parted blocks, as from nothing. |
+| `a_road_edit_through_a_zoning_over_the_bound_and_its_undo_are_made_as_from_nothing` | A side street through 2,500 m (two zonings over) and through 1,500 m (two under), each undone to the book it had. |
+| `built_land_placed_and_released_in_a_window_is_made_as_from_nothing` | Built land on an under zoning, beyond zoned curb, and in the window of edits on a zoning over the bound; released again. |
+| `two_blocks_with_equal_keys_are_ranked_as_from_nothing` | Four zonings with one base key: ranks 0 to 3; the first taken out moves the rest. |
+| `a_fixed_sequence_of_200_edits_keeps_the_book_from_nothing` | A town of two streets and two cross streets (nodes every 300 m); xorshift64 from `0x5EED_0C1A_2026_1211`: strokes of houses or shops on six street sides (45 %), erases (15 %), undo of the last line (15 %), a side street toggled (10 %), built land placed (10 %) or released (5 %); zonings over and under the bound both seen. |
+| `the_work_of_an_edit_follows_the_edit_not_the_background` | A stroke on a zoning over the bound and one on a zoning under it, beside 1, 4 and 16 zoned streets more than five cells away: the same counters at all three (over: 7 cells read, 78 curb edges, 5 shapes, 242 overlay vertices, 3 blocks made, a window of 41 cells with 18 of `Q`; under: 6, 44, 3, 89, 1, 15 cells, no `Q`). |
+| `the_window_does_not_hang_on_line_order_workers_or_the_order_of_the_edit` | One edit of two strokes: its boxes either way round, the lines put in in the opposite order, 1 and 8 workers: the same result bit for bit. |
+| `no_zoned_shape_reaches_farther_than_the_edits_reach` | `G`'s sufficiency: every line taken out in turn, each changed shape lies in the edit's region; the case of the long edge is seen (it fails without the edges' boxes). |
+
+The zoned blocks' 17 tests (8 of rounds U1 and U2, 9 of U2a) take 1.4 s in the test profile.
+Round U1's and U2's tests call `zoned_blocks` unchanged and pass unedited.
+
+*The record again* (U1's `zoned_blocks_record` and script, with a window probe added: the latest
+land-use line painted by the window on the book from nothing without it, and `G`'s check on
+every line of the towns and the grid, every 4th of Kuopio and every 40th of the city). Every
+row file and summary the record writes is byte-equal to round U2's (the two maker changes move
+nothing on these sets), and so are round U1's probes; the query's rows without the flag on the
+two towns' dumps (with and without `--all-blocks`) are byte-equal to those round U1 wrote before
+its change. The window's stroke equals from nothing on all five sets:
+
+| Set | Window (of it `Q`) | Cells read | Curb edges | Shapes | Overlays (vertices) | Parts (over) | In scope | Made (kept, new) | Dropped |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 20 (0) | 3 | 134 | 26 | 9 (489) | 5 (0) | 4 | 5 (4, 1) | 0 |
+| Older town | 16 (0) | 2 | 325 | 256 | 12 (2,271) | 4 (0) | 4 | 4 (4, 0) | 0 |
+| Grid town | 15 (0) | 4 | 72 | 140 | 9 (1,052) | 1 (0) | 2 | 2 (2, 0) | 0 |
+| Kuopio zoned whole | 12 (0) | 18 | 2,180 | 714 | 14 (2,417) | 17 (0) | 4 | 4 (3, 1) | 1 |
+| Benchmark city's fringe | 30 (12) | 39 | 201 | 354 | 17 (1,034) | 2 (2) | 6 | 7 (6, 1) | 0 |
+
+On the city's fringe the amendment's table estimated 17 cells read, 83 curb edges, 119 shapes,
+overlays of 1,076 vertices and 7 blocks in scope; the build reads the ground twice there (the
+window grows once to hold `Q` and the cells round it), hence the 39 cells and 354 shapes, and
+has 6 entries in scope and 7 blocks made, of which one is new.
+
+```bash
+U1_OUT=$ARTIFACTS/u2a/rec U1_TOWNS="cut2=...;stall=..." PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY --ignored --exact nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record --nocapture
+```
+
+*What round U2b must know.* (1) The book keeps an `OpenBlocks` beside its entries and calls
+`zoned_window` after a line step (the boxes of the lines added or dropped), a built parcel or
+taken land (the polygon's box), a road commit and a load (`ZonedEdit::world`); `apply` gives the
+keys to drop and the blocks to cut. (2) A road edit's cells must be every cell the store marked
+(`dirty_cells` of its update step 9, or more), including a cell whose curb went empty: the
+store's `made_cells` holds only cells that made an entry. (3) `built` is the book's
+`in_box`/`taken_in_box`; the window asks it per cell. (4) A kept entry's cut stands only if its
+zoning by the lines did not change: `keep` compares the block, not the lines over it, so the
+book still cuts again a kept block whose lines changed (as `FreeParcels::after_lines` does
+today). (5) The test switch `one_key_for_ties` is thread-local and test-only.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
