@@ -25,6 +25,7 @@ pub use cut::{Cut, CutPart, CutRecord, FrontageCut, NoParcels, cut_block};
 pub use leftover::{Fronts, Leftover, Unparcelled, unparcelled};
 pub use lines::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue};
 pub use matching::{
-    BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, side_lengths,
+    BlockZoning, MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, match_run,
+    side_lengths,
 };
 pub(in crate::simulation::parcels) use matching::{edge_interval, resolve};

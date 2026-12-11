@@ -157,6 +157,9 @@ pub(crate) struct RestCut {
     pub(crate) chunks: Vec<RestChunk>,
     /// The touched blocks and their entries as the commit will make them.
     pub(crate) entries: BTreeMap<u64, Option<FreeBlock>>,
+    /// The boxes of the zoned blocks of open land the cut made or kept, by key: what the drag's
+    /// words read the open entries along its stretch by (`paint::preview_empty`, round U3).
+    pub(crate) open_boxes: BTreeMap<u64, [i64; 4]>,
     /// What the open land's window did (round U2c's locality test).
     #[cfg(test)]
     pub(crate) window: Option<crate::simulation::parcels::blocks::ZonedCounters>,
@@ -186,8 +189,7 @@ pub(crate) fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
 
 impl RestCopy {
     /// The copies for the drag's previews over `area` (world millimetres, the box of every line
-    /// the drag can write grown by `T`) from an adopted book; `None` when no block's box meets
-    /// it. `O(c log B + k v + b + s)` for the `c` world cells of the area, the `k` blocks found
+    /// the drag can write grown by `T`) from an adopted book; `None` for an area of no extent. `O(c log B + k v + b + s)` for the `c` world cells of the area, the `k` blocks found
     /// with `v` outline vertices, the `b` polygons of built parcels and taken land copied, the
     /// plans of the `s` render chunks that draw those blocks ([`parcels_in_chunk`] each) and a
     /// copy of the lines; no match, no cut, no height. The open land's part (the curb, rings
@@ -230,7 +232,12 @@ impl RestCopy {
                 }
             }
         }
-        let blocks_box = (blocks.values()).map(block_box).reduce(union)?;
+        if area[0] > area[2] || area[1] > area[3] {
+            return None;
+        }
+        // the copied land: the area and the store's blocks it meets (round U3: open land needs
+        // no block of the store, its runs are read off the curb)
+        let blocks_box = (blocks.values()).map(block_box).fold(area, union);
         // the bound on the window's reads and on the blocks it makes, keeps or drops
         let edit = ZonedEdit {
             boxes: vec![area],
@@ -393,6 +400,7 @@ impl RestPlan {
             work.push((key, block, block.land == BlockLand::Closed));
         }
         let mut dropped = Vec::new();
+        let mut open_boxes = BTreeMap::new();
         if let Some(done) = &window {
             for key in (done.drop.iter()).chain(&done.keep) {
                 if let Some(entry) = self.open.entries.get(*key) {
@@ -405,11 +413,13 @@ impl RestPlan {
             for &key in &done.keep {
                 if let Some(entry) = self.open.entries.get(key) {
                     work.push((key, &entry.block, true));
+                    open_boxes.insert(key, block_box(&entry.block));
                 }
             }
             for made in &done.make {
                 blocks.insert(made.block.input.key, &made.block);
                 work.push((made.block.input.key, &made.block, true));
+                open_boxes.insert(made.block.input.key, block_box(&made.block));
             }
         }
         let made: Vec<(u64, Option<FreeBlock>, Option<BlockZoning>)> =
@@ -485,6 +495,7 @@ impl RestPlan {
         RestCut {
             chunks,
             entries,
+            open_boxes,
             #[cfg(test)]
             window: window.as_ref().map(|done| done.counters),
         }

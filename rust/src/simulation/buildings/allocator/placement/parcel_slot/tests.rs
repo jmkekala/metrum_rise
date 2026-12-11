@@ -96,8 +96,10 @@ pub(crate) fn install_stock(core: &mut SimCore) {
 }
 
 // The painted town: the W2 grid of 3 by 3 blocks of 100 m with the frozen pack's stock, a
-// block of houses, one of row houses, two of shops, two of industry, and the large land west of
-// the grid painted with houses.
+// block of houses, one of row houses, two of shops, two of industry, and the street side at
+// (-180, -100) on the large land west of the grid painted with houses (since round U3 a Block
+// click on large land zones the street side under the point between its nodes, not the cell's
+// whole block of large land).
 pub(crate) fn painted_town() -> SimCore {
     let mut core = grid_city();
     install_stock(&mut core);

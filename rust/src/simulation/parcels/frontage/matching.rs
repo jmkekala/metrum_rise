@@ -166,21 +166,74 @@ pub fn match_block(
     let outline = normal.outline();
     let n = outline.len();
     let world = |p: Point| [p[0] + origin[0], p[1] + origin[1]];
-    let mut bounds = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
-    for &p in outline {
-        let p = world(p);
-        bounds = [
-            bounds[0].min(p[0]),
-            bounds[1].min(p[1]),
-            bounds[2].max(p[0]),
-            bounds[3].max(p[1]),
-        ];
-    }
-    let mut ids = Vec::new();
-    lines.in_box(bounds, &mut ids);
     let starts = edge_starts(normal);
     let kinds = normal.edge_kinds();
     let sides = normal.edge_sides();
+    let edges: Vec<StreetEdge> = (0..n)
+        .filter(|&e| kinds[e] == EdgeKind::Street)
+        .map(|e| {
+            let (a, b) = (world(outline[e]), world(outline[(e + 1) % n]));
+            (sides[e], a, b, starts[e], edge_length(normal, e))
+        })
+        .collect();
+    let bounds = (outline.iter().map(|&p| world(p))).fold(
+        [i64::MAX, i64::MAX, i64::MIN, i64::MIN],
+        |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+    );
+    resolve(&line_pieces(lines, bounds, &edges, counters), normal.sides().len())
+}
+
+/// The zoning of one run of street edges (`edges`, world millimetres, in order along the run, the
+/// land on the left) by the lines of `lines` whose boxes meet the run's, by the rule of
+/// [`match_block`] with the run as one street side: places from the run's start by each edge's
+/// rounded length. What a street side of open land is zoned by (`docs/parcels.md` 20.32, round
+/// U3: the Block click on open land and the line step's question whether a line wins there).
+/// `O(e l log L + k log k)` as [`match_block`].
+pub fn match_run(
+    edges: &[[Point; 2]],
+    lines: &FrontageLines,
+    counters: &mut MatchCounters,
+) -> Vec<Zoned> {
+    counters.blocks += 1;
+    let mut at = 0;
+    let mut bounds = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    let street: Vec<StreetEdge> = (edges.iter())
+        .map(|&[a, b]| {
+            for p in [a, b] {
+                bounds = [
+                    bounds[0].min(p[0]),
+                    bounds[1].min(p[1]),
+                    bounds[2].max(p[0]),
+                    bounds[3].max(p[1]),
+                ];
+            }
+            let length = round_len(len2(sub(b, a)));
+            at += length;
+            (0, a, b, at - length, length)
+        })
+        .collect();
+    if street.is_empty() {
+        return Vec::new();
+    }
+    let mut zoning = resolve(&line_pieces(lines, bounds, &street, counters), 1);
+    zoning.sides.pop().unwrap_or_default()
+}
+
+// A street edge as the matching reads it: its side, its ends in world millimetres, where it
+// starts along its side and its rounded length.
+type StreetEdge = (u32, Point, Point, i64, i64);
+
+// Every line's pieces on the street edges `edges` (rules 1 to 3 of `match_block`), each line's
+// joined across gaps shorter than `T` side by side, with its id and value: the lines of `lines`
+// whose boxes meet `bounds`.
+fn line_pieces(
+    lines: &FrontageLines,
+    bounds: [i64; 4],
+    edges: &[StreetEdge],
+    counters: &mut MatchCounters,
+) -> Vec<(u32, i64, i64, u64, LineValue)> {
+    let mut ids = Vec::new();
+    lines.in_box(bounds, &mut ids);
     // every line's joined pieces, with its id and value
     let mut zoned: Vec<(u32, i64, i64, u64, LineValue)> = Vec::new();
     let mut pieces: Vec<Piece> = Vec::new();
@@ -194,12 +247,7 @@ pub fn match_block(
         }
         counters.lines += 1;
         pieces.clear();
-        for e in 0..n {
-            if kinds[e] != EdgeKind::Street {
-                continue;
-            }
-            let (a, b) = (world(outline[e]), world(outline[(e + 1) % n]));
-            let length = edge_length(normal, e);
+        for &(side, a, b, start, length) in edges {
             for w in line.points.windows(2) {
                 let (p, q) = (w[0], w[1]);
                 let t = LINE_TOLERANCE_MM;
@@ -212,7 +260,7 @@ pub fn match_block(
                 }
                 counters.pairs += 1;
                 if let Some((m0, m1)) = edge_interval(p, q, a, b, length) {
-                    pieces.push((sides[e], starts[e] + m0, starts[e] + m1));
+                    pieces.push((side, start + m0, start + m1));
                 }
             }
         }
@@ -229,7 +277,7 @@ pub fn match_block(
             zoned.push((side, start, end, id, line.value));
         }
     }
-    resolve(&zoned, normal.sides().len())
+    zoned
 }
 
 // The latest line wins: per side, the pieces between every two neighbouring ends take the value

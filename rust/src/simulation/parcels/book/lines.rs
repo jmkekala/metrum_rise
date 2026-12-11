@@ -15,16 +15,22 @@
 //! the new lines kept and the lines dropped; undo takes the new ones out and puts the dropped
 //! ones back under their ids, redo the reverse; the counter never goes back.
 //!
+//! **Where a line can zone** (round U3, `docs/parcels.md` 20.32): the store's closed blocks of
+//! the world cells its box touches whose own boxes meet it, and on open land the street sides
+//! of the store's curb (node to node, across cell lines: `BlockStore::open_side`) with an edge
+//! in its box. The store's blocks of large land are not read: a line on open land wins where it
+//! changes the zoning of a street side, whatever world cells the side runs through.
+//!
 //! **Cost.** A step reads the older lines whose boxes meet a new line's box (the lines' cell
-//! index) and, for each of them and each new line, the store's blocks of the world cells its box
-//! touches (`blocks_of_line`) whose own boxes meet it, matched twice. No other block or line is
-//! read.
+//! index) and, for each of them and each new line, the closed blocks and open sides near it
+//! (above), matched twice. No other block, side or line is read.
 
-use super::super::blocks::{BlockStore, RoadBlock};
+use super::super::blocks::{BlockLand, BlockStore, OpenStreet, RoadBlock};
 use super::super::frontage::{
     BlockZoning, FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue,
-    MatchCounters, blocks_of_line, edge_starts, match_block, side_lengths,
+    MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, match_run, side_lengths,
 };
+use std::collections::BTreeSet;
 use super::super::geom::{cmp_products, cross, dot, len2, sub};
 use super::super::paint::holds;
 use super::super::types::{Block, EdgeKind, Point};
@@ -32,7 +38,7 @@ use std::cmp::Ordering;
 
 mod fill;
 
-pub use fill::{BlockFill, block_fill};
+pub use fill::{BlockFill, RunFill, block_fill, run_fill};
 
 /// One line step as the undo history keeps it (`docs/parcels.md` section 20.2): the lines it
 /// drew and kept, and the older lines it dropped, each with its id.
@@ -64,10 +70,10 @@ pub(super) fn zoning_of(
     Some(match_block(block, &normal, lines, counters))
 }
 
-// The blocks a line can zone: those of the cells its grown box touches (`blocks_of_line`) whose
-// bounding boxes meet that box, as `match_block` reads a line only for such a block. Exact: no
-// other block's zoning depends on the line. `O(c log B + k (log B + n))` for the `c` cells, the
-// `k` blocks they hold and each one's `n` outline vertices.
+// The closed blocks a line can zone: those of the cells its grown box touches
+// (`blocks_of_line`) whose bounding boxes meet that box, as `match_block` reads a line only for
+// such a block. Exact: no other closed block's zoning depends on the line. `O(c log B + k (log B
+// + n))` for the `c` cells, the `k` blocks they hold and each one's `n` outline vertices.
 fn blocks_near(
     lines: &FrontageLines,
     line: &FrontageLine,
@@ -79,6 +85,9 @@ fn blocks_near(
     let b = grown_box(&line.points);
     out.retain(|&key| {
         store.block(key).is_some_and(|block| {
+            if block.land != BlockLand::Closed {
+                return false;
+            }
             let mut c = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
             for p in &block.input.outline {
                 let p = [p[0] + block.origin[0], p[1] + block.origin[1]];
@@ -89,22 +98,72 @@ fn blocks_near(
     });
 }
 
-// The zonings of the blocks `keys`, in order.
-fn zonings(
-    store: &BlockStore,
-    lines: &FrontageLines,
-    keys: &[u64],
-    counters: &mut MatchCounters,
-) -> Vec<Option<BlockZoning>> {
-    (keys.iter())
-        .map(|&key| zoning_of(store, lines, key, counters))
-        .collect()
+// The street sides of open land a line can zone: every side of the store's curb with a street
+// edge whose box meets the line's grown box (`match_run` reads a line only for a run whose box
+// meets it), each once, by the order of its first edge found, split at road ends; each side's
+// edges in the run's order. Exact: no other side's zoning depends on the line. `O(c + E)` for the cells and curb
+// edges of the line's box, then `O(e + x s)` a side (`BlockStore::open_side`).
+fn sides_near(line: &FrontageLine, store: &BlockStore) -> Vec<Vec<[Point; 2]>> {
+    let mut found = Vec::new();
+    store.open_streets_in(grown_box(&line.points), &mut found);
+    let mut seen: BTreeSet<OpenStreet> = BTreeSet::new();
+    let mut out = Vec::new();
+    for (street, _) in found {
+        if seen.contains(&street) {
+            continue;
+        }
+        if let Some(side) = store.open_side(street) {
+            seen.extend(side.streets.iter().copied());
+            // each street side between road ends on its own, as its zoned land is
+            out.extend(side.pieces().into_iter().map(|r| side.edges[r].to_vec()));
+        }
+    }
+    out
 }
 
-// Whether line `id` of `lines` wins somewhere: the zoning of one of its blocks changes when it
-// is given another value (erase for a land use or keep empty, keep empty for erase). The line
-// is taken out and put back under its id, so the set ends as it began. `O(k)` matches for the
-// `k` blocks of its cells.
+// What a line can zone (module documentation): the closed blocks' keys and the open sides.
+struct Near {
+    closed: Vec<u64>,
+    open: Vec<Vec<[Point; 2]>>,
+}
+
+impl Near {
+    fn of(
+        lines: &FrontageLines,
+        line: &FrontageLine,
+        store: &BlockStore,
+        counters: &mut MatchCounters,
+    ) -> Near {
+        let mut closed = Vec::new();
+        blocks_near(lines, line, store, &mut closed, counters);
+        Near {
+            closed,
+            open: sides_near(line, store),
+        }
+    }
+
+    // The zonings of the closed blocks and of the open sides, in order.
+    fn zonings(
+        &self,
+        store: &BlockStore,
+        lines: &FrontageLines,
+        counters: &mut MatchCounters,
+    ) -> (Vec<Option<BlockZoning>>, Vec<Vec<Zoned>>) {
+        (
+            (self.closed.iter())
+                .map(|&key| zoning_of(store, lines, key, counters))
+                .collect(),
+            (self.open.iter())
+                .map(|edges| match_run(edges, lines, counters))
+                .collect(),
+        )
+    }
+}
+
+// Whether line `id` of `lines` wins somewhere: the zoning of one of its closed blocks or open
+// sides changes when it is given another value (erase for a land use or keep empty, keep empty
+// for erase). The line is taken out and put back under its id, so the set ends as it began.
+// `O(k)` matches for the `k` blocks and sides near it.
 fn wins(
     lines: &mut FrontageLines,
     store: &BlockStore,
@@ -114,20 +173,19 @@ fn wins(
     let Some(line) = lines.get(id).cloned() else {
         return false;
     };
-    let mut keys = Vec::new();
-    blocks_near(lines, &line, store, &mut keys, counters);
-    let before = zonings(store, lines, &keys, counters);
+    let near = Near::of(lines, &line, store, counters);
+    let before = near.zonings(store, lines, counters);
     let other = match line.value {
         LineValue::Erase => LineValue::KeepEmpty,
         _ => LineValue::Erase,
     };
     swap(lines, &line, other);
-    let after = zonings(store, lines, &keys, counters);
+    let after = near.zonings(store, lines, counters);
     swap(lines, &line, line.value);
     before != after
 }
 
-// Whether taking line `id` out of `lines` changes the zoning of one of its blocks: what an
+// Whether taking line `id` out of `lines` changes the zoning of one of its blocks or sides: what an
 // erase line that "hides nothing" does not do. The set ends as it began.
 fn hides(
     lines: &mut FrontageLines,
@@ -138,11 +196,10 @@ fn hides(
     let Some(line) = lines.get(id).cloned() else {
         return false;
     };
-    let mut keys = Vec::new();
-    blocks_near(lines, &line, store, &mut keys, counters);
-    let before = zonings(store, lines, &keys, counters);
+    let near = Near::of(lines, &line, store, counters);
+    let before = near.zonings(store, lines, counters);
     lines.remove(id);
-    let after = zonings(store, lines, &keys, counters);
+    let after = near.zonings(store, lines, counters);
     restore(lines, line);
     before != after
 }
@@ -188,7 +245,7 @@ fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
 
 /// Writes the gesture's lines `new` (each a value and its points, world millimetres) into
 /// `lines` as one step (module documentation) and returns its undo record; `touched` (cleared
-/// first) gets the keys of the blocks whose zoning the step may have changed, ascending. A line
+/// first) gets the keys of the closed blocks whose zoning the step may have changed, ascending. A line
 /// the set refuses (fewer than two points, a segment of no length, a point off the world)
 /// refuses the whole step: nothing is written and the counter does not move.
 ///
@@ -255,7 +312,7 @@ pub(super) fn write(
 }
 
 /// Applies `step` forwards (redo: the dropped lines out, the added ones back under their ids)
-/// or backwards (undo: the reverse); `touched` (cleared first) gets the blocks of their cells.
+/// or backwards (undo: the reverse); `touched` (cleared first) gets the closed blocks near them.
 /// The set must hold the step's other side, which the undo history's order guarantees.
 /// `O(l (log L + c))` for the step's `l` lines and the `c` cells of each.
 pub(super) fn apply(
@@ -281,7 +338,7 @@ pub(super) fn apply(
     touched_by(lines, store, step, touched, counters);
 }
 
-// The blocks of the cells of every line of `step`, ascending and each once.
+// The closed blocks near every line of `step`, ascending and each once.
 fn touched_by(
     lines: &FrontageLines,
     store: &BlockStore,

@@ -26,6 +26,9 @@
 //! 7. `reach`: what the split is given for a block (section 3.10): a deep closed block under
 //!    the box split is trimmed to its streets' reach ([`split_input`], [`split_road_block`]).
 //!    A function of one block; the blocks themselves and the store do not change for it.
+//! 8. `open_curb`: open land's street sides read off the store's curb across world cells, for
+//!    the zoning tool (section 20.32, round U3): the street edges round a point and a side
+//!    followed edge by edge until it ends.
 //!
 //! [`mod@bench`] is the fixture of that benchmark (`benches/parcel_blocks_benchmark.rs`, section
 //! 3.12): the benchmark city's roads, the backgrounds and the edits of the locality check.
@@ -39,6 +42,7 @@ mod holes;
 mod keys;
 mod large;
 mod loops;
+mod open_curb;
 pub(super) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
@@ -61,6 +65,7 @@ pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
 pub(super) use large::needles_dropped;
 #[cfg(test)]
 pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
+pub use open_curb::{OpenSide, OpenStreet};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{
     CurbCopy, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,

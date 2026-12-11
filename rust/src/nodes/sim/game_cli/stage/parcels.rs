@@ -334,7 +334,7 @@ pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
                 row["run_m"] = (run.length as f64 / 1000.0).into();
                 row["run_sides"] = run.pieces.len().into();
             }
-            if let Some((_, lines)) = &hover.block {
+            if let Some(lines) = &hover.block {
                 row["block_lines"] = lines.len().into();
             }
             if let Some(parcel) = &hover.parcel {
