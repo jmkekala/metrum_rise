@@ -371,11 +371,59 @@ fn window_probe(name: &str, book: &ParcelBook, step: usize) {
         boxes: vec![box_of(&line.points)],
         ..ZonedEdit::default()
     };
+    // round TM2's timed row (release, alone): the window's call of the stroke apart, 7 runs
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let mut maker: Vec<f64> = (0..7)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            std::hint::black_box(store.zoned_window(lines, &built_in, &open, &edit));
+            ms(t)
+        })
+        .collect();
     let done = store.zoned_window(lines, &built_in, &open, &edit);
     let c = done.counters;
     let (dropped, new) = (done.drop.len(), done.make.len());
     open.apply(done);
     let from_nothing = store.zoned_blocks(lines, &built);
+    // the whole stroke as the book takes it (the window, the matches and the cuts): the line
+    // painted again as erase, then its own value, each undone; and the cut of the set's largest
+    // zoned block from nothing (its skeleton included), 7 runs each
+    let mut book2 = book.clone_for_test();
+    let (mut erase, mut paint) = (Vec::new(), Vec::new());
+    for _ in 0..7 {
+        for (value, into) in [(LineValue::Erase, &mut erase), (line.value, &mut paint)] {
+            let t = std::time::Instant::now();
+            let step = book2.write_lines(vec![(value, line.points.clone())]).expect("a valid line");
+            into.push(ms(t));
+            book2.apply_lines(&step, false);
+        }
+    }
+    let largest = (from_nothing.blocks.iter()).max_by_key(|b| b.input.outline.len());
+    let mut cut: Vec<f64> = (largest.iter().cycle().take(7))
+        .map(|b| {
+            let t = std::time::Instant::now();
+            std::hint::black_box(crate::simulation::parcels::book::free::entry_from_nothing(
+                lines,
+                b,
+                book.built(),
+                book.world(),
+            ));
+            ms(t)
+        })
+        .collect();
+    let med = |v: &mut Vec<f64>| -> String {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).map_or("-".into(), |m| format!("{m:.3} median, {:.3}..{:.3}", v[0], v[v.len() - 1]))
+    };
+    eprintln!(
+        "TM2_STROKE {name}: line {}: the window's call {} ms; the stroke erase {} ms; the stroke painted again {} ms; the largest zoned block's cut ({} vertices) {} ms",
+        line.id,
+        med(&mut maker),
+        med(&mut erase),
+        med(&mut paint),
+        largest.map_or(0, |b| b.input.outline.len()),
+        med(&mut cut)
+    );
     let equal = open.zoned()
         == ZonedBlocks {
             counters: Default::default(),
