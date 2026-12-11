@@ -70,7 +70,7 @@ pub(crate) mod shop_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) use growth::{free_land_available, free_land_plot};
+pub(crate) use growth::{free_land_available, free_land_plot, joined_request};
 #[cfg(test)]
 pub(crate) use growth::ScanCounts;
 

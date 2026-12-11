@@ -585,3 +585,43 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
     assert!(stage::check(&[json!({"op": "place_parcel", "asset": row_house, "at": [0, 20], "joined": 1})]).is_err());
 }
 
+
+// Round NP1: the lot query says why a free parcel takes no building. On a street zoned for
+// industry each free parcel's row names its plot's parcels; a factory that fits no parcel alone
+// (`noplot`) carries the refusing step with what the parcel offers below the want and the
+// block's pick; and the summary lists every joined plot of the block with its verdict, the
+// picked one among them.
+#[test]
+fn the_lot_query_says_why_a_free_parcel_is_refused() {
+    let dir = scratch("causes");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test:setback"],
+        "ops": [{"op": "zone", "value": "industrial_low", "block": [-60, 40]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "lots", false, None).unwrap();
+    let factory = "kuopio-test:building.industrial.machinery_factory_1";
+    let rows: Vec<_> = rows.iter().filter(|r| r["asset"] == factory).collect();
+    assert!(!rows.is_empty(), "{summary}");
+    for row in &rows {
+        assert_eq!(row["parcels"][0], row["lot"], "{row}");
+        assert_eq!(row["verdict"] == "ok", row.get("cause").is_none(), "{row}");
+    }
+    let refused = rows.iter().find(|r| r["verdict"] == "noplot").expect("a parcel too small alone");
+    let (cause, fit) = (&refused["cause"], &refused["cause"]["fit"]);
+    assert!(cause["step"].as_str().is_some_and(|s| s.starts_with("alone_")), "{refused}");
+    assert!(fit["widest_mm"].as_i64() < cause["want_mm"][0].as_i64(), "{refused}");
+    assert!(fit["area_m2"].as_f64() > Some(0.0) && fit["runs"].is_array(), "{refused}");
+    let joins = summary["joins"].as_array().unwrap();
+    let picked = (joins.iter())
+        .find(|j| j["asset"] == factory && j["picked"] == true)
+        .expect("the block's picked joined plot");
+    assert!(picked["parcels"].as_array().is_some_and(|p| p.len() > 1), "{picked}");
+    assert_eq!(picked["fits"], true, "{picked}");
+    // the row of the plot's first parcel is read on that plot, with its verdict
+    let first = (rows.iter()).find(|r| r["parcels"] == picked["parcels"]).expect("its row");
+    assert_eq!(first["verdict"], picked["verdict"], "{first}");
+    assert_eq!(cause["pick"], picked["parcels"], "{refused}");
+}

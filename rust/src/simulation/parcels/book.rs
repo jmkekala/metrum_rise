@@ -1016,6 +1016,21 @@ impl ParcelBook {
         free::plot_for(key, self.contents().free.block(key)?, request, land_use)
     }
 
+    /// Every joined plot the painted block `key` holds for `request` on land zoned `land_use`,
+    /// picked or not (`free::joined_pieces`): what [`Self::plot_for`] chooses among, for the lot
+    /// query's causes (round NP1). None for a block that is not painted. Adopt first. The cost
+    /// of `free::joined_pieces`.
+    pub fn joined_pieces(
+        &self,
+        key: u64,
+        request: &PlotRequest,
+        land_use: LandUse,
+    ) -> Vec<free::JoinedPiece> {
+        (self.contents().free.block(key))
+            .map(|entry| free::joined_pieces(key, entry, request, land_use))
+            .unwrap_or_default()
+    }
+
     /// The polygon of `points` (in the block `key`'s frame) in world millimetres: what a
     /// placement records as a built parcel. `None` for a key the store does not offer. Adopt
     /// first. `O(n + log B)`.

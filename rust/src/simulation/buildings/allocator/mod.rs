@@ -55,6 +55,7 @@ pub(crate) use lifecycle::{
     BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
 };
 pub(crate) use placement::BuildingSiteEnvironment;
+pub(crate) use placement::FitNumbers;
 pub(crate) use placement::{ExplicitPlacementKind, ExplicitServicePlacementPreview};
 pub(crate) use placement::ExplicitSiteSnapshot;
 pub(crate) use placement::SpawnProfileAssetCandidates;

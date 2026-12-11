@@ -181,9 +181,10 @@ pub(super) fn landing_pose(
     (false, parcel_pose(need, plot, land, road_block, graph, scratch))
 }
 
-// The request growth asks a block's joined plot with: the need's rectangle, keyed by the
-// block's key, so the scan and a later read of the same land ask the same thing.
-fn joined_request(need: &PlotNeed, block: u64) -> PlotRequest {
+/// The request growth asks a block's joined plot with: the need's rectangle, keyed by the
+/// block's key, so the scan, a later read of the same land and the lot query's causes ask the
+/// same thing. O(1).
+pub(crate) fn joined_request(need: &PlotNeed, block: u64) -> PlotRequest {
     PlotRequest::for_rect(need.width, need.depth, block)
 }
 
