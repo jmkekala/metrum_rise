@@ -3567,6 +3567,32 @@ and a road bulldoze ([`roads.md`](roads.md) D7) therefore never route between th
   destination's lane, and could store it as the evacuee's route. The query now keeps its
   contract in release too: a walk that does not end at its end node is no path
   (`CchGraph::find_path_in`, `CchBuckets::path_in`), one comparison after the walk.
+  *Timed* (round TM1, 2026-12-11 05:56-06:00, one boot, the machine otherwise idle; level F's
+  own benchmarks in `./run.sh --timing`, 3 alternated rounds a side; release library test
+  executables of `parcel` `eb766bdbd` (SHA-256 `a8c93e7795486fad`) against `0dfa79e38`
+  (`297632849e34695d`), the commit before the fix's landing; pinned to the performance cores,
+  `METRUM_DEBUG=0`; medians of the three rounds, control then branch). No doc states a bar for
+  these: a first record with no verdict.
+
+  | Benchmark (workers) | Value | Control | Branch |
+  | --- | --- | --- | --- |
+  | `benchmark_cch_queries` (1, one CPU) | µs a query, grids 8, 16, 32 | 1.143, 4.564, 15.86 | 1.169, 4.517, 15.64 |
+  | `benchmark_cch_endpoint_sweeps` (1, one CPU) | ns a query, groups 1, 2, 16, retained | 7,694, 5,770, 3,943 | 7,739, 5,777, 3,965 |
+  | `benchmark_populated_cch_queries` (8, 10k city) | µs: point cost, point path, bucket a source | 4.138, 4.321, 3.41 | 4.172, 4.325, 3.62 |
+  | `benchmark_saved_cch_queries` (8, the Kuopio reference save) | µs: point cost, point path, bucket a source | 0.148, 0.121, 0.070 | 0.158, 0.125, 0.070 |
+  | `benchmark_populated_cch_batches` (8, 10k city) | µs: freight bucket, open jobs blocked, dense jobs bucket, dense restricted | 11.84, 110.2, 285.4, 892.6 | 12.08, 110.3, 296.6, 898.7 |
+
+  Everything within 2.3 % but two rows: the populated city's bucket batch reads 6.2 % slower a
+  source (3.40 to 3.41 µs on every control round, 3.61 to 3.63 on every branch round; the saved
+  city's, 50 targets on 80 nodes, level), and the dense jobs' bucket batch 3.9 % (its rounds
+  spread 275 to 414 µs). The bucket batch prices costs and runs no walk, so the comparison
+  `CchBuckets::path_in` added is not in it; a layout or inlining effect of the change is the
+  likely reading, not profiled in the round. The whole-city frame rows of the same session are
+  level ([`parcels.md` 19.26](parcels.md#1926-landing-level-timing-of-the-branch-round-l1)).
+  `--bench 'simulation::pathing::cch::ordering_tests::benchmark_cch_queries;RAYON_NUM_THREADS=1;cpus=one'`,
+  the same for `benchmark_cch_endpoint_sweeps`; `--bench benchmark_populated_cch_queries`,
+  `--bench benchmark_populated_cch_batches` (10k, the default) and `--bench
+  'benchmark_saved_cch_queries;METRUM_CCH_GRAPH_SAVE=$ARTIFACTS/kuopio-terrain-map.sqlite'` (a copy).
 - Lane connection edits, crosswalk toggles, edge class changes and border
   connections schedule the same job on a copy of the live graph (since `ROAD-68-G` part 2).
   The allocator's cache repair and a frame's marked chunks still rebuild synchronously; such a

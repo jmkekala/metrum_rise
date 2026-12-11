@@ -9802,6 +9802,32 @@ of one house adds 10.6 ms against 7.0 (the undos taking nothing span 1.8 ms, 5.0
 it; the log does not say why (the take's undo path was not changed since; round R1's removal read
 9.0 ms).
 
+*Note of 2026-12-11 (round TM1): the record after `PARCEL-31`* (round B2's undo, which lays each
+given-back yard again, and the gardens of 21.34 and 21.35). The same command, C B B C, the
+release test builds of `parcel` at `eb766bdbd` (SHA-256 `a8c93e7795486fad`) and of
+`0dfa79e38` before that night's landings (`297632849e34695d`; both hold `PARCEL-31`), 06:17 to
+06:20, one boot, the machine otherwise idle, the exclusive timing lock and the run lock. Added
+ms, the two runs a side:
+
+| Houses taken | Plan (hover) | Commit | First adoption | Undo |
+| --- | --- | --- | --- | --- |
+| 1, control | 0.08, -0.02 | 6.4, 5.6 | 0.12, 0.08 | **27.5, 28.1** |
+| 1, branch | -0.01, 0.06 | 3.1, 3.2 | -0.57, -0.29 | **29.5, 31.0** |
+| 5, control | -0.09, 0.11 | 12.7, 13.4 | 0.12, 0.17 | 48.3, 48.0 |
+| 5, branch | -0.05, -0.31 | 11.2, 10.7 | -0.15, 0.33 | 47.2, 47.9 |
+| 10, control | -0.02, 0.13 | 21.6, 22.5 | 0.13, 0.60 | 74.0, 72.4 |
+| 10, branch | -1.00, 0.16 | 21.2, 20.5 | 0.53, 0.16 | 75.5, 75.2 |
+
+The commits taking nothing read 39.4 to 41.2 ms, the undos taking nothing 5.0 to 6.9 ms, the plan
+0.69 to 2.01 ms; 15 houses, 10,477 buildings and 30,313 agents on both sides. Branch and control
+are level (each pair within the commits' own spread, about 2 ms; the undo of one house 1.5 to 3
+ms more on the branch, within the undos' spread here). No document states a bar for these rows:
+a record, no verdict. Against round P7d's record above, the undo of 1, 5 and 10 houses adds about
+29, 48 and 74 ms where it added 10.6, 30.5 and 52.4: about 18 to 22 ms more on both sides,
+nearly flat in the houses taken. Not profiled; the likely reading is `PARCEL-31`'s undo (the book
+following the restored edges in place and each given-back yard laid again, with its garden),
+which this record runs for the first time.
+
 ### 19.26 Landing-level timing of the branch (round L1)
 
 **Round L1 (2026-12-07, branch `parcel-l1` at `30403630f`, a measurement, no code change).** The
@@ -9923,6 +9949,45 @@ That is code and a new fixture, outside a measurement round.
    `--branch-cache`, one directory), not the shared cache, so the round left no cities behind;
    each side generated its own, as two keys require anyway. The runner's row cache (keyed by
    binary and boot) is in the main checkout's target directory and cannot be moved by an option.
+
+**Round TM1 (2026-12-11, a measurement, no code change): level F for the night of 2026-12-10.**
+Branch `parcel` at `eb766bdbd` against `0dfa79e38`, the head before that night's landings (the
+gate leaf limit, `PARCEL-23`'s tight-turn rule, `TRAFFIC-47`, the fence gates' tiers,
+`TOOLS-61`, `VEG-41` rounds V41c and V41b). Release library test executables (`cargo test
+--release --lib --no-run`), built one after the other in one target directory, the control from
+a detached checkout: branch SHA-256 `a8c93e7795486fad`, control `297632849e34695d`. The path
+rule reads F (per-frame paths `simulation/pathing/cch/query*`, the rest unlisted); the runner
+printed "level F; path rule F". One boot, the machine otherwise idle, the session 05:53 to 06:06
+(prepare 194 s, both keys generated, branch `e9b94d588215c2cc`, control `429735df1955127f`;
+timed phase 9.8 min); eight workers on the performance cores, `METRUM_DEBUG=0`, the runner's
+locks; the control's 1x day timed in the session (no cached row of this boot):
+
+```bash
+./run.sh --timing --level F --base 0dfa79e38 --head eb766bdbd \
+    --control <the control's $TEST_BINARY> --branch "$TEST_BINARY" --k22 --k22-tiers 30000 \
+    --bench ... --artifacts "$ARTIFACTS/session"   # the benchmarks: entrance_and_exit.md, TRAFFIC-47
+```
+
+| Row | Side | Mean | p99 | p99.9 | Worst unpreempted | Preempted less wait | Over 8 ms | Preempted frames |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| p07-1, 30k 32x | control | 3.942 | 9.57 | 15.30 | 15.63 | 6.52 | 35 | 113 |
+| p07-2, 30k 32x | branch | 3.951 | 9.57 | 15.26 | 15.49 | 6.68 | 35 | 110 |
+| p07-3, 30k 32x | branch | 3.960 | 9.74 | 15.18 | 15.54 | 6.34 | 35 | 105 |
+| p07-4, 30k 32x | control | 3.957 | 9.78 | 15.25 | 15.70 | 5.94 | 34 | 109 |
+| p07-5, 30k 1x | control | 1.676 | 2.85 | 4.58 | 14.14 | 3.19 | 24 | 1,124 |
+| p07-6, 30k 1x | branch | 1.687 | 2.85 | 4.53 | 14.02 | 3.10 | 24 | 1,030 |
+
+Every compared metric level within the runner's tolerance (32x: mean +0.2 %, p99 -0.2 %, p99.9
+-0.3 %, worst unpreempted -0.9 %, agent +0.3 %, snapshot +0.4 %, slot -0.2 %, pathing -0.7 %,
+`load_s` -0.2 %; 1x: +0.7 %, 0.0 %, -1.3 %, -0.8 %, +0.4 %, +1.4 %, -0.3 %, -0.5 %, -0.5 %); no
+group noisy; no second 1x day (the first is level and not within 5 % of a limit). K22 30k, one
+run a side: click-to-ack 6.27 ms (control) and 6.39 ms (branch), commit 6.24 and 6.36 ms, no
+preempted sample. **`PERF-07` missed on both sides** (worst unpreempted frame over 8 ms at both
+speeds, p99.9 over 8 ms at 32x); the runner exits 2, as no known exception it holds covers
+them. Every one of the twelve worst unpreempted frames of each day, control and branch, is
+minute 1 of an hour, 11.6 to 12.4 ms of it the hour's work at the six heaviest hours (2, 3, 7,
+11, 16, 20) and about 8 ms at the next: the 30k frozen-stock city's absolute miss, `PERF-38`,
+not this branch's (the control's frames are the same frames, the same sizes).
 
 ### 19.27 As built: round X1
 
@@ -14547,6 +14612,20 @@ and houses, row houses and the cell zoning take no lot (bar P28-5).
 
 **Round P28b** (2026-12-10, branch `parcel-28`; the user at the machine, so no timed run: the
 timed record above is round P28's, on the old cut, and the next one is the coordinator's).
+*Timed since* (round TM1, 2026-12-11 06:11 to 06:17, one boot, the machine otherwise idle):
+the same record and command (`PARCEL_SCAN_SAMPLES=7`, `METRUM_DEBUG=0`, the exclusive timing
+lock and the run lock) on `parcel` at `eb766bdbd` (release test build, SHA-256
+`a8c93e7795486fad`) against `0dfa79e38`, before that night's landings (`297632849e34695d`), C B
+B C; scan medians, min to max of 7, in ms:
+
+| Scan | Control C1 | Branch B2 | Branch B3 | Control C4 |
+| --- | --- | --- | --- | --- |
+| Shops (1,824 free parcels; branch 1,825) | 8.01 (7.91 to 8.12) | 8.08 (7.94 to 8.29) | 8.05 (7.84 to 8.22) | 8.18 (8.11 to 8.36) |
+| Factories (2,245; branch 2,247) | 3.05 (2.74 to 3.62) | 2.95 (2.49 to 3.60) | 2.85 (2.68 to 3.06) | 2.99 (2.94 to 3.38) |
+
+Level: shops 8.10 to 8.07 ms, factories 3.02 to 2.90 ms (the means of the medians). The lot's
+scan on the shipped cut costs what round P28's tip cost on the old one (8.18 and 8.21 ms); the
+free parcels one or two more on the branch are `PARCEL-23`'s tight-turn rule.
 
 - *The merge.* `parcel` at `32e04506c` (round S3, `PARCEL-24` fix C) merged; conflicts in the
   docs only, both sides kept. The record's new counts are in the table on round S3's cut above.
@@ -14786,9 +14865,36 @@ key) pairs its side ends' keys otherwise (`PARCEL-32`, its reproduction the igno
 free parcels again; built parcels are kept as saved, by polygon. A block whose key changes (one
 with a tight turn now parted) finds no release count under its new key and counts from 0.
 
-**Cost.** The rule is `O(1)` a bend sector and reads nothing new. Not timed on the branch (the
-user at the machine): owed before landing, `blocks::tests::split::the_town_with_bends_split_and_timed`,
-`the_benchmark_citys_blocks_split_and_timed` and `blocks::tests::city::the_benchmark_citys_blocks_from_nothing`.
+**Cost.** The rule is `O(1)` a bend sector and reads nothing new. *Timed after landing* (round
+TM1, 2026-12-11 06:06 to 06:12, one boot, the machine otherwise idle): `parcel` at `eb766bdbd`
+(release test build, SHA-256 `a8c93e7795486fad`) against `0dfa79e38` before the landing
+(`297632849e34695d`), C B B C, eight workers on the performance cores under the exclusive timing
+lock and the run lock, `METRUM_DEBUG=0`:
+
+```bash
+P="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0"
+T=simulation::parcels::blocks::tests
+for t in split::the_town_with_bends_split_and_timed split::the_benchmark_citys_blocks_split_and_timed \
+    city::the_benchmark_citys_blocks_from_nothing; do
+  $P $TEST_BINARY --exact --ignored --nocapture --test-threads=1 $T::$t
+done
+```
+
+| Record, ms (the two runs a side) | Control | Branch | Parcels, control to branch |
+| --- | --- | --- | --- |
+| Town with bends, blocks from nothing, one and eight threads | 3.47, 3.40; 1.39, 1.81 | 3.40, 3.42; 1.43, 1.51 | 42 blocks, 3,425 vertices both |
+| Town, split one thread: city, industry, shops, houses | 17.75, 16.73, 16.47, 21.81; 17.70, 16.71, 16.50, 21.80 | 17.76, 16.73, 16.50, 21.90; 17.75, 16.80, 16.50, 21.88 | 261, 219, 174, 422 both |
+| Benchmark city, blocks from nothing (`city::`), one and eight threads | 34.59, 34.69; 9.37, 9.25 | 34.64, 34.50; 9.41, 9.01 | 630 blocks both |
+| Benchmark city, split one thread: city, industry, shops, houses | 63.31, 60.28, 52.78, 52.48; 63.42, 60.36, 52.70, 52.27 | 63.06, 60.05, 52.50, 51.56; 63.07, 60.00, 52.55, 51.69 | 12,068 to 12,071; 10,796 to 10,799; 9,318 to 9,322; 20,652 both |
+
+The rule costs nothing measurable: every row within 1.8 % of its control, the branch's city
+split as fast or faster. No fault, no defect, no failed reach on either side. On the town with
+bends the rule cuts no parcel otherwise (the same counts); on the benchmark city it adds 3 or 4
+parcels to the box profiles. No document states a bar; the user's word on record for the town
+("18 ms per whole town does not sound too bad") reads 17.8 ms for the city profile and 21.9 ms
+for the houses' strips on one thread. Both sides are slower than the record of 2026-12-09
+(round P7d, section 3.15: the town's city profile 10.4 ms, the city's 51.5 ms there): the
+landings between, not this rule, which this round does not attribute.
 
 **Decided for review.** The inside sector of a bend only, and only when both arms are streets;
 45 degrees from 20.2 rule 1; the arms' directions over their first metre; a turn spread over a
@@ -20097,6 +20203,9 @@ its border check; a player's switch for props (none: a later question).
 and the houses' own, before the branch goes further than `parcel`); the hillside fixture's
 corner hedge gap; the 0.3.3 archive without the fence's colours (re-export it); a `front` fact
 in the models' sidecars (the draft takes `--front` today); the plan-time slope gap above.
+*Round TM1 (2026-12-11):* the rendered row still owed. No timed benchmark draws the stills'
+street (`stills shoot --untimed` is the only scene of it, and the stream frame benchmark has no
+yard street pose); it needs a timed pose or phase on that street first.
 
 ### 21.34 As built: round P13y
 
@@ -20484,3 +20593,10 @@ middle mesh of the two last tiers (270 triangles, not 4,720); the currants keep 
 (2 px at 471.8 m and 413.8 m). The yard planting record, the plan and the save are unchanged.
 Still owed: the timed rows above (with the far tier's draws in the stream frame benchmark's
 vegetation rows and the rendered garden street from about 600 m) and the brush menu's entries.
+*Round TM1 (2026-12-11):* the stream frame benchmark's rows on the 30k benchmark city are timed
+against the control before V41c and V41b, level but for about 0.04 ms of the vegetation renderer
+a frame in the 0.5 s turns ([`terrain.md`](terrain.md#garden-and-yard-plants-veg-41)); that
+city paints nothing, so no garden or far tier is drawn there. Still owed: the rendered garden
+street (no timed pose or fixture shows one) and the border events with the members alone (no
+record times a placement's or an undo's border event by itself; the take record's undo, which
+lays each given-back house's yard and garden again, is level with the control, 19.25).
