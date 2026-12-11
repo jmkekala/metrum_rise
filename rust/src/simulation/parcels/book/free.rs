@@ -43,7 +43,7 @@ use super::super::frontage::{
 };
 use super::super::geom::{polygons_overlap, twice_area};
 use super::super::hash::{Fnv1a, mix};
-use super::super::joined::sites::{StripPlot, pick_strip_plot, strip_sites};
+use super::super::joined::sites::{StripPlot, StripSites, strip_candidates, strip_sites};
 use super::super::joined::tree::{TreeScratch, is_free_piece, node_is_sound, rect_fits_node};
 use super::super::joined::{Candidate, PlotRequest, pick_plot};
 use super::super::land_use::LandUse;
@@ -820,36 +820,210 @@ fn world_bounds(polygon: &[Point], origin: Point) -> [i64; 4] {
 /// The plot a building asking `request` takes in the painted block `entry` (key `key`), every
 /// parcel of it zoned `land_use` (section 2), or `None` when nothing will do: the picking rule
 /// of section 10 ([`pick_plot`]) over the free parcels and the joined plots in which the
-/// wanted rectangle fits.
+/// wanted rectangle fits, the first plot of [`PlotOrder`].
 ///
-/// The plot is one of the land use's cut ([`Cut::of`]). Under the box split the candidates are
-/// the free pieces of the trees of that cut's parts whose free parcels under them are all zoned
-/// `land_use`, in the order of the parts and of each tree; the
-/// picked piece above leaf height must pass the output's exact tests ([`node_is_sound`]), or it
-/// is struck and the rule picks again ([`pick_node`](super::super::pick_node) on one root).
-/// Under the strips the cut's part (its copy of the block) is given, and a parcel not zoned
-/// `land_use` (another cut's, a built one) is passed to [`strip_sites`] and
-/// [`pick_strip_plot`] as taken land, so no group holds it.
-///
-/// Box split: `O(t (n s + f n log n))` for the rectangle in each of `t` tree nodes and one
-/// [`node_is_sound`] per pick tried. Strips: the cost of [`strip_sites`] and
-/// [`pick_strip_plot`] with one copy of the parcel list.
+/// The cost of [`PlotOrder::new`] and of its first plot.
 pub fn plot_for(
     key: u64,
     entry: &FreeBlock,
     request: &PlotRequest,
     land_use: LandUse,
 ) -> Option<FreePlot> {
-    let cut = &entry.cut;
-    let mine = Cut::of(land_use);
-    let profile = mine.profile();
-    if profile.method == SplitMethod::BoxSplit {
-        return box_plot(key, entry, request, land_use);
+    PlotOrder::new(key, entry, request, land_use)
+        .next()
+        .map(|o| o.plot)
+}
+
+/// One plot of a block's order for a request ([`PlotOrder`]) and the free parcel that names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderedPlot {
+    /// The plot, as [`plot_for`] gives it when it is the first.
+    pub plot: FreePlot,
+    /// The place among the block's parcels of the free parcel whose key is the plot's land
+    /// (round NP2): the least parcel of the plot that names no plot before it in the order. The
+    /// first plot's is its first parcel. `None` when every parcel of the plot names one before
+    /// it: such a plot is no land.
+    pub name: Option<u32>,
+}
+
+// A piece the picking rule weighs: a node of a part's tree, or a parcel or group of the strips.
+#[derive(Clone, Copy)]
+enum Piece {
+    Node { root: u32, node: u32 },
+    Strip(StripPlot),
+}
+
+/// The plots a building asking `request` may take in the painted block `entry` (key `key`),
+/// every parcel zoned `land_use`, in the picking rule's own order (round NP2,
+/// `docs/parcels.md` section 10.1): the plot [`pick_plot`] picks, then the one it picks with
+/// that taken out, and so on. Taking a piece out changes no order among the others, so this is
+/// the order of the rule's ranks: the area, then the hash of the piece's key with the
+/// request's, then the list's order, among the pieces of at least 0.8 of the wanted area.
+///
+/// The pieces are one land use's cut's ([`Cut::of`]). Under the box split they are the free
+/// pieces of the trees of that cut's parts whose free parcels are all zoned `land_use`, in the
+/// order of the parts and of each tree, in which the rectangle fits by the request's rule
+/// (`PlotRequest::rule`, [`rect_fits_node`]); a piece above leaf height that fails the
+/// output's exact tests ([`node_is_sound`]) is struck when the rule reaches it and is not
+/// given. Under the strips the cut's part (its copy of the block) is given, a parcel not zoned
+/// `land_use` (another cut's, a built one) is taken land, and the pieces are
+/// [`strip_candidates`].
+///
+/// Each plot comes with its name ([`OrderedPlot::name`]): what growth offers it as and what a
+/// later read of that land finds it by, the same from the same land and request whatever was
+/// refused on it.
+///
+/// [`PlotOrder::new`]: box split `O(t (n s + f n log n))` for the rectangle in each of `t` tree
+/// nodes; strips the cost of [`strip_sites`] and [`strip_candidates`] with one copy of the
+/// parcel list. Each plot given: `O(c)` for the rule over the `c` pieces left, one
+/// [`node_is_sound`] per piece above leaf height reached, one polygon copy and `O(k)` for the
+/// name among the `k` plots given before.
+pub struct PlotOrder<'a> {
+    key: u64,
+    entry: &'a FreeBlock,
+    request: PlotRequest,
+    // the pieces not given yet with what the rule reads of each, in the list's order
+    left: Vec<(Candidate, Piece)>,
+    // the strips' groups, when the cut is the strips'
+    sites: Option<StripSites>,
+    // the places that name a plot given before, ascending
+    named: Vec<u32>,
+}
+
+impl<'a> PlotOrder<'a> {
+    /// The order of `request`'s plots in the block `entry` (key `key`) on land zoned
+    /// `land_use`; nothing is picked until the first plot is asked for.
+    pub fn new(
+        key: u64,
+        entry: &'a FreeBlock,
+        request: &PlotRequest,
+        land_use: LandUse,
+    ) -> PlotOrder<'a> {
+        let cut = &entry.cut;
+        let mine = Cut::of(land_use);
+        let profile = mine.profile();
+        let mut left = Vec::new();
+        let mut sites = None;
+        if profile.method == SplitMethod::BoxSplit {
+            let mut scratch = TreeScratch::default();
+            let rect = (request.rect_width, request.rect_depth);
+            for (r, root) in cut.parts.iter().enumerate() {
+                let Some(split) = root.tree.as_ref().filter(|_| root.cut == mine) else {
+                    continue;
+                };
+                let zoned = zoned_under(split, root.first, &cut.land_use, land_use);
+                for (i, node) in split.tree.iter().enumerate() {
+                    if zoned[i]
+                        && is_free_piece(node)
+                        && rect_fits_node(&root.block, node, rect, request.rule, &mut scratch)
+                    {
+                        let candidate = Candidate {
+                            twice_area: twice_area(&node.polygon),
+                            key: node.key,
+                        };
+                        let piece = Piece::Node {
+                            root: r as u32,
+                            node: i as u32,
+                        };
+                        left.push((candidate, piece));
+                    }
+                }
+            }
+        } else if let Some(root) = cut.parts.iter().find(|p| p.cut == mine) {
+            // the strips are given their cut's copy whole: one part
+            let parcels = taken_but(cut, land_use);
+            let found = strip_sites(
+                &root.block,
+                &profile,
+                &parcels,
+                request.rect_width,
+                request.rect_depth,
+            );
+            let mut list = Vec::new();
+            strip_candidates(&root.block, &parcels, &found, request, &mut list);
+            left.extend(list.into_iter().map(|(c, plot)| (c, Piece::Strip(plot))));
+            sites = Some(found);
+        }
+        PlotOrder {
+            key,
+            entry,
+            request: *request,
+            left,
+            sites,
+            named: Vec::new(),
+        }
     }
-    // the strips are given their cut's copy whole: one part
-    let root = cut.parts.iter().find(|p| p.cut == mine)?;
-    // a parcel of another land use (another cut's, a built one) is taken land for this request
-    let parcels: Vec<Parcel> = (cut.parcels.iter().zip(&cut.land_use))
+
+    // The plot of `piece`, or `None` for a node above leaf height that fails the output's exact
+    // tests.
+    fn plot_of(&self, piece: Piece) -> Option<FreePlot> {
+        let cut = &self.entry.cut;
+        let one = |i: u32| FreePlot {
+            key: self.entry.keys[i as usize],
+            polygon: cut.parcels[i as usize].polygon.clone(),
+            parcels: vec![i],
+            side: None,
+        };
+        match piece {
+            Piece::Node { root, node: at } => {
+                let root = &cut.parts[root as usize];
+                let split = root.tree.as_ref().expect("a piece of a tree");
+                let node = &split.tree[at as usize];
+                if node.height == 0 {
+                    return Some(one(root.first + node.parcel.expect("a free leaf that is a parcel")));
+                }
+                if !node_is_sound(&root.block, node) {
+                    return None;
+                }
+                let mut parcels = parcels_under(split, at, root.first);
+                parcels.sort_unstable();
+                Some(FreePlot {
+                    key: free_parcel_key(self.key, &node.polygon),
+                    polygon: node.polygon.clone(),
+                    parcels,
+                    side: None,
+                })
+            }
+            Piece::Strip(StripPlot::Parcel(i)) => Some(one(i)),
+            Piece::Strip(StripPlot::Group(g)) => {
+                let group = &self.sites.as_ref()?.groups[g as usize];
+                let mut members = group.members().to_vec();
+                members.sort_unstable();
+                Some(FreePlot {
+                    key: free_parcel_key(self.key, &group.polygon),
+                    polygon: group.polygon.clone(),
+                    parcels: members,
+                    side: Some(group.side),
+                })
+            }
+        }
+    }
+}
+
+impl Iterator for PlotOrder<'_> {
+    type Item = OrderedPlot;
+
+    fn next(&mut self) -> Option<OrderedPlot> {
+        loop {
+            let at = pick_plot(&self.request, self.left.iter().map(|l| l.0))?;
+            let (_, piece) = self.left.remove(at);
+            let Some(plot) = self.plot_of(piece) else {
+                continue;
+            };
+            let name = (plot.parcels.iter().copied()).find(|p| self.named.binary_search(p).is_err());
+            if let Some(name) = name {
+                let at = self.named.partition_point(|&p| p < name);
+                self.named.insert(at, name);
+            }
+            return Some(OrderedPlot { plot, name });
+        }
+    }
+}
+
+// The cut's parcels as a request of `land_use` reads them under the strips: a parcel of another
+// land use (another cut's, a built one) is taken land for it. One copy of the parcel list.
+fn taken_but(cut: &FrontageCut, land_use: LandUse) -> Vec<Parcel> {
+    (cut.parcels.iter().zip(&cut.land_use))
         .map(|(p, z)| {
             let mut p = p.clone();
             if *z != Some(land_use) {
@@ -857,7 +1031,77 @@ pub fn plot_for(
             }
             p
         })
-        .collect();
+        .collect()
+}
+
+/// One joined plot a zoned block holds for a request, picked or not ([`joined_pieces`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinedPiece {
+    /// The plot as [`plot_for`] gives it when the rule picks this piece.
+    pub plot: FreePlot,
+    /// Whether the wanted rectangle fits the piece by the request's test
+    /// ([`PlotRequest::rule`], the placement's fit since round NP2): a tree node's
+    /// [`rect_fits_node`] against the block its cut was given; a strips group lists only where
+    /// it fits (conditions 4 and 7 of section 10.2).
+    pub fits: bool,
+    /// Whether a tree node passes the output's exact tests ([`node_is_sound`]), which the rule
+    /// asks of the piece it picks; a strips group passed them as a group.
+    pub sound: bool,
+}
+
+/// Every joined plot the painted block `entry` (key `key`) holds for `request` on land zoned
+/// `land_use`, picked or not: what [`plot_for`] chooses among, for the lot query's causes
+/// (round NP1). Nothing in the game calls it.
+///
+/// Under the box split: each free node above leaf height of the trees of the land use's cut
+/// whose parcels are all zoned `land_use`, in the order of the parts and of each tree, with
+/// whether the rectangle fits it and whether it is sound; a node the rectangle does not fit is
+/// listed too, so a join that is never offered shows. Under the strips: every valid group of
+/// [`strip_sites`]. The single parcels the rule also weighs are not listed.
+///
+/// The cost of [`plot_for`], and one [`node_is_sound`] and one polygon copy a node listed.
+pub fn joined_pieces(
+    key: u64,
+    entry: &FreeBlock,
+    request: &PlotRequest,
+    land_use: LandUse,
+) -> Vec<JoinedPiece> {
+    let cut = &entry.cut;
+    let mine = Cut::of(land_use);
+    let profile = mine.profile();
+    let mut out = Vec::new();
+    if profile.method == SplitMethod::BoxSplit {
+        let mut scratch = TreeScratch::default();
+        for root in &cut.parts {
+            let Some(split) = root.tree.as_ref().filter(|_| root.cut == mine) else {
+                continue;
+            };
+            let zoned = zoned_under(split, root.first, &cut.land_use, land_use);
+            for (i, node) in split.tree.iter().enumerate() {
+                if !(zoned[i] && node.height > 0 && is_free_piece(node)) {
+                    continue;
+                }
+                let mut parcels = parcels_under(split, i as u32, root.first);
+                parcels.sort_unstable();
+                let (w, d) = (request.rect_width, request.rect_depth);
+                out.push(JoinedPiece {
+                    plot: FreePlot {
+                        key: free_parcel_key(key, &node.polygon),
+                        polygon: node.polygon.clone(),
+                        parcels,
+                        side: None,
+                    },
+                    fits: rect_fits_node(&root.block, node, (w, d), request.rule, &mut scratch),
+                    sound: node_is_sound(&root.block, node),
+                });
+            }
+        }
+        return out;
+    }
+    let Some(root) = cut.parts.iter().find(|p| p.cut == mine) else {
+        return out;
+    };
+    let parcels = taken_but(cut, land_use);
     let sites = strip_sites(
         &root.block,
         &profile,
@@ -865,96 +1109,21 @@ pub fn plot_for(
         request.rect_width,
         request.rect_depth,
     );
-    match pick_strip_plot(&root.block, &parcels, &sites, request)? {
-        StripPlot::Parcel(i) => Some(FreePlot {
-            key: entry.keys[i as usize],
-            polygon: cut.parcels[i as usize].polygon.clone(),
-            parcels: vec![i],
-            side: None,
-        }),
-        StripPlot::Group(g) => {
-            let group = &sites.groups[g as usize];
-            let mut members = group.members().to_vec();
-            members.sort_unstable();
-            Some(FreePlot {
+    for group in &sites.groups {
+        let mut members = group.members().to_vec();
+        members.sort_unstable();
+        out.push(JoinedPiece {
+            plot: FreePlot {
                 key: free_parcel_key(key, &group.polygon),
                 polygon: group.polygon.clone(),
                 parcels: members,
                 side: Some(group.side),
-            })
-        }
-    }
-}
-
-// The box split's pick over the trees of every root (see `plot_for`).
-fn box_plot(
-    key: u64,
-    entry: &FreeBlock,
-    request: &PlotRequest,
-    land_use: LandUse,
-) -> Option<FreePlot> {
-    let cut = &entry.cut;
-    let mut scratch = TreeScratch::default();
-    // (root, node) of every piece the request may take
-    let mut pieces: Vec<(u32, u32)> = Vec::new();
-    let mine = Cut::of(land_use);
-    for (r, root) in cut.parts.iter().enumerate() {
-        let Some(split) = root.tree.as_ref().filter(|_| root.cut == mine) else {
-            continue;
-        };
-        let zoned = zoned_under(split, root.first, &cut.land_use, land_use);
-        for (i, node) in split.tree.iter().enumerate() {
-            if zoned[i]
-                && is_free_piece(node)
-                && rect_fits_node(
-                    &root.block,
-                    node,
-                    request.rect_width,
-                    request.rect_depth,
-                    &mut scratch,
-                )
-            {
-                pieces.push((r as u32, i as u32));
-            }
-        }
-    }
-    let node_of = |&(r, i): &(u32, u32)| {
-        let root = &cut.parts[r as usize];
-        let split = root.tree.as_ref().expect("a piece of a tree");
-        (root, split, &split.tree[i as usize])
-    };
-    loop {
-        let candidates = pieces.iter().map(|at| {
-            let (_, _, node) = node_of(at);
-            Candidate {
-                twice_area: twice_area(&node.polygon),
-                key: node.key,
-            }
-        });
-        let at = pick_plot(request, candidates)?;
-        let (root, split, node) = node_of(&pieces[at]);
-        if node.height > 0 && !node_is_sound(&root.block, node) {
-            pieces.remove(at);
-            continue;
-        }
-        if node.height == 0 {
-            let i = root.first + node.parcel.expect("a free leaf that is a parcel");
-            return Some(FreePlot {
-                key: entry.keys[i as usize],
-                polygon: cut.parcels[i as usize].polygon.clone(),
-                parcels: vec![i],
-                side: None,
-            });
-        }
-        let mut parcels = parcels_under(split, pieces[at].1, root.first);
-        parcels.sort_unstable();
-        return Some(FreePlot {
-            key: free_parcel_key(key, &node.polygon),
-            polygon: node.polygon.clone(),
-            parcels,
-            side: None,
+            },
+            fits: true,
+            sound: true,
         });
     }
+    out
 }
 
 // For each node of a tree, whether every parcel under it (itself, for a leaf) is zoned `u`.

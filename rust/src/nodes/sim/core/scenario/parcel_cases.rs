@@ -153,17 +153,16 @@ fn run_painted_town(checks: bool) -> Run {
             let need = (core.allocator.registry.get(&spawn.action.asset_id))
                 .zip(land_use)
                 .and_then(|(entry, land_use)| {
-                    crate::simulation::buildings::allocator::parcel_slot_tests::parcel_need_of(
-                        entry, land_use,
-                    )
+                    crate::simulation::buildings::allocator::parcel_need(entry, land_use)
                 });
-            let Some(need) = need else {
+            let Some(placed) = need else {
                 continue;
             };
+            let need = placed.rect();
             let plot = crate::simulation::buildings::allocator::free_land_plot(
                 &core.parcels,
                 key,
-                &need,
+                &placed,
                 &mut crate::simulation::parcels::rect::RectScratch::default(),
             );
             if let Some(plot) = plot {

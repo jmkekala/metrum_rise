@@ -6,6 +6,8 @@
 
 use super::sites::{parcels_that_fit, sites_with_cap};
 use super::tree::{is_free_piece, node_is_sound, rect_fits_node};
+use crate::simulation::parcels::geom::twice_area;
+use crate::simulation::parcels::rect::RectRule;
 use super::*;
 use crate::simulation::parcels::box_split::tests::{
     BOX_PROFILES, both_checks, rewritten, with_built, write_case,
@@ -202,7 +204,7 @@ fn tree_row(block: &Block, split: &BoxSplit) -> (usize, u64, [(u32, u32); 12]) {
             node.parcel.is_some() as u8
         );
         for (r, rect) in TREE_RECTS.into_iter().enumerate() {
-            let fits = rect_fits_node(block, node, rect.0, rect.1, &mut scratch);
+            let fits = rect_fits_node(block, node, rect, RectRule::Street, &mut scratch);
             text.push(if fits { '1' } else { '0' });
             if fits && is_free_piece(node) {
                 if node.height == 0 {
@@ -870,8 +872,8 @@ fn a_joined_plot_is_a_free_node_above_leaf_height_in_which_the_rectangle_fits() 
     assert!(rect_fits_node(
         &block,
         &outside.tree[0],
-        rect.0,
-        rect.1,
+        rect,
+        RectRule::Street,
         &mut TreeScratch::default()
     ));
     assert!(!node_is_sound(&block, &outside.tree[0]));
@@ -1069,6 +1071,7 @@ fn the_rule_takes_the_smallest_piece_large_enough_and_parts_ties_by_hash() {
         rect_depth: 20_000,
         area: 1_000_000_000,
         key: 5,
+        rule: RectRule::Street,
     };
     let enough = 2 * 800_000_000;
     assert_eq!(pick_plot(&request, [piece(enough - 1, 1)]), None);
@@ -1109,6 +1112,69 @@ fn the_rule_takes_the_smallest_piece_large_enough_and_parts_ties_by_hash() {
     // a request for a rectangle alone asks for the rectangle's area
     let plain = PlotRequest::for_rect(20_000, 30_000, 1);
     assert_eq!(plain.area, 600_000_000);
+}
+
+/// Round NP2 (O6): a request asks a node its placement's fit (`PlotRequest::rule`). Asked
+/// along one street (`RectRule::OneStreet`, a generated plot's `rect_fit_room`), the pick is
+/// the first piece of the street fit's order (`rect_fit`) that the placement's fit holds: a node
+/// that passes `rect_fit` and fails `rect_fit_room` (a frontage run round a street corner) is
+/// not picked, and the next is. Such nodes occur on the test blocks.
+#[test]
+fn a_node_the_placements_fit_refuses_is_not_picked_and_the_next_is() {
+    let parted: usize = test_blocks()
+        .par_iter()
+        .map(|tb| {
+            let block = tb.block().expect("a valid block");
+            let (mut scratch, mut pieces) = (TreeScratch::default(), Vec::new());
+            let mut parted = 0;
+            for tp in BOX_PROFILES {
+                let split = box_split_tree(&block, &tp.profile());
+                for street in requests_for(tb.key, &TREE_RECTS) {
+                    let rect = (street.rect_width, street.rect_depth);
+                    let room = PlotRequest {
+                        rule: RectRule::OneStreet,
+                        ..street
+                    };
+                    let picked = pick_node(&block, &split, &room, &mut scratch, &mut pieces);
+                    // the street fit's order, struck as the rule strikes, until a node the
+                    // placement's fit holds
+                    let mut left: Vec<u32> = (0..split.tree.len() as u32)
+                        .filter(|&i| {
+                            let node = &split.tree[i as usize];
+                            is_free_piece(node)
+                                && rect_fits_node(&block, node, rect, RectRule::Street, &mut scratch)
+                        })
+                        .collect();
+                    let mut passed_over = false;
+                    let want = loop {
+                        let candidates = left.iter().map(|&i| {
+                            let node = &split.tree[i as usize];
+                            Candidate {
+                                twice_area: twice_area(&node.polygon),
+                                key: node.key,
+                            }
+                        });
+                        let Some(at) = pick_plot(&street, candidates) else {
+                            break None;
+                        };
+                        let i = left.remove(at);
+                        let node = &split.tree[i as usize];
+                        if node.height > 0 && !node_is_sound(&block, node) {
+                            continue;
+                        }
+                        if rect_fits_node(&block, node, rect, RectRule::OneStreet, &mut scratch) {
+                            break Some(i);
+                        }
+                        passed_over = true;
+                    };
+                    assert_eq!(picked, want, "{} {:?}", tb.name, street);
+                    parted += usize::from(passed_over);
+                }
+            }
+            parted
+        })
+        .sum();
+    assert!(parted > 0, "no node the street fit holds and the placement's fit refuses");
 }
 
 #[test]
@@ -1212,6 +1278,7 @@ fn requests_for(key: u64, rects: &[(i64, i64)]) -> Vec<PlotRequest> {
                 // one to three times the rectangle's area, in halves
                 area: w * d * (2 + (h >> 8) as i64 % 5) / 2,
                 key: h >> 16,
+                rule: RectRule::Street,
             }
         })
         .collect()
@@ -1417,8 +1484,8 @@ impl JoinSweep {
                 && rect_fits_node(
                     block,
                     node,
-                    profile.rect_width,
-                    profile.rect_depth,
+                    (profile.rect_width, profile.rect_depth),
+                    RectRule::Street,
                     &mut scratch,
                 )
             {
@@ -1438,6 +1505,7 @@ fn sweep_request(seed: u64, case: u64, k: u64, rects: &[(i64, i64)]) -> PlotRequ
         rect_depth: d,
         area: w * d * (2 + (h >> 8) as i64 % 5) / 2,
         key: h >> 16,
+        rule: RectRule::Street,
     }
 }
 

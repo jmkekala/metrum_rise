@@ -227,6 +227,10 @@ pub(crate) struct SiteFeasibilityCache {
     free_land: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     solves: std::sync::atomic::AtomicU64,
+    // A test's ground (round NP2): every site solve of a placement centred on one of these
+    // points refuses, as a slope refuses one, without a ladder.
+    #[cfg(test)]
+    refused_at: Mutex<Vec<godot::prelude::Vector2>>,
 }
 
 impl SiteFeasibilityCache {
@@ -433,6 +437,21 @@ impl BuildingAllocator {
         self.site_feasibility
             .solves
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// A test's ground (round NP2): every later site solve of a placement centred within 1 mm
+    /// of `at` refuses with `WallsOnRoad` (a refusal no ladder climbs), on the scan's cached
+    /// solves and the landing's alike. Set it before the place is first solved.
+    #[cfg(test)]
+    pub(crate) fn refuse_sites_at(&self, at: godot::prelude::Vector2) {
+        self.site_feasibility.refused_at.lock().unwrap().push(at);
+    }
+
+    // Whether the test's ground refuses a site centred at `at` (`refuse_sites_at`).
+    #[cfg(test)]
+    pub(super) fn site_refused_at(&self, at: godot::prelude::Vector2) -> bool {
+        (self.site_feasibility.refused_at.lock().unwrap().iter())
+            .any(|p| p.distance_to(at) < 0.001)
     }
 }
 

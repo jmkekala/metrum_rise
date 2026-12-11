@@ -5,8 +5,15 @@
 //! `metrum-game` tool's `query lots`. With the parcel book, every free parcel of the painted
 //! blocks too (`PARCEL-08` round G2): each legal asset on the plot its need takes from the land,
 //! with the placement's refusal by name. Nothing in the game calls it.
+//!
+//! [`cause`] says why with numbers (round NP1): each free-land row's plot and the step of the
+//! fit that refused it, read on the same walk, and every joined plot a block holds.
+
+mod cause;
 
 use super::*;
+pub(crate) use cause::FitNumbers;
+use cause::LotCause;
 
 /// One candidate asset on one free lot: its verdict and its support height.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,13 +37,42 @@ pub(crate) struct LotVerdict {
 impl BuildingAllocator {
     /// Each free lot's candidates in parcel order, each in the profile's selection order, with
     /// the verdict of its site support alone (no neighbours taken). O(lots x candidates) solves,
-    /// lots in parallel.
+    /// lots in parallel. The tests' reading; the tool reads [`Self::lot_causes`], the same rows.
+    #[cfg(test)]
     pub(crate) fn lot_verdicts(
         &self,
         zoning: &ZoningSystem,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
+    ) -> Vec<LotVerdict> {
+        self.lot_verdicts_with(zoning, graph, catalog, env, None)
+    }
+
+    /// [`Self::lot_verdicts`], with each free-land row's cause (its plot's parcels and, refused,
+    /// the refusing step with its numbers, `cause::LotCause`), in the rows' order: the cell
+    /// lots' rows have none. The verdicts are the same rows; a cause costs its fit numbers
+    /// (`cause::FitNumbers`) where a fit refused.
+    pub(crate) fn lot_causes(
+        &self,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        env: BuildingSiteEnvironment<'_>,
+    ) -> (Vec<LotVerdict>, Vec<LotCause>) {
+        let mut causes = Vec::new();
+        let verdicts = self.lot_verdicts_with(zoning, graph, catalog, env, Some(&mut causes));
+        (verdicts, causes)
+    }
+
+    // `lot_verdicts`, the free-land rows' causes written to `causes` when one is given.
+    fn lot_verdicts_with(
+        &self,
+        zoning: &ZoningSystem,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        env: BuildingSiteEnvironment<'_>,
+        causes: Option<&mut Vec<LotCause>>,
     ) -> Vec<LotVerdict> {
         let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
         let mut verdicts: Vec<LotVerdict> = crate::thread_pools::install(|| {
@@ -48,7 +84,15 @@ impl BuildingAllocator {
                 .collect()
         });
         if let Some(book) = env.parcels {
-            verdicts.extend(self.free_land_verdicts(book, zoning, graph, catalog, env, &by_profile));
+            let rows_of = FreeParcelRows {
+                book,
+                zoning,
+                graph,
+                catalog,
+                env,
+                by_profile: &by_profile,
+            };
+            verdicts.extend(self.free_land_verdicts(&rows_of, causes));
         }
         set_lot_refusals(&mut verdicts);
         verdicts
@@ -58,30 +102,19 @@ impl BuildingAllocator {
     // of its land use on the plot its need takes. O(F x A) placements for F free parcels.
     fn free_land_verdicts(
         &self,
-        book: &crate::simulation::parcels::book::ParcelBook,
-        zoning: &ZoningSystem,
-        graph: &RegionGraph,
-        catalog: &RuntimeEconomyCatalog,
-        env: BuildingSiteEnvironment<'_>,
-        by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        rows_of: &FreeParcelRows<'_>,
+        mut causes: Option<&mut Vec<LotCause>>,
     ) -> Vec<LotVerdict> {
         let mut rows = Vec::new();
         let mut scratch = crate::simulation::parcels::rect::RectScratch::default();
-        for (_, entry) in book.painted_blocks() {
+        for (_, entry) in rows_of.book.painted_blocks() {
             let free = entry.cut.free as usize;
             for (&key, zoned) in entry.keys.iter().zip(&entry.cut.land_use[..free]) {
                 let Some(use_) = zoned else {
                     continue;
                 };
-                let rows_of = FreeParcelRows {
-                    book,
-                    zoning,
-                    graph,
-                    catalog,
-                    env,
-                    by_profile,
-                };
-                self.free_parcel_rows(&rows_of, key, *use_, &mut scratch, &mut rows);
+                let causes = causes.as_deref_mut();
+                self.free_parcel_rows(rows_of, key, *use_, &mut scratch, &mut rows, causes);
             }
         }
         rows
@@ -113,13 +146,13 @@ impl BuildingAllocator {
         };
         let mut rows = Vec::new();
         let mut scratch = crate::simulation::parcels::rect::RectScratch::default();
-        self.free_parcel_rows(&rows_of, key, land_use, &mut scratch, &mut rows);
+        self.free_parcel_rows(&rows_of, key, land_use, &mut scratch, &mut rows, None);
         set_lot_refusals(&mut rows);
         rows.into_iter().next().and_then(|row| row.lot_refusal)
     }
 
     // The free parcel `key`'s rows, one for each legal asset of `land_use` on the plot its need
-    // takes, in selection order, appended to `rows`.
+    // takes, in selection order, appended to `rows`; each row's cause to `causes`, when given.
     fn free_parcel_rows(
         &self,
         of: &FreeParcelRows<'_>,
@@ -127,6 +160,7 @@ impl BuildingAllocator {
         land_use: crate::simulation::parcels::land_use::LandUse,
         scratch: &mut crate::simulation::parcels::rect::RectScratch,
         rows: &mut Vec<LotVerdict>,
+        mut causes: Option<&mut Vec<LotCause>>,
     ) {
         let book = of.book;
         let (zone_type, density) = land_use.zoning();
@@ -144,6 +178,9 @@ impl BuildingAllocator {
             if parcel_slot::has_recipe(land_use)
                 && let Some(Some(Err(refusal))) = entry.map(|e| e.plots.as_ref())
             {
+                if let Some(causes) = causes.as_deref_mut() {
+                    causes.push(LotCause::unplaced(key, &asset, "recipe"));
+                }
                 rows.push(LotVerdict {
                     parcel: key,
                     asset,
@@ -153,10 +190,15 @@ impl BuildingAllocator {
                 });
                 continue;
             }
-            let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use)).map(|n| n.rect());
-            let plot = need.and_then(|need| parcel_slot::free_land_plot(book, key, &need, scratch));
+            let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use));
+            let plot = (need.as_ref())
+                .and_then(|need| parcel_slot::free_land_plot(book, key, need, scratch));
             let block = plot.as_ref().and_then(|p| book.store().block(p.block));
             let (Some(plot), Some(block)) = (plot, block) else {
+                if let Some(causes) = causes.as_deref_mut() {
+                    let need = need.as_ref();
+                    causes.push(LotCause::no_plot(book, key, &asset, land_use, need, scratch));
+                }
                 rows.push(LotVerdict {
                     parcel: key,
                     asset,
@@ -176,6 +218,12 @@ impl BuildingAllocator {
                 of.env.terrain,
                 of.catalog,
             );
+            if let Some(causes) = causes.as_deref_mut() {
+                let refusal = slot.as_ref().err().copied();
+                let generated = parcel_slot::has_recipe(land_use);
+                let plot = (&plot, need.map(|n| n.rect()), generated);
+                causes.push(LotCause::on_plot(book, key, &asset, plot, refusal, scratch));
+            }
             rows.push(LotVerdict {
                 parcel: key,
                 asset,
