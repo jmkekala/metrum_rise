@@ -54,6 +54,11 @@ pub(crate) fn is_hedge(plant: &Plant) -> bool {
     brush::hedge_index(plant.species, plant.variant).is_some()
 }
 pub(crate) use placement::publish_yards;
+/// The point planting of a brush preset, for the scenario tests (`VEG-41` round V41b).
+#[cfg(test)]
+pub(crate) fn add_plant_at(core: &mut SimCore, pos: Vector2, option: i64) -> bool {
+    add_at(core, pos, option)
+}
 use placement::{
     AddRefusal, PointAdd, add_at, add_pick_at, hedge_end_at, line_at, paint_at, plan_add_pick,
     stamp_limit,

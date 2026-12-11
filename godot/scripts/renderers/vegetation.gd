@@ -137,8 +137,9 @@ func _ready() -> void:
 
 ## Hands the stream node what it draws patches with, by RID (the scripts keep the resources
 ## alive): every near mesh, three levels a variant (a one-level species repeats its own), then the
-## impostor quad and the distant hedge boxes; the impostor materials and their shadow casters;
-## and the draw rules it applies. Again after `meshes` changes; installed patches keep theirs.
+## impostor quad, the distant hedge boxes and each garden variant's far tier (`VEG-41` round V41b;
+## an empty mesh for a shrub); the impostor materials and their shadow casters; and the draw rules
+## it applies. Again after `meshes` changes; installed patches keep theirs.
 func _register_catalogue() -> void:
 	var mesh_rids: Array[RID] = []
 	for species in range(TreeSpecies.SPECIES_COUNT):
@@ -149,6 +150,10 @@ func _register_catalogue() -> void:
 	mesh_rids.append(TreeSpecies.impostor_mesh().get_rid())
 	for hedge in range(TreeSpecies.HEDGE_VARIANTS):
 		mesh_rids.append(TreeSpecies.hedge_run_mesh(hedge).get_rid())
+	for variant in range(TreeSpecies.GARDEN_FIRST_VARIANT, TreeSpecies.VARIANT_COUNTS[TreeSpecies.BUSH]):
+		var garden := TreeSpecies.garden_meshes(TreeSpecies.GARDEN_MODEL_DIR,
+			variant - TreeSpecies.GARDEN_FIRST_VARIANT)
+		mesh_rids.append((garden[3] as Mesh).get_rid())
 	var material_rids: Array[RID] = [
 		TreeSpecies.impostor_material(TreeSpecies.CONIFER).get_rid(),
 		TreeSpecies.impostor_material(TreeSpecies.BROADLEAF).get_rid(),
@@ -158,12 +163,14 @@ func _register_catalogue() -> void:
 	var rules := PackedFloat64Array([near_detail_m(), TreeSpecies.TREE_DETAIL_FADE_M,
 		TreeSpecies.TREE_SHADOW_HANDOVER_M, TreeSpecies.LANDSCAPE_FIRST_VARIANT,
 		TreeSpecies.HEDGE_FIRST_VARIANT])
-	# The garden plants (`VEG-41`): their first variant, then each member's detail distance, past
-	# which a patch draws its far mesh. Nothing while there are none, so the rules stay as they were.
+	# The garden plants (`VEG-41`): their first variant, then each member's detail distances: past
+	# the first a patch draws its far mesh, past the second (round V41b; 0 for a shrub) its middle
+	# mesh. Nothing while there are none, so the rules stay as they were.
 	if not TreeSpecies.GARDEN_MEMBERS.is_empty():
 		rules.append(TreeSpecies.GARDEN_FIRST_VARIANT)
 		for member: Dictionary in TreeSpecies.garden_info(TreeSpecies.GARDEN_MODEL_DIR).members:
-			rules.append(TreeSpecies.garden_near_reach_m(member))
+			rules.append_array(PackedFloat64Array([TreeSpecies.garden_near_reach_m(member),
+				TreeSpecies.garden_middle_m(member)]))
 	_catalogue_registered = stream.set_vegetation_catalogue(get_world_3d().scenario, mesh_rids,
 		material_rids, rules)
 	if _catalogue_registered:
@@ -312,10 +319,17 @@ func _product_catalogue() -> PackedFloat32Array:
 			var box: AABB = meshes[species][variant][DETAIL_FULL].get_aabb()
 			_catalogue.append_array(PackedFloat32Array([box.position.x, box.position.y,
 				box.position.z, box.size.x, box.size.y, box.size.z]))
-	# The garden plants (`VEG-41`): their first variant, their count and each one's range end.
+	# The garden plants (`VEG-41`): their first variant, their count and each one's range end; then
+	# each one's far tier (round V41b: where it takes over and its 2 px distance, 0 without one)
+	# and its merged mesh's bounds, which every batch of the member measures its range from.
 	if not TreeSpecies.GARDEN_MEMBERS.is_empty():
 		var members: Array = TreeSpecies.garden_info(TreeSpecies.GARDEN_MODEL_DIR).members
 		_catalogue.append_array(PackedFloat32Array([TreeSpecies.GARDEN_FIRST_VARIANT, members.size()]))
 		for member: Dictionary in members:
 			_catalogue.append(TreeSpecies.garden_range_m(member))
+		for index in range(members.size()):
+			var far := TreeSpecies.garden_far_m(members[index])
+			var box: AABB = TreeSpecies.garden_meshes(TreeSpecies.GARDEN_MODEL_DIR, index)[0].get_aabb()
+			_catalogue.append_array(PackedFloat32Array([far.x, far.y, box.position.x, box.position.y,
+				box.position.z, box.size.x, box.size.y, box.size.z]))
 	return _catalogue
