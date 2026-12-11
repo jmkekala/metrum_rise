@@ -105,6 +105,24 @@ class GardenConverterTests(unittest.TestCase):
             prepare(root, [], tmp_path / "o", families=FAMILIES, cutout_size=garden_fixture.SIZE)
 
 
+    def test_a_conversion_again_keeps_each_texture_uid(self):
+        # Round LG1: Godot keeps a texture's uid in its .import file; a conversion over an
+        # imported family keeps that line, so the import does not give the texture a new uid.
+        root, tmp_path = self.root, self.tmp
+        convert(root, tmp_path / "a")
+        settings = tmp_path / "a" / f"{FAMILY}_albedo.png.import"
+        assert "uid=" not in settings.read_text()
+        lines = settings.read_text().splitlines()
+        lines.insert(lines.index('type="CompressedTexture2D"') + 1, 'uid="uid://btestuid"')
+        settings.write_text("\n".join(lines) + "\npath.s3tc=\"res://.godot/imported/x.ctex\"\n")
+        convert(root, tmp_path / "a")
+        convert(root, tmp_path / "b")
+        kept = settings.read_text().splitlines()
+        assert kept[kept.index('type="CompressedTexture2D"') + 1] == 'uid="uid://btestuid"'
+        assert [line for line in kept if not line.startswith("uid=")] == \
+            (tmp_path / "b" / settings.name).read_text().splitlines()
+
+
     @staticmethod
     def cell_levels_of_fixture():
         atlas = garden_fixture.cutout_atlas()

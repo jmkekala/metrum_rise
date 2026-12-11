@@ -385,11 +385,13 @@ def member_entry(member, family, facts, coverage):
             "alpha_cutoff": float(vegetation.get("alpha_cutoff", 0.5)), "tiers": tiers, "cells": cells}
 
 
-def import_texture_settings(role):
-    """The .import parameters the repository needs for one of the family's PNGs."""
+def import_texture_settings(role, uid=None):
+    """The .import parameters the repository needs for one of the family's PNGs. `uid` is the
+    `uid="uid://..."` line of the .import file already there: Godot keeps a texture's uid in it,
+    and a re-conversion that dropped it would have the import give the texture a new one."""
     normal = role.endswith("normal")
     return "\n".join([
-        "[remap]", "", 'importer="texture"', 'type="CompressedTexture2D"', "",
+        "[remap]", "", 'importer="texture"', 'type="CompressedTexture2D"', *([uid] if uid else []), "",
         "[params]", "",
         "compress/mode=2", "compress/high_quality=false", "compress/lossy_quality=0.7",
         f"compress/normal_map={1 if normal else 2}", "compress/channel_pack=0",
@@ -453,7 +455,11 @@ def prepare(root, members, output, families=FAMILIES, cutout_size=CUTOUT_SIZE):
         for role, path in entry["paths"].items():
             target = output / f"{family}_{role}.png"
             shutil.copyfile(path, target)
-            target.with_name(target.name + ".import").write_text(import_texture_settings(role))
+            settings = target.with_name(target.name + ".import")
+            uid = None
+            if settings.exists():
+                uid = next((line for line in settings.read_text().splitlines() if line.startswith("uid=")), None)
+            settings.write_text(import_texture_settings(role, uid))
         entry["coverage"] = dict(zip(rects, cell_coverage(levels, rects, entry["cutoff"])))
     converted = {}
     for member, family, export, facts in checked:
