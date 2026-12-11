@@ -72,7 +72,7 @@ pub use open_curb::{OpenSide, OpenStreet};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{
     CurbCopy, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
-    ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
+    ZonedClass, ZonedCounters, ZonedEdit, ZonedReach, ZonedWindow,
 };
 
 /// Side of a world cell in millimetres: 512 m, the roadbed's chunk grid.

@@ -12,8 +12,9 @@
 //! those blocks' box ([`BuiltParcels::near`]) and, for each render chunk that draws one of the
 //! blocks, its standing parcels by block ([`parcels_in_chunk`]). No match, no cut. For zoned
 //! open land it copies what a move's window rule can read and the chunks its blocks can draw in,
-//! bounded by the zonings round the area where they are under rule 7's bound, else by the bound
-//! (section 20.32, "As built: round U2c").
+//! bounded by the zonings round the area where they are under rule 7's bound (section 20.32,
+//! "As built: round U2c"), else by the window rule's own reach, the store's part of it by
+//! pointer ("As built: round U4c").
 //!
 //! [`BuiltParcels::near`]: crate::simulation::parcels::book::BuiltParcels::near
 //!
@@ -103,14 +104,10 @@ pub(crate) struct RestPlan {
 // move changes zoned land only in its region, and standing zonings join only there), no part
 // is over and `Q` is empty: the window holds the cells within one of `U`'s, its ground reads
 // the curb of the cells within three of the window, and every block made, kept or dropped lies
-// in `U`. Else the bound of round U2b: the window grows within rule 7's bound and two world
-// cells of the region, the ground reads three cells past it.
+// in `U`. Else the rule's own reach for every edit in the area (`BlockStore::zoned_reach`,
+// round U4c): the curb and rings of the cells within ten of the region's cells (pointers), the
+// open entries listed within four, the built land meeting the cells within seven.
 const REACH_READS_MM: i64 = 4 * WORLD_CELL_MM;
-const WINDOW_READS_MM: i64 = ZONED_BLOCK_BOUND_MM + 5 * WORLD_CELL_MM;
-
-// How far past the region a block the window makes or drops can own its render chunk, by the
-// bound of round U2b: within rule 7's bound and the fall-back's cells round the region.
-const WINDOW_OWNERS_MM: i64 = ZONED_BLOCK_BOUND_MM + 3 * WORLD_CELL_MM;
 
 fn over_the_bound(b: [i64; 4]) -> bool {
     b[2] - b[0] > ZONED_BLOCK_BOUND_MM || b[3] - b[1] > ZONED_BLOCK_BOUND_MM
@@ -131,7 +128,7 @@ pub(crate) struct CopyCounters {
     pub(crate) cells: u64,
     /// Those of them with curb of open land (one shared pointer each).
     pub(crate) curb_cells: u64,
-    /// Those of them with rings of closed blocks (copied by value).
+    /// Those of them with rings of closed blocks (a shared pointer a ring since round U4c).
     pub(crate) ring_cells: u64,
     /// Open entries copied.
     pub(crate) entries: u64,
@@ -200,28 +197,31 @@ pub(crate) fn boxes_meet(a: [i64; 4], b: [i64; 4]) -> bool {
 
 impl RestCopy {
     /// The copies for the drag's previews over `area` (world millimetres, the box of every line
-    /// the drag can write grown by `T`) from an adopted book; `None` for an area of no extent. `O(c log B + k v + b + s)` for the `c` world cells of the area, the `k` blocks found
+    /// the drag can write grown by `T`) from an adopted book; `None` for an area of no extent.
+    /// `O(c log B + k v + b + s)` for the `c` world cells of the area, the `k` blocks found
     /// with `v` outline vertices, the `b` polygons of built parcels and taken land copied, the
     /// plans of the `s` render chunks that draw those blocks ([`parcels_in_chunk`] each) and a
     /// copy of the lines; no match, no cut, no height. The open land's part (the curb, rings
     /// and entries of the cells within four of the box `U` of the area's region and the zonings
     /// meeting it, the chunks meeting `U`) follows the area and those zonings, not the city;
-    /// where `U` passes rule 7's bound or rule 7's fall-back stands round the area it is round
-    /// U2b's fixed bound (the region grown by 1,024 m and five cells), its chunks since round U4
-    /// those meeting the region or a standing open entry within three cells of that bound.
+    /// where `U` passes rule 7's bound or rule 7's fall-back stands round the area it is the
+    /// window rule's proven reach about the region's cells (`BlockStore::zoned_reach`, round
+    /// U4c: curb and rings by pointer within ten cells, the open entries within four, the built
+    /// land within seven), its chunks those meeting the region or a standing open entry there.
     pub(crate) fn of(book: &ParcelBook, area: [i64; 4]) -> Option<RestCopy> {
         Self::of_bounded(book, area, true)
     }
 
-    /// Test only: [`Self::of`] with round U2b's fixed bound (rule 7's and five cells round the
-    /// drag's region), for the record's before.
+    /// Test only: [`Self::of`] bounded by the window rule's reach whatever the zonings round the
+    /// area, with every chunk list of the reach, for the records' and the locality tests' other
+    /// side.
     #[cfg(test)]
     pub(crate) fn of_fixed(book: &ParcelBook, area: [i64; 4]) -> Option<RestCopy> {
         Self::of_bounded(book, area, false)
     }
 
     // The copy, its window's reads bounded by the zonings round the area when `by_zonings` and
-    // they allow it, else by rule 7's bound.
+    // they allow it, else by the window rule's reach.
     fn of_bounded(book: &ParcelBook, area: [i64; 4], by_zonings: bool) -> Option<RestCopy> {
         let world = *book.world();
         let store = book.store();
@@ -258,23 +258,33 @@ impl RestCopy {
         let e = (store.zoned_region(book.lines(), &edit).into_iter()).fold(region, union);
         let reach = (book.open_blocks().whole_reach(e))
             .filter(|&u| by_zonings && !over_the_bound(u));
-        let (reads, o) = match reach {
+        // the boxes of the curb and rings read, of the cells whose open entries are asked for,
+        // of the built land read, and of the blocks the window makes, keeps or drops
+        let (reads, listed, land, o) = match reach {
             Some(u) => {
                 // the built land the window cells read lays shapes whose cells' curb is read
                 let window = grown(u, WORLD_CELL_MM);
                 let land = book.built().land_meeting(&world, window);
                 let held = (land.iter().map(|p| bounds(p))).fold(window, union);
-                (union(grown(u, REACH_READS_MM), grown(held, WORLD_CELL_MM)), u)
+                let reads = union(grown(u, REACH_READS_MM), grown(held, WORLD_CELL_MM));
+                (reads, reads, reads, u)
             }
-            None => (
-                grown(region, WINDOW_READS_MM),
-                grown(region, WINDOW_OWNERS_MM),
-            ),
+            None => {
+                // the rule's proven reach for every edit in the area: its window lies in
+                // `window`, so the built land it reads meets that, and the curb round that
+                // land's cells is read besides
+                let reach = store.zoned_reach(book.lines(), &edit)?;
+                let window = reach.window();
+                let land = book.built().land_meeting(&world, window);
+                let held = (land.iter().map(|p| bounds(p))).fold(window, union);
+                let reads = union(reach.reads(), grown(held, WORLD_CELL_MM));
+                (reads, reach.entries(), held, reach.entries())
+            }
         };
-        let built = book.built().near(&world, union(blocks_box, reads));
+        let built = book.built().near(&world, union(blocks_box, land));
         let open = OpenCopy {
             curb: store.curb_copy(reads),
-            entries: book.open_blocks().copy_in(reads),
+            entries: book.open_blocks().copy_in(listed),
             store_updates: store.counters().updates,
         };
         // the street sides of open land the area meets: a move's keep-empty curb lines on them
@@ -291,14 +301,15 @@ impl RestCopy {
             owners.extend(kept.iter().filter_map(|(_, p)| p.first().map(|&p| chunk_of(p))));
         }
         // the render chunks a zoned block of open land made, kept or dropped can own: within the
-        // bound `o`; over rule 7's bound (round U4) only those meeting the area, the region or
-        // a standing entry the window can read, since a block a move makes is zoned land, which
-        // is a standing entry's or within the reach of the move's lines (the region), and a
-        // block kept or dropped is a standing entry
+        // bound `o`; over rule 7's bound (round U4) only those meeting the area, the region `E'`
+        // or a standing entry the window can read, since a block a move makes is zoned land,
+        // which is a standing entry's or within the reach of the move's lines (`E'`: `e`, which
+        // passes the area grown by `G` where a curb edge runs on, round U4c), and a block kept
+        // or dropped is a standing entry
         let chunk = |mm: i64| mm.div_euclid(CHUNK_MM) as i32;
         let mut boxes = vec![area];
         if by_zonings && reach.is_none() {
-            boxes.push(region);
+            boxes.push(e);
             boxes.extend((open.entries.iter()).filter_map(|(_, e)| clip(block_box(&e.block), o)));
         } else {
             boxes.push(o);
@@ -393,6 +404,29 @@ impl RestPlan {
     /// `O(p q v)` more a touched block for its `p` new and `q` standing parcels of `v` vertices.
     pub(crate) fn cut_hover(&self, new: &[(LineValue, Vec<Point>)]) -> RestCut {
         self.cut_marked(new, true)
+    }
+
+    /// Test only: the distinct world cells the open land's window of [`Self::cut`] with `new`
+    /// asks the copied store for, those of them with curb and those with rings (the unit of
+    /// [`CopyCounters`]' cells); zeros when no line is drawn.
+    #[cfg(test)]
+    pub(crate) fn asked(&self, new: &[(LineValue, Vec<Point>)]) -> [u64; 3] {
+        let mut lines = self.lines.clone();
+        let mut drawn = Vec::with_capacity(new.len());
+        for (value, points) in new {
+            if lines.draw(*value, points.clone(), None).is_ok() && line_box(points).is_some() {
+                drawn.push(bounds(points));
+            }
+        }
+        if drawn.is_empty() {
+            return [0; 3];
+        }
+        let land = |b: [i64; 4]| built_land(&self.built, &self.world, b);
+        let edit = ZonedEdit {
+            boxes: drawn,
+            ..ZonedEdit::default()
+        };
+        (self.open.curb).asked_by(&lines, &land, &self.open.entries, &edit)
     }
 
     // The cut, its new zoned free parcels marked when `mark`. The store's closed blocks the

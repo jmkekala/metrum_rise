@@ -409,9 +409,10 @@ fn window_probe(name: &str, book: &ParcelBook, step: usize) {
 // the entries in scope (those a changed curb cuts again, at most). A building placed on the first
 // free parcel of an open entry near the line: the window on the parcel's box with the parcel
 // built, and the parcels cut again (its entry's and the new blocks'); today's store blocks the parcel meets,
-// and their parcels. The press of a stroke on the line (its box grown by `T`) with the copy of
-// round U2b's fixed bound and of this round's, and one preview move erasing the line on each:
-// what each copied and cut; the two cuts must be equal (asserted).
+// and their parcels. The press of a stroke on the line (its box grown by `T`) with the copy by
+// the window rule's reach (round U4c; before it round U2b's fixed bound) and with the press's
+// own, and one preview move erasing the line on each: what each copied and cut, and how many of
+// the copy's cells the move asked for; the two cuts must be equal (asserted).
 fn u2c_probe(name: &str, book: &ParcelBook) {
     use crate::nodes::sim::render::paint_mask::rest::{RestCopy, line_box};
     use crate::simulation::parcels::book::free::entry_from_nothing;
@@ -545,6 +546,12 @@ fn u2c_probe(name: &str, book: &ParcelBook) {
         let plan = copy.index();
         let cut = plan.cut(&erase);
         let w = cut.window.unwrap_or_default();
+        // what the move asked of the copied store, in the copy's unit (round U4c)
+        let [asked, asked_curb, asked_rings] = plan.asked(&erase);
+        eprintln!(
+            "U4C_ASKED {name} {label}: the move asked {asked} cells of the copy's {} ({asked_curb} with curb of {}, {asked_rings} with rings of {})",
+            k.cells, k.curb_cells, k.ring_cells
+        );
         eprintln!(
             "U2C_PRESS {name} {label}: copied {} cells ({} with curb, {} with rings), {} open entries, {} chunk lists ({} parcels), {} built; by zonings {}; the move: window {} cells (fall-back {}), {} cells read, {} blocks made, {} entries touched, {} chunks drawn",
             k.cells,
@@ -816,9 +823,11 @@ fn zoned_blocks_record() {
 
 // Round U4's timed row for the press's copy (`docs/parcels.md` 20.32, "As built: round U4"; owed
 // to the coordinator, not run by the round): on the benchmark city zoned whole with houses
-// (every zoning over rule 7's bound), the press over the latest land-use line's box, round U2b's
-// fixed copy against round U4's, and one keep-empty preview move on the latest; median and worst
-// milliseconds of 21 presses each. Run alone, in release, under the run lock:
+// (every zoning over rule 7's bound), the press over the latest land-use line's box, the copy
+// by the window rule's reach with every chunk list of it against the press's own (round U4's
+// chunk lists; the store's part by pointer since round U4c), and one keep-empty preview move on
+// the latest; the copy's counts and what the move asked of it (round U4c), then median and
+// worst milliseconds of 21 presses each. Run alone, in release, under the run lock:
 // `PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads $TEST_BINARY --ignored --exact
 // nodes::sim::game_cli::tests::zoned_record::press_copy_record --nocapture`.
 #[test]
@@ -843,9 +852,9 @@ fn press_copy_record() {
     let area = line_box(&line.points).expect("the line's box");
     let stroke = [(LineValue::KeepEmpty, line.points.clone())];
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-    for (label, fixed) in [("fixed (U2b)", true), ("bounded (U4)", false)] {
+    for (label, fixed) in [("reach, every chunk list", true), ("the press", false)] {
         let (mut press, mut moved) = (Vec::new(), Vec::new());
-        for _ in 0..21 {
+        for i in 0..21 {
             let t = Instant::now();
             let copy = if fixed {
                 RestCopy::of_fixed(&book, area)
@@ -854,10 +863,19 @@ fn press_copy_record() {
             }
             .expect("a copy");
             press.push(ms(t));
+            let k = copy.copied();
             let plan = copy.index();
             let t = Instant::now();
             std::hint::black_box(plan.cut(&stroke));
             moved.push(ms(t));
+            if i == 0 {
+                // the copy's size and what the move asked of it, in one unit (round U4c)
+                let [asked, asked_curb, asked_rings] = plan.asked(&stroke);
+                eprintln!(
+                    "U4C_PRESS_COUNTS {label}: {} cells by pointer ({} with curb, {} with rings), {} open entries, {} chunk lists ({} parcels), {} built; the move asked {asked} cells ({asked_curb} with curb, {asked_rings} with rings)",
+                    k.cells, k.curb_cells, k.ring_cells, k.entries, k.chunk_lists, k.chunk_parcels, k.built
+                );
+            }
         }
         for v in [&mut press, &mut moved] {
             v.sort_by(f64::total_cmp);

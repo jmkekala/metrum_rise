@@ -105,6 +105,44 @@ impl Region {
     }
 }
 
+// The reach of the window rule in world cells from `C0`, the cells of `E'` (section 20.32, "As
+// built: round U4c", "The reach"; rule 7's bound is two cells).
+//
+// - A part asked because it meets `E'`, while not over, has a box within the bound that meets
+//   a box of `E'`: its cells lie within two of that box's cells, and so do those of a whole
+//   entry in scope. `Q` holds the cells of and round such boxes: within 3 of `C0`
+//   (`SCOPE_REACH_CELLS`). The entries the rule asks for are listed in `C0`, in those boxes'
+//   cells or round `Q`: within 4 (`ENTRY_REACH_CELLS`).
+// - A part asked because its box touches a cell `c` round `Q` (within 4), while not over, has
+//   a box within the bound that holds a point of `c`: its land lies within two cells of `c`,
+//   and a vertex of it on a cell line brings in the cell across, one more. The same count
+//   holds a part that meets `E'`. So the window lies within 4 + 3 = 7 cells of `C0`
+//   (`WINDOW_REACH_CELLS`).
+// - The ground reads the lines listed within two cells of the window and the curb round their
+//   cells: within 10 (`READ_REACH_CELLS`). Built land that meets a cell of the window has the
+//   curb round its own cells read besides (the caller's to add: a polygon has no bound).
+const _: () = assert!(ZONED_BLOCK_BOUND_MM == 2 * WORLD_CELL_MM, "the reach counts the bound as two cells");
+pub(super) const SCOPE_REACH_CELLS: i32 = 3;
+pub(super) const ENTRY_REACH_CELLS: i32 = 4;
+pub(super) const WINDOW_REACH_CELLS: i32 = 7;
+pub(super) const READ_REACH_CELLS: i32 = 10;
+
+// The least and greatest cell of the box that holds `cells`; `None` for no cell. `O(c)`.
+pub(super) fn cell_box(cells: &BTreeSet<Cell>) -> Option<[Cell; 2]> {
+    let first = *cells.first()?;
+    Some(cells.iter().fold([first, first], |[lo, hi], c| {
+        [(lo.0.min(c.0), lo.1.min(c.1)), (hi.0.max(c.0), hi.1.max(c.1))]
+    }))
+}
+
+// Whether every cell of `cells` lies within `k` cells of the box `reach` of cells.
+fn within_reach(cells: &BTreeSet<Cell>, reach: [Cell; 2], k: i32) -> bool {
+    let [lo, hi] = reach;
+    (cells.iter()).all(|c| {
+        lo.0 - k <= c.0 && c.0 <= hi.0 + k && lo.1 - k <= c.1 && c.1 <= hi.1 + k
+    })
+}
+
 // A part's class (step 3).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Class {
@@ -311,11 +349,17 @@ fn classify(
             for entry in standing.whole_in_scope(region) {
                 more.extend(grown_cells(&cells_of(world, entry, 0).collect(), 1));
             }
+            // Only an under part that meets `E'` widens `Q` (round U4c): parted blocks can stand
+            // on its land, which was a zoning over the bound or part of one before the edit. An
+            // under part that does not meet `E'` is the zoning that stood, under before as now,
+            // so no parted block stands on its land and none beside it changes for its sake;
+            // asked because it lies round `Q`, it is classed for the fall-back and no more.
             for (i, part) in parts.iter().enumerate() {
-                if class[i] != Some(Class::Under) {
+                let b = bounds_of(&part.outer);
+                if class[i] != Some(Class::Under) || !region.meets(b) {
                     continue;
                 }
-                let cells: BTreeSet<Cell> = cells_of(world, bounds_of(&part.outer), 0).collect();
+                let cells: BTreeSet<Cell> = cells_of(world, b, 0).collect();
                 if standing.parted_listed(&cells) {
                     more.extend(grown_cells(&cells, 1));
                 }
@@ -366,6 +410,12 @@ pub(super) fn region_boxes(reads: &Reads, edit: &ZonedEdit) -> Vec<[i64; 4]> {
     Region::of(edit, &[], reads).boxes
 }
 
+/// The least and greatest cell of `C0`, the cells of `E'`, for `edit`; `None` for an edit of
+/// no box and no cell.
+pub(super) fn region_cell_box(reads: &Reads, edit: &ZonedEdit) -> Option<[Cell; 2]> {
+    cell_box(&Region::of(edit, &[], reads).cells)
+}
+
 /// The window rule for `edit` on `standing`: see [`super::BlockStore::zoned_window`].
 pub(super) fn window(reads: &Reads, standing: &OpenBlocks, edit: &ZonedEdit) -> ZonedWindow {
     // the boxes of standing entries a tie brings into scope
@@ -374,6 +424,18 @@ pub(super) fn window(reads: &Reads, standing: &OpenBlocks, edit: &ZonedEdit) -> 
         let mut counters = ZonedCounters::default();
         let region = Region::of(edit, &joined, reads);
         let found = walk(reads, standing, &region, &mut counters);
+        // the proven reach holds on every edit but the whole world's (and where the join's
+        // overlay failed, whose defect is listed over the whole world)
+        debug_assert!(
+            region.world
+                || found.join_failed
+                || standing.defects.values().any(|d| d.zoning == EVERYWHERE)
+                || cell_box(&region.cells).is_none_or(|reach| {
+                    within_reach(&found.q, reach, SCOPE_REACH_CELLS)
+                        && within_reach(&found.window, reach, WINDOW_REACH_CELLS)
+                }),
+            "the window grew past its proven reach"
+        );
         match put_in_place(reads, standing, &region, found, counters) {
             Ok(done) => return done,
             Err(more) => joined.extend(more),

@@ -201,8 +201,10 @@ struct StoredLoop {
     ring: Option<LoopId>,
     // a closed block's ring: the island loops inside it, ascending
     islands: BTreeSet<LoopId>,
-    // the loop thinned as its class has it; `None` between a change of class and the thinning
-    thinned: Option<Loop>,
+    // the loop thinned as its class has it; `None` between a change of class and the thinning.
+    // Behind a shared pointer, so that the zoning tool's press copies a pointer and no ring
+    // (`shared_rings`, round U4c).
+    thinned: Option<Arc<Loop>>,
 }
 
 impl StoredLoop {
@@ -1026,7 +1028,7 @@ impl BlockStore {
             self.loops
                 .get_mut(&id)
                 .ok_or(Irregular("a loop missing from the tables"))?
-                .thinned = Some(thinned);
+                .thinned = Some(Arc::new(thinned));
         }
 
         // 8. The closed blocks whose ring is new or whose islands changed.
@@ -1042,10 +1044,10 @@ impl BlockStore {
                     let islands: Option<Vec<&Loop>> = ring
                         .islands
                         .iter()
-                        .map(|island| self.loops[island].thinned.as_ref())
+                        .map(|island| self.loops[island].thinned.as_deref())
                         .collect();
                     let (blocks, defects) = closed_block(
-                        ring.thinned.as_ref()?,
+                        ring.thinned.as_deref()?,
                         &islands?,
                         false,
                         &self.gathered,
@@ -1189,7 +1191,24 @@ impl BlockStore {
             for id in index.get(&cell).into_iter().flatten() {
                 let l = &self.loops[id];
                 if l.class == class {
-                    rings.extend(l.thinned.as_ref());
+                    rings.extend(l.thinned.as_deref());
+                }
+            }
+        }
+        rings
+    }
+
+    // [`Self::rings_in`] as shared pointers, in its order, for a copy (`CurbCopy`). `O(k log L)`.
+    pub(super) fn shared_rings(&self, cell: Cell) -> Vec<Arc<Loop>> {
+        let mut rings = Vec::new();
+        for (index, class) in [
+            (&self.rings_by_cell, LoopClass::ClosedBlock),
+            (&self.islands_by_cell, LoopClass::EnclosedIsland),
+        ] {
+            for id in index.get(&cell).into_iter().flatten() {
+                let l = &self.loops[id];
+                if l.class == class {
+                    rings.extend(l.thinned.clone());
                 }
             }
         }

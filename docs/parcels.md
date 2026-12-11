@@ -15926,8 +15926,8 @@ The algorithm, on the state after the edit:
 | --- | --- | --- | --- |
 | 1 | `E'` is `E` grown by `G` (a road edit's cells as they are); `C0` the world cells `E'` touches; the window `W` starts as `C0` and the cells round it. | Arithmetic. | `O(cells of E')`. |
 | 2 | *The land of a cell of `W`* (rules 3 to 5, the maker's own steps, per cell): the shapes of the curb edges of the cell and the eight round it, zoned by the lines listed in those cells, and the built land there; cut to the cell, less its road land and closed blocks. Then the pieces of `W` are joined: the *parts*. A cell's land is made once per edit. | The store's curb and rings per cell (`held_curb`, `rings_in`); the lines' cell list (`FrontageLines::in_box`); the built parcels' (`in_box`, `taken_in_box`). | Per cell `O(e + l e_c log L)` to zone its `e` curb edges by the `l` lines there, one overlay of `O(v log v)` for its `v` shape and curb vertices; the join `O(V log V)`. Cells in parallel (Rayon). |
-| 3 | *The class of a part*, asked of every part whose box meets `E'` (and in step 4 of every part that lays land in a cell round a cell of `Q`). Its box in the window is over the bound: **over**, and the walk stops for it. Else no vertex of it lies on a line between a cell of `W` and a cell outside `W`: it is a whole zoning, **under**. Else the cells across those lines join `W` (step 2 for them) and it is asked again. | The parts' outlines. | A part still asked has a box of at most 1,024 m and meets the region, so only cells within 1,024 m of the region join, and one cell beyond to see the land end. |
-| 4 | *The scope.* Whole entries: those whose land box meets `E'`. Parted entries: those of the cells `Q`. `Q` is empty when no part of step 3 is over and no parted entry is listed in `C0` and the cells round it (the common case: steps 4's rest and 5's fall-back are skipped). Else `Q` is `C0` and the cells round it, with the cells of, and round, the land box of every whole entry in scope (its land may now lie in an over zoning) and of every under part of step 3 in whose cells a parted entry is listed (parted blocks may stand on its land). When `Q` grows, `W` must hold `Q` and the cells round it, and the parts that lay land there are classed (step 3), until nothing grows. | The book's cell list of open entries. | A whole entry in scope and an under part have boxes of at most 1,024 m that meet `E'`, so `Q` lies within 1,024 m and two cells of `E'`. |
+| 3 | *The class of a part*, asked of every part whose box meets `E'` (and in step 4 of every part that lays land in a cell round a cell of `Q`). Its box in the window is over the bound: **over**, and the walk stops for it. Else no vertex of it lies on a line between a cell of `W` and a cell outside `W`: it is a whole zoning, **under**. Else the cells across those lines join `W` (step 2 for them) and it is asked again. | The parts' outlines. | A part still asked has a box of at most 1,024 m and meets the region or touches a cell round `Q`, so only cells within 1,024 m of those join, and one cell beyond to see the land end: the window lies within seven cells of `C0` (corrected in round U4c; it read "within 1,024 m of the region", which holds for the parts that meet the region only). |
+| 4 | *The scope.* Whole entries: those whose land box meets `E'`. Parted entries: those of the cells `Q`. `Q` is empty when no part of step 3 is over and no parted entry is listed in `C0` and the cells round it (the common case: steps 4's rest and 5's fall-back are skipped). Else `Q` is `C0` and the cells round it, with the cells of, and round, the land box of every whole entry in scope (its land may now lie in an over zoning) and of every under part of step 3 whose box meets `E'` and in whose cells a parted entry is listed (parted blocks may stand on its land; a part asked only because it lies round `Q` does not widen it, "As built: round U4c"). When `Q` grows, `W` must hold `Q` and the cells round it, and the parts that lay land there are classed (step 3), until nothing grows. | The book's cell list of open entries. | A whole entry in scope and an under part have boxes of at most 1,024 m that meet `E'`, so `Q` lies within 1,024 m and two cells of `E'` (three cells of `C0`). |
 | 5 | *The blocks made.* Every under part whose box meets `E'`: its whole block by rule 6 (its pieces, where it has holes). Every cell `q` of `Q`: rule 7's fall-back for `q` with the over parts as its land, as `parted` does today for one part (the cell's own shapes, 3.5's parting against the cells round it, decision 51's corners). | The shapes of step 2 by the cell of the edge that laid them. | Rule 6 `O(n E_8 + n^2)` per block; the fall-back `O(v log v)` per cell of `Q`. In parallel. |
 | 6 | *Put in place.* A standing entry in scope whose block is made again the same (key, `RoadBlock`, its zoning by the lines, the built parcels and taken land in it) is kept; any other standing entry in scope is dropped; every made block not standing is cut by 20.3 and put in. Ascending key order, as `FreeParcels::install` today. A built parcel placed or released also cuts again the entries whose land it shares area with, as today (`blocks_under`). | The book's map by key and its cell list. | The cut of 20.3 only for blocks that changed; `O(d log B)` for the `d` entries in scope. |
 
@@ -15994,9 +15994,10 @@ on the benchmark city's fringe (the latest line of the city zoned whole; its zon
 Over all 135 lines that lie on a zoning over the bound in that city, (b) reads 17 cells in the
 mean and 25 at most, lays 114 and 207 shapes, gives its overlays 1,382 and 2,256 vertices, and
 has 6.1 and 12 blocks with 124 and 234 parcels in scope. The worst case by the bounds above is
-the cells within about two kilometres and five cells of the edit (some hundreds of cells, when
-zonings just under the bound are chained by land the walk must follow to its end): a constant
-that does not grow with the zoning or the city. No timed measurement was allowed in this round;
+a window within seven cells of the edit's cells `C0` and curb read within ten (some hundreds of
+cells, when a zoning just under the bound lies round the fall-back's scope and the walk must
+follow it to its end; corrected in round U4c, which proves it: it read "within about two
+kilometres and five cells"): a constant that does not grow with the zoning or the city. No timed measurement was allowed in this round;
 the timed rows of "Cost and locality" stand as owed, with one more: a stroke on the city's
 fringe under the window rule.
 
@@ -16167,8 +16168,8 @@ window and each cell's land), `zoned/window.rs` (steps 1, 3, 4 and 6, the tie ra
 | --- | --- | --- | --- |
 | 1 | `E'`: the edit's boxes grown by `G`, its cells' rectangles, **and every curb edge of the cells they touch that meets them, whole, grown by `G`** (below); `C0` the cells `E'` touches; the window starts as `C0` and the cells round it. | The store's curb of the cells of `E'`. | `O(c E)`. |
 | 2 | A window's ground: the lines listed in the cells within two of the window, their cells within those, the built land meeting the window's cells, the curb of the cells round those; rules 3 and 4 on them; each cell's land made once per edit (kept across the window's growths) and the cells' pieces joined. The ground and the join are made again only when a growth changes what they read. | `FrontageLines::in_box` per cell; `built(box)` per cell; `held_curb`, `rings_in`. | Rules 3 and 4 on the cells within three of the window; rule 5 `O(v log v)` per cell, in parallel; the join `O(V log V)`. |
-| 3 | Every part whose box meets `E'`, or lays land in a cell of `Q` or round one: over when its box passes the bound; under when no vertex lies on a line between a cell of the window and one outside; else the cells across join the window. | The parts' outlines. | Within the bound's 1,024 m and two cells of `E'`. |
-| 4 | `Q` as the amendment: empty unless a part is over or a parted entry is listed in `C0` and round it; then `C0` and round it, the cells of and round every whole entry in scope and every under part with a parted entry listed in its cells; the window then holds `Q` and the cells round it. | `OpenBlocks`' cell list. | `Q` within 1,024 m and two cells of `E'`. |
+| 3 | Every part whose box meets `E'`, or lays land in a cell of `Q` or round one: over when its box passes the bound; under when no vertex lies on a line between a cell of the window and one outside; else the cells across join the window. | The parts' outlines. | The window within seven cells of `C0` (corrected in round U4c: the parts round `Q` are walked too). |
+| 4 | `Q` as the amendment: empty unless a part is over or a parted entry is listed in `C0` and round it; then `C0` and round it, the cells of and round every whole entry in scope and every under part that meets `E'` with a parted entry listed in its cells (round U4c; every asked under part before it); the window then holds `Q` and the cells round it. | `OpenBlocks`' cell list. | `Q` within three cells of `C0`. |
 | 5 | Under parts whose box meets `E'` made whole (rule 6, in parallel); for every cell `q` of `Q` with land over the bound round it, the fall-back (in parallel). | The ground's shapes by cell and by the cell that laid them. | `O(n E_8 + n^2)` per block; `O(v log v)` per cell of `Q`. |
 | 6 | The scope: whole entries whose box meets `E'`, parted entries of the cells of `Q`, their defects alike. A standing entry in scope made again equal (key, block, class, box) is kept, any other dropped; the rest made, in key order. | `OpenBlocks`' cell list and map. | `O(d log B)`. |
 
@@ -16199,9 +16200,10 @@ nothing, bit for bit: blocks, parted keys and defects).
 | `the_window_does_not_hang_on_line_order_workers_or_the_order_of_the_edit` | One edit of two strokes: its boxes either way round, the lines put in in the opposite order, 1 and 8 workers: the same result bit for bit. |
 | `no_zoned_shape_reaches_farther_than_the_edits_reach` | `G`'s sufficiency: every line taken out in turn, each changed shape lies in the edit's region; the case of the long edge is seen (it fails without the edges' boxes). |
 
-*Amended by "As built: round U4b": steps 3 and 4 do not keep the bounds stated here and in the
-amendment's item 1 (the parts round `Q` are walked too, and those under the bound widen `Q`):
-the counter-cases and the reach are there.*
+*Round U4b found that steps 3 and 4 as built did not keep the bounds first stated here and in
+the amendment's item 1 (the parts round `Q` are walked too, and those under the bound widened
+`Q`); round U4c narrowed step 4 and the table now states the proven reach ("As built: round
+U4c").*
 
 The zoned blocks' 17 tests (8 of rounds U1 and U2, 9 of U2a) take 1.4 s in the test profile.
 Round U1's and U2's tests call `zoned_blocks` unchanged and pass unedited.
@@ -16512,7 +16514,8 @@ curb of the cells within three of the window, and every block made, kept or drop
 so the press copies the curb pointers, rings and open entries of the cells within four of `U`
 (and of the cells round the built land the window's cells read), and the chunk lists of the
 chunks meeting `U` and of every store block the area meets. Otherwise (a parted entry or a
-fall-back defect round the area, or `U` over the bound) it copies round U2b's fixed radius. Debug
+fall-back defect round the area, or `U` over the bound) it copies round U2b's fixed radius
+(since round U4c the window rule's proven reach, by pointer: "As built: round U4c"). Debug
 builds assert both bounds on every move: the window reads no cell outside the copy
 (`CurbCopy::zoned_window`) and every touched block's chunk was copied (`RestPlan::cut`).
 
@@ -17085,7 +17088,8 @@ chunk lists, 3.6 times the chunks drawn (18 against 5), and not for the cells: 2
 read, 6 times, of which 72 cells of rings by value (U2c's 240). Narrowing the cells the same way
 (the window grows only over zoned land) needs the window's growth bounded by the standing
 entries, not proven this round. *Round U4b: it cannot be proven, and the fixed radius is not a
-bound of the window either ("As built: round U4b").*
+bound of the window either ("As built: round U4b"). Round U4c: the scope is narrowed and the
+press copies the rule's proven reach by pointer ("As built: round U4c").*
 
 *The words of a Block click on open land* (`paint/words.rs`, the existing status and release
 lines; no translation table holds the tool's words). For the user's review:
@@ -17191,7 +17195,8 @@ against 40 the move reads) cannot be met by an exact smaller set: the window rul
 cells that follow the zoning's length, so no set with a bound of its own holds every move. The
 fixed radius is therefore not a bound of the window either. Two counter-cases, each a test, show
 it; what closes them is named and left to a round on the window rule (outside this round's
-scope: the preview's copy, tests and docs).
+scope: the preview's copy, tests and docs). *Both are mended in round U4c (below); the tests
+named here now assert the mended behaviour under new names.*
 
 *What a move's window reads of the store* (the debug assert of `CurbCopy::zoned_window` fires on
 any cell asked outside the copy):
@@ -17359,6 +17364,191 @@ corrected: no constant is right while (a) stands, and the right one after it is 
 order above (narrow the scope, set the radius or prove the narrower set, share the rings) is
 the recommendation; the choice between it and the options of round U2c (the lists a move lacks
 taken from the core; the fixed radius as now) is the user's.
+
+**As built: round U4c (2026-12-11).** The two defects round U4b put on record are mended: the
+scope no longer runs on along a row of zonings, and the press copies a set the window rule is
+proven to stay in. The book's products do not move (the record's files byte for byte, below).
+
+*(a) The scope, as built.* In `classify` (`zoned/window.rs`) a part classed under widens `Q`
+(its cells and the cells round them, where a parted entry is listed in its cells) only when its
+box meets `E'`. A part asked because it lies round `Q` is classed for the fall-back's land and
+no more. This is step 4 as the amendment's bound always read it ("an under part [has a box] of
+at most 1,024 m that meets `E'`"); round U2a built the clause for every asked part.
+
+*Why it is exact.* The book before the edit is the book from nothing before it; the claim is
+that every entry that differs from the book from nothing after it is in scope, and that what is
+in scope is made as from nothing.
+
+1. A zoned shape that the edit changes lies in `E'` (the reach `G` and the whole curb edges,
+   round U2a's test of it). So a part whose box does not meet `E'` touches no changed land: it
+   is the same connected land before and after, a whole zoning then as now, with the class it
+   had. If it is under, it was under: its one whole block stands, equal, and no parted block
+   ever stood on its land. The parted entries listed in its cells are other zonings' (or
+   belong to cells whose box the listing shares), and the fall-back of a cell reads the land
+   **over** the bound round it, which this part is not and was not. Nothing differs for its
+   sake, so it need not widen `Q`.
+2. A zoning whose class the edit changes has changed land, and each piece of it before or
+   after that is under touches changed land, so its box meets `E'`. Over to under (an erase):
+   the piece is an under part that meets `E'`, parted entries are listed in its cells, and its
+   cells and those round them join `Q`: the old parted blocks fall and the fall-backs beside
+   them are made again. Under to over (a stroke, a join): the piece's whole entry meets `E'`
+   and is in scope, and its box's cells and those round them join `Q`. Both clauses are kept.
+3. A fall-back block of a cell `q` changes only when the shapes within two cells of `q`
+   change (then `q` is in `C0` or beside it, which `Q` holds whenever a part is over or a
+   parted entry is listed there) or when land round `q` changes class (item 2: `q` lies in or
+   round the piece's box). So every changed parted block is of a cell of `Q`.
+4. What is in scope is made as from nothing for any `Q`: every part with land in a cell round
+   a cell of `Q` is still asked and walked to its class, so the fall-back of each `q` is given
+   the over land it is given from nothing; the under parts that meet `E'` are made whole; the
+   scope is one test on a block, the same before and after ((v) of the amendment).
+
+Held by tests (`blocks/tests/zoned_window.rs`, every edit against the book from nothing bit for
+bit): round U2a's nine, its 200-edit sequence among them; round U2b's seeded sequence on one
+and eight workers; and `a_fixed_sequence_of_240_edits_beside_rows_keeps_the_book_from_nothing`:
+two streets of 3.6 km on a world of 4,096 m, one whose aprons cross a cell line along its whole
+length, a zoning over the bound on the first one's north side and rows of zonings under it on
+the other three sides, on both sides of the cell lines; xorshift64 from
+`0x5EED_0C1A_2026_1212`: strokes that lengthen and join the rows or the long zoning (30 %),
+short erases (15 %), an erase that takes the long zoning under the bound (5 %) and a stroke
+that takes it back over (5 %), undo of the last line (15 %), a side street through the long
+zoning toggled (10 %), built land placed (15 %) or released (5 %); over and under both seen
+and the class flipped at least twice (asserted).
+
+*(b) The walk stays; the copy follows the reach.* The walk of the parts round `Q` cannot be
+bounded tighter with the result exact. The fall-back of `q` is given the land of the zonings
+over the bound in the cells round `q`, and whether a zoning there is over (1,100 m) or under
+(1,000 m) is known only at its far end: a walk stopped earlier would have to guess the class,
+and the rule never reads a standing entry to learn one (it would then not be the rule from
+nothing). So the reach is what the rule has, and the copy is sized to it.
+
+*The reach, in world cells from `C0`* (the cells `E'` touches; rule 7's bound is exactly two
+cells, asserted at compile time). With (a) closed:
+
+| What | Within | Why |
+| --- | --- | --- |
+| `Q` | 3 cells of `C0` | A part that meets `E'` and is not over, and a whole entry in scope, have boxes within the bound that meet a box of `E'`: their cells lie within two of `C0`; `Q` holds those and the cells round them. |
+| The entries asked for | 4 | Listed in `C0`, in those boxes' cells, or in the cells round `Q`. |
+| The window | 7 | A part asked because its box touches a cell `c` round `Q` (within 4) is walked while its box is within the bound: its land lies within two cells of `c`, and a vertex on a cell line brings in the cell across. |
+| The curb and rings read | 10 | The ground reads the lines listed within two cells of the window and the curb of the cells round theirs. |
+| Built land | It meets a cell of the window; the curb round its own cells is read besides. | A polygon has no bound of its own; the caller adds its cells. |
+
+Debug builds assert the first and the third on every edit (`"the window grew past its proven
+reach"`); the whole suite runs under it. Two cases stand outside the proof and the assert: two
+whole blocks with one base key (the tie brings the second's zoning into `E'`; none can be made
+on real land), and a cell's land out of the overlay's range (its defect is listed over the
+whole world). The reach is monotone: an edit whose boxes lie in another's has its `C0` in the
+other's (`BlockStore::zoned_reach`, `ZonedReach`).
+
+*What the press copies over the bound* (`RestCopy::of`, `paint_mask/rest.rs`; the branch taken
+when the zonings round the area pass the bound or a parted entry or a defect stands there; under
+the bound round U2c's copy by zonings is unchanged). With `C0` the cells of the region of the
+area (every line the drag can write, grown by `T`), which holds the `C0` of every move:
+
+- the store's curb and the rings of closed blocks of the cells within ten of `C0`, and round
+  the built land that meets the window's box: **a shared pointer each**, no vertex copied;
+- the open entries listed within four cells of `C0`, by value;
+- the built parcels and taken land that meet the window's box (seven cells), by value;
+- the chunk lists by round U4's rule (the chunks meeting the area, the region or a standing
+  entry copied), with the region `E'` itself in place of the area grown by `G`, which `E'`
+  passes where a curb edge runs on;
+- the lines whole, as before.
+
+So the count of cells is `(w + 20)(h + 20)` for a `C0` of `w` by `h` cells (462 for 2 by 1):
+a constant of the drag's area, not of the zoning's length or the city. The two debug asserts
+(a cell read outside the copy; a touched block's chunk outside it) stay.
+
+*Ring cells by pointer.* `StoredLoop::thinned` is held behind a shared pointer, made where the
+loop is thinned and read as before; `CurbCopy` holds a list of pointers a cell
+(`BlockStore::shared_rings`). Nothing is saved; the store's counters and products on the five
+sets are equal (the record).
+
+*The cost bar, as now stated.* (1) The work of a press and of a move, in counts, is the same at
+1x, 4x and 16x background and on a street of 4 km and of 7 km, for a zoning under the bound,
+for one over it, and for one over it with a row of zonings under the bound beside it. (2) Over
+the bound the press holds the cells within ten of `C0`, a constant of the drag's area, and
+copies of the store nothing but pointers; what it copies by value is the open entries within
+four cells, the built land within seven and the chunk lists of round U4's rule, none of which
+grows with the radius of the reads. (3) No debug assert fires and the preview is the commit.
+The bar is met by counts. **It is not a timed bar:** the press now holds more cells than round
+U2b's radius did (462 against 240 on the benchmark city), each cheaper; whether that constant
+is small enough is for the timed rows to say (`press_copy_record`, which now prints these
+counts with its times; owed, not run by this round).
+
+By tests, each row equal on a street of 4 km at 1x and of 7 km at 1x, 4x and 16x background:
+
+| The window rule (`the_work_of_a_stroke_follows_neither_the_zonings_length_nor_a_row_beside_it`) | Window cells | `Q` | Cells read | In scope | Curb edges | Shapes | Overlay vertices | Made |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A stroke on a zoning under the bound | 15 | 0 | 2 | 1 | 36 | 1 | 53 | 1 |
+| On a zoning over the bound | 35 | 15 | 13 | 3 | 90 | 11 | 173 | 3 |
+| The same, a row beside it (before: 65 cells at 4 km, 95 at 7 km) | 36 | 15 | 21 | 5 | 138 | 54 | 409 | 5 |
+
+| The press and one move (`the_press_beside_a_zoning_over_the_bound_follows_neither_its_length_nor_the_background`) | Cells held | Open entries | Chunk lists (parcels) | Built | The move's window (`Q`) | Cells read | Chunks drawn |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A new stretch 200 m from a zoning under the bound | 99 | 1 | 3 (14) | 0 | 12 (0) | 3 | 1 |
+| From a zoning over the bound | 462 | 5 | 6 (101) | 0 | 30 (12) | 11 | 2 |
+| The same, a row beside it | 462 | 13 | 6 (135) | 0 | 31 (12) | 18 | 2 |
+
+Round U4b's two counter-cases are now
+`the_preview_beside_a_row_of_zonings_under_the_bound_is_what_the_release_commits` and
+`the_preview_beside_a_zoning_walked_from_the_fall_backs_scope_is_what_the_release_commits`
+(`paint/drag/open_tests.rs`): no assert fires and every chunk of the preview equals the
+commit's.
+
+*The five sets, the press over the latest land-use line and one move erasing it*
+(`zoned_blocks_record`'s press probe; "before" is the tree this round began on). The four
+towns under the bound take round U2c's copy and do not move: 110, 110, 100 and 90 cells, of
+which the move asks for 15, 12, 16 and 47. The benchmark city zoned whole (every zoning over
+the bound):
+
+| | Cells held | With curb | With rings | Open entries (by value) | Chunk lists (parcels) |
+| --- | --- | --- | --- | --- | --- |
+| Before | 240 | 19, by pointer | 72, by value | 27 | 18 (1,053) |
+| After | 462 | 42, by pointer | 100, by pointer | 18 | 16 (906) |
+| The move asks, of the cells held | 62 | 14 | 42 | | |
+
+The move's window is 30 cells (12 of `Q`) before and after, its curb reads summed over the
+window's growths 40, its chunks drawn 5; the copy by the reach with every chunk list of it
+(test only) cuts the move alike. In one unit: the move asks for 62 distinct cells of the 462
+held. A press must hold every move of the drag, so the two are not expected to meet; the
+number that the proof leaves room to lower is the 462 (below).
+
+*What a player can still hit on a long zoning.* By reading, none seen in a test or on the five
+sets. (1) The area of a press is the box of the run it can write: a street side of 7 km with
+no break gives a region, and so a copy, along the whole of it; that is the drag's own extent,
+not the zoning's, but it is not a small constant. (2) The chunk lists over the bound rest on
+round U4's statement that a block a move makes is a standing entry's land or within `E'`:
+zoned land that has no entry (a part that gave no block) or built land set back from the curb
+could give a block whose chunk is not listed, and the second debug assert would fire. (3) The
+copy by zonings (under the bound) keeps round U2c's assumptions, which are not this round's
+proof. (4) The two cases outside the reach's proof (the tie, the overlay's range).
+
+*Checks.* On exactly this round's tree: `cargo test --lib` in debug 4,335 passed, 0 failed,
+377 ignored (round U4b's 4,333: its three tests of the defects became three of the mended
+behaviour; the rows' sequence and the press's locality check are new). One other expectation
+moved: round U2c's locality test took round U2b's radius for its other side and now takes the
+copy by the reach (test only), whose curb pointers, not its open entries, grow with the
+background. `cargo check --all-targets` clean; clippy's warning set equal to the base's (14
+lines); `cargo doc --no-deps` with no `missing_docs`. The record (`zoned_blocks_record`) on the
+five sets: all 20 files (rows, summaries, the drawn chunks before and after its keep-empty
+probe) byte for byte equal to the same record on the tree this round began on, the closed
+blocks and the store's counters with them. Against round U4's own files the benchmark city and
+the grid town are equal row for row; the two towns and Kuopio are not (49, 1 and 10 rows
+differ, one town has 4 rows fewer): rounds CN1 and U5 (the corner parcel), merged under this
+branch after round U4's record was taken, moved them, as the equal record on this round's first
+tree shows. The Godot tests `paint_tool`, `parcel_paint_palette`, `parcel_paint_rest`,
+`parcel_zoning_face`, `zoning_cells_tool`, `growth_meter`, `yard_props`, `parcel_paint_notice`
+(on its fixture) and `parcel_draw` (rendered, headless) pass in throwaway profiles with no
+script error. No timed row was taken and no release build made.
+
+*Decided for review.* (1) The copy is the full box of the reach. A narrower set (only the
+cells that hold lines, built land or `E'`, and those beside them, as round U4b sketched) would
+hold fewer cells; it is not proven and not built, and since a cell now costs a lookup and at
+most a few pointers the timed row should say first whether it is worth a proof. (2) The open
+entries and the built land are still copied by value, within four and seven cells; sharing
+them by pointer is a change of the book's storage, outside this round. (3) The reach is stated
+from `C0`'s box of cells, not cell by cell: simpler to assert, never smaller than the truth.
+(4) The record's rows are compared with the tree this round began on, not with round U4's
+files: rounds CN1 and U5, merged since, move rows on three sets (below, under *Checks*).
 
 ## 21. Generated plots (`PARCEL-13`)
 
