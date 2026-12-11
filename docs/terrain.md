@@ -1434,6 +1434,27 @@ Imports (`TOOLS-15`): the GLBs as scenes and the PNGs as VRAM-compressed texture
 forest's foliage; `garden.json` read with `FileAccess` as `trees.json` is, a JSON resource the
 export packs as it stands. No script reads a raw `res://` file that is not exported.
 
+**The bright leaf grade** (round LG1, 2026-12-11; the user's choice from side-by-side stills of
+both looks). As first imported the garden leaves read two to four times darker than the game's
+other foliage in the same frame (leaf against reference, linear luminance: a currant row against
+the yard hedge beside it 0.52 in front light, 0.29 and 0.25 from 10 and 40 m; an apple crown
+against a forest birch 0.30 in front light, 0.22 against the sun). The models repository's
+brighter grade (its commits `a42a3ce`, `aface39`, `c8754db`) changes two things and nothing
+else: the cutout albedo's colour texels (alpha byte for byte equal, the fruit cells unchanged)
+and the crown occlusion in the cards' `COLOR_0` (grey 0.60 to 1.00 becomes 0.80 to 1.00 on the
+apple trees, 0.63 to 1.00 becomes 0.82 to 1.00 on the currant). As imported: both families'
+cutout albedo DDS, the fifteen GLBs of tiers `LOD0` to `LOD2` (`COLOR_0` alone differs;
+positions, normals, both UV sets and indices equal) and `garden.json` (the leaf cells'
+`mean_rgb` and the hashes) changed; the apple trees' `LOD3`, the opaque maps, the cutout normal and ORM and
+every `.import` file are byte for byte as before. No shader or constant changed. The same six
+cameras after: the currant row against the hedge 1.07 in front light, 0.55 and 0.44 from 10 and
+40 m; the apple crown against the birch 0.70 in front light, 0.48 against the sun. Known in the
+bright look: pale, low-saturation speckles on sunlit apple cards (1.7 to 4.7 % of the plant's
+pixels, most visible from above at 40 m), and the currant's far cell about 12 % darker than its
+near tiers (5 % before). The converter keeps the `uid=` line of a PNG's existing `.import` file,
+so a conversion over an imported family gives no texture a new uid
+(`test_a_conversion_again_keeps_each_texture_uid`).
+
 **Shaders.** `garden_plant_opaque.gdshader` and `garden_plant_cutout.gdshader` share
 `garden_plant.gdshaderinc`. Each plant picks its tier from its own distance to the main camera:
 a tier keeps the dither thresholds `[handed on, taken)` of the canopy's dissolve, and a vertex of
@@ -1569,7 +1590,8 @@ reserved slot drawing nothing; and each member's colour at `LOD0` in the game's 
 (`DayCycle`'s palette, the hemisphere sky) from the sun's side and against it: the mean of the
 plant's pixels green-dominant, its hue within 25 degrees of the leaf cells' `mean_rgb`, and the
 specular terms turning at most 0.10 of its pixels blue-grey beyond the same view drawn with the
-material's `specular` at zero (the defect: 0.22 to 0.52; the fix: 0.003 to 0.078); the fixture
+material's `specular` at zero (the defect: 0.22 to 0.52; the fix: 0.003 to 0.078; with the
+bright leaf grade 0.003 to 0.095, the hue at most 17.8 degrees off); the fixture
 family cannot take this check, its cards being flat red, green, blue and yellow by tier); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
 variant's own range and box, the far mesh past the reach and the merged within, as the camera
 travels) and `edits.rs` `garden_members_mirror_garden_json` (with the reserved slots and the
