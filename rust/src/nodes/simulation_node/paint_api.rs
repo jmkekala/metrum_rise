@@ -124,7 +124,7 @@ impl PaintBridge {
                 .map(|plan| (plan, self.drag.lines().to_vec(), self.drag.stretch_blocks()))
         } else {
             (self.hover_preview.as_ref())
-                .map(|h| (Arc::clone(&h.plan), h.lines.clone(), Vec::new()))
+                .map(|h| (Arc::clone(&h.plan), h.lines.clone(), Default::default()))
         };
         let Some((plan, lines, keys)) = source else {
             self.wanted = false;
@@ -153,7 +153,7 @@ impl PaintBridge {
             }
             let start = Instant::now();
             let touched = cut.entries.len();
-            let empty = preview_empty(&lines, &keys, &cut.entries);
+            let empty = preview_empty(&lines, &keys, &cut);
             let chunks: Vec<([i32; 2], OutlineMesh)> = (cut.chunks.into_iter())
                 .map(|chunk| (chunk.chunk, chunk.lay(&queries, OUTLINE_LIFT_M)))
                 .collect();

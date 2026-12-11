@@ -44,7 +44,7 @@ fn drag_along(core: &mut SimCore, value: LineValue, from: (f64, f64), to: (f64, 
     drag.move_to(mm(to.0, to.1));
     let keys = drag.stretch_blocks();
     let preview: RestCut = drag.plan().expect("a plan").cut(drag.lines());
-    let empty = preview_empty(drag.lines(), &keys, &preview.entries);
+    let empty = preview_empty(drag.lines(), &keys, &preview);
     drag.landed(empty);
     let status = drag.status();
     let (name, metres) = (words::value_name(core, value), (drag.length() + 500) / 1000);

@@ -31,7 +31,7 @@
 use super::{Measured, nearest};
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::frontage::{
-    BlockZoning, FrontageLines, LineValue, MatchCounters, match_block,
+    BlockZoning, FrontageLines, LineValue, MatchCounters, Zoned, match_block,
 };
 use crate::simulation::parcels::geom::{dot, len2, sub};
 use crate::simulation::parcels::types::{Block, EdgeKind, Point};
@@ -218,6 +218,70 @@ fn unzoned_run(
         .collect();
     run.sort_unstable();
     Some(run)
+}
+
+/// What a Block click writes on a street side of open land (`docs/parcels.md` 20.32, decision 6,
+/// round U3): its pieces as places along the side's run, and what they zone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunFill {
+    /// The pieces `(from, to)`, millimetres along the run, ascending.
+    pub pieces: Vec<(i64, i64)>,
+    /// The curb they zone, millimetres.
+    pub length: i64,
+    /// Whether they cover the side whole.
+    pub whole: bool,
+    /// The curb at the place is zoned already: nothing is written.
+    pub zoned: bool,
+}
+
+/// The Block click's rule (module documentation, round F7) on one street side of open land of
+/// length `length` whose zoning is `zoning` (`match_run`), with the place nearest the pointer
+/// `place`: with a land use or keep empty, the unzoned interval of the side holding the place
+/// (from node to node where nothing is zoned), or nothing with `zoned` set when zoned frontage
+/// holds it; on a ring the interval goes on round the ring's start. With erase, every run of the
+/// side not kept empty. `O(k)` for the `k` zoned pieces.
+pub fn run_fill(zoning: &[Zoned], length: i64, ring: bool, value: LineValue, place: i64) -> RunFill {
+    let side = BlockZoning {
+        sides: vec![zoning.to_vec()],
+    };
+    let pieces: Vec<(i64, i64)> = if value == LineValue::Erase {
+        (super::not_kept_empty(&side, &[length]).into_iter())
+            .map(|(_, lo, hi)| (lo, hi))
+            .collect()
+    } else {
+        // the unzoned gaps of the side, in order along it
+        let mut gaps = Vec::new();
+        let mut at = 0;
+        for z in zoning {
+            if z.start > at {
+                gaps.push((at, z.start));
+            }
+            at = at.max(z.end);
+        }
+        if at < length {
+            gaps.push((at, length));
+        }
+        let Some(here) = gaps.iter().position(|&(lo, hi)| lo <= place && place <= hi) else {
+            return RunFill {
+                zoned: true,
+                ..RunFill::default()
+            };
+        };
+        let (first, last) = (0, gaps.len() - 1);
+        // a ring's gap at its end goes on into its gap at its start
+        let round = ring && first != last && gaps[first].0 == 0 && gaps[last].1 == length;
+        match here {
+            h if round && (h == first || h == last) => vec![gaps[first], gaps[last]],
+            h => vec![gaps[h]],
+        }
+    };
+    let zoned_length = pieces.iter().map(|&(lo, hi)| hi - lo).sum();
+    RunFill {
+        whole: !pieces.is_empty() && zoned_length == length,
+        length: zoned_length,
+        zoned: false,
+        pieces,
+    }
 }
 
 #[cfg(test)]

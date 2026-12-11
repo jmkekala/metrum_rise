@@ -250,29 +250,24 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
         block_at(&core, 0.0, -100.0),
     );
     let run = Run::pick(core.parcels.store(), &world, mm(-50.0, -100.0)).expect("a run");
-    assert_eq!(run.pieces[0].block, a.min(b), "the tie to the first block");
+    assert_eq!(run.pieces[0].block, Some(a.min(b)), "the tie to the first block");
     assert_eq!(run.pieces.len(), 1);
     // a metre off the centre line, the nearer curb's
     let run = Run::pick(core.parcels.store(), &world, mm(-49.0, -100.0)).expect("a run");
-    assert_eq!(run.pieces[0].block, b);
+    assert_eq!(run.pieces[0].block, Some(b));
     // nothing within reach of the middle of a large field
     assert!(Run::pick(core.parcels.store(), &world, mm(-400.0, -400.0)).is_none());
 
-    // across the world cell's lines: the land round the grid is four blocks of large land, cut
-    // at x = 0 and z = 0, and the grid's outer curb one side round its bends
+    // across the world cell's lines: the grid's outer curb is one street side of open land round
+    // its bends, read off the store's curb across x = 0 and z = 0 (round U3: no block of large
+    // land, one piece with no block, where it was the sides of four blocks of large land)
     let run = Run::pick(core.parcels.store(), &world, mm(-20.0, -157.0)).expect("a run");
-    let blocks: std::collections::BTreeSet<u64> = run.pieces.iter().map(|p| p.block).collect();
-    assert_eq!(
-        blocks.len(),
-        4,
-        "four blocks of large land: {:?}",
-        run.pieces
-    );
-    let (west, east) = (
-        block_at(&core, -20.0, -170.0),
-        block_at(&core, 20.0, -170.0),
-    );
-    assert!(west != east && blocks.contains(&west) && blocks.contains(&east));
+    assert_eq!(run.pieces.len(), 1, "{:?}", run.pieces);
+    assert_eq!(run.pieces[0].block, None);
+    let xs = run.edges.iter().flat_map(|e| [e.a[0], e.b[0]]);
+    let zs = run.edges.iter().flat_map(|e| [e.a[1], e.b[1]]);
+    assert!(xs.clone().min() < Some(0) && xs.max() > Some(0), "across x = 0");
+    assert!(zs.clone().min() < Some(0) && zs.max() > Some(0), "across z = 0");
     let dragged = gesture(
         &mut core,
         DragControl::Street,
@@ -287,11 +282,13 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
         .collect();
     // since round U2b (`PARCEL-39`, 20.32) the zoned land is the book's block of open land, one
     // block across the cell line for a zoning under the bound: the land on both sides of the
-    // line is zoned, in the preview as committed (the stretch runs from the press the long way
-    // round the grid's outer curb to the release, so the land between them stays unzoned)
+    // line is zoned, in the preview as committed (round U3: a ring's run starts half the ring
+    // from the press's edge, so the stretch runs the short way from the press to the release
+    // and the land between them is zoned; it ran the long way round the grid's outer curb from
+    // the ring's start at a cell line, and the test read the land at x = -30 and 30 m)
     let (west, east) = (
-        block_at(&core, -30.0, -170.0),
-        block_at(&core, 30.0, -170.0),
+        block_at(&core, -10.0, -170.0),
+        block_at(&core, 10.0, -170.0),
     );
     assert!(
         zoned.contains(&west) && zoned.contains(&east),
@@ -311,7 +308,7 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
     let run = Run::pick(core.parcels.store(), &world, mm(-106.0, -130.0)).expect("a run");
-    let key = run.pieces[0].block;
+    let key = run.pieces[0].block.expect("a closed block");
     let normal = crate::simulation::parcels::types::Block::new(
         &core.parcels.store().block(key).unwrap().input,
     )
@@ -758,6 +755,7 @@ fn a_parcel_corner_beside_the_curb_gives_its_foot_as_a_snap_place() {
             edge([40_000, 0], [100_000, 0], 40_000),
         ],
         length: 100_000,
+        ring: false,
     };
     let fronting = vec![[10_000, 0], [30_000, 0], [30_000, 40_000], [10_000, 40_000]];
     let beside = vec![[45_000, 840], [50_000, 840], [50_000, 40_000], [45_000, 40_000]];
@@ -800,7 +798,7 @@ fn drag_record_on_the_benchmark_city() {
     let blocks: Vec<RoadBlock> = base.store().road_blocks().blocks;
     let mut zoned = base.clone_for_test();
     let whole: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
-        .flat_map(|b| block_lines(b, base.lines(), &mut MatchCounters::default()))
+        .flat_map(|b| block_lines(b, base.lines(), &mut crate::simulation::parcels::frontage::MatchCounters::default()))
         .map(|points| (HOUSES, points))
         .collect();
     zoned.write_lines(whole).expect("valid lines");

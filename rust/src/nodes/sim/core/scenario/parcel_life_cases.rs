@@ -633,7 +633,14 @@ fn pack_change(frames: bool) {
                 }
             }
             for polygon in &polygons {
-                assert!(free_over(loaded, polygon) || regrown(loaded, polygon));
+                // built again by a cell lot's house counts too: the mixed town's cells lie
+                // under the west street's zoned land (round U3's Block clicks zone its street
+                // sides, where they zoned the whole large blocks, so the day grows otherwise)
+                assert!(
+                    free_over(loaded, polygon)
+                        || regrown(loaded, polygon)
+                        || lot_regrown(loaded, polygon)
+                );
             }
         };
         if !frames {
@@ -687,6 +694,22 @@ fn pack_change(frames: bool) {
 fn regrown(core: &SimCore, land: &[crate::simulation::parcels::types::Point]) -> bool {
     core.parcels.built().iter().any(|(id, record)| {
         core.allocator.parcel_buildings.contains_key(&id) && polygons_overlap(&record.polygon, land)
+    })
+}
+
+// Whether a standing building on a zoning lot stands on the world polygon `land`
+// (millimetres): the lot's corners overlap it.
+fn lot_regrown(core: &SimCore, land: &[crate::simulation::parcels::types::Point]) -> bool {
+    (core.allocator.buildings.iter()).any(|b| {
+        let LandKind::Zoning(lot) = b.parcel_id.kind() else {
+            return false;
+        };
+        (core.zoning.parcels.get(lot)).is_some_and(|lot| {
+            let corners: Vec<_> = (lot.corners().iter())
+                .map(|c| [(c.x * 1000.0).round() as i64, (c.y * 1000.0).round() as i64])
+                .collect();
+            !b.broken && polygons_overlap(&corners, land)
+        })
     })
 }
 

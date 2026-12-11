@@ -66,7 +66,9 @@ pub use free::{
     EmptyStretch, FreeBlock, FreeCounters, FreeParcelRef, FreePlot, empty_stretch,
     free_parcel_key,
 };
-pub use lines::{BlockFill, LineStep, block_fill, block_lines, stretch_line};
+pub use lines::{
+    BlockFill, LineStep, RunFill, block_fill, block_lines, run_fill, stretch_line,
+};
 pub use open::Land;
 
 use super::blocks::{

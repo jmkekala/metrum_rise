@@ -128,7 +128,7 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
 // north side: about 3 km east of the first, past what a stroke on it can read (its zoning's box
 // grown by four cells, x up to 0) but within round U2b's fixed copy (the drag's region grown by
 // rule 7's bound and five cells, x up to about 1,210 m).
-fn background_town(n: usize) -> SimCore {
+pub(super) fn background_town(n: usize) -> SimCore {
     let mut core = SimCore {
         treasury: CityTreasury::new(1.0e9),
         ..SimCore::new(WorldConfig::new(6144.0, 6144.0, 40.0, 10.0))

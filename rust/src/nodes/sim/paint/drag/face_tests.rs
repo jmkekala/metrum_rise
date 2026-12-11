@@ -14,7 +14,7 @@ use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, OutlineLook, parcels_in_chunk};
 use crate::simulation::parcels::book::block_lines;
 use crate::simulation::parcels::book::tests::{block_at as key_at, commit as road, grid_city};
-use crate::simulation::parcels::frontage::match_block;
+use crate::simulation::parcels::frontage::{MatchCounters, match_block};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Block;
 
@@ -372,7 +372,7 @@ fn the_hover_is_the_press() {
             let hover = Hover::at(&core.parcels, DragControl::Block, HOUSES, at);
             let press = ZoningDrag::press_on(&core.parcels, DragControl::Block, HOUSES, at);
             assert_eq!(
-                hover.block.as_ref().map(|(_, l)| l.clone()),
+                hover.block.clone(),
                 press.as_ref().map(|p| p.block_lines.clone()),
                 "{at:?}"
             );
@@ -665,7 +665,7 @@ fn the_hover_is_the_press_on_the_benchmark_city() {
                 let hover = Hover::at(&book, DragControl::Block, HOUSES, p);
                 let press = ZoningDrag::press_on(&book, DragControl::Block, HOUSES, p);
                 assert_eq!(
-                    hover.block.as_ref().map(|(_, l)| l.clone()),
+                    hover.block.clone(),
                     press.as_ref().map(|p| p.block_lines.clone()),
                     "{name} {p:?}"
                 );
