@@ -50,8 +50,33 @@ fn catalogue(garden: bool) -> ProductCatalogue {
     ProductCatalogue::from_lanes(&lanes).unwrap()
 }
 
+// The catalogue with the members' far lanes (round V41b): variant 19 a tree whose far tier takes
+// over at 350 m and is last drawn at 1,500 m, the others without one; every member's merged mesh
+// a 2 m box on its foot.
+fn far_catalogue() -> ProductCatalogue {
+    let mut lanes = Vec::new();
+    for &variants in &VARIANT_COUNTS[..2] {
+        lanes.push(0.0);
+        for _ in 0..variants {
+            lanes.extend_from_slice(&[-0.5, 0.0, -0.5, 1.0, 1.0, 1.0]);
+        }
+    }
+    lanes.extend_from_slice(&[f32::from(GARDEN_FIRST), 3.0]);
+    lanes.extend_from_slice(&RANGE_M);
+    for far in [[0.0, 0.0], [350.0, 1500.0], [0.0, 0.0]] {
+        lanes.extend_from_slice(&far);
+        lanes.extend_from_slice(&[-1.0, 0.0, -1.0, 2.0, 2.0, 2.0]);
+    }
+    ProductCatalogue::from_lanes(&lanes).unwrap()
+}
+
 // A conifer, a ground plant and four plants of garden variant 19 at 20..23 m along x.
 fn garden_product(catalogue: &ProductCatalogue) -> VegetationProduct {
+    garden_product_in(catalogue, true)
+}
+
+// The same in a patch with or without the near band.
+fn garden_product_in(catalogue: &ProductCatalogue, near_band: bool) -> VegetationProduct {
     let mut data = Vec::new();
     let mut push = |x: f32, species: u8, pin: u8| {
         let record: [f32; PLACEMENT_STRIDE] = [x, 1.0, 40.0, 0.3, 1.0, f32::from(pin << 2 | species)];
@@ -67,7 +92,7 @@ fn garden_product(catalogue: &ProductCatalogue) -> VegetationProduct {
         cover: None,
         runs: &[],
         origin: [0.0, 0.0],
-        near_band: true,
+        near_band,
         caster: true,
         settings: SETTINGS,
     };
@@ -100,12 +125,14 @@ fn garden_lanes_are_optional_and_checked() {
     assert_eq!(rules, GardenRules::default());
     assert_eq!(rules.reach(BUSH, 20), None);
     let mut lanes = RULE_LANES.to_vec();
-    lanes.extend_from_slice(&[f64::from(GARDEN_FIRST), 10.0, 30.0, 50.0]);
+    lanes.extend_from_slice(&[f64::from(GARDEN_FIRST), 10.0, 0.0, 30.0, 12.0, 50.0, 0.0]);
     let rules = GardenRules::from_lanes(&lanes).unwrap();
     assert_eq!(rules.reach(BUSH, 17), None);
-    assert_eq!(rules.reach(BUSH, 19), Some(30.0));
+    assert_eq!(rules.reach(BUSH, 19), Some((30.0, 12.0)));
     assert_eq!(rules.reach(ROCK, 19), None);
-    lanes.extend_from_slice(&[0.0; GARDEN_VARIANTS_MAX]);
+    // A reach without its middle distance is malformed, and so are more pairs than variants.
+    assert_eq!(GardenRules::from_lanes(&lanes[..lanes.len() - 1]), None);
+    lanes.extend_from_slice(&[0.0; 2 * GARDEN_VARIANTS_MAX]);
     assert_eq!(GardenRules::from_lanes(&lanes), None);
     // The product's catalogue: no garden lanes, or exactly first, count and ranges.
     let mut base = Vec::new();
@@ -116,6 +143,100 @@ fn garden_lanes_are_optional_and_checked() {
     assert!(ProductCatalogue::from_lanes(&base).is_some());
     base.extend_from_slice(&[18.0, 2.0, 100.0]);
     assert!(ProductCatalogue::from_lanes(&base).is_none());
+    // Round V41b: the ranges alone, or followed by eight far lanes a member, nothing between.
+    base.push(100.0);
+    assert!(ProductCatalogue::from_lanes(&base).is_some());
+    base.extend_from_slice(&[0.0; 8]);
+    assert!(ProductCatalogue::from_lanes(&base).is_none());
+    base.extend_from_slice(&[0.0; 8]);
+    assert!(ProductCatalogue::from_lanes(&base).is_some());
+}
+
+/// Round V41b: a garden tree member's far tier is a batch of its own on its near batch's buffer
+/// (the same records), in a patch with the near band and without it; it draws from where the
+/// near batch's last tier hands over (less the plants' reach from the batch box's centre) to the
+/// member's 2 px distance (plus that reach); the near batch measures from the same box and keeps
+/// its range end past that reach; a patch beyond the near band draws its garden plants, after
+/// everything it drew before, which is unchanged; a member without a far tier gets none.
+#[test]
+fn a_garden_tree_draws_its_far_tier_from_its_near_batchs_records() {
+    let find = |product: &VegetationProduct, lod: u8| {
+        product
+            .batches
+            .iter()
+            .copied()
+            .find(|batch| batch.species == BUSH && batch.lod == lod && batch.variant == GARDEN_FIRST + 1)
+    };
+    for near_band in [true, false] {
+        let product = garden_product_in(&far_catalogue(), near_band);
+        let near = find(&product, LOD_NEAR).expect("the near batch in either band");
+        let far = find(&product, LOD_GARDEN_FAR).expect("the far tier");
+        assert_eq!((far.buffer, far.count, far.colors, far.custom), (near.buffer, 4, true, false));
+        assert_eq!(far.shared_bounds, near.shared_bounds);
+        // The member's 2 m box through the four plants at 20..23 m: its centre 1.5 m from the
+        // end plants, about 1 m below them and 2 m above.
+        let reach = f64::from(near.range[1]) - f64::from(RANGE_M[1]);
+        assert!((1.5..2.5).contains(&reach), "reach {reach}");
+        assert_eq!(near.range[0], 0.0);
+        let expected = [350.0 - reach, 1500.0 + reach];
+        assert!((0..2).all(|i| (f64::from(far.range[i]) - expected[i]).abs() < 1e-3), "{:?}", far.range);
+        // Nothing for the plants of the other members, the shrubs' kind.
+        assert_eq!(product.batches.iter().filter(|b| b.lod == LOD_GARDEN_FAR).count(), 1);
+        if !near_band {
+            // The forest's lanes first, as before; the garden plants after them.
+            let before = garden_product_in(&catalogue(false), false);
+            assert_eq!(product.batches[..before.batches.len()], before.batches[..]);
+            assert!(product.batches.iter().all(|b| !(b.species == BUSH && b.variant == 0)));
+            assert_eq!(product.tree_count, before.tree_count + 4);
+            assert_eq!(product.garden_box, garden_product(&far_catalogue()).garden_box);
+        }
+    }
+    // Without the far lanes a garden plant has no far tier, and no shared bounds.
+    let plain = garden_product_in(&catalogue(true), false);
+    assert!(find(&plain, LOD_GARDEN_FAR).is_none());
+    assert_eq!(find(&plain, LOD_NEAR).unwrap().range, [0.0, RANGE_M[1]]);
+}
+
+/// Round V41b: the far tier's slot draws its own mesh whatever the camera does, while the near
+/// batch takes the merged tiers, the middle mesh and the far mesh in their bands.
+#[test]
+fn the_far_tier_has_no_detail_choice_and_the_middle_mesh_has_its_band() {
+    let mut backend = Recorder::new();
+    let mut layer = VegetationLayer::new(64, 16);
+    layer.set_rules(RULES);
+    let mut lanes = RULE_LANES.to_vec();
+    lanes.push(f64::from(GARDEN_FIRST));
+    // Variant 19: the middle mesh from 12 m, the far mesh from 30 m.
+    lanes.extend_from_slice(&[10.0, 0.0, 30.0, 12.0, 50.0, 0.0]);
+    layer.set_garden_rules(GardenRules::from_lanes(&lanes).unwrap());
+    layer.set_camera(Some([20.0, 1.0, 9.0]));
+    layer.deliver(Delivery {
+        key: [0, 0, 4],
+        serial: 1,
+        product: garden_product(&far_catalogue()),
+        origin: [0.0, 0.0],
+        span: 128.0,
+    });
+    frame(&mut layer, &mut backend);
+    let meshes = |layer: &VegetationLayer| {
+        let patch = layer.installed([0, 0, 4]).unwrap();
+        let mesh = |lod: u8| {
+            let batch = patch
+                .batches
+                .iter()
+                .find(|b| b.species == BUSH && b.lod == lod && b.variant == GARDEN_FIRST + 1)
+                .unwrap();
+            layer.pool.slot(batch.slot).kind().mesh
+        };
+        (mesh(LOD_NEAR), mesh(LOD_GARDEN_FAR))
+    };
+    let far_tier = GARDEN_FAR_MESH + 1;
+    // 31 m from the nearest plant, 20 m, then 5 m.
+    for (z, level) in [(9.0, DETAIL_REDUCED), (20.0, DETAIL_BLEND), (35.0, DETAIL_FULL), (9.0, DETAIL_REDUCED)] {
+        layer.set_camera(Some([20.0, 1.0, z]));
+        frame(&mut layer, &mut backend);
+        assert_eq!(meshes(&layer), (near_mesh(BUSH, GARDEN_FIRST + 1, level), far_tier), "camera at z {z}");
+    }
 }
 
 #[test]
@@ -149,7 +270,9 @@ fn a_garden_batch_draws_its_far_mesh_beyond_its_reach_and_its_tiers_within() {
     layer.set_rules(RULES);
     let mut lanes = RULE_LANES.to_vec();
     lanes.push(f64::from(GARDEN_FIRST));
-    lanes.extend_from_slice(&REACH_M);
+    for reach in REACH_M {
+        lanes.extend_from_slice(&[reach, 0.0]);
+    }
     layer.set_garden_rules(GardenRules::from_lanes(&lanes).unwrap());
     // 31 m from the nearest plant (20, 1, 40): past variant 19's 30 m.
     layer.set_camera(Some([20.0, 1.0, 9.0]));
@@ -199,8 +322,15 @@ fn a_garden_batch_draws_its_far_mesh_beyond_its_reach_and_its_tiers_within() {
 #[test]
 fn the_garden_choice_is_the_box_clamp_against_the_reach() {
     let plants = Aabb::new([0.0, 0.0, 0.0], [4.0, 0.0, 4.0]);
-    assert_eq!(garden_detail(10.0, plants, None), DETAIL_FULL);
-    assert_eq!(garden_detail(10.0, plants, Some([2.0, 0.0, 13.9])), DETAIL_FULL);
-    assert_eq!(garden_detail(10.0, plants, Some([2.0, 0.0, 14.0])), DETAIL_REDUCED);
-    assert_eq!(garden_detail(10.0, plants, Some([2.0, 50.0, 2.0])), DETAIL_REDUCED);
+    assert_eq!(garden_detail(10.0, 0.0, plants, None), DETAIL_FULL);
+    assert_eq!(garden_detail(10.0, 0.0, plants, Some([2.0, 0.0, 13.9])), DETAIL_FULL);
+    assert_eq!(garden_detail(10.0, 0.0, plants, Some([2.0, 0.0, 14.0])), DETAIL_REDUCED);
+    assert_eq!(garden_detail(10.0, 0.0, plants, Some([2.0, 50.0, 2.0])), DETAIL_REDUCED);
+    // With a middle mesh from 6 m (round V41b): the merged tiers nearer, the middle mesh from 6 m
+    // to the reach, the far mesh beyond.
+    assert_eq!(garden_detail(10.0, 6.0, plants, None), DETAIL_FULL);
+    assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 9.9])), DETAIL_FULL);
+    assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 10.0])), DETAIL_BLEND);
+    assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 13.9])), DETAIL_BLEND);
+    assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 14.0])), DETAIL_REDUCED);
 }

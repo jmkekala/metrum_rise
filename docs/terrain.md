@@ -1394,7 +1394,10 @@ flowers, in `garden.json`'s slot order (since round V41c: 21 `punaherukka`, 22 `
 slot marked) and the bush variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
 check they agree. Each member's tiers are merged into one mesh of two surfaces (opaque, cutout),
 each vertex carrying `(tier, takes over at, hands over at, 0)` in `CUSTOM0`; its three near
-slots are `[merged, last tier alone, merged]`. A tier takes over at `703.7 h / switch_px`
+slots are `[merged, last tier alone, middle]` (round V41b: a tree's middle mesh is its two last
+tiers as the merged mesh carries them, a shrub's is its merged mesh), and after the hedge runs
+each member has one far-tier slot (a tree's last tier once more as one tier past it; empty for a
+shrub). All are built at load from the same imported tiers. A tier takes over at `703.7 h / switch_px`
 metres (1080p, 75 degrees, `h` the member's height) and dissolves over `[d, 1.2 d]`; the last
 tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance times 1.2, which
 is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
@@ -1415,8 +1418,10 @@ family's maps, whose cutout DDS gained the cells the new members use: `cluster_c
 | `omenapuu_kalteva` (3, tree) | 4.002 m | 5.067 x 4.923 m from 1.05 m, its centre 1.75 m off the trunk (a 15 degree lean) | 1 of 0.214 m, spread 0.217 m | 3,192 / 1,152 / 234 / 24 | 18.77, 56.32, 234.68 m | 281.61 m / 420 m | 6,978 vertices, 4,602 triangles, about 418 kB |
 | `omenapuu_nuori` (4, tree) | 3.500 m | 3.754 x 3.736 m from 1.16 m | 1 of 0.130 m, spread 0.130 m | 3,460 / 992 / 246 / 24 | 16.42, 49.26, 205.24 m | 246.29 m / 420 m | 7,063 vertices, 4,722 triangles, about 424 kB |
 
-The last tier of each hands over at 350 m and is last drawn at 420 m, the fine tier's end (round
-V41b's far tier is not built: an apple tree past 420 m is not drawn). Both cut at 0.5. The
+The last tier of each hands over at 350 m and is last drawn at 420 m in the fine tier; since
+round V41b an apple tree's far tier draws it on to its 2 px distance (1,517, 1,408 and 1,231 m
+for the old, leaning and young tree), and the currants get none (2 px at 471.8 and 413.8 m: the
+mature currant would gain 52 m of a 2 px plant). Both cut at 0.5. The
 currant's cutout atlas holds 14 cells (8 leaf, 6 fruit strigs, the far cell at [768, 256, 256,
 256], coverage 0.209, kept within 0.004 of it down to mip 6); the apple tree's 9 cutout cells
 (leaves, branch clusters, a sprout, fruit, two far cells `far_dome` and `far_top`) and its
@@ -1458,7 +1463,13 @@ as before, taking the nearer of the canopy's and the gardens' margins (bound unc
 O(patches visited)). The reach comes as optional trailing lanes of the rules
 (`GardenRules`: first variant, a reach per member) and the range ends as optional trailing lanes
 of the product's catalogue; neither is sent while there are no members, so the forest's lanes
-and products are as before. Coarse patches draw no garden plant.
+and products are as before. Since round V41b the rules carry a pair per member (the reach, and
+where the middle mesh begins: the second to last switch times 1.2, 72.8, 67.6 and 59.1 m for the
+three apple trees, 0 for a shrub), and the layer picks the merged mesh while any plant of the
+patch can be nearer than that, the middle mesh from there to the reach and the far mesh past
+it, on the same margins (bound unchanged). The choice decides what is submitted, not what is
+drawn: between the middle distance and the reach every plant draws only its two last tiers,
+which the middle mesh holds as the merged one does.
 
 **Brush and occupancy.** A garden member is `PlantClass::Garden` (last among the classes, since a
 class's ordinal salts the generator's proposals): its spacing to its own class is half its crown's
@@ -1498,15 +1509,53 @@ level F, the stream frame benchmark's vegetation rows on the benchmark city's fo
 the real members (round V41c) the same street: the apple trees 188,800 submitted, 40,160,
 9,840 and 10,800 triangles drawn at 30, 100 and 300 m; the currants, past their 22.65 m reach,
 1,920 at each; the same draws ([`parcels.md` 21.35](parcels.md#2135-as-built-round-v41c)).
+With round V41b's middle mesh and far tier, the same street (`garden_plant_test.gd`'s census:
+the game's products and catalogue, the layer's mesh choice and ranges; draws and submitted
+triangles from the engine's counters, equal to the computed ones; instances and drawn triangles
+computed):
 
-**Round V41b (designed, not built).** A tree member's last tier drawn beyond the fine tier, to
-its 2 px distance (`703.7 h / 2`, about 1,760 m for a 5 m tree), from the coarse patches as a
-batch kind of its own, as the distant hedge runs are: the coarse product emits, per tree member,
-the plants' instance records from the same placements (the yard planting record), drawn with the
-member's far mesh and dissolved in over the fine tier's last 1.2 of its reach so the handover
-matches the near patches' dither; the layer gives it a slot kind with no detail choice; a town of
-1,000 houses with about 800 garden trees costs about 800 instances and 19,200 triangles, one
-MultiMesh and two draws per coarse patch and member.
+| Camera | Draws | Instances | Trees submitted / drawn | Currants submitted / drawn |
+|---|---|---|---|---|
+| 30 m | 28 | 120 | 188,800 / 40,160 (merged) | 1,920 / 1,920 |
+| 100 m | 28 | 120 | 10,800 / 9,840 (middle) | 1,920 / 1,920 |
+| 300 m | 28 | 120 | 10,800 / 10,800 (middle) | 1,920 / 1,920 |
+| 600 m | 14 | 40 | 960 / 960 (far tier) | none |
+| 1,200 m | 14 | 40 | 960 / 960 (far tier) | none |
+
+At 600 and 1,200 m the census keeps the 7 patches of the table; the game's coarse tier holds a
+street in one or two 512 m patches, two draws in each per tree member present. Past the fine
+tier before this round: nothing.
+
+**Round V41b (as built, 2026-12-11, for review).** A tree member's last tier drawn beyond the
+fine tier to its 2 px distance (`703.7 h / 2`, `h` the member's height at scale 1, about 1,760 m
+for the 5 m fixture tree): every product, fine or coarse, near band or not, that holds a garden
+tree's near batch emits beside it a batch of its own kind (`LOD_GARDEN_FAR`, level 4) on the same
+instance buffer, so the records are the same placements' (the yard planting record), with the
+same turn, scale and origin and no second copy. The layer draws it with the member's far-tier
+mesh in a slot kind with no detail choice. The far tier's `CUSTOM0` is `(n, 350, 2px / 1.2)` for
+a last tier `n - 1` of `(252.84, 350)`: over `[350, 420]` the last tier hands on the same dither
+thresholds the far tier takes, so each pixel of a plant is drawn once (the shader is unchanged),
+and the far tier dissolves out over `[2px / 1.2, 2px]`. The height at scale 1 is what every
+switch of the member already uses: a plant planted at scale 0.90 to 1.10 ends at 1.8 to 2.2 px,
+inside the dissolve's own blur. Ranges: every garden batch is now measured from the merged mesh's
+bounds through its instances (its shared bounds, as the canopy's are), and its range end grows by
+its reach (the farthest plant origin from those bounds' centre), so a plant at the patch's edge
+is not cut before its own distance; the far batch draws from `350 - reach` to
+`min(2px, canopy far) + reach`, never past what the coarse tier draws. A finding on the way:
+garden plants were emitted only in near-band products (as bushes and rocks), so a fine patch out
+of its near band (its centre past 290.5 m entering, 354.5 m leaving) dropped them before 420 m;
+garden plants are now emitted in every product, the other bushes and rocks as before. Edits ride
+the fine and coarse patches' existing dirty path (the vegetation owner's per-patch revision of
+the yard planting record): a building's removal and undo, a street's (through the yards the
+border relays) and a player's apple tree planted and cut mark the patches they touch, fine and
+coarse alike, and nothing wider. Cost (by counts): the product's emit is O(garden trees of the
+patch) (one bounds pass and one reach pass over the near batch's records, no allocation past the
+batch list); the layer's choice O(patches visited) as before; nothing new in a tick or a frame
+but the draws: two draws per coarse patch and tree member present, a last tier of 24 triangles a
+plant. Startup: the middle meshes (the two last tiers: 442, 434 and 424 vertices, 270, 258 and 270
+triangles; at 56 bytes a vertex and 16-bit indices about 26 kB a member, 77 kB for the three) and
+the far-tier meshes (the last tier, 46 vertices and 24 triangles, about 2.7 kB a member). A town of 1,000 houses with about 800 garden trees costs past the fine tier about 800
+instances and 19,200 triangles.
 
 **Tests.** `tools/test_prepare_garden_models.py` (conversion, determinism, fixed slots, per-cell
 mips, no leak, eleven breaches refused); `garden_plant_test.gd` (rendered: the mirrors, the
@@ -1524,7 +1573,21 @@ material's `specular` at zero (the defect: 0.22 to 0.52; the fix: 0.003 to 0.078
 family cannot take this check, its cards being flat red, green, blue and yellow by tier); Rust: `stream/layers/vegetation/garden_tests.rs` (lanes, each
 variant's own range and box, the far mesh past the reach and the merged within, as the camera
 travels) and `edits.rs` `garden_members_mirror_garden_json` (with the reserved slots and the
-pins). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.
+pins). Round V41b: `garden_plant_test.gd` checks the four meshes' vertex counts, and for each
+apple tree its far tier drawn whole at 430 and 800 m (0 % of the pixels differ from the last tier
+drawn by itself), drawn at its 2 px distance less 10 m (1 to 3 pixels, inside its dissolve out),
+nothing at its 2 px distance plus 10 %; at 383.4 m, in the handover band, the near batch's far
+mesh and the far tier together equal to the last tier drawn whole (0 % differ, each drawing about
+half: 3,712 and 3,118 pixels for the old tree), and the middle mesh equal to the merged one at
+the middle of its band (0 % at 148.6, 138.0 and 120.7 m); then the census above. Rust:
+`garden_tests.rs` (the far tier's lanes from the near batch's records, its range, no detail
+choice, the middle mesh's band) and `scenario/garden_tier_cases.rs` on the painted town grown a
+day (the town with its garden plants cut keeps the branch point's products bit for bit, with the
+far lanes in the catalogue or not; with its gardens every earlier lane equal but the near garden
+batches' range end and bounds and the out-of-band products' garden lines, 37 new lines of far
+tiers and out-of-band garden batches; 1 and 8 workers and the town built twice equal; a house's
+removal and undo, a player's old apple tree planted and cut, a street's removal and undo, each
+changed product's owner patch revision moved). `vegetation_appearance_test.gd` leaves the garden variants to the garden plant test.
 
 ### Each tree hands over to its reduced level on its own distance (2026-09-30)
 

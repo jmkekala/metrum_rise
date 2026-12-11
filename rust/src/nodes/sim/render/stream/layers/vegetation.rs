@@ -12,8 +12,9 @@
 //! the staleness: it requests, forgets, shows, hides and frees patches by key, and takes the
 //! install events this layer emits. The layer owns what follows the camera inside a patch: the
 //! near canopy's detail level (the mesh on the buffer already written) and its branched shadow,
-//! each patch re-checked when the camera has travelled as far as its nearest boundary
-//! ([`TravelBuckets`]).
+//! and each garden variant's mesh (merged, middle or far, `VEG-41`), each patch re-checked when
+//! the camera has travelled as far as its nearest boundary ([`TravelBuckets`]). A garden tree's
+//! far tier (round V41b) has a slot kind of its own and no detail choice.
 //!
 //! One version of a patch draws at a time: an install hides and releases the patch's previous
 //! version in the same unit that shows the new one, so neither a hole nor two overlapping
@@ -32,8 +33,9 @@ use super::super::schedule::{Class, Clock, FrameBudget, UnitSource, predicted_us
 use super::super::status::LayerStatus;
 use crate::nodes::sim::render::vegetation_product::godot_math::{Aabb, add3};
 use crate::nodes::sim::render::vegetation_product::{
-    Batch, LOD_HEDGE_RUN, LOD_IMPOSTOR, LOD_NEAR, VARIANT_COUNTS, VegetationProduct,
+    Batch, LOD_GARDEN_FAR, LOD_HEDGE_RUN, LOD_IMPOSTOR, LOD_NEAR, VARIANT_COUNTS, VegetationProduct,
 };
+use crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT;
 use std::collections::HashMap;
 
 type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
@@ -53,8 +55,12 @@ const NEAR_BUCKETS: u32 =
 pub(crate) const IMPOSTOR_MESH: u32 = NEAR_BUCKETS * NEAR_LEVELS;
 /// Mesh index of the first distant hedge box.
 pub(crate) const HEDGE_RUN_MESH: u32 = IMPOSTOR_MESH + 1;
+/// Mesh index of the first garden variant's far tier (`VEG-41` round V41b), one a garden variant
+/// in variant order (a shrub's or a reserved slot's has no surface).
+pub(crate) const GARDEN_FAR_MESH: u32 = HEDGE_RUN_MESH + 3;
 /// Meshes the catalogue registers.
-pub(crate) const MESH_COUNT: usize = HEDGE_RUN_MESH as usize + 3;
+pub(crate) const MESH_COUNT: usize =
+    GARDEN_FAR_MESH as usize + VARIANT_COUNTS[BUSH as usize] - GARDEN_FIRST_VARIANT as usize;
 /// Materials the catalogue registers: the impostor material per canopy species, then its shadow
 /// caster material.
 pub(crate) const MATERIAL_COUNT: usize = 4;
@@ -99,6 +105,11 @@ pub(crate) struct GardenRules {
     /// last tier alone (`TreeSpecies.garden_near_reach_m`): a patch whose garden plants all stand
     /// farther draws the variant's far mesh. Unused entries are zero.
     pub(crate) reach_m: [f64; GARDEN_VARIANTS_MAX],
+    /// Per garden variant, the distance past which each of its plants draws only its two last
+    /// tiers (`TreeSpecies.garden_middle_m`, round V41b): a patch whose garden plants all stand
+    /// farther, and one can stand nearer than the reach, draws the variant's middle mesh. Zero: no
+    /// middle mesh (a shrub).
+    pub(crate) middle_m: [f64; GARDEN_VARIANTS_MAX],
 }
 
 /// Garden variants the rules can carry a detail distance for.
@@ -109,19 +120,24 @@ impl Default for GardenRules {
         Self {
             first_variant: u8::MAX,
             reach_m: [0.0; GARDEN_VARIANTS_MAX],
+            middle_m: [0.0; GARDEN_VARIANTS_MAX],
         }
     }
 }
 
 impl GardenRules {
     /// The bridge's packing after [`VegetationRules`]' five lanes: nothing without garden
-    /// plants, else their first variant and one detail distance each. `None` when malformed.
+    /// plants, else their first variant and two detail distances each, the reach and the middle
+    /// mesh's distance. `None` when malformed.
     pub(crate) fn from_lanes(lanes: &[f64]) -> Option<Self> {
         let mut rules = Self::default();
         match lanes.get(5..)? {
             [] => {}
-            [first, reaches @ ..] if reaches.len() <= GARDEN_VARIANTS_MAX => {
-                rules.reach_m[..reaches.len()].copy_from_slice(reaches);
+            [first, pairs @ ..] if pairs.len() % 2 == 0 && pairs.len() <= 2 * GARDEN_VARIANTS_MAX => {
+                for (index, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
+                    rules.reach_m[index] = pair[0];
+                    rules.middle_m[index] = pair[1];
+                }
                 rules.first_variant = *first as u8;
             }
             _ => return None,
@@ -129,13 +145,13 @@ impl GardenRules {
         Some(rules)
     }
 
-    // The detail distance of a garden variant, or `None` for every other batch.
-    fn reach(&self, species: u8, variant: u8) -> Option<f64> {
+    // The detail distances (reach, middle) of a garden variant, or `None` for every other batch.
+    fn reach(&self, species: u8, variant: u8) -> Option<(f64, f64)> {
         if species != BUSH {
             return None;
         }
-        let index = variant.checked_sub(self.first_variant)?;
-        self.reach_m.get(usize::from(index)).copied()
+        let index = usize::from(variant.checked_sub(self.first_variant)?);
+        Some((*self.reach_m.get(index)?, self.middle_m[index]))
     }
 }
 
@@ -242,7 +258,7 @@ pub(crate) struct InstalledBatch {
     pub(crate) count: u32,
     /// Whether the slot's caster instance is the batch's shadow caster.
     pub(crate) caster: bool,
-    /// The near mesh level it draws ([`DETAIL_FULL`], or a garden variant's far mesh).
+    /// The near mesh level it draws ([`DETAIL_FULL`], or a garden variant's middle or far mesh).
     pub(crate) detail: u8,
 }
 
@@ -1050,11 +1066,11 @@ impl VegetationLayer {
                 .reach(batch.species, batch.variant)
                 .filter(|_| batch.lod == LOD_NEAR);
             let detail = match garden {
-                Some(reach) => garden_detail(reach, patch.garden_box, self.camera),
+                Some((reach, middle)) => garden_detail(reach, middle, patch.garden_box, self.camera),
                 None => patch.detail,
             };
             let kind = SlotKind {
-                mesh: mesh_index(&rules, batch, detail, garden.is_some()),
+                mesh: mesh_index(&rules, self.garden.first_variant, batch, detail, garden.is_some()),
                 class,
                 colors: batch.colors,
                 custom: batch.custom,
@@ -1305,10 +1321,13 @@ fn near_mesh(species: u8, variant: u8, level: u8) -> u32 {
     bucket(species, variant) * NEAR_LEVELS + u32::from(level)
 }
 
-fn mesh_index(rules: &VegetationRules, batch: &Batch, detail: u8, garden: bool) -> u32 {
+fn mesh_index(rules: &VegetationRules, garden_first: u8, batch: &Batch, detail: u8, garden: bool) -> u32 {
     match batch.lod {
         LOD_IMPOSTOR => IMPOSTOR_MESH,
         LOD_HEDGE_RUN => HEDGE_RUN_MESH + u32::from(batch.variant - rules.hedge_first_variant),
+        // No detail choice: the far tier is one mesh at every distance, by the variant's place
+        // among the garden variants.
+        LOD_GARDEN_FAR => GARDEN_FAR_MESH + u32::from(batch.variant.saturating_sub(garden_first)),
         _ => near_mesh(
             batch.species,
             batch.variant,
@@ -1458,14 +1477,20 @@ fn branched_wanted(
 }
 
 /// A garden variant's mesh from the box of the patch's garden plant origins (`VEG-41`): its
-/// merged tiers while any plant can stand nearer than `reach_m`, its last tier alone beyond, and
-/// the merged tiers without a camera.
-pub(crate) fn garden_detail(reach_m: f64, plants: Aabb, camera: Option<[f32; 3]>) -> u8 {
+/// merged tiers while any plant can stand nearer than `middle_m` (round V41b; for a variant
+/// without a middle mesh, `middle_m` 0, nearer than `reach_m`), its two last tiers (the middle
+/// mesh, [`DETAIL_BLEND`]'s slot) while one can stand nearer than `reach_m`, its last tier alone
+/// beyond; the merged tiers without a camera. The choice decides what is submitted, never what
+/// is drawn: each mesh holds every tier a plant in its band can draw.
+pub(crate) fn garden_detail(reach_m: f64, middle_m: f64, plants: Aabb, camera: Option<[f32; 3]>) -> u8 {
     let Some(camera) = camera else {
         return DETAIL_FULL;
     };
-    if f64::from(clamp_distance(camera, plants.position, add3(plants.position, plants.size))) >= reach_m {
+    let clamp = f64::from(clamp_distance(camera, plants.position, add3(plants.position, plants.size)));
+    if clamp >= reach_m {
         DETAIL_REDUCED
+    } else if middle_m > 0.0 && clamp >= middle_m {
+        DETAIL_BLEND
     } else {
         DETAIL_FULL
     }
@@ -1480,13 +1505,13 @@ fn refresh_garden(
     patch: &mut Installed,
 ) {
     for batch in &mut patch.batches {
-        let Some(reach) = rules.reach(batch.species, batch.variant) else {
+        let Some((reach, middle)) = rules.reach(batch.species, batch.variant) else {
             continue;
         };
         if batch.lod != LOD_NEAR {
             continue;
         }
-        let detail = garden_detail(reach, patch.garden_box, camera);
+        let detail = garden_detail(reach, middle, patch.garden_box, camera);
         if detail != batch.detail {
             batch.detail = detail;
             pool.swap_mesh(backend, batch.slot, near_mesh(batch.species, batch.variant, detail));
@@ -1495,17 +1520,21 @@ fn refresh_garden(
 }
 
 // The camera travel before a garden batch's choice can change: the nearest of its variants'
-// distances to the clamp of the garden box, which moves no faster than the camera.
+// distances (reach and middle) to the clamp of the garden box, which moves no faster than the
+// camera.
 fn garden_margin(rules: &GardenRules, camera: [f32; 3], patch: &Installed) -> f64 {
     let mut margin = f64::INFINITY;
     for batch in &patch.batches {
         if batch.lod != LOD_NEAR {
             continue;
         }
-        if let Some(reach) = rules.reach(batch.species, batch.variant) {
+        if let Some((reach, middle)) = rules.reach(batch.species, batch.variant) {
             let box_ = patch.garden_box;
             let clamp = f64::from(clamp_distance(camera, box_.position, add3(box_.position, box_.size)));
             margin = margin.min((clamp - reach).abs());
+            if middle > 0.0 {
+                margin = margin.min((clamp - middle).abs());
+            }
         }
     }
     margin
