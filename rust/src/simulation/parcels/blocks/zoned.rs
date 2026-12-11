@@ -268,9 +268,12 @@ impl BlockStore {
         shapes
     }
 
-    /// Test only: the boxes of the edit's region `E'` for `edit`, world millimetres.
-    #[cfg(test)]
-    pub(crate) fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
+    /// The boxes of the edit's region `E'` for `edit` (step 1 of the window rule), world
+    /// millimetres: its boxes grown by [`ZONED_EDIT_REACH_MM`] and every curb edge of the cells
+    /// they touch that meets them, whole, grown by as much. Monotone: an edit whose boxes lie in
+    /// `edit`'s boxes has its region in these (the zoning tool's press bounds its copy by it,
+    /// round U2c). `O(c E)` for the `c` cells and their `E` curb edges.
+    pub fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
         let reads = Reads {
             curb_of: &|c| self.held_curb(c),
             rings_of: &|c| self.rings_in(c),
@@ -410,8 +413,9 @@ impl BlockStore {
 impl CurbCopy {
     /// [`BlockStore::zoned_window`] on the copy. A cell outside the copied box reads as no curb
     /// and no ring, so the result equals the store's call when the window and the cells its
-    /// ground reads lie in the box (the caller copies the edit's region grown by the window's
-    /// bound). The window's cost.
+    /// ground reads lie in the box (the caller copies a box it has bounded the window by:
+    /// section 20.32, "As built: round U2c"); debug builds panic when the window reads a cell
+    /// outside it. The window's cost.
     pub fn zoned_window(
         &self,
         lines: &FrontageLines,
@@ -419,14 +423,41 @@ impl CurbCopy {
         standing: &OpenBlocks,
         edit: &ZonedEdit,
     ) -> ZonedWindow {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        // a cell asked for outside the copy: the caller's bound did not hold
+        let outside = AtomicBool::new(false);
+        let asked = |c: Cell| {
+            if !self.holds_cell(c) {
+                outside.store(true, Ordering::Relaxed);
+            }
+        };
         let reads = Reads {
-            curb_of: &|c| self.curbs.get(&c).map(|c| &**c),
-            rings_of: &|c| self.rings.get(&c).map_or_else(Vec::new, |r| r.iter().collect()),
+            curb_of: &|c| {
+                asked(c);
+                self.curbs.get(&c).map(|c| &**c)
+            },
+            rings_of: &|c| {
+                asked(c);
+                self.rings.get(&c).map_or_else(Vec::new, |r| r.iter().collect())
+            },
             lines,
             built,
             world: &self.world,
         };
-        window::window(&reads, standing, edit)
+        let done = window::window(&reads, standing, edit);
+        debug_assert!(
+            !outside.load(Ordering::Relaxed),
+            "the window read a world cell outside the copy"
+        );
+        done
+    }
+
+    /// What the copy holds: the world cells of its box, those of them with curb, and those with
+    /// rings of closed blocks.
+    pub fn counts(&self) -> [u64; 3] {
+        let [lo, hi] = self.cells;
+        let cells = (i64::from(hi.0 - lo.0) + 1) * (i64::from(hi.1 - lo.1) + 1);
+        [cells as u64, self.curbs.len() as u64, self.rings.len() as u64]
     }
 
     /// Whether the cell `cell` lies in the copied box.

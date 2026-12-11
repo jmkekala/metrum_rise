@@ -327,6 +327,11 @@ pub struct NearBuilt {
 }
 
 impl NearBuilt {
+    /// The polygons copied: the built parcels and every piece of taken land.
+    pub fn polygons(&self) -> usize {
+        self.records.len() + self.taken.iter().map(|(_, land)| land.len()).sum::<usize>()
+    }
+
     /// The copy as built parcels with their cell indices, under the book's ids. `O(k log k)` for
     /// the `k` polygons.
     pub fn index(self, world: &WorldFrame) -> BuiltParcels {

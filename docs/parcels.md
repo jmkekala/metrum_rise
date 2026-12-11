@@ -16434,6 +16434,113 @@ line and one on the fringe (the preview's window against today's cuts); the leve
 edit paths (a stroke, a road edit and a building placed on the benchmark city); a load of the
 benchmark city (the window from nothing once).
 
+**As built: round U2c (2026-12-11).** What round U2b left of its cost bar: the press's copy
+narrowed where the zonings allow it, the counts per set, and the cause of the moved review
+expectations. No rule, save table or game result changes; the preview's cuts are the same.
+
+*The press's copy* (`paint_mask/rest.rs`, `RestCopy::of`). Every move's edit lies in the drag's
+area, so its region `E'` lies in the area's (`BlockStore::zoned_region`, step 1, is monotone in
+the edit's boxes). The press reads `E'` of the area and the open entries listed in the cells
+round it (`OpenBlocks::whole_reach`): when all of them are whole and the box `U` of `E'` and the
+zonings of those meeting it is under rule 7's bound, every part a move can make lies in `U` (a
+move changes zoned land only in its region, and standing zonings join only there), no part is
+over and `Q` is empty. The window then holds the cells within one of `U`'s, its ground reads the
+curb of the cells within three of the window, and every block made, kept or dropped lies in `U`;
+so the press copies the curb pointers, rings and open entries of the cells within four of `U`
+(and of the cells round the built land the window's cells read), and the chunk lists of the
+chunks meeting `U` and of every store block the area meets. Otherwise (a parted entry or a
+fall-back defect round the area, or `U` over the bound) it copies round U2b's fixed radius. Debug
+builds assert both bounds on every move: the window reads no cell outside the copy
+(`CurbCopy::zoned_window`) and every touched block's chunk was copied (`RestPlan::cut`).
+
+*Never stale within a gesture.* Unchanged from round U2b: the copy is a function of the store
+(its update count), the lines (the line steps) and the built land at the press; the release
+compares the copied closed blocks and the store's update count with the press's and the book's
+line steps (`preview_stamp`), and refuses a gesture the land changed under. A building placed
+by growth during a gesture is not in that stamp (as before this round).
+
+*Locality* (`paint/drag/open_tests.rs`,
+`the_press_copies_what_the_strokes_window_can_read_not_the_background`): a stroke joining a
+zoning on a street beside 1, 4 and 16 zoned streets 3 km away, on a world of 6,144 m: the press
+copies 100 cells (2 with curb, no rings), 1 open entry and 4 chunk lists of 3 parcels at all
+three, the move's window 16 cells with 2 read and 1 block made, 1 chunk drawn; round U2b's fixed
+copy of the same press grows with the background (its open entries 2, 5 and 17). Round U2b's four
+drags still preview as committed.
+
+*The press and one preview move per set* (`zoned_blocks_record`, probe `U2C_PRESS`: a stroke's
+area, the latest land-use line's box grown by `T`; the move erases that line; the two copies' cuts
+asserted equal on every set):
+
+| Set | Copied cells (curb, rings), U2b | U2c | Open entries, U2b | U2c | Chunk lists (parcels), U2b | U2c | The move: window (Q), read, made, touched, chunks drawn |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 256 (3, 0) | 110 (3, 0) | 5 | 5 | 144 (32) | 6 (32) | 20 (0), 3, 4, 6, 1 |
+| Older town | 256 (2, 2) | 110 (2, 2) | 4 | 4 | 144 (104) | 6 (104) | 16 (0), 2, 5, 9, 3 |
+| Grid town | 240 (4, 4) | 100 (4, 4) | 2 | 2 | 132 (125) | 4 (125) | 15 (0), 4, 2, 4, 3 |
+| Kuopio zoned whole | 240 (20, 2) | 90 (19, 2) | 54 | 54 | 132 (532) | 2 (45) | 12 (0), 18, 4, 8, 2 |
+| Benchmark city | 240 (19, 72) | 240 (19, 72) | 27 | 27 | 156 (8,440) | 156 (8,440) | 30 (12), 40, 6, 7, 5 |
+
+On the benchmark city (zoned whole, every zoning over the bound and parted) the copy keeps the
+fixed radius: 240 cells against the 40 the move reads (6 times), and 156 chunk lists of 8,440
+parcels against the 5 chunks the move draws. Over the bound the window can grow to rule 7's
+bound and two cells wherever the zoning's land runs on, which the press cannot tell without the
+land; narrowing it needs the chunk lists taken when a move first needs them, which only the core
+can give (options in the round's hand-back: a move that takes the core for the lists it lacks,
+stamp-checked; per-chunk lists shared behind a pointer as the curb is; or the fixed radius as now).
+
+*An edit by counts per set* (probes `U2C_ROAD` and `U2C_BUILT`; before is the switch's parent,
+`U1_COST` of round U2a's record: today's store blocks made again within 122 m of the curb and
+their parcels cut again; the building's before is this build's store blocks the parcel meets and
+their parcels). A road edit beside the latest land-use line: the window on the cells the store
+marks (the line's box grown by 122 m); after, the entries in scope are the most a changed curb
+cuts again. A building placed on the first free parcel of an open entry near that line: the
+window on the parcel's box; after, its entry (cut again for its built land) and any new block.
+
+| Set | Road edit before: blocks, parcels | after: cells marked, window (Q), read, in scope, made (new), parcels | Building before: blocks, parcels | after: window (Q), read, in scope, made (new), parcels cut again |
+| --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 6, 25 | 4, 24 (0), 3, 5, 5 (0), 32 | 1, 8 | 16 (0), 3, 5, 5 (0), 3 |
+| Older town | 6 (2 closed), 48 | 4, 28 (0), 2, 4, 4 (0), 30 | 4, 33 | 16 (0), 2, 4, 4 (0), 12 |
+| Grid town | 8 (6 closed), 74 | 2, 24 (0), 4, 2, 2 (0), 53 | 2, 25 | 12 (0), 4, 2, 2 (0), 26 |
+| Kuopio zoned whole | 6, 24 | 2, 27 (0), 20, 10, 10 (0), 55 | 1, 4 | 12 (0), 18, 4, 4 (0), 4 |
+| Benchmark city | 4, 62 | 2, 43 (19), 67, 8, 8 (0), 145 | 2, 35 | 30 (12), 39, 7, 7 (0), 17 |
+
+A road edit's parcels in scope after are more than today's on three sets (25 to 32, 24 to 55, 62
+to 145) and fewer on two (48 to 30, 74 to 53): a zoned block is the whole zoning (rule 6) where a
+store block stopped at cell lines, so a curb edit near a zoning reaches all of it, and on the
+benchmark city the fall-back's cells round the edit bring 8 parted blocks in scope. A building
+placed cuts again its own entry only (no block made new on any set): fewer parcels than today on
+three sets (8 to 3, 33 to 12, 35 to 17), as many on Kuopio (4) and one more on the grid town (25
+to 26).
+
+*The review's moved expectations* (round U2b's `SLANTED_SIDES_LEFT` 12 to 16 and `BEHIND_LEFT`
+3 to 2 on the review town, `frontage/tests/review.rs`): a draw of the hashed places, not the
+land. The review town is the store's blocks of 2026-12-09 cut by their zoning; round U2b changed
+only the keys of a copy of a block of large land (its runs' end keys from world points, the copy's
+key their fold; `frontage/cut.rs`, `copy_of`), which seed the strips' widths. Cutting each block
+once as it is and once as a closed block (the old keys; a probe, not kept) gives the same parcels
+(count and areas) in all six closed blocks and two of the four blocks of large land; the slanted
+sides differ in the other two only, on the same land:
+
+| Block | Old keys: parcels, areas m2 (least to most) | New keys | Slanted sides, old | new (area m2, frontage m) |
+| --- | --- | --- | --- | --- |
+| `9d25b7c18f390f55` (row 10) | 15, 1,571 to 6,429 | 17, 1,387 to 7,131 | (3163.5, -8834.5) 2,692, 50.0; (3165.4, -8854.0) 2,223, 114.5 | (3147.7, -8833.2) 2,579, 48.1; (3149.9, -8855.6) 1,902, 98.8; (3219.7, -8839.0) 7,131, 78.5; (3227.3, -8900.3) 1,836, 24.2 |
+| `e9fc48ea2420edf5` | 12, 1,469 to 6,377 | 12, 1,379 to 5,351 | (3072.0, -8464.6) 2,221, 37.4 | (3072.0, -8464.6) 2,863, 48.0; (3249.1, -8442.7) 5,351, 41.2; (3308.2, -8428.9) 1,524, 25.3 |
+
+The row-10 sides are the same two streets 79.8 degrees apart, met at other places by the drawn
+widths; the four new sides lie in parcels of the same sizes and frontages as their blocks' others
+(1,524 to 7,131 m2, 24 to 99 m of frontage). A player sees four more parcels with one side off
+square in a town of 113 free parcels, none smaller or narrower than the parcels round it; parcel 55
+now lies within its reach (`BEHIND_LEFT`, one fewer). Nothing tuned.
+
+*Decided for review.* (1) Over the bound the press keeps the fixed radius (above); the options
+are the user's. (2) The press also copies the chunk of every store block its area meets, closed
+or of large land (round U2b copied those of closed blocks and the fixed radius's chunks): a
+touched block of large land draws its keep-empty curb there.
+
+```bash
+U1_OUT=$ARTIFACTS/u2c/rec U1_TOWNS="cut2=...;stall=..." PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY --ignored --exact nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record --nocapture
+```
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

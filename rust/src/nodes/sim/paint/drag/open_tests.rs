@@ -5,13 +5,15 @@
 //! the window rule the commit runs, is what the release commits, bit for bit, for four drags on
 //! the open town: a new stretch, one joining two zonings, an erase splitting one, and one across
 //! a cell line beside built land. The released open land holds no free parcel the preview did
-//! not show.
+//! not show. Round U2c: the press copies what the stroke's window can read, not the background.
 
 use super::tests::{Dragged, assert_preview_is_commit, gesture};
 use super::*;
+use crate::nodes::sim::core::CityTreasury;
+use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::book::open_tests::open_town;
-use crate::simulation::parcels::book::tests::zone;
+use crate::simulation::parcels::book::tests::{commit, zone};
 use crate::simulation::parcels::land_use::LandUse;
 
 const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
@@ -118,4 +120,69 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
         "the drag crosses the cell line: {xs:?}"
     );
     assert_open_preview_is_commit(&mut core, &across, "across a cell line beside built land");
+}
+
+// Round U2c's town on a flat world of 6,144 m (cell and chunk lines every 512 m from x = -3,072
+// m): a street of 400 m along z = 100 m from x = -2,900 m, its north side zoned from x = -2,850
+// to -2,780 m, and `n` streets of 200 m from x = 400 to 600 m, 350 m apart, each zoned on its
+// north side: about 3 km east of the first, past what a stroke on it can read (its zoning's box
+// grown by four cells, x up to 0) but within round U2b's fixed copy (the drag's region grown by
+// rule 7's bound and five cells, x up to about 1,210 m).
+fn background_town(n: usize) -> SimCore {
+    let mut core = SimCore {
+        treasury: CityTreasury::new(1.0e9),
+        ..SimCore::new(WorldConfig::new(6144.0, 6144.0, 40.0, 10.0))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    commit(&mut core, (-2900.0, 100.0), (-2700.0, 100.0));
+    commit(&mut core, (-2700.0, 100.0), (-2500.0, 100.0));
+    for k in 0..n {
+        let z = -2800.0 + 350.0 * k as f32;
+        commit(&mut core, (400.0, z), (600.0, z));
+        assert!(zone(&mut core, HOUSES, (420.0, z + 8.0), (580.0, z + 8.0)), "{k}");
+    }
+    assert!(zone(&mut core, HOUSES, (-2850.0, 108.0), (-2780.0, 108.0)));
+    core.adopt_pending_cell_lots();
+    core
+}
+
+/// U2c-1: the press's copy and a move's window follow the stroke and the zoning it touches, not
+/// the background: the same counts beside 1, 4 and 16 zoned streets 3 km away, and the preview
+/// is still what the release commits.
+#[test]
+fn the_press_copies_what_the_strokes_window_can_read_not_the_background() {
+    let stroke = [(-2790.0, NORTH), (-2700.0, NORTH), (-2620.0, NORTH)];
+    let (mut seen, mut fixed_entries) = (Vec::new(), Vec::new());
+    for n in [1, 4, 16] {
+        let mut core = background_town(n);
+        assert!(core.parcels.open_blocks().len() > n, "{n}: the background is zoned");
+        let (x, z) = stroke[0];
+        let press = ZoningDrag::press(&mut core, DragControl::Street, HOUSES, [
+            (x * 1000.0) as i64,
+            (z * 1000.0) as i64,
+        ])
+        .expect("the press takes the run");
+        let copied = press.copy.copied();
+        assert!(copied.by_zonings, "{n}: bounded by the zoning, {copied:?}");
+        // round U2b's fixed copy holds the background: the test tells the two apart
+        let area = press.run.as_ref().and_then(|run| run.area(crate::simulation::parcels::frontage::LINE_TOLERANCE_MM));
+        let fixed = RestCopy::of_fixed(&core.parcels, area.expect("the run's area"));
+        fixed_entries.push(fixed.expect("a copy").copied().entries);
+        let dragged = gesture(&mut core, DragControl::Street, HOUSES, &stroke);
+        assert_open_preview_is_commit(&mut core, &dragged, &format!("{n}x background"));
+        let window = dragged.preview.window.expect("the open land's window ran");
+        seen.push((
+            copied,
+            window,
+            dragged.preview.chunks.len(),
+            dragged.preview.entries.len(),
+        ));
+    }
+    assert_eq!(seen[0], seen[1], "1x and 4x background");
+    assert_eq!(seen[0], seen[2], "1x and 16x background");
+    assert!(
+        fixed_entries[0] < fixed_entries[1] && fixed_entries[1] < fixed_entries[2],
+        "the fixed copy grows with the background: {fixed_entries:?}"
+    );
 }

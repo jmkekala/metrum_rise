@@ -7,7 +7,9 @@
 //! for the record's script, and prints round U1's two probes: whether a run's parcels keep their
 //! bits when its block's frame moves, and the cost of one stroke and one road edit by counts;
 //! and round U2a's window: one stroke by the window rule, by counts and against from nothing,
-//! and `G`'s sufficiency (which asserts). Asserts nothing else.
+//! and `G`'s sufficiency (which asserts); and round U2c's counts of a road edit, a building
+//! placed, and a press and a preview move on round U2b's copy and this round's (whose cuts it
+//! asserts equal). Asserts nothing else.
 
 use super::super::packs::load_packs;
 use super::super::query;
@@ -397,12 +399,179 @@ fn window_probe(name: &str, book: &ParcelBook, step: usize) {
     );
 }
 
+// Round U2c (`docs/parcels.md` 20.32, "As built: round U2c"), by counts on the book after the
+// switch. A road edit beside the latest land-use line: the window on the cells the store marks
+// for an edit of its curb (the line's box grown by the store's reach, 122 m), with the parcels of
+// the entries in scope (those a changed curb cuts again, at most). A building placed on the first
+// free parcel of an open entry near the line: the window on the parcel's box with the parcel
+// built, and the parcels cut again (its entry's and the new blocks'); today's store blocks the parcel meets,
+// and their parcels. The press of a stroke on the line (its box grown by `T`) with the copy of
+// round U2b's fixed bound and of this round's, and one preview move erasing the line on each:
+// what each copied and cut; the two cuts must be equal (asserted).
+fn u2c_probe(name: &str, book: &ParcelBook) {
+    use crate::nodes::sim::render::paint_mask::rest::{RestCopy, line_box};
+    use crate::simulation::parcels::book::free::entry_from_nothing;
+    let lines = book.lines();
+    let store = book.store();
+    let Some(line) = (lines.iter())
+        .filter(|l| l.value.land_use().is_some())
+        .max_by_key(|l| l.id)
+    else {
+        return;
+    };
+    let built = built_polygons(book);
+    fn built_in<'a>(
+        built: &'a [Vec<Point>],
+        extra: Option<&'a Vec<Point>>,
+    ) -> impl Fn([i64; 4]) -> Vec<Vec<Point>> + 'a {
+        move |b| {
+            (built.iter().chain(extra))
+                .filter(|p| meets(box_of(p), b))
+                .cloned()
+                .collect()
+        }
+    }
+    let open = book.open_blocks();
+    let parcels_of = |keys: &[u64]| -> usize {
+        keys.iter().filter_map(|&k| book.free_block(k)).map(|e| e.cut.free as usize).sum()
+    };
+    let lb = box_of(&line.points);
+    // a road edit of the curb under the line
+    let reach = 2 * 60_500 + 1_002;
+    let world = *book.world();
+    let r = grown(lb, reach);
+    let (lo, hi) = (world.cell_of([r[0], r[1]]), world.cell_of([r[2], r[3]]));
+    let cells: Vec<(i32, i32)> =
+        (lo.0..=hi.0).flat_map(|i| (lo.1..=hi.1).map(move |j| (i, j))).collect();
+    let edit = ZonedEdit {
+        cells,
+        ..ZonedEdit::default()
+    };
+    let done = store.zoned_window(lines, &built_in(&built, None), open, &edit);
+    let c = done.counters;
+    let scope: Vec<u64> = done.drop.iter().chain(&done.keep).copied().collect();
+    eprintln!(
+        "U2C_ROAD {name}: line {}: {} cells marked; window {} cells (fall-back {}), {} cells read, {} entries in scope ({} parcels), {} blocks made ({} kept, {} new), {} dropped",
+        line.id,
+        edit.cells.len(),
+        c.window_cells,
+        c.fall_back_cells,
+        c.cells_read,
+        c.in_scope,
+        parcels_of(&scope),
+        c.made,
+        c.kept,
+        done.make.len(),
+        done.drop.len()
+    );
+    // a building placed on the first free parcel of an open entry near the line
+    let near = grown(lb, 200_000);
+    let parcel = (book.entries_meeting(near).into_iter())
+        .filter(|&k| open.get(k).is_some())
+        .find_map(|k| {
+            let entry = book.free_block(k)?;
+            let polygon = entry.free_parcels().first()?.polygon.clone();
+            Some((k, book.to_world(k, &polygon)?))
+        });
+    if let Some((home, polygon)) = parcel {
+        let pb = box_of(&polygon);
+        let edit = ZonedEdit {
+            boxes: vec![pb],
+            ..ZonedEdit::default()
+        };
+        let with = built_in(&built, Some(&polygon));
+        let done = store.zoned_window(lines, &with, open, &edit);
+        let c = done.counters;
+        // cut again: the entry holding the parcel (its built land changed) and the blocks made
+        // new, by their parcels before the building
+        let cut: usize = parcels_of(&[home])
+            + (done.make.iter())
+                .filter(|m| m.block.input.key != home)
+                .filter_map(|m| entry_from_nothing(lines, &m.block, book.built(), &world))
+                .map(|e| e.cut.free as usize)
+                .sum::<usize>();
+        // today: the store's blocks the parcel meets, cut again with it
+        let mut keys = Vec::new();
+        let mut today: Vec<&RoadBlock> = Vec::new();
+        let (lo, hi) = (world.cell_of([pb[0], pb[1]]), world.cell_of([pb[2], pb[3]]));
+        for i in lo.0..=hi.0 {
+            for j in lo.1..=hi.1 {
+                store.blocks_in_chunk((i, j), &mut keys);
+                for &k in &keys {
+                    if let Some(b) = store.block(k)
+                        && meets(world_box(b), pb)
+                        && !today.iter().any(|t| t.input.key == k)
+                    {
+                        today.push(b);
+                    }
+                }
+            }
+        }
+        let today_parcels: usize = today.iter().map(|b| free_parcels(book, b).len()).sum();
+        eprintln!(
+            "U2C_BUILT {name}: parcel at ({}, {}): window {} cells (fall-back {}), {} cells read, {} entries in scope, {} blocks made ({} kept, {} new), {} dropped; cut again: its entry and the new blocks, {cut} parcels; today {} store blocks, {today_parcels} parcels",
+            polygon[0][0],
+            polygon[0][1],
+            c.window_cells,
+            c.fall_back_cells,
+            c.cells_read,
+            c.in_scope,
+            c.made,
+            c.kept,
+            done.make.len(),
+            done.drop.len(),
+            today.len()
+        );
+    }
+    // the press and one preview move, on both copies
+    let Some(area) = line_box(&line.points) else {
+        return;
+    };
+    let erase = [(LineValue::Erase, line.points.clone())];
+    let mut cuts = Vec::new();
+    for (label, copy) in [
+        ("fixed", RestCopy::of_fixed(book, area)),
+        ("bounded", RestCopy::of(book, area)),
+    ] {
+        let Some(copy) = copy else {
+            eprintln!("U2C_PRESS {name} {label}: no block meets the area");
+            continue;
+        };
+        let k = copy.copied();
+        let plan = copy.index();
+        let cut = plan.cut(&erase);
+        let w = cut.window.unwrap_or_default();
+        eprintln!(
+            "U2C_PRESS {name} {label}: copied {} cells ({} with curb, {} with rings), {} open entries, {} chunk lists ({} parcels), {} built; by zonings {}; the move: window {} cells (fall-back {}), {} cells read, {} blocks made, {} entries touched, {} chunks drawn",
+            k.cells,
+            k.curb_cells,
+            k.ring_cells,
+            k.entries,
+            k.chunk_lists,
+            k.chunk_parcels,
+            k.built,
+            k.by_zonings,
+            w.window_cells,
+            w.fall_back_cells,
+            w.cells_read,
+            w.made,
+            cut.entries.len(),
+            cut.chunks.len()
+        );
+        cuts.push((cut.entries, (cut.chunks.into_iter()).map(|c| (c.chunk, c.parcels.points)).collect::<Vec<_>>()));
+    }
+    if let [a, b] = &cuts[..] {
+        assert!(a == b, "{name}: the two copies cut the move alike");
+    }
+}
+
 fn record_book(out: &Path, name: &str, book: &ParcelBook, step: usize) {
     let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true);
     write_rows(out, name, &rows, &summary);
     frame_probe(name, book);
     cost_probe(name, book);
     window_probe(name, book, step);
+    u2c_probe(name, book);
 }
 
 #[test]
@@ -426,6 +595,7 @@ fn zoned_blocks_record() {
         neighbour_probe(name, &core.parcels);
         cost_probe(name, &core.parcels);
         window_probe(name, &core.parcels, 1);
+        u2c_probe(name, &core.parcels);
     }
     // the grid town of the book's tests, zoned whole with houses
     let mut core = crate::simulation::parcels::book::tests::grid_city();

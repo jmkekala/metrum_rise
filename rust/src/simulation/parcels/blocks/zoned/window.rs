@@ -361,8 +361,7 @@ fn over_land(found: &Found, world: &WorldFrame) -> BTreeMap<Cell, Vec<Vec<Point>
     out
 }
 
-/// Test only: the boxes of `E'` for `edit`, world millimetres.
-#[cfg(test)]
+/// The boxes of `E'` for `edit`, world millimetres.
 pub(super) fn region_boxes(reads: &Reads, edit: &ZonedEdit) -> Vec<[i64; 4]> {
     Region::of(edit, &[], reads).boxes
 }
@@ -757,6 +756,32 @@ impl OpenBlocks {
             Held::Block(key) => (self.blocks[&key].class, self.blocks[&key].zoning),
             Held::Defect(n) => (self.defects[&n].class, self.defects[&n].zoning),
         }
+    }
+
+    /// The box holding `region` (world millimetres) and the zoning of every whole entry whose
+    /// zoning's box meets it; `None` when an entry or defect that is not whole (rule 7's
+    /// fall-back) is listed in a world cell within one of those `region` touches. The zoning
+    /// tool's press bounds its copy by it (section 20.32, "As built: round U2c"): every part an
+    /// edit in `region` can make lies in this box. `O(c log B + k)` for the `c` cells and the
+    /// `k` entries listed there.
+    pub fn whole_reach(&self, region: [i64; 4]) -> Option<[i64; 4]> {
+        let cells = grown_cells(&cells_of(&self.world, region, 0).collect(), 1);
+        let mut reach = region;
+        for held in self.listed(&cells) {
+            let (class, b) = self.class_of(held);
+            if class != ZonedClass::Whole {
+                return None;
+            }
+            if meets(&b, region) {
+                reach = [
+                    reach[0].min(b[0]),
+                    reach[1].min(b[1]),
+                    reach[2].max(b[2]),
+                    reach[3].max(b[3]),
+                ];
+            }
+        }
+        Some(reach)
     }
 
     // Whether a parted entry is listed in one of `cells`.
