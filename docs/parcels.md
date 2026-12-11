@@ -19942,7 +19942,11 @@ four gates drafted again (no `keep` import files), `metrum-asset check` clean on
 archive `$ARTIFACTS/g2/archive/kuopio-0.3.5.metrum.zip` (145,612,332 bytes, 761 entries, SHA-256
 `cd504c3765144c307db65e5c04b1cb2e26f827acc2b29c9adb4b9d345a9e4d45`), differing from 0.3.4's
 only in the ten tiers, `checksums.sha256` and `pack.toml`'s version. Import: Options > Mods >
-Import pack, choose the archive.
+Import pack, choose the archive. Checked (this branch's debug library, throwaway profiles):
+`lot_fence_test`, `yard_props_test`, `parcel_paint_notice_test`, `asset_pack_export_test` and
+`pack_import_test` headless and `lot_fence_coverage_test` in gamescope headless pass, no `SCRIPT
+ERROR`; two stills of a machinery factory's 6 m gate with the pack copy 0.3.5 (`$ARTIFACTS/g2/stills/gate/`,
+`stills shoot --untimed`), its parked leaf about 4 m (tier 0) and 15 m (tier 2) from its pivot.
 
 ### 21.33 As built: round P13x
 
