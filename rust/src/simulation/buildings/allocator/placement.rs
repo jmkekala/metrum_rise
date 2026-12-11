@@ -1754,6 +1754,10 @@ impl BuildingAllocator {
         terrain: &TerrainSystem,
         read: &mut Option<NeighbourRead>,
     ) -> Result<(), DemandSpawnPlacementRejection> {
+        #[cfg(test)]
+        if self.site_refused_at(placement.center_2d) {
+            return Err(DemandSpawnPlacementRejection::WallsOnRoad);
+        }
         if self.placement_walls_meet_roads(placement, road_surface) {
             return Err(DemandSpawnPlacementRejection::WallsOnRoad);
         }

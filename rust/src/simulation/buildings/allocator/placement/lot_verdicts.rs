@@ -190,11 +190,13 @@ impl BuildingAllocator {
                 });
                 continue;
             }
-            let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use)).map(|n| n.rect());
-            let plot = need.and_then(|need| parcel_slot::free_land_plot(book, key, &need, scratch));
+            let need = entry.and_then(|e| parcel_slot::parcel_need(e, land_use));
+            let plot = (need.as_ref())
+                .and_then(|need| parcel_slot::free_land_plot(book, key, need, scratch));
             let block = plot.as_ref().and_then(|p| book.store().block(p.block));
             let (Some(plot), Some(block)) = (plot, block) else {
                 if let Some(causes) = causes.as_deref_mut() {
+                    let need = need.as_ref();
                     causes.push(LotCause::no_plot(book, key, &asset, land_use, need, scratch));
                 }
                 rows.push(LotVerdict {
@@ -219,7 +221,7 @@ impl BuildingAllocator {
             if let Some(causes) = causes.as_deref_mut() {
                 let refusal = slot.as_ref().err().copied();
                 let generated = parcel_slot::has_recipe(land_use);
-                let plot = (&plot, need, generated);
+                let plot = (&plot, need.map(|n| n.rect()), generated);
                 causes.push(LotCause::on_plot(book, key, &asset, plot, refusal, scratch));
             }
             rows.push(LotVerdict {

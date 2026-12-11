@@ -13,7 +13,7 @@ use super::{Candidate, PlotRequest, pick_plot};
 use crate::simulation::parcels::box_split::{BoxSplit, TreeNode};
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::geom::{inside_land, is_simple, polygons_overlap, twice_area};
-use crate::simulation::parcels::rect::{RectScratch, rect_fit};
+use crate::simulation::parcels::rect::{RectRule, RectScratch};
 use crate::simulation::parcels::types::Block;
 
 /// Buffers of the tests of a tree node, kept by the caller so that a run of them allocates
@@ -32,28 +32,22 @@ pub fn is_free_piece(node: &TreeNode) -> bool {
 }
 
 /// Whether a rectangle of `width` by `depth` millimetres fits in a tree node at its street
-/// frontage (`docs/parcels.md` section 6). The frontage is found by geometry against the
-/// block's street edges, as the checker finds a parcel's: the node's own edge tags are not
-/// read, so the answer is the one a built parcel of this polygon would get.
+/// frontage by `rule` (`docs/parcels.md` section 6; a building's pick asks the test of its
+/// placement, round NP2). The frontage is found by geometry against the block's street edges,
+/// as the checker finds a parcel's: the node's own edge tags are not read, so the answer is the
+/// one a built parcel of this polygon would get.
 ///
 /// `O(n s + f n log n)` for `n` vertices, `s` street edges of the block near the node and `f`
 /// frontage edges. No allocation once `scratch` has grown.
 pub fn rect_fits_node(
     block: &Block,
     node: &TreeNode,
-    width: i64,
-    depth: i64,
+    (width, depth): (i64, i64),
+    rule: RectRule,
     scratch: &mut TreeScratch,
 ) -> bool {
     frontage_flags(block, &node.polygon, &mut scratch.front);
-    rect_fit(
-        &node.polygon,
-        &scratch.front,
-        width,
-        depth,
-        &mut scratch.rect,
-    )
-    .is_some()
+    rule.fits(&node.polygon, &scratch.front, width, depth, &mut scratch.rect)
 }
 
 /// The exact tests of a node above leaf height before it may become a built parcel: a simple
@@ -80,7 +74,7 @@ pub fn node_is_sound(block: &Block, node: &TreeNode) -> bool {
 // Whether a building asking for `width` by `depth` may take this node.
 fn may_take(block: &Block, node: &TreeNode, width: i64, depth: i64, s: &mut TreeScratch) -> bool {
     is_free_piece(node)
-        && rect_fits_node(block, node, width, depth, s)
+        && rect_fits_node(block, node, (width, depth), RectRule::Street, s)
         && (node.height == 0 || node_is_sound(block, node))
 }
 
@@ -153,7 +147,8 @@ pub fn pick_node(
     let (width, depth) = (request.rect_width, request.rect_depth);
     pieces.clear();
     for (i, node) in split.tree.iter().enumerate() {
-        if is_free_piece(node) && rect_fits_node(block, node, width, depth, scratch) {
+        if is_free_piece(node) && rect_fits_node(block, node, (width, depth), request.rule, scratch)
+        {
             pieces.push(i as u32);
         }
     }

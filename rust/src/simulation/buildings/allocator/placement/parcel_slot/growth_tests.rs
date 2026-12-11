@@ -876,3 +876,59 @@ fn landing_lot_asks_on_the_benchmark_city() {
         );
     }
 }
+
+/// The record of `PARCEL-35` round NP2 (`docs/parcels.md` 19.21, the next joined plot), by
+/// counters, no timing: on the grid town (`painted_town`) and on the 30k benchmark city with
+/// every block painted industrial low (`scan_record`'s setup), the site solves of the hour's scan
+/// and of the next one on the same land, the candidates offered on free land, and the free-land
+/// rows of the lot query that stand, each written to `$NP2_ROWS` (`label parcel asset verdict`)
+/// when set. Run by hand on the branch point and the branch:
+/// `NP2_ROWS=$ARTIFACTS/rows.txt $TEST_BINARY ...next_plot_record --exact --ignored --nocapture`.
+#[test]
+#[ignore = "record of PARCEL-35 round NP2"]
+fn next_plot_record() {
+    use std::io::Write;
+    let mut out = std::env::var("NP2_ROWS")
+        .ok()
+        .map(|path| std::fs::File::create(path).expect("the rows' file"));
+    let mut report = |label: &str, core: &mut SimCore| {
+        let solves = core.allocator.site_feasibility_solve_count();
+        let found = scan(core);
+        let first = core.allocator.site_feasibility_solve_count() - solves;
+        let solves = core.allocator.site_feasibility_solve_count();
+        let again = scan(core);
+        let next = core.allocator.site_feasibility_solve_count() - solves;
+        let on_free = |c: &Vec<crate::simulation::economy::demand::DemandSpawnCandidate>| {
+            (c.iter()).filter(|c| matches!(c.action.parcel_id.kind(), LandKind::Free(_))).count()
+        };
+        let offered = [&found.residential, &found.commercial, &found.industrial].map(on_free);
+        let offered_again = [&again.residential, &again.commercial, &again.industrial].map(on_free);
+        let catalog = core.demand.shared_runtime_catalog();
+        let env = BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+            parcels: Some(&core.parcels),
+        };
+        let rows = (core.allocator).lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        let free: Vec<_> = (rows.iter())
+            .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
+            .collect();
+        let standing = free.iter().filter(|r| r.refusal.is_none()).count();
+        if let Some(out) = out.as_mut() {
+            for r in &free {
+                let verdict = r.refusal.as_deref().unwrap_or("ok");
+                writeln!(out, "{label} {} {} {verdict}", r.parcel, r.asset).expect("a row written");
+            }
+        }
+        eprintln!(
+            "NP2R {label}: site solves, first scan {first}, next scan {next}; candidates on free \
+             land (r, c, i) {offered:?}, next scan {offered_again:?}; free-land rows {}, \
+             standing {standing}",
+            free.len()
+        );
+    };
+    let mut town = painted_town();
+    report("grid_town", &mut town);
+    let mut city = scan_record(LandUse::IndustrialLow, ZoneType::Industrial, "NP2");
+    report("city_industry", &mut city);
+}

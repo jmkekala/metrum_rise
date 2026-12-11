@@ -23,6 +23,7 @@ pub mod tree;
 pub mod union;
 
 use super::hash::mix;
+use super::rect::RectRule;
 
 pub use sites::{StripPlot, StripSite, StripSites, pick_strip_plot, strip_sites};
 pub use tree::{TreeScratch, free_pieces, joined_nodes, pick_node};
@@ -30,9 +31,9 @@ pub use union::{UnionScratch, union_of};
 
 /// What a building asks of a plot.
 ///
-/// The smallest thing that makes a pick stable: the wanted rectangle, the wanted area and a
-/// key of the caller's. Two requests with the same four values get the same plot from the same
-/// cut.
+/// The smallest thing that makes a pick stable: the wanted rectangle, the wanted area, a key of
+/// the caller's and the rectangle's test. Two requests with the same values get the same plot
+/// from the same cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlotRequest {
     /// Width of the wanted building rectangle, along the street, in millimetres.
@@ -46,16 +47,20 @@ pub struct PlotRequest {
     /// pieces of equal area, so that equal requests of different callers do not all go for the
     /// same piece.
     pub key: u64,
+    /// The test the rectangle must pass in a box-split piece: the one the building's placement
+    /// uses (round NP2). The strips' groups keep their own tests (section 10.2).
+    pub rule: RectRule,
 }
 
 impl PlotRequest {
-    /// A request for a rectangle and no area beyond it.
+    /// A request for a rectangle and no area beyond it, tested at the street (`rect_fit`).
     pub const fn for_rect(rect_width: i64, rect_depth: i64, key: u64) -> PlotRequest {
         PlotRequest {
             rect_width,
             rect_depth,
             area: rect_width * rect_depth,
             key,
+            rule: RectRule::Street,
         }
     }
 }

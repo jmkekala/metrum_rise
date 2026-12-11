@@ -258,7 +258,8 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
         .map(|j| {
             json!({"block": j.block, "land_use": super::stage::land_use_name(j.land_use),
                 "asset": j.asset, "want_mm": j.want_mm, "key": j.key, "parcels": j.parcels,
-                "fits": j.fits, "sound": j.sound, "picked": j.picked, "step": j.step,
+                "fits": j.fits, "sound": j.sound, "picked": j.picked, "order": j.order,
+                "name": j.name, "offered": j.offered, "step": j.step,
                 "verdict": j.refusal.clone().unwrap_or_else(|| "ok".into()),
                 "fit": fit_numbers(&j.fit)})
         })

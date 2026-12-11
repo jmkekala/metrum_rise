@@ -47,7 +47,7 @@ use crate::simulation::parcels::plot::{
 };
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
-use crate::simulation::parcels::rect::RectScratch;
+use crate::simulation::parcels::rect::{RectRule, RectScratch};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
@@ -61,6 +61,8 @@ mod growth_tests;
 mod industry_tests;
 #[cfg(test)]
 mod lot_tests;
+#[cfg(test)]
+mod next_plot_tests;
 #[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
@@ -424,6 +426,16 @@ impl ParcelNeed<'_> {
         match self {
             ParcelNeed::Authored(need) => *need,
             ParcelNeed::Generated(plots) => plots.need(),
+        }
+    }
+
+    /// The fit its placement stands the rectangle by, which a plot picked for it is tested
+    /// with (round NP2): `rect_fit_room` for a generated plot (`AssetPlots::plot_on`), `rect_fit`
+    /// for an authored site (`place_site`). O(1).
+    pub(crate) fn rule(&self) -> RectRule {
+        match self {
+            ParcelNeed::Authored(_) => RectRule::Street,
+            ParcelNeed::Generated(_) => RectRule::OneStreet,
         }
     }
 

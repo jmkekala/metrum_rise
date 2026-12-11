@@ -8,6 +8,7 @@
 //! write no line (F2-3); the same cache whatever the adoptions and the workers (W2-6); its cost
 //! by counters in towns of three lengths (F2-5); and the release record on the benchmark city.
 
+use crate::simulation::parcels::rect::RectRule;
 use super::free::{FreeBlock, check_free};
 use super::*;
 use crate::nodes::sim::core::{CityTreasury, RoadCommitRequest, SimCore};
@@ -599,6 +600,7 @@ fn joined_plots_come_from_their_own_cut_in_a_block_of_two() {
                 rect_depth: 30_000,
                 area: 1_400_000_000,
                 key: 7,
+                rule: RectRule::Street,
             },
         ),
         (
@@ -608,6 +610,7 @@ fn joined_plots_come_from_their_own_cut_in_a_block_of_two() {
                 rect_depth: 15_000,
                 area: 500_000_000,
                 key: 3,
+                rule: RectRule::Street,
             },
         ),
     ] {

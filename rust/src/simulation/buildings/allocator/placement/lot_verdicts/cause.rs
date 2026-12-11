@@ -10,12 +10,14 @@
 //! - `recipe`: its land use's recipe refuses the asset on every parcel.
 //! - `need`: the asset has no need on the land use.
 //! - `alone_no_pick`, `alone_pick_elsewhere` (the query's `noplot`): the wanted rectangle fits
-//!   the parcel alone nowhere at its frontage (`rect_fit`, `docs/parcels.md` section 6), and the
-//!   one plot the picking rule gives the need in the block (section 10) is none, or another
-//!   parcel or a joined plot that begins at another parcel ([`LotCause::pick`]).
+//!   the parcel alone nowhere at its frontage by its placement's fit (`docs/parcels.md` section
+//!   6; a generated plot's along one street, round NP2), and the parcel names no plot of the
+//!   block's order for the need (section 10.1): the order is empty, or its first plot
+//!   ([`LotCause::pick`]) and every other is named by another parcel.
 //! - `one_street`, `fit` (`NoFit`): the rectangle fits the plot by `rect_fit`, but a generated
 //!   plot's own fit along one street (`rect_fit_room`, round P13u) finds no place; `fit` is the
-//!   same refusal of an authored need.
+//!   same refusal of an authored need. Since round NP2 a plot is picked by the placement's fit,
+//!   so this is the strips' group, whose tests are their own (section 10.2).
 //! - `street`, `sidewalk`, `overlap`, `driveway`, `site`, `asset`: the placement's later
 //!   checks, as its refusal names them.
 
@@ -154,8 +156,8 @@ pub(crate) struct LotCause {
     pub(crate) step: &'static str,
     /// The wanted rectangle `[W, D]`, millimetres; zeros without a need.
     pub(crate) want_mm: [i64; 2],
-    /// For the steps `alone_*`: the plot the picking rule gives the need in the block now, by
-    /// its parcels' keys; `None` when nothing will do.
+    /// For the steps `alone_*`: the first plot of the block's order for the need now, by its
+    /// parcels' keys; `None` when nothing will do.
     pub(crate) pick: Option<Vec<u64>>,
     /// What the plot offers, for a step that is a fit's.
     pub(crate) fit: Option<FitNumbers>,
@@ -200,19 +202,20 @@ impl LotCause {
     }
 
     /// The cause of a `noplot`: `need` takes no plot from the free land `key` (zoned
-    /// `land_use`). The parcel alone with what it offers, and the block's pick for the need.
-    /// One `plot_for` and the fit numbers.
+    /// `land_use`). The parcel alone with what it offers, and the first plot of the block's
+    /// order for the need. One `plot_for` and the fit numbers.
     pub(crate) fn no_plot(
         book: &ParcelBook,
         key: u64,
         asset: &str,
         land_use: LandUse,
-        need: Option<PlotNeed>,
+        need: Option<&parcel_slot::ParcelNeed<'_>>,
         scratch: &mut RectScratch,
     ) -> LotCause {
-        let Some(need) = need else {
+        let Some(placed) = need else {
             return LotCause::unplaced(key, asset, "need");
         };
+        let need = placed.rect();
         let mut cause = LotCause::unplaced(key, asset, "alone_no_pick");
         cause.want_mm = [need.width, need.depth];
         let (Some(found), Some(alone)) = (book.free_parcel(key), book.free_parcel_to_build(key))
@@ -221,7 +224,7 @@ impl LotCause {
         };
         let want = (need.width, need.depth);
         cause.fit = Some(FitNumbers::of(&alone.polygon, &alone.front, want, scratch));
-        let request = parcel_slot::joined_request(&need, found.block);
+        let request = parcel_slot::joined_request(placed, found.block);
         if let Some(pick) = book.plot_for(found.block, &request, land_use) {
             cause.step = "alone_pick_elsewhere";
             cause.pick = Some(keys_of(book, found.block, &pick.parcels));
@@ -243,10 +246,15 @@ impl LotCause {
         let want = need.map_or((0, 0), |need| (need.width, need.depth));
         let fit = matches!(refusal, Some(ParcelSlotRejection::NoFit))
             .then(|| FitNumbers::of(&plot.polygon, &plot.front, want, scratch));
+        // the row's parcel (the plot's name) first, the rest in the cut's order
+        let mut parcels = keys_of(book, plot.block, &plot.parcels);
+        if let Some(at) = parcels.iter().position(|&p| p == key) {
+            parcels[..=at].rotate_right(1);
+        }
         LotCause {
             parcel: key,
             asset: asset.to_owned(),
-            parcels: keys_of(book, plot.block, &plot.parcels),
+            parcels,
             step: refusal.map_or("", |refusal| step_of(refusal, generated)),
             want_mm: [want.0, want.1],
             pick: None,
@@ -271,13 +279,25 @@ pub(crate) struct JoinVerdict {
     pub(crate) key: u64,
     /// Its free parcels by key, in the cut's order.
     pub(crate) parcels: Vec<u64>,
-    /// Whether the wanted rectangle fits it by the join's own test (`JoinedPiece::fits`).
+    /// Whether the wanted rectangle fits it by the placement's fit (`JoinedPiece::fits`).
     pub(crate) fits: bool,
     /// Whether it passes the output's exact tests (`JoinedPiece::sound`).
     pub(crate) sound: bool,
-    /// Whether the picking rule gives the need this plot now: the one plot growth asks the
-    /// block for, for an asset whose need fits no single free parcel of it.
+    /// Whether the picking rule gives the need this plot now: the first of the block's order
+    /// (`ParcelBook::plot_order`), the one growth asks first for an asset whose need fits no
+    /// single free parcel of it.
     pub(crate) picked: bool,
+    /// Its place in the block's order for the need (round NP2), from 0; `None` when it is not
+    /// in the order (too small, no fit, or unsound).
+    pub(crate) order: Option<u32>,
+    /// The free key of the parcel that names it in the order (`OrderedPlot::name`): the land
+    /// growth offers it as; `None` when it is in no order or no parcel names it.
+    pub(crate) name: Option<u64>,
+    /// Whether growth offers the asset this plot (round NP2): the first plot of the order with a
+    /// name on which the asset stands, when the need fits no single free parcel of the block's
+    /// land use alone. Its name's parcel may still hold a candidate of its own (one parcel is
+    /// taken when one will do), which the query does not read.
+    pub(crate) offered: bool,
     /// The placement's verdict on it, were it picked: `None` when the asset stands, else the
     /// refusal by name; `norect` where the rectangle does not fit, `unsound` where the tests
     /// fail, and nothing is placed.
@@ -328,14 +348,21 @@ impl BuildingAllocator {
                     let asset = &candidate.qualified_id;
                     let need = (self.registry.get(asset))
                         .filter(|_| candidate.params.corner_side.is_none())
-                        .and_then(|e| parcel_slot::parcel_need(e, land_use))
-                        .map(|need| need.rect());
-                    let Some(need) = need else {
+                        .and_then(|e| parcel_slot::parcel_need(e, land_use));
+                    let Some(placed) = need else {
                         continue;
                     };
+                    let need = placed.rect();
                     let want = (need.width, need.depth);
-                    let request = parcel_slot::joined_request(&need, block_key);
+                    let request = parcel_slot::joined_request(&placed, block_key);
                     let picked = book.plot_for(block_key, &request, land_use).map(|p| p.key);
+                    // the block's order for the need: each plot's key and name
+                    let order: Vec<(u64, Option<u32>)> = (book.plot_order(block_key, &request, land_use))
+                        .into_iter()
+                        .flatten()
+                        .map(|o| (o.plot.key, o.name))
+                        .collect();
+                    let first = out.len();
                     for piece in book.joined_pieces(block_key, &request, land_use) {
                         let Some(plot) = book.plot_to_build(block_key, &piece.plot, land_use)
                         else {
@@ -361,6 +388,9 @@ impl BuildingAllocator {
                                 None => (None, ""),
                             }
                         };
+                        let at = order.iter().position(|o| o.0 == piece.plot.key);
+                        let name = at.and_then(|at| order[at].1);
+                        let name = name.and_then(|i| keys_of(book, block_key, &[i]).first().copied());
                         out.push(JoinVerdict {
                             block: block_key,
                             land_use,
@@ -371,10 +401,34 @@ impl BuildingAllocator {
                             fits: piece.fits,
                             sound: piece.sound,
                             picked: picked == Some(piece.plot.key),
+                            order: at.map(|at| at as u32),
+                            name,
+                            offered: false,
                             refusal,
                             step,
                             fit: FitNumbers::of(&plot.polygon, &plot.front, want, &mut scratch),
                         });
+                    }
+                    // the first of the order with a name that stands is offered, unless the
+                    // need fits a single free parcel of the land use alone: growth then asks no
+                    // joined plot for it (19.21, step 1)
+                    let alone = (entry.keys.iter().enumerate()).any(|(i, &free_key)| {
+                        free[i] == Some(land_use)
+                            && book.free_parcel_to_build(free_key).is_some_and(|single| {
+                                (placed.rule()).fits(
+                                    &single.polygon,
+                                    &single.front,
+                                    need.width,
+                                    need.depth,
+                                    &mut scratch,
+                                )
+                            })
+                    });
+                    let offered = (out[first..].iter_mut())
+                        .filter(|j| j.order.is_some() && j.name.is_some() && j.refusal.is_none())
+                        .min_by_key(|j| j.order);
+                    if let Some(join) = offered.filter(|_| !alone) {
+                        join.offered = true;
                     }
                 }
             }
@@ -412,7 +466,8 @@ mod tests {
     /// A parcel round an inside street corner, each leg 30 m: the fit at the street stands a
     /// rectangle 40 m wide across the corner, on the run's chord; a generated plot's fit along
     /// one street holds no more than a leg. The numbers show the two tests apart: a need between
-    /// them passes the pick's test (`rect_fit`) and is refused at the placement (`NoFit`).
+    /// them passed the pick's test (`rect_fit`) and was refused at the placement (`NoFit`) until
+    /// round NP2 asked a generated plot's pick the placement's own fit.
     #[test]
     fn the_numbers_part_the_two_fits_at_a_street_corner() {
         let polygon = [
@@ -437,8 +492,8 @@ mod tests {
     /// On the painted town (blocks of houses, row houses, shops and industry): the causes are
     /// the free-land rows' in order, the verdicts unchanged; a `noplot` is a need that fits its
     /// parcel alone nowhere, with what the parcel offers below the want; a candidate that stands
-    /// names its plot; and the joined plot a row stands on is the block's picked one, sound and
-    /// holding the rectangle.
+    /// names its plot; and the joined plot a row stands on is the one its parcel names in the
+    /// block's order (round NP2), the picked one first, sound and holding the rectangle.
     #[test]
     fn a_refused_candidate_carries_its_step_and_its_numbers() {
         let mut core = painted_town();
@@ -471,7 +526,15 @@ mod tests {
                     assert!(cause.step.starts_with("alone_"), "{cause:?}");
                     let fit = cause.fit.as_ref().expect("a noplot's numbers");
                     let [w, d] = cause.want_mm;
-                    assert!(fit.widest_mm < w && fit.deepest_mm < d, "{cause:?}");
+                    // the parcel alone fails the placement's fit: a generated plot's along one
+                    // street (round NP2), an authored site's at the street
+                    let land_use = core.parcels.free_parcel(row.parcel).and_then(|f| f.land_use);
+                    let (widest, deepest) = if land_use.is_some_and(parcel_slot::has_recipe) {
+                        (fit.street_widest_mm, fit.street_deepest_mm)
+                    } else {
+                        (fit.widest_mm, fit.deepest_mm)
+                    };
+                    assert!(widest < w && deepest < d, "{cause:?}");
                     assert!(fit.street_widest_mm <= fit.widest_mm, "{cause:?}");
                     assert_eq!(cause.pick.is_some(), cause.step == "alone_pick_elsewhere");
                     let begins_here =
@@ -491,15 +554,28 @@ mod tests {
         for join in &joins {
             assert!(join.parcels.len() > 1, "{join:?}");
             assert!(!join.picked || (join.fits && join.sound), "{join:?}");
-            assert_eq!(join.fits, join.fit.widest_mm >= join.want_mm[0], "{join:?}");
+            // the placement's fit (round NP2): a generated plot's along one street
+            let widest = if parcel_slot::has_recipe(join.land_use) {
+                join.fit.street_widest_mm
+            } else {
+                join.fit.widest_mm
+            };
+            assert_eq!(join.fits, widest >= join.want_mm[0], "{join:?}");
+            assert_eq!(join.picked, join.order == Some(0), "{join:?}");
         }
-        // a row on a joined plot stands on its block's picked plot for its asset
+        // a row on a joined plot stands on the plot its parcel names in the block's order for
+        // its asset (round NP2), with that plot's verdict
         for (row, cause) in free.iter().zip(&causes) {
             if cause.parcels.len() > 1 {
-                let picked = (joins.iter())
-                    .find(|j| j.picked && j.asset == row.asset && j.parcels == cause.parcels);
-                let picked = picked.unwrap_or_else(|| panic!("{cause:?}"));
-                assert_eq!(picked.refusal, row.refusal);
+                let mut parcels = cause.parcels.clone();
+                parcels.sort_unstable();
+                let named = (joins.iter()).find(|j| {
+                    let mut theirs = j.parcels.clone();
+                    theirs.sort_unstable();
+                    j.asset == row.asset && j.name == Some(row.parcel) && theirs == parcels
+                });
+                let named = named.unwrap_or_else(|| panic!("{cause:?}"));
+                assert_eq!(named.refusal, row.refusal);
             }
         }
     }

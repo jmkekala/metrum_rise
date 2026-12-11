@@ -32,6 +32,37 @@ const DEAD_END_EDGE_MM: i128 = 1_000;
 // 53.13 degrees always turns.
 const STRAIGHT_RUN: i128 = 2;
 
+/// Which of the two tests at the street a building rectangle is tried with: the one its
+/// placement uses (`docs/parcels.md` section 10.1, round NP2), so a plot picked for a building
+/// is one it can stand on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RectRule {
+    /// [`rect_fit`]: the split's test and an authored site's placement.
+    #[default]
+    Street,
+    /// [`rect_fit_room`]: a generated plot's placement, along one street.
+    OneStreet,
+}
+
+impl RectRule {
+    /// Whether a rectangle `w` by `d` millimetres fits `polygon` at its frontage `front` by
+    /// this rule. The cost of the one fit.
+    pub fn fits(
+        self,
+        polygon: &[Point],
+        front: &[bool],
+        w: i64,
+        d: i64,
+        scratch: &mut RectScratch,
+    ) -> bool {
+        let frames = match self {
+            RectRule::Street => Frames::Run,
+            RectRule::OneStreet => Frames::OneStreet,
+        };
+        fit_at_street(polygon, front, (w, d), frames, scratch).is_some()
+    }
+}
+
 // Which frames a frontage run offers (`docs/parcels.md` section 6).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Frames {
