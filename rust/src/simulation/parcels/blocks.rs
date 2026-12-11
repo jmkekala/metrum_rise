@@ -33,6 +33,7 @@
 pub mod bench;
 mod chains;
 mod closed;
+mod corner;
 mod curb;
 mod holes;
 mod keys;

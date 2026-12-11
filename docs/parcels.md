@@ -771,6 +771,45 @@ vertices inside a 512 m window.
    in no block. A shape whose every edge runs along a world axis (the apron of a street on an
    axis) is taken out as it is: a crossing with such an edge is exact across it.
 
+   **The corner's land (round CL2, the user's decision of 2026-12-11, decision 51).** The rule
+   above gives the cell across the line the land of a street corner's band that pokes past the
+   line where the crossing street's aprons reach it too, so the corner's block was notched and
+   its corner parcel short (`PARCEL-37`). A *corner across a line* is a street side `X` whose
+   run in `Q` begins or ends at a street corner (one or more curb return edges between it and a
+   street side `C`, all on one stretch of `Q`'s curb) and that runs over a line of `Q` into the
+   edge-adjacent cell `N` (it leaves `Q` there, or comes from `N`). The corner's shapes `K` are
+   the shapes of step 2 of `C`'s run and of the curb return in `Q`, and `C`'s edge at the corner
+   produced through it by the apron's depth (the strip a curb return beside a land edge is cut
+   to). The **corner's land** is the union, over each shape of `K` and each apron of `X`'s run in
+   `N`, of their common part within the band of `N` that lies within the apron's depth of the
+   line: each such part convex, its crossings found exactly in rationals and rounded to the
+   nearest lattice point (`blocks/corner.rs`, `convex_meet`). With it go the parts within `Q` of
+   `X`'s aprons in `N` whose box meets `K`'s: where `X` crosses askew such an apron leans back
+   over the line (decision 41's wedge, the 3 mm jog of round CL1 at the user's corner), and that
+   land, the far cell's before, would be an island in the corner's block. It goes to `Q`,
+   **unless another street reaches it**: when the convex hull of any shape of any cell but `Q`
+   that is not of `X`'s run in `N`, or the land of another cell's corner, shares area with the
+   corner's land widened by 4 mm within the cell that land lies in, the corner gives nothing
+   (all of it) and the rule above decides as before. Touching is not sharing. Every cell that
+   reads `Q`, `N` and the cells round them reads the same curb, so finds the same corners, land
+   and answer; nothing is stored. `Q` adds the land to its land in `N` and in itself, and takes
+   out `X`'s aprons beside it (those whose box meets `K`'s) cut by `K` in an overlay of their
+   own, widened by 3 mm; `N` takes the corner's land out of its own in both cells widened by
+   4 mm (as it is where it is exact and along the axes). So
+   `Q`'s block reaches at most 1.42 mm past the exact land and `N`'s stays at least 2.79 mm
+   outside it: no overlap, and a seam of at most 7.8 mm (0 along the axes) in no block. The
+   crossing side's end is on the corner land's edge; it keeps the line's key (below, *Sides and
+   keys*) and the curb's passes beyond the line stay `N`'s.
+
+   *What it does not do.* The land of `X`'s aprons in `N` that `K` does not reach stays `N`'s:
+   where `C` is shorter than the reach the corner's land is shallow and `N`'s block wraps
+   behind it (the town of 2026-12-09, worked example 9). A corner whose land another street
+   reaches, the street `C` itself from a third cell included, stays as before (example 8's
+   askew four-cell case). A line that crosses a side away from a corner is untouched: there an
+   askew crossing still leaves decision 41's wedge, and where another street's apron ends
+   square near it a jog of a few millimetres (at most the 2 mm seam and the overlay's rounding,
+   about 2.7 mm) can still stand in the outline; see 20.31.
+
    **Road land and closed blocks, in a cell `C`** (`Q` itself and each `N` the land of `Q`
    reaches into), as built in round B4b: two calls of the integer overlay on the millimetre lattice, in coordinates
    counted from `Q`'s corner: the land of `Q`'s aprons with `C`'s rectangle in common, then that
@@ -861,13 +900,17 @@ aprons give it land. A part's outline can run along a street edge of the curb of
 it: a street along the cell's line, whose curb edge belongs to the cell that begins there,
 facing land that the part's own streets reach as well, which the cell it lies in keeps. That
 side's ends are found as any other's: at a node, or on one of this cell's lines, with this
-cell's number along the line in the key.
+cell's number along the line in the key. Since round CL2 a side that crosses a line at a street
+corner whose land the corner's block takes (step 3) ends on the corner land's edge, past the
+line; its end is read at the side's crossing of the line, so it keeps the line's key, and the
+next cell's side begins at the same edge with the key of the same line.
 
 **Worked examples.** Metres; `x` east, `y` is world z; a two-lane road with 1.5 m sidewalks,
 whose chains run 5 m from its centre line (`rust/src/config.rs` `LANE_WIDTH`,
-`SIDEWALK_WIDTH`); cell lines at multiples of 512. All seven are tests with these coordinates
-(`parcels/blocks/tests/large.rs`; examples 1, 2 and 7 exactly as written, 3 and 4 moved into
-the first cell, 5 and 6 on a corner of four cells).
+`SIDEWALK_WIDTH`); cell lines at multiples of 512. Examples 1 to 8 are tests with these
+coordinates (`parcels/blocks/tests/large.rs`; examples 1, 2, 7 and 8 exactly as written, 3 and 4
+moved into the first cell, 5 and 6 on a corner of four cells); example 9 is the town of
+2026-12-09 (`frontage/tests/turns.rs`).
 
 1. *A lone road* from (100, 200) to (400, 200). Its chains are `y = 205` and `y = 195`; rows,
    the road ends' 1 m arm runs and the span are in one line and thin to two vertices each. Two
@@ -928,6 +971,31 @@ the first cell, 5 and 6 on a corner of four cells).
    445 to 505.5 lies in cell (0, 0) within reach of its own street and is cell (0, 0)'s block;
    the land from there to the first road's curb is cell (1, 0)'s. The two meet on `x = 505.5`
    exactly: a seam along a world axis needs no widening (step 3).
+8. *A street corner beside a cell line (round CL2).* A road from (451, 100) to (451, 700) and
+   one from (200, 400) to (800, 400), crossing at (451, 400), 61 m west of the line `x = 512`.
+   The north-south road's east curb `x = 456` lays its band to `x = 516.5`; the east-west
+   road's curbs `y = 405` and `y = 395` cross the line, and their aprons in cell (1, 0) reach
+   the band's last 4.5 m. Before round CL2 that land, `x` 512 to 516.5 and `y` 405 to 465.5
+   (and 334.5 to 395), was cell (1, 0)'s, a notch of 4.5 by 60.5 m in each corner block of cell
+   (0, 0). Now both corner blocks reach `x = 516.5`, the blocks of cell (1, 0) begin there,
+   the seam is exact (along an axis), and the two crossing sides end at `x = 516.5` with the
+   keys of the line `x = 512`. The same cross at (451, 451), 61 m from two lines: each
+   crossing road's corner land goes to cell (0, 0). With the east-west road askew, from
+   (800, 955) through (963, 963) to (1200, 975) beside the corner of four cells at
+   (1024, 1024): the corner across `x = 1024` takes its land; the corner across `y = 1024`
+   gives way, because the askew road's own apron from cell (2, 1) leans 3 m over `x = 1024`
+   into that land (`blocks/tests/store.rs`, drawn and bulldozed with the store equal to
+   blocks from nothing after each edit).
+9. *The user's corner (2026-12-11), in round numbers.* A junction at about (3011, -8918), 61 m
+   west of the line `x = 3072` of cells (23, 0) and (24, 0); the north-south street's east curb
+   lays its band to about `x = 3077.3`. Before round CL2 cell (24, 0)'s block kept the band's
+   strip `x` 3072 to 3077.3 beside the side street for 60.5 m (a notch of 5.3 by 20.6 m in the
+   shop parcel, a corner industry parcel 4 to 5 m shallow and its neighbour's step); now the
+   corner blocks of cell (23, 0) reach `x = 3077.3` and the strip is theirs (numbers in 20.31).
+   The town of 2026-12-09 has a short corner street: at (3046, -8484) a north-south street of
+   17 m meets a street that crosses `x = 3072`; the corner's land is `x` 3072 to 3106, between
+   the crossing street's curb and the short street's apron end, 10 to 17 m deep, and cell
+   (24, 1)'s block keeps the land behind it.
 
 ### 3.6 Land that is no simple polygon
 
@@ -2066,8 +2134,9 @@ recommended), **with the detail round C1 chose for review:**
 39. **A part of large land takes the land across a world cell line that its own streets
     reach** ([3.5](#35-large-land), step 3). The detail: land within reach belongs to the
     cell it lies in when that cell's own aprons reach it, else to the least cell (by `x`,
-    then `z`) whose aprons reach it. Other options: the nearest street (its borders are
-    curves, not lattice lines); the land joined to the part across the line it touches
+    then `z`) whose aprons reach it, but for a street corner's land across a line, which
+    goes to the corner's cell (decision 51). Other options: the nearest street (its borders
+    are curves, not lattice lines); the land joined to the part across the line it touches
     (then a street of the other cell whose land touches it takes all of it, even what only
     the first street reaches); moving the lines.
 40. **Two cells' parts meet at a seam of 2 mm** (the same step). The shapes of another cell
@@ -2121,6 +2190,18 @@ recommended), **with the detail round C1 chose for review:**
 50. **The price list's city record cuts each block as the split is given it** (its counts change
     when it is run again; its count of blocks stays the count of blocks). Other option: the
     price list on whole blocks, as before.
+51. **A street corner's land across a cell line goes to the corner's block** (the user,
+    2026-12-11, "option 2 + snap"; [3.5](#35-large-land) step 3, "The corner's land";
+    `PARCEL-37`, round CL2): the land in the cell across the line that the corner's shapes
+    (the other street's run and the curb return, and that street's edge produced through the
+    corner) and the crossing street's aprons both reach, unless the shape of any other street
+    of a cell but the corner's, or another cell's corner land, shares area with it. All of a
+    corner's land or none; the seams 4 and 3 mm; the crossing side's end on the land's edge
+    with the line's key. Other options (round CL1): moving the lines; one block across the
+    line (breaks the cell as the unit, decision 24); the corner's land as a separate rule
+    reading more than nine cells. Decided for review: the produced strip in `K`; "another
+    street" counts every cell's shapes, the corner street's own in a third cell too; all or
+    nothing.
 
 **Answered in round B2: the overlay's order test.** The question was whether the integer
 overlay gives the same output for the same integer input whatever the order of its inputs, with
@@ -2792,7 +2873,10 @@ across the line lies within reach of a street of that cell and goes to it. **By 
 reading (a part that is shallow because of a cell line is a miss) these ten are misses**: the
 lines no longer cut a street's land where nothing contests it, but where two streets of two
 cells reach the same land the line still decides, and a corner piece between two lines can be
-small. Within one cell the same two streets would make one block.
+small. Within one cell the same two streets would make one block. *Closed for a street corner in
+round CL2* (`PARCEL-37`, decision 51, [20.31](#2031-as-built-round-cl2)): the land that a corner's
+two streets reach across a line is the corner's block's; where two streets of two cells that
+meet at no corner reach the same land the line still decides.
 
 **Locality by counters.** Unchanged in the default suite: a street through a block in a town
 of 4, 8 and 16 blocks' length (29 pieces read, 7 changed, 4 loops, 684 chain vertices, 4 closed
@@ -10582,7 +10666,7 @@ gesture would write.
 | --- | --- |
 | Hover | The road side a press would take is drawn as a line along its curb; the parcel under the pointer is outlined, with its land use, and the reason a zoned free parcel stays empty (round X1's line). |
 | Press | Picks the **run**: the street edge nearest to the press (exact squared distances, the first in outline order on a tie) among the blocks near it, and its side, followed through a dead end's cap and across a world cell's line into the next block, up to a curb return or a land edge. One run per drag. |
-| Move | The cursor is put on the run at its nearest point; the stretch is the curb between the press's place and the cursor's, whichever way. An end within 3 m of the run's end or of a parcel's frontage end there is put on it (the nearest; the smaller length on a tie). The stretch is drawn live as a line in the value's colour, and the parcels the commit would give in place of the touched blocks' parcels. |
+| Move | The cursor is put on the run at its nearest point; the stretch is the curb between the press's place and the cursor's, whichever way. An end within 5 m (3 m before round CL2) of the run's end, of a parcel's frontage end there, or (since round CL2, `PARCEL-38`) of the foot on the curb of a parcel's corner that stands within 5 m of the curb without being on it, is put on it (the nearest; the smaller length on a tie): a line drawn beside existing parcels ends on their rear's or side's continuation. The stretch is drawn live as a line in the value's colour, and the parcels the commit would give in place of the touched blocks' parcels. |
 | Release | Commits one line ([20.2](#202-the-model-what-is-stored)) as one undo step. A land use's stretch shorter than its cut's `W` commits nothing and says why. Erase and keep empty have no least length. |
 | Click (press and release within 1 m) | On a parcel of a land use that shares a cut with the chosen one: one line per part of the parcel's frontage, which recolours it (decision 5). On a parcel of another cut: nothing, and the line says "drag along the street to rezone". Elsewhere: nothing. |
 | Escape, right-click, a change of tool or value, a release over the interface | Cancel, as the paint's today ([19.15](#1915-as-built-round-t1)). |
@@ -10596,7 +10680,8 @@ fallback if that is slow.
 read (the blocks near the run, the lines, the built land, the standing outlines of their chunks,
 the run's parcels for the snaps); a move takes no core. The run follows a side across any cut of
 the land (a world cell's line or a hole cut) where another block's street side begins within 2 mm
-of its end, the same way; the blocks near a press are those within 50 m of it, and a press with no
+of its end, the same way (20 mm since round CL2: the seam a street corner's land leaves on the
+curb, 3.5 step 3); the blocks near a press are those within 50 m of it, and a press with no
 street edge within 50 m takes nothing. Hover, the value tiles and the Street and Block tiles'
 looks are round F4's; the paint tile's two controls are Street and Block.
 
@@ -10827,7 +10912,9 @@ runs (not a measurement): about 0.9 ms a block for houses alone, 1.4 ms for shop
 2. `T` = 4 m, a 45-degree direction test, gaps under `T` joined, the latest line wins.
 3. The cuts in the order of their least land-use id, houses first; claims and seams between cuts.
 4. Keep empty takes no land from its neighbours; the block gesture never writes over it.
-5. The drag's run goes round a dead end's cap and across world cell lines; ends snap within 3 m;
+5. The drag's run goes round a dead end's cap and across world cell lines; ends snap within 3 m
+   (5 m since round CL2, the road tool's network snap reach, with parcel corners' feet as snap
+   places: [20.31](#2031-as-built-round-cl2));
    a land use's least stretch is its cut's `W`.
 6. A parcel's land use is the most zoned frontage along it.
 7. Zoned land is drawn by a derived 2 m raster of parcels, which the vegetation and the grace read
@@ -12147,7 +12234,7 @@ parcels, the tiles are the tool's own (no park) and every word the player reads 
 | Blocks zoned only with keep empty (no entry in the cache: no land use) | `paint_mask.rs`, `kept_blocks`: the chunk's owned blocks with no entry whose box a keep-empty line's grown box meets are matched when the chunk is planned; the revision hashes the ids of the keep-empty and erase lines that can zone them (no match at the revision) |
 | Revisions | `parcels_revision` hashes each painted block's zoning too, and the kept blocks; `draw_epochs` gains the line steps (`[5]`), the ground moves to `[6]`: a keep-empty step cuts nothing |
 | The preview's curb lines | `paint_mask/rest.rs`, `merged`: the touched blocks' lines from their new entries (or, with none, their new zoning), the others' copied, in the chunk's order, so a previewed chunk equals the chunk after the release |
-| The snap's marks: each end of the stretch on a snap place (the run's end or a parcel's frontage end), a 4 m line across the curb into the land | `drag.rs` (`ZoningDrag::marks`, `SNAP_MARK_MM`), `run.rs` (`Run::tick`) |
+| The snap's marks: each end of the stretch on a snap place (the run's end or a parcel's frontage end; since round CL2 also a parcel corner's foot), a 4 m line across the curb into the land | `drag.rs` (`ZoningDrag::marks`, `SNAP_MARK_MM`), `run.rs` (`Run::tick`) |
 | The words: the values' names and tooltips, the tool tile, the two controls' tiles, the drag's status line, the release's line, the hover's line, no street within reach, not in a block | `nodes/sim/paint/words.rs` (the one place); `drag.rs` (`status`, `said`, `parcels_fronting`) |
 | The tool's values | `words::TOOL_VALUES`: the nine land uses by id, keep empty, erase; no park. The core's park refusal (`PARK_REFUSED`) stays for round F5 |
 | Scripts | `tools/paint_tool.gd` (hover: one question a frame at most, asked again on a held core, none over the interface or with the pointer still; Escape and right-click take the key), `ui/paint_controls.gd` (tiles from Rust, codes by position, a status line of fixed width), `ui/zoning_panel.gd` (the tile's words from Rust), `renderers/parcel_outlines.gd` (`LOOKS`, the hover's mesh) |
@@ -14905,6 +14992,108 @@ rear, step 5, whose change would move every corner parcel); round B3's counters 
 builds only.
 
 ---
+
+### 20.31 As built: round CL2
+
+Round CL2 (2026-12-11, branch `corner-land`, for review; `PARCEL-37`, `PARCEL-38`) builds the
+user's "option 2 + snap" (decision 51), chosen from round CL1's analysis of the user's town.
+
+**Round CL1's findings, in short.** The town's junction stands 55 to 61 m west of the line
+`x = 3072`. By decision 39 the next cell kept the strip of the corner's band past the line where
+the side street's aprons reach it: a notch of 5.3 x 20.6 m (109 m2) in the shop parcel, a corner
+industry parcel 55.5 to 56.6 m deep against 60.5 with a 3.6 x 12.7 m step in its neighbour.
+A wedge of 18.8 m2 between two house parcels came from a 3 mm jog in the outline 12 cm from the
+curb. A strip of 34.8 m2 lay between the houses' rears and the shops, where line 4 ended 1.3 m
+short of the houses' rear (no snap place there), and a gap of 230 m2 where a line ended 4.59 m
+from a snap place, beyond the 3 m reach. A corner meets such a line with chance about 22 %.
+The strips of about 2 m along the next street's curb at a stretch's end (20.3 examples 2 and 5)
+stay as accepted on 2026-12-07 (20.13, risk 2).
+
+**What was built.**
+
+- *The corner's land* (3.5 step 3; `parcels/blocks/corner.rs`, `large.rs` `cell_blocks` and
+  `side_end`): found from the curb that each cell already reads, so no key, saved state or read
+  beyond the nine cells changes. The crossing side ends on the corner land's edge and keeps
+  the line's key; its other end keeps its own (a first version read every end of that run at
+  the crossing and gave a far end on another line the wrong key: caught by the records).
+- *The drag's snap places* (`nodes/sim/paint/run.rs` `Run::frontage_ends`, `drag.rs`
+  `SNAP_MM`): the foot on the run of every parcel vertex within the reach of its curb but not
+  on it (`ON_RUN_MM`, 5 mm), besides the frontage ends; `O(V e)` at the press, as before. The
+  reach is 5 m, the road tool's network snap reach (`NETWORK_SNAP_REACH_M`): the 3 m was a
+  design round's own choice (20.13, decided for review 5), not a decision of the user.
+- *The run's join* (`run.rs` `JOIN_MM`): 20 mm, was 2. A corner's land leaves a seam on the
+  curb of at most about 7.8 mm over the sine of the angle the two streets meet at (0 along the
+  axes); 20 mm holds it down to 23 degrees. Measured on the askew cross of
+  `the_run_goes_on_across_a_corners_land_at_a_cell_line` (a first version): 4 mm on both
+  curbs.
+- *The query* (`metrum-game query SAVE parcels --all-blocks`, `docs/agent_tools.md`): a block
+  row for every block of the store, with `zoned`.
+
+**Records, before against after** (the products record of 3.15, `PARCEL06_RECORD_FULL`; the
+before is the branch point with the query commit; no timed measurement):
+
+| Set | Corners within a band's depth of a line (taken) | Blocks whose outline changed | Keys |
+| --- | --- | --- | --- |
+| The block maker's tests (11,620 block records) | | 52, all in the store test's towns after their edits | all kept; 1 and 8 workers equal |
+| Benchmark city (630 blocks) | 9 (8) | 14 | all kept |
+| Kuopio fixture (78 blocks, 76 after) | 23 (6) | 12 | 8 kept; two pairs merged: where the crossing side's whole run in the far cell lies in the corner's land, the far cell's block is that land alone and joins the corner's block, whose side then runs on (two keys gone, two new) |
+| Grid town, the other layouts | 0 | 0 | |
+| The user's town of 2026-12-11 (8 blocks) | 2 (2) | 4 | all kept |
+| The older dump (`stall/`, 12 blocks, 23 built parcels) | 2 (1) | 2 | all kept; the 23 built parcels unchanged, 9 of them in a block whose outline changed |
+| The town of 2026-12-09 (fixture `turns.rs`) | 1 (1) | 5 | all kept |
+
+With the rule switched off in a probe build every block of every set was the branch point's,
+hash for hash (the refactoring of `large.rs` moves nothing). No defect on any set (Kuopio had a
+`LargeLandWithHole` with a first version that left the leaning-back wedge to the far cell: the
+reason the wedge is the corner's). The store equals blocks from nothing after a junction is
+drawn and bulldozed 61 m from a line on both sides of it and at the corner of four cells
+(`the_store_follows_a_street_corner_drawn_and_bulldozed_beside_a_cell_line`).
+
+**The 20.24 sweep.** Benchmark city: zoned land unused 1, 1, 3, 1 -> 1, 0, 1, 0 (houses,
+city, shops, industry), parcels -5, -6, +9, 0, oversized box parcels +1, -3, -1, slanted rear
+-1, the alternate sides' unused +1. Kuopio: slivers 16 -> 11 and 50 -> 47 (houses whole,
+alternate), zoned unused 9, 1, 6, 4, 48 -> 7, 2, 5, 4, 47 (the city's risen by one);
+risen: slanted sides of strips
+0 -> 3 (houses) and 0 -> 2 (alternate), of box parcels 33 -> 37, 16 -> 18, 21 -> 23, and
+oversized 89 -> 91, 21 -> 23, 16 -> 20: the corner blocks are larger and their far-cell
+neighbours shorter, cut again. The town of 2026-12-09: zoned blocks 10 -> 11, zoned land
+unused 0 -> 1 (865 m2) and slivers 0 -> 1 (13 m2): its corner at (3046, -8484) has a corner
+street of 17 m, so its land across `x = 3072` is a strip 10 to 17 m deep, and the saved line 6,
+which begins on the line, now zones that strip too (worked example 9).
+
+**The user's town** (the dump's copy, `metrum-game query ... --all-blocks`): both corners at
+`x = 3072` take their land (the corner blocks +314.5 and +262.7 m2, the far cell's -314.9 and
+-262.9 m2: the seams). The shop parcel has no notch (4,011 -> 4,118 m2), the corner industry
+parcel is as deep as its neighbour, no step (2,517 -> 2,718 m2), and the wedge of 18.8 m2 is
+gone with the jog. Line 4 drawn again through the tool (a scene `drag`, erase then shops, the
+user's own two points): it ends at `z = -8872.987`, on the foot of the corner house's rear corner
+(1.3 m on), the strip of 34.8 m2 is gone and the shop parcel is 4,105 m2. **A save made before
+the round** loads with the new blocks (blocks are derived): the corner's free parcels are cut
+again; a line saved short keeps its gap until it is drawn again; a built parcel stays as built
+(the older dump's 23 built parcels are the same rows after, 9 in a changed block).
+
+**Changed expectations.** `the_preview_of_the_last_move_is_what_the_release_zones`: the shops'
+release 5 m from the run's end now snaps to it (the 5 m reach). `fix_b_a_tight_turn_parts_the_street_side`
+and `the_l_round_the_hole_is_kept_and_no_zoned_land_is_unused`: the town of 2026-12-09's counts
+above. `frontage_ends` takes the reach.
+
+**Cost.** Per cell of the block maker: the corners are looked for over its stretches' ends
+(`O(s r)`); only where one is found within reach of a line are the shapes of the nine cells'
+curb made again (`O(P)`, as the cell's own take-out makes them) and, per corner, `O(k x)` exact
+convex meets of its `k` shapes and the crossing side's `x` aprons, `O(p a)` box tests and convex
+meets against the shapes near its land, and one extra overlay pair where the corner's cell takes
+the crossing side's aprons out beside it. Nothing runs in a tick or a frame; the drag's snap
+places stay `O(V e)` at the press. Owed by the coordinator: the block maker's city record (3.12,
+blocks from nothing on the benchmark city, one and eight workers), the store's road-edit
+records (K22 and the locality of 3.11), the split records of the changed blocks, and the drag
+record (`drag_record_on_the_benchmark_city`).
+
+**Decided for review.** The produced strip in the corner's shapes `K`; "another street" counts
+the shapes of every cell but `Q`, the corner street's own continuation in a third cell
+included; all of a corner's land or none; the seams of 4 and 3 mm; the crossing side's aprons
+leaning back into `Q` taken with the corner; `JOIN_MM` 20 mm; the snap reach 5 m. Seen and not
+changed: where the corner street is shorter than the reach the corner's land is shallow and the
+far cell's block wraps behind it (the town of 2026-12-09).
 
 ## 21. Generated plots (`PARCEL-13`)
 

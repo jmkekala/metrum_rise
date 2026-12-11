@@ -703,7 +703,10 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   reach (the city's west edge street has its full depth again). Round C2 (2026-12-06, for
   review): the reach rule the user decided is built: a deep closed block under the box split is
   cut only within 60.5 m of its streets (a 400 m block's deepest parcel goes from 171 m to
-  60.5 m); the benchmark city's blocks are small and keep every parcel.
+  60.5 m); the benchmark city's blocks are small and keep every parcel. Round CL2 (2026-12-11,
+  branch `corner-land`, for review; the user's "option 2 + snap"): a street corner's land across
+  a world cell line stays with the corner's block (`PARCEL-37`), and the zoning drag snaps within
+  5 m to the feet of neighbouring parcels' corners beside the curb (`PARCEL-38`).
   `PARCEL-11` round D11 (2026-12-06, for review): an authored site in a parcel, its street, its
   ground, its yard and the drawing are designed on paper in
   [`parcels.md` section 18](parcels.md#181-a-site-in-a-parcel). Round 11a (2026-12-06, for
