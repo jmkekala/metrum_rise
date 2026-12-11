@@ -646,10 +646,10 @@ fn the_town_with_bends_split_and_timed() {
     let roadbed = compiled(&l.graph);
     let world = world();
     let faults = record("town_with_bends", || {
-        blocks_from_roads(&l.graph, &roadbed, &world)
+        blocks_with_large_land(&l.graph, &roadbed, &world)
     });
     assert_eq!(faults, 0);
-    let blocks = blocks_from_roads(&l.graph, &roadbed, &world);
+    let blocks = blocks_with_large_land(&l.graph, &roadbed, &world);
     assert_eq!(super::reach::record_reach("town_with_bends", &blocks), 0);
 }
 
@@ -660,10 +660,10 @@ fn the_benchmark_citys_blocks_split_and_timed() {
     let world = WorldFrame::of_world(&core.config);
     let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
     let faults = record("benchmark_city", || {
-        blocks_from_roads(graph, roadbed, &world)
+        blocks_with_large_land(graph, roadbed, &world)
     });
     assert_eq!(faults, 0);
-    let blocks = blocks_from_roads(graph, roadbed, &world);
+    let blocks = blocks_with_large_land(graph, roadbed, &world);
     assert_eq!(super::reach::record_reach("benchmark_city", &blocks), 0);
 }
 
@@ -686,10 +686,10 @@ fn the_kuopio_reference_saves_blocks_split_and_timed() {
     let roads = graph.edges().iter().filter(|e| !e.deleted).count();
     eprintln!("PARCEL06_KUOPIO roads {roads}, world {world:?}");
     let faults = record("kuopio_reference_save", || {
-        blocks_from_roads(graph, roadbed, &world)
+        blocks_with_large_land(graph, roadbed, &world)
     });
     eprintln!("PARCEL06_KUOPIO blocks with a fault, all profiles: {faults}");
-    let blocks = blocks_from_roads(graph, roadbed, &world);
+    let blocks = blocks_with_large_land(graph, roadbed, &world);
     let faults = super::reach::record_reach("kuopio_reference_save", &blocks);
     eprintln!("PARCEL06_KUOPIO blocks with a fault under the reach rule: {faults}");
 }

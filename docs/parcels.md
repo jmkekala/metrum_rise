@@ -89,6 +89,10 @@ document "parcel" always has the meaning in the table.
 > ground and no road edit writes it; land under a road zones nothing; keep empty; the land-use
 > and profile rules; built parcels never move. The text below is kept as the record of the
 > paint.
+>
+> *Since round U4 (2026-12-11, `PARCEL-39`) the block store makes no block of open land: a Block
+> click there takes the street side under the pointer and says so ("the whole street side"),
+> and zoned open land is the book's own block ([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 Painting replaces both of today's zoning tools.
 
@@ -674,6 +678,12 @@ countryside.
 vertices inside a 512 m window.
 
 ### 3.5 Large land
+
+*Since round U4 (2026-12-11, `PARCEL-39`) the store keeps step 1 only: the curb of each world
+cell, which the zoning tool, the window rule and the outlines read. Steps 2 to 5 make no block
+in the game: rule 7's fall-back reads their pieces (aprons, the region, the cut at cell lines) for
+the cells it parts, and the whole maker stays as the tests' reference (`blocks_with_large_land`)
+([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 **Rule**, for each world cell `Q` (clipped to the world's rectangle):
 
@@ -1923,7 +1933,9 @@ benchmark and documents; the store and the block maker are as timed.
 *Since round U2b (2026-12-11) every reader of parcels asks the book (`ParcelBook::land`,
 `block`, `block_at`, `entries_meeting`): the store's closed blocks and the book's zoned blocks of
 open land; the store's blocks of large land answer the zoning tool's curb only
-([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b").*
+([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b"). Since round
+U4 the store holds no block of large land at all: its blocks are the closed ones, its curb is
+read by the tool, the line step and the outlines ([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 The paint round (`PARCEL-09`) needs these from the block store and nothing else of this section:
 
@@ -10603,7 +10615,8 @@ entry. What the block maker gives is unchanged.
 *Since round U2b (2026-12-11) this holds for the store's closed blocks only: on open land the
 block is the zoned land the book keeps itself, a free parcel there is keyed by `OPEN_LAND_KEY`
 and its world polygon, and the store's blocks of large land have no entry
-([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b").*
+([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U2b"); since round
+U4 the store makes none ([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 **A cut** is a profile in force; land uses whose profiles in force are equal share it
 (`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
@@ -16656,6 +16669,165 @@ a fixed start. (5) `zone_stretch` on open land takes the nearest street within 6
 (the stage tool's `zone` no longer stops at a cell line). (6) On open land the words for a whole
 side stay F7's ("the whole block", "this block's curb"): new words for a street side are owed to
 the user's choice.
+
+**As built: round U4 (2026-12-11).** The store stops making blocks of open land. It keeps its
+pieces, chains, loops and closed blocks with their indices, and per world cell the curb of large
+land (3.5, step 1, shared by pointer); its blocks are the closed ones. Every reader that took a
+block of large land from the store reads the curb, the book's open entries or rule 7's fall-back
+instead. The products of the five sets are bit for bit the same; no rule of the maker, the
+window, the cut or the save changes; `SAVE_VERSION` untouched, no saved state added.
+
+*What the store holds and does* (`blocks/store.rs`, `blocks.rs`). Gone: the per-cell entries of
+large land (`EntryId::Cell`, the `cells` map, `made_cells`, `set_cell`) and `across_cap` (no
+reader since round U3; no test held it). Step 9 still marks the cells within `LARGE_REACH_MM` of
+every curb edge that came out otherwise (the window reads them as a road edit's cells); step 10
+no longer makes blocks there, only counts them: `StoreCounters::cells_made` is now
+`cells_marked`. `blocks_from_roads`, the function the store is held to, gives the closed blocks
+and the defects only. The maker of large land (`large::large_land`, `cell_blocks` and what only
+they call) is compiled for tests only, as `blocks_with_large_land`: the reference the fall-back's
+tests and the large-land tests compare against (decided for review, below). Rule 7's fall-back
+(`zoned/make.rs`) reads the same pieces as before (`Part`, `Read`, `Near::indexed`, the corner
+ends), never `large_land` or `cell_blocks`. Nothing saved changes: the store was never saved.
+Release counts saved under a key that no block holds any more (`parcel_blocks`) stay in the map
+and are written back; no reader asks for them, as since round U2b for the keys of the store's
+blocks of large land.
+
+*The readers, before and now.*
+
+| Reader | Before (U3) | Now | Bound |
+| --- | --- | --- | --- |
+| The outlines' keep-empty curb on open land (`render/paint_mask.rs`, `parcels_in_chunk`, `parcels_revision`, `outline_box`; `paint_mask/open_kept.rs`, new) | Every store block of large land with no entry under its key whose box met a keep-empty line: matched, its keep-empty pieces drawn, one line list per block, cut at cell lines | The street sides of the curb near the keep-empty lines round the chunk (`BlockStore::open_pieces_in` on each line's grown box), each side between road ends matched by `match_run` (the line step's own), its keep-empty pieces drawn as the drag's stretch puts them (`run::open_curbs`), one curb list per side (`curb_blocks`, keyed by a hash of the side's edges) drawn by the chunk of each piece's start; the revision hashes those lines; the box holds their points | The lines' index under the chunk; with no keep-empty line near it nothing else. Else per line the cells of its box and the sides found, a match each |
+| Closed blocks kept empty only (`kept_blocks`) | The store's blocks with no entry, closed or of large land | The store's blocks (closed only) | As before |
+| The preview's copy (`paint_mask/rest.rs`, `RestCopy::of`, `RestPlan::cut`) | The store blocks the area meets, closed or of large land; a touched block of large land drew its keep-empty pieces | The closed blocks the area meets, cut as before; the street sides of open land with an edge in the area (`open_pieces_in(area)`), copied by value, and the chunks of their standing keep-empty pieces; a move draws again the keep-empty pieces of the sides its lines' boxes meet, in place of the standing ones; the debug assert covers their chunks | The sides near the area and one match each at the press; a match per touched side a move |
+| `restore_saved`'s check of a built parcel on open land (`book.rs`) | It shares area with a store block of large land | One of its vertices lies strictly on the land side of the curb edge nearest it within the apron's depth (`BlockStore::open_land_at`; the nearest point inside the edge) | `O(c + E)` a vertex for the cells round it, read only for a parcel under no closed block; at a load only |
+| `after_update`, `after_lines`, `cut_loaded` (`book.rs`), `Land::block`, `Land::blocks_in_chunk` (`book/open.rs`) | The store's blocks filtered to closed | The store's blocks (closed only): the filters are gone | As before |
+| The line step's sides (`book/lines.rs`, `sides_near`) | `open_streets_in`, `open_side`, pieces | `open_pieces_in` (the same, a ring started at a fixed edge, below) | As before |
+| The query's `--all-blocks` (`game_cli/query/parcels.rs`) | Closed store blocks and the open entries with no entry painted | The same rows (the store holds no other block) | As before |
+| The stage tool's book row (`game_cli/stage/parcels.rs`, `curb_chunks`) | Every store block's chunk and the open entries' | The closed blocks' and open entries' chunks and those round every keep-empty line | |
+| Records and tests that clicked inside every store block (`vegetation_api/paint_record.rs`, `parcel_slot/tests.rs` and `growth_tests.rs` records) | The store's blocks, large land included | `blocks_with_large_land`, so they click the same points | |
+
+*A ring of open land starts at a fixed edge* (`OpenSide::canonical`): at its first road end when
+it has one, else at its least street edge, whichever edge found it. The line step's sides and the
+outlines' read the same pieces from every area, so a side's key and its pieces' places do not
+depend on where it was found (the grid town's outer curb is a ring; the preview and the commit
+found it from different edges).
+
+*The press's copy over rule 7's bound* (`RestCopy::of`). The chunk lists: within the fixed
+bound, only the chunks meeting the area, the region and the standing open entries the copy
+lists. A block a move makes is zoned land, which is a standing entry's or within the reach of the
+move's lines; a block it keeps or drops is a standing entry; so no other chunk can draw one. The
+debug assert of round U2b holds on every move. The cells (curb by pointer, rings by value) keep
+round U2b's fixed radius. U2c's record (`U2C_PRESS`, the erase of the latest land-use line,
+both copies' cuts asserted equal):
+
+| Set | Chunk lists (parcels), fixed | U4 | Cells (curb, rings) | The move: cells read, chunks drawn |
+| --- | --- | --- | --- | --- |
+| Benchmark city | 156 (8,440) | 18 (1,053) | 240 (19, 72), unchanged | 40, 5 |
+
+Under the bound (the two towns, the grid town, Kuopio) the copy is round U2c's, count for count.
+The bar (the copy no more than a stated small multiple of what the window reads) is met for the
+chunk lists, 3.6 times the chunks drawn (18 against 5), and not for the cells: 240 against 40
+read, 6 times, of which 72 cells of rings by value (U2c's 240). Narrowing the cells the same way
+(the window grows only over zoned land) needs the window's growth bounded by the standing
+entries, not proven this round.
+
+*The words of a Block click on open land* (`paint/words.rs`, the existing status and release
+lines; no translation table holds the tool's words). For the user's review:
+
+| When | Closed block (as before) | Open land (new) |
+| --- | --- | --- |
+| Status, all of it | "Shops: the whole block, 240 m" | "Shops: the whole street side, 240 m" |
+| Status, a part | "Shops: 60 m of this block's curb" | "Shops: 60 m of this street side" |
+| Release, a land use, all | "Shops: the whole block zoned, 4 parcels" | "Shops: the whole street side zoned, 4 parcels" |
+| Release, erase, all | "Unzoned the whole block" | "Unzoned the whole street side" |
+| Release, keep empty, all | "Kept the whole block empty" | "Kept the whole street side empty" |
+| Release, a part | "Shops: 60 m zoned, 1 parcel" | the same |
+
+*Before and after on five sets* (`zoned_blocks_record` with round U4's probes `U4_STORE`,
+`U4_STORE_EDIT`, `U4_DRAWN` and `U4_PREVIEW`, on the U3 tree with the probes and on the round's
+tree; the towns from their dumps' copies):
+
+| Set | Store blocks, before: closed, of large land | after | Load: curbs made, cells made / marked, before | after |
+| --- | --- | --- | --- | --- |
+| Town of 2026-12-11 | 0, 8 | 0, 0 | 4, 3 | 4, 6 |
+| Older town | 4, 8 | 4, 0 | 3, 2 | 3, 9 |
+| Grid town | 9, 4 | 9, 0 | 66, 76 | 66, 84 |
+| Kuopio zoned whole | 2, 74 | 2, 0 | 20, 20 | 20, 35 |
+| Benchmark city | 576, 54 | 576, 0 | 45, 42 | 45, 76 |
+
+The store's other counters (pieces, loops, vertices traced, closed blocks made) are equal on
+every set; cells marked count the cells step 9 marks, where cells made counted only those with
+blocks. A road edit beside open land on the benchmark city (`CityStreet::Out`, the street out of
+the west edge): the same pieces (13 read, 6 changed), loops (5) and closed blocks made (2); before
+10 blocks in the entries made and 5 changed keys, after 2 and none. No block of open land is made
+on a load or an edit on any set.
+
+Products: the query's rows (lines, free and built parcels, zoned blocks, land in no parcel)
+byte-equal on all five sets (62, 240, 218, 1,170 and 24,109 rows); every render chunk's drawing
+(`U4_DRAWN`: polygons, their hash, the revision, the outline box, the curb lines' keys and
+points) equal on all five (1, 3, 4, 19 and 107 chunks). With the latest land-use line kept empty
+(`.kept`): the polygons and their hashes equal on all five; the keep-empty curb lines the same
+segments on four sets, and on the older town one line where two stood: before, the keep-empty
+pieces of two cells' blocks of large land met at a cell line with a seam of 4 mm (3128.934,
+-8719.706 to 3128.936, -8719.702), after, one line along the curb through the same edge (31
+curb lines, 115 segments before; 30 and 114 after). The keys of those curb lists, the revisions of
+the chunks drawing them and the outline boxes (now the lines' points, not the blocks' outlines)
+differ where they hold such a line.
+
+Preview equals commit (`U4_PREVIEW`: a keep-empty stroke over the latest land-use line,
+previewed on the press's copy, then written; every previewed chunk's polygons, looks, land uses and curb
+lines equal the chunk's after the commit): 1, 3, 3, 2 and 5 chunks on the five sets, the
+benchmark city's over rule 7's bound with the narrowed chunk lists (18 lists of 1,053 parcels;
+the fixed copy 156 of 8,440, U2c's erase on both copies cut alike). The two after runs of the
+record are byte-equal. Round U3's `curb_tests.rs` (the same open-land gestures on one worker and
+eight and after a save and a load, bit for bit) passes unchanged; `face_tests.rs`' mixed
+sequence now holds open land's keep-empty lines, through a chunk line, against a derivation from
+nothing over every street side of the town, and each previewed chunk against the release's.
+
+*Moved and removed tests* (by file; every other test unchanged):
+
+| Test | Was | Now | Cause |
+| --- | --- | --- | --- |
+| `blocks/tests.rs` and `blocks/tests/{holes, split, city, large, zoned, reach, closed}.rs`, the large-land and order tests | `blocks_from_roads`, `blocks_of_chains` | `blocks_with_large_land`, `blocks_of_chains_with_large_land` | They test the maker of large land, now the tests' reference |
+| `blocks/tests/zoned.rs`, `store_of` | | Asserts the store equals today's closed blocks | The store's own product |
+| `blocks/tests/store.rs`: `a_bridge_deleted...`, `the_store_follows_edits_beside_a_cell_line`, `..._a_street_corner_drawn_and_bulldozed_beside_a_cell_line` | Their blocks of large land from the store | From `blocks_with_large_land` | The store makes none |
+| `blocks/tests/store.rs`, `a_street_through_a_block_costs_the_same_in_half_and_in_twice_the_town` | 44 blocks | 40 | The 4 blocks of large land are not made |
+| `blocks/tests/store.rs`, `an_edit_on_a_towns_edge...` | `cells_made` 2, 2, 1 | `cells_marked` 2, 4, 2 | The counter counts the cells marked, not those with blocks |
+| `blocks/tests/store.rs`, the larger town's street test, `street_counts`, `edge_counts`; `lot_adoption/tests.rs` (the json key); `benches/parcel_blocks_benchmark.rs` | `cells_made` | `cells_marked` | Renamed counter |
+| `lot_adoption/tests.rs`, `the_book_follows_every_road_edit_of_the_game` | Every edit changes a block | Every edit changes a block or open land's curb (`curbs_made` moves) | The T split on open land changes no closed block |
+| `frontage/tests/turns.rs`, `town_from_roads` | `blocks_from_roads` | `blocks_with_large_land` | The review town's blocks of large land are cut there |
+| `paint/drag/face_tests.rs`, `the_curb_lines_equal_a_derivation_from_nothing` | Keep-empty pieces of the store's blocks of large land from nothing | Every street side of the town's curb matched afresh, each piece drawn by the chunk of its start; three more gestures (keep empty along the east street's outer side through z = 0, an erase and houses on it) | The outlines read the curb |
+| `paint/drag/empty_tests.rs`, `paint/words.rs` tests | | `release_line` takes `open` | The street side's words |
+
+New: `paint/words.rs`, `a_block_click_on_open_land_says_the_street_side`; the record's
+`U4_PREVIEW` (a keep-empty stroke over the latest land-use line previewed and committed on each
+set, every previewed chunk equal to the commit's); `zoned_record.rs`, `press_copy_record`
+(ignored, the timed row below).
+
+*Timed rows owed at the landing* (not run by the round; release, alone, under the run lock):
+
+```bash
+cd rust && cargo bench --bench parcel_blocks_benchmark --no-run
+export PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads
+taskset -c 0,2,4,6,8,10,12,14 $BENCH_BINARY 'blocks_(edit|from_nothing)'  # the store's load and edits, U3 against U4
+PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads $TEST_BINARY --ignored --exact \
+  nodes::sim::game_cli::tests::zoned_record::press_copy_record --nocapture        # the press, fixed against U4
+$TEST_BINARY --ignored --exact \
+  nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city --nocapture  # the outlines' chunks
+U1_OUT=$ARTIFACTS/u4/rec U1_TOWNS="cut2=...;stall=..." PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
+  $TEST_BINARY --ignored --exact nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record --nocapture
+```
+
+*Decided for review.* (1) The maker of large land stays, compiled for tests only, as the
+reference the fall-back and the large-land tests hold to; deleting it would delete those tests'
+reference with no reader gone. (2) A saved built parcel on open land loads when one of its
+vertices lies strictly on the land side of the nearest curb edge within the apron's depth
+(60.5 m); a square of road land is refused as before. (3) Open land's keep-empty pieces are
+drawn per street side between road ends, by the chunk of each piece's start; a side's curb list
+is keyed by a hash of its edges. (4) A ring of open land starts at its first road end, else at
+its least street edge. (5) Over rule 7's bound the press copies the chunks meeting the area, the
+region and the standing entries within the bound; the cells keep the fixed radius. (6) The words
+above.
 
 ## 21. Generated plots (`PARCEL-13`)
 

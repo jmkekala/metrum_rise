@@ -310,7 +310,7 @@ fn the_order_of_the_chains_does_not_matter() {
     let mut l = four_streets_with(&dead_end_roads(true));
     finalize(&mut l.graph);
     let roadbed = compiled(&l.graph);
-    let want = blocks_from_roads(&l.graph, &roadbed, &world());
+    let want = blocks_with_large_land(&l.graph, &roadbed, &world());
     let mut defects = Vec::new();
     let mut gathered = super::super::chains::gather(&l.graph, &roadbed, &mut defects);
     assert!(defects.is_empty());
@@ -319,7 +319,7 @@ fn the_order_of_the_chains_does_not_matter() {
         for i in (1..gathered.chains.len()).rev() {
             gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
         }
-        let got = super::super::blocks_of_chains(&gathered, &world(), Vec::new());
+        let got = super::super::blocks_of_chains_with_large_land(&gathered, &world(), Vec::new());
         assert_eq!(got, want);
     }
 }
@@ -675,7 +675,7 @@ fn a_roundabouts_island_is_no_block() {
     // street edge; the land between the arms is large land
     let (graph, _) = converted_ring(40.0, &[0.0, 90.0, 180.0, 270.0], (1, 1), false).unwrap();
     let roadbed = compiled(&graph);
-    let blocks = blocks_from_roads(&graph, &roadbed, &world());
+    let blocks = blocks_with_large_land(&graph, &roadbed, &world());
     check(&blocks);
     assert_eq!(causes(&blocks), []);
     assert_eq!(closed_blocks(&blocks).len(), 0);
@@ -812,7 +812,7 @@ fn a_tight_turns_sides_do_not_depend_on_the_order_of_roads_or_chains() {
         for i in (1..gathered.chains.len()).rev() {
             gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
         }
-        let got = super::super::blocks_of_chains(&gathered, &world(), Vec::new());
+        let got = super::super::blocks_of_chains_with_large_land(&gathered, &world(), Vec::new());
         assert_eq!(got, want);
     }
 }

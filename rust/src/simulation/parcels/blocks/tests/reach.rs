@@ -745,7 +745,7 @@ pub(in crate::simulation::parcels) fn game_block_sets() -> Vec<(String, RoadBloc
         roadbed.compile_dirty(&graph);
         sets.push((
             "benchmark city".to_string(),
-            blocks_from_roads(&graph, &roadbed, &city.world),
+            blocks_with_large_land(&graph, &roadbed, &city.world),
         ));
     }
     if std::env::var("PARCEL_KUOPIO").is_ok() {
@@ -759,7 +759,7 @@ pub(in crate::simulation::parcels) fn game_block_sets() -> Vec<(String, RoadBloc
         let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
         sets.push((
             "Kuopio".to_string(),
-            blocks_from_roads(graph, roadbed, &world),
+            blocks_with_large_land(graph, roadbed, &world),
         ));
     }
     sets

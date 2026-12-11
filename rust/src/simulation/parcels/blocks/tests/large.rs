@@ -389,7 +389,7 @@ fn the_land_round_a_roundabout_has_the_rings_curb_as_land_edges() {
     let (graph, _) = converted_ring(40.0, &[0.0, 90.0, 180.0, 270.0], (1, 1), false).unwrap();
     let roadbed = compiled(&graph);
     let world = WorldFrame::new((-2304.0, -2304.0), (4608.0, 4608.0));
-    let blocks = blocks_from_roads(&graph, &roadbed, &world);
+    let blocks = blocks_with_large_land(&graph, &roadbed, &world);
     check(&blocks);
     assert_eq!(causes(&blocks), []);
     // one block in each quarter between two arms: an arm's curb, the curb return onto the ring,
@@ -472,7 +472,7 @@ fn footpaths_attached_at_road_nodes_part_the_chains_without_a_defect() {
     let mut counts: Vec<(String, usize, usize)> = Vec::new();
     for (name, graph) in footpath_fixtures(false) {
         let roadbed = compiled(&graph);
-        let blocks = blocks_from_roads(&graph, &roadbed, &world);
+        let blocks = blocks_with_large_land(&graph, &roadbed, &world);
         check(&blocks);
         assert_eq!(causes(&blocks), [], "{name}");
         let sides = blocks.blocks.iter().map(|b| b.input.sides.len()).sum();
@@ -506,7 +506,7 @@ fn the_order_of_the_chains_does_not_matter_for_large_land() {
     finalize(&mut l.graph);
     let roadbed = compiled(&l.graph);
     let world = positive_world();
-    let want = blocks_from_roads(&l.graph, &roadbed, &world);
+    let want = blocks_with_large_land(&l.graph, &roadbed, &world);
     let mut defects = Vec::new();
     let mut gathered = super::super::chains::gather(&l.graph, &roadbed, &mut defects);
     let mut r = super::super::super::generate::Rng::for_case(0xB2_C5, 0);
@@ -514,7 +514,7 @@ fn the_order_of_the_chains_does_not_matter_for_large_land() {
         for i in (1..gathered.chains.len()).rev() {
             gathered.chains.swap(i, r.below(i as u64 + 1) as usize);
         }
-        let got = super::super::blocks_of_chains(&gathered, &world, Vec::new());
+        let got = super::super::blocks_of_chains_with_large_land(&gathered, &world, Vec::new());
         assert_eq!(got, want);
     }
 }

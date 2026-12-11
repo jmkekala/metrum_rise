@@ -75,6 +75,38 @@ impl OpenSide {
         starts.windows(2).map(|w| w[0]..w[1]).collect()
     }
 
+    /// The side with a ring's edges turned to start at a fixed edge, whichever edge it was found
+    /// from: at its first road end when it has one (so no piece between road ends is parted at
+    /// the start), else at its least street edge ([`Self::least`]). A side that is no ring is
+    /// given as it is. `O(e)`.
+    pub fn canonical(self) -> OpenSide {
+        if !self.ring || self.edges.is_empty() {
+            return self;
+        }
+        let n = self.edges.len();
+        let start = match self.breaks.first() {
+            Some(&b) => b,
+            None => (0..n).min_by_key(|&k| self.streets[k]).unwrap_or(0),
+        };
+        let mut edges = self.edges;
+        let mut streets = self.streets;
+        edges.rotate_left(start);
+        streets.rotate_left(start);
+        // the ring's start was no road end (a ring has no cap between its last edge and first)
+        let mut breaks: Vec<usize> = (self.breaks.iter())
+            .map(|&b| (b + n - start) % n)
+            .filter(|&b| b != 0)
+            .collect();
+        breaks.sort_unstable();
+        OpenSide {
+            edges,
+            streets,
+            ring: true,
+            breaks,
+            cells_read: self.cells_read,
+        }
+    }
+
     /// The piece of the side between road ends that holds edge `k`, as a side of its own (a ring
     /// only when the side is one). `O(e)`.
     pub fn piece_of(&self, k: usize) -> OpenSide {
@@ -109,6 +141,48 @@ impl BlockStore {
     // The stretch of `at`.
     fn open_stretch(&self, at: OpenStreet) -> Option<&Stretch> {
         (self.held_curb(at.cell)?.stretches).get(at.stretch as usize)
+    }
+
+    /// Whether point `q` (world millimetres) lies on open land by the curb within `reach` of it:
+    /// `Some(true)` when the curb edge nearest it (exact squared distances, every edge of the
+    /// cells the box of `q` grown by `reach` touches) is nearest at a point inside the edge and
+    /// `q` lies strictly on its land side (the curb runs with the road on its left); `Some(false)`
+    /// when that point is inside the edge and `q` is on the road's side or on the edge; `None`
+    /// when no edge lies within `reach` or the nearest point is an edge's end (the side is not
+    /// read there). What a load asks of a saved built parcel on open land (section 20.32, round
+    /// U4). `O(c + E)` for the `c` cells and their `E` curb edges; no allocation.
+    pub fn open_land_at(&self, q: Point, reach: i64) -> Option<bool> {
+        let area = [q[0] - reach, q[1] - reach, q[0] + reach, q[1] + reach];
+        let mut best: Option<((i128, i128), Option<bool>)> = None;
+        for cell in cells_of(self.frame(), area, 0) {
+            let Some(curb) = self.held_curb(cell) else {
+                continue;
+            };
+            for st in &curb.stretches {
+                for e in 0..st.edges.len() {
+                    let (a, b) = (st.points[e], st.end(e));
+                    let d = sub(b, a);
+                    let (l2, t) = (len2(d), dot(sub(q, a), d));
+                    let (dist, side) = if t <= 0 || t >= l2 {
+                        (dist2(a, b, q), None)
+                    } else {
+                        let c = cross(d, sub(q, a));
+                        ((c * c, l2), Some(c < 0))
+                    };
+                    if best.is_none_or(|(b, _)| {
+                        cmp_products(dist.0, b.1, b.0, dist.1) == Ordering::Less
+                    }) {
+                        best = Some((dist, side));
+                    }
+                }
+            }
+        }
+        let (dist, side) = best?;
+        let r = i128::from(reach) * i128::from(reach);
+        if cmp_products(dist.0, 1, r, dist.1) == Ordering::Greater {
+            return None;
+        }
+        side
     }
 
     /// Puts into `out` (cleared first) every street edge of open land's curb whose box meets
@@ -147,6 +221,33 @@ impl BlockStore {
             }
         }
         read
+    }
+
+    /// The street sides of open land with a street edge whose box meets `area` (world
+    /// millimetres), each once, by the order of its first edge found ([`Self::open_streets_in`]),
+    /// split at road ends ([`OpenSide::pieces`]); each piece's edges in the run's order. A ring
+    /// starts at a fixed edge whichever edge found it ([`OpenSide::canonical`]), so its pieces
+    /// and their places are the same from every area. What a line whose grown box is `area` can
+    /// zone on open land (`book/lines.rs`), and the sides whose keep-empty frontage the outlines
+    /// draw (section 20.32, round U4). `O(c + E)` for the cells and curb edges of the area, then
+    /// `O(e + x s)` a side ([`Self::open_side`]).
+    pub fn open_pieces_in(&self, area: [i64; 4]) -> Vec<Vec<[Point; 2]>> {
+        let mut found = Vec::new();
+        self.open_streets_in(area, &mut found);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = Vec::new();
+        for (street, _) in found {
+            if seen.contains(&street) {
+                continue;
+            }
+            if let Some(side) = self.open_side(street) {
+                seen.extend(side.streets.iter().copied());
+                let side = side.canonical();
+                // each street side between road ends on its own, as its zoned land is
+                out.extend(side.pieces().into_iter().map(|r| side.edges[r].to_vec()));
+            }
+        }
+        out
     }
 
     /// The street edge of open land's curb nearest `at` (world millimetres, exact squared

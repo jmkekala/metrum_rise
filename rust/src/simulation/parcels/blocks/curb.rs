@@ -132,6 +132,7 @@ impl Stretch {
     /// The kind on large land and the section of the chain edge after edge `edge`: the
     /// stretch's next edge, or the one the stretch goes on into in the next cell. `None` where
     /// the chains do not link.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn kind_after(&self, edge: usize) -> Option<(EdgeKind, &Section)> {
         match self.next(edge) {
             Some(next) => Some((self.edges[next].kind, &self.edges[next].sections[0])),
@@ -141,6 +142,7 @@ impl Stretch {
 
     /// The kind and the section of the chain edge before edge `edge`, as
     /// [`Stretch::kind_after`].
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn kind_before(&self, edge: usize) -> Option<(EdgeKind, &Section)> {
         match self.previous(edge) {
             Some(previous) => Some((self.edges[previous].kind, &self.edges[previous].sections[1])),

@@ -25,12 +25,11 @@
 //! index) and, for each of them and each new line, the closed blocks and open sides near it
 //! (above), matched twice. No other block, side or line is read.
 
-use super::super::blocks::{BlockLand, BlockStore, OpenStreet, RoadBlock};
+use super::super::blocks::{BlockLand, BlockStore, RoadBlock};
 use super::super::frontage::{
     BlockZoning, FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue,
     MatchCounters, Zoned, blocks_of_line, edge_starts, match_block, match_run, side_lengths,
 };
-use std::collections::BTreeSet;
 use super::super::geom::{cmp_products, cross, dot, len2, sub};
 use super::super::paint::holds;
 use super::super::types::{Block, EdgeKind, Point};
@@ -104,21 +103,7 @@ fn blocks_near(
 // edges in the run's order. Exact: no other side's zoning depends on the line. `O(c + E)` for the cells and curb
 // edges of the line's box, then `O(e + x s)` a side (`BlockStore::open_side`).
 fn sides_near(line: &FrontageLine, store: &BlockStore) -> Vec<Vec<[Point; 2]>> {
-    let mut found = Vec::new();
-    store.open_streets_in(grown_box(&line.points), &mut found);
-    let mut seen: BTreeSet<OpenStreet> = BTreeSet::new();
-    let mut out = Vec::new();
-    for (street, _) in found {
-        if seen.contains(&street) {
-            continue;
-        }
-        if let Some(side) = store.open_side(street) {
-            seen.extend(side.streets.iter().copied());
-            // each street side between road ends on its own, as its zoned land is
-            out.extend(side.pieces().into_iter().map(|r| side.edges[r].to_vec()));
-        }
-    }
-    out
+    store.open_pieces_in(grown_box(&line.points))
 }
 
 // What a line can zone (module documentation): the closed blocks' keys and the open sides.

@@ -72,7 +72,7 @@ pub use lines::{
 pub use open::Land;
 
 use super::blocks::{
-    BlockLand, BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedCounters, ZonedEdit,
+    APRON_DEPTH_MM, BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedCounters, ZonedEdit,
 };
 use super::frontage::{Cut, FrontageLines, LineError, LineValue, MatchCounters, blocks_of_line};
 use super::joined::PlotRequest;
@@ -209,7 +209,6 @@ impl Contents {
     fn after_update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem, world: &WorldFrame) {
         let store = &self.store;
         let mut keys: Vec<(u64, bool)> = (store.changed_keys().iter())
-            .filter(|&&k| store.block(k).is_none_or(|b| b.land == BlockLand::Closed))
             .map(|&k| (k, false))
             .collect();
         let edit = match store.last_dirty_cells() {
@@ -246,7 +245,7 @@ impl Contents {
         self.open_catch_up(world);
         let store = &self.store;
         let mut all: Vec<(u64, bool)> = (keys.iter())
-            .filter(|&&k| store.block(k).is_some_and(|b| b.land == BlockLand::Closed))
+            .filter(|&&k| store.block(k).is_some())
             .map(|&k| (k, true))
             .collect();
         if !boxes.is_empty() {
@@ -305,7 +304,7 @@ impl Contents {
             );
             want.blocks
         };
-        let closed = (blocks.blocks.iter()).filter(|b| b.land == BlockLand::Closed);
+        let closed = (blocks.blocks.iter()).filter(|b| b.land == super::blocks::BlockLand::Closed);
         let all: Vec<&RoadBlock> = closed.chain(open.iter()).collect();
         free::check_free(&self.free, &all, self.land(), &self.lines, &self.built, world);
     }
@@ -973,10 +972,16 @@ impl ParcelBook {
         let (mut keys, mut near, mut marked) = (Vec::new(), Vec::new(), Vec::new());
         for SavedBuilt { id, record, site } in built {
             debug_assert!(id < next_id);
-            // a built parcel on land the roads give no block (decided for review in round U2b:
-            // the store's blocks, closed and large, as before the switch)
+            // a built parcel on land the roads give no block: none of the store's closed blocks
+            // under it, and on open land none of its vertices strictly on the land side of the
+            // curb edge nearest it within the apron's depth (round U4; the open blocks are made
+            // after this, and a built parcel is zoned land of its own, rule 4 of section 20.32)
             free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
-            if keys.is_empty() {
+            let on_open_land = || {
+                (record.polygon.iter())
+                    .any(|&q| contents.store.open_land_at(q, APRON_DEPTH_MM) == Some(true))
+            };
+            if keys.is_empty() && !on_open_land() {
                 left_out.push((id, BuiltLeftOut::NoBlock));
                 continue;
             }
@@ -1021,7 +1026,7 @@ impl ParcelBook {
         keys.dedup();
         // the store's closed blocks the lines reach; open land by the window over the world
         let store = &contents.store;
-        keys.retain(|&k| store.block(k).is_some_and(|b| b.land == BlockLand::Closed));
+        keys.retain(|&k| store.block(k).is_some());
         let land = Land::new(&contents.store, &contents.open);
         (contents.free).after_load(&keys, land, &contents.lines, &contents.built, &world);
         contents.open_catch_up(&world);

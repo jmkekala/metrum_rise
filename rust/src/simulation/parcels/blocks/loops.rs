@@ -61,6 +61,7 @@ pub(super) struct Loop {
     /// Every pass of the loop through a node, in the loop's order.
     pub(super) passes: Vec<Pass>,
     /// `[min x, min y, max x, max y]` of the chains before thinning.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) bounds: [i64; 4],
     /// The owners of its chains, ascending and without repeats.
     pub(super) owners: Vec<PieceId>,

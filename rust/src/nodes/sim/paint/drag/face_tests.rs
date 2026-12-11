@@ -7,14 +7,15 @@
 //! player reads.
 
 use super::super::hover::Hover;
-use super::super::run::{Run, zoned_curbs};
+use super::super::run::{Run, open_curbs, zoned_curbs};
 use super::super::words;
 use super::*;
 use crate::nodes::sim::render::paint_mask::rest::RestCut;
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, OutlineLook, parcels_in_chunk};
 use crate::simulation::parcels::book::block_lines;
 use crate::simulation::parcels::book::tests::{block_at as key_at, commit as road, grid_city};
-use crate::simulation::parcels::frontage::{MatchCounters, match_block};
+use crate::nodes::sim::render::paint_mask::open_side_key;
+use crate::simulation::parcels::frontage::{MatchCounters, match_block, match_run};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Block;
 
@@ -34,6 +35,9 @@ const CHUNKS: [[i32; 2]; 4] = [[-1, -1], [-1, 0], [0, -1], [0, 0]];
 
 // A chunk's curb lines grouped by block: (key, [(look, points in metres)]).
 type Curbs = Vec<(u64, Vec<(u8, Vec<[f64; 2]>)>)>;
+
+// Curb lines with their values, world millimetres.
+type ValuedLines = Vec<(LineValue, Vec<Point>)>;
 
 fn curbs_of(parcels: &ChunkParcels) -> Curbs {
     let mut out: Curbs = Vec::new();
@@ -62,15 +66,15 @@ fn cached_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
 // The curb lines of chunk `chunk` from nothing: every block that can hold parcels whose smallest
 // outline vertex lies in it (the store's closed blocks, and the zoned blocks of open land made
 // from nothing on the book's lines and built land, round U2b), matched to the lines afresh, each
-// zoned piece a line in its value's look; and the keep-empty pieces of the store's blocks of
-// large land, which hold the curb no zoned block holds.
+// zoned piece a line in its value's look; and the keep-empty pieces of every street side of open
+// land in the town, matched afresh, each drawn by the chunk of its start (round U4), which hold
+// the curb no zoned block holds.
 fn from_nothing(core: &SimCore, chunk: [i32; 2]) -> Curbs {
     from_nothing_in(&core.parcels, chunk)
 }
 
 // `from_nothing` on a book.
 fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
-    use crate::simulation::parcels::blocks::BlockLand;
     let store = book.store();
     let land: Vec<Vec<Point>> = (book.built().iter().map(|(_, r)| r.polygon.clone()))
         .chain(book.built().taken_iter().flat_map(|(_, l)| l.iter().cloned()))
@@ -92,38 +96,59 @@ fn from_nothing_in(book: &ParcelBook, chunk: [i32; 2]) -> Curbs {
             continue;
         }
         let normal = Block::new(&block.input).unwrap();
-        let mut zoning = match_block(block, &normal, book.lines(), &mut MatchCounters::default());
-        let large = store.block(key).is_some_and(|b| b == block && b.land != BlockLand::Closed);
-        if large {
-            for side in &mut zoning.sides {
-                side.retain(|z| z.value == LineValue::KeepEmpty);
-            }
-        }
+        let zoning = match_block(block, &normal, book.lines(), &mut MatchCounters::default());
         let mut lines = Vec::new();
         zoned_curbs(block, key, &zoning, &mut lines);
-        if lines.is_empty() {
-            continue;
-        }
-        for (value, _) in &lines {
-            assert_ne!(
-                *value,
-                LineValue::Erase,
-                "erase zones nothing and draws nothing"
-            );
-        }
-        let lines = (lines.into_iter())
-            .map(|(value, points)| {
-                let metres = points
-                    .iter()
-                    .map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0])
-                    .collect();
-                (OutlineLook::Curb(value).number(), metres)
-            })
-            .collect();
-        out.push((key, lines));
+        push_lines(&mut out, key, lines);
+    }
+    for (key, lines) in open_kept_from_nothing(book, chunk) {
+        push_lines(&mut out, key, lines);
     }
     out.sort_by_key(|(key, _)| *key);
     out
+}
+
+// The keep-empty curb lines of every street side of open land in the grid town's world whose
+// start lies in `chunk`, by the side's key: every side of the curb, matched afresh.
+fn open_kept_from_nothing(book: &ParcelBook, chunk: [i32; 2]) -> Vec<(u64, ValuedLines)> {
+    let mut out = Vec::new();
+    for edges in book.store().open_pieces_in([-600_000, -600_000, 600_000, 600_000]) {
+        let zoning = match_run(&edges, book.lines(), &mut MatchCounters::default());
+        let mut lines = Vec::new();
+        open_curbs(&edges, &zoning, |v| v == LineValue::KeepEmpty, &mut lines);
+        lines.retain(|(_, points)| {
+            let p = points[0];
+            [p[0].div_euclid(CHUNK_MM) as i32, p[1].div_euclid(CHUNK_MM) as i32] == chunk
+        });
+        if !lines.is_empty() {
+            out.push((open_side_key(&edges), lines));
+        }
+    }
+    out
+}
+
+// A block's or side's curb lines in metres and looks, appended when there are any.
+fn push_lines(out: &mut Curbs, key: u64, lines: ValuedLines) {
+    if lines.is_empty() {
+        return;
+    }
+    for (value, _) in &lines {
+        assert_ne!(
+            *value,
+            LineValue::Erase,
+            "erase zones nothing and draws nothing"
+        );
+    }
+    let lines = (lines.into_iter())
+        .map(|(value, points)| {
+            let metres = points
+                .iter()
+                .map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0])
+                .collect();
+            (OutlineLook::Curb(value).number(), metres)
+        })
+        .collect();
+    out.push((key, lines));
 }
 
 // F4-2 at one state: every chunk's curb lines from the cache equal those from nothing.
@@ -285,6 +310,23 @@ fn the_curb_lines_equal_a_derivation_from_nothing() {
             DragControl::Street,
             HOUSES,
             vec![(147.0, -140.0), (147.0, -60.0)],
+        ),
+        // round U4: open land kept empty along the east street's outer side, through the
+        // chunks' line at z = 0, then parted by an erase and by houses
+        (
+            DragControl::Street,
+            LineValue::KeepEmpty,
+            vec![(153.0, -120.0), (153.0, 120.0)],
+        ),
+        (
+            DragControl::Street,
+            LineValue::Erase,
+            vec![(153.0, -60.0), (153.0, -40.0)],
+        ),
+        (
+            DragControl::Street,
+            HOUSES,
+            vec![(153.0, 60.0), (153.0, 100.0)],
         ),
     ];
     let mut written = 0;

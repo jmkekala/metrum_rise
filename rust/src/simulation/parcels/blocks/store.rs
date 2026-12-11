@@ -12,9 +12,10 @@
 //!   chains, which is the chain the pure function starts it at;
 //! - of every larger loop only that its chains are **large land's curb**: such a loop is never
 //!   walked whole;
-//! - one **entry** per closed block (its ring and the island loops inside it) and one per world
-//!   cell of large land, each with the blocks and defects it gives, and per world cell the
-//!   **curb** of large land in it (`curb`);
+//! - one **entry** per closed block (its ring and the island loops inside it) with the blocks
+//!   and defects it gives, and per world cell the **curb** of large land in it (`curb`): open
+//!   land's curb, which the book's zoned blocks and the zoning tool read (section 20.32). No
+//!   block of large land is made here since round U4: open land has no block until it is zoned;
 //! - the **chain index** (each chain's loop, or that it is large land's) and the **chunk
 //!   index** (per 512 m world cell the rings, the small island loops and the chains of large
 //!   land's curb that touch it).
@@ -24,8 +25,9 @@
 //! a new piece ([`BlockStore::note_edge`]). [`BlockStore::update`] then reads those pieces
 //! again, drops the loops their old chains were on, follows the new chains and the chains the
 //! dropped loops leave behind, each until it comes back or leaves a 512 m window, and makes
-//! again the closed blocks those loops bound, the curb of the cells the changed chains touch
-//! and the cells within reach of a curb edge that changed. Every step calls the functions the
+//! again the closed blocks those loops bound and the curb of the cells the changed chains touch,
+//! and marks the cells within reach of a curb edge that changed (the cells the book's window rule
+//! makes its zoned land again in). Every step calls the functions the
 //! pure function calls, on the same inputs in the same order, so the result is the pure
 //! function's bit for bit; the store keeps no history, and no key, order or outline depends
 //! on what a block was before.
@@ -38,9 +40,9 @@
 //! blocks the last update made new, dropped or changed.
 //!
 //! **The bound.** An update costs the chain vertices of the walks from the edit's chains, each
-//! within a 512 m window; the closed blocks those walks bound; the chains of large land that
-//! touch the cells the edit's chains touch; and the cells within reach of a curb edge that came
-//! out otherwise. It does not grow with the length of the loop round a town.
+//! within a 512 m window; the closed blocks those walks bound; and the chains of large land that
+//! touch the cells the edit's chains touch. It does not grow with the length of the loop round a
+//! town.
 
 use super::super::geom::{Place, point_in_polygon};
 use super::super::paint::{ChunkKey, PaintBlocks};
@@ -48,7 +50,7 @@ use super::super::types::{EdgeKind, Point};
 use super::chains::{Chain, ChainScratch, Gathered, Pass, PieceChains, Section, piece_chains};
 use super::closed::closed_block;
 use super::curb::{Curb, cell_curb, cells_of, chain_cells};
-use super::large::{LARGE_REACH_MM, cell_blocks, neighbourhood};
+use super::large::LARGE_REACH_MM;
 use super::loops::{Loop, LoopClass, RawLoop, base_class, bounds_of, raw_loop, thin_loop};
 use super::{
     CLOSED_BLOCK_LIMIT_MM, Defect, RoadBlock, RoadBlocks, WorldFrame, blocks_from_roads, in_order,
@@ -99,8 +101,9 @@ pub struct StoreCounters {
     pub closed_made: u64,
     /// World cells whose curb of large land was read again from their chains.
     pub curbs_made: u64,
-    /// World cells of large land made.
-    pub cells_made: u64,
+    /// World cells marked for the book's zoned land: within reach of a curb edge that came out
+    /// otherwise (no block is made for them here since round U4).
+    pub cells_marked: u64,
 }
 
 impl StoreCounters {
@@ -117,17 +120,16 @@ impl StoreCounters {
             islands_resolved: self.islands_resolved - before.islands_resolved,
             closed_made: self.closed_made - before.closed_made,
             curbs_made: self.curbs_made - before.curbs_made,
-            cells_made: self.cells_made - before.cells_made,
+            cells_marked: self.cells_marked - before.cells_marked,
         }
     }
 }
 
-// Where a block of the store is: its entry, or the pure function's result held whole while the
-// chains do not link. With the block's number in the entry's list it names one block.
+// Where a block of the store is: its closed entry, or the pure function's result held whole
+// while the chains do not link. With the block's number in the entry's list it names one block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum EntryId {
     Closed(LoopId),
-    Cell(Cell),
     Whole,
 }
 
@@ -258,15 +260,13 @@ pub struct BlockStore {
     // (behind a shared pointer: the zoning tool's live preview copies the cells it may read
     // under the core at a press, `CurbCopy`, section 20.32 round U2b)
     curbs: BTreeMap<Cell, Arc<Curb>>,
-    // the entries: closed blocks by their ring, large land by its cell
+    // the entries: closed blocks by their ring
     closed: BTreeMap<LoopId, Made>,
-    cells: BTreeMap<Cell, Made>,
     // the pure function's result while the chains do not link, and what was found
     irregular: Option<(RoadBlocks, &'static str)>,
     counters: StoreCounters,
     // the entries the last update that found something to do made, in the order made
     made_closed: Vec<LoopId>,
-    made_cells: Vec<Cell>,
     // Every cell the last update that found something to do marked in its step 9 (within
     // `LARGE_REACH_MM` of a curb edge that came out otherwise, a cell whose curb went empty
     // too), ascending; `None` after a rebuild from nothing: every cell. What the window rule of
@@ -384,11 +384,9 @@ impl BlockStore {
             curb_by_cell: BTreeMap::new(),
             curbs: BTreeMap::new(),
             closed: BTreeMap::new(),
-            cells: BTreeMap::new(),
             irregular: None,
             counters: StoreCounters::default(),
             made_closed: Vec::new(),
-            made_cells: Vec::new(),
             dirty: Some(Vec::new()),
             by_key: BTreeSet::new(),
             by_cell: BTreeSet::new(),
@@ -459,9 +457,9 @@ impl BlockStore {
     /// For `p` marked pieces: `O(p log P)` to take their chains out and in; `O(V)` for the
     /// chain vertices of the walks from their chains and from the chains of the loops they
     /// were on, each walk within a 512 m window; the cost of `closed::closed_block` for each
-    /// closed block those walks bound; the cost of `curb::cell_curb` for each cell a changed
-    /// chain of large land touches; and the cost of `large::cell_blocks` for each cell within
-    /// reach of a curb edge that came out otherwise.
+    /// closed block those walks bound; and the cost of `curb::cell_curb` for each cell a changed
+    /// chain of large land touches, with `O(n log n)` to compare its `n` curb edges with the
+    /// held ones. No block of large land is made (round U4).
     pub fn update(&mut self, graph: &RegionGraph, roadbed: &RoadbedSystem) -> StoreCounters {
         let before = self.counters;
         if self.is_current() {
@@ -469,7 +467,6 @@ impl BlockStore {
         }
         self.counters.updates += 1;
         self.made_closed.clear();
-        self.made_cells.clear();
         self.changed.clear();
         let whole = self.all || self.irregular.is_some();
         self.dirty = (!whole).then(Vec::new);
@@ -508,7 +505,7 @@ impl BlockStore {
             .values()
             .filter_map(|piece| piece.defect.clone())
             .collect();
-        for made in self.closed.values().chain(self.cells.values()) {
+        for made in self.closed.values() {
             blocks.extend(made.blocks.iter().cloned());
             defects.extend(made.defects.iter().cloned());
         }
@@ -519,8 +516,7 @@ impl BlockStore {
     // to compare.
     fn forget(&mut self) {
         let mut gone = std::mem::take(&mut self.gone);
-        let entries = std::mem::take(&mut self.closed).into_values();
-        for made in entries.chain(std::mem::take(&mut self.cells).into_values()) {
+        for made in std::mem::take(&mut self.closed).into_values() {
             gone.extend(made.blocks);
         }
         if let Some((whole, _)) = self.irregular.take() {
@@ -1067,7 +1063,9 @@ impl BlockStore {
 
         // 9. The curb of every cell that a chain of large land came into or went out of, read
         // again from the cell's chains. Where an edge of it comes out otherwise than the store
-        // held it, the cells within reach of that edge are marked.
+        // held it, the cells within reach of that edge are marked: the cells whose zoned land of
+        // open land the book's window rule makes again (section 20.32). No block of large land
+        // is made for them (round U4): open land has no block until it is zoned.
         let cells: Vec<Cell> = touched.into_iter().collect();
         let curbs: Vec<Curb> = crate::thread_pools::install(|| {
             cells.par_iter().map(|&cell| self.curb(cell)).collect()
@@ -1087,20 +1085,9 @@ impl BlockStore {
             }
         }
 
-        // 10. The marked cells of large land. A cell that no apron touches has no entry.
-        let cells: Vec<Cell> = dirty_cells.into_iter().collect();
+        self.counters.cells_marked += dirty_cells.len() as u64;
         if let Some(dirty) = self.dirty.as_mut() {
-            dirty.extend_from_slice(&cells);
-        }
-        let made: Vec<Option<Made>> = crate::thread_pools::install(|| {
-            cells.par_iter().map(|&cell| self.cell(cell)).collect()
-        });
-        for (cell, made) in cells.into_iter().zip(made) {
-            if made.is_some() {
-                self.counters.cells_made += 1;
-                self.made_cells.push(cell);
-            }
-            self.set_cell(cell, made);
+            dirty.extend(dirty_cells);
         }
         Ok(())
     }
@@ -1116,22 +1103,12 @@ impl BlockStore {
         self.reindex(EntryId::Closed(id), old);
     }
 
-    // The same for the entry of world cell `cell`.
-    fn set_cell(&mut self, cell: Cell, made: Option<Made>) {
-        let old = match made {
-            Some(made) => self.cells.insert(cell, made),
-            None => self.cells.remove(&cell),
-        };
-        self.reindex(EntryId::Cell(cell), old);
-    }
-
     // The block indices after entry `id` changed from `old` to what the store holds now; `old`'s
     // blocks go to `gone`.
     fn reindex(&mut self, id: EntryId, old: Option<Made>) {
         let BlockStore {
             world,
             closed,
-            cells,
             by_key,
             by_cell,
             gone,
@@ -1145,7 +1122,6 @@ impl BlockStore {
         }
         let now = match id {
             EntryId::Closed(ring) => closed.get(&ring),
-            EntryId::Cell(cell) => cells.get(&cell),
             EntryId::Whole => None,
         };
         for (index, block) in now.into_iter().flat_map(|made| made.blocks.iter().enumerate()) {
@@ -1163,7 +1139,6 @@ impl BlockStore {
         let mut changed = std::mem::take(&mut self.changed);
         let mut was: Vec<&RoadBlock> = gone.iter().collect();
         let made = (self.made_closed.iter().filter_map(|id| self.closed.get(id)))
-            .chain(self.made_cells.iter().filter_map(|cell| self.cells.get(cell)))
             .flat_map(|made| &made.blocks);
         let whole = self.irregular.iter().flat_map(|(whole, _)| &whole.blocks);
         let mut now: Vec<&RoadBlock> = made.chain(whole).collect();
@@ -1202,27 +1177,6 @@ impl BlockStore {
         cell_curb(cell, &chains, &self.gathered.sections, &self.world)
     }
 
-    // The blocks of large land of `cell`, or `None` when it has none: the pure function's own
-    // `cell_blocks`, on the curb of the cell and of the cells round it and on the rings of the
-    // closed blocks that touch those cells. The unit of large land is this function's business
-    // alone: what a cell reads beyond its lines is the neighbourhood named here and the one
-    // distance by which cells are marked (`LARGE_REACH_MM`).
-    fn cell(&self, cell: Cell) -> Option<Made> {
-        let near: Vec<(Cell, &Curb)> = neighbourhood(cell)
-            .filter_map(|c| self.curbs.get(&c).map(|curb| (c, &**curb)))
-            .collect();
-        let mut by_cell: Vec<(Cell, Vec<&Loop>)> = Vec::new();
-        for c in neighbourhood(cell) {
-            let rings = self.rings_in(c);
-            if !rings.is_empty() {
-                by_cell.push((c, rings));
-            }
-        }
-        let rings: Vec<(Cell, &[&Loop])> = by_cell.iter().map(|(c, l)| (*c, &l[..])).collect();
-        let (blocks, defects) = cell_blocks(cell, &near, &rings, &self.world)?;
-        Some(Made { blocks, defects })
-    }
-
     // Every ring of a closed block and every island loop inside one whose bounding box touches
     // `cell`, rings first, each list ascending: what a cell of large land reads of closed
     // blocks. `O(k log L)` for the `k` loops of the cell.
@@ -1258,22 +1212,23 @@ impl BlockStore {
     }
 
     /// The store's entries, the unit of section 3.11: the count of closed blocks (one per
-    /// ring, whatever number of blocks its hole cuts give) and of world cells of large land.
+    /// ring, whatever number of blocks its hole cuts give) and of world cells with curb of
+    /// large land (open land's curb; no block of it is made since round U4).
     pub fn entries(&self) -> (usize, usize) {
-        (self.closed.len(), self.cells.len())
+        (self.closed.len(), self.curbs.len())
     }
 
     /// The blocks of each entry that the last update with something to do made, entry by
-    /// entry: the closed blocks whose ring was new or whose islands changed, then the cells of
-    /// large land made again. An entry that came out as it was is listed all the same; one
+    /// entry: the closed blocks whose ring was new or whose islands changed. An entry that came
+    /// out as it was is listed all the same; one
     /// the update only dropped is not. It is what an adoption of that update has to put in
     /// place at least (section 3.12), kept for the benchmark that measures it. Empty while the
     /// store holds the pure function's result whole. `O(1)` to start, `O(log entries)` per
     /// entry read.
     pub fn last_made(&self) -> impl Iterator<Item = &[RoadBlock]> {
-        let closed = (self.made_closed.iter()).filter_map(|id| self.closed.get(id));
-        let cells = (self.made_cells.iter()).filter_map(|cell| self.cells.get(cell));
-        closed.chain(cells).map(|made| &made.blocks[..])
+        (self.made_closed.iter())
+            .filter_map(|id| self.closed.get(id))
+            .map(|made| &made.blocks[..])
     }
 
     /// The world cells the last update with something to do marked for large land (its step 9:
@@ -1306,7 +1261,6 @@ impl BlockStore {
         }
         let blocks = match id {
             EntryId::Closed(ring) => &self.closed.get(&ring)?.blocks,
-            EntryId::Cell(cell) => &self.cells.get(&cell)?.blocks,
             EntryId::Whole => &self.irregular.as_ref()?.0.blocks,
         };
         blocks.get(index as usize)
@@ -1325,34 +1279,6 @@ impl BlockStore {
                 out.push(key);
             }
         }
-    }
-
-    /// The other end of a road end's cap on large land's curb at `at` (world millimetres): from
-    /// a vertex of the curb of `at`'s world cell at `at`, the curb's edges followed while each is
-    /// a cap's (section 3.5: a cap on large land is land, nothing lies round a road end), forward
-    /// along the curb (the road on its left) or back, to the vertex where they stop. `None` when
-    /// no such vertex has a cap edge on that way. The zoning drag's run goes on round a road end
-    /// from one side of the road to the other through it (round F6). `O(t)` for the cell's `t`
-    /// curb vertices; no allocation.
-    pub fn across_cap(&self, at: Point, forward: bool) -> Option<Point> {
-        let curb = self.curbs.get(&self.world.cell_of(at))?;
-        curb.stretches.iter().find_map(|s| {
-            let (n, m) = (s.points.len(), s.edges.len());
-            let i = s.points.iter().position(|&p| p == at)?;
-            // edge `k` runs from point `k` to point `k + 1` (round the end when closed)
-            let mut k = i;
-            let mut steps = 0;
-            loop {
-                let edge = if forward { k } else { (k + n - 1) % n };
-                let open_end = if forward { edge >= m } else { k == 0 && m < n };
-                if open_end || steps == m || !s.edges[edge].sections.iter().all(|x| x.cap) {
-                    break;
-                }
-                k = if forward { (k + 1) % n } else { edge };
-                steps += 1;
-            }
-            (steps > 0).then(|| s.points[k])
-        })
     }
 
     // Whether exactly one block holds `key`.
@@ -1448,7 +1374,7 @@ impl BlockStore {
             self.curb_by_cell,
             self.curbs,
             self.closed.keys(),
-            self.cells.keys(),
+            self.curbs.keys(),
             self.starts,
             self.stops,
             self.irregular(),

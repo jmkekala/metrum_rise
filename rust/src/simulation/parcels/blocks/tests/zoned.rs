@@ -31,8 +31,12 @@ fn store_of(l: &mut Layout, world: WorldFrame) -> (BlockStore, RoadBlocks) {
     let rebuilt = roadbed.take_rebuilt_owners();
     store.note_rebuilt(&l.graph, &rebuilt);
     store.update(&l.graph, &roadbed);
-    let today = blocks_from_roads(&l.graph, &roadbed, &world);
-    assert_eq!(store.road_blocks(), today, "the store holds today's blocks");
+    // the store holds the closed blocks; large land as the store made it before round U4
+    let today = blocks_with_large_land(&l.graph, &roadbed, &world);
+    let closed: Vec<&RoadBlock> =
+        (today.blocks.iter()).filter(|b| b.land == BlockLand::Closed).collect();
+    let held = store.road_blocks();
+    assert!(held.blocks.iter().eq(closed), "the store holds today's closed blocks");
     (store, today)
 }
 

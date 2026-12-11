@@ -156,10 +156,9 @@ pub(in super::super) fn book_rows(
         let none = BlockZoning::default();
         let mut painted: Vec<u64> = book.painted_blocks().map(|(k, _)| k).collect();
         painted.sort_unstable();
-        // the store's closed blocks and the book's zoned blocks of open land with no entry
-        // (round U2b: the store's blocks of large land are the tool's curb, never cut)
-        let closed = (book.store().road_blocks().blocks.into_iter())
-            .filter(|b| b.land == BlockLand::Closed);
+        // the store's closed blocks (round U4: the only blocks it makes) and the book's zoned
+        // blocks of open land with no entry, rule 7's fall-back's among them
+        let closed = book.store().road_blocks().blocks.into_iter();
         let open = book.open_blocks().iter().map(|(_, e)| e.block.clone());
         for block in closed.chain(open) {
             let key = block.input.key;

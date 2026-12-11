@@ -13,7 +13,9 @@
 
 use super::super::packs::load_packs;
 use super::super::query;
+use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::parcels::blocks::blocks_with_large_land;
 use crate::simulation::parcels::blocks::bench::{CityRoads, lay_out};
 use crate::simulation::parcels::blocks::{
     BlockLand, OpenBlocks, RoadBlock, WORLD_CELL_MM, ZonedBlocks, ZonedEdit,
@@ -43,10 +45,12 @@ fn write_rows(out: &Path, name: &str, rows: &[Value], summary: &Value) {
     eprintln!("U1_RECORD {name}: {summary}");
 }
 
-// Every block of the store zoned whole with houses by the block gesture's lines, as the parcel
-// book's record zones the benchmark city (`free_parcels_record_on_the_benchmark_city`).
-fn zone_whole(book: &mut ParcelBook) {
-    let blocks = book.store().road_blocks().blocks;
+// Every block of the roads zoned whole with houses by the block gesture's lines, as the parcel
+// book's record zones the benchmark city (`free_parcels_record_on_the_benchmark_city`): the
+// closed blocks and, as the store made them before round U4, the blocks of large land of every
+// world cell (`blocks_with_large_land`), so the set's lines are those of rounds U1 to U3.
+fn zone_whole(book: &mut ParcelBook, graph: &RegionGraph, roadbed: &RoadbedSystem) {
+    let blocks = blocks_with_large_land(graph, roadbed, book.world()).blocks;
     let lines: Vec<(LineValue, Vec<Point>)> = (blocks.iter())
         .flat_map(|b| block_lines(b, book.lines(), &mut MatchCounters::default()))
         .map(|p| (LineValue::Land(LandUse::ResidentialLow), p))
@@ -565,13 +569,195 @@ fn u2c_probe(name: &str, book: &ParcelBook) {
     }
 }
 
-fn record_book(out: &Path, name: &str, book: &ParcelBook, step: usize) {
+// Round U4's products (`docs/parcels.md` 20.32, "As built: round U4"): every render chunk of the
+// set's box (its lines, blocks and built land grown by 250 m) as the outlines and the mask draw
+// it (`parcels_in_chunk`, `parcels_revision`, `outline_box`), one row a chunk that draws
+// anything, to `OUT/NAME.drawn.jsonl`: the parcels' polygons hashed (points, looks, land uses,
+// the painted blocks' keys and the built parcels) and the curb lines whole, in their order.
+fn u4_drawn(out: &Path, name: &str, book: &ParcelBook) {
+    use crate::nodes::sim::render::paint_mask::{
+        ChunkParcels, outline_box, parcels_in_chunk, parcels_revision,
+    };
+    use std::hash::{Hash, Hasher};
+    let mut all = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    let mut take = |b: [i64; 4]| {
+        all = [all[0].min(b[0]), all[1].min(b[1]), all[2].max(b[2]), all[3].max(b[3])];
+    };
+    for line in book.lines().iter() {
+        take(box_of(&line.points));
+    }
+    for block in &book.store().road_blocks().blocks {
+        take(world_box(block));
+    }
+    for (_, entry) in book.open_blocks().iter() {
+        take(world_box(&entry.block));
+    }
+    for polygon in built_polygons(book) {
+        take(box_of(&polygon));
+    }
+    if all[0] > all[2] {
+        return;
+    }
+    let all = grown(all, 250_000);
+    let chunk = |mm: i64| mm.div_euclid(512_000) as i32;
+    let mut f = std::fs::File::create(out.join(format!("{name}.drawn.jsonl"))).unwrap();
+    let (mut parcels, mut scratch) = (ChunkParcels::default(), ChunkParcels::default());
+    let (mut chunks, mut polygons, mut curbs) = (0, 0, 0);
+    for i in chunk(all[0])..=chunk(all[2]) {
+        for j in chunk(all[1])..=chunk(all[3]) {
+            parcels_in_chunk(book, [i, j], &mut parcels);
+            let revision = parcels_revision(book, [i, j], &mut scratch);
+            if parcels.starts.is_empty() && parcels.curb_starts.is_empty() && revision == 0 {
+                continue;
+            }
+            let bounds = outline_box(book, &parcels);
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for p in &parcels.points {
+                p[0].to_bits().hash(&mut h);
+                p[1].to_bits().hash(&mut h);
+            }
+            parcels.starts.hash(&mut h);
+            for look in &parcels.looks {
+                look.number().hash(&mut h);
+            }
+            parcels.land_uses.hash(&mut h);
+            parcels.blocks.hash(&mut h);
+            parcels.built_first.hash(&mut h);
+            let curb_lines: Vec<Value> = (0..parcels.curb_starts.len())
+                .map(|k| {
+                    serde_json::json!({
+                        "look": parcels.curb_looks[k].number(),
+                        "points": parcels.curb(k),
+                    })
+                })
+                .collect();
+            let curb_keys: Vec<u64> = parcels.curb_blocks.iter().map(|b| b.0).collect();
+            chunks += 1;
+            polygons += parcels.starts.len();
+            curbs += parcels.curb_starts.len();
+            let row = serde_json::json!({
+                "chunk": [i, j],
+                "polygons": parcels.starts.len(),
+                "hash": format!("{:016x}", h.finish()),
+                "revision": format!("{revision:016x}"),
+                "outline_box": bounds,
+                "curb_keys": curb_keys,
+                "curbs": curb_lines,
+            });
+            writeln!(f, "{row}").unwrap();
+        }
+    }
+    eprintln!("U4_DRAWN {name}: {chunks} chunks drawn, {polygons} polygons, {curbs} curb lines");
+}
+
+// Round U4's keep-empty case: the latest land-use line of the set painted again as frontage
+// kept empty (its curb loses its zoning and draws keep-empty curb lines), then drawn.
+fn u4_kept(out: &Path, name: &str, book: &mut ParcelBook) {
+    let Some(line) = (book.lines().iter())
+        .filter(|l| l.value.land_use().is_some())
+        .last()
+    else {
+        return;
+    };
+    let points = line.points.clone();
+    // the press's preview of that keep-empty stroke, then its commit: each previewed chunk's
+    // parcels and curb lines are the chunk's after the commit (round U4, bar U4-4)
+    use crate::nodes::sim::render::paint_mask::rest::{RestCopy, line_box};
+    use crate::nodes::sim::render::paint_mask::{ChunkParcels, parcels_in_chunk};
+    let stroke = [(LineValue::KeepEmpty, points.clone())];
+    let preview = line_box(&points).and_then(|area| RestCopy::of(book, area)).map(|copy| {
+        let k = copy.copied();
+        (k, copy.index().cut(&stroke))
+    });
+    book.write_lines(vec![(LineValue::KeepEmpty, points)])
+        .expect("a valid line");
+    if let Some((k, cut)) = preview {
+        let mut drawn = ChunkParcels::default();
+        for chunk in &cut.chunks {
+            parcels_in_chunk(book, chunk.chunk, &mut drawn);
+            let p = &chunk.parcels;
+            assert!(
+                p.points == drawn.points
+                    && p.starts == drawn.starts
+                    && p.looks == drawn.looks
+                    && p.land_uses == drawn.land_uses
+                    && p.curb_points == drawn.curb_points
+                    && p.curb_starts == drawn.curb_starts
+                    && p.curb_looks == drawn.curb_looks
+                    && p.curb_blocks == drawn.curb_blocks,
+                "{name}: the previewed chunk {:?} is the commit's",
+                chunk.chunk
+            );
+        }
+        eprintln!(
+            "U4_PREVIEW {name}: keep empty over the latest land-use line: copied {} cells ({} with curb, {} with rings), {} open entries, {} chunk lists ({} parcels); by zonings {}; {} chunks drawn, each equal to the commit's",
+            k.cells,
+            k.curb_cells,
+            k.ring_cells,
+            k.entries,
+            k.chunk_lists,
+            k.chunk_parcels,
+            k.by_zonings,
+            cut.chunks.len()
+        );
+    }
+    u4_drawn(out, &format!("{name}.kept"), book);
+}
+
+// Round U4's store: what the book's store did since it was made (a load from nothing) and the
+// blocks it holds by kind.
+fn u4_store(name: &str, book: &ParcelBook) {
+    let store = book.store();
+    let blocks = store.road_blocks();
+    let closed = (blocks.blocks.iter()).filter(|b| b.land == BlockLand::Closed).count();
+    eprintln!(
+        "U4_STORE {name}: load: {:?}; blocks {} closed, {} of large land; defects {}; entries {:?}",
+        store.counters(),
+        closed,
+        blocks.blocks.len() - closed,
+        blocks.defects.len(),
+        store.entries()
+    );
+}
+
+// Round U4's road edit beside open land on the benchmark city: the store made from nothing,
+// then the locality check's street of 80 m out of the city's west edge (`CityStreet::Out`).
+fn u4_store_edit(graph: &crate::simulation::network::graph::RegionGraph, world: crate::simulation::parcels::blocks::WorldFrame) {
+    use crate::simulation::parcels::blocks::BlockStore;
+    use crate::simulation::parcels::blocks::bench::{CityStreet, commit_roads};
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let mut store = BlockStore::new(world);
+    let load = store.update(graph, &roadbed);
+    let mut edited = graph.clone();
+    let Some(edge) = (CityStreet::Out.candidates(graph).into_iter())
+        .find(|&e| CityStreet::Out.draw(&mut edited, e).is_some())
+    else {
+        return;
+    };
+    lay_out(&mut edited);
+    commit_roads(graph, &edited, &mut roadbed);
+    let rebuilt = roadbed.take_rebuilt_owners();
+    store.note_rebuilt(&edited, &rebuilt);
+    let edit = store.update(&edited, &roadbed);
+    let made: usize = store.last_made().map(<[RoadBlock]>::len).sum();
+    eprintln!(
+        "U4_STORE_EDIT city: load {load:?}; the street out of the west edge at edge {edge}: {edit:?}, {made} blocks in the entries made, {} changed keys",
+        store.changed_keys().len()
+    );
+}
+
+fn record_book(out: &Path, name: &str, book: &mut ParcelBook, step: usize) {
     let (rows, summary) = query::parcels::book_rows(book, &|_| Value::Null, None, true);
     write_rows(out, name, &rows, &summary);
+    u4_store(name, book);
+    u4_drawn(out, name, book);
     frame_probe(name, book);
     cost_probe(name, book);
     window_probe(name, book, step);
     u2c_probe(name, book);
+    u4_kept(out, name, book);
 }
 
 #[test]
@@ -591,16 +777,19 @@ fn zoned_blocks_record() {
         let mut core = query::load_save(Path::new(save), &entries).unwrap();
         let (rows, summary) = query::parcels::parcels(&mut core, None, true);
         write_rows(&out, name, &rows, &summary);
+        u4_store(name, &core.parcels);
+        u4_drawn(&out, name, &core.parcels);
         frame_probe(name, &core.parcels);
         neighbour_probe(name, &core.parcels);
         cost_probe(name, &core.parcels);
         window_probe(name, &core.parcels, 1);
         u2c_probe(name, &core.parcels);
+        u4_kept(&out, name, &mut core.parcels);
     }
     // the grid town of the book's tests, zoned whole with houses
     let mut core = crate::simulation::parcels::book::tests::grid_city();
-    zone_whole(&mut core.parcels);
-    record_book(&out, "grid", &core.parcels, 1);
+    zone_whole(&mut core.parcels, &core.region_graph, &core.transit_network.roadbed);
+    record_book(&out, "grid", &mut core.parcels, 1);
     // the Kuopio reference save, zoned whole with houses
     let mut core = crate::nodes::sim::core::street_scene::scene_core();
     core.load_game_internal(concat!(
@@ -608,8 +797,8 @@ fn zoned_blocks_record() {
         "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
     ))
     .expect("the reference save loads");
-    zone_whole(&mut core.parcels);
-    record_book(&out, "kuopio", &core.parcels, 4);
+    zone_whole(&mut core.parcels, &core.region_graph, &core.transit_network.roadbed);
+    record_book(&out, "kuopio", &mut core.parcels, 4);
     // the benchmark city, zoned whole with houses
     if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
         let city = CityRoads::read(Path::new(&path)).expect("the city's roads");
@@ -618,8 +807,64 @@ fn zoned_blocks_record() {
         let mut roadbed = RoadbedSystem::new(512.0);
         roadbed.compile_dirty(&graph);
         let _ = roadbed.take_rebuilt_owners();
+        u4_store_edit(&graph, city.world);
         let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
-        zone_whole(&mut book);
-        record_book(&out, "city", &book, 40);
+        zone_whole(&mut book, &graph, &roadbed);
+        record_book(&out, "city", &mut book, 40);
+    }
+}
+
+// Round U4's timed row for the press's copy (`docs/parcels.md` 20.32, "As built: round U4"; owed
+// to the coordinator, not run by the round): on the benchmark city zoned whole with houses
+// (every zoning over rule 7's bound), the press over the latest land-use line's box, round U2b's
+// fixed copy against round U4's, and one keep-empty preview move on the latest; median and worst
+// milliseconds of 21 presses each. Run alone, in release, under the run lock:
+// `PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads $TEST_BINARY --ignored --exact
+// nodes::sim::game_cli::tests::zoned_record::press_copy_record --nocapture`.
+#[test]
+#[ignore = "release record: reads the 30k benchmark city's roads (PARCEL_CITY_ROADS)"]
+fn press_copy_record() {
+    use crate::nodes::sim::render::paint_mask::rest::{RestCopy, line_box};
+    use std::time::Instant;
+    let path = std::env::var("PARCEL_CITY_ROADS").expect("PARCEL_CITY_ROADS names the roads");
+    let city = CityRoads::read(Path::new(&path)).expect("the city's roads");
+    let mut graph = city.graph;
+    lay_out(&mut graph);
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let _ = roadbed.take_rebuilt_owners();
+    let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
+    zone_whole(&mut book, &graph, &roadbed);
+    let line = (book.lines().iter())
+        .filter(|l| l.value.land_use().is_some())
+        .last()
+        .expect("a land-use line")
+        .clone();
+    let area = line_box(&line.points).expect("the line's box");
+    let stroke = [(LineValue::KeepEmpty, line.points.clone())];
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    for (label, fixed) in [("fixed (U2b)", true), ("bounded (U4)", false)] {
+        let (mut press, mut moved) = (Vec::new(), Vec::new());
+        for _ in 0..21 {
+            let t = Instant::now();
+            let copy = if fixed {
+                RestCopy::of_fixed(&book, area)
+            } else {
+                RestCopy::of(&book, area)
+            }
+            .expect("a copy");
+            press.push(ms(t));
+            let plan = copy.index();
+            let t = Instant::now();
+            std::hint::black_box(plan.cut(&stroke));
+            moved.push(ms(t));
+        }
+        for v in [&mut press, &mut moved] {
+            v.sort_by(f64::total_cmp);
+        }
+        eprintln!(
+            "U4_PRESS_TIMED {label}: press median {:.2} ms, worst {:.2} ms; move median {:.2} ms, worst {:.2} ms",
+            press[10], press[20], moved[10], moved[20]
+        );
     }
 }

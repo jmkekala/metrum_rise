@@ -31,13 +31,14 @@
 //! of its block's standing parcels has its polygon and land use) in [`OutlineLook::FreePreview`],
 //! so it is drawn quieter than standing zoning; the drag's preview keeps the standing looks.
 
+use super::open_kept::{KeptLines, chunk_of, piece_kept, piece_key};
 use super::push_free_parcels;
 use super::{
     CHUNK_MM, ChunkParcels, OutlineLook, OutlineMesh, OutlinePlan, OutlineStrips, parcels_in_chunk,
 };
 use crate::nodes::sim::core::FrameQueries;
 use crate::simulation::parcels::blocks::{
-    BlockLand, CurbCopy, OpenBlocks, RoadBlock, WORLD_CELL_MM, WorldFrame, ZONED_BLOCK_BOUND_MM,
+    CurbCopy, OpenBlocks, RoadBlock, WORLD_CELL_MM, WorldFrame, ZONED_BLOCK_BOUND_MM,
     ZONED_EDIT_REACH_MM, ZonedEdit,
 };
 use crate::simulation::parcels::book::free::entry_from_nothing;
@@ -49,14 +50,17 @@ use crate::simulation::parcels::frontage::{
 use crate::simulation::parcels::types::Block;
 use crate::simulation::parcels::types::Point;
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the drag copies under the core at its press: nothing of it borrows the core or the book.
 pub(crate) struct RestCopy {
     world: WorldFrame,
-    // the store's blocks whose boxes meet the drag's area, by key: its closed blocks, cut as the
-    // commit cuts them, and its blocks of large land, the curb whose keep-empty pieces they draw
+    // the store's closed blocks whose boxes meet the drag's area, by key, cut as the commit cuts
+    // them
     blocks: BTreeMap<u64, RoadBlock>,
+    // the street sides of open land with an edge in the drag's area, by key: the sides whose
+    // keep-empty frontage the gesture's lines can change (`open_kept`, round U4)
+    open_sides: BTreeMap<u64, Vec<[Point; 2]>>,
     // the frontage lines, copied
     lines: FrontageLines,
     // the built parcels and taken land that meet the copied land's box, not yet indexed
@@ -85,6 +89,7 @@ struct OpenCopy {
 pub(crate) struct RestPlan {
     world: WorldFrame,
     blocks: BTreeMap<u64, RoadBlock>,
+    open_sides: BTreeMap<u64, Vec<[Point; 2]>>,
     lines: FrontageLines,
     built: BuiltParcels,
     standing: Vec<([i32; 2], ChunkParcels)>,
@@ -136,6 +141,12 @@ pub(crate) struct CopyCounters {
     pub(crate) chunk_parcels: u64,
     /// Built parcels and taken land copied.
     pub(crate) built: u64,
+}
+
+// The part of box `b` in box `o`; `None` when they do not meet.
+fn clip(b: [i64; 4], o: [i64; 4]) -> Option<[i64; 4]> {
+    let c = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
+    (c[0] <= c[2] && c[1] <= c[3]).then_some(c)
 }
 
 fn grown(b: [i64; 4], by: i64) -> [i64; 4] {
@@ -196,7 +207,8 @@ impl RestCopy {
     /// and entries of the cells within four of the box `U` of the area's region and the zonings
     /// meeting it, the chunks meeting `U`) follows the area and those zonings, not the city;
     /// where `U` passes rule 7's bound or rule 7's fall-back stands round the area it is round
-    /// U2b's fixed bound (the region grown by 1,024 m and five cells, chunks by three).
+    /// U2b's fixed bound (the region grown by 1,024 m and five cells), its chunks since round U4
+    /// those meeting the region or a standing open entry within three cells of that bound.
     pub(crate) fn of(book: &ParcelBook, area: [i64; 4]) -> Option<RestCopy> {
         Self::of_bounded(book, area, true)
     }
@@ -265,14 +277,37 @@ impl RestCopy {
             entries: book.open_blocks().copy_in(reads),
             store_updates: store.counters().updates,
         };
-        // the chunks of the store's blocks the area meets (a block of large land the lines
-        // touch draws its keep-empty curb), then those of the open land's blocks
+        // the street sides of open land the area meets: a move's keep-empty curb lines on them
+        // start at a standing one's start or in the area, so the chunks drawing their standing
+        // ones and those of the area hold every one a move draws (round U4)
+        let open_sides: BTreeMap<u64, Vec<[Point; 2]>> = (store.open_pieces_in(area).into_iter())
+            .map(|edges| (piece_key(&edges), edges))
+            .collect();
+        // the chunks of the store's closed blocks the area meets and of the keep-empty curb lines
+        // of its open sides, then those of the open land's blocks
         let mut owners: Vec<[i32; 2]> = blocks.values().map(owner_chunk).collect();
-        // the render chunks a zoned block of open land made, kept or dropped can own
+        for edges in open_sides.values() {
+            let kept = piece_kept(edges, book.lines());
+            owners.extend(kept.iter().filter_map(|(_, p)| p.first().map(|&p| chunk_of(p))));
+        }
+        // the render chunks a zoned block of open land made, kept or dropped can own: within the
+        // bound `o`; over rule 7's bound (round U4) only those meeting the area, the region or
+        // a standing entry the window can read, since a block a move makes is zoned land, which
+        // is a standing entry's or within the reach of the move's lines (the region), and a
+        // block kept or dropped is a standing entry
         let chunk = |mm: i64| mm.div_euclid(CHUNK_MM) as i32;
-        for i in chunk(o[0])..=chunk(o[2]) {
-            for j in chunk(o[1])..=chunk(o[3]) {
-                owners.push([i, j]);
+        let mut boxes = vec![area];
+        if by_zonings && reach.is_none() {
+            boxes.push(region);
+            boxes.extend((open.entries.iter()).filter_map(|(_, e)| clip(block_box(&e.block), o)));
+        } else {
+            boxes.push(o);
+        }
+        for b in boxes {
+            for i in chunk(b[0])..=chunk(b[2]) {
+                for j in chunk(b[1])..=chunk(b[3]) {
+                    owners.push([i, j]);
+                }
             }
         }
         owners.sort_unstable();
@@ -300,6 +335,7 @@ impl RestCopy {
         Some(RestCopy {
             world,
             blocks,
+            open_sides,
             lines: book.lines().clone(),
             built,
             standing,
@@ -321,6 +357,7 @@ impl RestCopy {
             built: self.built.index(&self.world),
             world: self.world,
             blocks: self.blocks,
+            open_sides: self.open_sides,
             lines: self.lines,
             standing: self.standing,
             open: self.open,
@@ -359,10 +396,11 @@ impl RestPlan {
     }
 
     // The cut, its new zoned free parcels marked when `mark`. The store's closed blocks the
-    // lines touch are cut from nothing, as today; its blocks of large land they touch keep the
-    // keep-empty pieces of their curb; zoned open land is the window rule on the copies with the
-    // gesture's lines as the edit (section 20.32, round U2b), its made and kept blocks cut from
-    // nothing and its dropped ones gone: the commit's own call on the same reads.
+    // lines touch are cut from nothing, as today; zoned open land is the window rule on the
+    // copies with the gesture's lines as the edit (section 20.32, round U2b), its made and kept
+    // blocks cut from nothing and its dropped ones gone: the commit's own call on the same reads;
+    // the copied street sides of open land the lines touch draw their keep-empty curb lines
+    // again (round U4).
     fn cut_marked(&self, new: &[(LineValue, Vec<Point>)], mark: bool) -> RestCut {
         let mut lines = self.lines.clone();
         let mut boxes = Vec::with_capacity(new.len());
@@ -393,11 +431,11 @@ impl RestPlan {
             (self.open.curb).zoned_window(lines, &land, &self.open.entries, &edit)
         });
         let mut blocks: BTreeMap<u64, &RoadBlock> = BTreeMap::new();
-        let mut work: Vec<(u64, &RoadBlock, bool)> = Vec::new();
+        let mut work: Vec<(u64, &RoadBlock)> = Vec::new();
         for &key in &touched {
             let block = &self.blocks[&key];
             blocks.insert(key, block);
-            work.push((key, block, block.land == BlockLand::Closed));
+            work.push((key, block));
         }
         let mut dropped = Vec::new();
         let mut open_boxes = BTreeMap::new();
@@ -412,43 +450,27 @@ impl RestPlan {
             }
             for &key in &done.keep {
                 if let Some(entry) = self.open.entries.get(key) {
-                    work.push((key, &entry.block, true));
+                    work.push((key, &entry.block));
                     open_boxes.insert(key, block_box(&entry.block));
                 }
             }
             for made in &done.make {
                 blocks.insert(made.block.input.key, &made.block);
-                work.push((made.block.input.key, &made.block, true));
+                work.push((made.block.input.key, &made.block));
                 open_boxes.insert(made.block.input.key, block_box(&made.block));
             }
         }
         let made: Vec<(u64, Option<FreeBlock>, Option<BlockZoning>)> =
             crate::thread_pools::install(|| {
                 (work.par_iter())
-                    .map(|&(key, block, cut)| {
-                        let entry = if cut {
-                            entry_from_nothing(lines, block, built, world)
-                        } else {
-                            None
-                        };
-                        // a block with no land use keeps its keep-empty frontage's curb lines;
-                        // the store's block of large land draws those only
+                    .map(|&(key, block)| {
+                        let entry = entry_from_nothing(lines, block, built, world);
+                        // a block with no land use keeps its keep-empty frontage's curb lines
                         let kept = if entry.is_none() {
                             Block::new(&block.input)
                                 .ok()
                                 .map(|normal| {
-                                    let mut z = match_block(
-                                        block,
-                                        &normal,
-                                        lines,
-                                        &mut MatchCounters::default(),
-                                    );
-                                    if !cut {
-                                        for side in &mut z.sides {
-                                            side.retain(|p| p.value == LineValue::KeepEmpty);
-                                        }
-                                    }
-                                    z
+                                    match_block(block, &normal, lines, &mut MatchCounters::default())
                                 })
                                 .filter(|z| z.sides.iter().any(|s| !s.is_empty()))
                         } else {
@@ -471,25 +493,53 @@ impl RestPlan {
                 kept.insert(key, zoning);
             }
         }
+        // the copied street sides of open land the lines touch, their keep-empty curb lines
+        // again by the render chunk of each one's start
+        let open_touched: BTreeSet<u64> = (self.open_sides.iter())
+            .filter(|(_, edges)| {
+                let b = (edges.iter().flatten()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+                    [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+                });
+                boxes.iter().any(|&l| boxes_meet(l, b))
+            })
+            .map(|(&key, _)| key)
+            .collect();
+        let mut open_new: BTreeMap<[i32; 2], BTreeMap<u64, KeptLines>> = BTreeMap::new();
+        for &key in &open_touched {
+            for (value, points) in piece_kept(&self.open_sides[&key], lines) {
+                let Some(&first) = points.first() else {
+                    continue;
+                };
+                (open_new.entry(chunk_of(first)).or_default().entry(key).or_default())
+                    .push((value, points));
+            }
+        }
         // the press's bound holds: every touched block's render chunk was copied
+        let copied = |owner: [i32; 2]| self.standing.iter().any(|(chunk, _)| *chunk == owner);
         debug_assert!(
-            (entries.keys()).all(|key| blocks.get(key).is_none_or(|b| {
-                let owner = owner_chunk(b);
-                self.standing.iter().any(|(chunk, _)| *chunk == owner)
-            })),
+            (entries.keys()).all(|key| blocks.get(key).is_none_or(|b| copied(owner_chunk(b))))
+                && open_new.keys().all(|&chunk| copied(chunk)),
             "a touched block's render chunk lies outside the press's copy"
         );
+        let none = BTreeMap::new();
         let mut chunks = Vec::new();
         for (chunk, standing) in &self.standing {
             let mine: Vec<u64> = (entries.keys().copied())
                 .filter(|key| blocks.get(key).is_some_and(|b| owner_chunk(b) == *chunk))
                 .collect();
-            if mine.is_empty() {
+            let open = open_new.get(chunk).unwrap_or(&none);
+            let open_stood =
+                (standing.curb_blocks.iter()).any(|(key, _)| open_touched.contains(key));
+            if mine.is_empty() && open.is_empty() && !open_stood {
                 continue;
             }
+            let open = OpenCurbs {
+                touched: &open_touched,
+                lines: open,
+            };
             chunks.push(RestChunk {
                 chunk: *chunk,
-                parcels: merged(standing, &mine, &entries, &kept, &blocks, mark),
+                parcels: merged(standing, &mine, &entries, &kept, &blocks, &open, mark),
             });
         }
         RestCut {
@@ -535,8 +585,8 @@ impl RestChunk {
 // A chunk's parcel list after the commit: its standing painted blocks and the touched blocks it
 // draws (`mine`), by ascending key, each touched one with its new entry's free parcels (none
 // when the block is no longer zoned), the others as they stand; then its built parcels; then the
-// curb lines the same way, a touched block's from its new entry's zoning or its kept zoning.
-// With `mark`, a touched block's zoned free parcels that none of its standing parcels equals
+// curb lines the same way, a touched block's from its new entry's zoning or its kept zoning, a
+// touched street side of open land's from `open`. With `mark`, a touched block's zoned free parcels that none of its standing parcels equals
 // (polygon and land use) are marked [`OutlineLook::FreePreview`]. `O(P + k log k)` and the curb
 // lines' points, and with `mark` `O(p q v)` a touched block.
 fn merged(
@@ -545,6 +595,7 @@ fn merged(
     entries: &BTreeMap<u64, Option<FreeBlock>>,
     kept: &BTreeMap<u64, BlockZoning>,
     blocks: &BTreeMap<u64, &RoadBlock>,
+    open: &OpenCurbs,
     mark: bool,
 ) -> ChunkParcels {
     let mut out = ChunkParcels::default();
@@ -585,13 +636,18 @@ fn merged(
     };
     let mut keys: Vec<u64> = (standing.curb_blocks.iter().map(|&(key, _)| key))
         .chain(mine.iter().copied())
+        .chain(open.lines.keys().copied())
         .collect();
     keys.sort_unstable();
     keys.dedup();
     let mut curbs = Vec::new();
     for key in keys {
         let first = out.curb_starts.len() as u32;
-        if mine.binary_search(&key).is_ok() {
+        if open.touched.contains(&key) {
+            if let Some(lines) = open.lines.get(&key) {
+                out.push_curbs(lines);
+            }
+        } else if mine.binary_search(&key).is_ok() {
             let zoning = match entries.get(&key) {
                 Some(Some(entry)) => Some(&entry.zoning),
                 _ => kept.get(&key),
@@ -613,6 +669,13 @@ fn merged(
         }
     }
     out
+}
+
+// The street sides of open land a move touches (keys) and the keep-empty curb lines of those a
+// chunk draws, by key: what `merged` puts in place of the standing ones.
+struct OpenCurbs<'a> {
+    touched: &'a BTreeSet<u64>,
+    lines: &'a BTreeMap<u64, KeptLines>,
 }
 
 // The zoned free parcels of `out` from polygon `first` on that no polygon `was` of `standing`

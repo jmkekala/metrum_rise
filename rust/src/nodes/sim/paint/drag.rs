@@ -97,6 +97,8 @@ pub(crate) struct Press {
     block_lines: Vec<Vec<Point>>,
     block_length: i64,
     block_whole: bool,
+    // whether a Block press took a street side of open land (its words, round U4)
+    block_open: bool,
     // why a Block press writes nothing (the place nearest it is zoned)
     refusal: Option<&'static str>,
     // the run's blocks' parcels, world millimetres, for the snaps
@@ -118,9 +120,11 @@ struct Gesture {
     press_place: i64,
     stretch: (i64, i64),
     lines: Vec<(LineValue, Vec<Point>)>,
-    // a Block press's curb zoned, whether every side whole, and why it writes nothing
+    // a Block press's curb zoned, whether every side whole, whether on open land, and why it
+    // writes nothing
     block_length: i64,
     block_whole: bool,
+    block_open: bool,
     refusal: Option<&'static str>,
     plan: Arc<RestPlan>,
     line_steps: u64,
@@ -220,6 +224,7 @@ impl ZoningDrag {
                     block_lines: Vec::new(),
                     block_length: 0,
                     block_whole: false,
+                    block_open: false,
                     refusal: None,
                     parcels,
                     copy,
@@ -243,6 +248,7 @@ impl ZoningDrag {
                     block_lines: fill.lines,
                     block_length: fill.length,
                     block_whole: fill.whole,
+                    block_open: matches!(pick, BlockPick::Open(_)),
                     refusal: fill.zoned.then_some(words::BLOCK_ZONED),
                     parcels: Vec::new(),
                     copy,
@@ -266,6 +272,7 @@ impl ZoningDrag {
             block_lines,
             block_length,
             block_whole,
+            block_open,
             refusal,
             parcels,
             copy,
@@ -295,6 +302,7 @@ impl ZoningDrag {
             lines,
             block_length,
             block_whole,
+            block_open,
             refusal,
             plan: Arc::new(copy.index()),
             line_steps,
@@ -385,7 +393,13 @@ impl ZoningDrag {
             return String::new();
         };
         if g.control == DragControl::Block {
-            return words::block_status(&g.name, g.block_length, g.block_whole, g.refusal);
+            return words::block_status(
+                &g.name,
+                g.block_length,
+                g.block_whole,
+                g.block_open,
+                g.refusal,
+            );
         }
         let empty = (g.empty)
             .zip(g.value.land_use())
@@ -525,6 +539,7 @@ impl ZoningDrag {
             self.gave,
             g.length(),
             g.control == DragControl::Block && g.block_whole,
+            g.control == DragControl::Block && g.block_open,
             least_of(g.value),
             outcome.1,
             empty.as_deref(),

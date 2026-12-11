@@ -2,8 +2,8 @@
 
 //! The land the book cuts (`docs/parcels.md` section 20.32, "As built: round U2b"): the store's
 //! closed blocks and the zoned blocks of open land the book keeps itself ([`OpenBlocks`], made
-//! by the window rule round every edit, `BlockStore::zoned_window`). The store's blocks of large
-//! land are never cut: they serve the zoning tool's curb until round U3.
+//! by the window rule round every edit, `BlockStore::zoned_window`). The store makes no block of
+//! open land since round U4: it holds the closed blocks and the curb.
 //!
 //! [`Land`] answers the three questions every reader of parcels asks, closed and open alike:
 //! the block of an entry's key ([`Land::block`]), the blocks listed in a world cell
@@ -12,7 +12,7 @@
 //! (the form of the lines' cell list) for open ones.
 
 use super::super::blocks::{
-    BlockLand, BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedEdit, ZonedWindow,
+    BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedEdit, ZonedWindow,
 };
 use super::super::frontage::FrontageLines;
 use super::super::paint::{ChunkKey, PaintBlocks, holds};
@@ -34,12 +34,11 @@ impl<'a> Land<'a> {
     }
 
     /// The block of key `key`: the zoned block of open land of that key, else the store's
-    /// closed block that alone holds it. A key of the store's large land is no block here.
-    /// `O(log B)`.
+    /// closed block that alone holds it. `O(log B)`.
     pub fn block(&self, key: u64) -> Option<&'a RoadBlock> {
         match self.open.get(key) {
             Some(entry) => Some(&entry.block),
-            None => (self.store.block(key)).filter(|b| b.land == BlockLand::Closed),
+            None => self.store.block(key),
         }
     }
 
@@ -49,8 +48,6 @@ impl<'a> Land<'a> {
     /// keys listed; no allocation once `out` has grown.
     pub fn blocks_in_chunk(&self, chunk: ChunkKey, out: &mut Vec<u64>) {
         self.store.blocks_in_chunk(chunk, out);
-        let store = self.store;
-        out.retain(|&key| store.block(key).is_some_and(|b| b.land == BlockLand::Closed));
         let closed = out.len();
         self.open.push_blocks_in_cell(chunk, out);
         if closed > 0 && out.len() > closed {
