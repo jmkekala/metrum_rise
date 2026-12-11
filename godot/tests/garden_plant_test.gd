@@ -294,7 +294,7 @@ func _check_member(index: int) -> void:
 	_show(meshes[0])
 	_place(beyond)
 	var past: PackedFloat32Array = (await _frame())[1]
-	var drawn := _differ(past, past)[1]
+	var drawn: int = _differ(past, past)[1]
 	print("garden_plant %s: last drawn at %.1f m, %d pixels at %.1f m" % [member.name,
 		Species.garden_range_m(member), drawn, beyond])
 	_expect(drawn == 0, "%s must draw nothing past its range at %.1f m" % [member.name, beyond])
