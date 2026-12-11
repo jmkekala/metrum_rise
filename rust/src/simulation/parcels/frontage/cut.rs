@@ -9,7 +9,8 @@
 //! byte as today.
 
 use super::super::blocks::{
-    DefectCause, Given, RoadBlock, Taken, claim_shapes, frontage_land, nearest_edge,
+    BlockLand, DefectCause, Given, RoadBlock, Taken, claim_shapes, closed_block_key,
+    frontage_land, nearest_edge,
 };
 use super::super::box_split::{BoxSplit, box_split_tree};
 use super::super::check::frontage_flags;
@@ -504,7 +505,11 @@ fn built_on_curb(pieces: &mut Vec<Piece>, built: &[Vec<Point>]) {
 // Cut `cut`'s copy of the block (step 2.1) in normal form, and for each of its edges whether it
 // is unzoned curb. A street piece in a run of the cut stays a street edge; any other street
 // piece becomes a land edge; curb returns and land edges are the block's. Each run is a side:
-// an end at the side's end takes the side's key, any other end the key of its point.
+// an end at the side's end takes the side's key, any other end the key of its point. On zoned
+// open land (a block of `BlockLand::Large`, section 20.32, "Identity") that point is the
+// world's, and the copy's key is the fold of its runs' end keys, so a run cut again with the
+// same land and ends hashes as before whatever else joined its block; in a closed block the
+// point is the block's own and the copy keeps the block's key, as before.
 fn copy_of(
     block: &RoadBlock,
     whole: &Block,
@@ -525,6 +530,14 @@ fn copy_of(
     let starts_run = |i: usize| {
         let prev = (i + m - 1) % m;
         zoned[i] && (!zoned[prev] || pieces[prev].side != pieces[i].side || pieces[i].from == 0)
+    };
+    let open = matches!(block.land, BlockLand::Large { .. });
+    let key_at = |p: Point| {
+        if open {
+            point_key([p[0] + block.origin[0], p[1] + block.origin[1]])
+        } else {
+            point_key(p)
+        }
     };
     let mut edge_side = vec![NO_SIDE; m];
     let mut sides: Vec<StreetSide> = Vec::new();
@@ -552,12 +565,12 @@ fn copy_of(
                 let start_key = if pieces[i].from == 0 {
                     side.start_key
                 } else {
-                    point_key(pieces[i].start)
+                    key_at(pieces[i].start)
                 };
                 let end_key = if pieces[j].to == lengths[s] {
                     side.end_key
                 } else {
-                    point_key(pieces[(j + 1) % m].start)
+                    key_at(pieces[(j + 1) % m].start)
                 };
                 sides.push(StreetSide {
                     start_key,
@@ -568,8 +581,14 @@ fn copy_of(
             edge_side[i] = (sides.len() - 1) as u32;
         }
     }
+    let key = if open {
+        let mut ends: Vec<u64> = sides.iter().flat_map(|s| [s.start_key, s.end_key]).collect();
+        closed_block_key(&mut ends)
+    } else {
+        block.input.key
+    };
     let input = BlockInput {
-        key: block.input.key,
+        key,
         outline: pieces.iter().map(|p| p.start).collect(),
         edge_kind: (pieces.iter().zip(&zoned))
             .map(|(p, &z)| match (p.side, z) {

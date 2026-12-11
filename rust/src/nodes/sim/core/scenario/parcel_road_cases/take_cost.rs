@@ -174,10 +174,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // city is B2's; the two undos still give the same bytes. Round V41c (`VEG-41`) recorded them
 // again: the gardens' currant rows and apple trees are now planted as the imported members (B4's
 // were `e4f26c8cff3d5cd9` and `3ad6fd8d0b81f260` after the edits, `e62fc722e8e1cf12` after either
-// undo); the two undos still give the same bytes.
+// undo); the two undos still give the same bytes. Round U2b (`PARCEL-39`, 20.32) recorded them
+// again: the town's zoned land is the book's blocks of open land, so its houses stand on parcels
+// cut otherwise (V41c's were `1fc1ff9a3ee9e685` and `9d42385c54908463` after the edits,
+// `7baf0253fa090537` after either undo); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x1fc1ff9a3ee9e685, 0x7baf0253fa090537),
-    ("widening", 0x9d42385c54908463, 0x7baf0253fa090537),
+    ("stroke", 0x4ee70169e79e8eee, 0x4281fbd48cd11e70),
+    ("widening", 0x5ea78fcca9fc2857, 0x4281fbd48cd11e70),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

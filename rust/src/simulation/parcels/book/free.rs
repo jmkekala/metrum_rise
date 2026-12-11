@@ -10,13 +10,19 @@
 //! the blocks the kernel was given with the box split's trees) and each free parcel's key
 //! (section 19.5). A block with no land use zoned has no entry and nothing is cut for it.
 //!
-//! **When an entry is made again.** After a road edit, every key the store reports changed
-//! ([`BlockStore::changed_keys`]) is matched and cut again, or dropped. After a line step, every
-//! block of the world cells its lines touch (`blocks_of_line`) is matched again; one whose zoning
-//! is unchanged keeps its entry, any other is cut again or dropped. After a built parcel is added
-//! or released, the zoned blocks it lies in are cut again with their zoning. So the cache always
-//! equals [`cut_block`] on the zoning of every block of the store, with the built parcels that
-//! lie in it.
+//! **The blocks** (section 20.32, "As built: round U2b"): the store's closed blocks and the
+//! book's zoned blocks of open land ([`Land`]); the store's blocks of large land are never cut.
+//!
+//! **When an entry is made again.** After a road edit, every closed key the store reports
+//! changed (`BlockStore::changed_keys`) is matched and cut again, or dropped, and so is every
+//! zoned block of open land the window rule dropped or made round the cells the store marked.
+//! After a line step, every closed block of the world cells its lines touch (`blocks_of_line`)
+//! is matched again (one whose zoning is unchanged keeps its entry, any other is cut again or
+//! dropped), and the window rule runs on the boxes of its lines: the zoned blocks it dropped or
+//! made are cut again or dropped, those it kept matched again. After a built parcel or taken
+//! land is added or released, the window rule runs on its box and the blocks it lies in are cut
+//! again with their zoning. So the cache always equals [`cut_block`] on the zoning of every
+//! block that can hold parcels, with the built parcels that lie in it.
 //!
 //! **The zoned-land raster** (section 20.8). Each 2 m texel whose centre a parcel of an entry
 //! holds (by the row scan's half-open rule) holds that parcel's land use: a free parcel's, or a
@@ -35,7 +41,8 @@
 //! count. The raster is written for the entries installed, `O(rows x n + texels)` each. Nothing
 //! is called on an idle frame.
 
-use super::super::blocks::{BlockStore, RoadBlock, WorldFrame};
+use super::super::blocks::{BlockLand, RoadBlock, WorldFrame};
+use super::open::Land;
 use super::super::box_split::BoxSplit;
 use super::super::frontage::{
     BlockZoning, Cut, FrontageCut, FrontageLines, MatchCounters, NoParcels, cut_block,
@@ -47,7 +54,7 @@ use super::super::joined::sites::{StripPlot, StripSites, strip_candidates, strip
 use super::super::joined::tree::{TreeScratch, is_free_piece, node_is_sound, rect_fits_node};
 use super::super::joined::{Candidate, PlotRequest, pick_plot};
 use super::super::land_use::LandUse;
-use super::super::paint::{PaintRaster, ScanScratch, TexelChange, outline_spans};
+use super::super::paint::{PaintBlocks, PaintRaster, ScanScratch, TexelChange, outline_spans};
 use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
 use super::built::BuiltParcels;
@@ -63,12 +70,47 @@ use std::fmt::Write;
 /// function of the block's key and the parcel's polygon only, so a loaded game gives the same
 /// keys. `O(n)` for `n` vertices, no allocation.
 pub fn free_parcel_key(block_key: u64, polygon: &[Point]) -> u64 {
+    free_parcel_key_at(block_key, [0, 0], polygon)
+}
+
+/// The block key every free parcel and joined plot of zoned open land is keyed under (section
+/// 20.32, "Identity"): a zoned block's key changes when a stroke joins more land to it, so its
+/// free parcels are keyed by this one constant and their polygons in world millimetres, and a
+/// parcel that did not change keeps its key.
+pub const OPEN_LAND_KEY: u64 = 0x09E4_1A4D_0B10_C539;
+
+// [`free_parcel_key`] of the polygon `polygon` counted from `origin`: the vertices hashed as
+// `origin + q`. `O(n)`, no allocation.
+fn free_parcel_key_at(block_key: u64, origin: Point, polygon: &[Point]) -> u64 {
     let mut h = Fnv1a::new();
     for q in polygon {
         // writing into the hash cannot fail
-        let _ = write!(h, "{},{};", q[0], q[1]);
+        let _ = write!(h, "{},{};", q[0] + origin[0], q[1] + origin[1]);
     }
     LandId::FREE_BIT | (mix(block_key ^ h.finish()) & !LandId::FREE_BIT)
+}
+
+/// The key of a free parcel or joined plot of polygon `polygon` (in the frame of the block
+/// `block`): [`free_parcel_key`] of the block's key in a closed block; on zoned open land
+/// (`BlockLand::Large`, section 20.32) of [`OPEN_LAND_KEY`] and the polygon in world
+/// millimetres. `O(n)`, no allocation.
+pub fn parcel_key_in(block: &RoadBlock, polygon: &[Point]) -> u64 {
+    open_parcel_key(block.input.key, is_open(block), block.origin, polygon)
+}
+
+// The key of a parcel of a block of key `key`, open land or not, with origin `origin`.
+fn open_parcel_key(key: u64, open: bool, origin: Point, polygon: &[Point]) -> u64 {
+    if open {
+        free_parcel_key_at(OPEN_LAND_KEY, origin, polygon)
+    } else {
+        free_parcel_key(key, polygon)
+    }
+}
+
+/// Whether `block` is a zoned block of open land (section 20.32): the book's blocks of
+/// `BlockLand::Large`. The store's own blocks of large land are never cut since round U2b.
+pub fn is_open(block: &RoadBlock) -> bool {
+    matches!(block.land, BlockLand::Large { .. })
 }
 
 /// One zoned block's entry: what [`cut_block`] gives for its zoning, with its free parcels'
@@ -83,14 +125,23 @@ pub struct FreeBlock {
     /// The cut by that zoning, with the built parcels that lie in the block.
     pub cut: FrontageCut,
     /// For each free parcel of the cut (the first [`FrontageCut::free`] parcels), its key
-    /// ([`free_parcel_key`]).
+    /// ([`parcel_key_in`]).
     pub keys: Vec<u64>,
+    /// Whether the block is zoned open land (section 20.32): its parcels and joined plots are
+    /// keyed by [`OPEN_LAND_KEY`] and their world polygons.
+    pub open: bool,
 }
 
 impl FreeBlock {
     /// The free parcels, in the cut's order.
     pub fn free_parcels(&self) -> &[Parcel] {
         &self.cut.parcels[..self.cut.free as usize]
+    }
+
+    /// The key of a parcel or joined plot of polygon `polygon` (in the block's frame) of this
+    /// entry's block `key` ([`parcel_key_in`]). `O(n)`.
+    pub fn parcel_key(&self, key: u64, polygon: &[Point]) -> u64 {
+        open_parcel_key(key, self.open, self.origin, polygon)
     }
 }
 
@@ -222,59 +273,32 @@ impl FreeParcels {
         }
     }
 
-    /// Matches and cuts again every block the store's last update reports changed, and drops
-    /// the entries of the gone ones (section 19.3, a road commit's step 4). Call right after
-    /// [`BlockStore::update`] did work. `O(c log B)` for the `c` changed keys, the match of each
-    /// and the cut of each zoned one, in parallel.
-    pub(super) fn after_roads(
-        &mut self,
-        store: &BlockStore,
-        lines: &FrontageLines,
-        built: &BuiltParcels,
-        world: &WorldFrame,
-    ) {
-        self.recount(store.changed_keys(), store, lines, built, world, false);
-    }
-
     /// Matches and cuts every block among `keys` from nothing: a load's free parcels, after its
     /// lines, built parcels and taken land are in place (section 19.3, "a load"), `keys` the
-    /// blocks of the cells the lines touch. As [`Self::after_roads`] for those keys.
+    /// closed blocks of the cells the lines touch. [`Self::recount`] of those keys.
     pub(super) fn after_load(
         &mut self,
         keys: &[u64],
-        store: &BlockStore,
+        land: Land<'_>,
         lines: &FrontageLines,
         built: &BuiltParcels,
         world: &WorldFrame,
     ) {
-        self.recount(keys, store, lines, built, world, false);
+        let keys: Vec<(u64, bool)> = keys.iter().map(|&k| (k, false)).collect();
+        self.recount(&keys, land, lines, built, world);
     }
 
-    /// Matches again the blocks `keys` of a line step (the blocks of its lines' cells): one
-    /// whose zoning is unchanged keeps its entry, any other is cut again or dropped. The match
-    /// of each block and the cut of each changed one, in parallel.
-    pub(super) fn after_lines(
+    /// Matches every block of `keys` and cuts the zoned ones; a key `land` no longer offers
+    /// drops its entry; a key given with `true` (reuse) whose block's zoning equals its entry's
+    /// keeps it, one given with `false` is cut again. In parallel; installed in ascending key
+    /// order.
+    pub(super) fn recount(
         &mut self,
-        keys: &[u64],
-        store: &BlockStore,
+        keys: &[(u64, bool)],
+        land: Land<'_>,
         lines: &FrontageLines,
         built: &BuiltParcels,
         world: &WorldFrame,
-    ) {
-        self.recount(keys, store, lines, built, world, true);
-    }
-
-    // Matches every block of `keys` and cuts the zoned ones; a key the store no longer offers
-    // drops its entry; with `reuse`, a block whose zoning equals its entry's keeps it. In
-    // parallel; installed in ascending key order.
-    fn recount(
-        &mut self,
-        keys: &[u64],
-        store: &BlockStore,
-        lines: &FrontageLines,
-        built: &BuiltParcels,
-        world: &WorldFrame,
-        reuse: bool,
     ) {
         if keys.is_empty() {
             return;
@@ -282,9 +306,9 @@ impl FreeParcels {
         let entries = &self.blocks;
         let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
             keys.par_iter()
-                .map(|&key| {
+                .map(|&(key, reuse)| {
                     let mut counters = FreeCounters::default();
-                    let decision = match store.block(key) {
+                    let decision = match land.block(key) {
                         Some(block) => match Block::new(&block.input) {
                             Ok(normal) => {
                                 let zoning =
@@ -302,33 +326,6 @@ impl FreeParcels {
                         None => Decision::Drop,
                     };
                     (key, decision, counters)
-                })
-                .collect()
-        });
-        self.install(made);
-    }
-
-    /// Cuts again the zoned blocks among `keys`, with their zoning as it stands: the blocks a
-    /// built parcel was added to or released from (section 19.3). The cut of each, in parallel.
-    pub(super) fn after_built(
-        &mut self,
-        keys: &[u64],
-        store: &BlockStore,
-        built: &BuiltParcels,
-        world: &WorldFrame,
-    ) {
-        let entries = &self.blocks;
-        let work: Vec<(u64, &RoadBlock, &BlockZoning)> = (keys.iter())
-            .filter_map(|&key| Some((key, store.block(key)?, &entries.get(&key)?.zoning)))
-            .collect();
-        if work.is_empty() {
-            return;
-        }
-        let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
-            work.into_par_iter()
-                .map(|(key, block, zoning)| {
-                    let decision = made_again(block, zoning.clone(), built, world);
-                    (key, decision, FreeCounters::default())
                 })
                 .collect()
         });
@@ -539,25 +536,26 @@ impl FreeParcels {
     pub(super) fn trial_lot(
         &self,
         key: u64,
-        store: &BlockStore,
+        land: Land<'_>,
         built: &BuiltParcels,
         world: &WorldFrame,
         (lot, parcel, rest): (&[Point], usize, &[Point]),
     ) -> Option<FreeBlock> {
         let entry = self.blocks.get(&key)?;
-        let block = store.block(key)?;
+        let block = land.block(key)?;
         let with = with_built_and(block, built, world, Some(lot));
         let cut = cut_block(&with, &entry.zoning)?;
         let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
         if !super::super::lot::lot_cut_stands(before, parcel, after, rest) {
             return None;
         }
-        let keys = after.iter().map(|p| free_parcel_key(key, &p.polygon)).collect();
+        let keys = after.iter().map(|p| parcel_key_in(block, &p.polygon)).collect();
         Some(FreeBlock {
             origin: block.origin,
             zoning: entry.zoning.clone(),
             cut,
             keys,
+            open: is_open(block),
         })
     }
 
@@ -598,13 +596,14 @@ pub(super) fn entry_of(
     let with = with_built(block, built, world);
     let cut = cut_block(&with, &zoning)?;
     let keys = (cut.parcels[..cut.free as usize].iter())
-        .map(|p| free_parcel_key(block.input.key, &p.polygon))
+        .map(|p| parcel_key_in(block, &p.polygon))
         .collect();
     Some(FreeBlock {
         origin: block.origin,
         zoning,
         cut,
         keys,
+        open: is_open(block),
     })
 }
 
@@ -730,7 +729,7 @@ pub(super) fn taken_in_block(
 /// lookup and no overlap test. `O(p k (log B + v n))` for `p` polygons and the `k` painted
 /// blocks whose boxes touch the world cells of each polygon's box.
 pub(super) fn painted_blocks_under(
-    store: &BlockStore,
+    land: Land<'_>,
     free: &FreeParcels,
     world: &WorldFrame,
     polygons: &[Vec<Point>],
@@ -748,12 +747,12 @@ pub(super) fn painted_blocks_under(
         let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
         for i in lo.0..=hi.0 {
             for j in lo.1..=hi.1 {
-                store.blocks_in_chunk((i, j), &mut keys);
+                land.blocks_in_chunk((i, j), &mut keys);
                 for &key in &keys {
                     if free.block(key).is_none() {
                         continue;
                     }
-                    let Some(block) = store.block(key) else {
+                    let Some(block) = land.block(key) else {
                         continue;
                     };
                     local.clear();
@@ -771,11 +770,12 @@ pub(super) fn painted_blocks_under(
     out.dedup();
 }
 
-/// The keys of the blocks of `store` whose land a polygon in world millimetres shares area
-/// with, ascending: the blocks a built parcel lies in. `O(k (log B + v n))` for the `k` blocks
-/// whose boxes touch the world cells of the polygon's box.
+/// The keys of the blocks of `land` (the book's [`Land`], or the store's every block for a
+/// load's check) whose land a polygon in world millimetres shares area with, ascending: the
+/// blocks a built parcel lies in. `O(k (log B + v n))` for the `k` blocks whose boxes touch the
+/// world cells of the polygon's box.
 pub(super) fn blocks_under(
-    store: &BlockStore,
+    land: &impl PaintBlocks,
     world: &WorldFrame,
     polygon: &[Point],
     out: &mut Vec<u64>,
@@ -786,9 +786,9 @@ pub(super) fn blocks_under(
     let mut keys = Vec::new();
     for i in lo.0..=hi.0 {
         for j in lo.1..=hi.1 {
-            store.blocks_in_chunk((i, j), &mut keys);
+            land.blocks_in_chunk((i, j), &mut keys);
             for &key in &keys {
-                let Some(block) = store.block(key) else {
+                let Some(block) = land.block(key) else {
                     continue;
                 };
                 let local: Vec<Point> = (polygon.iter())
@@ -978,7 +978,7 @@ impl<'a> PlotOrder<'a> {
                 let mut parcels = parcels_under(split, at, root.first);
                 parcels.sort_unstable();
                 Some(FreePlot {
-                    key: free_parcel_key(self.key, &node.polygon),
+                    key: self.entry.parcel_key(self.key, &node.polygon),
                     polygon: node.polygon.clone(),
                     parcels,
                     side: None,
@@ -990,7 +990,7 @@ impl<'a> PlotOrder<'a> {
                 let mut members = group.members().to_vec();
                 members.sort_unstable();
                 Some(FreePlot {
-                    key: free_parcel_key(self.key, &group.polygon),
+                    key: self.entry.parcel_key(self.key, &group.polygon),
                     polygon: group.polygon.clone(),
                     parcels: members,
                     side: Some(group.side),
@@ -1086,7 +1086,7 @@ pub fn joined_pieces(
                 let (w, d) = (request.rect_width, request.rect_depth);
                 out.push(JoinedPiece {
                     plot: FreePlot {
-                        key: free_parcel_key(key, &node.polygon),
+                        key: entry.parcel_key(key, &node.polygon),
                         polygon: node.polygon.clone(),
                         parcels,
                         side: None,
@@ -1114,7 +1114,7 @@ pub fn joined_pieces(
         members.sort_unstable();
         out.push(JoinedPiece {
             plot: FreePlot {
-                key: free_parcel_key(key, &group.polygon),
+                key: entry.parcel_key(key, &group.polygon),
                 polygon: group.polygon.clone(),
                 parcels: members,
                 side: Some(group.side),
@@ -1161,23 +1161,24 @@ fn parcels_under(split: &BoxSplit, at: u32, first: u32) -> Vec<u32> {
 }
 
 /// The cache as it must be from nothing (bars W2-1, F2-2 and F2-4): every block of `blocks`
-/// (blocks from nothing, which the store equals) that the store offers, matched by `lines` and
+/// (closed blocks and zoned open blocks from nothing, which the book's land equals) that the
+/// land offers, matched by `lines` and
 /// cut with its built parcels, against what `free` holds, entry by entry, with the index of free
 /// parcel keys; and the zoned-land raster against one written from nothing from those entries.
 /// Panics on the first difference. The cost of matching and cutting every block.
 #[cfg(test)]
 pub(super) fn check_free(
     free: &FreeParcels,
-    blocks: &super::super::blocks::RoadBlocks,
-    store: &BlockStore,
+    blocks: &[&RoadBlock],
+    land: Land<'_>,
     lines: &FrontageLines,
     built: &BuiltParcels,
     world: &WorldFrame,
 ) {
     let mut want: BTreeMap<u64, FreeBlock> = BTreeMap::new();
-    for block in &blocks.blocks {
+    for &block in blocks {
         let key = block.input.key;
-        if store.block(key).is_none() {
+        if land.block(key).is_none() {
             continue;
         }
         if let Some(entry) = entry_from_nothing(lines, block, built, world) {

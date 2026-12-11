@@ -477,9 +477,11 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
             .transpose()?;
         super::stage::run_to(&mut core, &mut clock, &super::stage::RunTo::at(at, speed)?)?;
     }
-    let (all, zoned) = (args.switch("--all-blocks"), args.switch("--zoned-blocks"));
-    let (rows, summary) = if kind == "parcels" && (all || zoned) {
-        parcels::parcels_with(&mut core, area_arg(args)?, all, zoned)
+    // `--zoned-blocks` (round U1) is a no-op alias since round U2b: the book holds the zoned
+    // blocks of open land, and the rows without it list them
+    let _ = args.switch("--zoned-blocks");
+    let (rows, summary) = if kind == "parcels" && args.switch("--all-blocks") {
+        parcels::parcels(&mut core, area_arg(args)?, true)
     } else {
         run(&mut core, &clock, kind, args.switch("--bits"), area_arg(args)?)?
     };

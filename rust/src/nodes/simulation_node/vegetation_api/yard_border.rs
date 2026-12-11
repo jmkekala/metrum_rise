@@ -741,7 +741,7 @@ pub(crate) fn follow_frontage(core: &mut SimCore) {
     let world = book.world();
     let (mut ids, mut found) = (Vec::new(), Vec::new());
     for key in keys {
-        let Some(block) = book.store().block(key) else {
+        let Some(block) = book.block(key) else {
             continue;
         };
         let o = block.origin;

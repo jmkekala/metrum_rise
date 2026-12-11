@@ -78,7 +78,7 @@ pub(super) fn place_generated(
     ))
     .and_then(|plot| book.plot_to_build(block, &plot, land_use))
     .ok_or("noplot")?;
-    let road_block = book.store().block(block).unwrap().clone();
+    let road_block = book.block(block).unwrap().clone();
     let slot = core
         .allocator
         .resolve_parcel_slot_on(
@@ -218,7 +218,12 @@ pub(crate) fn street_line_of(core: &SimCore, index: usize) -> Option<(u64, u8, u
     let o = saved.block_origin;
     let polygon: Vec<_> = record.polygon.iter().map(|p| [p[0] - o[0], p[1] - o[1]]).collect();
     let mut front = Vec::new();
-    for block in core.parcels.store().road_blocks().blocks {
+    // the blocks that can hold parcels: the store's closed blocks and the book's zoned blocks of
+    // open land (round U2b)
+    let closed = core.parcels.store().road_blocks().blocks.into_iter();
+    let closed = closed.filter(|b| b.land == crate::simulation::parcels::blocks::BlockLand::Closed);
+    let open = core.parcels.open_blocks().iter().map(|(_, e)| e.block.clone());
+    for block in closed.chain(open) {
         if block.origin != o {
             continue;
         }
@@ -424,7 +429,7 @@ fn every_generated_plot_of_the_painted_town_stands_along_its_street() {
     let (mut scratch, mut front, mut sweep) = (RectScratch::default(), Vec::new(), Sweep::default());
     let book = &core.parcels;
     for (key, free) in book.painted_blocks() {
-        let road_block = book.store().block(key).unwrap();
+        let road_block = book.block(key).unwrap();
         let whole = Block::new(&road_block.input).unwrap();
         for i in 0..free.cut.free as usize {
             let Some(recipe) = free.cut.land_use[i].and_then(Recipe::of_land_use) else {
@@ -471,7 +476,7 @@ fn every_street_side_of_the_painted_town_has_one_line() {
     let (mut plots, mut held_back) = (0, 0);
     let book = &core.parcels;
     for (key, free) in book.painted_blocks() {
-        let road_block = book.store().block(key).unwrap();
+        let road_block = book.block(key).unwrap();
         let whole = Block::new(&road_block.input).unwrap();
         for i in 0..free.cut.free as usize {
             if free.cut.land_use[i] != Some(LandUse::ResidentialLow) {

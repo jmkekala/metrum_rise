@@ -55,6 +55,7 @@ use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use rayon::prelude::*;
 
 pub use reach::{split_blocks, split_input, split_road_block};
+pub(super) use keys::closed_block_key;
 pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
 #[cfg(test)]
 pub(super) use large::needles_dropped;
@@ -62,7 +63,7 @@ pub(super) use large::needles_dropped;
 pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{
-    OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
+    CurbCopy, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM, ZonedBlocks,
     ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
 };
 

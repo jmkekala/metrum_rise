@@ -502,13 +502,18 @@ fn the_parcels_query_gives_the_blocks_and_the_land_in_no_parcel() {
     assert!(why.contains(&"behind the zoned land"), "{why:?}");
     assert!(!why.contains(&"unzoned frontage"), "{why:?}");
 
-    // `--all-blocks` (round CL2): a row for every block of the store, the zoned ones as before
-    // with `zoned` true, the land south of the street as well, unzoned
+    // `--all-blocks` (round CL2): a row for every block that can hold parcels, the zoned ones as
+    // before with `zoned` true; since round U2b (20.32) the store's closed blocks and the book's
+    // zoned blocks of open land, so the unzoned land south of the street, no block, has no row
     let (all, all_summary) = query::parcels::parcels(&mut built.core, None, true);
     let all_blocks: Vec<&serde_json::Value> = all.iter().filter(|r| r["kind"] == "block").collect();
-    let store = built.core.parcels.store().road_blocks().blocks.len();
-    assert_eq!(all_blocks.len(), store, "{all_summary}");
-    assert_eq!(all_summary["blocks"].as_u64(), Some(store as u64), "{all_summary}");
+    let book = &built.core.parcels;
+    let closed = (book.store().road_blocks().blocks.iter())
+        .filter(|b| b.land == crate::simulation::parcels::blocks::BlockLand::Closed)
+        .count();
+    let can_hold = closed + book.open_blocks().iter().count();
+    assert_eq!(all_blocks.len(), can_hold, "{all_summary}");
+    assert_eq!(all_summary["blocks"].as_u64(), Some(can_hold as u64), "{all_summary}");
     let zoned: Vec<&&serde_json::Value> = all_blocks.iter().filter(|r| r["zoned"] == true).collect();
     assert_eq!(zoned.len(), blocks.len());
     for (a, b) in zoned.iter().zip(&blocks) {
@@ -518,14 +523,15 @@ fn the_parcels_query_gives_the_blocks_and_the_land_in_no_parcel() {
         assert_eq!(b["cuts"].as_array().map(Vec::len), Some(0), "{b}");
         assert_eq!(b["edges"].as_array().unwrap().len(), b["outline"].as_array().unwrap().len());
     }
-    assert!(all_blocks.len() > blocks.len(), "{all_summary}");
+    assert!(all_blocks.len() >= blocks.len(), "{all_summary}");
 }
 
-// `--zoned-blocks` (`PARCEL-39` round U1): beside today's rows, the maker of zoned blocks gives
-// the land north of the street zoned whole as one zoned block with today's outline, and the cut
-// of 20.3 gives it today's parcels; the rows without the flag stay as they were.
+// Since round U2b (`PARCEL-39`, 20.32) the book holds the zoned blocks of open land, and
+// `--zoned-blocks` (round U1) is a no-op alias: the land north of the street zoned whole is one
+// block row of open land, not parted, with the outline of the maker of zoned blocks from nothing
+// on the book's lines, and its free parcels are that block's cut.
 #[test]
-fn the_parcels_query_lists_the_zoned_blocks_beside_todays() {
+fn the_parcels_query_lists_the_books_zoned_block_of_open_land() {
     let dir = scratch("zoned_blocks");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
@@ -535,22 +541,19 @@ fn the_parcels_query_lists_the_zoned_blocks_beside_todays() {
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
     let mut built = build(&spec, &dir, &entries).unwrap();
     let (rows, summary) = query::parcels::parcels(&mut built.core, None, false);
-    let (with, with_summary) = query::parcels::parcels_with(&mut built.core, None, false, true);
-    let today: Vec<&serde_json::Value> = with.iter().filter(|r| !matches!(r["kind"].as_str(),
-        Some("zoned_block" | "zoned_free"))).collect();
-    assert_eq!(today, rows.iter().collect::<Vec<_>>(), "today's rows unchanged");
-    let zoned: Vec<&serde_json::Value> = with.iter().filter(|r| r["kind"] == "zoned_block").collect();
-    assert_eq!(zoned.len(), 1, "{with_summary}");
-    assert_eq!(with_summary["zoned_blocks"], 1, "{with_summary}");
-    assert_eq!(zoned[0]["parted"], false);
-    let block = rows.iter().find(|r| r["kind"] == "block").unwrap();
-    assert_eq!(zoned[0]["outline"], block["outline"]);
-    let polygons = |kind: &str| -> Vec<serde_json::Value> {
-        (with.iter().filter(|r| r["kind"] == kind)).map(|r| r["polygon"].clone()).collect()
-    };
-    assert!(!polygons("free").is_empty());
-    assert_eq!(polygons("zoned_free"), polygons("free"), "today's parcels");
-    assert_eq!(with_summary["free_parcels"], summary["free_parcels"]);
+    let blocks: Vec<&serde_json::Value> = rows.iter().filter(|r| r["kind"] == "block").collect();
+    assert_eq!(blocks.len(), 1, "{summary}");
+    assert_eq!(blocks[0]["parted"], false);
+    assert!(blocks[0]["land"].get("large").is_some(), "{}", blocks[0]["land"]);
+    let book = &built.core.parcels;
+    let land: Vec<_> = book.built().taken_iter().flat_map(|(_, l)| l.iter().cloned()).collect();
+    let made = book.store().zoned_blocks(book.lines(), &land);
+    assert_eq!(made.blocks.len(), 1);
+    let key = blocks[0]["block"].as_u64().unwrap();
+    assert_eq!(made.blocks[0].input.key, key);
+    assert_eq!(book.block(key), Some(&made.blocks[0]), "the maker's block from nothing");
+    let free = rows.iter().filter(|r| r["kind"] == "free" && r["block"] == key).count();
+    assert!(free > 0 && summary["free_parcels"] == free, "{summary}");
 }
 
 // `PARCEL-09` round F4 (step 5): the zoning tool driven as a player drives it: a drag of houses

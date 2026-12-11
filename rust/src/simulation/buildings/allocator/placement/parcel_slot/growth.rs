@@ -129,7 +129,7 @@ pub(crate) fn landing_plot(
     if lot_need(need).is_none() || plot.key != key || plot.parcels.len() != 1 {
         return Some(plot);
     }
-    let Some(block) = book.store().block(plot.block) else {
+    let Some(block) = book.block(plot.block) else {
         return Some(plot);
     };
     let Ok(whole) = Block::new(&block.input) else {
@@ -389,7 +389,7 @@ impl BuildingAllocator {
         s: &mut Scratch,
         out: &mut DemandSpawnCandidateSortBuckets,
     ) {
-        let (Some(entry), Some(road_block)) = (book.free_block(key), book.store().block(key))
+        let (Some(entry), Some(road_block)) = (book.free_block(key), book.block(key))
         else {
             return;
         };
@@ -739,7 +739,7 @@ impl BuildingAllocator {
         ),
         catalog: &RuntimeEconomyCatalog,
     ) -> Result<ParcelSlot, DemandSpawnPlacementRejection> {
-        let block = (book.store().block(plot.block))
+        let block = (book.block(plot.block))
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
         let mut slot = self
             .resolve_parcel_slot(
@@ -785,7 +785,7 @@ impl BuildingAllocator {
             .runtime_id_for_zone_density(zone_type, density)?;
         let candidates = assets_by_profile.get(&profile)?;
         let generation = book.built().releases(found.block);
-        let block = book.store().block(found.block)?;
+        let block = book.block(found.block)?;
         let mut scratch = RectScratch::default();
         let mut lot = LotScratch::default();
         let mut asset = String::new();
@@ -859,7 +859,7 @@ impl BuildingAllocator {
         let need = parcel_need(self.registry.get(asset_id)?, land_use)?;
         let mut scratch = RectScratch::default();
         let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)?;
-        let block = book.store().block(plot.block)?;
+        let block = book.block(plot.block)?;
         let land = (plot.key, plot.generation);
         let pose = parcel_pose(&need, &plot_of(&plot), land, block, graph, &mut scratch).ok()?;
         Some((pose.center, pose.facing, (pose.edge_idx, pose.side), pose.choice))

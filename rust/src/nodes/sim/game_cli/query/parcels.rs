@@ -18,28 +18,24 @@
 //! boundary on the block's outline and the reason). Their cost: the reader's two overlays a
 //! block.
 //!
-//! `--all-blocks` (round CL2, `docs/parcels.md` 3.5): a `block` row for every block of the store
-//! as well, zoned or not, each with `zoned` (false: no zoning, no cuts and no land in no parcel).
-//! `O(B log B)` more for the store's `B` blocks.
+//! `--all-blocks` (round CL2, `docs/parcels.md` 3.5): a `block` row for every block that can
+//! hold parcels as well, zoned or not, each with `zoned` (false: no zoning, no cuts and no land
+//! in no parcel): since round U2b (20.32) the store's closed blocks and the book's zoned blocks
+//! of open land, rule 7's fall-back's among them; the store's blocks of large land are the
+//! tool's curb and are not listed. `O(B log B)` more for the `B` blocks.
 //!
-//! `--zoned-blocks` (`PARCEL-39` round U1, `docs/parcels.md` 20.32): beside today's rows, a
-//! `zoned_block` row per block the maker of zoned blocks gives on open land from the book's lines,
-//! built parcels and taken land (the `block` row's fields, its zoning by those lines, its cuts by
-//! the cut of 20.3, and `parted`: made by rule 7's fall-back), and a `zoned_free` row per free
-//! parcel of those cuts. The game cuts the store's blocks as before; nothing of this is kept. The
-//! summary gains `zoned_blocks`, `zoned_free` and the maker's counters (`zoned_counters`). Cost:
-//! the maker's, then per zoned block its match and its cut.
+//! `--zoned-blocks` (`PARCEL-39` round U1) is a no-op alias since round U2b (20.32): the book
+//! holds the zoned blocks of open land, so the rows without it are the maker's. A `block` row of
+//! open land carries `parted`: whether rule 7's fall-back made it.
 
 use super::super::stage::land_use_name;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::parcels::blocks::{BlockLand, RoadBlock};
+use crate::simulation::parcels::blocks::{BlockLand, RoadBlock, ZonedClass};
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::parcels::book::free::with_built;
 use crate::simulation::parcels::frontage::{
-    BlockZoning, FrontageCut, Leftover, MatchCounters, NoParcels, cut_block, match_block,
-    unparcelled,
+    BlockZoning, FrontageCut, Leftover, NoParcels, unparcelled,
 };
-use crate::simulation::parcels::types::{Block, EdgeKind, NO_SIDE, Point};
+use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, Point};
 use serde_json::{Value, json};
 
 // An outline in world metres, and whether its bounds meet `area`.
@@ -66,21 +62,12 @@ fn area_m2(polygon: &[Point]) -> f64 {
     crate::simulation::parcels::geom::twice_area(polygon) as f64 / 2.0e6
 }
 
-/// The rows and the summary; with `all_blocks` a `block` row for every block of the store.
+/// The rows and the summary; with `all_blocks` a `block` row for every block that can hold
+/// parcels.
 pub(in super::super) fn parcels(
     core: &mut SimCore,
     area: Option<[f32; 4]>,
     all_blocks: bool,
-) -> (Vec<Value>, Value) {
-    parcels_with(core, area, all_blocks, false)
-}
-
-/// [`parcels`], with `zoned_blocks` the rows of the maker of zoned blocks besides.
-pub(in super::super) fn parcels_with(
-    core: &mut SimCore,
-    area: Option<[f32; 4]>,
-    all_blocks: bool,
-    zoned_blocks: bool,
 ) -> (Vec<Value>, Value) {
     core.adopt_pending_cell_lots();
     let allocator = &core.allocator;
@@ -89,17 +76,16 @@ pub(in super::super) fn parcels_with(
             .and_then(|&h| allocator.building_handles.resolve(h))
             .into()
     };
-    book_rows(&core.parcels, &building, area, all_blocks, zoned_blocks)
+    book_rows(&core.parcels, &building, area, all_blocks)
 }
 
-/// The rows and the summary of [`parcels_with`] for a parcel book alone: `building` names the
+/// The rows and the summary of [`parcels`] for a parcel book alone: `building` names the
 /// building standing on a built parcel.
 pub(in super::super) fn book_rows(
     book: &ParcelBook,
     building: &dyn Fn(u64) -> Value,
     area: Option<[f32; 4]>,
     all_blocks: bool,
-    zoned_blocks: bool,
 ) -> (Vec<Value>, Value) {
     let mut rows = Vec::new();
     for line in book.lines().iter() {
@@ -133,7 +119,7 @@ pub(in super::super) fn book_rows(
     }
     let mut blocks = 0usize;
     for (key, entry) in book.painted_blocks() {
-        let Some(block) = book.store().block(key) else {
+        let Some(block) = book.block(key) else {
             continue;
         };
         let o = block.origin;
@@ -147,6 +133,7 @@ pub(in super::super) fn book_rows(
         blocks += 1;
         let mut row = block_row(key, block, &entry.zoning, Some(&entry.cut), outline, &world);
         row["zoned"] = true.into();
+        parted(book, key, &mut row);
         rows.push(row);
         for piece in unparcelled(block, &entry.zoning, &entry.cut).unwrap_or_default() {
             let why = match piece.why {
@@ -169,7 +156,12 @@ pub(in super::super) fn book_rows(
         let none = BlockZoning::default();
         let mut painted: Vec<u64> = book.painted_blocks().map(|(k, _)| k).collect();
         painted.sort_unstable();
-        for block in book.store().road_blocks().blocks {
+        // the store's closed blocks and the book's zoned blocks of open land with no entry
+        // (round U2b: the store's blocks of large land are the tool's curb, never cut)
+        let closed = (book.store().road_blocks().blocks.into_iter())
+            .filter(|b| b.land == BlockLand::Closed);
+        let open = book.open_blocks().iter().map(|(_, e)| e.block.clone());
+        for block in closed.chain(open) {
             let key = block.input.key;
             if painted.binary_search(&key).is_ok() {
                 continue;
@@ -185,6 +177,7 @@ pub(in super::super) fn book_rows(
             blocks += 1;
             let mut row = block_row(key, &block, &none, None, outline, &world);
             row["zoned"] = false.into();
+            parted(book, key, &mut row);
             rows.push(row);
         }
     }
@@ -200,68 +193,17 @@ pub(in super::super) fn book_rows(
             );
         }
     }
-    let mut summary = json!({"lines": book.lines().len(),
+    let summary = json!({"lines": book.lines().len(),
         "painted_blocks": book.painted_block_count(), "free_parcels": free,
         "zoned": zoned, "built_parcels": built.len(), "blocks": blocks});
-    if zoned_blocks {
-        zoned_rows(book, area, &mut rows, &mut summary);
-    }
     (rows, summary)
 }
 
-// `--zoned-blocks`: the maker's blocks on the book's lines, built parcels and taken land, each
-// matched by the lines and cut by the cut of 20.3 as the book cuts a block (`with_built`).
-fn zoned_rows(
-    book: &ParcelBook,
-    area: Option<[f32; 4]>,
-    rows: &mut Vec<Value>,
-    summary: &mut Value,
-) {
-    let built = book.built();
-    let mut polygons: Vec<Vec<Point>> = built.iter().map(|(_, r)| r.polygon.clone()).collect();
-    polygons.extend(built.taken_iter().flat_map(|(_, land)| land.iter().cloned()));
-    let made = book.store().zoned_blocks(book.lines(), &polygons);
-    let (mut listed, mut free) = (0usize, 0usize);
-    for block in &made.blocks {
-        let key = block.input.key;
-        let o = block.origin;
-        let world = |p: &[Point]| -> Vec<Point> {
-            p.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect()
-        };
-        let (outline, meets) = outline(&world(&block.input.outline), area);
-        if !meets {
-            continue;
-        }
-        listed += 1;
-        let zoning = match Block::new(&block.input) {
-            Ok(normal) => match_block(block, &normal, book.lines(), &mut MatchCounters::default()),
-            Err(_) => BlockZoning::default(),
-        };
-        let cut = cut_block(&with_built(block, built, book.world()), &zoning);
-        let mut row = block_row(key, block, &zoning, cut.as_ref(), outline, &world);
-        row["kind"] = "zoned_block".into();
-        row["parted"] = made.parted.binary_search(&key).is_ok().into();
-        rows.push(row);
-        let Some(cut) = cut else {
-            continue;
-        };
-        for (i, parcel) in cut.parcels[..cut.free as usize].iter().enumerate() {
-            free += 1;
-            let polygon = world(&parcel.polygon);
-            rows.push(json!({"kind": "zoned_free", "block": key,
-                "cut": cut.cut_of(i).map(|c| land_use_name(c.least())),
-                "land_use": cut.land_use.get(i).copied().flatten().map(land_use_name),
-                "polygon": outline_of(&polygon), "area": area_m2(&polygon)}));
-        }
+// A block of open land's row names whether rule 7's fall-back made it.
+fn parted(book: &ParcelBook, key: u64, row: &mut Value) {
+    if let Some(entry) = book.open_blocks().get(key) {
+        row["parted"] = matches!(entry.class, ZonedClass::Parted { .. }).into();
     }
-    let c = made.counters;
-    summary["zoned_blocks"] = listed.into();
-    summary["zoned_free"] = free.into();
-    summary["zoned_counters"] = json!({"cells_read": c.cells_read, "curb_edges": c.curb_edges,
-        "zoned_edges": c.zoned_edges, "shapes": c.shapes, "overlays": c.overlays,
-        "overlay_vertices": c.overlay_vertices, "parts": c.parts, "dropped": c.dropped,
-        "parted": c.parted, "largest_outline": c.largest_outline,
-        "defects": made.defects.len()});
 }
 
 fn outline_of(polygon: &[Point]) -> Value {

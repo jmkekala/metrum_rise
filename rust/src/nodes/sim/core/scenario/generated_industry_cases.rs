@@ -262,7 +262,7 @@ fn a_painted_town_keeps_its_factories_on_generated_plots_and_supplies_them() {
 
 // Resolves `asset` on `plot` (not placed): the slot and the plot's polygon in world millimetres.
 pub(super) fn slot_on(core: &SimCore, asset: &str, plot: PlotToBuild) -> Option<(ParcelSlot, Vec<[i64; 2]>)> {
-    let block = core.parcels.store().block(plot.block)?;
+    let block = core.parcels.block(plot.block)?;
     let slot = core.allocator.resolve_parcel_slot(
         asset,
         &plot,

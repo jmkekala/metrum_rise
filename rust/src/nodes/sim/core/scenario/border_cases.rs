@@ -479,7 +479,7 @@ fn slot_on(
     key: u64,
 ) -> Option<crate::simulation::buildings::allocator::ParcelSlot> {
     let plot = core.parcels.free_parcel_to_build(key)?;
-    let road_block = core.parcels.store().block(plot.block)?;
+    let road_block = core.parcels.block(plot.block)?;
     core.allocator
         .resolve_parcel_slot(
             asset,

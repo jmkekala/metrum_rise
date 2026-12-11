@@ -158,7 +158,7 @@ fn what_is_drawn_is_what_the_book_holds() {
         book.painted_blocks_in_chunk(book.world().cell_of([-100_000, -100_000]), &mut keys);
         (keys.into_iter())
             .find(|&k| {
-                let b = book.store().block(k).unwrap();
+                let b = book.block(k).unwrap();
                 holds(
                     &b.input.outline,
                     [-100_000 - b.origin[0], -100_000 - b.origin[1]],

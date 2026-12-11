@@ -182,10 +182,12 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
     use crate::simulation::parcels::place::SavedSite;
     use crate::simulation::parcels::plot::rect_stands_in;
     use crate::simulation::parcels::rect::{RectScratch, rect_fit_room};
-    // round P13t's first rungs, `W x D`
+    // round P13t's first rungs, `W x D`; since round U2b (`PARCEL-39`, 20.32) the fixture's
+    // industrial land is a zoned block of open land, whose plot for the food factory's old
+    // rectangle holds its new one too: it changes in place
     for (asset, (w, d), stands) in [
         (MACHINERY, (53_459, 43_594), true),
-        (FOOD, (63_175, 48_750), false),
+        (FOOD, (63_175, 48_750), true),
     ] {
         let core = slope_street(Vector2::ZERO, asset);
         let need = first_need(&core, asset);

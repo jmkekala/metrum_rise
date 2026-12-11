@@ -540,7 +540,7 @@ pub fn frontage_of(book: &ParcelBook, polygon: &[Point], out: &mut Vec<bool>) {
     let mut flags = Vec::new();
     let mut local = Vec::with_capacity(polygon.len());
     for key in book.blocks_of_built(polygon) {
-        let Some(road_block) = book.store().block(key) else {
+        let Some(road_block) = book.block(key) else {
             continue;
         };
         let Ok(block) = Block::new(&road_block.input) else {

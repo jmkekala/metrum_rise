@@ -485,10 +485,12 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // hillside's recorded again by round B4 (`PARCEL-23`): its block's four corners are bends of 90
 // degrees, street corners under the tight turn's rule (`docs/parcels.md` 3.9), so its houses
 // stand on parcels cut otherwise and their props' counts move (it was `0xf0ac_5327_5203_abef`);
-// the painted town's props and rows do not move.
+// the painted town's props and rows do not move. Round U2b (`PARCEL-39`, 20.32) recorded the
+// painted town's again: its houses stand on the parcels of its zoned blocks of open land (they
+// were `0x9ebe_0a32_8cf7_a3a5` and `0x3b5d_dc7b_3979_742d`); the hillside's does not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
-    0x9ebe_0a32_8cf7_a3a5,
-    0x3b5d_dc7b_3979_742d,
+    0xf7bd_3a40_939b_cdf9,
+    0x1f0f_cde1_ee22_4267,
     0x815c_8642_c1f6_3a46,
 ];
 

@@ -374,7 +374,11 @@ fn book_summary(core: &SimCore) -> Value {
             free.insert(name, (n + 1).into());
         }
     }
-    let mut chunks: Vec<[i32; 2]> = (book.store().road_blocks().blocks.iter())
+    // every block's chunk: the store's (its large land carries keep-empty curb lines) and the
+    // zoned blocks of open land (round U2b)
+    let blocks = book.store().road_blocks().blocks;
+    let open = book.open_blocks().iter().map(|(_, e)| &e.block);
+    let mut chunks: Vec<[i32; 2]> = (blocks.iter().chain(open))
         .map(|b| {
             let p = b.input.outline[0];
             [

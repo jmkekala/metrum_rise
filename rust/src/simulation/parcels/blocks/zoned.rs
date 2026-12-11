@@ -95,7 +95,7 @@ pub struct ZonedBlocks {
     /// The blocks, in the order of [`super::RoadBlocks`]: by the world place of their smallest
     /// vertex, then their outlines. Each is `BlockLand::Large` of the cell that holds its
     /// smallest vertex (a whole block) or of the cell that parted it (rule 7's fall-back), its
-    /// origin the corner of the cell of its smallest vertex.
+    /// origin the corner of the cell of its least side end (round U2b's frame, `make::frame_of`).
     pub blocks: Vec<RoadBlock>,
     /// The keys of the blocks that rule 7's fall-back made, ascending: parts of zonings larger
     /// than the bound, parted at world cell lines.
@@ -268,9 +268,12 @@ impl BlockStore {
         shapes
     }
 
-    /// Test only: the boxes of the edit's region `E'` for `edit`, world millimetres.
-    #[cfg(test)]
-    pub(crate) fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
+    /// The boxes of the edit's region `E'` for `edit` (step 1 of the window rule), world
+    /// millimetres: its boxes grown by [`ZONED_EDIT_REACH_MM`] and every curb edge of the cells
+    /// they touch that meets them, whole, grown by as much. Monotone: an edit whose boxes lie in
+    /// `edit`'s boxes has its region in these (the zoning tool's press bounds its copy by it,
+    /// round U2c). `O(c E)` for the `c` cells and their `E` curb edges.
+    pub fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
         let reads = Reads {
             curb_of: &|c| self.held_curb(c),
             rings_of: &|c| self.rings_in(c),
@@ -362,6 +365,105 @@ impl BlockStore {
             world: self.frame(),
         };
         window::window(&reads, standing, edit)
+    }
+}
+
+/// What the window rule reads of the store, copied for the zoning tool's live preview (section
+/// 20.32, "Amendment: round SU2", item 2; round U2b): the curb of open land and the rings of
+/// closed blocks of the world cells in a box, the curb by shared pointer (no stretch is copied),
+/// the rings by value. Made under the core once a press ([`BlockStore::curb_copy`]); the window
+/// runs on it off the core ([`CurbCopy::zoned_window`]) and gives what the store's own call
+/// gives for an edit whose window stays in the box.
+#[derive(Clone)]
+pub struct CurbCopy {
+    world: super::WorldFrame,
+    cells: [Cell; 2],
+    curbs: BTreeMap<Cell, std::sync::Arc<super::curb::Curb>>,
+    rings: BTreeMap<Cell, Vec<super::loops::Loop>>,
+}
+
+impl BlockStore {
+    /// The copy of the curb and rings of every world cell the box `b` (world millimetres)
+    /// touches ([`CurbCopy`]). `O(c log C)` for its `c` cells, one pointer a cell with curb and
+    /// the rings' vertices.
+    pub fn curb_copy(&self, b: [i64; 4]) -> CurbCopy {
+        let world = *self.frame();
+        let (lo, hi) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
+        let (mut curbs, mut rings) = (BTreeMap::new(), BTreeMap::new());
+        for i in lo.0..=hi.0 {
+            for j in lo.1..=hi.1 {
+                if let Some(curb) = self.shared_curb((i, j)) {
+                    curbs.insert((i, j), curb);
+                }
+                let r = self.rings_in((i, j));
+                if !r.is_empty() {
+                    rings.insert((i, j), r.into_iter().cloned().collect());
+                }
+            }
+        }
+        CurbCopy {
+            world,
+            cells: [lo, hi],
+            curbs,
+            rings,
+        }
+    }
+}
+
+impl CurbCopy {
+    /// [`BlockStore::zoned_window`] on the copy. A cell outside the copied box reads as no curb
+    /// and no ring, so the result equals the store's call when the window and the cells its
+    /// ground reads lie in the box (the caller copies a box it has bounded the window by:
+    /// section 20.32, "As built: round U2c"); debug builds panic when the window reads a cell
+    /// outside it. The window's cost.
+    pub fn zoned_window(
+        &self,
+        lines: &FrontageLines,
+        built: &dyn Fn([i64; 4]) -> Vec<Vec<Point>>,
+        standing: &OpenBlocks,
+        edit: &ZonedEdit,
+    ) -> ZonedWindow {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        // a cell asked for outside the copy: the caller's bound did not hold
+        let outside = AtomicBool::new(false);
+        let asked = |c: Cell| {
+            if !self.holds_cell(c) {
+                outside.store(true, Ordering::Relaxed);
+            }
+        };
+        let reads = Reads {
+            curb_of: &|c| {
+                asked(c);
+                self.curbs.get(&c).map(|c| &**c)
+            },
+            rings_of: &|c| {
+                asked(c);
+                self.rings.get(&c).map_or_else(Vec::new, |r| r.iter().collect())
+            },
+            lines,
+            built,
+            world: &self.world,
+        };
+        let done = window::window(&reads, standing, edit);
+        debug_assert!(
+            !outside.load(Ordering::Relaxed),
+            "the window read a world cell outside the copy"
+        );
+        done
+    }
+
+    /// What the copy holds: the world cells of its box, those of them with curb, and those with
+    /// rings of closed blocks.
+    pub fn counts(&self) -> [u64; 3] {
+        let [lo, hi] = self.cells;
+        let cells = (i64::from(hi.0 - lo.0) + 1) * (i64::from(hi.1 - lo.1) + 1);
+        [cells as u64, self.curbs.len() as u64, self.rings.len() as u64]
+    }
+
+    /// Whether the cell `cell` lies in the copied box.
+    pub fn holds_cell(&self, cell: (i32, i32)) -> bool {
+        let [lo, hi] = self.cells;
+        lo.0 <= cell.0 && cell.0 <= hi.0 && lo.1 <= cell.1 && cell.1 <= hi.1
     }
 }
 

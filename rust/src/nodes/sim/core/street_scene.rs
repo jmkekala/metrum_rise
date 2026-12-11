@@ -357,7 +357,7 @@ pub(crate) fn place_on_free_land(
             .ok_or_else(|| format!("no zoned free parcel {key:#x}"))?
     };
     let taken = plot.parcels.len();
-    let block = (core.parcels.store().block(plot.block))
+    let block = (core.parcels.block(plot.block))
         .ok_or("the parcel's block is gone")?
         .clone();
     let slot = core

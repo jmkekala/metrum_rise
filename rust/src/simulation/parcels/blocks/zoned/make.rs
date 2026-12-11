@@ -7,7 +7,7 @@
 use super::super::super::geom::{Place, cross, dot, len2, point_in_polygon, sub};
 use super::super::super::hash::mix;
 use super::super::super::types::{EdgeKind, Point};
-use super::super::closed::{Draft, finish};
+use super::super::closed::{Draft, finish_at};
 use super::super::corner::{self, Corner};
 use super::super::holes::{Land, cut_holes};
 use super::super::keys::{closed_block_key, large_block_key};
@@ -94,6 +94,28 @@ pub(super) fn whole(
     }
 }
 
+/// The frame of a zoned block (section 20.32, "As built: round U2b", the frame): the corner of
+/// the world cell of its least side end, the least of the vertices where a street side's run
+/// of edges starts or ends; the cell of its smallest vertex when it has no street side. One
+/// frame a block, which moves only when that end moves, so a block made again round an edit
+/// elsewhere is cut in the same frame (the strips work in the block's frame). `O(n)`.
+pub(super) fn frame_of(draft: &Draft, world: &WorldFrame) -> Point {
+    let n = draft.outline.len();
+    let side = |e: usize| match draft.kinds[e] {
+        EdgeKind::Street => draft.edge_side[e],
+        _ => u32::MAX,
+    };
+    let least = (0..n)
+        .filter(|&j| {
+            let (before, here) = (side((j + n - 1) % n), side(j));
+            before != here && (before != u32::MAX || here != u32::MAX)
+        })
+        .map(|j| draft.outline[j])
+        .min();
+    let at = least.or_else(|| draft.outline.iter().copied().min()).unwrap_or([0, 0]);
+    world.cell_corner(world.cell_of(at))
+}
+
 /// Blocks with the base key and zoning box of the part each came from, and defects with the
 /// zoning's box.
 pub(super) type Finished = (Vec<(RoadBlock, u64, [i64; 4])>, Vec<(Defect, [i64; 4])>);
@@ -139,7 +161,8 @@ pub(super) fn finish_whole(mut made: Vec<Whole>, world: &WorldFrame) -> Finished
         for mut draft in drafts {
             let at = draft.outline.iter().copied().min().unwrap_or([0, 0]);
             join_on_lines(&mut draft, world);
-            match finish(draft, world) {
+            let origin = frame_of(&draft, world);
+            match finish_at(draft, origin) {
                 Ok(block) => blocks.push((block, base, zoning)),
                 Err(cause) => defects.push((
                     Defect {
@@ -356,7 +379,8 @@ pub(super) fn fall_back(
         };
         for draft in drafts {
             let at = draft.outline.iter().copied().min().unwrap_or([0, 0]);
-            match finish(draft, world) {
+            let origin = frame_of(&draft, world);
+            match finish_at(draft, origin) {
                 Ok(block) => blocks.push(block),
                 Err(cause) => defects.push(Defect {
                     cause,

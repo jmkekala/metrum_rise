@@ -158,7 +158,18 @@ impl ParcelOwners {
             }
         }
         let mut changed = Vec::new();
+        // a key that went from one block and came in another with a land use keeps its slot
+        // (round U2b, `docs/parcels.md` 20.32: a zoned block of open land takes a new key when
+        // an edit makes it again, its parcels keep theirs), as a load's first sync keeps it
+        let mut moved: Vec<u64> = (came.iter())
+            .filter(|(_, zoned)| zoned.is_some())
+            .map(|&(key, _)| key)
+            .collect();
+        moved.sort_unstable();
         for (key, _) in gone {
+            if moved.binary_search(&key).is_ok() {
+                continue;
+            }
             if let Some(slot) = self.slots.remove(&key) {
                 self.keys[slot] = None;
                 self.spare.insert(slot);
