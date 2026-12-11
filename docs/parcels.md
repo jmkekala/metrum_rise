@@ -10529,8 +10529,8 @@ user's questions in [20.13](#2013-risks-decided-for-review-and-questions).
 | 7 | Later, as an option: the player sets the depth by pulling back after the drag; the number and width of plots stay the profile's. Room is left; nothing is built. | 20.10 |
 | 8 | Only the marked stretch is zoned and parcelled; the rest of the block's frontage and the land behind it stay without parcels. Zoning a block's sides at once is a separate gesture with its own tile. | 20.3, 20.6 |
 | 9 | Parks are dropped from the tool. | 20.7 |
-| 10 | (2026-12-11, round U5, decided under the user's delegation "Build my pick", for review.) The corner parcel of a stretch that reaches a curb return beside a street its cut does not zone takes the strip along that street and follows the back of the sidewalk round the return: "the coner for example in T-junction is somewhat odd. it is not clear angle but some odditiy going on. [...] fix this". It reverses the strip's acceptance of 2026-12-07 (20.13, risk 2). | 7.3, 20.3, 20.32 |
-| 11 | (2026-12-11, round U5, by the same order, for review.) One rule of the split changes despite "the split rules are frozen" (2026-12-05): 7.3 step 2 for curb returns beside unzoned curb in a cut's copy (they stand still, and at an open corner no standing wall is put at them). Nothing else of sections 6 to 12 changes, and a block with no unzoned curb is cut byte for byte as before. | 7.3, 7.4 |
+| 10 | (2026-12-11, round U5, **decided by the user** from round CN1's drawing of the options: "we do the (a)".) The corner parcel of a stretch that reaches a curb return beside a street its cut does not zone takes the strip along that street and follows the back of the sidewalk round the return: "the coner for example in T-junction is somewhat odd. it is not clear angle but some odditiy going on. [...] fix this". It reverses the strip's acceptance of 2026-12-07 (20.13, risk 2). | 7.3, 20.3, 20.32 |
+| 11 | (2026-12-11, round U5, taken with decision 10 under the user's order "fix this and do the U3, U4 and U5", for review.) One rule of the split changes despite "the split rules are frozen" (2026-12-05): 7.3 step 2 for curb returns beside unzoned curb in a cut's copy (they stand still, and at an open corner no standing wall is put at them). Nothing else of sections 6 to 12 changes, and a block with no unzoned curb is cut byte for byte as before. | 7.3, 7.4 |
 
 Earlier decisions stand: shipped assets as they are, profiles in force, a building on a whole
 parcel or a joined plot, residential medium on the houses' cut, free parcels previews until built,
@@ -16902,8 +16902,8 @@ block's edge kinds (not run); the ignored records and the rest of the suite unde
 cost (no timed measurement was allowed); the failing 75-degree group; an L-bend's corner and a
 partly zoned closed block's corner are on no set (the sweep's closed block stands for them).
 
-**As built: round U5 (2026-12-11).** Option (a) of round CN1, built by the user's order
-("Build my pick"): at a run's corner the corner parcel takes the strip beside the side street
+**As built: round U5 (2026-12-11).** Option (a) of round CN1, the user's choice from the
+options' drawing ("we do the (a)"): at a run's corner the corner parcel takes the strip beside the side street
 and follows the back of the sidewalk round the curb return. The two reversals are decisions 10
 and 11 of [20.1](#201-what-the-user-decided-2026-12-07); risk 2 of 20.13 is closed.
 
@@ -17002,8 +17002,9 @@ cut by the same rule, nothing of its own. (6) At 135 degrees or more the end sta
 the wedge stays in no parcel, as the design has it. (7) The shape of rule 3 is the lengthened
 apron (above), not the design's piece past the corner.
 
-*Owed.* A preview equal to the commit for a drag that ends at a corner is not added (the
-preview's tests are the tool's files); the existing drags pass. No drawing beyond
+*Owed.* The preview equal to the commit for a drag that ends at a corner was added at the
+landing (the fifth drag of `the_preview_on_open_land_is_what_the_release_commits`: a stretch to
+the side's end at the open town's junction). No drawing beyond
 `$ARTIFACTS/u5/u5_junction1211_before_after.png`. The site refusal at the new south-west industry
 corner lot is the site's (a row if it matters to the user).
 

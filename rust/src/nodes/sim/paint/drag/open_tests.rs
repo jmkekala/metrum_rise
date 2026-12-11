@@ -2,10 +2,11 @@
 
 //! The zoning drag on open land (`PARCEL-39` round U2b, `docs/parcels.md` section 20.32, "As
 //! built: round U2b", bar U2b-3): the preview of the last move, cut from the press's copies by
-//! the window rule the commit runs, is what the release commits, bit for bit, for four drags on
-//! the open town: a new stretch, one joining two zonings, an erase splitting one, and one across
-//! a cell line beside built land. The released open land holds no free parcel the preview did
-//! not show. Round U2c: the press copies what the stroke's window can read, not the background.
+//! the window rule the commit runs, is what the release commits, bit for bit, for five drags on
+//! the open town: a new stretch, one joining two zonings, an erase splitting one, one across a
+//! cell line beside built land, and (round U5) one ending at a street corner. The released open
+//! land holds no free parcel the preview did not show. Round U2c: the press copies what the
+//! stroke's window can read, not the background.
 
 use super::tests::{Dragged, assert_preview_is_commit, gesture};
 use super::*;
@@ -45,7 +46,7 @@ fn assert_open_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &s
     assert!(!open.blocks.is_empty(), "{name}: open land zoned");
 }
 
-/// U2b-3: four drags on open land, each previewed as committed.
+/// U2b-3 and U5-5: five drags on open land, each previewed as committed.
 #[test]
 fn the_preview_on_open_land_is_what_the_release_commits() {
     let mut core = open_town();
@@ -120,6 +121,23 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
         "the drag crosses the cell line: {xs:?}"
     );
     assert_open_preview_is_commit(&mut core, &across, "across a cell line beside built land");
+
+    // round U5: one ending at a street corner beside an unzoned side street (the junction at
+    // x = 100 m): the corner parcel, which follows the curb return, is previewed as committed
+    let corner = gesture(
+        &mut core,
+        DragControl::Street,
+        HOUSES,
+        &[(20.0, NORTH), (60.0, NORTH), (96.0, NORTH)],
+    );
+    let east = (corner.lines.iter())
+        .flat_map(|(_, points)| points.iter().map(|p| p[0]))
+        .max();
+    assert!(
+        east.is_some_and(|x| x > 85_000),
+        "the stretch runs to its side's end at the corner: {east:?}"
+    );
+    assert_open_preview_is_commit(&mut core, &corner, "a stretch ending at a corner");
 }
 
 // Round U2c's town on a flat world of 6,144 m (cell and chunk lines every 512 m from x = -3,072
