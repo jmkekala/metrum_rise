@@ -134,12 +134,20 @@ fn cut_corner(theta: i64, value: LandUse, along_s: bool) -> Option<Corner> {
         if std::env::var("CORNER_TABLE").is_ok() {
             let r = &cut.cuts[0];
             let profile = Cut::of(value).profile();
-            let strips = crate::simulation::parcels::strips::strips_beside_unzoned;
-            eprintln!(
-                "U5_NO_CORNER {theta} {value:?} {along_s}: {:?}; without the mark {:?}",
-                strips(&r.copy, &profile, &r.unzoned).1,
-                strips(&r.copy, &profile, &[]).1
-            );
+            if profile.method == SplitMethod::Strips {
+                let strips = crate::simulation::parcels::strips::strips_beside_unzoned;
+                eprintln!(
+                    "U5_NO_CORNER {theta} {value:?} {along_s}: {:?}; without the mark {:?}",
+                    strips(&r.copy, &profile, &r.unzoned).1,
+                    strips(&r.copy, &profile, &[]).1
+                );
+            } else {
+                eprintln!(
+                    "U5_NO_CORNER {theta} {value:?} {along_s}: roots {:?}; free {:?}",
+                    (cut.parts.iter()).map(|p| p.block.outline()).collect::<Vec<_>>(),
+                    free.iter().map(|p| &p.polygon).collect::<Vec<_>>()
+                );
+            }
         }
         return None;
     };
@@ -394,4 +402,64 @@ fn the_land_past_a_closed_corner_fronts_unzoned_curb() {
             .map(|u| (u.why, u.fronts))
             .collect::<Vec<_>>()
     );
+}
+
+// The south-west industry corner of the town of 2026-12-11 (its block of open land as the
+// record test reads it): industry along the west street's south curb up to the return, the
+// south street's west curb beside it unzoned. The industry's land reaches that curb: no strip
+// in no parcel along it (43 m2 before round U5).
+#[test]
+fn the_town_s_industry_corner_reaches_the_side_street() {
+    let input = BlockInput {
+        key: 11486511962206468140,
+        outline: vec![
+            [277173, 287739],
+            [278601, 227256],
+            [445488, 231196],
+            [445608, 290176],
+            [445491, 290759],
+            [445157, 291251],
+            [444658, 291574],
+            [444073, 291679],
+        ],
+        edge_kind: [0u8, 0, 1, 2, 2, 2, 2, 1]
+            .map(|k| EdgeKind::from_code(k).unwrap())
+            .to_vec(),
+        edge_side: vec![NO_SIDE, NO_SIDE, 1, NO_SIDE, NO_SIDE, NO_SIDE, NO_SIDE, 0],
+        sides: (0..2)
+            .map(|s| StreetSide {
+                start_key: 0x51DE + s,
+                end_key: 0xE4D + s,
+                dead_end: false,
+            })
+            .collect(),
+        built: Vec::new(),
+    };
+    let block = RoadBlock {
+        land: BlockLand::Large { cell: (23, 0) },
+        origin: [2_560_000, -9_216_000],
+        input,
+    };
+    let normal = Block::new(&block.input).unwrap();
+    let lengths = side_lengths(&normal);
+    let s = side_from(&normal, [444073, 291679]);
+    let z = zoning(
+        2,
+        &[(s, 0, lengths[s], LineValue::Land(LandUse::IndustrialLow))],
+    );
+    let mut t = Tally::default();
+    let cut = cut_and_check(&block, &z, &mut t).unwrap();
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    let free = &cut.parcels[..cut.free as usize];
+    for q in [[445_300, 266_000], [445_400, 289_000], [445_200, 240_000]] {
+        assert!(
+            free.iter()
+                .any(|p| point_in_polygon(&p.polygon, q) != Place::Outside),
+            "{q:?}: {:?}",
+            cut.parts
+                .iter()
+                .map(|p| p.block.outline())
+                .collect::<Vec<_>>()
+        );
+    }
 }

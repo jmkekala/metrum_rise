@@ -763,8 +763,13 @@ fn ring_shapes(
 // street edge from `u` to `w` (land on its left) produced through the corner by `depth`, past
 // `w` (`forward`) or before `u`, cut at the line of the unzoned curb's first edge past the
 // returns (`line`, from `x` to `y`, land on its left). A crossing of that line is rounded to the
-// road's side of it, so the land still reaches the curb there once the block cuts it.
-// Counter-clockwise; at most five vertices. `O(1)`.
+// road's side of it, so the land still reaches the curb there once the block cuts it. The shape
+// is the whole apron lengthened, not only the part past the edge's end: the apron's own side at
+// that end lies inside it, so no rounded crossing on that side can open a seam between the two
+// (a corner of the town of 2026-12-11 left 46 m2 that way: the side and the curb's line meet at
+// one degree). Its front keeps `u` and `w` as vertices, so it runs on the street edge itself and
+// moves no corner of the block (the rounded direction `f` passes beside them by a fraction of a
+// millimetre). Counter-clockwise; at most six vertices. `O(1)`.
 fn produced_to_line(
     u: Point,
     w: Point,
@@ -776,16 +781,16 @@ fn produced_to_line(
     let r = apron_reach(w, u, depth);
     let f = [r[1], -r[0]];
     let add = |x: Point, y: Point| [x[0] + y[0], x[1] + y[1]];
-    let quad = if forward {
-        [w, add(w, f), add(add(w, f), r), add(w, r)]
+    let shape = if forward {
+        [u, w, add(w, f), add(add(w, f), r), add(u, r)]
     } else {
         let back = [u[0] - f[0], u[1] - f[1]];
-        [back, u, add(u, r), add(back, r)]
+        [back, u, w, add(w, r), add(back, r)]
     };
     let (x, y) = line;
-    let mut out = Vec::with_capacity(5);
-    for k in 0..4 {
-        let (a, b) = (quad[k], quad[(k + 1) % 4]);
+    let mut out = Vec::with_capacity(6);
+    for k in 0..5 {
+        let (a, b) = (shape[k], shape[(k + 1) % 5]);
         let (sa, sb) = (orient(x, y, a), orient(x, y, b));
         if sa >= 0 {
             out.push(a);
