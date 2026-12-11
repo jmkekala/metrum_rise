@@ -204,3 +204,69 @@ fn the_press_copies_what_the_strokes_window_can_read_not_the_background() {
         "the fixed copy grows with the background: {fixed_entries:?}"
     );
 }
+
+// Round U4b's towns on a flat world of 6,144 m (cell lines every 512 m from x = -3,072 m): a
+// street of 5,800 m along z = 100 m, its north side zoned whole (over rule 7's bound, parted in
+// every cell), and a street of 200 m by itself along z = `short_z` at the west end, unzoned.
+// Debug builds only, as the tests that read it.
+#[cfg(debug_assertions)]
+fn long_street_town(short_z: f32) -> SimCore {
+    let mut core = SimCore {
+        treasury: CityTreasury::new(1.0e9),
+        ..SimCore::new(WorldConfig::new(6144.0, 6144.0, 40.0, 10.0))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    for x in (-2900..2900).step_by(200) {
+        commit(&mut core, (x as f32, 100.0), (x as f32 + 200.0, 100.0));
+    }
+    commit(&mut core, (-2950.0, short_z), (-2750.0, short_z));
+    assert!(zone(&mut core, HOUSES, (-2850.0, 108.0), (2850.0, 108.0)));
+    core
+}
+
+/// Round U4b's counter-case (`docs/parcels.md` section 20.32, "As built: round U4b"), a defect
+/// on record: the long street's south side zoned 100 m in every 300 m (each zoning under the
+/// bound, in a cell that lists a parted block of the north side), and a new stretch on the
+/// short street 200 m north of it. The window's fall-back scope runs on along the row to the
+/// long street's east end, 5.5 km from the stroke (`blocks/tests/zoned_window.rs`,
+/// `the_fall_backs_scope_runs_on_along_zonings_under_the_bound_beside_one_over_it`), past the
+/// press's fixed copy (the drag's region grown by rule 7's bound and five cells: x up to about
+/// 970 m), so the copy's debug assert fires on the previewed move. No fixed radius holds such
+/// a window. When the scope is narrowed, this test becomes a preview that equals its commit.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the window read a world cell outside the copy")]
+fn a_scope_that_runs_on_reads_past_the_presss_fixed_copy() {
+    let mut core = long_street_town(300.0);
+    for x in (-2800..2700).step_by(300) {
+        assert!(zone(&mut core, HOUSES, (x as f32 + 100.0, 92.0), (x as f32, 92.0)), "{x}");
+    }
+    core.adopt_pending_cell_lots();
+    let stroke = [(-2930.0, 308.0), (-2850.0, 308.0), (-2770.0, 308.0)];
+    gesture(&mut core, DragControl::Street, HOUSES, &stroke);
+}
+
+/// Round U4b's second counter-case, a defect on record, with no row of zonings: the short
+/// street 100 m north of the long one, so the stroke's region holds the long street's curb
+/// edges to the cell line at x = -2,560 m and the fall-back's scope `Q` reaches x = -1,536 m;
+/// and a zoning of 1,000 m (under the bound) from x = -1,040 m on a street along z = 600 m,
+/// which lies round `Q` and is therefore walked to its end at x = -40 m. The window then holds
+/// cells to x = 0, its ground reads the long street's lines two cells on and their curb one
+/// more, to x = 1,536 m: past the press's fixed copy (x up to about 970 m, the cells to 1,024
+/// m), which allows for the walk of the parts that meet the region only. The copy's debug
+/// assert fires. With the walk of the parts round `Q` counted, the window lies within twice
+/// the bound and four cells of the region and its reads three cells more.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the window read a world cell outside the copy")]
+fn a_zoning_walked_from_the_fall_backs_scope_reads_past_the_presss_fixed_copy() {
+    let mut core = long_street_town(200.0);
+    for x in (-1100..100).step_by(200) {
+        commit(&mut core, (x as f32, 600.0), (x as f32 + 200.0, 600.0));
+    }
+    assert!(zone(&mut core, HOUSES, (-1040.0, 608.0), (-40.0, 608.0)));
+    core.adopt_pending_cell_lots();
+    let stroke = [(-2930.0, 208.0), (-2850.0, 208.0), (-2770.0, 208.0)];
+    gesture(&mut core, DragControl::Street, HOUSES, &stroke);
+}

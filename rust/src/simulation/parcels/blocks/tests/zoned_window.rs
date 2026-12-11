@@ -515,6 +515,43 @@ fn the_work_of_an_edit_follows_the_edit_not_the_background() {
     assert_eq!(seen[0], seen[2], "1x and 16x background");
 }
 
+// Round U4b's town on a world of 8,192 m: a street of `length` metres from x = 100 m along
+// z = 200 m, its north side zoned whole (over the bound, parted in every cell) and, when
+// `south`, its south side zoned 100 m in every 300 m (each zoning under the bound, in a cell
+// that lists a parted block of the north side). The counters of one stroke: the north side's
+// first 100 m painted again.
+fn chain_town(length: f64, south: bool) -> ZonedCounters {
+    let world = WorldFrame::new((0.0, 0.0), (8192.0, 8192.0));
+    let end = 100.0 + length;
+    let mut book = Book::new(street((100.0, 200.0), (end as f32, 200.0)), world);
+    book.houses(&[(150.0, 205.0), (end - 50.0, 205.0)]);
+    let mut x = 200.0;
+    while south && x + 100.0 < end - 50.0 {
+        book.houses(&[(x + 100.0, 195.0), (x, 195.0)]);
+        x += 300.0;
+    }
+    book.houses(&[(150.0, 205.0), (250.0, 205.0)]);
+    book.last
+}
+
+/// Round U4b's counter-case (`docs/parcels.md` section 20.32, "As built: round U4b"), a defect
+/// on record: the fall-back's scope `Q` takes the cells of every part classed under in whose
+/// cells a parted entry is listed, those asked only because they lie round `Q` among them, so
+/// beside a zoning over the bound a row of zonings under it carries `Q`, the window and the
+/// entries in scope along the whole street: the work of one stroke of 100 m follows the
+/// zoning's length (exact all the same: the book is checked against from nothing after every
+/// edit). Without the row the same stroke's work is the same at both lengths. When the scope is
+/// narrowed to the parts that meet the edit's region, the first two rows must become equal.
+#[test]
+fn the_fall_backs_scope_runs_on_along_zonings_under_the_bound_beside_one_over_it() {
+    let work = |c: ZonedCounters| (c.window_cells, c.fall_back_cells, c.cells_read, c.in_scope);
+    let chained = [4000.0, 7000.0].map(|length| work(chain_town(length, true)));
+    assert_eq!(chained, [(65, 33, 30, 10), (95, 51, 69, 16)], "with the row of zonings");
+    let plain = [4000.0, 7000.0].map(|length| work(chain_town(length, false)));
+    assert_eq!(plain[0], plain[1], "without it the stroke's work does not follow the street's length");
+    assert!(plain[0].0 < chained[0].0 && plain[0].1 < chained[0].1, "{plain:?}");
+}
+
 #[test]
 fn the_window_does_not_hang_on_line_order_workers_or_the_order_of_the_edit() {
     let world = positive_world();
