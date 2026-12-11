@@ -15240,8 +15240,9 @@ far cell's block wraps behind it (the town of 2026-12-09).
 
 ### 20.32 Design: the zoned land as the block (PARCEL-39)
 
-**Status (round SU1, 2026-12-11, branch `stretch-unit-design`): designed, not built, for the
-user's decision.** No game source is changed by this round. The evidence is a scratch experiment
+**Status (round SU1, 2026-12-11): designed; accepted by the user on 2026-12-11 ("go") as
+recorded under "Decided" at the end of this section; rounds U1 and U2 are to be built, then the
+user plays before U3 and U4 are decided.** No game source is changed by this round. The evidence is a scratch experiment
 on the user's two towns (under "Evidence"); its drawings are in `$ARTIFACTS/su1/`. The rules
 below are a proposal until the user accepts them; sections 3.5, 20.3 and 20.31 describe the
 game.
@@ -15614,6 +15615,16 @@ box split).
 | 5 | The strip of about 2 m at a corner. Recorded: accepted with the design on 2026-12-07 (20.13, risk 2: "A stretch's end at a corner leaves 2 to 2.5 m along the next street's curb in no parcel"). | Kept; the corner parcel takes it (round U5, a change beside the frozen split). | The corner parcel takes it, after U3, seen first in drawings. |
 | 6 | The click on open land. Recorded: "A click in a block zones every side of the block, as a gesture of its own" (2026-12-07); on open land that block is one the player cannot see. | The street side under the pointer, node to node; closed blocks only. | The street side. |
 | 7 | How far to go. | U1 and U2; to U3; to U4. | To U4, U5 by decision 5. |
+
+**Decided (the user, 2026-12-11, on the coordinator's recommendation: "go").** 1: model C, the
+zoned land is the block on open land. 2: the bound is 1,024 m for now and is set finally by
+timed rows. 3: the fixed order between cuts is kept. 4: the skeleton is kept for the houses.
+5: the strip of about 2 m at a corner is decided after round U2, from drawings. 6: a click on
+open land zones the street side under the pointer, node to node (built with U3, if U3 is
+built). 7: rounds U1 and U2 are built now; the user plays the result, and U3 and U4 are
+decided after that (not the whole road at once, as the round recommended: U1's record gives
+real counts in place of the prototype's, and three things are not settled: the bound's value,
+whether an untouched run keeps its bits when its block's frame moves, and the cost).
 
 ## 21. Generated plots (`PARCEL-13`)
 
