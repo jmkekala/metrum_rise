@@ -89,14 +89,28 @@ pub fn strips(block: &Block, profile: &Profile) -> Vec<Parcel> {
 
 /// As [`strips`], with the run's counts.
 pub fn strips_with_stats(block: &Block, profile: &Profile) -> (Vec<Parcel>, StripsStats) {
+    strips_beside_unzoned(block, profile, &[])
+}
+
+/// As [`strips_with_stats`] for a cut's copy of a block zoned by frontage (`docs/parcels.md`
+/// section 20.3, step 2.1): `unzoned` flags each edge of the copy's outline that is unzoned
+/// curb (`CutRecord::unzoned`; empty: none), and each run of curb returns between a street
+/// edge and such an edge is a run's corner (section 7.3, step 2). With no flag set the cut is
+/// [`strips_with_stats`]'s, byte for byte. The cost of the strips, and `O(n)` per region of
+/// free land to carry the flags to it.
+pub(in crate::simulation::parcels) fn strips_beside_unzoned(
+    block: &Block,
+    profile: &Profile,
+    unzoned: &[bool],
+) -> (Vec<Parcel>, StripsStats) {
     let mut st = StripsStats::default();
     let mut scratch = Scratch::default();
     // 9.1, step 1: the block cut with no built parcel
-    let free = cut(block, profile, &[], &mut st, &mut scratch);
+    let free = cut(block, profile, &[], unzoned, &mut st, &mut scratch);
     if block.built().is_empty() {
         return (free, st);
     }
-    let out = keep_round_built(block, profile, free, &mut st, &mut scratch);
+    let out = keep_round_built(block, profile, free, unzoned, &mut st, &mut scratch);
     (out, st)
 }
 
@@ -115,16 +129,18 @@ struct Scratch {
     front: Vec<bool>,
 }
 
-// One cut of a block working round `built`, large parcels cut again.
+// One cut of a block working round `built`, large parcels cut again; `unzoned` as
+// `strips_beside_unzoned` has it.
 fn cut(
     block: &Block,
     profile: &Profile,
     built: &[BuiltParcel],
+    unzoned: &[bool],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
     let prep = Prep::new(block, profile, built);
-    let out = rows::cut_rows(&prep, st);
+    let out = rows::cut_rows(&prep, unzoned, st);
     recut_large(block, profile, out, st, scratch)
 }
 
@@ -289,6 +305,35 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
     Some(sub)
 }
 
+// The flags of `unzoned` (per edge of the block's outline) carried to the region `sub` made
+// from `ring` (`region_block`): each edge of the region in its normal form takes the flag of the
+// outline edge it is a part of. Empty when `unzoned` is. `O(m)` for the ring's `m` edges.
+fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
+    let m = ring.points.len();
+    if unzoned.is_empty() || sub.outline().len() != m {
+        return Vec::new();
+    }
+    let Some(i0) = ring.points.iter().position(|&p| p == sub.outline()[0]) else {
+        return Vec::new();
+    };
+    let flag = |i: usize| {
+        let t = ring.tags[i];
+        t < TAG_BLOCKED && unzoned.get(t as usize).copied().unwrap_or(false)
+    };
+    // the normal form starts at its smallest vertex and runs counter-clockwise: a clockwise
+    // ring's edge `j` is the ring's edge before vertex `i0 - j`
+    let clockwise = twice_area(&ring.points) < 0;
+    (0..m)
+        .map(|j| {
+            flag(if clockwise {
+                (i0 + 2 * m - 1 - j) % m
+            } else {
+                (i0 + j) % m
+            })
+        })
+        .collect()
+}
+
 // Section 9.1, steps 2 to 6: `free` is the block's cut with no built parcel.
 //
 // Cost for `k` parcels, `b` built parcels and an outline of `n` edges: every pair of a parcel
@@ -301,6 +346,7 @@ fn keep_round_built(
     block: &Block,
     profile: &Profile,
     free: Vec<Parcel>,
+    unzoned: &[bool],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
@@ -414,7 +460,8 @@ fn keep_round_built(
             continue;
         };
         st.regions += 1;
-        made.extend(cut(&sub, profile, sub.built(), st, scratch));
+        let sub_unzoned = region_unzoned(unzoned, ring, &sub);
+        made.extend(cut(&sub, profile, sub.built(), &sub_unzoned, st, scratch));
     }
     // step 6: the new parcels, sorted, pass the block's own exact tests once more: inside the
     // block, no overlap with a built, kept or earlier new parcel, and the building rectangle

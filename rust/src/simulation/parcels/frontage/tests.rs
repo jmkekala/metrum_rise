@@ -14,6 +14,7 @@ use crate::simulation::parcels::types::{
     Block, BlockInput, EdgeKind, NO_SIDE, Parcel, ParcelKind, Point, StreetSide,
 };
 
+mod corner;
 mod cuts;
 mod edits;
 mod landing;

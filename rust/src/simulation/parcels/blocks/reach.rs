@@ -283,6 +283,7 @@ pub(in crate::simulation::parcels) fn frontage_land(
         depth: APRON_DEPTH_MM,
         unzoned,
         thin,
+        corners: true,
     };
     reach_land(block, lay, taken, counters)
 }
@@ -303,6 +304,7 @@ pub(in crate::simulation::parcels) fn claim_shapes(
         depth,
         unzoned,
         thin: 0,
+        corners: false,
     };
     ring_shapes(input, lay, out, &mut ReachCounters::default());
     let p = &input.outline;
@@ -332,11 +334,14 @@ pub(in crate::simulation::parcels) fn claim_shapes(
 // at which a frontage stops square (no quarter circle). Empty `unzoned`: none. And how narrow a
 // hole of the land within the reach (land beyond it that a root goes round) must be to be land
 // of the root (`thin`: its smallest rectangle narrower than this; 0, none; round S1, fix E).
+// `corners`: a run's corner is laid by rule 3 of round U5 (section 20.3, step 2.2: the box
+// split's land); the claim of a strips cut (step 2.3) lays it as before.
 #[derive(Clone, Copy)]
 struct Lay<'a> {
     depth: i64,
     unzoned: &'a [bool],
     thin: i64,
+    corners: bool,
 }
 
 impl Lay<'_> {
@@ -346,6 +351,7 @@ impl Lay<'_> {
             depth: APRON_DEPTH_MM,
             unzoned: &[],
             thin,
+            corners: false,
         }
     }
 
@@ -649,6 +655,14 @@ fn has_apron(kind: EdgeKind) -> bool {
 //
 // `lay` says how deep the shapes reach and which land edges are unzoned curb: a frontage that
 // stops at one ends square, with no quarter circle (section 20.3, step 2.2).
+//
+// A run's corner under `lay.corners` (section 20.3, step 2.2; round U5, rule 3): a run of curb
+// returns with a street edge on one side and unzoned curb on the other lays no shapes of its
+// own. Where the outline turns left from the street edge to the unzoned curb's first edge past
+// the returns by more than 45 degrees (the streets meet at under 135 degrees; integers), the
+// street edge's apron is produced through the corner and cut at that edge's line
+// (`produced_to_line`); otherwise the land ends square at the street edge's end. One more
+// shape per open corner, one overlay fewer per such return.
 fn ring_shapes(
     input: &BlockInput,
     lay: Lay,
@@ -671,6 +685,10 @@ fn ring_shapes(
             })
             .find(|&j| kind(j) != EdgeKind::CurbReturn)
     };
+    // unzoned curb of a run's corner, under rule 3 only
+    let corner_curb = |j: Option<usize>| {
+        lay.corners && j.is_some_and(|j| kind(j) == EdgeKind::Land && lay.unzoned(j))
+    };
     for i in 0..n {
         let k = kind(i);
         if !has_apron(k) {
@@ -687,10 +705,38 @@ fn ring_shapes(
                 |j: Option<usize>| j.is_some_and(|j| kind(j) == EdgeKind::Land && !lay.unzoned(j));
             let (starts, ends) = (land(past(i, true)), land(past(i, false)));
             street_shapes(a, b, next, starts, ends, lay.depth, out);
+            // rule 3: the apron produced through a run's open corner, after the edge along the
+            // outline and before it
+            for forward in [true, false] {
+                let ret = if forward { (i + 1) % n } else { before };
+                if kind(ret) != EdgeKind::CurbReturn {
+                    continue;
+                }
+                let j = past(i, forward);
+                let Some(j) = j.filter(|_| corner_curb(j)) else {
+                    continue;
+                };
+                let (d_i, d_j) = (sub(p[(i + 1) % n], p[i]), sub(p[(j + 1) % n], p[j]));
+                let (c, d) = if forward {
+                    (cross(d_i, d_j), dot(d_i, d_j))
+                } else {
+                    (cross(d_j, d_i), dot(d_j, d_i))
+                };
+                if c > 0 && (d <= 0 || c > d) {
+                    let shape = produced_to_line(
+                        p[i],
+                        p[(i + 1) % n],
+                        forward,
+                        (p[j], p[(j + 1) % n]),
+                        lay.depth,
+                    );
+                    if shape.len() >= 3 && twice_area(&shape) > 0 {
+                        out.push(shape);
+                    }
+                }
+            }
             continue;
         }
-        let from = out.len();
-        street_shapes(a, b, next, false, false, lay.depth, out);
         // the street edges past the return: before it as the chain runs is after it along the
         // outline
         let street = |j: Option<usize>| {
@@ -698,11 +744,77 @@ fn ring_shapes(
                 .map(|j| (p[(j + 1) % n], p[j]))
         };
         let (before, after) = (street(past(i, true)), street(past(i, false)));
+        // rule 3: a return of a run's corner lays no shapes of its own
+        if (before.is_some() && corner_curb(past(i, false)))
+            || (after.is_some() && corner_curb(past(i, true)))
+        {
+            continue;
+        }
+        let from = out.len();
+        street_shapes(a, b, next, false, false, lay.depth, out);
         if before.is_some() != after.is_some() {
             counters.overlays += 1;
         }
         cut_return_to_streets(before, after, a, from, lay.depth, out);
     }
+}
+
+// Rule 3 of a run's open corner (section 20.3, step 2.2; round U5): the apron of the outline's
+// street edge from `u` to `w` (land on its left) produced through the corner by `depth`, past
+// `w` (`forward`) or before `u`, cut at the line of the unzoned curb's first edge past the
+// returns (`line`, from `x` to `y`, land on its left). A crossing of that line is rounded to the
+// road's side of it, so the land still reaches the curb there once the block cuts it. The shape
+// is the whole apron lengthened, not only the part past the edge's end: the apron's own side at
+// that end lies inside it, so no rounded crossing on that side can open a seam between the two
+// (a corner of the town of 2026-12-11 left 46 m2 that way: the side and the curb's line meet at
+// one degree). Its front keeps `u` and `w` as vertices, so it runs on the street edge itself and
+// moves no corner of the block (the rounded direction `f` passes beside them by a fraction of a
+// millimetre). Counter-clockwise; at most six vertices. `O(1)`.
+fn produced_to_line(
+    u: Point,
+    w: Point,
+    forward: bool,
+    line: (Point, Point),
+    depth: i64,
+) -> Vec<Point> {
+    // `r` the land-side normal and `f` the edge's direction, each `depth` long
+    let r = apron_reach(w, u, depth);
+    let f = [r[1], -r[0]];
+    let add = |x: Point, y: Point| [x[0] + y[0], x[1] + y[1]];
+    let shape = if forward {
+        [u, w, add(w, f), add(add(w, f), r), add(u, r)]
+    } else {
+        let back = [u[0] - f[0], u[1] - f[1]];
+        [back, u, w, add(w, r), add(back, r)]
+    };
+    let (x, y) = line;
+    let mut out = Vec::with_capacity(6);
+    for k in 0..5 {
+        let (a, b) = (shape[k], shape[(k + 1) % 5]);
+        let (sa, sb) = (orient(x, y, a), orient(x, y, b));
+        if sa >= 0 {
+            out.push(a);
+        }
+        if (sa > 0 && sb < 0) || (sa < 0 && sb > 0) {
+            // `a + (b - a) sa / (sa - sb)`, exact as a fraction
+            let den = sa - sb;
+            let num = [
+                i128::from(a[0]) * den + i128::from(b[0] - a[0]) * sa,
+                i128::from(a[1]) * den + i128::from(b[1] - a[1]) * sa,
+            ];
+            let (num, den) = if den < 0 {
+                ([-num[0], -num[1]], -den)
+            } else {
+                (num, den)
+            };
+            out.push(round_inward(num, den, y, x));
+        }
+    }
+    out.dedup();
+    if out.len() > 1 && out[0] == out[out.len() - 1] {
+        out.pop();
+    }
+    out
 }
 
 // The parts of the overlay's result with their rings read: each edge labelled with the outline

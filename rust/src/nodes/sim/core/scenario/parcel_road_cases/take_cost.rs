@@ -182,8 +182,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // west of the grid zones the street side under the point from node to node, where it zoned the
 // cell's whole block of large land (U2b's were `4ee70169e79e8eee` and `5ea78fcca9fc2857` after
 // the edits, `4281fbd48cd11e70` after either undo); the two undos still give the same bytes.
+// Round U5 (`PARCEL-39`, 20.32) recorded the stroke's again: its new street meets the house
+// block's zoned curb at corners its curb does not zone, where the corner parcels now take the
+// strip beside that curb and follow the curb return (U3's was `9f94bd6344b5ba4a`); the widening
+// and the two undos are unchanged.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x9f94bd6344b5ba4a, 0x1d2e3c32c64f53c2),
+    ("stroke", 0xcd132b1abb84720a, 0x1d2e3c32c64f53c2),
     ("widening", 0x602ce9fcaeed6e40, 0x1d2e3c32c64f53c2),
 ];
 
