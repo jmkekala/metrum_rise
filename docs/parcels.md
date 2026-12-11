@@ -17550,6 +17550,160 @@ from `C0`'s box of cells, not cell by cell: simpler to assert, never smaller tha
 (4) The record's rows are compared with the tree this round began on, not with round U4's
 files: rounds CN1 and U5, merged since, move rows on three sets (below, under *Checks*).
 
+**Timed: the session of the night of 2026-12-11 (round TM2).** One timing session for the
+`PARCEL-39` rounds of 2026-12-11 (U1, U2a to U2c, U3, CN1, U5, U4, U4b, U4c) and the rows owed
+before them. It ran at level R plus the track's own records. Every number below was measured in
+this session; no older record stands in for one.
+
+*Conditions.* Control: `parcel` at `405dcc6f3`, the head before any `PARCEL-39` code. Branch:
+`parcel` at `16be901e2`. The branch's test binary also holds round TM2's timing lines in the
+ignored record `zoned_blocks_record` (`window_probe`: `TM2_STROKE`), which is test code only.
+Release builds, one boot, kernel 7.3.6. The machine was otherwise idle: no build, Godot or
+backup process, and no other session's lock. The round's agent built every binary and prepared
+every snapshot outside the locks. The coordinator then started the timed phase from the round's
+prepared script, unchanged, at 00:22:47 on 2026-12-12; it ended at 01:18:34. Each row ran alone
+under the exclusive timing lock and the run lock, pinned to the performance cores
+(`0,2,4,6,8,10,12,14`) with `RAYON_NUM_THREADS=8` and `METRUM_DEBUG=0`. Rows alternated
+control, branch, branch, control. A row with no record on the control ran three times on the
+branch. Times are in ms unless marked µs, and a pair separated by "/" is one run's median per
+side.
+
+```bash
+P="taskset -c 0,2,4,6,8,10,12,14 env RAYON_NUM_THREADS=8 METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads"
+./run.sh --timing --level R --base 405dcc6f3 --head 16be901e2 --control <the control's $TEST_BINARY> \
+  --branch "$TEST_BINARY" --k22 --k22-tiers 30000 --artifacts "$ARTIFACTS/session"
+$P PARCEL_BLOCKS_CITY=$ARTIFACTS/city30k.roads $BENCH_BINARY --bench --noplot 'blocks_(edit|from_nothing)'
+# each record: $P [ENV] $TEST_BINARY --exact --ignored --nocapture --test-threads=1 TEST
+#   (the splits with PARCEL06_RECORD=$ARTIFACTS/<row>.txt PARCEL06_RECORD_FULL=1)
+#   simulation::parcels::book::tests::free_parcels_record_on_the_benchmark_city
+#   nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city
+#   simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
+#   nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city  (METRUM_R1B_SAMPLES=5)
+#   simulation::parcels::blocks::tests::split::{the_town_with_bends,the_benchmark_citys_blocks,the_kuopio_reference_saves_blocks}_split_and_timed
+#   nodes::sim::paint::drag::tests::drag_record_on_the_benchmark_city
+#   nodes::sim::render::paint_mask::tests::drawing_record_on_the_benchmark_city
+#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::landing_scan_timed_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=7)
+#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city
+#   branch only: nodes::sim::game_cli::tests::zoned_record::press_copy_record
+#   branch only: nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record  (U1_OUT, U1_TOWNS: the two towns' copies)
+```
+
+*Row 1, the general level R session.* The path rule reads F: `simulation/parcels` is not
+listed, and `nodes/sim/render` is a per-frame path. The brief set R, because no tick or frame
+path changed and the 30k city holds no parcels. The prepare took 1 s (snapshot key
+`e9b94d588215c2cc` on both sides) and the timed phase 64 s.
+
+| 30k 32x day | Control (runs 1, 4) | Branch (runs 2, 3) | Delta (runner's tolerance) |
+| --- | --- | --- | --- |
+| Mean | 3.914 / 3.879 | 3.893 / 3.889 | -0.1 % (1.4 %), level |
+| p99; p99.9 | 9.42, 15.41 / 9.96, 15.16 | 10.11, 15.13 / 9.88, 14.92 | +3.1 % (3.4 %), -1.7 % (8.0 %), level |
+| Worst unpreempted | 15.72 / 15.62 | 15.26 / 15.52 | -1.8 % (6.0 %), level |
+| Agent, snapshot, slot, pathing; `load_s` | 1.917, 0.688, 1.234, 0.00272; 2.288 | 1.906, 0.692, 1.230, 0.00273; 2.302 | -0.6, +0.6, -0.3, +0.4; +0.6 %, all level |
+| K22 30k click to acknowledgement (one run a side) | 6.11 | 5.93 | no preempted sample |
+
+All nine compared components read level. **`PERF-07` misses on both sides** (worst unpreempted
+frame and p99.9 over 8 ms); the runner exits 2. Every one of the twelve worst frames on both
+sides is minute 1 of an hour, with 8.0 to 12.6 ms of hourly work. That is the frozen 30k city's
+known miss, `PERF-38`, not this branch's.
+
+*Rows 2 to 5.* "Ratio" is branch over control, taken on the medians of the runs.
+
+| Row | Control | Branch | Ratio | Verdict |
+| --- | --- | --- | --- | --- |
+| `blocks_edit`, street through a block, background half / whole / double (µs) | 276.1, 274.7 / 278.5, 278.8 / 281.7, 281.6 | 273.6, 276.4 / 277.6, 277.4 / 280.9, 280.3 | 1.00 | no worse; flat across backgrounds |
+| `blocks_edit`, street out of the city's edge, half / whole / double | 1.512, 1.513 / 1.514, 1.517 / 1.517, 1.520 | 0.309, 0.308 / 0.312, 0.312 / 0.313, 0.313 | 0.21 | better: the store marks cells and makes no block of open land (round U4); the bench asserts its counters on every run |
+| `blocks_from_nothing`, the store, one worker | 38.38 / 38.34 | 33.36 / 33.36 | 0.87 | better: 576 closed blocks, no large land (U4) |
+| The book's load from nothing, eight workers (`W1_LOAD`, three each) | 12.65, 11.26, 11.17 / 12.42, 11.10, 11.04 | 11.58, 9.95, 10.39 / 11.13, 10.82, 10.20 | 0.93 | better, for the same reason (report only: a load is never a bar) |
+| Book job, street through a block (`W1_ADOPT`, 20 each: median; least) | 0.93; 0.81 / 0.91; 0.47 | 1.95; 0.84 / 2.67; 0.46 | 1.0 by the least | no worse: the same counters (61 pieces, 10 closed). The medians hold waits for the frame, 0 against 0.3 to 1.0 |
+| Book job, street out of the edge | 2.79 / 2.92 | 0.47 / 0.46 | 0.16 | better: 6 cells marked and 0 changed keys, against 3 cells made and 5 keys |
+| Free parcels: all blocks matched and cut, houses / city, one worker | 284.3, 340.3 / 290.1, 339.0 (630 blocks) | 265.3, 319.7 / 265.4, 319.9 (576 blocks) | 0.98 a parcel | no worse a parcel: unequal sets, since the record zones the store's blocks (20,647 / 19,577 houses) |
+| Placement: built parcel added, block cut (n=31; worst) | 0.579; 1.64 / 0.600; 1.79 | 9.00; 15.5 / 7.72; 13.6 | 14 | **worse** (below) |
+| Placement: built parcel released | 0.534 / 0.526 | 8.37 / 7.44 | 15 | **worse** (below) |
+| Placement: slot resolved and placed; bulldoze and adoption | 0.082, 3.92 / 0.085, 4.01 | 0.091, 4.60 / 0.099, 4.53 | 1.1; 1.15 | the slot no worse; the adoption +15 % (worst 9.7 against 4.7), the book's release in it |
+| Take, commit with 1 / 5 / 10 houses taken | 42.6, 50.6, 60.2 / 45.0, 51.4, 62.2 | 43.9, 57.0, 73.2 / 43.9, 56.8, 72.4 | 1.0 / 1.12 / 1.19 | **worse** at 5 and 10 houses (below) |
+| Take, undo with 1 / 5 / 10 houses | 36.7, 58.1, 83.2 / 38.3, 58.2, 86.1 | 82.0, 113.4, 145.7 / 82.1, 110.6, 145.7 | 2.2 / 1.9 / 1.7 | **worse** (below). With no house standing, every column is level (undo 5.2 to 7.0) |
+| Splits, houses, one thread: the town with bends / the city / Kuopio | 21.76, 51.39, 2.79 / 21.83, 51.14, 2.80 | 21.70, 51.15, 2.81 / 21.75, 51.13, 2.80 | 1.00 | no worse; the product files are byte-equal on all four runs of each set |
+| Splits, slowest block: town shops (140 vertices); city houses (µs) | 2,394; 348 / 2,413; 349 | 2,391; 352 / 2,404; 349 | 1.00 | no worse |
+| Drag, zoned city: press (core held); cut a move; release's step | 0.130, 0.955, 1.384 / 0.131, 0.961, 1.443 | 0.613, 2.41, 3.62 / 1.116, 5.36, 7.90 | 4.7 to 8.6; 2.5 to 5.6; 2.6 to 5.5 | **worse** (below). Unequal samples: 17 drags against 20 |
+| Drag, bare city: press; cut; release | 0.019, 0.016, 0.047 / 0.018, 0.016, 0.046 | 0.101, 0.043, 0.078 / 0.097, 0.041, 0.073 | 5.4; 2.6; 1.6 | worse, by under 0.1 ms |
+| Drawing, a chunk: parcels and strips; parcels revision; the plan (µs) | 45, 30, 46 / 46, 30, 44 | 52, 41, 56 / 53, 41, 55 | 1.15; 1.37; 1.24 | worse, by 7 to 11 µs a chunk; heights, quads and fills (55.4 pool) level. Unequal sets: 113 chunks against 100 |
+| Growth's scan (`PARCEL-28`): shops; factories (7 samples) | 8.08, 2.91 / 7.81, 2.95 | 8.06, 3.10 / 7.85, 3.28 | 1.00; 1.09 | no worse: factories' sample ranges overlap (2.67 to 3.36 against 2.78 to 4.44); 328 candidates against 317 |
+| The zone slot's setup scan, residential warm; cold | 9.72, 47.5 / 9.80, 48.6 | 9.86, 54.9 / 9.73, 50.9 | 1.00; 1.09 | warm no worse; cold reads +9 % on one sample a run |
+| The same record's setup: 630 blocks painted by Block clicks | 480 / 488 (0.77 a block) | 4,788 / 4,868 (7.6 a block) | 10 | **worse**: a stroke (below) |
+
+*Branch only (three runs; the median of the three runs' medians, then the runs' range).* Line
+`L` is the set's latest land-use line. "Window" is the window rule's call alone. "Stroke" is
+`write_lines` of `L` again, the window, matches and cuts, undone each time. "Largest cut" is
+the cut of the set's largest zoned block from nothing, its skeleton included.
+
+| Set | Window | Stroke, `L` painted again | Stroke, `L` erased | Largest cut (vertices) | Window's counts |
+| --- | --- | --- | --- | --- | --- |
+| The town of 2026-12-11 (6 lines) | 0.33 (0.31 to 0.45) | 0.41 (0.35 to 0.41) | 0.43 | 0.17 (10) | 20 cells, 3 read, 5 blocks made |
+| The older town (29 lines, 23 built) | 1.03 (0.98 to 1.31) | 2.63 (2.34 to 6.01) | 3.36 | **0.99 (0.81 to 1.43) (81)** | 16 cells, 2 read, 4 made; 4 closed blocks cut too |
+| The grid town | 0.35 | 0.83 | 0.96 | 0.62 (70) | 15 cells, 4 read |
+| Kuopio, zoned whole | 1.33 (1.29 to 1.37) | 1.72 (1.72 to 1.82) | 2.19 | 0.28 (55) | 12 cells, 18 read, 2,180 curb edges |
+| The benchmark city, zoned whole: a zoning over the bound | 1.63 (1.58 to 1.87) | 3.40 (3.01 to 3.62) | 3.43 | 0.66 (50) | 30 cells (fall-back 12), 39 read, 7 made |
+| `press_copy_record`, the press's own copy: 462 cells by pointer, 16 chunk lists | press 1.45 (0.68 to 2.02) | one preview move 7.73 (2.62 to 9.13) | | | the move asked 62 cells |
+| The same, every chunk list of the reach (110) | press 1.63 (1.62 to 2.12) | move 2.93 (2.83 to 3.67) | | | |
+
+*Where the branch reads worse* (by the records' own steps; nothing was profiled):
+- *A building placed or released on zoned open land* costs about 8 ms where it cost 0.6 ms. On
+  the control the book cuts the one entry again. On the branch the book runs the window rule on
+  the parcel's box. The city set's counts for a building placed show what that holds:
+  `U2C_BUILT`, 30 window cells, fall-back 12, 39 cells read, 7 blocks made and 17 parcels cut
+  again, because the record's zoning of large land is over rule 7's bound.
+- *The take's undo* restores the taken houses' built parcels on zoned open land. It grows by a
+  near-constant 45 to 61 ms, where the control's undo grows by 31 to 76 ms with the houses. The
+  commit grows 12 to 19 % at 5 and 10 houses. The record does not split its steps further.
+- *The drag on the zoned city.* The press holds the core 0.6 to 1.1 ms at the median (2.3 at
+  worst), for the press's copy of the window rule's reach (round U4c). F3-5's record held it
+  within a paint move's 0.02 to 0.17 ms, and **that no longer holds**. The move's cut off the
+  core is the window rule on the copy. The release's step, with the core held, is the line
+  step's window rule: 3.6 to 7.9 at the median, 11.4 at worst. The two branch runs differ by
+  two times between themselves, so the size of the step is uncertain; the direction is not.
+- *A stroke*, by the zone-slot record's setup: 630 Block clicks take 7.6 ms each against 0.77.
+  The window rule's fall-back over the bound is in every one, because 54 blocks of large land
+  are zoned whole.
+- *Drawing*: each chunk's reads grow by 7 to 11 µs. These are the reads round U4 moved to the
+  curb and the book's open entries.
+
+*Acceptances.* 3.12's "cost follows the edit": at most 1 ms at the median on one thread, flat
+across backgrounds. It **holds** (0.27 to 0.31 ms; double over half 1.02). W1-4, "the frame
+pays only the adoption" (at most 0.1 ms): it **holds** (0.1 µs). F3-5's "the core is held at a
+press within a paint move's 0.17 ms": it **does not hold** on the zoned city (above). The level
+R comparison is level on every component. `PERF-07` misses on both sides, `PERF-38`.
+
+*The three questions.*
+1. *One stroke, one preview move, one road edit, one building placed:*
+   - On the benchmark city, a stroke, a preview move and a building placed cost more now. The
+     stroke is 2.6 to 5.5 times its cost before (release's step), and about 10 times on a Block
+     click over the bound. The preview move is 2.5 to 5.6 times its cost before. A building
+     placed is about 14 times its cost before.
+   - A road edit costs less in the store (a street out of the edge: 0.21 times) and the same
+     through a block. A road edit's take with houses on zoned land costs more on its undo.
+   - On the small towns the branch's stroke is 0.4 ms (the town of 2026-12-11) and 2.6 ms (the
+     older town). There is no control: today's path has no record on those saves, and there
+     is no timed road edit or building placed there.
+2. *Rule 7's bound by cost.* The largest block under the bound, 81 vertices on the older town,
+   costs about 1 ms to cut (0.8 to 1.4). Over the bound, the press's copy of 462 cells costs
+   1.45 ms at the press and 7.7 ms for a move (2.9 ms with every chunk list). That is the most
+   costly single gesture timed here. The table gives those costs. It does not say whether
+   another bound would be better, because no other bound was timed.
+3. *The general 30k day* did not move: every compared component is level (mean -0.1 %).
+
+*Not run, or no record.* `the_benchmark_citys_blocks_from_nothing` and the splits' "from
+nothing" time `blocks_with_large_land` on the branch, the test-only reference maker. The store's
+own from-nothing is the Criterion row. The drag record samples presses in closed blocks only on
+the branch (road_blocks holds no open land since round U4), and it has no drag across a cell
+line and none on the fringe. No record exists for any of the following:
+- a stroke that joins a block at rule 7's bound;
+- a hover sweep, or a Block click's hover;
+- a road edit or a building placed as timed rows on the towns or Kuopio (only the counts of
+  `U2C_ROAD` and `U2C_BUILT`);
+- 3.12's edit with a zoned block beside the edited street (the bench zones nothing);
+- a load of the benchmark city as a whole (the book's load and the 30k `load_s` stand for it);
+- a control for the branch-only rows.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
