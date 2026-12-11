@@ -15761,6 +15761,50 @@ parcel, 2 gaps of 2,399 m2, 1 sliver of 29 m2, **no stepped parcel**, 451 sides 
 line), where U1 gave 6 stepped parcels and 7 gaps; the other four sets are unchanged from U1's
 table.
 
+*The book's entries on open land: stopped before building (the round's stop condition "an edit
+cannot stay local").* The invalidation of "Cost and locality" (drop the zoned blocks whose
+boxes an edit touches and make them again from the lines and built land near it) does not give
+the blocks a book made from nothing gives, so it cannot meet "the book after any edit equals the
+book from nothing". Rule 7 is a property of the whole connected zoning, and the lines near an
+edit see only part of it. The smallest case, run on the maker: a straight street of 1.6 km
+zoned on one side by three lines of 500 m (`A` 100 to 600 m, `B` 600 to 1,100 m, `C` 1,100 to
+1,600 m). From nothing the zoning is 1,500 m long, over the bound, and is parted at
+`x = 512, 1,024, 1,536 m` into four blocks. Paint `C` again: the blocks its box touches are those
+of the cells from 1,024 m; their lines are `B` and `C`; the maker on them gives one block of
+1,000 m from 600 to 1,600 m, made whole (under the bound), which overlaps the standing block
+of the cell from 512 m. Made exact, the edit must make again every zoning it touches whole
+(below), and a zoning over the bound can be as long as the curb of open land it runs along.
+
+The connected zonings of the record's sets (from the maker's blocks from nothing; zoned land
+never crosses road land, so a zoning is the land along one run of curb of open land, round
+corners): the town of 2026-12-11 5 zonings (largest 61 x 231 m, 10 parcels), the older town 4
+(184 x 488 m, 12), the grid town 1 (431 x 431 m, 53), Kuopio zoned whole 53 (507 x 240 m, 28),
+none over the bound; the benchmark city zoned whole 6, all over the bound, the largest the
+fringe of the city outside its outer roads, 5,888 x 1,261 m in 15 parted blocks with 319
+parcels.
+
+| Option | Exact | Cost per edit | What it needs |
+| --- | --- | --- | --- |
+| (a) Make again every zoning the edit touches, whole: the open blocks the edit's box (grown by the reach) meets, grown through the blocks that touch them (within the seam), their lines and built land, the maker's parts that hold their land or the edit's | Yes | Bounded by rule 7's box below the bound. Over it, the whole zoning: on the benchmark city the latest line's stroke makes 15 zoned blocks again and cuts 319 parcels of open land again, besides its 6 closed blocks of 205 parcels (today 11 blocks, 6 of them closed, 289 parcels; U1's local probe 2 zoned blocks, 27 parcels, not exact); unbounded in principle (a zoned city edge grows with the city) | The open blocks and their 512 m cell index in the book; the closure; nothing saved |
+| (b) (a), and over the bound only the cells near the edit: a zoning over the bound before and after the edit keeps its parted blocks farther than the fall-back's reach (the 3 x 3 cells its rule reads) from the edit; whether the zoning is over the bound is found by walking its blocks out from the edit until their box passes the bound | Yes | Bounded by rule 7's box plus two cells round the edit, never the zoning | (a), plus each open block's zoning found by that walk; an erase that splits a zoning over the bound walks each piece to the bound |
+| (c) A rule 7 that is local by itself (a user's decision): for example, part every zoning at the lines of a 1,024 m lattice | Yes | Local | A cell line shows on every stretch that crosses such a line, short or long: the user's complaint at 1 km spacing; not recommended |
+
+Recommended: (a) as round U2 (exact, the least to build; on the user's towns and Kuopio it is
+local, since no zoning there is over the bound), with (b) as its own row before U4's timed rows;
+or (b) at once if a zoning over the bound must stay local now. Either is a choice beside the
+design's text, so the round stops for it. Nothing of item 2 is in the tree.
+
+Found while reading the readers, for whichever option is built: the drag's live preview
+(`paint_mask/rest.rs`, `RestPlan::cut`) cuts the store's blocks from nothing on copies, so on
+open land it must run the maker on copies of the curb near the drag (the store's `held_curb` and
+`rings_in` of those cells) to show what the commit gives; it reads the store's block and the
+book's zoned block for one gesture. Until round U3 the tool's paths read the store's blocks of
+large land while the book holds zoned blocks under other keys: the drag's press finds no entry
+for the run's blocks (`drag.rs`, `press_on`), the recolour click finds no parcel on open land
+(`drag.rs`, `recolour`), the hover's block and its parcels (`hover.rs`, `paint.rs`) and a Block
+click on open land show the store's large block (shaped by cell lines), and the agent tools'
+`stray_free_parcels` passes open land over.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
