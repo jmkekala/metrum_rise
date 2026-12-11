@@ -19,6 +19,12 @@
 ## draws at its LOD0 distance, lit by the test's sun and a sky that the leaves reflect: green, the
 ## hue of its leaf cells' colour, and almost no blue-grey pixel (the sky's reflection on leaves
 ## whose crown normal faces away from the viewer painted them blue-grey before round V41c's fix).
+##
+## Round V41b: each real tree member's far tier (the coarse batch's mesh) draws at 430 m, 800 m and
+## its 2 px distance less 10 m and nothing at its 2 px distance plus 10 %; in the handover band the
+## near batch's far mesh and the far tier together draw what the last tier drawn whole draws; the
+## middle mesh draws what the merged mesh draws in its band. And the census of the cost table's
+## garden street at 30, 100, 300, 600 and 1,200 m from the engine's counters.
 extends SceneTree
 
 const Species = preload("res://scripts/renderers/tree_species.gd")
@@ -62,6 +68,20 @@ const NEAREST_SHOT_M := 3.0
 const GARDEN_HOUR := 11.0
 const LEAF_HUE_TOLERANCE_DEG := 25.0
 const SPECULAR_BLUE_GREY_MAX := 0.10
+# Round V41b: where a tree member's far tier must draw (and its 2 px distance less FAR_EDGE_M),
+# and past which share of its 2 px distance it must draw nothing.
+const FAR_SHOTS_M := [430.0, 800.0]
+const FAR_EDGE_M := 10.0
+const FAR_PAST := 1.1
+# The census street (the cost table of docs/terrain.md): yards, patches, and the distances.
+const CENSUS_YARDS := 40
+const CENSUS_PATCHES := 7
+const CENSUS_DISTANCES_M := [30.0, 100.0, 300.0, 600.0, 1200.0]
+const CENSUS_TREE := "omenapuu_vanha"
+const CENSUS_SHRUB := "punaherukka"
+# The packed placement's fixed-look flag (vegetation::edits::FIXED_LOOK): the plant keeps its
+# stored yaw and scale, as a garden plant does.
+const FIXED_LOOK := 1 << 7
 
 var _failures := 0
 var _viewport: SubViewport
@@ -92,7 +112,7 @@ func _check_mirrors() -> void:
 	for index in range(members.size()):
 		if members[index].get("reserved", false):
 			var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
-			_expect(meshes[0].get_surface_count() == 0 and meshes[1].get_surface_count() == 0,
+			_expect(meshes.all(func(mesh: Mesh) -> bool: return mesh.get_surface_count() == 0),
 				"the reserved slot %s must draw nothing" % members[index].name)
 			_expect(Species.garden_range_m(members[index]) == 0.0, "a reserved slot has no range")
 
@@ -106,6 +126,10 @@ func _check_meshes() -> void:
 		var tiers: Array = member.tiers
 		var sums := [0, 0]
 		var last := [0, 0]
+		# Round V41b: a tree's middle mesh holds its two last tiers (a shrub's is its merged mesh)
+		# and its far tier the last one again (a shrub has none).
+		var tree := String(member.kind) == "tree"
+		var middle := [0, 0]
 		for n in range(tiers.size()):
 			var scene: Node = (load(FIXTURE_DIR + String(tiers[n].file)) as PackedScene).instantiate()
 			var source: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
@@ -115,10 +139,15 @@ func _check_meshes() -> void:
 				sums[slot] += _vertices(source, surface)
 				if n == tiers.size() - 1:
 					last[slot] += _vertices(source, surface)
+				if n >= tiers.size() - 2:
+					middle[slot] += _vertices(source, surface)
 		var meshes := Species.garden_meshes(FIXTURE_DIR, index)
-		for which in range(2):
+		for which in range(4):
 			var mesh: ArrayMesh = meshes[which]
-			var expected: Array = sums if which == 0 else last
+			var expected: Array = [sums, last, middle if tree else sums, last][which]
+			if which == 3 and not Species.garden_has_far_tier(member):
+				_expect(mesh.get_surface_count() == 0, "%s: no far tier" % member.name)
+				continue
 			_expect(mesh.get_surface_count() == 2, "%s: two surfaces, one per material" % member.name)
 			for surface in range(mesh.get_surface_count()):
 				_expect(_vertices(mesh, surface) == expected[surface], "%s mesh %d surface %d: %d vertices, not %d"
@@ -129,9 +158,10 @@ func _check_meshes() -> void:
 		for n in range(1, switches.size()):
 			_expect(switches[n].x > switches[n - 1].x * Species.GARDEN_FADE,
 				"%s: tier %d's switch must follow the previous one's dissolve" % [member.name, n])
-		print("garden_plant %s: merged %s vertices, far %s, switches %s, reach %.1f m, range %.1f m"
-			% [member.name, sums, last, switches, Species.garden_near_reach_m(member),
-				Species.garden_range_m(member)])
+		print("garden_plant %s: merged %s vertices, far %s, middle %s, switches %s, reach %.1f m, middle from %.1f m, range %.1f m, far tier %s"
+			% [member.name, sums, last, middle if tree else sums, switches,
+				Species.garden_near_reach_m(member), Species.garden_middle_m(member),
+				Species.garden_range_m(member), Species.garden_far_m(member)])
 
 ## Wind held at one phase, as vegetation_wind_gate_test: `wind_speed` zero leaves the offset a
 ## fixed function of position.
@@ -141,18 +171,24 @@ func _set_wind(strength: float) -> void:
 		material.set_shader_parameter("wind_speed", 0.0)
 
 func _show(mesh: Mesh) -> void:
+	_show_all([mesh])
+
+## One plant at `_origin` per mesh of `meshes`, each its own MultiMesh (a near batch and a far
+## tier drawing the same plant).
+func _show_all(meshes: Array) -> void:
 	for child in _holder.get_children():
 		child.free()
-	var instance := MultiMesh.new()
-	instance.transform_format = MultiMesh.TRANSFORM_3D
-	instance.use_colors = true
-	instance.mesh = mesh
-	instance.instance_count = 1
-	instance.set_instance_transform(0, Transform3D(Basis(), _origin))
-	instance.set_instance_color(0, Color.WHITE)
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = instance
-	_holder.add_child(node)
+	for mesh: Mesh in meshes:
+		var instance := MultiMesh.new()
+		instance.transform_format = MultiMesh.TRANSFORM_3D
+		instance.use_colors = true
+		instance.mesh = mesh
+		instance.instance_count = 1
+		instance.set_instance_transform(0, Transform3D(Basis(), _origin))
+		instance.set_instance_color(0, Color.WHITE)
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = instance
+		_holder.add_child(node)
 
 ## The camera `distance_m` from the plant's origin, its field of view fitted to the plant.
 func _place(distance_m: float) -> void:
@@ -316,6 +352,196 @@ func _check_member(index: int) -> void:
 		Species.garden_range_m(member), drawn, beyond])
 	_expect(drawn == 0, "%s must draw nothing past its range at %.1f m" % [member.name, beyond])
 
+## Round V41b, a real tree member's far tier (the coarse batch's mesh): drawn whole at FAR_SHOTS_M
+## (the last tier's pixels, against that tier drawn by itself), drawn at its 2 px distance less
+## FAR_EDGE_M (inside its dissolve out) and nothing at FAR_PAST times it; in the handover band the
+## near batch's far mesh and the far tier together draw what the last tier drawn whole draws, each
+## drawing part; in the middle band the middle mesh draws what the merged one does.
+func _check_far_tier(index: int) -> void:
+	_origin = Vector3.ZERO
+	_set_wind(0.0)
+	var member: Dictionary = Species.garden_info(Species.GARDEN_MODEL_DIR).members[index]
+	var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+	var last := Species.garden_switches_m(member).size() - 1
+	var far := Species.garden_far_m(member)
+	var whole := _tier_alone(meshes[1], last)
+	var tier := _tier_alone(meshes[3], last + 1)
+	var sizes := []
+	for which in [2, 3]:
+		var vertices := 0
+		var triangles := 0
+		for surface in range(meshes[which].get_surface_count()):
+			vertices += _vertices(meshes[which], surface)
+			triangles += meshes[which].surface_get_arrays(surface)[Mesh.ARRAY_INDEX].size() / 3
+		sizes.append_array([vertices, triangles])
+	print("garden_plant %s: middle mesh %d vertices, %d triangles; far tier %d vertices, %d triangles"
+		% [member.name, sizes[0], sizes[1], sizes[2], sizes[3]])
+	for distance_m: float in FAR_SHOTS_M + [far.y - FAR_EDGE_M]:
+		_place(distance_m)
+		_show(meshes[3])
+		var drawn: PackedFloat32Array = (await _frame())[1]
+		_show(tier)
+		var alone: PackedFloat32Array = (await _frame())[1]
+		var got := _differ(drawn, alone)
+		print("garden_plant %s far tier at %.1f m: %d plant pixels, %.4f differ from the tier drawn whole"
+			% [member.name, distance_m, got[1], got[0]])
+		_expect(got[1] > 0, "%s: the far tier must draw at %.1f m" % [member.name, distance_m])
+		if distance_m in FAR_SHOTS_M:
+			_expect(got[0] <= TIER_DIFF_MAX, "%s: the far tier at %.1f m must draw the last tier whole: %s"
+				% [member.name, distance_m, got])
+	var beyond := far.y * FAR_PAST
+	_place(beyond)
+	_show(meshes[3])
+	var past: PackedFloat32Array = (await _frame())[1]
+	var left: int = _differ(past, past)[1]
+	print("garden_plant %s: far tier to %.1f m, %d pixels at %.1f m" % [member.name, far.y, left, beyond])
+	_expect(left == 0, "%s: the far tier must draw nothing at %.1f m" % [member.name, beyond])
+	# The handover: the last tier dissolves out over [far.x, GARDEN_FADE far.x] as the far tier
+	# dissolves in on the same thresholds, so together they draw each pixel once.
+	var band := far.x * sqrt(Species.GARDEN_FADE)
+	_place(band)
+	_show(whole)
+	var reference: PackedFloat32Array = (await _frame())[1]
+	_show_all([meshes[1], meshes[3]])
+	var both: PackedFloat32Array = (await _frame())[1]
+	_show(meshes[1])
+	var fine: int = _differ((await _frame())[1], reference)[1]
+	_show(meshes[3])
+	var coarse: int = _differ((await _frame())[1], reference)[1]
+	var handover := _differ(both, reference)
+	print("garden_plant %s handover at %.1f m: %d plant pixels, %.4f differ from the last tier whole (fine %d, coarse %d)"
+		% [member.name, band, handover[1], handover[0], fine, coarse])
+	_expect(handover[1] > 0 and handover[0] <= TIER_DIFF_MAX and fine > 0 and coarse > 0,
+		"%s: in the handover band the fine and coarse batches together must draw the last tier once: %s, fine %d, coarse %d"
+		% [member.name, handover, fine, coarse])
+	# The middle mesh: from the end of the dissolve into the second to last tier to the reach.
+	var middle_m := sqrt(Species.garden_middle_m(member) * Species.garden_near_reach_m(member))
+	_place(middle_m)
+	_show(meshes[0])
+	var merged: PackedFloat32Array = (await _frame())[1]
+	_show(meshes[2])
+	var middle: PackedFloat32Array = (await _frame())[1]
+	var moved := _moved(merged, middle)
+	print("garden_plant %s middle mesh at %.1f m: %.4f of the plant's pixels differ from the merged mesh"
+		% [member.name, middle_m, moved])
+	_expect(_differ(merged, merged)[1] > 0 and moved == 0.0,
+		"%s: the middle mesh at %.1f m must draw what the merged one does" % [member.name, middle_m])
+
+## Round V41b, the cost table's garden street (docs/terrain.md): CENSUS_YARDS yards of one
+## CENSUS_TREE and two CENSUS_SHRUB plants, over CENSUS_PATCHES patches, every plant at the
+## stated distance. The products are the game's (SimulationNode.build_vegetation_product with the
+## game's settings and catalogue, fixed-look garden pins); the patch's mesh choice is the stream
+## layer's rule (merged, middle from garden_middle_m, far mesh from the reach; the far tier's own
+## mesh); visibility ranges and shared bounds as the layer sets them. Draws and submitted
+## triangles are the engine's counters (less an empty frame's), instances and drawn triangles
+## (the tiers the shader keeps at that distance) are computed; the two counters must equal the
+## computed draws and submitted triangles.
+func _census() -> void:
+	_origin = Vector3.ZERO
+	_set_wind(0.0)
+	var vegetation = Vegetation.new()
+	vegetation.meshes = Species.build_meshes()
+	var settings: PackedFloat64Array = vegetation._product_settings()
+	var catalogue: PackedFloat32Array = vegetation._product_catalogue()
+	vegetation.free()
+	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
+	var names := members.map(func(m: Dictionary) -> String: return String(m.name))
+	var plants := {names.find(CENSUS_TREE): 1, names.find(CENSUS_SHRUB): 2}
+	for distance_m: float in CENSUS_DISTANCES_M:
+		for child in _holder.get_children():
+			child.free()
+		_place(distance_m)
+		await _frame()
+		var empty := _render_counts()
+		var computed := {"draws": 0, "instances": 0, "submitted": 0, "drawn": 0}
+		for patch in range(CENSUS_PATCHES):
+			var yards := CENSUS_YARDS / CENSUS_PATCHES + int(patch < CENSUS_YARDS % CENSUS_PATCHES)
+			var placements := PackedFloat32Array()
+			for index: int in plants:
+				var pin := ((Species.GARDEN_FIRST_VARIANT + index + 1) | FIXED_LOOK) << Vegetation.SPECIES_BITS
+				for plant in range(yards * int(plants[index])):
+					placements.append_array([0.0, 0.0, 0.0, 0.0, 1.0, float(pin | Species.BUSH)])
+			# The fine tier's products are near-band within it; past it the coarse product draws.
+			var product: Dictionary = SimulationNode.build_vegetation_product(placements, {},
+				PackedFloat32Array(), Vector2.ZERO, distance_m <= Species.GARDEN_RANGE_M, false, settings, catalogue)
+			_census_batches(product, distance_m, computed)
+		var counts := await _census_frame()
+		var draws: int = counts[0] - empty[0]
+		var submitted: int = counts[1] - empty[1]
+		print("garden_plant census at %.0f m: %d draws (engine), %d instances (computed), %d submitted triangles (engine), %d drawn triangles (computed); computed draws %d, submitted %d"
+			% [distance_m, draws, computed.instances, submitted, computed.drawn, computed.draws, computed.submitted])
+		_expect(draws == computed.draws and submitted == computed.submitted,
+			"census at %.0f m: the engine's draws %d and triangles %d must be the computed %d and %d"
+			% [distance_m, draws, submitted, computed.draws, computed.submitted])
+	for child in _holder.get_children():
+		child.free()
+
+## Installs one census product's garden batches as the stream layer would, adding to `computed`
+## what each visible batch costs at `distance_m`.
+func _census_batches(product: Dictionary, distance_m: float, computed: Dictionary) -> void:
+	var batches: PackedInt32Array = product.batches
+	var bounds: PackedFloat32Array = product.bounds
+	for at in range(0, batches.size(), 8):
+		var batch := at / 8
+		var index: int = batches[at + 2] - Species.GARDEN_FIRST_VARIANT
+		if batches[at] != Species.BUSH or index < 0:
+			continue
+		var member: Dictionary = Species.garden_info(Species.GARDEN_MODEL_DIR).members[index]
+		var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+		var mesh: ArrayMesh = meshes[3]
+		if batches[at + 1] != 4:
+			var middle := Species.garden_middle_m(member)
+			if distance_m >= Species.garden_near_reach_m(member):
+				mesh = meshes[1]
+			elif middle > 0.0 and distance_m >= middle:
+				mesh = meshes[2]
+			else:
+				mesh = meshes[0]
+		var lanes := bounds.slice(batch * 14, batch * 14 + 14)
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.use_colors = batches[at + 5] != 0
+		multimesh.use_custom_data = batches[at + 6] != 0
+		multimesh.mesh = mesh
+		multimesh.instance_count = batches[at + 4]
+		multimesh.buffer = product.buffers[batches[at + 7]]
+		multimesh.custom_aabb = AABB(Vector3(lanes[0], lanes[1], lanes[2]), Vector3(lanes[3], lanes[4], lanes[5]))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = multimesh
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.custom_aabb = AABB(Vector3(lanes[6], lanes[7], lanes[8]), Vector3(lanes[9], lanes[10], lanes[11]))
+		node.visibility_range_begin = lanes[12]
+		node.visibility_range_end = lanes[13]
+		_holder.add_child(node)
+		# The layer's ranges are from the shared bounds' centre, the plants' origin here.
+		var centre := node.custom_aabb.get_center()
+		var seen := _camera.position.distance_to(centre)
+		if seen < lanes[12] or (lanes[13] > 0.0 and seen >= lanes[13]) or mesh.get_surface_count() == 0:
+			continue
+		var count: int = batches[at + 4]
+		computed.draws += mesh.get_surface_count()
+		computed.instances += count
+		for surface in range(mesh.get_surface_count()):
+			var arrays := mesh.surface_get_arrays(surface)
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var custom: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+			computed.submitted += indices.size() / 3 * count
+			for triangle in range(0, indices.size(), 3):
+				var vertex: int = indices[triangle] * 4
+				# garden_plant.gdshaderinc keeps a tier from its begin to GARDEN_FADE times its end.
+				var begin := custom[vertex + 1]
+				if distance_m < custom[vertex + 2] * Species.GARDEN_FADE and (begin <= 0.0 or distance_m > begin):
+					computed.drawn += count
+
+## The engine's draw calls and primitives of the visible pass this frame.
+func _render_counts() -> Array:
+	return [_viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		_viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)]
+
+func _census_frame() -> Array:
+	await _frame()
+	return _render_counts()
+
 ## The hue in degrees of the coverage- and area-weighted mean of a member's leaf cells' mean_rgb.
 func _leaf_hue_deg(member: Dictionary) -> float:
 	var sum := Vector3.ZERO
@@ -455,6 +681,9 @@ func _run() -> void:
 	for index in range(members.size()):
 		if not members[index].get("reserved", false):
 			await _check_member(index)
+			if Species.garden_has_far_tier(members[index]):
+				await _check_far_tier(index)
+	await _census()
 	var sun := _game_daylight(environment, light)
 	for index in range(members.size()):
 		if not members[index].get("reserved", false):

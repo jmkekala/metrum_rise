@@ -204,7 +204,7 @@ fn unmarked_placements_keep_the_original_rows_and_tint() {
         12.5, 0.25, -7.0, 0.8, 0.8, 9.0, -2.0, 0.25, 9.0, 1.2, 0.8, 0.0,
     ];
     let mut placed = Vec::new();
-    place(&inputs(&records, true), &mut placed);
+    place(&inputs(&records, true), usize::MAX, &mut placed);
     // Below the knee, the original formula and recorded seed-picked row still match bitwise.
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[0].variant, 1);
@@ -293,7 +293,7 @@ fn canopy_products_share_calibrated_proportions_at_every_distance() {
         }
     }
     let mut placed = Vec::new();
-    place(&inputs(&placements, true), &mut placed);
+    place(&inputs(&placements, true), usize::MAX, &mut placed);
     let mut capped_count = 0;
     let mut generated_variants = [0; CANOPY_SPECIES];
     for (p, record) in placed
@@ -368,7 +368,7 @@ fn fixed_look_uses_the_stored_scale_and_yaw_independently_of_position() {
         1.2, scale, packed,
     ];
     let mut placed = Vec::new();
-    place(&inputs(&records, true), &mut placed);
+    place(&inputs(&records, true), usize::MAX, &mut placed);
     assert_eq!(placed.len(), 3);
     let [ghost, planted, other_pick] = placed.as_slice() else {
         unreachable!()

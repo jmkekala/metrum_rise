@@ -8,7 +8,8 @@
 //! A batch is one `MultiMesh` of the patch: the near level of one species variant (transform,
 //! tint and, for canopy trees, the stand closure), the distant impostors of one canopy species
 //! (transform, then the variant layer with the stand closure and the tint), its shadow caster
-//! (the same buffer), or the distant boxes of one hedge kind. Each batch carries its bounds and
+//! (the same buffer), the distant boxes of one hedge kind, or a garden tree member's far tier
+//! (its near batch's buffer, `VEG-41` round V41b). Each batch carries its bounds and
 //! its visibility range: the shared bounds every level of one canopy species measures its range
 //! from, which `_share_patch_bounds` used to compute from the nodes.
 //!
@@ -17,8 +18,9 @@
 //! reproduces both hashes independently of the engine version. Every operation keeps GDScript's types:
 //! `float` arithmetic in double precision, `Vector3`, `Basis`, `Color` and `AABB` lanes in single.
 //!
-//! Cost: O(P + R + B) for P placements, R hedge runs and B batches (at most 51 near variants,
-//! two impostor batches with their casters and three hedge kinds), with one bounded hash and
+//! Cost: O(P + R + B) for P placements, R hedge runs and B batches (at most one near batch a
+//! variant, two impostor batches with their casters, three hedge kinds and a far tier per garden
+//! tree member, round V41b), with one bounded hash and
 //! trigonometry per placement and no allocation once the scratch has grown to the largest patch.
 
 pub(crate) mod godot_math;
@@ -75,6 +77,10 @@ pub(crate) const LOD_NEAR: u8 = 0;
 pub(crate) const LOD_IMPOSTOR: u8 = 2;
 /// Level code of a hedge kind's distant boxes.
 pub(crate) const LOD_HEDGE_RUN: u8 = 3;
+/// Level code of a garden tree member's far tier (`VEG-41` round V41b): the plants of one member
+/// drawn with its last tier past the fine tier's range, to the member's 2 px distance, from the
+/// same records as its near batch (the same buffer).
+pub(crate) const LOD_GARDEN_FAR: u8 = 4;
 // Floats per instance: transform rows; then the colour; then the custom lane.
 const TRANSFORM_FLOATS: usize = 12;
 
@@ -130,13 +136,32 @@ pub(crate) struct ProductCatalogue {
     // each one's range end, metres (`TreeSpecies.garden_range_m`).
     garden_first: usize,
     garden_range_m: Vec<f32>,
+    // Each one's far tier and bounds (round V41b), when the catalogue carries them.
+    garden_far: Vec<GardenFar>,
+}
+
+// A garden member's far tier and the bounds its batches measure their ranges from
+// (`TreeSpecies.garden_far_m`, round V41b).
+#[derive(Clone, Copy, Debug)]
+struct GardenFar {
+    // Where the far tier takes over from the near batch's last tier (the end of that tier's
+    // dissolve begins there) and the member's 2 px distance, where it is last drawn; 0: no far
+    // tier (a shrub, a reserved slot).
+    begin_m: f32,
+    end_m: f32,
+    // The member's merged mesh bounds, which hold every tier's: through the plants they bound
+    // every level of the member, and give the one centre all its batches' ranges measure from.
+    bounds: Aabb,
 }
 
 impl ProductCatalogue {
     /// The bridge's packing, per canopy species: the impostor layer count `n`, `n` centres
     /// (three floats each), `n` sizes, then six floats (position, size) for each of the
     /// species' near variants; then, only when there are garden plants, their first bush variant,
-    /// their count `g` and `g` range ends. `None` when the lanes do not hold exactly that.
+    /// their count `g` and `g` range ends, optionally followed by eight lanes a member (round
+    /// V41b): where its far tier takes over and its 2 px distance (both 0 without a far tier),
+    /// then its merged mesh bounds (position, size). `None` when the lanes do not hold exactly
+    /// that.
     pub(crate) fn from_lanes(lanes: &[f32]) -> Option<Self> {
         let mut rest = lanes;
         let mut reach = [0.0; CANOPY_SPECIES];
@@ -156,18 +181,34 @@ impl ProductCatalogue {
                 .collect();
             rest = tail;
         }
-        let (garden_first, garden_range_m) = match rest {
-            [] => (usize::MAX, Vec::new()),
-            [first, count, ranges @ ..] if ranges.len() == *count as usize => {
-                (*first as usize, ranges.to_vec())
+        let (garden_first, garden_range_m, far) = match rest {
+            [] => (usize::MAX, Vec::new(), &[][..]),
+            [first, count, lanes @ ..] => {
+                let count = *count as usize;
+                if lanes.len() != count && lanes.len() != count * 9 {
+                    return None;
+                }
+                let (ranges, far) = lanes.split_at(count);
+                (*first as usize, ranges.to_vec(), far)
             }
             _ => return None,
         };
+        let garden_far = far
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|lanes| GardenFar {
+                begin_m: lanes[0],
+                end_m: lanes[1],
+                bounds: Aabb::new([lanes[2], lanes[3], lanes[4]], [lanes[5], lanes[6], lanes[7]]),
+            })
+            .collect();
         Some(Self {
             impostor_reach: reach,
             near_bounds,
             garden_first,
             garden_range_m,
+            garden_far,
         })
     }
 }
@@ -227,9 +268,10 @@ pub(crate) struct ProductInputs<'a> {
 pub(crate) struct Batch {
     /// Species ordinal.
     pub(crate) species: u8,
-    /// [`LOD_NEAR`], [`LOD_IMPOSTOR`] or [`LOD_HEDGE_RUN`].
+    /// [`LOD_NEAR`], [`LOD_IMPOSTOR`], [`LOD_HEDGE_RUN`] or [`LOD_GARDEN_FAR`].
     pub(crate) lod: u8,
-    /// Mesh variant: the near variant, 0 for impostors, the hedge variant for hedge boxes.
+    /// Mesh variant: the near variant, 0 for impostors, the hedge variant for hedge boxes, the
+    /// garden variant for a garden far tier.
     pub(crate) variant: u8,
     /// The shadow caster that shares its impostor batch's buffer.
     pub(crate) proxy: bool,
@@ -337,7 +379,7 @@ fn build_into(
     scratch: &mut Scratch,
     product: &mut VegetationProduct,
 ) {
-    place(inputs, &mut scratch.placed);
+    place(inputs, catalogue.garden_first, &mut scratch.placed);
     group(scratch);
     product.reset();
     let mut origins: [Option<Aabb>; CANOPY_SPECIES] = [None; CANOPY_SPECIES];
@@ -378,12 +420,14 @@ fn build_into(
     }
     if !inputs.near_band {
         product.push_hedge_runs(inputs);
+        // A garden plant's tiers are its own, not the canopy's near band (round V41b): a patch
+        // beyond the band draws its garden plants too, after its hedge runs.
+        product.push_garden_near(scratch, catalogue);
     }
     product.set_ranges(inputs, catalogue);
     product.canopy_box = canopy_box(&origins, inputs.origin);
-    if inputs.near_band {
-        product.garden_box = garden_box(scratch, catalogue, inputs.origin);
-    }
+    product.garden_box = garden_box(scratch, catalogue, inputs.origin);
+    product.push_garden_far(inputs, catalogue);
 }
 
 // The box of every garden plant's origin in world space, from the garden buckets: O(garden plants).
@@ -407,7 +451,7 @@ fn garden_box(scratch: &Scratch, catalogue: &ProductCatalogue, patch_origin: [f3
 
 // The placements the patch draws, in order, with their appearance. GDScript ran this once per
 // species pass; one pass here keeps each species' order.
-fn place(inputs: &ProductInputs, placed: &mut Vec<Placed>) {
+fn place(inputs: &ProductInputs, garden_first: usize, placed: &mut Vec<Placed>) {
     placed.clear();
     let cover = inputs
         .cover
@@ -415,14 +459,6 @@ fn place(inputs: &ProductInputs, placed: &mut Vec<Placed>) {
     for record in inputs.placements.as_chunks::<PLACEMENT_STRIDE>().0 {
         let packed = record[5] as i64;
         let species = (packed & SPECIES_MASK) as usize;
-        if !inputs.near_band && species >= BUSH {
-            continue;
-        }
-        // Stable subset for paired density experiments, independent of residency order.
-        let (x, z) = (f64::from(record[0]), f64::from(record[2]));
-        if (x * 0.754877 + z * 0.56984).abs() % 1.0 >= inputs.settings.density {
-            continue;
-        }
         let variant_byte = packed >> SPECIES_BITS;
         let pin = variant_byte & !i64::from(FIXED_LOOK);
         // A pin past the species' meshes names nothing to draw.
@@ -430,6 +466,17 @@ fn place(inputs: &ProductInputs, placed: &mut Vec<Placed>) {
             continue;
         }
         let pinned_variant = (pin - 1) as usize;
+        // Out of the near band only the canopy and the garden plants draw (round V41b); a garden
+        // plant is always pinned.
+        let garden = species == BUSH && (garden_first..VARIANT_COUNTS[BUSH]).contains(&pinned_variant);
+        if !inputs.near_band && species >= BUSH && !garden {
+            continue;
+        }
+        // Stable subset for paired density experiments, independent of residency order.
+        let (x, z) = (f64::from(record[0]), f64::from(record[2]));
+        if (x * 0.754877 + z * 0.56984).abs() % 1.0 >= inputs.settings.density {
+            continue;
+        }
         let hedge = is_hedge(species, pinned_variant);
         let fixed = variant_byte & i64::from(FIXED_LOOK) != 0;
         let seed = if hedge {
@@ -955,6 +1002,68 @@ impl VegetationProduct {
             self.push_batch(batch, buffer);
         }
         self.tree_count += (inputs.runs.len() / RUN_STRIDE) as i64;
+    }
+
+    // A patch beyond the near band: each garden variant's near batch, in variant order, and its
+    // plants counted. O(garden plants).
+    fn push_garden_near(&mut self, scratch: &Scratch, catalogue: &ProductCatalogue) {
+        for variant in catalogue.garden_first.min(VARIANT_COUNTS[BUSH])..VARIANT_COUNTS[BUSH] {
+            let b = bucket(BUSH, variant);
+            let members = &scratch.order[scratch.starts[b]..scratch.starts[b + 1]];
+            if !members.is_empty() {
+                self.push_near(BUSH, variant, members, &scratch.placed);
+                self.tree_count += members.len() as i64;
+            }
+        }
+    }
+
+    // Every garden near batch's bounds and range, and a tree member's far tier (round V41b),
+    // when the catalogue carries the members' far lanes. The member's merged mesh bounds through
+    // its plants are the one box every level of the member measures from, as a canopy species'
+    // shared bounds are, since the engine measures a range from a box's centre and the layer
+    // swaps the near batch's mesh: the near batch's range end grows by the farthest plant's
+    // distance from that centre, so no plant inside its range is cut with its batch. The far
+    // tier draws the same records (the near batch's buffer) from where the near batch's last
+    // tier hands over to the member's 2 px distance, never past the canopy's far range, which
+    // ends every draw of the coarse tier. O(garden plants).
+    fn push_garden_far(&mut self, inputs: &ProductInputs, catalogue: &ProductCatalogue) {
+        for at in 0..self.batches.len() {
+            let batch = self.batches[at];
+            if batch.lod != LOD_NEAR || usize::from(batch.species) != BUSH {
+                continue;
+            }
+            let Some(far) = usize::from(batch.variant)
+                .checked_sub(catalogue.garden_first)
+                .and_then(|index| catalogue.garden_far.get(index))
+            else {
+                continue;
+            };
+            let buffer = self.buffer(batch.buffer);
+            let count = batch.count as usize;
+            let bounds = far.bounds.through_instances(buffer, count);
+            let centre = bounds.center();
+            let reach = buffer
+                .chunks_exact(buffer.len() / count.max(1))
+                .fold(0.0, |reach, rows| {
+                    max_f64(reach, f64::from(length3(sub3(centre, [rows[3], rows[7], rows[11]]))))
+                });
+            let near = Batch {
+                shared_bounds: bounds,
+                range: [batch.range[0], (f64::from(batch.range[1]) + reach) as f32],
+                ..batch
+            };
+            self.batches[at] = near;
+            if far.end_m <= 0.0 {
+                continue;
+            }
+            let begin = max_f64(f64::from(far.begin_m) - reach, 0.0);
+            let end = f64::from(far.end_m).min(inputs.settings.far_m) + reach;
+            self.batches.push(Batch {
+                lod: LOD_GARDEN_FAR,
+                range: [begin as f32, end as f32],
+                ..near
+            });
+        }
     }
 
     // Ranges of the batches no canopy pass set: ground cover, rocks, hedges and garden plants

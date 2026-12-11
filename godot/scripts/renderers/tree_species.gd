@@ -200,9 +200,10 @@ static func build_meshes() -> Array:
 				BUSH:
 					if variant >= GARDEN_FIRST_VARIANT:
 						var garden := garden_meshes(GARDEN_MODEL_DIR, variant - GARDEN_FIRST_VARIANT)
-						# The three near slots: the merged tiers, the last tier alone, the merged
-						# tiers (the stream node's full, reduced and blend levels).
-						variants[variant] = [garden[0], garden[1], garden[0]]
+						# The three near slots: the merged tiers, the last tier alone, and a tree's
+						# two last tiers (a shrub's merged tiers again): the stream node's full,
+						# reduced and blend levels.
+						variants[variant] = [garden[0], garden[1], garden[2]]
 						continue
 					variants[variant] = [_bush(variant) if variant < LANDSCAPE_FIRST_VARIANT
 						else _landscape_plant(variant)]
@@ -365,13 +366,43 @@ static func garden_range_m(member: Dictionary) -> float:
 	var switches := garden_switches_m(member)
 	return switches[switches.size() - 1].y * GARDEN_FADE
 
-## One garden member's meshes, [near, far], loaded once: near merges every tier into one mesh of
-## two surfaces (opaque, cutout), so a patch costs two draws whatever the tier count, each vertex
-## carrying (tier, takes over at, hands over at, 0) in CUSTOM0 for the shader's per-plant pick;
-## far is the last tier alone. COLOR_0 (rgb tint or occlusion, alpha the sway weight) and
-## TEXCOORD_1 (branch phase, flutter) stay as authored; tangents are generated where the import
-## has none, as the rocks'. Startup only, O(vertices + indices) of the member's tiers. A reserved
-## slot (a member not imported yet) has two empty meshes: no surface, so no draw.
+## Whether a member has a far tier (`VEG-41` round V41b): a tree whose 2 px distance passes the
+## fine tier's GARDEN_RANGE_M. A shrub has none: the red currant's 2 px distance is about 472 m,
+## 52 m past the fine tier, where it is under 2.3 px tall.
+static func garden_has_far_tier(member: Dictionary) -> bool:
+	return not member.get("reserved", false) and String(member.kind) == "tree" \
+		and GARDEN_PX_PER_RAD * float(member.height_m) / GARDEN_FAR_PX > GARDEN_RANGE_M
+
+## A member's far tier, (the distance it takes over at, the distance it is last drawn at): it takes
+## over where the near batch's last tier begins to hand over (the dissolve to GARDEN_FADE times
+## it), and it dissolves out to the member's 2 px distance, `703.7 h / 2` at the member's height
+## (every switch of a member is stated at its height). (0, 0) without one.
+static func garden_far_m(member: Dictionary) -> Vector2:
+	if not garden_has_far_tier(member):
+		return Vector2.ZERO
+	var switches := garden_switches_m(member)
+	return Vector2(switches[switches.size() - 1].y, GARDEN_PX_PER_RAD * float(member.height_m) / GARDEN_FAR_PX)
+
+## Distance from which every plant of a tree member draws only its two last tiers (the end of
+## the dissolve into the second to last): the stream node draws a patch's middle mesh from there
+## to the reach (round V41b). 0 for a shrub, whose merged mesh ends at its reach.
+static func garden_middle_m(member: Dictionary) -> float:
+	if member.get("reserved", false) or String(member.kind) != "tree":
+		return 0.0
+	var switches := garden_switches_m(member)
+	return switches[switches.size() - 2].x * GARDEN_FADE
+
+## One garden member's meshes, [near, far, middle, far tier], loaded once: near merges every tier
+## into one mesh of two surfaces (opaque, cutout), so a patch costs two draws whatever the tier
+## count, each vertex carrying (tier, takes over at, hands over at, 0) in CUSTOM0 for the shader's
+## per-plant pick; far is the last tier alone; middle (round V41b) a tree's two last tiers as
+## the merged mesh carries them (a shrub's middle is its near mesh); the far tier (round V41b) a
+## tree's last tier once more as one tier past it, taking over where the last hands over and
+## dissolving out at the member's 2 px distance (garden_far_m), the coarse batch's mesh (an
+## empty mesh without one). COLOR_0 (rgb tint or occlusion, alpha the sway weight) and TEXCOORD_1
+## (branch phase, flutter) stay as authored; tangents are generated where the import has none, as
+## the rocks'. Startup only, O(vertices + indices) of the member's tiers. A reserved slot (a member
+## not imported yet) has empty meshes: no surface, so no draw.
 static func garden_meshes(directory: String, index: int) -> Array:
 	var info := garden_info(directory)
 	var member: Dictionary = info.members[index]
@@ -379,13 +410,17 @@ static func garden_meshes(directory: String, index: int) -> Array:
 	if _garden_meshes.has(key):
 		return _garden_meshes[key]
 	if member.get("reserved", false):
-		_garden_meshes[key] = [ArrayMesh.new(), ArrayMesh.new()]
+		_garden_meshes[key] = [ArrayMesh.new(), ArrayMesh.new(), ArrayMesh.new(), ArrayMesh.new()]
 		return _garden_meshes[key]
 	var materials := _garden_material_pair(directory, member.family)
 	var switches := garden_switches_m(member)
 	var tiers: Array = member.tiers
+	var tree := String(member.kind) == "tree"
+	var far_tier := garden_far_m(member)
 	var near := [_garden_buffers(), _garden_buffers()]
 	var far := [_garden_buffers(), _garden_buffers()]
+	var middle := [_garden_buffers(), _garden_buffers()]
+	var beyond := [_garden_buffers(), _garden_buffers()]
 	for n in range(tiers.size()):
 		var scene: Node = (load(directory + String(tiers[n].file)) as PackedScene).instantiate()
 		var source: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
@@ -399,10 +434,18 @@ static func garden_meshes(directory: String, index: int) -> Array:
 				tool.generate_tangents()
 				arrays = tool.commit_to_arrays()
 			var tier := Vector4(n, switches[n].x, switches[n].y, 0.0)
-			_garden_append(near[1 if cutout else 0], arrays, tier)
+			var slot := 1 if cutout else 0
+			_garden_append(near[slot], arrays, tier)
+			if tree and n >= tiers.size() - 2:
+				_garden_append(middle[slot], arrays, tier)
 			if n == tiers.size() - 1:
-				_garden_append(far[1 if cutout else 0], arrays, tier)
-	var meshes := [_garden_mesh(near, materials), _garden_mesh(far, materials)]
+				_garden_append(far[slot], arrays, tier)
+				if far_tier.y > 0.0:
+					_garden_append(beyond[slot], arrays,
+						Vector4(n + 1, far_tier.x, far_tier.y / GARDEN_FADE, 0.0))
+	var merged := _garden_mesh(near, materials)
+	var meshes := [merged, _garden_mesh(far, materials),
+		_garden_mesh(middle, materials) if tree else merged, _garden_mesh(beyond, materials)]
 	_garden_meshes[key] = meshes
 	return meshes
 
