@@ -15228,8 +15228,8 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    yard spruce at mature size), apple trees 30 one and 20 two, a row of two to four red currant
    bushes 50, each clear of the props, the paving, the building and the parcel's edges by exact
    integer rules; planted as yard vegetation and saved in the yard's planting record (the apple
-   tree and the currant bush planned, planted when their forms exist, `VEG-41`). The open
-   planting keeps no wild plant inside a garden plant's room.
+   tree and the currant bush planted since round V41c, [21.35](#2135-as-built-round-v41c),
+   `VEG-41`). The open planting keeps no wild plant inside a garden plant's room.
 
 **One paved area** (21.2, round P13p, [21.28](#2128-as-built-round-p13p)): checked on every form
 of every house of the pack (both drive sides, the own and the joined walk, the four gaps, with
@@ -20092,7 +20092,8 @@ canopy models: the yard birch (`birch_2`, broadleaf variants 3 and 7) 45 in 55, 
 young edge pine). Its size is mature: scale 1.10 to 1.30 in steps of 0.01 (the yard birch's
 17.5 m model 19.3 to 22.8 m, crown 4.0 to 4.7 m across its radius); its turn a whole degree. The
 apple tree and the currant bush map to no form yet: their places are planned, counted and
-tested, and plant nothing (no stand-in form, no placeholder, no flag).
+tested, and plant nothing (no stand-in form, no placeholder, no flag). *Since round V41c
+([21.35](#2135-as-built-round-v41c)) they plant the imported garden members.*
 
 **The planting's own tests**, where stricter than the plan's, decide (`check_garden`): the brush's
 authored site test of a tree out of a planting area (`check_authored_site`: its 3 x 3 footprint
@@ -20173,6 +20174,11 @@ edge (a corner plot's side street, behind the front face) stands 1,500 inside th
 street's hedge row stands 750 inside and its 600 mm body reaches 1,050: a bush's 800 disc would
 overlap it by 350 (along a side or rear line the hedge's body reaches 300 in, and 400 mm stay
 free); the next round reads the frontage there.
+*Brought to the present (round V41c, [21.35](#2135-as-built-round-v41c)):* the forms exist (the
+imported garden members, bush variants from 21 that the record and the save already bound by
+`VARIANT_COUNTS`, so no format step); the room is the member's crown radius at its scale; the site
+test is `PlantClass::Garden`'s (its stems' disc, no 6 m, no tree setback), the spacing its half
+crown; the row reads the frontage and stands 2,000 inside a street edge.
 
 **Decided for review**: the shares and distances of the design as given; the large tree's forms
 (yard birch 45, yard spruce 10, by preset 9's weights) and its scale 1.10 to 1.30; a currant's
@@ -20186,3 +20192,6 @@ back then, as at an authored yard's level change).
 **Owed**: the timed rows (the placement's and an undo's border event with the garden; the
 rendered row of the town's yards with the large trees); the currant row's inset along a street
 edge; the apple tree's and the currant bush's forms (`VEG-41`).
+*Brought to the present (round V41c):* the currant row's inset along a street edge and the
+forms of the currant bush and the old apple tree are done; the young currant's and the two other
+apple trees' forms and the timed rows stay owed ([21.35](#2135-as-built-round-v41c)).

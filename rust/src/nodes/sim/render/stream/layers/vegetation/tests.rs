@@ -289,8 +289,11 @@ fn a_scripted_sequence_draws_one_version_and_its_command_digest_is_pinned() {
 // recorder state of both are identical). `RENDER-37` re-pinned it: the near canopy's detail swap
 // writes its kept rows into fresh storage (reallocate, mesh, buffer, count) instead of changing
 // the mesh on the written buffer, which the engine read back. Canopy height calibration
-// changes the uploaded transforms and bounds of trees above their knees.
-const GOLDEN_DIGEST: u64 = 0xd873_1862_34cc_4ec9;
+// changes the uploaded transforms and bounds of trees above their knees. Round V41c (`VEG-41`)
+// re-pinned it: the garden members' bush buckets grew from 21 to 24, so the rocks' near meshes,
+// the impostor and the hedge runs register 9 places later and the same commands name them so
+// (with the bush count set back to 21 the sequence gives `0xd873186234cc4ec9` unedited).
+const GOLDEN_DIGEST: u64 = 0x2a6f_0d95_7099_e9f8;
 
 #[test]
 fn installs_take_class_then_distance_then_key_order_within_the_budget() {

@@ -11,6 +11,11 @@
 ## mesh beyond the member's reach draws what the merged mesh draws there; and that the shared wind
 ## moves the plant close up. The stream layer's choice of the far mesh is Rust's
 ## (stream/layers/vegetation/garden_tests.rs).
+##
+## Then every real member imported into GARDEN_MODEL_DIR (round V41c): at a distance inside each
+## tier's own band the merged mesh draws what that tier alone draws (a copy of the merged mesh
+## whose other tiers never draw), the far mesh past the reach draws the same, nothing is drawn past
+## the member's range, and a reserved slot's meshes have no surface.
 extends SceneTree
 
 const Species = preload("res://scripts/renderers/tree_species.gd")
@@ -36,6 +41,10 @@ const LUMINANCE_STEP := 0.02
 # Off the origin, where the shared sway's phase is not a zero crossing.
 const WIND_ORIGIN := Vector3(7.3, 0.0, -3.1)
 const WIND_MOVED_MIN := 0.01
+# A real member's tier drawn alone: at most this share of the plant's pixels differ from the
+# tier's own frame. The nearest a tier-alone shot stands to the camera's height.
+const TIER_DIFF_MAX := 0.01
+const NEAREST_SHOT_M := 3.0
 
 var _failures := 0
 var _viewport: SubViewport
@@ -62,6 +71,13 @@ func _check_mirrors() -> void:
 		"the bush variants must end with the garden members")
 	_expect(Species.GARDEN_RANGE_M == Vegetation.BUSH_RANGE_M,
 		"a garden plant's range is the fine tier's, BUSH_RANGE_M")
+	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
+	for index in range(members.size()):
+		if members[index].get("reserved", false):
+			var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+			_expect(meshes[0].get_surface_count() == 0 and meshes[1].get_surface_count() == 0,
+				"the reserved slot %s must draw nothing" % members[index].name)
+			_expect(Species.garden_range_m(members[index]) == 0.0, "a reserved slot has no range")
 
 func _vertices(mesh: Mesh, surface: int) -> int:
 	return (mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
@@ -221,6 +237,68 @@ func _moved(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 				moved += 1
 	return float(moved) / maxf(float(plant), 1.0)
 
+## A copy of the merged mesh `merged` in which tier `tier` is drawn whole at any distance and every
+## other tier never: its CUSTOM0 (tier, begin, end, 0) rewritten per vertex.
+func _tier_alone(merged: ArrayMesh, tier: int) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for surface in range(merged.get_surface_count()):
+		var arrays := merged.surface_get_arrays(surface)
+		var custom: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		for i in range(0, custom.size(), 4):
+			var mine := int(custom[i]) == tier
+			custom[i + 1] = 0.0 if mine else 1.0e6
+			custom[i + 2] = 1.0e6
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		mesh.surface_set_material(surface, merged.surface_get_material(surface))
+	return mesh
+
+## The share of plant pixels (in either frame) whose luminance differs between `a` and `b`, and
+## the plant pixels of `a`.
+func _differ(a: PackedFloat32Array, b: PackedFloat32Array) -> Array:
+	var plant := 0
+	for value in a:
+		plant += int(value >= 0.0)
+	return [_moved(a, b), plant]
+
+## A real member of GARDEN_MODEL_DIR: each tier alone in the middle of its own band (geometric,
+## from the end of the switch before it or NEAREST_SHOT_M to its own hand-over), the far mesh
+## past the reach, nothing past the range.
+func _check_member(index: int) -> void:
+	_origin = Vector3.ZERO
+	_set_wind(0.0)
+	var member: Dictionary = Species.garden_info(Species.GARDEN_MODEL_DIR).members[index]
+	var meshes := Species.garden_meshes(Species.GARDEN_MODEL_DIR, index)
+	var switches := Species.garden_switches_m(member)
+	var reach := Species.garden_near_reach_m(member)
+	for tier in range(switches.size()):
+		var near := maxf(switches[tier].x * Species.GARDEN_FADE, NEAREST_SHOT_M)
+		var distance_m := sqrt(near * switches[tier].y)
+		_show(meshes[0])
+		_place(distance_m)
+		var merged: PackedFloat32Array = (await _frame())[1]
+		_show(_tier_alone(meshes[0], tier))
+		var alone: PackedFloat32Array = (await _frame())[1]
+		var got := _differ(merged, alone)
+		print("garden_plant %s tier %d alone at %.1f m: %d plant pixels, %.4f differ from the tier's own"
+			% [member.name, tier, distance_m, got[1], got[0]])
+		_expect(got[1] > 0 and got[0] <= TIER_DIFF_MAX, "%s at %.1f m must draw tier %d alone: %s"
+			% [member.name, distance_m, tier, got])
+		if distance_m > reach:
+			_show(meshes[1])
+			var far: PackedFloat32Array = (await _frame())[1]
+			_expect(_moved(merged, far) == 0.0, "%s: the far mesh at %.1f m must draw what the merged one does"
+				% [member.name, distance_m])
+	var beyond := Species.garden_range_m(member) + 10.0
+	_show(meshes[0])
+	_place(beyond)
+	var past: PackedFloat32Array = (await _frame())[1]
+	var drawn := _differ(past, past)[1]
+	print("garden_plant %s: last drawn at %.1f m, %d pixels at %.1f m" % [member.name,
+		Species.garden_range_m(member), drawn, beyond])
+	_expect(drawn == 0, "%s must draw nothing past its range at %.1f m" % [member.name, beyond])
+
 func _run() -> void:
 	_check_mirrors()
 	_check_meshes()
@@ -254,6 +332,10 @@ func _run() -> void:
 	var meshes := Species.garden_meshes(FIXTURE_DIR, TREE)
 	await _check_tiers(meshes)
 	await _check_wind(meshes)
+	var members: Array = Species.garden_info(Species.GARDEN_MODEL_DIR).members
+	for index in range(members.size()):
+		if not members[index].get("reserved", false):
+			await _check_member(index)
 	_viewport.queue_free()
 	await process_frame
 	print("Garden plant tests: %d failures" % _failures)

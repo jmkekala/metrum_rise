@@ -2,7 +2,9 @@
 
 //! Named brush presets: what one stroke plants, how densely, and at what size.
 
-use crate::simulation::vegetation::edits::{AuthoredPlant, FIXED_LOOK, VARIANT_COUNTS, VARIANT_FROM_SEED, garden_member};
+use crate::simulation::vegetation::edits::{
+    AuthoredPlant, FIXED_LOOK, GARDEN_FIRST_VARIANT, VARIANT_COUNTS, VARIANT_FROM_SEED, garden_member,
+};
 use crate::simulation::vegetation::unit;
 
 /// Instance scale band the generator places every plant in.
@@ -59,6 +61,12 @@ pub(crate) fn hedge_index(species: u8, variant: u8) -> Option<u8> {
 // A yard shrub is planted near its authored size; the generator's band would span a lilac
 // from 2.6 m to 4.7 m tall before the renderer's own spread.
 const SHRUB_SCALE: (f32, f32) = (0.85, 1.10);
+// Garden members (`VEG-41`, round V41c) by their slot from GARDEN_FIRST_VARIANT: the mature red
+// currant in slot 0, the old apple tree in slot 2 (slot 1, the young currant, is reserved); each
+// planted at 0.90 to 1.10 of its authored size, as the garden planting plants it.
+const RED_CURRANT: &[u8] = &[GARDEN_FIRST_VARIANT];
+const OLD_APPLE_TREE: &[u8] = &[GARDEN_FIRST_VARIANT + 2];
+const GARDEN_SCALE: (f32, f32) = (0.90, 1.10);
 
 /// One weighted choice inside a preset's mix.
 struct MixEntry {
@@ -378,6 +386,26 @@ pub(super) const PRESETS: &[BrushPreset] = &[
             weight: 1,
             species: 2,
             variants: SUMMER_FLOWERS,
+        }],
+    },
+    // 26 Red currant, 27 Old apple tree: the garden members imported (round V41c), each its own
+    // preset after the existing ones, so no preset's ordinal moves.
+    BrushPreset {
+        accept: 0.15,
+        scale: GARDEN_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 2,
+            variants: RED_CURRANT,
+        }],
+    },
+    BrushPreset {
+        accept: 0.36,
+        scale: GARDEN_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 2,
+            variants: OLD_APPLE_TREE,
         }],
     },
 ];

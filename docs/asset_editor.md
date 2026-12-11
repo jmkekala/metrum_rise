@@ -1535,7 +1535,8 @@ its solids and the 3 m strip round its outer ring (`BUILD-06` F3).
 
 A house on a generated plot reads no planting area of its asset: its back yard takes a garden
 planned from its saved plot (a large tree sometimes, apple trees, a row of currant bushes;
-`PARCEL-13` round P13y, [`parcels.md` 21.34](parcels.md#2134-as-built-round-p13y)), planted
+`PARCEL-13` round P13y, [`parcels.md` 21.34](parcels.md#2134-as-built-round-p13y); the apple trees
+and the currants as the imported garden members since round V41c, `VEG-41`), planted
 through the same record per yard, so it goes with its building, an undo plants it again and a
 save keeps it in `yard_planting_plants`.
 

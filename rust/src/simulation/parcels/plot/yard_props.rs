@@ -440,6 +440,31 @@ pub struct YardScratch {
     pub polygon: Vec<Point>,
     /// The plot's paved surfaces' boxes in the plot's frame.
     pub paving: Vec<[i64; 4]>,
+    /// Whether each edge of `polygon` (edge `j` from its vertex `j`) fronts a street: the built
+    /// parcel's frontage turned into the frame ([`Self::set_front`]); empty, no edge does (what
+    /// [`yard_frame`] leaves). The garden's plan reads it (round V41c); the props' does not.
+    pub front: Vec<bool>,
+    // whether `yard_frame` reversed the polygon's order (the frame is a mirror of the world)
+    reversed: bool,
+}
+
+impl YardScratch {
+    /// Sets [`Self::front`] from the built parcel's frontage `world` (`border::frontage_of`, edge
+    /// `i` from the world polygon's vertex `i`) after [`yard_frame`]: frame edge `j` is world edge
+    /// `j`, or `n - 2 - j` (mod `n`) where the frame reversed the order. Left empty when the
+    /// lengths differ. O(n); no allocation once grown.
+    pub fn set_front(&mut self, world: &[bool]) {
+        self.front.clear();
+        let n = world.len();
+        if n != self.polygon.len() {
+            return;
+        }
+        if self.reversed {
+            self.front.extend((0..n).map(|j| world[(2 * n - 2 - j) % n]));
+        } else {
+            self.front.extend_from_slice(world);
+        }
+    }
 }
 
 impl YardScratch {
@@ -502,9 +527,11 @@ pub fn yard_frame(
         .polygon
         .extend(polygon.iter().map(|&x| frame.to_frame(x)));
     // the frame is a mirror of the world's plan: a counter-clockwise polygon turns clockwise
-    if twice_area(&scratch.polygon) < 0 {
+    scratch.reversed = twice_area(&scratch.polygon) < 0;
+    if scratch.reversed {
         scratch.polygon.reverse();
     }
+    scratch.front.clear();
     let [fx, fz] = need.front.map(i64::from);
     scratch.paving.clear();
     for surface in &plots.site(form).surfaces {

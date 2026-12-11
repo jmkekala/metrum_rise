@@ -11,8 +11,12 @@
 use super::*;
 use crate::assets::asset::YardPlantKind;
 use crate::simulation::buildings::allocator::yard::{YardKey, YardPlantingArea};
-use crate::simulation::parcels::plot::garden::{GardenInputs, GardenKind, GardenPlan, plan_garden};
-use crate::simulation::parcels::plot::yard_props::{YardPlan, yard_frame};
+use crate::simulation::parcels::plot::border::frontage_of;
+use crate::simulation::parcels::plot::garden::{
+    GardenInputs, GardenKind, GardenPlan, plan_garden, row_pick,
+};
+use crate::simulation::parcels::plot::yard_props::{TURNS, YardPlan, yard_frame};
+use crate::simulation::vegetation::edits::{garden_member, garden_variant};
 
 // One planting pass over an area: a candidate per `spacing_m` grid cell, kept with chance
 // `accept` and planted from one of `presets`. The pick is shared by each `drift` by `drift`
@@ -214,15 +218,59 @@ pub(super) fn plan_area<T>(
     planted
 }
 
+// The garden members a kind plants, with their shares (round V41c, `docs/parcels.md` 21.35): an
+// apple tree by a draw of 100 (the old tree 50, the leaning 25, the young 25), a currant row by
+// a draw of 4 (the mature bush 3, the young 1). The first of each is the family's default: a
+// member not imported falls to it, and with the default not imported the kind plants nothing.
+const APPLE_MEMBERS: &[(&str, u32)] = &[
+    ("omenapuu_vanha", 50),
+    ("omenapuu_kalteva", 25),
+    ("omenapuu_nuori", 25),
+];
+const CURRANT_MEMBERS: &[(&str, u32)] = &[("punaherukka", 3), ("punaherukka_nuori", 1)];
+
+// The biased pin of the member of `members` a draw `d` (below the shares' sum) names, else of the
+// default, by `imported` (a member's pin when it is imported: `garden_variant`); `None` when
+// neither is imported. O(members).
+fn garden_pick(
+    members: &[(&'static str, u32)],
+    mut d: u32,
+    imported: impl Fn(&str) -> Option<u8>,
+) -> Option<u8> {
+    let named = members.iter().find(|&&(_, share)| {
+        let hit = d < share;
+        d = d.saturating_sub(share);
+        hit
+    });
+    named
+        .and_then(|&(name, _)| imported(name))
+        .or_else(|| imported(members[0].0))
+}
+
+// The imported garden member's biased pin (`garden_variant`).
+fn imported_pin(name: &str) -> Option<u8> {
+    garden_variant(name).map(|(variant, _)| variant)
+}
+
+// A garden plant's room, the disc around its stem no wild plant's stem may stand in: a garden
+// member's crown radius at its scale (half its crown's wider width), else the large tree's.
+fn garden_room(plant: &Plant) -> f32 {
+    garden_member(plant.species, plant.variant)
+        .map_or(TREE_RADIUS_M, |member| member.spacing_m * plant.scale)
+}
+
 /// The one place a garden kind becomes what is planted: the vegetation's plant at the world
-/// point `(x, z)` and its own room (no wild plant's stem within it), from the plan's `pick`; or
-/// `None`, planned and not planted. The large tree is one of the canopy's yard forms the
-/// scattered trees' mix (brush preset 9) plants, by its weights: the yard birch (`birch_2`,
-/// broadleaf variants 3 and 7) 45 in 55, the yard spruce (`spruce_2`, conifer variant 8) 10 in
-/// 55 (aspen has no yard form; the third pine model is a young edge pine); at mature size, scale
-/// 1.10 to 1.30 in steps of 0.01 (the yard birch's 17.5 m model 19.3 to 22.8 m tall); turned by
-/// a whole degree. The apple tree and the currant bush have no form yet (`VEG-41`). O(1).
-fn garden_form(kind: GardenKind, pick: u32, x: f32, z: f32) -> Option<(Plant, f32)> {
+/// point `(x, z)` and its own room (no wild plant's stem within it), from the plan's `pick` and
+/// its row's `row` (`garden::row_pick`); or `None`, planned and not planted. The large tree is
+/// one of the canopy's yard forms the scattered trees' mix (brush preset 9) plants, by its
+/// weights: the yard birch (`birch_2`, broadleaf variants 3 and 7) 45 in 55, the yard spruce
+/// (`spruce_2`, conifer variant 8) 10 in 55 (aspen has no yard form; the third pine model is a
+/// young edge pine); at mature size, scale 1.10 to 1.30 in steps of 0.01 (the yard birch's
+/// 17.5 m model 19.3 to 22.8 m tall); turned by a whole degree. An apple tree is a member of
+/// `APPLE_MEMBERS` by `pick % 100`, a currant row's every bush the member of `CURRANT_MEMBERS` by
+/// `row % 4` (round V41c, `VEG-41`): turned by one of the props' 24 turns of 15 degrees
+/// (`(pick >> 8) % 24`), at scale 0.90 to 1.10 in steps of 0.01 (`(pick >> 16) % 21`). O(1).
+fn garden_form(kind: GardenKind, pick: u32, row: u32, x: f32, z: f32) -> Option<(Plant, f32)> {
     match kind {
         GardenKind::Tree => {
             let (species, variant) = if pick % 55 < 45 {
@@ -241,7 +289,22 @@ fn garden_form(kind: GardenKind, pick: u32, x: f32, z: f32) -> Option<(Plant, f3
             };
             Some((plant, TREE_RADIUS_M))
         }
-        GardenKind::Apple | GardenKind::Currant => None,
+        GardenKind::Apple | GardenKind::Currant => {
+            let variant = match kind {
+                GardenKind::Apple => garden_pick(APPLE_MEMBERS, pick % 100, imported_pin),
+                _ => garden_pick(CURRANT_MEMBERS, row % 4, imported_pin),
+            }?;
+            let plant = Plant {
+                x,
+                z,
+                yaw: ((pick >> 8) % TURNS.len() as u32) as f32 * std::f32::consts::TAU
+                    / TURNS.len() as f32,
+                scale: 0.90 + ((pick >> 16) % 21) as f32 / 100.0,
+                species: 2,
+                variant,
+            };
+            Some((plant, garden_room(&plant)))
+        }
     }
 }
 
@@ -303,6 +366,10 @@ pub(super) fn plant_garden(core: &mut SimCore, key: YardKey, layout: &PatchLayou
     let (mut plan, mut planted, mut count) = (GardenPlan::default(), [None; 7], 0);
     if let Some(house) = super::yard_props::house_of(core, key) {
         let frame = yard_frame(house.polygon, house.saved, house.plots, house.form, &mut scratch);
+        // the edges that front a street, as the border reads them (a row stands further in)
+        let mut front = Vec::new();
+        frontage_of(&core.parcels, house.polygon, &mut front);
+        scratch.set_front(&front);
         let props = (core.lot_fences.yards.get(&key.0))
             .filter(|y| y.generation == key.1)
             .map_or(YardPlan::default(), |y| y.plan);
@@ -314,11 +381,12 @@ pub(super) fn plant_garden(core: &mut SimCore, key: YardKey, layout: &PatchLayou
             house.form.byte(),
         );
         let (cell_m, _) = grid(core, VegetationLayer::Canopy);
+        let row = row_pick(inputs.value);
         plan_garden(
             &inputs,
             |kind, at, pick| {
                 let [x, z] = frame.to_world(at).map(|v| v as f32);
-                let Some((plant, room)) = garden_form(kind, pick, x, z) else {
+                let Some((plant, room)) = garden_form(kind, pick, row, x, z) else {
                     return Ok(());
                 };
                 check_garden(core, &plant, room)?;
@@ -367,8 +435,8 @@ pub(crate) fn with_gardens_off<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// The garden plants standing (each record of a standing house's garden, its plants still in the
-/// vegetation) and of them those with a wild plant's stem within their room (tests: bar P13y-4
-/// asks none). O(garden plants x cells within a room).
+/// vegetation) and of them those with a wild plant's stem within their room, each plant's own
+/// (tests: bars P13y-4 and V41c-4 ask none). O(garden plants x cells within a room).
 #[cfg(test)]
 pub(crate) fn wild_in_gardens(core: &SimCore) -> [usize; 2] {
     let mut out = [0, 0];
@@ -384,7 +452,7 @@ pub(crate) fn wild_in_gardens(core: &SimCore) -> [usize; 2] {
             out[1] += usize::from(wild_within(
                 core,
                 Vector2::new(plant.x, plant.z),
-                TREE_RADIUS_M,
+                garden_room(&plant),
             ));
         }
     }
@@ -458,6 +526,49 @@ fn inside(p: [f32; 2], polygon: &[[f32; 2]]) -> bool {
 mod tests {
     use super::*;
     use crate::simulation::buildings::allocator::yard::{YardEvent, YardHedgeRowWorld};
+
+    /// Round V41c, item 3: the members a garden kind plants by its draw. With every member
+    /// imported, a currant row is the mature bush 3 draws in 4 and the young 1, an apple tree the
+    /// old 50 in 100, the leaning 25, the young 25; a member not imported falls to its family's
+    /// default; the default not imported, the kind plants nothing. With the members as imported
+    /// today (the mature currant, the old apple tree) every row is mature and every apple tree
+    /// old, and an import of the young currant alone (its slot made real) brings it in.
+    #[test]
+    fn a_garden_kind_plants_its_members_by_their_shares() {
+        let share = |members: &[(&'static str, u32)], draws: u32, imported: &dyn Fn(&str) -> Option<u8>| {
+            let mut got = std::collections::BTreeMap::new();
+            for d in 0..draws {
+                *got.entry(garden_pick(members, d, imported)).or_insert(0) += 1;
+            }
+            got.into_iter().collect::<Vec<_>>()
+        };
+        let all = |name: &str| (CURRANT_MEMBERS.iter().chain(APPLE_MEMBERS))
+            .position(|&(m, _)| m == name)
+            .map(|i| i as u8 + 1);
+        assert_eq!(share(CURRANT_MEMBERS, 4, &all), [(Some(1), 3), (Some(2), 1)]);
+        assert_eq!(share(APPLE_MEMBERS, 100, &all), [(Some(3), 50), (Some(4), 25), (Some(5), 25)]);
+        let no_young = |name: &str| all(name).filter(|_| name != "punaherukka_nuori");
+        assert_eq!(share(CURRANT_MEMBERS, 4, &no_young), [(Some(1), 4)]);
+        let no_default = |name: &str| all(name).filter(|_| name != "omenapuu_vanha");
+        assert_eq!(share(APPLE_MEMBERS, 100, &no_default), [(None, 50), (Some(4), 25), (Some(5), 25)]);
+        assert_eq!(share(CURRANT_MEMBERS, 4, &|_: &str| None), [(None, 4)]);
+        // today's members: the mature currant in slot 0, the old apple tree in slot 2
+        let first = crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT + 1;
+        assert_eq!(share(CURRANT_MEMBERS, 4, &imported_pin), [(Some(first), 4)]);
+        assert_eq!(share(APPLE_MEMBERS, 100, &imported_pin), [(Some(first + 2), 100)]);
+        // an import of the young currant makes its reserved slot real: it joins by its slot
+        let young = |name: &str| imported_pin(name).or((name == "punaherukka_nuori").then_some(first + 1));
+        assert_eq!(share(CURRANT_MEMBERS, 4, &young), [(Some(first), 3), (Some(first + 1), 1)]);
+        // the form: a whole turn of the props' 24, a scale of 0.90 to 1.10, the room its crown
+        for pick in [0u32, 0x00FF_FF00, u32::MAX] {
+            let (plant, room) = garden_form(GardenKind::Currant, pick, 0, 1.0, 2.0).unwrap();
+            assert_eq!(plant.variant, first);
+            assert!((0.899..=1.101).contains(&plant.scale), "{}", plant.scale);
+            assert_eq!(room, garden_member(2, first).unwrap().spacing_m * plant.scale);
+            let (apple, _) = garden_form(GardenKind::Apple, pick, 0, 1.0, 2.0).unwrap();
+            assert_eq!(apple.variant, first + 2);
+        }
+    }
 
     #[test]
     fn spawned_yard_placements_keep_their_original_bits() {

@@ -67,7 +67,7 @@ struct GardenCounts {
     houses: usize,
     // wished: the large tree 0/1, apple trees 0..2, bushes 0..4
     wished: [[usize; 5]; 3],
-    // placed: the large tree planted 0/1, apple trees and bushes placed (planned, not planted)
+    // placed: the large tree 0/1, apple trees 0..2 and bushes 0..4, each planted (round V41c)
     placed: [[usize; 5]; 3],
     // tries first, later, none: the large tree, the first and second apple tree, the row
     tries: [[usize; 3]; 4],
@@ -136,6 +136,41 @@ fn garden_counts(core: &mut SimCore) -> GardenCounts {
     c
 }
 
+/// The garden plants standing by bush variant (the members, round V41c) and the currant bushes
+/// whose disc (800 mm) meets the body of a hedge module standing anywhere: a box 1 m along the
+/// module's +X (`(cos, -sin)` of its yaw on the ground) by 0.6 m (`HEDGE_HALF_WIDTH_MM` each
+/// side), at its scale. By points; the town's few hundred modules a bush.
+fn members_and_hedges(core: &SimCore) -> (std::collections::BTreeMap<u8, usize>, usize) {
+    use crate::simulation::parcels::plot::border::HEDGE_HALF_WIDTH_MM;
+    use crate::simulation::vegetation::edits::garden_member;
+    let mut hedges = Vec::new();
+    for cell in core.vegetation_edits.sorted_cells() {
+        hedges.extend(core.vegetation_edits.cell(cell).1.iter().filter(|p| is_hedge(p)).copied());
+    }
+    let (mut members, mut in_hedges) = (std::collections::BTreeMap::new(), 0);
+    for (_, laid) in core.vegetation_edits.yard_planting() {
+        for (cell, plant) in laid {
+            let Some(member) = garden_member(plant.species, plant.variant) else {
+                continue;
+            };
+            if !core.vegetation_edits.cell(*cell).1.contains(plant) {
+                continue;
+            }
+            *members.entry(plant.variant).or_insert(0) += 1;
+            if !member.name.starts_with("punaherukka") {
+                continue;
+            }
+            in_hedges += usize::from(hedges.iter().any(|h| {
+                let (u, d) = ([h.yaw.cos(), -h.yaw.sin()], [plant.x - h.x, plant.z - h.z]);
+                let along = (u[0] * d[0] + u[1] * d[1]).abs() - 0.5 * h.scale;
+                let across = (u[1] * d[0] - u[0] * d[1]).abs() - HEDGE_HALF_WIDTH_MM as f32 / 1000.0 * h.scale;
+                along.max(0.0).hypot(across.max(0.0)) < 0.8
+            }));
+        }
+    }
+    (members, in_hedges)
+}
+
 // The box, metres, of every built parcel of the book.
 fn town_box(core: &SimCore) -> (Vector2, Vector2) {
     let book = core.parcels.built();
@@ -162,14 +197,17 @@ fn the_painted_town_plants_its_gardens_and_keeps_them_on_every_path() {
     let [standing, wild] = wild_in_gardens(core);
     let on_props = plants_on_props(core);
     let (lo, hi) = town_box(core);
+    let (members, in_hedges) = members_and_hedges(core);
     eprintln!(
         "P13Y town: {counts:?}; garden plants standing {standing}, with a wild plant in the room \
-         {wild}; plants on props {on_props}; wild trees in the houses' box {}",
+         {wild}; plants on props {on_props}; wild trees in the houses' box {}; V41C members \
+         standing by variant {members:?}; bushes in a hedge's body {in_hedges}",
         wild_trees_in(core, lo, hi)
     );
     assert!(counts.houses > 0 && standing > 0, "{counts:?}");
     assert_eq!(wild, 0, "no wild plant inside a garden plant's room");
     assert_eq!(on_props, 0, "no plant on a prop");
+    assert_eq!(in_hedges, 0, "no currant bush's disc in a hedge's body");
     let before = gardens(core);
     // an asset reload plants every house's garden again: the same
     reload(core);
@@ -244,3 +282,28 @@ fn the_gardens_run_alike_on_any_pool_and_a_town_without_houses_saves_as_before()
     };
     assert!(bare(false) == bare(true), "a town without houses");
 }
+
+/// Bar V41c-3 (round V41c): the painted town's garden plans, house by house, against the round's
+/// branch point (`cac21cb91`): the large trees and their tries bit for bit (the fingerprint); the
+/// apple trees and the rows listed where the members' own planting tests or a street edge's
+/// inset moved them (`docs/parcels.md` 21.35).
+#[test]
+fn the_towns_gardens_are_those_of_the_branch_point() {
+    use crate::simulation::parcels::plot::yard_props::fingerprint;
+    let (town, _) = town(24, true);
+    let core = &town.core;
+    let mut trees = Vec::new();
+    for (index, _) in houses(core) {
+        let b = &core.allocator.buildings[index];
+        let key = (b.parcel_id.raw(), b.build_generation);
+        let plan = garden_plan(core, key).expect("a house's garden planned");
+        eprintln!("V41C town garden {key:?}: {plan:?}");
+        trees.push((key, plan.plants[0], plan.tried[0]));
+    }
+    let got = fingerprint(&trees);
+    eprintln!("V41C town large trees: fingerprint {got:#x}");
+    assert_eq!(got, TOWN_TREES_AT_BRANCH_POINT);
+}
+
+// The fingerprint of `the_towns_gardens_are_those_of_the_branch_point`'s large trees at `cac21cb91`.
+const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x6686_b68a_0e7e_5b4f;

@@ -27,6 +27,8 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - [Trees](godot/assets/models/vegetation/trees/credits.txt)
 - [Shrubs, hedges and flowers](godot/assets/models/vegetation/landscape/credits.txt)
 - [Rocks](godot/assets/models/vegetation/rocks/credits.txt)
+- [Garden and yard plants](godot/assets/models/vegetation/garden/credits.txt): the red currant
+  and the apple tree from the Metrum Rise models repository.
 - [Road textures](godot/assets/textures/road/finnish/credits.txt)
 - [Terrain wall concrete](godot/assets/textures/general/kivijalka_betoni/credits.txt): the
   `kivijalka_betoni` plinth kit's texture set from the Metrum Rise models repository.

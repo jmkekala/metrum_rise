@@ -153,10 +153,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // Round P13y recorded them again: the houses' gardens are the yards' planting records, which the
 // city's yards list (P13u's were `d9784dd136d20711` after either undo and `0e4029f7c8d6b7b5`
 // after the widening, whose border events plant the gardens again by the widened street); the
-// stroke's city and the two undos' bytes still equal.
+// stroke's city and the two undos' bytes still equal. Round V41c (`VEG-41`) recorded them again:
+// the gardens' currant rows and apple trees are now planted as the imported members (P13y's
+// were `0148ff2ad8b685b1` and `be81cde4dd94163d` after the edits, `5e9d3a32270cce69` after
+// either undo); the two undos' bytes still equal.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x0148ff2ad8b685b1, 0x5e9d3a32270cce69),
-    ("widening", 0xbe81cde4dd94163d, 0x5e9d3a32270cce69),
+    ("stroke", 0xf320978c49ec9ee8, 0x034cacc0285fee6e),
+    ("widening", 0x2202e18c7396d583, 0x034cacc0285fee6e),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

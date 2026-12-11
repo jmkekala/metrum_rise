@@ -1346,9 +1346,14 @@ go. They and the yard plants now cast shadows; ground cover still does not.
 The yards' currant bushes and apple trees follow a richer model contract than the forest's: the
 models repository's `CLAUDE.md`, "Vegetation" (its commit `125ab88` is the one round V41a read).
 This section owns the game's side of it. Round V41a (2026-12-10) built the consumer on a
-synthetic family; no real member's export was complete then, so the game offers no garden plant
-yet and every shipped list below is empty. The forest's models, shaders, impostors, ranges and
-products are unchanged (the product and stream goldens pass unedited).
+synthetic family. Round V41c (2026-12-11) imported the first real members, the mature red
+currant `punaherukka` (models repository `4445895`) and the old apple tree `omenapuu_vanha`
+(`9e4e328`), and the house gardens of `PARCEL-13` plant them ([`parcels.md`
+21.35](parcels.md#2135-as-built-round-v41c)). The forest's models, shaders, impostors, ranges and
+products are unchanged (the product goldens pass unedited; the stream layer's command digest
+moved only by the mesh numbering: the bush buckets grew from 21 to 24, so the rocks', the
+impostor's and the hedge runs' mesh indices are 9 higher, and with the bush count set back to 21
+the scripted sequence gives the old digest).
 
 **Converter.** `tools/prepare_garden_models.py <models root> <member>...` checks each member's
 `export/` against the contract and refuses a breach with its clause: two material slots named
@@ -1366,16 +1371,24 @@ it, and alpha is corrected per cell (`bake_tree_impostors.correct_filtered`, the
 on cells of at most 256 texels) until the cell's bilinear-filtered coverage at the cutoff equals
 its mip-0 coverage; texels no cell owns stay clear with flooded colour. On the fixture the
 coverage holds within 0.5 % down to 4 px cells and no colour crosses a cell. The same input gives
-the same bytes. `garden.json` lists members in the order they were first converted and the
-converter only appends, so a member's bush variant never moves. `tools/garden_fixture.py` writes
+the same bytes, whatever order the members are named in. **Fixed slots** (round V41c): a member's
+slot is its place in the converter's `FAMILIES`, the one statement of the order (`punaherukka`,
+`punaherukka_nuori`, `omenapuu_vanha`, `omenapuu_kalteva`, `omenapuu_nuori`; a new member is
+appended there, never reordered or dropped). `garden.json` lists every slot up to the last member
+imported; a member not imported yet holds its slot as `{"name", "family", "reserved": true}` with
+no files, and its import later fills that slot. So a member's bush variant is
+`GARDEN_FIRST_VARIANT` plus its slot whenever it arrives, and no stored pin or saved plant moves; a
+`garden.json` out of that order is refused. One member of a two-member family converts alone
+(the fixture's `testi_puu` before `testi_pensas`, the currant before its young form). `tools/garden_fixture.py` writes
 the synthetic family (`testi_pensas`, a 1.2 m shrub of three tiers, and `testi_puu`, a 5 m tree of
 four, each tier's cards a flat colour of their own) that `tools/test_prepare_garden_models.py`
 and the Godot test read from `godot/tests/fixtures/garden/`.
 
 **Catalogue.** Garden members are bush variants from 21 (`GARDEN_FIRST_VARIANT`), after the
-flowers, in `garden.json`'s order: `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
-(with each member's clearance and spacing from its sidecar's `stem` and `crown`) and the bush
-variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
+flowers, in `garden.json`'s slot order (since round V41c: 21 `punaherukka`, 22 `punaherukka_nuori`
+reserved, 23 `omenapuu_vanha`; stored pins one more; `VARIANT_COUNTS[2]` 24): `TreeSpecies.GARDEN_MEMBERS`, `edits.rs` `GARDEN_MEMBERS`
+(with each member's clearance and spacing from its sidecar's `stem` and `crown`, and a reserved
+slot marked) and the bush variant count mirror it, and `garden_plant_test.gd` and `garden_members_mirror_garden_json`
 check they agree. Each member's tiers are merged into one mesh of two surfaces (opaque, cutout),
 each vertex carrying `(tier, takes over at, hands over at, 0)` in `CUSTOM0`; its three near
 slots are `[merged, last tier alone, merged]`. A tier takes over at `703.7 h / switch_px`
@@ -1383,6 +1396,30 @@ metres (1080p, 75 degrees, `h` the member's height) and dissolves over `[d, 1.2 
 tier is drawn to `min(703.7 h / 2, 420) / 1.2` and dissolves to that distance times 1.2, which
 is the member's batch range (never past `BUSH_RANGE_M`, the fine tier's 420 m). For the 5 m
 fixture tree: 23.5, 70.4 and 293.2 m, gone at 420 m; for the 1.2 m shrub 5.6 and 16.9 m.
+
+**Members as imported** (round V41c, from the sidecars and the converted files, every file
+checked against its sidecar's hash, zero refusals; a second conversion, the members named in the
+other order, gave the same 29 files byte for byte):
+
+| Member (slot) | Height | Crown | Stems | Triangles a tier | Takes over at | Reach / last drawn | Merged mesh |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `punaherukka` (0, shrub) | 1.341 m | 1.416 x 1.501 m from 0.26 m | 14 of 0.0106 m, spread 0.106 m | 1,490 / 398 / 24 | 6.29, 18.87 m (150, 50 px) | 22.65 m / 420 m | 3,131 vertices, 1,912 triangles, about 187 kB |
+| `punaherukka_nuori` (1) | reserved | | | | | | none |
+| `omenapuu_vanha` (2, tree) | 4.312 m | 5.234 x 5.324 m from 1.18 m | 1 of 0.225 m, spread 0.226 m | 3,446 / 1,004 / 246 / 24 | 20.23, 60.68, 252.84 m (150, 50, 12 px) | 303.41 m / 420 m | 7,140 vertices, 4,720 triangles, about 428 kB |
+
+The last tier of each hands over at 350 m and is last drawn at 420 m, the fine tier's end (round
+V41b's far tier is not built: an apple tree past 420 m is not drawn). Both cut at 0.5. The
+currant's cutout atlas holds 14 cells (8 leaf, 6 fruit strigs, the far cell at [768, 256, 256,
+256], coverage 0.209, kept within 0.004 of it down to mip 6); the apple tree's 9 cutout cells
+(leaves, branch clusters, a sprout, fruit, two far cells `far_dome` and `far_top`) and its
+opaque `apple_red` cell (the apples on `LOD0`, 32 as geometry; 26 in cells on `LOD1`). Maps as
+imported, per family: the cutout albedo DDS 1024 RGBA8 with mips 5.33 MiB, cutout normal (BC5)
+1.33 MiB, cutout ORM 0.67 MiB; the opaque albedo, normal and ORM at 512 for the currant
+(0.67 MiB) and at 1024 for the apple tree (2.67 MiB): 8.0 MiB and 10.0 MiB, V41a's estimate.
+Imports (`TOOLS-15`): the GLBs as scenes and the PNGs as VRAM-compressed textures, each with its
+`.import` (both loaded with `load`); the DDS by Godot's DDS loader with its `.uid`, as the
+forest's foliage; `garden.json` read with `FileAccess` as `trees.json` is, a JSON resource the
+export packs as it stands. No script reads a raw `res://` file that is not exported.
 
 **Shaders.** `garden_plant_opaque.gdshader` and `garden_plant_cutout.gdshader` share
 `garden_plant.gdshaderinc`. Each plant picks its tier from its own distance to the main camera:
@@ -1411,7 +1448,11 @@ and products are as before. Coarse patches draw no garden plant.
 **Brush and occupancy.** A garden member is `PlantClass::Garden` (last among the classes, since a
 class's ordinal salts the generator's proposals): its spacing to its own class is half its crown's
 wider width, and its authored site clears its stems' disc (spread plus one stem radius) with the
-yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets.
+yard shrubs' relief of 1 m. A brush preset per imported member follows the existing presets:
+26 the red currant, 27 the old apple tree (scale 0.90 to 1.10, accept 0.15 and 0.36), not yet in
+the vegetation tool's menu (its options need their baked pictures). A reserved slot names no
+member (`garden_member` is `None` for it): nothing plants it, and its meshes have no surface, so
+it draws nothing and costs no draw.
 
 **Cost (counts, round V41a).** A near patch draws two draws per member present (one MultiMesh,
 two surfaces), the same again in the shadow pass where it casts. Every tier's vertices are

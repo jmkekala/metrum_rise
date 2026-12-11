@@ -68,13 +68,42 @@ pub struct GardenMember {
     pub clear_radius_m: f32,
     /// The least distance between two plants of the member: half its crown's wider width, metres.
     pub spacing_m: f32,
+    /// A slot held for a member not imported yet (`garden.json`'s reserved entry): its room is
+    /// zero, nothing plants it and the renderer draws nothing for it.
+    pub reserved: bool,
 }
 
-/// The garden members in `garden.json`'s order, which only ever grows at its end so no stored
-/// pin moves. Mirrors `TreeSpecies.GARDEN_MEMBERS` and the converter's list; the
-/// `garden_members_mirror_garden_json` test checks them. Empty until the first member's export
-/// is complete in the models repository.
-pub const GARDEN_MEMBERS: &[GardenMember] = &[];
+/// The garden members in `garden.json`'s order: the converter's fixed slot order (`FAMILIES` in
+/// `tools/prepare_garden_models.py`: `punaherukka`, `punaherukka_nuori`, `omenapuu_vanha`,
+/// `omenapuu_kalteva`, `omenapuu_nuori`) up to the last member imported, a member not imported
+/// yet holding its slot reserved, so a member's bush variant is `GARDEN_FIRST_VARIANT` plus its
+/// slot whenever it arrives and no stored pin or saved plant moves. Mirrors
+/// `TreeSpecies.GARDEN_MEMBERS` and the converter's list; the `garden_members_mirror_garden_json`
+/// test checks them. Importing a member is the converter's run, its row here made real (or
+/// appended) and its brush preset.
+pub const GARDEN_MEMBERS: &[GardenMember] = &[
+    // the mature red currant (round V41c): stems 0.0106 m, spread 0.1061 m; crown 1.4155 x 1.5009 m
+    GardenMember {
+        name: "punaherukka",
+        clear_radius_m: 0.1167,
+        spacing_m: 0.750_45,
+        reserved: false,
+    },
+    GardenMember {
+        name: "punaherukka_nuori",
+        clear_radius_m: 0.0,
+        spacing_m: 0.0,
+        reserved: true,
+    },
+    // the old apple tree (round V41c): one trunk of 0.2253 m, spread 0.2255 m; crown 5.2336 x
+    // 5.3239 m
+    GardenMember {
+        name: "omenapuu_vanha",
+        clear_radius_m: 0.4508,
+        spacing_m: 2.661_95,
+        reserved: false,
+    },
+];
 
 /// Mesh variants the renderer models for each species ordinal.
 ///
@@ -83,10 +112,21 @@ pub const GARDEN_MEMBERS: &[GardenMember] = &[];
 /// selects, the garden plants last. The simulation uses the counts to bound a pin.
 pub const VARIANT_COUNTS: [u8; 4] = [12, 12, GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8, 6];
 
-/// The garden member a biased bush pin names, if any.
+/// The imported garden member a biased bush pin names, if any (a reserved slot names none).
 pub fn garden_member(species: u8, variant: u8) -> Option<&'static GardenMember> {
     let index = (variant & !FIXED_LOOK).checked_sub(GARDEN_FIRST_VARIANT + 1)?;
-    (species == 2).then(|| GARDEN_MEMBERS.get(usize::from(index))).flatten()
+    (species == 2)
+        .then(|| GARDEN_MEMBERS.get(usize::from(index)))
+        .flatten()
+        .filter(|member| !member.reserved)
+}
+
+/// The biased bush pin of the garden member `name` and the member, when it is imported. O(members).
+pub fn garden_variant(name: &str) -> Option<(u8, &'static GardenMember)> {
+    let index = GARDEN_MEMBERS
+        .iter()
+        .position(|member| member.name == name && !member.reserved)?;
+    Some((GARDEN_FIRST_VARIANT + 1 + index as u8, &GARDEN_MEMBERS[index]))
 }
 
 /// The tree kind represented by one canopy mesh variant.
@@ -448,6 +488,13 @@ mod garden_tests {
         assert_eq!(members.len(), GARDEN_MEMBERS.len());
         for (json, member) in members.iter().zip(GARDEN_MEMBERS) {
             assert_eq!(json["name"].as_str(), Some(member.name));
+            // a reserved slot holds a member not imported yet: no room, never planted
+            assert_eq!(json["reserved"].as_bool() == Some(true), member.reserved, "{}", member.name);
+            if member.reserved {
+                assert_eq!(garden_variant(member.name), None);
+                continue;
+            }
+            assert_eq!(garden_variant(member.name).map(|(_, m)| m), Some(member));
             let stem = &json["stem"];
             let clear = stem["spread_radius_m"].as_f64().unwrap() + stem["radius_m"].as_f64().unwrap();
             assert!((f64::from(member.clear_radius_m) - clear).abs() < 1e-3, "{}", member.name);
@@ -457,5 +504,10 @@ mod garden_tests {
         }
         assert_eq!(VARIANT_COUNTS[2], GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8);
         assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT), None, "the last flower is no garden plant");
+        // the fixed slots (round V41c): the mature currant first, its young form reserved, the old
+        // apple tree third
+        let slots: Vec<&str> = GARDEN_MEMBERS.iter().map(|m| m.name).collect();
+        assert_eq!(slots, ["punaherukka", "punaherukka_nuori", "omenapuu_vanha"]);
+        assert_eq!(garden_member(2, GARDEN_FIRST_VARIANT + 2), None, "a reserved slot");
     }
 }
