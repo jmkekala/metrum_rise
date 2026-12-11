@@ -10913,6 +10913,12 @@ with the Street control (or Ctrl released), at a change of tool, control or valu
 load; an edit under them (a zoning step, an undo, a road edit) asks the hover again and cuts them
 again, or ends them when the place is refused.
 
+*As built (U3, 20.32 "As built: round U3"):* **on open land the tool reads the curb, not blocks.**
+The press's run there is the store's curb side, followed across cell lines and round road ends
+(the F3 and F6 passages above hold for closed blocks only); a ring's run starts half the ring past
+the press's edge. The Block click on open land zones the street side within 60.5 m of the
+pointer from node to node (F7's rule on that side); in a closed block it is F7's as before.
+
 ### 20.7 Keep empty; parks dropped
 
 **Keep empty** is a value of a line like a land use: no parcel fronts on it (in every copy it is
@@ -10997,7 +11003,7 @@ column is gone. F2: the raster's save (`parcel_paint_chunks`), `count_block`,
 previews (`preview_masks`), the brush radius and the three paint gestures in the scripts. F5: the
 brush (`brush.rs`) and its dead band, the brush's road land (`roads.rs`), block fill
 (`fill.rs`: its `block_at` had only the stroke as reader; the Block gesture's pick is
-`nodes/sim/paint/run.rs`, `block_at`, since F4), the stroke's band and its curb places
+`nodes/sim/paint/run.rs`, `block_at`, since F4; `BlockPick::at` since U3), the stroke's band and its curb places
 (`stroke.rs`; the drag's own are `run.rs`'s since F3), the paint session (`session.rs`) and its
 texel set (`change.rs`, `TexelSet`), the park and the paint values (`value.rs`: the raster holds
 a land use or none, `RASTER_CODES`; the colours are read by line value), the palette's preview
@@ -16580,6 +16586,116 @@ touched block of large land draws its keep-empty curb there.
 U1_OUT=$ARTIFACTS/u2c/rec U1_TOWNS="cut2=...;stall=..." PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads \
   $TEST_BINARY --ignored --exact nodes::sim::game_cli::tests::zoned_record::zoned_blocks_record --nocapture
 ```
+
+**As built: round U3 (2026-12-11).** The zoning tool on the curb: on open land the run, the
+hover, the drag, the snaps, the Block click, `wins` and `hides` and `zone_stretch` read the
+store's curb (and the book's entries), never the store's blocks of large land, so nothing of the
+tool ends or changes at a world cell's line. Closed blocks are read as before. No rule of the
+maker, the window, the book's entries, the cut or the save changes; `SAVE_VERSION` untouched.
+
+*The curb's street sides* (`blocks/open_curb.rs`, new). `BlockStore::open_streets_in` lists the
+street edges of the curb of the cells an area touches, ends in the run's order (land on the
+left); `open_street_near` the nearest within a reach (exact squared distance; on a tie the first
+by cell, stretch and edge); `open_side` follows a street edge's side both ways along the curb,
+edge by edge, through a road end's cap edges (land edges whose sections are all caps) and across a
+cell's line by the stretch the curb runs on into (`runs_on_into`, the stretches of the cells
+holding the stretch's end), until a curb return, a land edge that is no cap or the curb's end; a
+side that comes back to its first edge is a ring. The side keeps where it crossed a cap, so it
+parts into the street sides between road ends (`OpenSide::pieces`).
+
+*The tool's paths, before and now.*
+
+| Path | Before (U2c) | Now | Bound |
+| --- | --- | --- | --- |
+| The press's and the hover's run (`run.rs`, `Run::pick`) | The nearest street edge of the store's blocks within 50 m, closed or of large land; the side followed block to block across cell lines (2 mm seam, 20 mm since CL2) and round a road end (`round_road_end`) | The nearest of the closed blocks' street edges and the curb's (`open_street_near`, the same 50 m; a tie goes to the closed block); on open land the run is the curb side (`Run::of_open`), one piece per street side between road ends, no block (`RunPiece::block` is `None`); a ring's run starts half the ring past the press's edge (`round_from`) | `O(c + E)` for the at most four cells of the reach and their `E` curb edges, then `O(e + x s)` for the side's `e` edges and the stretches `s` of the cells at its `x` crossings of a cell line (at most 65,536 edges) |
+| A drag's move and its snaps (`drag.rs`) | On the press's run | Unchanged: on the press's run; the snaps read the entries meeting the run's area | No read of the store |
+| The Block click, its hover and press (`run.rs`, `BlockPick`) | The store block holding the point (closed or of large land) and F7's rule on its outline (`block_fill`) | The closed block holding the point as before; else the street side within 60.5 m (`APRON_DEPTH_MM`) of the point, between its nodes (junctions and road ends): F7's rule on that one side (`run_fill`: the unzoned run at the nearest place up to zoned frontage, refused on zoned frontage; erase clears every run not kept empty), matched by `match_run` | As the run's, plus the side's match: `O(e + L)` for the lines `L` of the cells the side's box touches |
+| `zone_stretch` (the stage tool's `zone` op, the tests' `zone`) | The store block holding `from` (closed or large); the stretch ended at the block's end | The closed block holding `from` as before (`None` when it has no stretch there); else the nearest street within 60.5 m, the stretch on its whole run | As the run's |
+| `wins` and `hides` (`book/lines.rs`, a line step's check) | The store's blocks the line's cells hold, matched (`match_block`) | Closed blocks as before (`blocks_near` keeps closed blocks only); open land's street sides whose edges meet the line's box grown by `T` (`sides_near`), each piece between road ends matched by `match_run` | `O(c + E)` for the cells of the grown box, then each side's edges and lines |
+| Empty-stretch words (`drag.rs`) | The store blocks along the stretch | Closed blocks along it (`StretchKeys`); open land by the open entries meeting the lines' area: the book's at the release, the press's copy (`RestCut::open_boxes`) in the preview | `O(log B)` per entry listed |
+| The release's check that the land stood (`drag.rs`) | Every copied store block equal to the store's | The copied closed blocks; the store's update count covers the rest (as U2c) | |
+| The press's copy (`rest.rs`, `RestCopy::of`) | `None` without a store block meeting the area | Any area of extent; its box the area joined with the blocks it meets; U2c's bound and debug asserts unchanged (the window reads no cell outside the copy; every touched block's chunk copied) | U2c's |
+
+*What the hover shows* (`hover.rs`). Street: the run a press there takes, on open land the curb side
+(its pieces between road ends) under the pointer; the parcel under the pointer (the book's entry
+holding it, else a built parcel) with its land use and "free" or "built", and the reason a zoned
+free parcel stays empty. Block: the lines the click writes, or the refusal's words alone ("The
+nearest curb is zoned already ..."; no lines) when the nearest place is zoned, and nothing beyond
+60.5 m of a street on open land. On zoned open land the hover outlines the parcel, not the zoned
+block (`Hover::block` holds the click's lines only); on unzoned open land it draws no block
+outline. Over zoned curb with no parcel of its land use the words of round F6, read off the open
+entry meeting the place.
+
+*The Block click on open land* (decision 6). The street side under the pointer from node to node
+(a junction's curb return or a road end), across every cell line on it: hover equals click,
+preview equals commit (the press takes the hover's cut over as F8 built it), one undo step. A
+closed block is as before.
+
+*Readers of the store's blocks of large land left for U4* (a search of `nodes/` and `parcels/`
+for `blocks_in_chunk`, `store().block`, `road_blocks` and `BlockLand`; none on a tool path that
+asks for a run, a side, a click or parcels):
+
+| File, function | What for |
+| --- | --- |
+| `render/paint_mask.rs`, `kept_blocks` and the chunk's curb lines (`chunk_curbs`), `outline_box` | Keep-empty curb lines on large land: a store block with no entry is matched and its keep-empty pieces drawn |
+| `render/paint_mask/rest.rs`, `RestCopy::of_bounded` and `RestPlan::cut` | The preview's copy of the store blocks the area meets, for the same keep-empty pieces (the mirror of `kept_blocks`) |
+| `book.rs`, `restore_saved`'s check, `check_free` (test builds), `cut_loaded` and `after_update` | The store's blocks by key against the book's; closed blocks filtered by `BlockLand::Closed` |
+| `frontage/matching.rs`, `blocks_of_line` | The store's chunk lists of a line's cells; its callers keep closed blocks only (`book/lines.rs` `blocks_near`, `cut_loaded`) |
+| `book/open.rs`, `Land::blocks_in_chunk`, `Land::block` | Closed blocks only, by `BlockLand::Closed` |
+| `blocks/store.rs`, `across_cap` | No game reader since `round_road_end` went (the curb walk crosses caps); its tests |
+| `game_cli/query/parcels.rs` `--all-blocks`, `game_cli/stage/parcels.rs` (the book row's chunks) | Agent tools: closed store blocks and the open entries; every store block's chunk for `curb_chunks` |
+| `vegetation_api/paint_record.rs` and the growth, plot and save tests' block points (`parcel_slot/tests.rs`, `growth_tests.rs`, `save/parcels/tests.rs`) | Records and tests that click a point inside every store block; on large land such a point zones the street side within 60.5 m, or nothing |
+| The store's own tests (`blocks/tests/`) | The store's blocks of large land |
+
+*Moved expectations* (each by its test file):
+
+| Test | Was | Now | Cause |
+| --- | --- | --- | --- |
+| `paint/drag/tests.rs`, `the_press_takes_the_run_of_the_nearest_street_edge` | Across the cell lines the run was the sides of four blocks of large land; the zoned land read at x = -30 and 30 m | One piece, no block, across x = 0 and z = 0; the land read at x = -10 and 10 m | The run is the curb's side; the grid's outer curb is a ring, whose run now starts half the ring past the press's edge, so the stretch from x = -20 to 20 m runs the short way (it ran the long way round from the ring's start at a cell line) |
+| `core/scenario/parcel_road_cases/take_cost.rs`, `PRODUCTS` | `4ee70169e79e8eee`, `5ea78fcca9fc2857`, `4281fbd48cd11e70` | `9f94bd6344b5ba4a`, `602ce9fcaeed6e40`, `1d2e3c32c64f53c2` (the two undos still alike) | The painted town's Block click at (-180, -100) on large land zones the street side there, not the cell's whole block of large land |
+| `core/scenario/parcel_life_cases.rs`, the pack change | A cleared parcel's land free or built again on a built parcel | Also built again by a cell lot's house (`lot_regrown`) | The mixed town's four Block clicks zone the west street's four sides, not the blocks of large land whole; the day grows otherwise, and the cleared parcel (-245 to -205, -225 to -205) is built again by the house of cell lot 4 |
+| `paint/drag/empty_tests.rs`, `face_tests.rs`, `fill_tests.rs` | | | Types only: `Hover::block` without the block's key, `RunPiece::block` an `Option` |
+
+The new tests (`paint/drag/curb_tests.rs`): a drag and a hover across x = 0 on the open town (the
+same run at seven points from x = -40 to 40 m, one line, preview equal to the commit, `stray` 0);
+the Block click on open land (the north side from the west road end to the junction, across x =
+-512 and 0 m, hover lines equal to the click's, one undo step, a second click refused with no
+lines, erase clearing the side, the south side from road end to road end); the curb read beside 1,
+4 and 16 zoned streets 3 km away (cells 1, street edges near 2, the side's cells 4 and edges 4,
+the run 800 m, at all three); the same gestures on one worker and eight and after a save and a
+load, bit for bit.
+
+*The stage play* (`metrum-game scene`, the same spec on the U2c and U3 binaries). On a copy of
+the town of 2026-12-11: Street hovers at six points from x = 3040 to 3110 m on its east-west
+street (z = -8932 m) give one run, 217.426 m in 2 sides between road ends, at every point (217.418
+m in 4 sides before: the sides cut at x = 3072); a Block click at (3060, -8940) writes one line of
+108.9 m, 5 parcels, and the parcel under the pointer at x = 3020, 3045, 3068, 3076 and 3100 m is
+houses (none at 3130 m, past the node); before, 2 lines of 173.3 m, 7 parcels, houses to x = 3076
+m and none at 3100 m. The drag of 80 m across x = 3072 writes one line, "3 parcels on 80 m" both
+(79.978 m against 79.974 m: places on the joined curb), the erase 24 m with one snap both, the
+undos and the redo give the same books, `stray` 0 after every step. On a copy of the older town,
+a closed block's hovers, Block click, erase click, undos and redo: all nine rows equal before and
+after.
+
+*Cost, by counts and by reading* (no timed row). A press and a hover's pick read the curb of at
+most four cells (the 50 m reach's box) and the side they take (its edges and, at each cell
+crossing, the stretches of the two to four cells there); a drag's move reads no store. Nothing is
+added per tick, per frame or to growth's scan: the hover asks the core at most once a frame, and
+on open land it builds the side's vectors where it built a block's run (the same order of
+allocation, per hover query, not per frame). A line step's `wins` and `hides` read the sides near
+the line (their edges and their lines). Owed at the landing: the level R session for edit paths,
+a hover sweep and a Block click's hover on open land on the town of 2026-12-11 and the benchmark
+city (the press, a hover move and a drag move timed against U2c).
+
+*Decided for review.* (1) A tie between a closed block's street edge and open land's goes to the
+closed block. (2) The Block click on open land reaches 60.5 m (`APRON_DEPTH_MM`, the depth of
+large land's zoned reach) from the street; beyond it nothing. (3) The Block click zones the
+street side between its nodes; the Street drag's run still goes on round a road end (F6). (4) A
+ring's run starts half the ring past the press's edge, so no stretch goes the long way round from
+a fixed start. (5) `zone_stretch` on open land takes the nearest street within 60.5 m of `from`
+(the stage tool's `zone` no longer stops at a cell line). (6) On open land the words for a whole
+side stay F7's ("the whole block", "this block's curb"): new words for a street side are owed to
+the user's choice.
 
 **Design: the corner parcel (round CN1, for round U5; 2026-12-11).** Analysis and design; no
 game source is changed. The user played the switch and reported the corner parcel at a

@@ -30,19 +30,21 @@
 //! gesture whose blocks or lines changed under it (a road edit, an undo or a load while the
 //! pointer was down) writes nothing ([`CHANGED`]).
 
-use super::run::{Run, block_at, frontage_parts, snap};
+use super::run::{BlockPick, Run, frontage_parts, snap};
 use super::words;
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::render::paint_mask::rest::{RestCopy, RestPlan, block_box, line_box};
-use crate::simulation::parcels::book::{
-    EmptyStretch, FreeBlock, ParcelBook, block_fill, empty_stretch,
+use crate::nodes::sim::render::paint_mask::rest::{
+    RestCopy, RestCut, RestPlan, boxes_meet, line_box,
 };
-use crate::simulation::parcels::frontage::{Cut, LineValue, MatchCounters, NoParcels};
+use crate::simulation::parcels::blocks::BlockLand;
+use crate::simulation::parcels::book::{EmptyStretch, FreeBlock, ParcelBook, empty_stretch};
+use crate::simulation::parcels::frontage::{Cut, LineValue, NoParcels};
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[cfg(test)]
+mod curb_tests;
 #[cfg(test)]
 mod empty_tests;
 #[cfg(test)]
@@ -226,11 +228,12 @@ impl ZoningDrag {
                 })
             }
             DragControl::Block => {
-                let (_, block) = block_at(store, &world, at)?;
-                let fill = block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
-                // a refused click copies its block alone: nothing is cut, the release checks it
+                let pick = BlockPick::at(store, &world, at)?;
+                let fill = pick.fill(book.lines(), value, at);
+                // a refused click copies its block (or its side) alone: nothing is cut, the
+                // release checks it
                 let area = lines_area(fill.lines.iter().map(Vec::as_slice))
-                    .or_else(|| fill.zoned.then(|| block_box(block)))?;
+                    .or_else(|| if fill.zoned { pick.area() } else { None })?;
                 let copy = RestCopy::of(book, area)?;
                 Some(Press {
                     control,
@@ -395,17 +398,18 @@ impl ZoningDrag {
         )
     }
 
-    /// The store keys of the blocks whose sides the stretch zones, ascending: the run's pieces
-    /// that share a length with it. Empty for the Block control, a value that is no land use or
-    /// a stretch without length. What the preview's job reads its reason from
-    /// ([`preview_empty`]). `O(s log s)` for the run's `s` sides.
-    pub(crate) fn stretch_blocks(&self) -> Vec<u64> {
+    /// The blocks whose sides the stretch zones ([`StretchKeys`]): the closed blocks of the
+    /// run's pieces that share a length with it, and whether it lies on open land. Empty for the
+    /// Block control, a value that is no land use or a stretch without length. What the
+    /// preview's job reads its reason from ([`preview_empty`]). `O(s log s)` for the run's `s`
+    /// sides.
+    pub(crate) fn stretch_blocks(&self) -> StretchKeys {
         let Some(g) = &self.gesture else {
-            return Vec::new();
+            return StretchKeys::default();
         };
         match (&g.run, g.value.land_use()) {
-            (Some(run), Some(_)) => run.blocks_along(g.stretch.0, g.stretch.1),
-            _ => Vec::new(),
+            (Some(run), Some(_)) => StretchKeys::along(run, g.stretch),
+            _ => StretchKeys::default(),
         }
     }
 
@@ -495,8 +499,17 @@ impl ZoningDrag {
         // why a land use's stretch gave no parcel, from the cache's entries of the blocks it zones
         let empty = match (&g.run, g.value.land_use()) {
             (Some(run), Some(u)) if outcome.0 > 0 && !click && self.gave == 0 => {
-                let keys = run.blocks_along(g.stretch.0, g.stretch.1);
                 let book = &core.parcels;
+                let mut keys = StretchKeys::along(run, g.stretch).closed;
+                // on open land the open entries whose boxes meet the lines' area
+                if run.pieces.iter().any(|p| p.block.is_none())
+                    && let Some(area) = lines_area(g.lines.iter().map(|(_, l)| l.as_slice()))
+                {
+                    keys.extend((book.entries_meeting(area).into_iter())
+                        .filter(|&k| book.free_block(k).is_some_and(|e| e.open)));
+                }
+                keys.sort_unstable();
+                keys.dedup();
                 let why = empty_stretch(keys.iter().filter_map(|&k| book.free_block(k)), u);
                 log_failed(why, &g.name, &keys);
                 Some(words::no_parcel_words(why, u))
@@ -569,22 +582,57 @@ pub(crate) fn fronting<'a>(
         .map(|(i, _)| i)
 }
 
+/// The blocks a Street drag's stretch zones, for why it gives no parcel (round F6): the closed
+/// blocks of the run's pieces along it, and whether it lies on open land, where the zoned blocks
+/// it zones are the open entries whose boxes meet its lines' area (round U3).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StretchKeys {
+    /// The closed blocks' store keys, ascending.
+    pub(crate) closed: Vec<u64>,
+    /// Whether the stretch runs on open land.
+    pub(crate) open: bool,
+}
+
+impl StretchKeys {
+    // The keys of the stretch `(lo, hi)` along `run`, empty for a stretch with no length.
+    fn along(run: &Run, (lo, hi): (i64, i64)) -> StretchKeys {
+        if lo >= hi {
+            return StretchKeys::default();
+        }
+        StretchKeys {
+            closed: run.blocks_along(lo, hi),
+            open: (run.pieces.iter()).any(|p| p.block.is_none() && p.from < hi && lo < p.to),
+        }
+    }
+}
+
 /// Why a Street drag's stretch gives no parcel, read off its preview's cut (round F6), off the
-/// core: `None` when the preview's lines front a free parcel of their land use in `entries` (the
-/// touched blocks as the release will cut them) or `keys` is empty ([`ZoningDrag::stretch_blocks`]
-/// at the preview's start); else [`empty_stretch`] of the entries of `keys`. No cut is made:
+/// core: `None` when the preview's lines front a free parcel of their land use in the cut's
+/// entries (the touched blocks as the release will cut them) or `keys` holds nothing
+/// ([`ZoningDrag::stretch_blocks`] at the preview's start); else [`empty_stretch`] of the
+/// entries of the closed keys and, on open land, of the open entries the cut made or kept whose
+/// boxes meet the lines' area (as the release reads them, `entries_meeting`). No cut is made:
 /// the preview's is read. `O(k P (v + p l))` for the `k` touched blocks.
 pub(crate) fn preview_empty(
     lines: &[(LineValue, Vec<Point>)],
-    keys: &[u64],
-    entries: &BTreeMap<u64, Option<FreeBlock>>,
+    keys: &StretchKeys,
+    cut: &RestCut,
 ) -> Option<EmptyStretch> {
     let land_use = lines.first()?.0.land_use()?;
-    if keys.is_empty() || (entries.values().flatten()).any(|e| fronting(e, lines).next().is_some())
+    let entries = &cut.entries;
+    if (keys.closed.is_empty() && !keys.open)
+        || (entries.values().flatten()).any(|e| fronting(e, lines).next().is_some())
     {
         return None;
     }
-    let zoned = keys.iter().filter_map(|k| entries.get(k)?.as_ref());
+    let area = lines_area(lines.iter().map(|(_, l)| l.as_slice()));
+    let open = (cut.open_boxes.iter())
+        .filter(|(_, b)| keys.open && area.is_some_and(|a| boxes_meet(**b, a)))
+        .map(|(k, _)| k);
+    let mut all: Vec<u64> = keys.closed.iter().chain(open).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    let zoned = all.iter().filter_map(|k| entries.get(k)?.as_ref());
     Some(empty_stretch(zoned, land_use))
 }
 
@@ -655,7 +703,9 @@ fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
     // count at the press, section 20.32 round U2b)
     let stands = book.counters().line_steps == g.line_steps
         && book.store().counters().updates == g.plan.store_updates()
-        && (g.plan.blocks().iter()).all(|(&key, block)| book.store().block(key) == Some(block));
+        && (g.plan.blocks().iter())
+            .filter(|(_, block)| block.land == BlockLand::Closed)
+            .all(|(&key, block)| book.store().block(key) == Some(block));
     if !stands {
         return (0, Some(CHANGED));
     }

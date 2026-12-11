@@ -15,7 +15,7 @@ use super::*;
 use crate::nodes::sim::undo::UndoOutcome;
 use crate::simulation::parcels::book::block_lines;
 use crate::simulation::parcels::book::tests::{block_at as key_at, check, grid_city, zone};
-use crate::simulation::parcels::frontage::{FrontageLine, Zoned, match_block};
+use crate::simulation::parcels::frontage::{FrontageLine, MatchCounters, Zoned, match_block};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::types::Block;
 
@@ -49,7 +49,7 @@ fn click(core: &mut SimCore, value: LineValue, (x, z): (f64, f64)) -> Clicked {
     let lines: Vec<Vec<Point>> = drag.lines().iter().map(|(_, l)| l.clone()).collect();
     // F7-2: the hover draws what the click writes, and says why it writes nothing
     assert_eq!(
-        hover.block.as_ref().map(|(_, l)| l),
+        hover.block.as_ref(),
         Some(&lines),
         "the hover's lines at ({x}, {z})"
     );
@@ -122,7 +122,7 @@ fn an_empty_block_is_zoned_whole_as_before() {
     assert_eq!(today.len(), 4, "four sides");
     for at in [(0.0, -40.0), (40.0, 0.0), (-20.0, 30.0)] {
         let hover = Hover::at(&core.parcels, DragControl::Block, SHOPS, mm(at.0, at.1));
-        assert_eq!(hover.block.map(|(_, l)| l), Some(today.clone()), "{at:?}");
+        assert_eq!(hover.block, Some(today.clone()), "{at:?}");
     }
     let clicked = click(&mut core, SHOPS, (0.0, -40.0));
     assert_eq!(clicked.lines, today);

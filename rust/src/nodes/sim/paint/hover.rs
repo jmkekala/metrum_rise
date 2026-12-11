@@ -4,10 +4,19 @@
 //! drag in progress, what a press at the pointer would take and the parcel under it.
 //!
 //! **One pick.** The Street control's run is [`Run::pick`], the routine the press calls; the Block
-//! control's block is [`block_at`] and its lines [`block_fill`] with the chosen value at the
-//! pointer (round F7: the unzoned run of curb there, none when that curb is zoned), what the
-//! Block press copies and its release writes. So the hover draws what the press takes, by
-//! construction.
+//! control's pick is [`BlockPick::at`] and its lines [`BlockPick::fill`] with the chosen value at
+//! the pointer (round F7: the unzoned run of curb there, none when that curb is zoned; on open
+//! land the street side under the pointer from node to node, round U3), what the Block press
+//! copies and its release writes. So the hover draws what the press takes, by construction.
+//!
+//! **What the hover shows** (`docs/parcels.md` 20.32, round U3). The Street control: the run a
+//! press takes (a closed block's side, or open land's street side from node to node across cell
+//! lines), else nothing. The Block control: the lines its click writes (a closed block's unzoned
+//! run, or the open side's unzoned interval at the pointer), none with the words of a zoned
+//! place, or nothing. Both: the parcel under the pointer, closed or open (the book's
+//! `block_at`: its closed block or zoned block of open land, then the built parcels), and with
+//! no parcel there the words for zoned frontage with no parcel. No block outline is drawn: on
+//! open land there is none to see.
 //!
 //! **Read under a try-lock.** The bridge asks once a frame at most, with the core taken only when
 //! it is free (`docs/debug.md`, Busy Core): a held core or a road commit's job holding the book
@@ -24,16 +33,14 @@
 
 use super::DragControl;
 use super::drag::{fronting, lines_area};
-use super::run::{Run, block_at};
+use super::run::{BlockPick, Run};
 use super::words;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::paint_mask::OutlineLook;
 use crate::nodes::sim::render::paint_mask::rest::RestCopy;
 use crate::simulation::parcels::blocks::BlockLand;
-use crate::simulation::parcels::book::{
-    EmptyStretch, FreeBlock, ParcelBook, block_fill, empty_stretch,
-};
-use crate::simulation::parcels::frontage::{LINE_TOLERANCE_MM, LineValue, MatchCounters};
+use crate::simulation::parcels::book::{EmptyStretch, FreeBlock, ParcelBook, empty_stretch};
+use crate::simulation::parcels::frontage::{LINE_TOLERANCE_MM, LineValue};
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
@@ -54,9 +61,10 @@ pub(crate) struct HoverParcel {
 pub(crate) struct Hover {
     /// The Street control's run a press here takes.
     pub(crate) run: Option<Run>,
-    /// The Block control's block (its store key) and the lines its click writes: none when the
-    /// curb nearest the pointer is zoned ([`Hover::refusal`]).
-    pub(crate) block: Option<(u64, Vec<Vec<Point>>)>,
+    /// The lines the Block control's click writes when it takes something here (a closed block,
+    /// or open land's street side): none when the curb nearest the pointer is zoned
+    /// ([`Hover::refusal`]).
+    pub(crate) block: Option<Vec<Vec<Point>>>,
     /// Why the Block control's click here writes nothing (round F7: [`words::BLOCK_ZONED`]).
     pub(crate) refusal: Option<&'static str>,
     /// The parcel under the pointer.
@@ -69,21 +77,19 @@ pub(crate) struct Hover {
 
 impl Hover {
     /// The hover of `control` with `value` at `at` (world millimetres) on the core's book, which
-    /// must not be held by a road commit's job. `O(c log B + k n)` for the run's pick among the
-    /// `k` blocks within 50 m of `n` vertices (the Block control: the blocks of `at`'s world cell,
-    /// one match and `block_fill`'s `O(n + k + s log s)`), then `O(k' (log B + n) + P v)` for the
-    /// parcel among the blocks of `at`'s cell.
+    /// must not be held by a road commit's job. [`Run::pick`]'s cost (the Block control:
+    /// [`BlockPick::at`]'s, one match and the fill's `O(n + k + s log s)`), then `O(k' (log B +
+    /// n) + P v)` for the parcel among the blocks of `at`'s cell.
     pub(crate) fn at(book: &ParcelBook, control: DragControl, value: LineValue, at: Point) -> Hover {
         let (store, world) = (book.store(), *book.world());
         let mut refusal = None;
         let (run, block) = match control {
             DragControl::Street => (Run::pick(store, &world, at), None),
             DragControl::Block => {
-                let block = block_at(store, &world, at).map(|(key, block)| {
-                    let fill =
-                        block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
+                let block = BlockPick::at(store, &world, at).map(|pick| {
+                    let fill = pick.fill(book.lines(), value, at);
                     refusal = fill.zoned.then_some(words::BLOCK_ZONED);
-                    (key, fill.lines)
+                    fill.lines
                 });
                 (None, block)
             }
@@ -114,7 +120,7 @@ impl Hover {
         if let Some(run) = self.run.as_ref().filter(|r| r.length > 0) {
             out.push((run.stretch(0, run.length), OutlineLook::Hover));
         }
-        if let Some((_, lines)) = &self.block {
+        if let Some(lines) = &self.block {
             out.extend(lines.iter().map(|l| (l.clone(), OutlineLook::Hover)));
         }
         if let Some(parcel) = &self.parcel {
@@ -148,7 +154,7 @@ impl Hover {
     /// block. `O(points)`.
     pub(crate) fn click_lines(&self, value: LineValue) -> Vec<(LineValue, Vec<Point>)> {
         (self.block.iter())
-            .flat_map(|(_, lines)| lines.iter().map(|l| (value, l.clone())))
+            .flat_map(|lines| lines.iter().map(|l| (value, l.clone())))
             .collect()
     }
 }
@@ -208,7 +214,7 @@ pub(crate) fn ask_preview(
     book: &ParcelBook,
     standing: Option<u64>,
 ) -> PreviewAsk {
-    let points = hover.block.as_ref().map_or(&[][..], |(_, lines)| lines.as_slice());
+    let points = hover.block.as_ref().map_or(&[][..], |lines| lines.as_slice());
     if points.is_empty() {
         return PreviewAsk::End;
     }
@@ -252,9 +258,9 @@ pub(crate) fn takes_over(
 fn empty_frontage(book: &ParcelBook, run: &Run, at: Point) -> Option<(LandUse, EmptyStretch)> {
     let place = run.place_of(at);
     let (piece, along) = run.side_at(place)?;
-    let closed = (book.store().block(piece.block)).is_some_and(|b| b.land == BlockLand::Closed);
-    if closed {
-        let entry = book.free_block(piece.block)?;
+    // a run's pieces name closed blocks only (round U3)
+    if let Some(key) = piece.block {
+        let entry = book.free_block(key)?;
         let zoned = (entry.zoning.sides.get(piece.side)?.iter())
             .find(|z| z.start <= along && along <= z.end)?;
         let line = [(

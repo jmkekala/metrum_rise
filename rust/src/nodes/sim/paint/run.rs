@@ -3,17 +3,20 @@
 //! The drag's run (`docs/parcels.md` section 20.6, round F3): the curb a press takes, the places
 //! along it, the stretch between two places and the ends a stretch snaps to.
 //!
-//! **The run.** A press takes the street edge nearest to it (exact squared distances) among the
-//! store's blocks whose boxes lie within [`PICK_REACH_MM`] of it, the first in ascending block
-//! key and outline order on a tie, and that edge's street side. The run is that side followed on
+//! **The run.** A press takes the street edge nearest to it (exact squared distances) within
+//! [`PICK_REACH_MM`] among the store's closed blocks whose boxes lie within that reach (the
+//! first in ascending block key and outline order on a tie) and open land's curb round it
+//! (`BlockStore::open_street_near`: the first by cell, stretch and edge); a tie between the two
+//! goes to the closed block. In a closed block the run is that edge's street side followed on
 //! both ways: through a dead end's cap (the outline goes on in a street edge of another side of
 //! the same block: section 3.9 breaks a side only there between two street edges) and across a
-//! cut of the land (a world cell's line or a hole cut: the outline goes on in a land edge, and
-//! another block's street side begins within [`JOIN_MM`] of the end, running the same way), and
-//! round a road end on large land (round F6: the side ends where large land's curb goes on over
-//! the road end's cap alone to the start of the road's other side). It stops at a curb return and
-//! at any other land edge (a road that stops being a street, a block's edge). A side that is a
-//! whole ring is a run of its own, from its first edge.
+//! cut of the land (a hole cut: the outline goes on in a land edge, and another closed block's
+//! street side begins within [`JOIN_MM`] of the end, running the same way). It stops at a curb
+//! return and at any other land edge. On open land (`docs/parcels.md` 20.32, round U3) the run is
+//! the street side of the curb itself (`BlockStore::open_side`): from node to node, across world
+//! cell lines (nothing of the run ends, pauses or changes at one) and round a road end's cap to
+//! the road's other side (round F6); no block of the store is read. A side that is a whole ring
+//! is a run of its own.
 //!
 //! **Places** along the run are millimetres from its start: each side's lengths as section 7.2
 //! measures them (`edge_starts`, `side_lengths`), the sides one after another. A point's place is
@@ -21,9 +24,15 @@
 //! a place's point is the nearest lattice point to its fraction of its edge, as the book's
 //! stretch line puts it (`book/lines.rs`, `side_points`).
 
-use crate::simulation::parcels::blocks::{BlockStore, RoadBlock, WorldFrame};
-use crate::simulation::parcels::frontage::{edge_starts, side_lengths};
-use crate::simulation::parcels::geom::{cmp_products, cross, dot, len2, sub};
+use crate::simulation::parcels::blocks::{
+    APRON_DEPTH_MM, BlockLand, BlockStore, OpenSide, RoadBlock, WorldFrame,
+};
+use crate::simulation::parcels::book::{BlockFill, run_fill};
+use crate::simulation::parcels::frontage::{
+    FrontageLines, LINE_TOLERANCE_MM, LineValue, MatchCounters, edge_starts, match_run,
+    side_lengths,
+};
+use crate::simulation::parcels::geom::{cmp_products, cross, dot, len2, round_len, sub};
 use crate::simulation::parcels::types::{Block, EdgeKind, Point};
 use std::cmp::Ordering;
 
@@ -42,11 +51,11 @@ const ON_RUN_MM: i64 = 5;
 // The most sides a run follows: a guard against a malformed store, never reached by a street.
 const MOST_PIECES: usize = 256;
 
-/// One side of one block in a run.
+/// One side of one block in a run, or a street side of open land's curb.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RunPiece {
-    /// The block's key in the store.
-    pub(crate) block: u64,
+    /// The closed block's key in the store; `None` on open land, where the run is the curb.
+    pub(crate) block: Option<u64>,
     /// The street side, in the block's normal form.
     pub(crate) side: usize,
     /// The place along the run where the side starts.
@@ -77,6 +86,8 @@ pub(crate) struct Run {
     pub(crate) edges: Vec<RunEdge>,
     /// The run's length, millimetres.
     pub(crate) length: i64,
+    /// Whether the run is a whole ring (its end is its start).
+    pub(crate) ring: bool,
 }
 
 // A block of the store in its normal form, with its key and origin.
@@ -118,10 +129,11 @@ fn less(a: (i128, i128), b: (i128, i128)) -> bool {
     cmp_products(a.0, b.1, b.0, a.1) == Ordering::Less
 }
 
-/// The keys of the store's blocks whose bounding boxes meet `area` (world millimetres,
-/// `[least x, least z, greatest x, greatest z]`), ascending. `O(c log B + k v)` for the `c`
-/// world cells of the area and the `k` blocks they list with `v` outline vertices.
-pub(crate) fn blocks_meeting(store: &BlockStore, world: &WorldFrame, area: [i64; 4]) -> Vec<u64> {
+/// The keys of the store's closed blocks whose bounding boxes meet `area` (world millimetres,
+/// `[least x, least z, greatest x, greatest z]`), ascending; its blocks of large land are passed
+/// over (round U3: the tool reads open land's curb). `O(c log B + k v)` for the `c` world cells
+/// of the area and the `k` blocks they list with `v` outline vertices.
+fn closed_blocks_meeting(store: &BlockStore, world: &WorldFrame, area: [i64; 4]) -> Vec<u64> {
     let (first, last) = (
         world.cell_of([area[0], area[1]]),
         world.cell_of([area[2], area[3]]),
@@ -133,6 +145,9 @@ pub(crate) fn blocks_meeting(store: &BlockStore, world: &WorldFrame, area: [i64;
             store.blocks_in_chunk((i, j), &mut keys);
             out.extend(keys.iter().copied().filter(|&key| {
                 store.block(key).is_some_and(|block| {
+                    if block.land != BlockLand::Closed {
+                        return false;
+                    }
                     let b = crate::nodes::sim::render::paint_mask::rest::block_box(block);
                     b[0] <= area[2] && area[0] <= b[2] && b[1] <= area[3] && area[1] <= b[3]
                 })
@@ -160,14 +175,17 @@ fn hold_block(road: &RoadBlock, key: u64) -> Option<Held> {
 impl Run {
     /// The run a press at `press` (world millimetres) takes (module documentation); `None` when
     /// no street edge lies within [`PICK_REACH_MM`]. Under the core: `O(c log B + k n)` for the
-    /// blocks near the press with `n` vertices, then `O(s (log B + k n))` for the `s` sides
-    /// followed, each end searching the blocks at that point.
+    /// closed blocks near the press with `n` vertices and `O(c + E)` for the `E` curb edges of
+    /// open land in the (at most four) world cells the reach's box touches; then for a closed
+    /// run `O(s (log B + k n))` for the `s` sides followed, each end searching the blocks at
+    /// that point, and for a run of open land `O(e + x s)` for its `e` curb edges and the
+    /// stretches of the cells at its `x` crossings of a cell line (`BlockStore::open_side`).
     pub(crate) fn pick(store: &BlockStore, world: &WorldFrame, press: Point) -> Option<Run> {
         let r = PICK_REACH_MM;
         let area = [press[0] - r, press[1] - r, press[0] + r, press[1] + r];
         let mut best: Option<((i128, i128), u64, usize)> = None;
         let mut held = Vec::new();
-        for key in blocks_meeting(store, world, area) {
+        for key in closed_blocks_meeting(store, world, area) {
             let Some(h) = hold(store, key) else {
                 continue;
             };
@@ -184,6 +202,19 @@ impl Run {
             }
             held.push(h);
         }
+        let open = store.open_street_near(press, r, &mut Vec::new());
+        // the nearer of the two; a tie to the closed block
+        let open_first = match (&best, &open) {
+            (Some((d, _, _)), Some((_, o))) => less(*o, *d),
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if open_first {
+            let street = open?.0;
+            let side = store.open_side(street)?;
+            let k = side.streets.iter().position(|&s| s == street)?;
+            return Run::of_open(&round_from(side, k));
+        }
         let (d, key, edge) = best?;
         if less((i128::from(r) * i128::from(r), 1), d) {
             return None;
@@ -191,6 +222,47 @@ impl Run {
         let start = held.into_iter().find(|h| h.key == key)?;
         let side = start.block.edge_sides()[edge] as usize;
         Some(Run::follow(store, world, start, side))
+    }
+
+    /// The run of a street side of open land (`BlockStore::open_side`): its edges in order, the
+    /// places by each edge's rounded length (section 7.2's measure), one piece with no block per
+    /// side between road ends (`OpenSide::breaks`). `None` for a side with no edge. `O(e)`.
+    pub(crate) fn of_open(side: &OpenSide) -> Option<Run> {
+        let mut edges = Vec::with_capacity(side.edges.len());
+        let mut at = 0;
+        for &[a, b] in &side.edges {
+            let length = round_len(len2(sub(b, a)));
+            edges.push(RunEdge {
+                a,
+                b,
+                from: at,
+                to: at + length,
+            });
+            at += length;
+        }
+        if edges.is_empty() {
+            return None;
+        }
+        let pieces = (side.pieces().into_iter().enumerate())
+            .map(|(k, range)| RunPiece {
+                block: None,
+                side: k,
+                from: edges[range.start].from,
+                to: edges[range.end - 1].to,
+            })
+            .collect();
+        Some(Run {
+            pieces,
+            edges,
+            length: at,
+            ring: side.ring,
+        })
+    }
+
+    /// The run's edges as world segments, in order: what open land's zoning is matched on
+    /// ([`match_run`]). `O(e)`.
+    fn segments(&self) -> Vec<[Point; 2]> {
+        self.edges.iter().map(|e| [e.a, e.b]).collect()
     }
 
     /// The run of one side of one block alone: what the recolouring click puts a parcel's
@@ -261,17 +333,20 @@ impl Run {
                 });
             }
             runs.push(RunPiece {
-                block: h.key,
+                block: Some(h.key),
                 side: s,
                 from: offset,
                 to: offset + length,
             });
             offset += length;
         }
+        // a side that is a whole ring, alone in its run
+        let ring = matches!(pieces, [(h, s)] if h.block.sides()[*s].closed);
         Run {
             pieces: runs,
             edges,
             length: offset,
+            ring,
         }
     }
 
@@ -354,13 +429,13 @@ impl Run {
         points
     }
 
-    /// The store keys of the blocks whose sides share a length with the stretch from `lo` to
-    /// `hi` along the run, ascending, each once (a run through a cap holds one block twice).
-    /// `O(s log s)` for the run's `s` sides.
+    /// The store keys of the closed blocks whose sides share a length with the stretch from `lo`
+    /// to `hi` along the run, ascending, each once (a run through a cap holds one block twice);
+    /// none on open land. `O(s log s)` for the run's `s` sides.
     pub(crate) fn blocks_along(&self, lo: i64, hi: i64) -> Vec<u64> {
         let mut keys: Vec<u64> = (self.pieces.iter())
             .filter(|p| p.from < hi && lo < p.to)
-            .map(|p| p.block)
+            .filter_map(|p| p.block)
             .collect();
         keys.sort_unstable();
         keys.dedup();
@@ -555,11 +630,10 @@ pub(crate) fn frontage_parts(
     out
 }
 
-/// The block of the store that holds `at` (world millimetres): the first by ascending key among
-/// the blocks of `at`'s world cell whose outline holds it, with its key. The Block control's
-/// press, its hover and the line step of the block gesture all take their block here. `O(k (log
-/// B + n))` for the `k` blocks of the cell with `n` outline vertices.
-pub(crate) fn block_at<'a>(
+/// The closed block of the store that holds `at` (world millimetres): the first by ascending key
+/// among the closed blocks of `at`'s world cell whose outline holds it, with its key. `O(k (log B
+/// + n))` for the `k` blocks of the cell with `n` outline vertices.
+pub(crate) fn closed_block_at<'a>(
     store: &'a BlockStore,
     world: &WorldFrame,
     at: Point,
@@ -567,11 +641,122 @@ pub(crate) fn block_at<'a>(
     let mut keys = Vec::new();
     store.blocks_in_chunk(world.cell_of(at), &mut keys);
     keys.into_iter().find_map(|key| {
-        let block = store.block(key)?;
+        let block = store.block(key).filter(|b| b.land == BlockLand::Closed)?;
         let local = [at[0] - block.origin[0], at[1] - block.origin[1]];
         crate::simulation::parcels::paint::holds(&block.input.outline, local)
             .then_some((key, block))
     })
+}
+
+/// What the Block control takes at a point (`docs/parcels.md` 20.6 and 20.32, decision 6).
+pub(crate) enum BlockPick<'a> {
+    /// A closed block holding the point: the click zones its sides (round F7).
+    Closed(&'a RoadBlock),
+    /// On open land, the street side of the curb nearest the point within [`APRON_DEPTH_MM`]
+    /// (the reach of zoned land): the click zones that side from node to node.
+    Open(Run),
+}
+
+impl BlockPick<'_> {
+    /// The Block control's pick at `at` (world millimetres): the closed block holding it
+    /// ([`closed_block_at`]), else the run of open land's street edge nearest it within
+    /// [`APRON_DEPTH_MM`] (`BlockStore::open_street_near`, `open_side`). The press, its hover,
+    /// the agent tools' block gesture and `zone_block_at` all take it here. `O(k (log B + n))`
+    /// for the closed blocks of the cell, else `O(c + E)` for the curb of the (at most four)
+    /// cells round the point and `O(e + x s)` for the side.
+    pub(crate) fn at<'a>(store: &'a BlockStore, world: &WorldFrame, at: Point) -> Option<BlockPick<'a>> {
+        if let Some((_, block)) = closed_block_at(store, world, at) {
+            return Some(BlockPick::Closed(block));
+        }
+        let (street, _) = store.open_street_near(at, APRON_DEPTH_MM, &mut Vec::new())?;
+        let side = store.open_side(street)?;
+        let k = side.streets.iter().position(|&s| s == street)?;
+        // the street side between its junctions or road ends (20.32, decision 6)
+        let piece = side.piece_of(k);
+        let k = piece.streets.iter().position(|&s| s == street)?;
+        Run::of_open(&round_from(piece, k)).map(BlockPick::Open)
+    }
+
+    /// The lines a Block click with `value` at `at` writes here: in a closed block its
+    /// [`block_fill`](crate::simulation::parcels::book::block_fill); on open land the side's
+    /// [`run_fill`] at the place of `at` along the run (its zoning matched on the run,
+    /// [`match_run`]), each piece the run's stretch. `O(n + k + s log s)` and one match.
+    pub(crate) fn fill(&self, lines: &FrontageLines, value: LineValue, at: Point) -> BlockFill {
+        match self {
+            BlockPick::Closed(block) => crate::simulation::parcels::book::block_fill(
+                block,
+                lines,
+                value,
+                at,
+                &mut MatchCounters::default(),
+            ),
+            BlockPick::Open(run) => {
+                let zoning = match_run(&run.segments(), lines, &mut MatchCounters::default());
+                let fill = run_fill(&zoning, run.length, run.ring, value, run.place_of(at));
+                BlockFill {
+                    lines: (fill.pieces.iter())
+                        .map(|&(lo, hi)| run.stretch(lo, hi))
+                        .collect(),
+                    length: fill.length,
+                    whole: fill.whole,
+                    zoned: fill.zoned,
+                }
+            }
+        }
+    }
+
+    /// The box a refused click copies (nothing is cut; the release checks it): the closed
+    /// block's, or the run's grown by `T`. `O(n)`.
+    pub(crate) fn area(&self) -> Option<[i64; 4]> {
+        match self {
+            BlockPick::Closed(block) => {
+                Some(crate::nodes::sim::render::paint_mask::rest::block_box(block))
+            }
+            BlockPick::Open(run) => run.area(LINE_TOLERANCE_MM),
+        }
+    }
+}
+
+// A ring of open land's curb (`OpenSide::ring`) begins half its length past its edge `k`, the
+// edge a press or pointer took: a drag from the press runs up to half the ring either way, so no
+// place of the ring (a cell line, the curb's own first edge) stops it. Any other side as it is.
+// `O(e)`.
+fn round_from(side: OpenSide, k: usize) -> OpenSide {
+    if !side.ring || side.edges.len() < 2 {
+        return side;
+    }
+    let n = side.edges.len();
+    let length = |e: &[Point; 2]| round_len(len2(sub(e[1], e[0])));
+    let half = side.edges.iter().map(length).sum::<i64>() / 2;
+    let (mut start, mut along) = ((k + 1) % n, length(&side.edges[k]));
+    while along < half && start != k {
+        along += length(&side.edges[start]);
+        start = (start + 1) % n;
+    }
+    let mut edges = side.edges.clone();
+    let mut streets = side.streets.clone();
+    edges.rotate_left(start);
+    streets.rotate_left(start);
+    OpenSide {
+        edges,
+        streets,
+        ..side
+    }
+}
+
+/// The line of a stretch on open land from `from` to `to` (world millimetres), as the agent
+/// tools' `zone_stretch` writes it there (round U3): the run of open land's street edge nearest
+/// `from` within [`APRON_DEPTH_MM`] (`BlockPick::at`'s reach), between the places of the two
+/// points along it, whichever way, across cell lines. `None` when no street edge of open land
+/// lies that near or the stretch has no length. `O(c + E)` and `O(e + x s)` as `BlockPick::at`.
+pub(crate) fn open_stretch_line(store: &BlockStore, from: Point, to: Point) -> Option<Vec<Point>> {
+    let (street, _) = store.open_street_near(from, APRON_DEPTH_MM, &mut Vec::new())?;
+    let side = store.open_side(street)?;
+    let k = side.streets.iter().position(|&s| s == street)?;
+    let run = Run::of_open(&round_from(side, k))?;
+    let (a, b) = (run.place_of(from), run.place_of(to));
+    let (lo, hi) = (a.min(b), a.max(b));
+    (lo < hi).then(|| run.stretch(lo, hi))
 }
 
 /// The zoned frontage of `road` (store key `key`) as curb lines in world millimetres: one line
@@ -665,13 +850,10 @@ fn next_piece(
                 let (a, b) = block.edge(first);
                 (held[h].world(a), sub(b, a))
             };
-            if let Some(next) = round_road_end(store, world, held, end, forward) {
-                return Some(next);
-            }
             let j = JOIN_MM;
             let area = [end[0] - j, end[1] - j, end[0] + j, end[1] + j];
             let this = held[h].key;
-            for key in blocks_meeting(store, world, area) {
+            for key in closed_blocks_meeting(store, world, area) {
                 if key == this {
                     continue;
                 }
@@ -692,55 +874,6 @@ fn next_piece(
             None
         }
     }
-}
-
-// Round a road end on large land (round F6, `docs/parcels.md` 20.6; F4's rough edge 5): where
-// the run's end `end` (world millimetres) is one end of a road end's cap on large land's curb
-// (`BlockStore::across_cap`: the curb runs from `end` to the cap's other end over cap edges
-// alone, so both ends lie on the roadbed's end and nothing but the road's end lies between
-// them), the side of a block of the store that begins there (forwards) or ends there
-// (backwards) after or before a land edge: the same road's other side. The curb runs with the
-// road on its left, against the outline, so a run's end is reached going back along the curb and
-// a run's start going forward. Nothing past the road end is land of any block (3.5, "a road end
-// lays none"), so the run, and a stretch on it, holds the two sides' curb alone. `O(t + k (log B
-// + n))` for the cell's curb vertices and the blocks at the other end.
-fn round_road_end(
-    store: &BlockStore,
-    world: &WorldFrame,
-    held: &mut Vec<Held>,
-    end: Point,
-    forward: bool,
-) -> Option<(usize, usize)> {
-    let other = store.across_cap(end, !forward)?;
-    for key in blocks_meeting(store, world, [other[0], other[1], other[0], other[1]]) {
-        let at = match held.iter().position(|x| x.key == key) {
-            Some(at) => at,
-            None => {
-                let Some(x) = hold(store, key) else {
-                    continue;
-                };
-                held.push(x);
-                held.len() - 1
-            }
-        };
-        let block = &held[at].block;
-        let (n, kinds) = (block.outline().len(), block.edge_kinds());
-        let side = (0..block.sides().len()).find(|&t| {
-            let side = block.sides()[t];
-            let first = side.first_edge as usize;
-            let last = (first + side.edge_count as usize - 1) % n;
-            let (vertex, beyond) = if forward {
-                (block.edge(first).0, (first + n - 1) % n)
-            } else {
-                (block.edge(last).1, (last + 1) % n)
-            };
-            !side.closed && kinds[beyond] == EdgeKind::Land && held[at].world(vertex) == other
-        });
-        if let Some(side) = side {
-            return Some((at, side));
-        }
-    }
-    None
 }
 
 // The side of `other` that continues a run across a cut at `end` (world millimetres) whose edge

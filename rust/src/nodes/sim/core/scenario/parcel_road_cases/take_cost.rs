@@ -177,14 +177,18 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // undo); the two undos still give the same bytes. Round U2b (`PARCEL-39`, 20.32) recorded them
 // again: the town's zoned land is the book's blocks of open land, so its houses stand on parcels
 // cut otherwise (V41c's were `1fc1ff9a3ee9e685` and `9d42385c54908463` after the edits,
-// `7baf0253fa090537` after either undo); the two undos still give the same bytes. Round U5
-// (`PARCEL-39`, 20.32) recorded the stroke's again: the stroke's new street meets the house
+// `7baf0253fa090537` after either undo); the two undos still give the same bytes. Round U3
+// (`PARCEL-39`, 20.32) recorded them again: the painted town's Block click on the large land
+// west of the grid zones the street side under the point from node to node, where it zoned the
+// cell's whole block of large land (U2b's were `4ee70169e79e8eee` and `5ea78fcca9fc2857` after
+// the edits, `4281fbd48cd11e70` after either undo); the two undos still give the same bytes.
+// Round U5 (`PARCEL-39`, 20.32) recorded the stroke's again: its new street meets the house
 // block's zoned curb at corners its curb does not zone, where the corner parcels now take the
-// strip beside that curb and follow the curb return (U2b's was `4ee70169e79e8eee`); the
-// widening and the two undos are unchanged.
+// strip beside that curb and follow the curb return (U3's was `9f94bd6344b5ba4a`); the widening
+// and the two undos are unchanged.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xaf1c6c768dea0e7c, 0x4281fbd48cd11e70),
-    ("widening", 0x5ea78fcca9fc2857, 0x4281fbd48cd11e70),
+    ("stroke", 0xcd132b1abb84720a, 0x1d2e3c32c64f53c2),
+    ("widening", 0x602ce9fcaeed6e40, 0x1d2e3c32c64f53c2),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

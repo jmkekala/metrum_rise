@@ -30,9 +30,9 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::book::{LineStep, block_fill, stretch_line};
-use crate::simulation::parcels::frontage::{LineError, LineValue, MatchCounters};
+use crate::simulation::parcels::blocks::{BlockLand, RoadBlock};
+use crate::simulation::parcels::book::{LineStep, stretch_line};
+use crate::simulation::parcels::frontage::{LineError, LineValue};
 use crate::simulation::parcels::paint::holds;
 use crate::simulation::parcels::types::Point;
 
@@ -45,7 +45,8 @@ mod tests;
 
 pub(crate) use drag::{Committed, DragControl, ZoningDrag, preview_empty, stray_free_parcels};
 pub(crate) use hover::{Hover, PreviewAsk, ask_preview, preview_stamp, takes_over};
-pub(crate) use run::{block_at, zoned_curbs};
+pub(crate) use run::zoned_curbs;
+use run::{BlockPick, open_stretch_line};
 
 /// A line step on the shared undo stack (`docs/parcels.md` section 20.2): the lines it drew and
 /// the lines it dropped. `O(points)` memory.
@@ -149,11 +150,13 @@ impl SimCore {
     }
 
     /// Zones the stretch of one street side from `from` to `to` (world millimetres) with `value`
-    /// (the book's `stretch_line`: the block holding `from`, its street edge nearest to it and
-    /// that edge's side, between the places of the two points on it), as one line step. `None`
-    /// when no block holds `from`, it has no street edge, or the stretch has no length; else
-    /// [`Self::zone_lines`]'s result. Adopts first. `O(k log B)` to find the blocks of `from`'s
-    /// world cell, then the step's cost.
+    /// as one line step: in a closed block holding `from` the book's `stretch_line` (its street
+    /// edge nearest `from` and that edge's side, between the places of the two points on it); on
+    /// open land the street side of the curb nearest `from` within 60.5 m, node to node and
+    /// across cell lines, between the two points' places (`run::open_stretch_line`, round U3).
+    /// `None` when neither is found, the side has no street edge, or the stretch has no length;
+    /// else [`Self::zone_lines`]'s result. Adopts first. `O(k log B)` to find the closed blocks
+    /// of `from`'s world cell, else the curb round `from` and the side, then the step's cost.
     pub(crate) fn zone_stretch(
         &mut self,
         from: Point,
@@ -165,19 +168,32 @@ impl SimCore {
         let store = book.store();
         let mut keys = Vec::new();
         store.blocks_in_chunk(book.world().cell_of(from), &mut keys);
-        let blocks: Vec<&RoadBlock> = keys.iter().filter_map(|&k| store.block(k)).collect();
-        let (_, points) = stretch_line(&blocks, from, to)?;
+        let blocks: Vec<&RoadBlock> = (keys.iter())
+            .filter_map(|&k| store.block(k))
+            .filter(|b| b.land == BlockLand::Closed)
+            .collect();
+        let points = match stretch_line(&blocks, from, to) {
+            Some((_, points)) => points,
+            None if blocks.iter().any(|b| {
+                holds(&b.input.outline, [from[0] - b.origin[0], from[1] - b.origin[1]])
+            }) =>
+            {
+                return None;
+            }
+            None => open_stretch_line(store, from, to)?,
+        };
         Some(self.zone_lines(vec![(value, points)]))
     }
 
-    /// The Block click at `at` (world millimetres) with `value`, as one line step: the book's
-    /// `block_fill` in the block holding `at` (`docs/parcels.md` 20.6, round F7: with a land use
-    /// or keep empty the unzoned run of curb at the place nearest `at`, never zoned frontage, the
-    /// whole block when nothing is zoned; with erase every run not kept empty). The rule of the
-    /// tool's Block control, which the agent tools, scenes and fixtures share. `None` when no
-    /// block holds `at`; else [`Self::zone_lines`]'s result (0 lines kept, nothing on the undo
-    /// stack, when the place nearest `at` is zoned). Adopts first. `O(k log B)` to find the
-    /// block, one match, then the step's cost.
+    /// The Block click at `at` (world millimetres) with `value`, as one line step: what the
+    /// Block control takes there (`run::BlockPick`) and its fill (`docs/parcels.md` 20.6, round
+    /// F7: with a land use or keep empty the unzoned run of curb at the place nearest `at`, never
+    /// zoned frontage, the whole closed block when nothing is zoned; with erase every run not
+    /// kept empty). On open land the unit is the street side under the pointer, node to node
+    /// (20.32, decision 6, round U3). The rule of the tool's Block control, which the agent
+    /// tools, scenes and fixtures share. `None` when nothing is taken at `at`; else
+    /// [`Self::zone_lines`]'s result (0 lines kept, nothing on the undo stack, when the place
+    /// nearest `at` is zoned). Adopts first. `BlockPick::at`'s cost, one match, then the step's.
     pub(crate) fn zone_block_at(
         &mut self,
         at: Point,
@@ -185,8 +201,7 @@ impl SimCore {
     ) -> Option<Result<usize, LineError>> {
         self.adopt_pending_cell_lots();
         let book = &self.parcels;
-        let (_, block) = block_at(book.store(), book.world(), at)?;
-        let fill = block_fill(block, book.lines(), value, at, &mut MatchCounters::default());
+        let fill = BlockPick::at(book.store(), book.world(), at)?.fill(book.lines(), value, at);
         Some(self.zone_lines(fill.lines.into_iter().map(|points| (value, points)).collect()))
     }
 
