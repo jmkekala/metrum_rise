@@ -72,7 +72,14 @@ void light() {
 		vec3 f0 = mix(vec3(0.16 * specular * specular), ALBEDO, METALLIC);
 		float f90 = clamp(dot(f0, vec3(50.0 * 0.33)), METALLIC, 1.0);
 		vec3 fresnel = f0 + (f90 - f0) * standard_light_schlick(c_l_dot_h);
+#ifdef STANDARD_LIGHT_SPECULAR_SCALE
+		// A share of the specular term, for a shader that defines this as an expression the
+		// fragment sets (garden_plant.gdshaderinc's view-side gloss). No other includer defines it.
+		SPECULAR_LIGHT += c_n_dot_l * d * fresnel * g * LIGHT_COLOR * attenuation * SPECULAR_AMOUNT
+			* (STANDARD_LIGHT_SPECULAR_SCALE);
+#else
 		SPECULAR_LIGHT += c_n_dot_l * d * fresnel * g * LIGHT_COLOR * attenuation * SPECULAR_AMOUNT;
+#endif
 	}
 }
 #endif
