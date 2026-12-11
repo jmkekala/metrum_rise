@@ -348,6 +348,63 @@ mod tests {
         assert!((pieces[0].starts[3] - 30.87).abs() < 0.01 && (pieces[1].starts[3] - 19.83).abs() < 0.01);
     }
 
+    /// Round G2: each gate of the fence test pack, its tiers as imported (`glb_triangles`, the
+    /// asset tool's reader of the game's import) holding the facts' triangles ([`TRIANGLES`]),
+    /// its leaf drawn by exactly one tier at each camera distance, by the layer's batch range and
+    /// the catalogue's bands (the bay's frame depth: 4.96, 9.91 and 19.83 m): tier 0 at 4 m, 1 at
+    /// 8 m, 2 at 15 m, 3 at 25 m.
+    #[test]
+    fn a_gate_leaf_draws_one_tier_at_each_distance() {
+        use crate::assets::authoring::glb_bounds::{glb_bounds, glb_triangles};
+        let pack = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/mods/verkkoaita-fence/assets");
+        let mut registry = crate::assets::AssetRegistry::default();
+        for folder in std::fs::read_dir(pack).unwrap() {
+            let folder = folder.unwrap().path();
+            let text = std::fs::read_to_string(folder.join("asset.toml")).unwrap();
+            registry.register("verkkoaita-fence", text.parse().unwrap(), folder.to_string_lossy().into());
+        }
+        let pieces = fence_catalogue(&registry);
+        for piece in &pieces[3..7] {
+            let code = piece.code as usize;
+            let triangles: Vec<u64> = (piece.lods.iter())
+                .map(|lod| glb_triangles(std::path::Path::new(lod)).unwrap().len() as u64)
+                .collect();
+            assert_eq!(triangles, TRIANGLES[code], "{}", piece.asset);
+            let [lo, hi] = glb_bounds(std::path::Path::new(&piece.lods[0])).unwrap();
+            let bounds = Aabb { position: lo, size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]] };
+            let mut layer = ParkedLayer::lot_fences();
+            for tier in 0..FENCE_TIERS {
+                let end = piece.starts.get(tier as usize + 1).copied().unwrap_or(piece.end);
+                let band = [piece.starts[tier as usize], end];
+                layer.register(fence_bucket(piece.code, 0, tier), tier, bounds, band, fence_cells(tier, FENCE_TIERS));
+            }
+            let mut rows = row(piece.code as f32, 100.0);
+            rows[11] = 100.0;
+            let mut groups = FenceGroups::default();
+            groups.split(&rows, |bucket| layer.has_mesh(bucket));
+            let mut backend = Recorder::new();
+            assert!(layer.install(&mut backend, (0, 0), groups.buckets()));
+            let mut drawn = Vec::new();
+            for distance in [4.0f32, 8.0, 15.0, 25.0] {
+                let eye = [100.0, 0.0, 100.0 + distance];
+                let mut tiers = Vec::new();
+                for (_, instance) in backend.visible(Scenario::Main) {
+                    let multimesh = &backend.multimeshes[&instance.base];
+                    let c = multimesh.aabb.center();
+                    let d = ((c[0] - eye[0]).powi(2) + (c[1] - eye[1]).powi(2) + (c[2] - eye[2]).powi(2)).sqrt();
+                    let tier = multimesh.mesh.unwrap() as usize;
+                    let end = piece.starts.get(tier + 1).copied().unwrap_or(piece.end);
+                    if d >= instance.range[0] && d < instance.range[1] && distance >= piece.starts[tier] && distance < end {
+                        tiers.push(tier);
+                    }
+                }
+                drawn.push(tiers);
+            }
+            eprintln!("G2 gate {}: triangles {triangles:?}, tier starts {:?}, drawn at 4/8/15/25 m {drawn:?}", piece.asset, piece.starts);
+            assert_eq!(drawn, [[0], [1], [2], [3]], "{}", piece.asset);
+        }
+    }
+
     /// Bar P13x-6: the yard props' catalogue, after the fence's pieces: codes 16 to 19 in the
     /// registry's order, each prop's tiers starting where it covers 512 and 256 pixels and its
     /// last ending where it covers 2 (the grill shelter, 3 m: 5.48 m, 10.96 m and 1,403 m), the
@@ -478,10 +535,10 @@ mod tests {
         [118, 62, 28, 12],
         [40, 24, 24, 20],
         [40, 24, 24, 20],
-        [148, 112, 72, 44],
-        [148, 112, 72, 44],
-        [180, 104, 72, 44],
-        [180, 104, 72, 44],
+        [148, 112, 76, 48],
+        [148, 112, 76, 48],
+        [180, 120, 76, 48],
+        [180, 120, 76, 48],
     ];
     const SURFACES: [u64; 7] = [1, 2, 2, 2, 2, 2, 2];
 

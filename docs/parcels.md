@@ -19922,6 +19922,32 @@ frame row's fence alone (its own primitives) was not split from the hedges it re
 counted coverage is the test wall's, not a still of the town (the town's stills hold too few
 chain-link pixels against a known background to count).
 
+**The gates imported again (2026-12-11, round G2, for review).** The models' session reworked
+the four gates' far tiers to the switches above (the models' commits `2443c1e` and `1d70a0e`):
+the carriages kept through tier 2 as wedges (on the 6 m gates' tier 1 too), the guide as
+triangular prisms at tiers 2 and 3, tier 3 keeping the end upright. `metrum-asset line-draft`
+drafted the four again into the test pack `verkkoaita-fence`, the only copy in the repository:
+14 of its 189 files changed (the 4.5 m gates' tiers 2 and 3, the 6 m gates' tiers 1 to 3, the
+four sidecars under `model_sources/`), every other file byte for byte, the manifests and every
+import file too. Triangles by tier as imported: 4.5 m 148/112/76/48 (were 148/112/72/44), 6 m
+180/120/76/48 (were 180/104/72/44); tier 0 and the 4.5 m gates' tier 1 the same files. What the
+game reads is unchanged: the opening (4.5 and 6.0 m), the hand, the reach (`park_m` 6.32 and
+8.42 m), the bounds of every tier (so the pivot), and the tiers' starts by the bay's frame
+(4.96, 9.91 and 19.83 m): a leaf draws tier 0 at 4 m, 1 at 8 m, 2 at 15 m and 3 at 25 m
+(`a_gate_leaf_draws_one_tier_at_each_distance`). The budget test's triangles a tier are the
+pack's facts, so its counts moved: from 40 m 140 draw calls, 517,632 triangles submitted and
+336,000 rasterized (were 516,832 and 335,200), from 150 m 120, 336,000 and 334,120 (were
+335,200 and 333,320); the bars hold. The user's pack copy: Kuopio 0.3.5, the 0.3.4 copy with the
+four gates drafted again (no `keep` import files), `metrum-asset check` clean on the four; the
+archive `$ARTIFACTS/g2/archive/kuopio-0.3.5.metrum.zip` (145,612,332 bytes, 761 entries, SHA-256
+`cd504c3765144c307db65e5c04b1cb2e26f827acc2b29c9adb4b9d345a9e4d45`), differing from 0.3.4's
+only in the ten tiers, `checksums.sha256` and `pack.toml`'s version. Import: Options > Mods >
+Import pack, choose the archive. Checked (this branch's debug library, throwaway profiles):
+`lot_fence_test`, `yard_props_test`, `parcel_paint_notice_test`, `asset_pack_export_test` and
+`pack_import_test` headless and `lot_fence_coverage_test` in gamescope headless pass, no `SCRIPT
+ERROR`; two stills of a machinery factory's 6 m gate with the pack copy 0.3.5 (`$ARTIFACTS/g2/stills/gate/`,
+`stills shoot --untimed`), its parked leaf about 4 m (tier 0) and 15 m (tier 2) from its pivot.
+
 ### 21.33 As built: round P13x
 
 **Status (2026-12-10, for review): the houses' yard props.** A house's back yard takes a grill
