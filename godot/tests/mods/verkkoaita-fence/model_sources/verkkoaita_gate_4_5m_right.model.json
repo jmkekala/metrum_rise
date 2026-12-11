@@ -3,7 +3,7 @@
   "version": 4,
   "name": "verkkoaita_gate_4_5m_right",
   "path": "props/boundary/verkkoaita_gate_4_5m_right",
-  "source": {"commit": "5fc3050d903e434c557849103257ecb5e200aa02", "dirty": false, "blender": "5.3.0"},
+  "source": {"commit": "2443c1e0ae58ff810947f8f6f9d7de3700bee288", "dirty": false, "blender": "5.3.0"},
   "license": "CC-BY-4.0",
   "bounds": {"min": [0.02, 0.0, -0.275], "max": [6.32, 2.09, -0.045]},
   "footprint": [
@@ -19,8 +19,8 @@
   "lods": [
     {"file": "verkkoaita_gate_4_5m_right_lod0.glb", "triangles": 148, "sha256": "58938ee43a622eb50b35041ce9192fd6c6e5ec9a74ca4b25a49e97c73e17d7c2"},
     {"file": "verkkoaita_gate_4_5m_right_lod1.glb", "triangles": 112, "sha256": "113cfa1b0d6610a926034a39f81d3ba3a5225740582ee616500e1b7e8961e794"},
-    {"file": "verkkoaita_gate_4_5m_right_lod2.glb", "triangles": 72, "sha256": "08739923ccbdd1c0049891197e693a34e6b3a59e0b81b4914eb54a513a40a3f2"},
-    {"file": "verkkoaita_gate_4_5m_right_lod3.glb", "triangles": 44, "sha256": "07feeccde680df9f660a9b6a825f45c3a8ae0dfbaf0d0ecc3e905e71fea0a6c6"}
+    {"file": "verkkoaita_gate_4_5m_right_lod2.glb", "triangles": 76, "sha256": "960002262d1b41ead3cf2e742e1224d00600117532e22848f6380d5fd6958c0c"},
+    {"file": "verkkoaita_gate_4_5m_right_lod3.glb", "triangles": 48, "sha256": "b063a5a2caa8e2223e8371c7afda4c762db7fd5dc898cbec38f007598eefc8b7"}
   ],
   "textures": {
     "orm": {"file": "verkkoaita_gate_4_5m_right_orm.png", "sha256": "a3d5446aa9aae37b3c91cd46ea9cb63ab00534cea34ccf40734b6eaff57cf634"},
