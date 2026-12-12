@@ -10,6 +10,7 @@ use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::lanes::LaneSystem;
+use crate::simulation::network::roadbed::RebuiltOwners;
 use crate::simulation::zoning::{CellPaintUndo, ZoningParcelRemovalUndo};
 use godot::prelude::Vector3;
 use rayon::prelude::*;
@@ -1124,11 +1125,20 @@ impl SimCore {
                 self.zoning.invalidate_cell_lot_assets();
                 self.reset_network_render_state();
             } else if let Some((edge_ids, node_ids)) = restored_topology_scope {
-                // The book follows the restored edges at once for the yards given back below.
+                // The book follows the restored edges at once for the yards given back below:
+                // their owners as the restore rebuilt them, the nodes with the edges. A node
+                // the restore took away (one the edit made) is at no restored edge's end, and
+                // a store not told of it holds its chains and leaves its pieces whole, with a
+                // window of the world's zoned land after it and another at the publication
+                // (round PF3).
                 if !restored.is_empty() {
-                    for &edge in &edge_ids {
-                        self.parcels.note_edge(&self.region_graph, edge);
-                    }
+                    let owners = RebuiltOwners {
+                        all: false,
+                        nodes: node_ids.iter().copied().collect(),
+                        edges: edge_ids.iter().copied().collect(),
+                    };
+                    let generation = self.transit_network.roadbed.generation();
+                    (self.parcels).note_rebuilt(&self.region_graph, &owners, generation);
                 }
                 self.debug_assert_closure_compiles(&edge_ids, &node_ids);
                 self.reset_local_network_render_state(

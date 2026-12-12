@@ -7,7 +7,7 @@
 use super::ParcelSlotRejection;
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city};
+use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city_of};
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::frontage::LineValue;
@@ -101,7 +101,12 @@ pub(crate) fn install_stock(core: &mut SimCore) {
 // click on large land zones the street side under the point between its nodes, not the cell's
 // whole block of large land).
 pub(crate) fn painted_town() -> SimCore {
-    let mut core = grid_city();
+    painted_town_of(1024.0)
+}
+
+// The painted town on a flat world of `world_m` metres (round PF3).
+pub(crate) fn painted_town_of(world_m: f32) -> SimCore {
+    let mut core = grid_city_of(world_m);
     install_stock(&mut core);
     for (use_, x, z) in [
         (LandUse::ResidentialLow, -100.0, -100.0),

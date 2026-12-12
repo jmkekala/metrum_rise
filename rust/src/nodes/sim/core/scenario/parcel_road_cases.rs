@@ -968,3 +968,5 @@ mod take_cost;
 mod edit_kinds;
 // `PARCEL-31`: a street's removal and a stroke's undo over built parcels.
 mod street_undo;
+// Round PF3: the undo of a take with houses runs no window of the world's zoned land.
+mod undo_windows;
