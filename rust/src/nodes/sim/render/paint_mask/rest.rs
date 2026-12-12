@@ -22,10 +22,10 @@
 //! are cut ([`RestPlan::cut`]): a copy of the lines takes the gesture's lines under the ids the
 //! commit will give them, and every copied block whose box meets a gesture line's box grown by
 //! `T` (the blocks a line step matches again, `book/lines.rs`, `blocks_near`) is cut from
-//! nothing ([`entry_from_nothing`]), in parallel. Each render chunk that draws a touched block
-//! then gets its whole parcel list in [`parcels_in_chunk`]'s order, the touched blocks' parcels
-//! in place of their standing ones, so it equals that chunk's list after the commit, polygon for
-//! polygon, and its outlines are laid as the standing ones are.
+//! nothing ([`entry_from_nothing`]), in parallel from `POOL_ENTRIES` blocks. Each render chunk
+//! that draws a touched block then gets its whole parcel list in [`parcels_in_chunk`]'s order,
+//! the touched blocks' parcels in place of their standing ones, so it equals that chunk's list
+//! after the commit, polygon for polygon, and its outlines are laid as the standing ones are.
 //!
 //! **The hover's preview** (round F8) is the same cut of a Block click's lines
 //! ([`RestPlan::cut_hover`]), with each zoned free parcel that the click adds or changes (none
@@ -42,7 +42,8 @@ use crate::simulation::parcels::blocks::{
     CurbCopy, OpenBlocks, RoadBlock, WORLD_CELL_MM, WorldFrame, ZONED_BLOCK_BOUND_MM,
     ZONED_EDIT_REACH_MM, ZonedEdit,
 };
-use crate::simulation::parcels::book::free::entry_from_nothing;
+use crate::simulation::parcels::book::free::{POOL_ENTRIES, entry_from_nothing};
+use crate::thread_pools::map_short_on_caller;
 use crate::simulation::parcels::book::{BuiltParcels, FreeBlock, NearBuilt, ParcelBook};
 use crate::nodes::sim::paint::zoned_curbs;
 use crate::simulation::parcels::frontage::{
@@ -50,7 +51,6 @@ use crate::simulation::parcels::frontage::{
 };
 use crate::simulation::parcels::types::Block;
 use crate::simulation::parcels::types::Point;
-use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the drag copies under the core at its press: nothing of it borrows the core or the book.
@@ -112,6 +112,10 @@ pub(crate) struct RestPlan {
 // round U4c): the curb and rings of the cells within ten of the region's cells (pointers), the
 // open entries listed within four, the built land meeting the cells within seven.
 const REACH_READS_MM: i64 = 4 * WORLD_CELL_MM;
+// The curb read round the cells of each built polygon a window reads (the window's own reads
+// are unchanged): rule PF1-b's cover of a polygon reads the lines listed within two cells of its
+// cells and the curb round their cells (section 20.32, "As built: round PF5").
+const BUILT_READS_MM: i64 = 3 * WORLD_CELL_MM;
 
 fn over_the_bound(b: [i64; 4]) -> bool {
     b[2] - b[0] > ZONED_BLOCK_BOUND_MM || b[3] - b[1] > ZONED_BLOCK_BOUND_MM
@@ -262,29 +266,38 @@ impl RestCopy {
             boxes: vec![area],
             ..ZonedEdit::default()
         };
-        let e = (store.zoned_region(book.lines(), &edit).into_iter()).fold(region, union);
+        // the built land the region reads (rule PF1-b, round PF5: a polygon meeting the region
+        // whose cover a move can change joins it)
+        let built_in = |b: [i64; 4]| book.built().land_meeting(&world, b);
+        let e = (store.zoned_region(book.lines(), &built_in, &edit).into_iter()).fold(region, union);
         let reach = (book.open_blocks().whole_reach(e))
             .filter(|&u| by_zonings && !over_the_bound(u));
         // the boxes of the curb and rings read, of the cells whose open entries are asked for,
         // of the built land read, and of the blocks the window makes, keeps or drops
         let (reads, listed, land, o) = match reach {
             Some(u) => {
-                // the built land the window cells read lays shapes whose cells' curb is read
+                // the built land the window cells read lays shapes whose cells' curb is read, and
+                // its cover reads the lines within two cells of its cells and the curb round
+                // theirs (rule PF1-b, round PF5)
                 let window = grown(u, WORLD_CELL_MM);
                 let land = book.built().land_meeting(&world, window);
                 let held = (land.iter().map(|p| bounds(p))).fold(window, union);
                 let reads = union(grown(u, REACH_READS_MM), grown(held, WORLD_CELL_MM));
+                let reads =
+                    (land.iter()).fold(reads, |r, p| union(r, grown(bounds(p), BUILT_READS_MM)));
                 (reads, reads, reads, u)
             }
             None => {
                 // the rule's proven reach for every edit in the area: its window lies in
                 // `window`, so the built land it reads meets that, and the curb round that
                 // land's cells is read besides
-                let reach = store.zoned_reach(book.lines(), &edit)?;
+                let reach = store.zoned_reach(book.lines(), &built_in, &edit)?;
                 let window = reach.window();
                 let land = book.built().land_meeting(&world, window);
                 let held = (land.iter().map(|p| bounds(p))).fold(window, union);
                 let reads = union(reach.reads(), grown(held, WORLD_CELL_MM));
+                let reads =
+                    (land.iter()).fold(reads, |r, p| union(r, grown(bounds(p), BUILT_READS_MM)));
                 (reads, reach.entries(), held, reach.entries())
             }
         };
@@ -579,25 +592,22 @@ impl RestPlan {
                 }
             }
         }
+        // on the calling thread under `POOL_ENTRIES` blocks (round PF4), the same bits
         let made: Vec<(u64, Option<FreeBlock>, Option<BlockZoning>)> =
-            crate::thread_pools::install(|| {
-                (work.par_iter())
-                    .map(|&(key, block)| {
-                        let entry = entry_from_nothing(lines, block, built, world);
-                        // a block with no land use keeps its keep-empty frontage's curb lines
-                        let kept = if entry.is_none() {
-                            Block::new(&block.input)
-                                .ok()
-                                .map(|normal| {
-                                    match_block(block, &normal, lines, &mut MatchCounters::default())
-                                })
-                                .filter(|z| z.sides.iter().any(|s| !s.is_empty()))
-                        } else {
-                            None
-                        };
-                        (key, entry, kept)
-                    })
-                    .collect()
+            map_short_on_caller(&work, work.len(), POOL_ENTRIES, |&(key, block)| {
+                let entry = entry_from_nothing(lines, block, built, world);
+                // a block with no land use keeps its keep-empty frontage's curb lines
+                let kept = if entry.is_none() {
+                    Block::new(&block.input)
+                        .ok()
+                        .map(|normal| {
+                            match_block(block, &normal, lines, &mut MatchCounters::default())
+                        })
+                        .filter(|z| z.sides.iter().any(|s| !s.is_empty()))
+                } else {
+                    None
+                };
+                (key, entry, kept)
             });
         let mut entries = BTreeMap::new();
         for &key in &dropped {

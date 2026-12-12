@@ -275,7 +275,12 @@ impl Contents {
             .map(|&k| (k, true))
             .collect();
         let changed: Vec<&FrontageLine> = step.added.iter().chain(&step.dropped).collect();
-        if store.step_moves_open_land(&self.lines, &changed) {
+        #[cfg(test)]
+        step_split::lap(1);
+        let moves = store.step_moves_open_land(&self.lines, &changed);
+        #[cfg(test)]
+        step_split::lap(2);
+        if moves {
             all.extend(self.open_edit(&ZonedEdit {
                 boxes: step_boxes(step),
                 ..ZonedEdit::default()
@@ -284,17 +289,37 @@ impl Contents {
             all.extend(self.open_matched(&changed, world));
         }
         merge_keys(&mut all);
+        #[cfg(test)]
+        step_split::lap(3);
         let land = Land::new(&self.store, &self.open);
         (self.free).recount(&all, land, &self.lines, &self.built, world);
+        #[cfg(test)]
+        step_split::lap(4);
         #[cfg(all(test, debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
+        #[cfg(test)]
+        step_split::lap(5);
     }
 
     // The free parcels after built land whose polygons are `polygons` (world millimetres) was
-    // added or released: the window rule on their boxes, then the blocks under them before
-    // (`before`) and after cut again with their zoning; checked in test builds.
+    // added or released: the window rule on the boxes of those the zoned curb's shapes do not
+    // cover, then the blocks under them before (`before`) and after cut again with their
+    // zoning; checked in test builds.
+    //
+    // Rule PF1-b (section 20.32, "As built: round PF5"): a covered polygon is no input of the
+    // zoned land's rules 5 to 7, so adding or releasing it changes no zoned block and its step is
+    // local: the cover test (`BlockStore::built_covered`: rules 3 and 4 on the curb of the cells
+    // within three of its cells, one overlay), then the entries under it cut again with it as
+    // built land. Nothing of it grows with the zoning's length or the city.
     fn after_built(&mut self, before: &[u64], polygons: &[&[Point]], world: &WorldFrame) {
-        let boxes: Vec<[i64; 4]> = polygons.iter().map(|p| polygon_box(p)).collect();
+        let boxes: Vec<[i64; 4]> = if self.open_pending {
+            Vec::new()
+        } else {
+            (polygons.iter())
+                .filter(|p| !self.store.built_covered(&self.lines, p))
+                .map(|p| polygon_box(p))
+                .collect()
+        };
         let mut keys = if boxes.is_empty() {
             Vec::new()
         } else {
@@ -352,6 +377,7 @@ fn add_zoned(sum: &mut ZonedCounters, c: &ZonedCounters) {
     sum.curb_edges += c.curb_edges;
     sum.zoned_edges += c.zoned_edges;
     sum.shapes += c.shapes;
+    sum.covered += c.covered;
     sum.overlays += c.overlays;
     sum.overlay_vertices += c.overlay_vertices;
     sum.parts += c.parts;
@@ -725,6 +751,8 @@ impl ParcelBook {
         let world = self.world;
         let contents = self.contents_mut();
         let (mut touched, mut counters) = (Vec::new(), MatchCounters::default());
+        #[cfg(test)]
+        step_split::start();
         let step = lines::write(
             &mut contents.lines,
             &contents.store,
@@ -733,6 +761,8 @@ impl ParcelBook {
             &mut counters,
         )?;
         contents.free.add_matching(&counters);
+        #[cfg(test)]
+        step_split::lap(0);
         contents.after_lines(&touched, &step, &world);
         self.counters.line_steps += 1;
         Ok(step)
@@ -884,11 +914,19 @@ impl ParcelBook {
         let id = contents.built.insert(&world, record);
         contents.built.set_site(id, Some(site));
         contents.free.install_entry(plot.block, entry);
-        // the lot lies in its block's land: the window keeps the block and its new cut
-        let keys = contents.open_edit(&ZonedEdit {
-            built: vec![polygon],
-            ..ZonedEdit::default()
-        });
+        // A lot cut of a free parcel lies in the zoned land that cut it: when the zoned curb's
+        // shapes cover it (rule PF1-b) it changes no zoned block and its trial's cut is the
+        // block's; else (its curb's zoning is not the one it was cut by) the window runs.
+        let covered = (contents.built.get(id))
+            .is_some_and(|r| contents.store.built_covered(&contents.lines, &r.polygon));
+        let keys = if covered {
+            Vec::new()
+        } else {
+            contents.open_edit(&ZonedEdit {
+                built: vec![polygon],
+                ..ZonedEdit::default()
+            })
+        };
         let land = Land::new(&contents.store, &contents.open);
         (contents.free).recount(&keys, land, &contents.lines, &contents.built, &world);
         #[cfg(all(test, debug_assertions))]
@@ -1465,4 +1503,43 @@ pub(crate) fn check_store(
         assert_eq!(&out, keys, "the book's store: the blocks of cell {cell:?}");
     }
     want
+}
+
+/// Test builds: round PF4's split of a line step's work in the book (`docs/parcels.md` 20.32,
+/// "As built: round PF4"), for the Block click record: per stage the milliseconds since the
+/// last lap, summed on the calling thread until taken. Stages: 0 the lines written and matched
+/// (`lines::write`), 1 the open land's catch-up and the touched keys, 2 round PF2's test of the
+/// step's lines on open curb, 3 the window or the open entries matched by their boxes, 4 the
+/// matches and cuts (`recount`), 5 the debug build's check from nothing.
+#[cfg(test)]
+pub(crate) mod step_split {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    thread_local! {
+        static SPLIT: Cell<[f64; 6]> = const { Cell::new([0.0; 6]) };
+        static AT: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    /// Starts the clock of a step.
+    pub(crate) fn start() {
+        AT.set(Some(Instant::now()));
+    }
+
+    /// Adds the time since the last lap (or start) to `stage`; nothing before a start.
+    pub(crate) fn lap(stage: usize) {
+        let now = Instant::now();
+        if let Some(at) = AT.get() {
+            let mut split = SPLIT.get();
+            split[stage] += now.duration_since(at).as_secs_f64() * 1000.0;
+            SPLIT.set(split);
+            AT.set(Some(now));
+        }
+    }
+
+    /// The stages summed since the last take; stops the clock.
+    pub(crate) fn take() -> [f64; 6] {
+        AT.set(None);
+        SPLIT.replace([0.0; 6])
+    }
 }
