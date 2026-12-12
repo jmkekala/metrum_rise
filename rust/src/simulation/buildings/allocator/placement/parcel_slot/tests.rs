@@ -722,6 +722,24 @@ fn explicit_sites_fields_and_extraction_areas_are_taken_land() {
     }
 }
 
+/// Round UN3 (20.33 point 4): player placement on zoned land is unchanged by the lot rule. A
+/// mine (an explicit site) the player places in the painted town's zoned industry block is
+/// taken land, its own site's polygons; no lot is cut, the block keeps free parcels round it,
+/// none across it, and the book equals the book from nothing.
+#[test]
+fn a_building_the_player_places_on_zoned_land_takes_its_site_and_cuts_no_lot() {
+    let mut core = painted_town();
+    let lots = core.parcels.land_counters().lots;
+    let mine = "kuopio-test:building.industrial.coal_mine_1";
+    let owner = (core.place_industry_building_internal(mine, -100.0, -20.0))
+        .unwrap_or_else(|e| panic!("the mine: {e:?}"));
+    let land = taken_of(&mut core, owner);
+    assert!(!land.is_empty(), "the mine's site is taken land");
+    let key = block_at(&core, -100.0, 0.0);
+    no_free_parcel_across(&mut core, key, &land, "a placed mine");
+    assert_eq!(core.parcels.land_counters().lots, lots, "no lot cut");
+}
+
 // The mirror risk of section 18.8 through the game's own transform: every anchor of a `_left`
 // and a `_right` house, placed in the world by the building's pose and
 // `building_local_xz_basis`, stands where the need's reading of the saved rectangle puts it

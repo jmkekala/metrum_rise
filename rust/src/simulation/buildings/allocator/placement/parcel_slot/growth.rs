@@ -26,17 +26,19 @@
 //! names now for the need. Anything else is gone: the spawn is refused as `ParcelUnavailable`,
 //! as a retired lot's is (section 15, row 15: free parcels are previews).
 //!
-//! **A lot at a landing** (`PARCEL-28`, `docs/parcels.md` section 20.28). A shop or a factory
-//! on one free parcel stands on the lot `parcels::lot::landing_lot` cuts of it, when there is
-//! one and the pose stands on it ([`landing_pose`]); else on the whole parcel. The scan, the
+//! **A lot at a landing** (`PARCEL-28`, `docs/parcels.md` section 20.28; every class since round
+//! UN3 of `PARCEL-42`, section 20.33). A building growth lands on one free parcel (a house, a row
+//! house, a shop, a factory, an authored site) stands on the lot `parcels::lot::landing_lot` cuts
+//! of it for its need's rectangle, when there is one and the pose stands on it
+//! ([`landing_pose`]); else on the whole parcel. The scan, the
 //! queued spawn's plot ([`landing_plot`]), the alternative and the proposed site's pose all go
 //! through it, so they agree. At the spawn's minute the book's trial decides
 //! (`ParcelBook::add_built_lot`): a refused lot is resolved again on the whole parcel.
 
 use super::super::super::geometry::frontage_side_offset_m;
 use super::{
-    NeedKey, ParcelNeed, ParcelPose, ParcelSlot, ParcelSlotRejection, climb, lot_need,
-    parcel_need, parcel_pose, plot_of,
+    NeedKey, ParcelNeed, ParcelPose, ParcelSlot, ParcelSlotRejection, climb, parcel_need,
+    parcel_pose, plot_of,
 };
 use crate::simulation::buildings::allocator::placement::{
     BuildingSiteEnvironment, DemandSpawnCandidateSortBuckets, DemandSpawnCandidateSortKey,
@@ -114,9 +116,9 @@ pub(crate) fn free_land_plot(
 
 /// The plot a building with `need` lands on from the free land `key` (module documentation, a
 /// lot at a landing): the lot [`landing_pose`] cuts of the free parcel `key`, with the rest it
-/// leaves (`PlotToBuild::rest`), when rule 1 applies and the pose stands on the lot; else
-/// [`free_land_plot`]'s plot. Adopt first. [`free_land_plot`]'s cost, and for a shop or a
-/// factory on one parcel [`landing_pose`]'s.
+/// leaves (`PlotToBuild::rest`), when the plot is that one parcel and the pose stands on the
+/// lot; else [`free_land_plot`]'s plot. Adopt first. [`free_land_plot`]'s cost, and on one
+/// parcel [`landing_pose`]'s.
 pub(crate) fn landing_plot(
     book: &ParcelBook,
     key: u64,
@@ -126,7 +128,7 @@ pub(crate) fn landing_plot(
     scratch: &mut RectScratch,
 ) -> Option<PlotToBuild> {
     let mut plot = free_land_plot(book, key, need, scratch)?;
-    if lot_need(need).is_none() || plot.key != key || plot.parcels.len() != 1 {
+    if plot.key != key || plot.parcels.len() != 1 {
         return Some(plot);
     }
     let Some(block) = book.block(plot.block) else {
@@ -157,12 +159,13 @@ pub(crate) fn landing_plot(
 
 /// The pose of `need` on the free parcel `plot` (its whole polygon and street flags) of
 /// `road_block` (in normal form `whole`), zoned `land_use` (`docs/parcels.md` section 20.28,
-/// rules 1 to 5): for a shop or a factory, on the lot `landing_lot` cuts of the parcel for the
-/// recipe rectangle, when it finds one and `parcel_pose` stands on it (`true`, the lot and its
-/// rest left in `lot`); else on the whole parcel as before (`false`). What the scan, a queued
-/// spawn's plot, the alternative and the proposed site's pose share, so they agree. Bound: the
-/// lot function's (one rectangle fit, and per end one clip and three fits) and one or two poses;
-/// no allocation beyond the scratches' growth. Nothing more for any other need.
+/// rules 1 to 5, for every class since round UN3, 20.33): on the lot `landing_lot` cuts of the
+/// parcel for the need's rectangle ([`ParcelNeed::rect`]), when it finds one and `parcel_pose`
+/// stands on it (`true`, the lot and its rest left in `lot`); else on the whole parcel as before
+/// (`false`). What the scan, a queued spawn's plot, the alternative and the proposed site's pose
+/// share, so they agree. Bound: the lot function's (its exact early test `O(f n)`; past it one
+/// rectangle fit, and per end one clip and three fits) and one or two poses; no allocation beyond
+/// the scratches' growth.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn landing_pose(
     need: &ParcelNeed<'_>,
@@ -175,22 +178,31 @@ pub(super) fn landing_pose(
     lot: &mut LotScratch,
     scratch: &mut RectScratch,
 ) -> (bool, Result<ParcelPose, ParcelSlotRejection>) {
-    if let Some(r) = lot_need(need) {
-        let profile = Cut::of(land_use).profile();
+    let r = need.rect();
+    let profile = Cut::of(land_use).profile();
+    #[cfg(test)]
+    ScanCounts::add_lot(LotCount::Asked);
+    #[cfg(test)]
+    if crate::simulation::parcels::lot::lot_out_of_reach(
+        plot.polygon,
+        plot.front,
+        r.width.max(profile.rect_width) + profile.rect_width,
+    ) {
+        ScanCounts::add_lot(LotCount::Early);
+    }
+    let cut = landing_lot(whole, plot.polygon, plot.front, &profile, (r.width, r.depth), lot);
+    if cut.is_ok() {
         #[cfg(test)]
-        ScanCounts::add_lot(false);
-        let cut = landing_lot(whole, plot.polygon, plot.front, &profile, (r.width, r.depth), lot);
-        if cut.is_ok() {
-            let on = Plot {
-                origin: plot.origin,
-                polygon: &lot.lot,
-                front: &lot.lot_front,
-            };
-            if let Ok(pose) = parcel_pose(need, &on, land, road_block, graph, scratch) {
-                #[cfg(test)]
-                ScanCounts::add_lot(true);
-                return (true, Ok(pose));
-            }
+        ScanCounts::add_lot(LotCount::Cut);
+        let on = Plot {
+            origin: plot.origin,
+            polygon: &lot.lot,
+            front: &lot.lot_front,
+        };
+        if let Ok(pose) = parcel_pose(need, &on, land, road_block, graph, scratch) {
+            #[cfg(test)]
+            ScanCounts::add_lot(LotCount::Posed);
+            return (true, Ok(pose));
         }
     }
     (false, parcel_pose(need, plot, land, road_block, graph, scratch))
@@ -712,13 +724,16 @@ impl BuildingAllocator {
         let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
         let ground = (zoning, graph, road_surface, terrain);
-        let slot = self.spawn_slot(book, &plot, action, applicant_seed, ground, catalog)?;
+        let slot = self.spawn_slot(book, &plot, action, applicant_seed, ground, catalog);
         if plot.rest.is_none() {
-            return Ok(self.place_on_parcel(book, slot, catalog, tuning));
+            return Ok(self.place_on_parcel(book, slot?, catalog, tuning));
         }
         // a lot (section 20.28): the book's trial decides; a refusal builds the whole parcel,
-        // resolved again as today
-        if let Some(index) = self.place_on_lot(book, slot, &plot, catalog, tuning) {
+        // resolved again as today, and so does a lot the placement refuses (its site's support
+        // or its drive on the lot: round UN3)
+        if let Ok(slot) = slot
+            && let Some(index) = self.place_on_lot(book, slot, &plot, catalog, tuning)
+        {
             return Ok(index);
         }
         // the need again: the placement above borrowed the allocator
@@ -1002,14 +1017,30 @@ pub(crate) struct ScanCounts {
     /// Rungs of a house's ladder tried beyond the first (round P13s): each one more pose and
     /// site solve where the setback ramp refused the one before.
     pub(crate) rungs: u64,
-    /// Lots asked of the lot function (`PARCEL-28`): a shop's or a factory's distinct need on
-    /// one parcel, each one rectangle fit and per end one clip and three fits.
+    /// Lots asked of the lot function (`PARCEL-28`): a distinct need on one parcel (every class
+    /// since round UN3), each the early test and, past it, one rectangle fit and per end one clip
+    /// and three fits.
     pub(crate) lots: u64,
     /// Of those, poses placed on the lot cut (the rest go to the whole parcel).
     pub(crate) on_lots: u64,
     /// Joined plots walked (round NP2): plots of a need's order the scan placed, each one plot
     /// to build and one pose, once a scan and need.
     pub(crate) joined: u64,
+    /// Lots asked that the early test refused before any fit (round UN3); the others each ran
+    /// the cut rectangle's fit.
+    pub(crate) early: u64,
+    /// Lots asked that the lot function cut (a lot found, before the pose on it).
+    pub(crate) cut: u64,
+}
+
+// What `ScanCounts::add_lot` counts of one lot asked.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+enum LotCount {
+    Asked,
+    Posed,
+    Early,
+    Cut,
 }
 
 #[cfg(test)]
@@ -1027,7 +1058,7 @@ impl ScanCounts {
     pub(crate) fn stop() -> ScanCounts {
         use std::sync::atomic::Ordering::SeqCst;
         scan_counts::ON.store(false, SeqCst);
-        let [parcels, assets, poses, rungs, lots, on_lots, joined] =
+        let [parcels, assets, poses, rungs, lots, on_lots, joined, early, cut] =
             scan_counts::COUNTS.each_ref().map(|c| c.load(SeqCst));
         ScanCounts {
             parcels,
@@ -1037,6 +1068,8 @@ impl ScanCounts {
             lots,
             on_lots,
             joined,
+            early,
+            cut,
         }
     }
 
@@ -1063,11 +1096,17 @@ impl ScanCounts {
         }
     }
 
-    // One lot asked (`on_lot` false), or one pose placed on a lot (`on_lot` true).
-    fn add_lot(on_lot: bool) {
+    // One lot asked, one pose placed on a lot, one ask refused by the early test, or one lot cut.
+    fn add_lot(what: LotCount) {
         use std::sync::atomic::Ordering::Relaxed;
         if scan_counts::ON.load(Relaxed) {
-            scan_counts::COUNTS[4 + usize::from(on_lot)].fetch_add(1, Relaxed);
+            let at = match what {
+                LotCount::Asked => 4,
+                LotCount::Posed => 5,
+                LotCount::Early => 7,
+                LotCount::Cut => 8,
+            };
+            scan_counts::COUNTS[at].fetch_add(1, Relaxed);
         }
     }
 }
@@ -1077,5 +1116,5 @@ impl ScanCounts {
 mod scan_counts {
     use std::sync::atomic::{AtomicBool, AtomicU64};
     pub(super) static ON: AtomicBool = AtomicBool::new(false);
-    pub(super) static COUNTS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+    pub(super) static COUNTS: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
 }

@@ -11,7 +11,7 @@
 
 use super::growth::landing_plot;
 use super::growth_tests::{execute, scan};
-use super::tests::{BARBER, KIOSK, PHARMACY, painted_town};
+use super::tests::{BARBER, HOUSE_LEFT, HOUSE_RIGHT, KIOSK, PHARMACY, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{DemandSpawnPlacementRejection, LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -89,7 +89,12 @@ fn first_lot(core: &SimCore, block: u64) -> (u64, PlotToBuild) {
 // The free key of the free parcel whose polygon is `polygon`, in the block's frame.
 fn key_of_polygon(core: &SimCore, block: u64, polygon: &[Point]) -> u64 {
     let (parcels, keys) = free_state(core, block);
-    let at = (parcels.iter().position(|p| p == polygon))
+    // a strips parcel begins at its side's curb, the lot function's rest at its smallest vertex
+    let same = |p: &Vec<Point>| {
+        p.len() == polygon.len()
+            && (0..p.len()).any(|k| p[k..].iter().chain(&p[..k]).eq(polygon.iter()))
+    };
+    let at = (parcels.iter().position(same))
         .unwrap_or_else(|| panic!("the rest {polygon:?} is a free parcel of its own"));
     keys[at]
 }
@@ -251,35 +256,94 @@ fn a_town_with_lots_loads_as_it_stood() {
 }
 
 /// Today's level change on a lot: a target that stands in the saved rectangle inside the built
-/// parcel (the barber, as wide as the kiosk) is laid there; one wider than the lot (the
-/// pharmacy, 31.03 m against the lot's 23.35 m) is refused. On the second shop block's lot:
-/// since round BG2 the first block's lot is cut at its corner parcel's longer frontage and holds
-/// the north street's whole 58.4 m as well, so its kiosk faces that street on a lot 25.35 m
-/// deep, where the barber's layout does not stand.
+/// parcel is laid there; one that does not is refused. Since round UN3 both shop lots stand at
+/// their corner parcels' corners (20.33 point 3) and hold the north street's whole frontage, so
+/// each kiosk faces that street on a lot 25.35 m deep, where neither the barber (27.48 m deep)
+/// nor the pharmacy (31.03 m wide against the lot's 23.35 m along the east street) stands; a
+/// house on a lot of the house block takes the mirrored house's layout (the same 21.08 m by
+/// 19.70 m need) in its rectangle.
 #[test]
 fn a_level_change_on_a_lot_follows_todays_rule() {
-    let (core, _, _, placed) = two_lots();
-    let registry = &core.allocator.registry;
-    let index = index_of(&core, placed[1]);
-    let pose = |target: &str| {
-        let target = registry.get(target).unwrap();
-        (core.allocator).level_change_pose(index, target, Some(&core.parcels))
-    };
-    assert!(
-        pose(BARBER).is_some(),
-        "the barber stands on the kiosk's lot"
-    );
-    assert!(
-        pose(PHARMACY).is_none(),
-        "the pharmacy is wider than the lot"
-    );
-    // the first block's corner lot: its kiosk faces the north street (+z), the barber refused
-    let corner = index_of(&core, placed[0]);
-    let facing = core.allocator.buildings[corner].facing_dir;
-    assert!(facing.y > 0.99, "{facing:?}");
-    let barber = registry.get(BARBER).unwrap();
-    let on_corner = (core.allocator).level_change_pose(corner, barber, Some(&core.parcels));
-    assert!(on_corner.is_none());
+    let (mut core, _, _, placed) = two_lots();
+    for handle in placed {
+        let index = index_of(&core, handle);
+        let facing = core.allocator.buildings[index].facing_dir;
+        assert!(facing.y > 0.99, "{facing:?}");
+        let registry = &core.allocator.registry;
+        for target in [BARBER, PHARMACY] {
+            let target = registry.get(target).unwrap();
+            let pose = (core.allocator).level_change_pose(index, target, Some(&core.parcels));
+            assert!(pose.is_none(), "{target:?} on the corner lot");
+        }
+    }
+    let block = block_at(&core, HOUSES.0, HOUSES.1);
+    let (key, _) = first_lot_of(&core, block, LandUse::ResidentialLow, HOUSE_LEFT);
+    let index = execute(&mut core, &spawn(key, HOUSE_LEFT)).expect("a house on a lot");
+    let house = core.allocator.registry.get(HOUSE_RIGHT).unwrap();
+    let pose = (core.allocator).level_change_pose(index, house, Some(&core.parcels));
+    assert!(pose.is_some(), "the house's layout stands on the house's lot");
+}
+
+// The painted town's house block.
+const HOUSES: (f32, f32) = (-100.0, -100.0);
+
+// The first parcel of `land_use` in the block (in the cut's order) `asset` lands on as a lot.
+fn first_lot_of(core: &SimCore, block: u64, land_use: LandUse, asset: &str) -> (u64, PlotToBuild) {
+    let entry = core.parcels.free_block(block).unwrap();
+    (0..entry.free_parcels().len())
+        .filter(|&i| entry.cut.land_use[i] == Some(land_use))
+        .find_map(|i| {
+            let key = entry.keys[i];
+            let plot = plot_of(core, key, asset)?;
+            plot.rest.is_some().then_some((key, plot))
+        })
+        .expect("a parcel wide enough for a lot")
+}
+
+/// P28-1 for houses (round UN3, 20.33 point 3 and the amendment of 9.1 step 5): a house lands
+/// on a lot at the corner of the house block's wide corner parcel; its rest is a free parcel to
+/// the bit, too narrow for another lot, and takes a house whole; the lot's house removed, its
+/// land is one free parcel again between the street and the built rest (it was land in no parcel
+/// before the amendment); the rest's house removed too, the block's free cut is as before any
+/// landing, byte for byte. The other order ends there too.
+#[test]
+fn a_house_lot_freed_alone_is_a_parcel_again_and_both_give_the_free_cut_back() {
+    for first_gone in [0, 1] {
+        let mut core = painted_town();
+        let block = block_at(&core, HOUSES.0, HOUSES.1);
+        let before = free_state(&core, block);
+        let (key, plot) = first_lot_of(&core, block, LandUse::ResidentialLow, HOUSE_LEFT);
+        let rest = plot.rest.clone().unwrap();
+        let lot = execute(&mut core, &spawn(key, HOUSE_LEFT)).expect("a house on the lot");
+        assert_eq!(
+            core.parcels.built().get(built_id(&core, lot)).unwrap().polygon,
+            world(&plot, &plot.polygon),
+            "the built parcel is the lot"
+        );
+        let rest_key = key_of_polygon(&core, block, &rest);
+        let on_rest = plot_of(&core, rest_key, HOUSE_LEFT).expect("the rest takes a house");
+        assert!(on_rest.rest.is_none(), "no second lot");
+        let second = execute(&mut core, &spawn(rest_key, HOUSE_LEFT)).expect("a house on the rest");
+        let handles = [lot, second].map(|i| core.allocator.building_handles.handle(i));
+        let freed = [plot.polygon.clone(), rest.clone()];
+        let gone = index_of(&core, handles[first_gone]);
+        assert!(core.bulldoze_building(gone), "removed");
+        core.adopt_pending_cell_lots();
+        let (now, _) = free_state(&core, block);
+        let new: Vec<&Vec<Point>> = now.iter().filter(|p| !before.0.contains(p)).collect();
+        assert_eq!(new.len(), 1, "one free parcel for the freed land: {new:?}");
+        assert!(
+            crate::simulation::parcels::lot::rest_in_parcels(
+                &freed[first_gone],
+                crate::simulation::parcels::geom::twice_area(new[0])
+            ),
+            "the freed land is that parcel"
+        );
+        let other = index_of(&core, handles[1 - first_gone]);
+        assert!(core.bulldoze_building(other), "removed");
+        core.adopt_pending_cell_lots();
+        assert_eq!(free_state(&core, block), before, "the free cut back");
+    }
 }
 
 /// Rule 6's fall-back: when the kernel's trial refuses the lot, the spawn lands on the whole
