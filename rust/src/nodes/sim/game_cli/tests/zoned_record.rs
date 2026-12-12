@@ -529,7 +529,7 @@ fn u2c_probe(name: &str, book: &ParcelBook) {
     if let Some((home, polygon)) = parcel {
         let pb = box_of(&polygon);
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let with = built_in(&built, Some(&polygon));
@@ -866,6 +866,342 @@ fn zoned_blocks_record() {
         let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
         zone_whole(&mut book, &graph, &roadbed);
         record_book(&out, "city", &mut book, 40);
+    }
+}
+
+// Round PF1's record (`docs/parcels.md` 20.32, "Analysis: round PF1"): on the set's book, by
+// the game's own calls and timed (release, alone), what a building placed or released costs
+// and whether the window rule changes anything for it; a road edit's window; a press, a
+// preview move and a release.
+//
+// The census: every `step`-th free parcel of an open entry built (its world polygon as built
+// land beside the set's), the window rule run on its box as `after_built` runs it. `changed`
+// counts the parcels for which the window drops or makes a block (so the open blocks from
+// nothing differ from those standing, and a recut of the entries under the parcel alone would
+// not be the book from nothing); the rest keep every block. With each changed parcel: its home
+// entry's class, how far its box lies from a world cell line, and what was dropped and made.
+fn pf1_census(name: &str, book: &ParcelBook, step: usize) {
+    use crate::simulation::parcels::blocks::ZonedClass;
+    use std::time::Instant;
+    let (lines, store, open, world) = (book.lines(), book.store(), book.open_blocks(), *book.world());
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let mut parcels: Vec<(u64, Vec<Point>)> = Vec::new();
+    for (key, _) in open.iter() {
+        let Some(entry) = book.free_block(key) else {
+            continue;
+        };
+        for parcel in entry.free_parcels() {
+            if let Some(polygon) = book.to_world(key, &parcel.polygon) {
+                parcels.push((key, polygon));
+            }
+        }
+    }
+    let all = parcels.len();
+    let (mut times, mut changed, mut near_line) = (Vec::new(), 0usize, 0usize);
+    let mut counts: [Vec<u64>; 6] = Default::default();
+    let mut by_class = [[0usize; 2]; 2];
+    let mut shown = 0;
+    for (home, polygon) in parcels.into_iter().step_by(step.max(1)) {
+        let pb = box_of(&polygon);
+        let with = |b: [i64; 4]| -> Vec<Vec<Point>> {
+            let mut land = book.built().land_meeting(&world, b);
+            if meets(pb, b) {
+                land.push(polygon.clone());
+            }
+            land
+        };
+        let edit = ZonedEdit {
+            built: vec![pb],
+            ..ZonedEdit::default()
+        };
+        let t = Instant::now();
+        let done = store.zoned_window(lines, &with, open, &edit);
+        times.push(ms(t));
+        let c = done.counters;
+        for (list, value) in counts.iter_mut().zip([
+            c.window_cells,
+            c.fall_back_cells,
+            c.cells_read,
+            c.shapes,
+            c.overlay_vertices,
+            c.in_scope,
+        ]) {
+            list.push(value);
+        }
+        // the distance of the parcel's box from a world cell line; 0 when it lies across one
+        let off = |v: i64, axis: usize| (v - world.origin[axis]).rem_euclid(WORLD_CELL_MM);
+        let line = (0..2)
+            .map(|axis| {
+                let (lo, hi) = (off(pb[axis], axis), off(pb[axis + 2], axis));
+                if pb[axis + 2] - pb[axis] >= WORLD_CELL_MM || lo > hi {
+                    0
+                } else {
+                    lo.min(WORLD_CELL_MM - hi)
+                }
+            })
+            .min()
+            .unwrap_or(0);
+        let parted = matches!(open.get(home).map(|e| e.class), Some(ZonedClass::Parted { .. }));
+        let differs = !done.drop.is_empty() || !done.make.is_empty();
+        by_class[usize::from(parted)][usize::from(differs)] += 1;
+        if line < 6_000 {
+            near_line += 1;
+        }
+        if differs {
+            changed += 1;
+            if shown < 6 {
+                shown += 1;
+                eprintln!(
+                    "PF1_CENSUS_CHANGED {name}: parcel at ({}, {}), {} vertices, home {home:016x} ({}), {line} mm from a cell line: {} dropped, {} made new, {} kept; outlines dropped {:?}, made {:?}",
+                    polygon[0][0],
+                    polygon[0][1],
+                    polygon.len(),
+                    if parted { "parted" } else { "whole" },
+                    done.drop.len(),
+                    done.make.len(),
+                    done.keep.len(),
+                    (done.drop.iter().filter_map(|&k| open.get(k)).map(|e| e.block.input.outline.len())).collect::<Vec<_>>(),
+                    (done.make.iter().map(|m| m.block.input.outline.len())).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    let mid = |v: &mut Vec<u64>| {
+        v.sort_unstable();
+        (v.get(v.len() / 2).copied().unwrap_or(0), v.last().copied().unwrap_or(0))
+    };
+    times.sort_by(f64::total_cmp);
+    let [window, fall_back, read, shapes, vertices, scope] = counts.map(|mut v| mid(&mut v));
+    eprintln!(
+        "PF1_CENSUS {name}: {} of {all} free parcels of open entries built in turn (every {step}th): the window changed a block for {changed} (whole entries: {} of {}; parted: {} of {}); {near_line} within 6 m of a cell line; the window's call {:.3} ms median, {:.3} worst; median and most: window cells {window:?}, fall-back {fall_back:?}, cells read {read:?}, shapes {shapes:?}, overlay vertices {vertices:?}, in scope {scope:?}",
+        times.len(),
+        by_class[0][1],
+        by_class[0][0] + by_class[0][1],
+        by_class[1][1],
+        by_class[1][0] + by_class[1][1],
+        times.get(times.len() / 2).copied().unwrap_or(0.0),
+        times.last().copied().unwrap_or(0.0)
+    );
+}
+
+// Round PF1's gestures on the set, timed through the book's own calls: up to twelve buildings
+// placed on free parcels of open entries and released (`add_built`, `release_built`), beside
+// the cut of the parcel's entry alone (the local remake: what the book did for a building
+// before `PARCEL-39`, on its block of then); the window of a road edit under the latest
+// land-use line (the cells the store marks) with the cut of the blocks it makes new; a press
+// on the line (`RestCopy::of`), one preview move erasing it and its release (the line step).
+fn pf1_gestures(name: &str, book: &ParcelBook) {
+    use crate::nodes::sim::render::paint_mask::rest::{RestCopy, line_box};
+    use crate::simulation::parcels::book::BuiltRecord;
+    use crate::simulation::parcels::book::free::entry_from_nothing;
+    use std::time::Instant;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let med = |v: &mut Vec<f64>| -> String {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2)
+            .map_or("-".into(), |m| format!("{m:.3} median, {:.3}..{:.3}", v[0], v[v.len() - 1]))
+    };
+    let world = *book.world();
+    let mut parcels: Vec<(u64, Vec<Point>, LandUse)> = Vec::new();
+    for (key, _) in book.open_blocks().iter() {
+        let Some(entry) = book.free_block(key) else {
+            continue;
+        };
+        for i in 0..entry.cut.free as usize {
+            if let (Some(land_use), Some(polygon)) =
+                (entry.cut.land_use[i], book.to_world(key, &entry.cut.parcels[i].polygon))
+            {
+                parcels.push((key, polygon, land_use));
+            }
+        }
+    }
+    let every = (parcels.len() / 12).max(1);
+    let mut book2 = book.clone_for_test();
+    let (mut add, mut release, mut cut, mut window) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut zoned = [0u64; 4];
+    for (key, polygon, land_use) in parcels.into_iter().step_by(every).take(12) {
+        let Some(block) = book2.open_blocks().get(key).map(|e| e.block.clone()) else {
+            continue;
+        };
+        let pb = box_of(&polygon);
+        let before = book2.zoned_counters();
+        let build_generation = book2.built().releases(key);
+        let t = Instant::now();
+        let id = book2.add_built(BuiltRecord {
+            polygon,
+            land_use,
+            build_generation,
+        });
+        add.push(ms(t));
+        let after = book2.zoned_counters();
+        for (sum, value) in zoned.iter_mut().zip([
+            after.window_cells - before.window_cells,
+            after.cells_read - before.cells_read,
+            after.made - before.made,
+            after.kept - before.kept,
+        ]) {
+            *sum += value;
+        }
+        // the window alone on the book with the building, and the entry's cut alone
+        let land = |b: [i64; 4]| book2.built().land_meeting(&world, b);
+        let edit = ZonedEdit {
+            built: vec![pb],
+            ..ZonedEdit::default()
+        };
+        let t = Instant::now();
+        std::hint::black_box(book2.store().zoned_window(book2.lines(), &land, book2.open_blocks(), &edit));
+        window.push(ms(t));
+        let t = Instant::now();
+        std::hint::black_box(entry_from_nothing(book2.lines(), &block, book2.built(), &world));
+        cut.push(ms(t));
+        let t = Instant::now();
+        std::hint::black_box(book2.release_built(id));
+        release.push(ms(t));
+    }
+    let n = add.len().max(1) as u64;
+    eprintln!(
+        "PF1_BUILT {name}: {} buildings on free parcels of open entries: placed {} ms; released {} ms; of the placing, the window's call alone {} ms; the home entry's cut alone (the local remake) {} ms; a placing's window in the mean: {} cells, {} cells read, {} blocks made, {} kept",
+        add.len(),
+        med(&mut add),
+        med(&mut release),
+        med(&mut window),
+        med(&mut cut),
+        zoned[0] / n,
+        zoned[1] / n,
+        zoned[2] / n,
+        zoned[3] / n
+    );
+    let lines = book.lines();
+    let Some(line) = (lines.iter())
+        .filter(|l| l.value.land_use().is_some())
+        .max_by_key(|l| l.id)
+    else {
+        return;
+    };
+    // a road edit of the curb under the line: the window on the cells the store marks, and the
+    // cut of the blocks it makes new
+    let land = |b: [i64; 4]| book.built().land_meeting(&world, b);
+    let lb = box_of(&line.points);
+    let r = grown(lb, 2 * 60_500 + 1_002);
+    let (lo, hi) = (world.cell_of([r[0], r[1]]), world.cell_of([r[2], r[3]]));
+    let edit = ZonedEdit {
+        cells: (lo.0..=hi.0).flat_map(|i| (lo.1..=hi.1).map(move |j| (i, j))).collect(),
+        ..ZonedEdit::default()
+    };
+    let (mut road, mut road_cut) = (Vec::new(), Vec::new());
+    let mut counters = Default::default();
+    for _ in 0..7 {
+        let t = Instant::now();
+        let done = book.store().zoned_window(lines, &land, book.open_blocks(), &edit);
+        road.push(ms(t));
+        let t = Instant::now();
+        for made in &done.make {
+            std::hint::black_box(entry_from_nothing(lines, &made.block, book.built(), &world));
+        }
+        road_cut.push(ms(t));
+        counters = (done.counters, done.make.len(), done.drop.len());
+    }
+    eprintln!(
+        "PF1_ROAD {name}: line {}: {} cells marked: the window's call {} ms; the cut of its new blocks {} ms; window {} cells (fall-back {}), {} cells read, {} in scope, {} made ({} kept, {} new), {} dropped",
+        line.id,
+        edit.cells.len(),
+        med(&mut road),
+        med(&mut road_cut),
+        counters.0.window_cells,
+        counters.0.fall_back_cells,
+        counters.0.cells_read,
+        counters.0.in_scope,
+        counters.0.made,
+        counters.0.kept,
+        counters.1,
+        counters.2
+    );
+    // a press on the line, a preview move erasing it, its release
+    let Some(area) = line_box(&line.points) else {
+        return;
+    };
+    let erase = [(LineValue::Erase, line.points.clone())];
+    let (mut press, mut moved, mut step_ms, mut copy_lines) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut shape = (0, 0, 0, 0, 0);
+    for _ in 0..7 {
+        let t = Instant::now();
+        let Some(copy) = RestCopy::of(book, area) else {
+            return;
+        };
+        press.push(ms(t));
+        let k = copy.copied();
+        let plan = copy.index();
+        let t = Instant::now();
+        let cut = plan.cut(&erase);
+        moved.push(ms(t));
+        let w = cut.window.unwrap_or_default();
+        shape = (k.cells, k.chunk_lists, w.made, w.kept, cut.entries.len());
+        // the copy of the lines a move makes before anything else
+        let t = Instant::now();
+        std::hint::black_box(lines.clone());
+        copy_lines.push(ms(t));
+        let t = Instant::now();
+        let step = book2.write_lines(erase.to_vec()).expect("a valid line");
+        step_ms.push(ms(t));
+        book2.apply_lines(&step, false);
+    }
+    eprintln!(
+        "PF1_DRAG {name}: line {}: press {} ms; a preview move {} ms (of it the copy of the {} lines {} ms); the release's step {} ms; copied {} cells, {} chunk lists; the move's window made {} blocks ({} kept) and cut {} entries from nothing",
+        line.id,
+        med(&mut press),
+        med(&mut moved),
+        lines.iter().count(),
+        med(&mut copy_lines),
+        med(&mut step_ms),
+        shape.0,
+        shape.1,
+        shape.2,
+        shape.3,
+        shape.4
+    );
+}
+
+// Round PF1's record: the census and the gestures on the two towns' copies (`U1_TOWNS`), the
+// Kuopio reference save zoned whole and the benchmark city zoned whole (`PARCEL_CITY_ROADS`).
+// Run alone, in release, under the locks, with eight workers and with one.
+#[test]
+#[ignore = "round PF1's record: U1_TOWNS NAME=SAVE=MODS pairs (;), PARCEL_CITY_ROADS the \
+            benchmark city's roads, U1_OUT a folder for the packs' cache"]
+fn pf1_record() {
+    let out = PathBuf::from(std::env::var("U1_OUT").expect("U1_OUT"));
+    for town in std::env::var("U1_TOWNS")
+        .unwrap_or_default()
+        .split(';')
+        .filter(|t| !t.is_empty())
+    {
+        let [name, save, mods] =
+            <[&str; 3]>::try_from(town.split('=').collect::<Vec<_>>()).expect("NAME=SAVE=MODS");
+        let (entries, _) = load_packs(&[mods.to_string()], &out).unwrap();
+        let core = query::load_save(Path::new(save), &entries).unwrap();
+        pf1_census(name, &core.parcels, 1);
+        pf1_gestures(name, &core.parcels);
+    }
+    let mut core = crate::nodes::sim::core::street_scene::scene_core();
+    core.load_game_internal(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
+    ))
+    .expect("the reference save loads");
+    zone_whole(&mut core.parcels, &core.region_graph, &core.transit_network.roadbed);
+    pf1_census("kuopio", &core.parcels, 1);
+    pf1_gestures("kuopio", &core.parcels);
+    if let Ok(path) = std::env::var("PARCEL_CITY_ROADS") {
+        let city = CityRoads::read(Path::new(&path)).expect("the city's roads");
+        let mut graph = city.graph;
+        lay_out(&mut graph);
+        let mut roadbed = RoadbedSystem::new(512.0);
+        roadbed.compile_dirty(&graph);
+        let _ = roadbed.take_rebuilt_owners();
+        let mut book = ParcelBook::from_roads(city.world, &graph, &roadbed);
+        zone_whole(&mut book, &graph, &roadbed);
+        pf1_census("city", &book, 20);
+        pf1_gestures("city", &book);
     }
 }
 

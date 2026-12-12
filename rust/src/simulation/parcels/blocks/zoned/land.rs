@@ -410,20 +410,9 @@ fn zoning(
                 let (a, b) = sides.ends((s, e));
                 let (side, start) = sides.place[s as usize][e].unwrap_or((NO_SIDE, 0));
                 let length = round_len(len2(sub(b, a)));
-                for w in line.points.windows(2) {
-                    let (p, q) = (w[0], w[1]);
-                    if p[0].min(q[0]) - t > a[0].max(b[0])
-                        || p[0].max(q[0]) + t < a[0].min(b[0])
-                        || p[1].min(q[1]) - t > a[1].max(b[1])
-                        || p[1].max(q[1]) + t < a[1].min(b[1])
-                    {
-                        continue;
-                    }
-                    // the outline runs from the chain edge's end to its start
-                    if let Some((m0, m1)) = edge_interval(p, q, b, a, length) {
-                        pieces.push((side, start + length - m1, start + length - m0));
-                    }
-                }
+                edge_pieces(&line.points, a, b, length, |m0, m1| {
+                    pieces.push((side, start + length - m1, start + length - m0));
+                });
             }
         }
         pieces.sort_unstable();
@@ -461,6 +450,142 @@ fn zoning(
         }
     }
     out
+}
+
+// Rule 3's match of the line `points` on the street edge `a -> b` (the chain's direction) of
+// rounded length `length`, by 20.2's rule as `match_block` matches a block's side: the outline
+// runs from the chain edge's end to its start, so each segment's zoned interval is given to
+// `found` as `(m0, m1)` millimetres from `b`. `O(l log length)` for the line's `l` segments.
+fn edge_pieces(points: &[Point], a: Point, b: Point, length: i64, mut found: impl FnMut(i64, i64)) {
+    let t = LINE_TOLERANCE_MM;
+    for w in points.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        if p[0].min(q[0]) - t > a[0].max(b[0])
+            || p[0].max(q[0]) + t < a[0].min(b[0])
+            || p[1].min(q[1]) - t > a[1].max(b[1])
+            || p[1].max(q[1]) + t < a[1].min(b[1])
+        {
+            continue;
+        }
+        if let Some((m0, m1)) = edge_interval(p, q, b, a, length) {
+            found(m0, m1);
+        }
+    }
+}
+
+// Whether world cell `c` holds a street edge of open curb: the only edges rule 3's sides walk.
+fn holds_street<'c>(curb_of: &dyn Fn(Cell) -> Option<&'c Curb>, c: Cell) -> bool {
+    curb_of(c).is_some_and(|curb| {
+        (curb.stretches.iter()).any(|st| st.edges.iter().any(|e| e.kind == EdgeKind::Street))
+    })
+}
+
+/// Round PF2's fix 1 (section 20.32, "As built: round PF2"): whether the lines `step` (a line
+/// step's added and dropped lines, or a gesture's drawn lines; those standing in `lines` are
+/// told apart by id) can change the zoned land of open land, from nothing, on the curb that
+/// `curb_of` reads. `false` proves they cannot, and the window rule need not run for them:
+///
+/// - (a) no line of `step` has a piece of rule 3 on a street edge of open curb in its cells
+///   (`edge_pieces`, the match `zoning` makes, against every such edge, walked or not); and
+/// - (b) no side of rule 3 that a standing line zones runs on into a cell the step's lines
+///   alone list: every cell of theirs with a street edge is listed by a line of `lines` not in
+///   `step`, or no cell round it with a street edge is.
+///
+/// Rules 4 to 7 read the lines only through rule 3's pieces and the sides it walks, so with
+/// both the zoned shapes are the same before and after the step. **Bound**: `O(l c E n log m)`
+/// for the `l` lines of `step` of `n` segments, the `c` cells of each (their boxes grown by
+/// `T`) and the `E` curb edges there (`m` an edge's length in millimetres: the match's
+/// halving), and nine cell lookups in the lines' cell list (`O(log L + k)`) for each such cell
+/// with a street edge: it follows the step's lines and the curb of their cells, never
+/// the city.
+pub(super) fn step_moves_open_land<'c>(
+    curb_of: &dyn Fn(Cell) -> Option<&'c Curb>,
+    lines: &FrontageLines,
+    step: &[&FrontageLine],
+) -> bool {
+    let world = *lines.world();
+    let mut cells: BTreeSet<Cell> = BTreeSet::new();
+    for line in step {
+        for c in lines.cells_of_line(line) {
+            cells.insert(c);
+            let edges = curb_of(c).into_iter().flat_map(|curb| &curb.stretches);
+            for st in edges {
+                for e in (0..st.edges.len()).filter(|&e| st.edges[e].kind == EdgeKind::Street) {
+                    let (a, b) = (st.points[e], st.end(e));
+                    let mut matched = false;
+                    edge_pieces(&line.points, a, b, round_len(len2(sub(b, a))), |_, _| {
+                        matched = true;
+                    });
+                    if matched {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    let mut ids: Vec<u64> = step.iter().map(|l| l.id).collect();
+    ids.sort_unstable();
+    let mut found = Vec::new();
+    let mut standing = |c: Cell| {
+        lines.in_box(inner_box(c, &world), &mut found);
+        found.iter().any(|id| ids.binary_search(id).is_err())
+    };
+    walk_moves(curb_of, &cells, &mut standing)
+}
+
+/// Round PF2's press: whether any line drawn in `area` (world millimetres: the box of every
+/// line a gesture can write, grown by `T`) can change the zoned land of open land, the lines of
+/// `lines` standing. `false` proves `step_moves_open_land` false for every such line, so the
+/// gesture's previews need no copy of open land: no street edge of open curb in the area's
+/// cells meets the area (a line's pieces lie within `T` of it, in its grown box), and (b) of
+/// `step_moves_open_land` holds for every cell of the area. `O(c E)` for the `c` cells of
+/// the area and their `E` curb edges, and nine lookups in the lines' cell list for each cell
+/// with a street edge.
+pub(super) fn area_moves_open_land<'c>(
+    curb_of: &dyn Fn(Cell) -> Option<&'c Curb>,
+    lines: &FrontageLines,
+    area: [i64; 4],
+) -> bool {
+    let world = *lines.world();
+    let cells: BTreeSet<Cell> = cells_of(&world, area, 0).collect();
+    for &c in &cells {
+        for st in curb_of(c).into_iter().flat_map(|curb| &curb.stretches) {
+            for e in (0..st.edges.len()).filter(|&e| st.edges[e].kind == EdgeKind::Street) {
+                let b = bounds_of(&[st.points[e], st.end(e)]);
+                if super::super::large::meets(&b, area) {
+                    return true;
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    let mut standing = |c: Cell| {
+        lines.in_box(inner_box(c, &world), &mut found);
+        !found.is_empty()
+    };
+    walk_moves(curb_of, &cells, &mut standing)
+}
+
+// (b) of `step_moves_open_land`: whether a cell of `cells` with a street edge is not `standing`
+// (listed by a standing line) while a cell round it with a street edge is. Rule 3 walks a side
+// across a cell line only into a cell its lines list (`Sides::along`), and a side crosses only
+// into a cell that touches it; so when this is false, a side through a cell the step's lines
+// alone list holds edges of such cells only, which no standing line has a piece on, and every
+// other side is the same with and without them.
+fn walk_moves<'c>(
+    curb_of: &dyn Fn(Cell) -> Option<&'c Curb>,
+    cells: &BTreeSet<Cell>,
+    standing: &mut dyn FnMut(Cell) -> bool,
+) -> bool {
+    for &c in cells {
+        if !holds_street(curb_of, c) || standing(c) {
+            continue;
+        }
+        if neighbourhood(c).any(|n| n != c && holds_street(curb_of, n) && standing(n)) {
+            return true;
+        }
+    }
+    false
 }
 
 // Whether the curb edge `(s, e)` is zoned with a land use up to its end, or from its start

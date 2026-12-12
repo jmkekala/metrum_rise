@@ -469,19 +469,58 @@ fn parcel_scan_record_on_the_benchmark_city() {
     let bare = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     // every block of the city painted with houses
     // the blocks of the block maker with large land (the store's before round U4)
-    let points: Vec<(f32, f32)> = (crate::simulation::parcels::blocks::blocks_with_large_land(
+    let maker_blocks = crate::simulation::parcels::blocks::blocks_with_large_land(
         &core.region_graph,
         &core.transit_network.roadbed,
         &world,
     )
-    .blocks
-    .iter())
+    .blocks;
+    let points: Vec<(f32, f32)> = (maker_blocks.iter())
         .filter_map(inside_point)
         .map(|p| (p[0] as f32 / 1000.0, p[1] as f32 / 1000.0))
         .collect();
+    // round PF1: whether each click's block is open land (large land) or a closed block
+    let on_open: Vec<bool> = (maker_blocks.iter())
+        .filter(|b| inside_point(b).is_some())
+        .map(|b| matches!(b.land, crate::simulation::parcels::blocks::BlockLand::Large { .. }))
+        .collect();
+    let mut clicks: [(Vec<f64>, [u64; 6]); 2] = Default::default();
     let t = Instant::now();
-    for &(x, z) in &points {
+    for (&(x, z), &open) in points.iter().zip(&on_open) {
+        let before = core.parcels.zoned_counters();
+        let click = Instant::now();
         fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
+        let (times, sums) = &mut clicks[usize::from(open)];
+        times.push(click.elapsed().as_secs_f64() * 1000.0);
+        let after = core.parcels.zoned_counters();
+        for (sum, value) in sums.iter_mut().zip([
+            after.window_cells - before.window_cells,
+            after.cells_read - before.cells_read,
+            after.shapes - before.shapes,
+            after.in_scope - before.in_scope,
+            after.made - before.made,
+            after.kept - before.kept,
+        ]) {
+            *sum += value;
+        }
+    }
+    // round PF1 (`docs/parcels.md` 20.32, "Analysis: round PF1"): the Block clicks by the land
+    // clicked, with what each click's window did in the mean
+    for (label, (times, sums)) in ["a closed block", "open land"].into_iter().zip(&mut clicks) {
+        times.sort_by(f64::total_cmp);
+        let n = times.len().max(1) as u64;
+        eprintln!(
+            "RECORD PF1 Block clicks on {label}: n={} median {:.3} ms worst {:.3} ms; a click's window in the mean: {} cells, {} cells read, {} shapes, {} entries in scope, {} blocks made, {} kept",
+            times.len(),
+            times.get(times.len() / 2).copied().unwrap_or(0.0),
+            times.last().copied().unwrap_or(0.0),
+            sums[0] / n,
+            sums[1] / n,
+            sums[2] / n,
+            sums[3] / n,
+            sums[4] / n,
+            sums[5] / n
+        );
     }
     eprintln!(
         "RECORD painted {} blocks of {} in {:.1} ms",

@@ -31,7 +31,7 @@ mod land;
 mod make;
 mod window;
 
-use super::super::frontage::{FrontageLines, LINE_TOLERANCE_MM};
+use super::super::frontage::{FrontageLine, FrontageLines, LINE_TOLERANCE_MM};
 use super::super::types::Point;
 use super::curb::cells_of;
 use super::large::{Cell, LARGE_REACH_MM};
@@ -110,13 +110,17 @@ pub struct ZonedBlocks {
 /// [`ZONED_EDIT_REACH_MM`], world cells that are not, or the whole world.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ZonedEdit {
-    /// The box of every line a step adds or drops, of a built parcel or taken land placed or
-    /// released: world millimetres, `[least x, least z, greatest x, greatest z]`.
+    /// The box of every line a step adds or drops: world millimetres, `[least x, least z,
+    /// greatest x, greatest z]`.
     pub boxes: Vec<[i64; 4]>,
     /// The world cells a road edit made again (every cell whose curb of open land or whose
     /// closed rings can differ: the store's cells within `LARGE_REACH_MM` of the changed curb),
     /// taken as they are.
     pub cells: Vec<(i32, i32)>,
+    /// The box of every built parcel or taken land placed or released, world millimetres, taken
+    /// as it is: built land changes no shape but its own polygon (rule PF1-a, section 20.32,
+    /// "As built: round PF2"), so its box is its region, with no reach and no curb edge.
+    pub built: Vec<[i64; 4]>,
     /// The whole world: a load, or the book from nothing.
     pub world: bool,
 }
@@ -435,6 +439,28 @@ impl BlockStore {
     }
 }
 
+impl BlockStore {
+    /// Round PF2's fix 1 (section 20.32, "As built: round PF2"): whether the lines `step` (a
+    /// line step's added and dropped lines, those still in `lines` told apart by id) can change
+    /// the zoned land of open land on the store's curb. `false` proves that the zoned blocks
+    /// from nothing are the same with and without them, so the window rule need not run: no
+    /// line of `step` matches a street edge of open curb by rule 3, and none changes the sides
+    /// rule 3 walks for a standing line. Follows the step's lines and the curb of their cells
+    /// and of the cells round those, never the city (the bound is stated at the match).
+    pub fn step_moves_open_land(&self, lines: &FrontageLines, step: &[&FrontageLine]) -> bool {
+        land::step_moves_open_land(&|c| self.held_curb(c), lines, step)
+    }
+
+    /// Round PF2's press: whether any line inside `area` (world millimetres: the box of every
+    /// line a gesture can write, grown by `T`) can change the zoned land of open land, with the
+    /// lines of `lines` standing. `false` proves [`Self::step_moves_open_land`] false for every
+    /// gesture in the area. `O(c E)` for the area's `c` cells and their `E` curb edges, and the
+    /// cell lookups of the lines round the cells with a street edge.
+    pub fn area_moves_open_land(&self, lines: &FrontageLines, area: [i64; 4]) -> bool {
+        land::area_moves_open_land(&|c| self.held_curb(c), lines, area)
+    }
+}
+
 /// What the window rule reads of the store, copied for the zoning tool's live preview (section
 /// 20.32, "Amendment: round SU2", item 2; round U2b): the curb of open land and the rings of
 /// closed blocks of the world cells in a box, both by shared pointer (no stretch and no ring is
@@ -517,6 +543,19 @@ impl CurbCopy {
             "the window read a world cell outside the copy"
         );
         done
+    }
+
+    /// [`BlockStore::step_moves_open_land`] on the copy, for a gesture's drawn lines. The copy
+    /// must hold the cells of the lines and the cells round them (the press's area grown by a
+    /// cell, which every bound of the press holds); debug builds panic where it does not.
+    pub fn step_moves_open_land(&self, lines: &FrontageLines, step: &[&FrontageLine]) -> bool {
+        debug_assert!(
+            (step.iter()).all(|line| {
+                (lines.cells_of_line(line)).all(|c| super::large::neighbourhood(c).all(|n| self.holds_cell(n)))
+            }),
+            "the step's lines read a world cell outside the copy"
+        );
+        land::step_moves_open_land(&|c| self.curbs.get(&c).map(|c| &**c), lines, step)
     }
 
     /// Test only: the distinct world cells [`Self::zoned_window`] asks the copy for with `edit`,

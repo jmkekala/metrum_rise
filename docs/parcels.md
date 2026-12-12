@@ -17704,6 +17704,535 @@ line and none on the fringe. No record exists for any of the following:
 - a load of the benchmark city as a whole (the book's load and the 30k `load_s` stand for it);
 - a control for the branch-only rows.
 
+**Analysis: round PF1 (2026-12-12).** An analysis of what the timed session above read worse:
+where the time goes, by measurement, and for each cost an exact cheaper rule or the reason
+there is none. No source of the game changed. The record tests gained timing and counter lines
+(test code only): `pf1_record` (new, in `game_cli/tests/zoned_record.rs`: `pf1_census`,
+`pf1_gestures`), and lines in `parcel_placement_record_on_the_benchmark_city` (`Pf1Split`),
+`parcel_take_record_on_the_benchmark_city` (`PF1_TAKE`, `PF1_TAKE_WINDOWS`),
+`drag_record_on_the_benchmark_city` (`PF1 drag`) and `parcel_scan_record_on_the_benchmark_city`
+(`RECORD PF1 Block clicks`). A build round follows on the coordinator's word.
+
+*Conditions.* Branch `perf-pf1` at `parcel`'s head `1fca253b4` with the record lines; release
+test builds, the timed session's boot, kernel 7.3.6. The machine was otherwise idle. Each run
+went alone under the exclusive timing lock and the run lock, on the performance cores
+(`0,2,4,6,8,10,12,14`), `METRUM_DEBUG=0`, with `RAYON_NUM_THREADS=8` and again with
+`RAYON_NUM_THREADS=1`. The session's own binaries (`16be901e2` and the control `405dcc6f3`)
+were run again for the rows marked "session's binary". The towns are the copies of the saves
+of 2026-12-11 the session used. "Quoted" marks a number of the session's table; every other
+number was measured in this round. Times are ms at the median unless said. Two `perf record` runs
+(`--call-graph lbr`, read by `perf report --stdio` and `perf script`: `pf1_record` with one
+worker, and the session's binary on the take record with eight) located costs; their shares
+are approximate and are not acceptance numbers.
+
+```bash
+P="taskset -c 0,2,4,6,8,10,12,14 env METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads"
+# each: $P RAYON_NUM_THREADS={8,1} [ENV] $TEST_BINARY --exact --ignored --nocapture --test-threads=1 TEST
+#   nodes::sim::game_cli::tests::zoned_record::pf1_record   (U1_OUT, U1_TOWNS: the two towns' copies)
+#   nodes::sim::paint::drag::tests::drag_record_on_the_benchmark_city
+#   simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city
+#   nodes::sim::core::scenario::parcel_road_cases::take_cost::parcel_take_record_on_the_benchmark_city  (METRUM_R1B_SAMPLES=3)
+#   simulation::buildings::allocator::placement::parcel_slot::growth_tests::parcel_scan_record_on_the_benchmark_city  (PARCEL_SCAN_SAMPLES=3)
+#   session's binary: the drag, placement and press_copy records
+perf record -e cpu_core/cycles/ -F 3999 --call-graph lbr -- $TEST_BINARY ... pf1_record   # one worker
+```
+
+*The first finding: the workers.* The same binary on the same gesture reads slower and less
+steady with eight workers than with one, wherever the work is short.
+
+| Row (the zoned city unless said) | Eight workers | One worker |
+| --- | --- | --- |
+| Drag, session's binary, three runs each: press; cut a move; release's step | 0.52 to 0.76; 1.97 to 3.30; 2.53 to 4.57 (worst 2.3; 8.7; 11.8) | 0.286 to 0.300; 1.32 to 1.36; 1.75 to 1.77 (worst 0.43; 1.82; 2.38) |
+| Drag, this round's binary, two runs and one | 1.03, 1.28; 4.53, 5.01; 6.13, 8.43 | 0.286; 1.32; 1.77 |
+| Drag, the control (session's binary), two runs each | 0.130, 0.121; 0.956, 0.965; 1.43, 1.39 | 0.129, 0.125; 0.961, 0.967; 1.43, 1.44 |
+| `press_copy_record`, session's binary, two runs each, the press's own copy: press; move | 0.81, 1.07; 3.84, 5.11 | 0.43, 0.43; 2.88, 2.98 |
+| The same, every chunk list of the reach | 1.64, 1.63; 2.81, 2.87 | 1.28, 1.27; 3.00, 3.07 |
+| A building placed, the city with its 10,462 buildings, session's binary | 7.83 (quoted: 9.00, 7.72) | 12.68 |
+| The same, the control | quoted: 0.579, 0.600 | 0.568 |
+| A building placed on the older town; on Kuopio (two runs and one) | 4.24, 3.57; 5.82, 4.32 | 2.50; 3.43 |
+
+So the session's two questions on the drag have one answer. *Why the two branch runs differed
+two times:* the window and the cuts hand short pieces of work (a few cells, a few blocks) to
+the worker pool from a thread outside it, several times a gesture. On an idle machine the
+workers sleep between gestures, so each hand-over waits for a wake-up, and the clock of the
+woken cores follows the load. Two runs of one binary with eight workers differ by up to two
+times here as well (the release's step 6.13 and 8.43; the older town's 2.91 and 7.52). With one
+worker three runs agree within 3 %. The control hands none of this work to the pool: its rows
+are the same with one worker and with eight. *Why the smaller copy's move read slower:* it is not the
+copy. With one worker the press's own copy is the cheaper on both sides (press 0.43 against
+1.28, move 2.9 against 3.0). The slower move appears only with eight workers. The record does
+not say what a running game pays, where the workers are awake for the tick: that was not
+measured (open, below).
+
+*1. A building placed or released on zoned open land* (the benchmark city, its 10,462
+buildings told as taken land, 31 houses placed; this round's binary):
+
+| Step of the book's `add_built` | Eight workers (median; worst) | One worker |
+| --- | --- | --- |
+| The whole step | 10.99; 16.9 | 12.35; 21.1 |
+| The window rule's call alone | 7.65; 18.3 | 11.38; 20.5 |
+| The same call with the new parcel as the only built land | 2.30; 3.76 | 2.49; 4.04 |
+| The lookup of the blocks under the parcel | 0.007 | 0.004 |
+| The cut of the entries under it alone (the control's whole step) | 0.27; 2.07 | 0.17; 1.06 |
+| The release | 10.27; 17.9 | 12.06; 23.8 |
+
+The window's medians: 42 cells (fall-back 20), 55 cells read, **5,031 shapes, of which 359
+without the city's buildings**, 50 overlays of 16,572 vertices, 8 blocks made. So about 92 %
+of the step is the window, and about 78 % of the window is the taken land of the buildings
+that stand in the window's cells: every one is a shape of rule 4 and goes through rule 5's
+overlay of its cell, though all of them stand on closed blocks, whose land rule 5 then takes
+out. The same record's step on the city with no building told (`pf1_gestures`) is 3.40 with
+one worker (window 2.86, the entry's cut 0.10).
+
+Inside the window, by the profile of `pf1_record` with one worker (about 630 windows of a
+building placed, four fifths of them on Kuopio, with the gestures' windows and the sets' two
+from-nothing windows in it; shares of the window's samples): rule 5's
+overlays of the window's cells 63 %, the ground (rules 3 and 4: `Ground::new`, of it the
+corners a quarter and the 8 m lookup a fifth) 19 %, the window's inputs (`Inputs::of`) 5 %,
+the fall-back 7 %, the join 3 %, rule 6 and the scope 3 %. On the city over the bound (the
+session's press record, profiled the same way, less clean because its setup is in it) the
+fall-back is the largest part of the worker's time.
+
+*Does the window change anything for a building?* `pf1_census` builds every free parcel of
+an open entry in turn and runs the window as `after_built` does:
+
+| Set | Parcels built | The window dropped or made a block | The window's call, one worker |
+| --- | --- | --- | --- |
+| The town of 2026-12-11 | 31 of 31 | 0 | 0.44 (worst 0.54) |
+| The older town | 30 of 30 | 0 | 1.15 (1.30) |
+| Kuopio, zoned whole | 512 of 512 | **2** (whole blocks) | 2.54 (3.92) |
+| The benchmark city, zoned whole | 54 (every 20th of 1,070) | **11** (parted blocks) | 2.94 (4.98) |
+| The placement record's 31 houses on that city | 31 | **12**: the open blocks changed, and with them an entry not under the parcel | |
+
+*2. The take's undo with houses* (this round's binary, eight workers, three samples a row;
+`PF1_TAKE` reads the book's window counters where the book is adopted, `PF1_TAKE_WINDOWS` times
+the same windows alone):
+
+| Houses taken | Undo, median (the session's rows, quoted: branch against control) | The windows of the undo and its adoption: cells; shapes; entries in scope | Of them the restores' windows, alone | Of them two windows of the whole world, alone |
+| --- | --- | --- | --- | --- |
+| 1 | 78.7 (82.0 against 36.7) | 422; 21,954; 86 | 20 cells, 1,000 shapes: 1.08 | 2 x 201 cells, 2 x 10,477 shapes: 2 x 18.2 |
+| 5 | 104.3 (113.4 against 58.1) | 502; 25,944; 90 | 100 cells: 5.28 | 2 x 18.3 |
+| 10 | 139.7 (145.7 against 83.2) | 602; 30,909; 95 | 200 cells: 11.62 | 2 x 19.0 |
+| None standing | 5.5, 6.0, 6.2 | none | | |
+
+The counts are exact: beside one window a restored house (20 cells, about 1,000 shapes of which
+one is the house, 1.1 ms each), every undo with houses runs **two windows of the whole world**
+(402 cells and 20,954 shapes are twice the 201 cells and 10,477 shapes of one). That is 37.5,
+41.9 and 49.6 ms of the 42.0, 46.2 and 56.5 ms between this round's rows and the control's
+quoted ones; the rest was not split. The near-constant part the session read is the two world
+windows, and the part that grows is the restores' windows.
+
+Where the world windows come from (a profile of the session's binary on this record, eight
+workers, locating only): the calling thread's samples of the window lie under the undo's
+`update_in_place` (its caller in the profile is `restore_undo_record`) and its `after_update`
+(0.102 % of the run's cycles, against 0.004 % under `after_update` anywhere else), and the pure
+function `blocks_from_roads` runs under the same `update_in_place`, which in a release build
+only the store's irregular branch calls. So the
+undo's update in place (round `PARCEL-31`'s, for the yards given back) does not follow the
+restored edges by their parts on this city: the store is made whole, `last_dirty_cells` is
+`None` ("every cell may differ"), and the book answers with a window of the world. The control
+paid the store's whole rebuild at the same place (its undo with houses stands 31 to 76 ms over
+its undo without, quoted), with no window to follow it. The second world window's caller was
+not located; read from the code, not measured: a store held whole is made whole again by its
+next update, the adoption that follows the undo. The commit that takes the houses pays one
+window a released house (20 cells and 999 shapes each; 43.7, 56.8 and 70.9 ms against 39.3,
+40.2 and 41.2 with none standing). With one worker the same undo reads 216, 296 and 381 ms:
+this is work the workers do carry.
+
+*3. The drag on the zoned city.* Every press of the record lies in a closed block (the session
+said so). `PF1 drag` shows what the 400 preview moves' windows did there: 12 cells in the mean
+(20 at most), 15 cells' curb read (27), **no shape, no overlay vertex, no entry in scope, no
+block made**. The window, the press's copy of the open land and the release's window find
+nothing, on every move. What is left of the gap to the control with one worker (press 0.29
+against 0.13, a move 1.32 against 0.96, the release 1.77 against 1.43) is that empty
+work: the region, the lines listed in 25 to 45 cells, the curb of the cells round them, and the
+copy of the book's 2,304 lines that a press and every move make (0.11 with one worker, 0.33 to
+0.54 with eight). The rest of the session's 2.4 to 5.4 and 3.6 to 7.9 is the workers (above).
+
+On open land the gesture is the rule's own work (`PF1_DRAG`, the latest land-use line pressed,
+one preview move erasing it, its release; eight workers twice, then one worker):
+
+| Set | Press | A preview move | The release's step | The move's window |
+| --- | --- | --- | --- | --- |
+| The town of 2026-12-11 | 0.070, 0.044; 0.036 | 1.12, 0.70; 0.64 | 0.85, 0.56; 0.51 | 4 blocks made, 4 kept; 5 entries cut from nothing |
+| The older town | 0.118, 0.323; 0.116 | 1.95, 4.85; 2.71 | 2.91, 7.52; 3.02 | 5 made, 3 kept; 7 cut |
+| Kuopio | 0.196, 0.124; 0.096 | 2.91, 1.82; 2.43 | 3.56, 2.20; 2.64 | 4 made, 3 kept; 5 cut |
+| The city's fringe (over the bound) | 1.07, 1.96; 0.50 | 5.33, 9.48; 3.07 | 5.99, 11.35; 3.44 | 6 made, 6 kept; 7 cut; 462 cells and 16 chunk lists copied; the lines' copy 0.13 |
+
+*4. A Block click* (the zone slot record's setup, 630 clicks, the city with its buildings):
+
+| Clicked | Clicks | Median; worst, eight workers | One worker | The click's window in the mean |
+| --- | --- | --- | --- | --- |
+| A closed block | 576 | **8.31**; 19.3 | 12.5; 24.0 | 32 cells, 38 read, 4,654 shapes, 3 entries in scope, 3 made, 3 kept |
+| Open land | 54 | 0.20; 28.7 | 0.18; 45.7 | 23 cells, 22 read, 2,681 shapes, 3 in scope, 4 made, 2 kept |
+
+The session read the 7.6 ms a click as rule 7's fall-back "in every one". It is not: it is
+the 576 clicks on closed blocks, and the shapes are the taken land of the buildings again. Their
+lines lie on the closed block's own frontage (read from the code, not counted per click: rule 3
+gives a line a piece only on a curb edge within `T`, and the open curb lies across a street);
+the window makes 3 blocks in the mean and keeps all 3. A click on open land is 0.2 ms at the median; a few cost 29 to
+46 ms.
+
+*A. What a built record changes, read from the code, and whether a local remake is exact.* A
+built parcel or taken land enters the maker as one more shape of rule 4: its polygon, owned by
+the cell of its smallest vertex (`Ground::new`). Rules 3 and 4 do not read it: no laid shape
+changes. Three places read it. (a) Rule 5 unions it with the shapes of each cell its box
+touches (`cell_land`). (b) Rule 6 keeps a part with no zoned curb when a built polygon's
+smallest vertex lies in it (`whole`, `holds_built`). (c) Rule 7's fall-back for a cell takes it
+with that cell's own shapes, and takes it out of a neighbour cell's land, widened by the seam,
+when its owner cell is the lesser (`fall_back`). The edit's region is its box grown by `G` and
+by the curb edges that meets, as for a stroke (`Region::of`). The book then cuts again the
+entries it shares area with (`blocks_under`): that last step is all the control did.
+
+The local remake ("only the entries the polygon meets, cut again with it as built land; no
+window") equals the book from nothing exactly when (a) to (c) give the blocks they gave
+without it. **It does not in general, and the census names the cases:**
+
+| Case | Where | Why the blocks differ |
+| --- | --- | --- |
+| A parcel across a cell line of a zoning over the bound | The benchmark city zoned whole: five of the six changed parcels the record prints lie across a line, for example the parcel at (-2,407.5, 867.3) m, where one block of 4 vertices becomes two of 8 | (c): the polygon belongs to one cell and is taken out of the other cell's land with the seam, so the parting at the line changes. Placing a house there cuts its neighbours' blocks again today. |
+| A parcel whose polygon is not, to the millimetre, inside the land the overlay gives | Kuopio: the parcel at (-198.9, 2,015.7) m, 17.6 m from any line: its block of 14 vertices is made again with 14 other vertices; the city's parcel at (-2,447.5, -425.0) m (9 vertices become 11) | (a): the union with one more polygon is another input of the integer overlay. A free parcel's corners are rounded points (20.4 allows 2 mm), so the union's outline can gain or move a vertex. |
+| A building whose land the curb's zoning does not lay | A load, or a take's restore, of a building whose line was erased or whose street moved | (a) and (b): its polygon is zoned land of its own; it adds land to a block or holds one. This is what rule 4's built land is for. |
+| None of the above: a parcel inside a whole block, away from lines | Both towns: 61 of 61 keep every block; Kuopio 510 of 512 | (a) gives the same outline. This is measured, not proved: it rests on the overlay giving one outline for one land whatever polygons lie inside it. |
+
+So, as the rules stand, **the window is needed**: a build that skipped it would break the bar
+on 2 of 512 Kuopio parcels and on a fifth of the city's. Two exact rules reach the cost
+instead.
+
+- *Rule PF1-a (no rule of the maker changes): the edit of built land is its polygon's box, not
+  grown.* Rules 3 and 4 do not read built land, so the only shape an added or released polygon
+  changes is itself; (a) reads it in the cells of its box and (c) in the cells round those.
+  The proof of the amendment holds with `E'` the box itself. It saves the growth by `G` and by
+  whole curb edges (one to four cells of `C0` become one or two). It does not remove the
+  window.
+- *Rule PF1-b (a change of rule 4, for the user's review): a built parcel or taken land lays a
+  shape only where the shapes of zoned curb do not cover it.* Cover is one integer overlay:
+  the polygon less the laid shapes whose boxes meet its box is empty. It is a function of the
+  polygon and of the laid shapes near it, so it is the same from nothing and in a window. A
+  covered polygon is then no input of rule 5 or of the fall-back, from nothing or in a
+  window, and adding or releasing it changes no block **by construction, not by a property of
+  the overlay**. The book's step for it is the local remake: the cover test (the laid shapes
+  of the polygon's cells: rules 3 and 4 on the curb round them, no overlay of a cell, no join,
+  no class, no fall-back), then the entries under it cut again. (b) stays as it is and is the
+  proof's one open point: a covered polygon may be all that holds a part with no zoned curb,
+  so the local step applies when the entry at its smallest vertex stands on zoned curb, else
+  the window runs. What it changes for the player: a house placed never moves another parcel
+  (today it does in the cases above), and a building beyond zoned curb keeps its land as
+  today. What it changes in the products: only the blocks of the first two cases above.
+
+*B. The drag and the Block click: the rule and the waste.*
+
+| Work | Rule or waste | Measured |
+| --- | --- | --- |
+| The window, the press's open-land copy and the release's window for lines that zone no curb of open land (a stroke or a Block click on a closed block) | **Waste.** Rule 3 gives a line a piece only on a curb edge it matches within `T`; a line that matches no edge of open curb, added or dropped, leaves every edge's zoning as it was, and rules 4 to 7 read the lines through that alone. The test is rule 3's own match of the step's lines against the open curb of their cells. | All of row 4's 8.31 against 0.77 quoted; all of the drag record's gap (400 of 400 windows empty) |
+| Taken land of buildings on closed blocks as shapes | Waste in effect (rule 5 takes it out again), but it is rule 4 as written; PF1-b's cover does not reach it (no laid shape covers it) | 78 % of the window on the city with buildings; none on a town grown on parcels |
+| Short work handed to the pool from outside it | Waste; the result is the same bits with one worker and eight (round U2a's test) | 1.5 to 4 times at the median, 5 times at the worst, on an idle machine |
+| The ground read twice when the fall-back's cells are known at the start | Waste: a parted entry listed in `C0` or round it puts `Q` and the window at their first size before any land is made | 39 cells read where the amendment counted 17 (quoted from round U2a's record) |
+| Rule 5 for every cell of the window, each edit | The rule as built; a cell's land is a function of its own curb, lines and built land and the eight cells' round it (item (i) of the amendment's proof), so the land of a cell the edit's region does not touch is what it was. Kept in the book per cell, an edit would make the land of `C0` alone. | 63 % of the window (profile) |
+| Rule 7's fall-back for `C0` and the cells round it, three by three cells each | The rule. A changed shape is read by the fall-back of its owner cell and of every cell round a cell it touches, so no smaller `Q` is exact without keeping each cell's fall-back inputs. | The largest part over the bound (profile) |
+| The preview cuts every kept block from nothing | Part waste: the book matches a kept block again and cuts it only when its lines changed | 5 to 7 entries cut a move where 0 to 2 blocks changed |
+| The copy of every line at the press (core held) and at each move | Waste where a shared pointer and the gesture's own lines serve; grows with the city's lines | 0.11 to 0.13 of a move's 3.07 on the city, 0.01 on Kuopio, nothing on the towns |
+| The from-nothing reference in a release path | None found: `check_free` is compiled for debug test builds only | |
+
+*C. Under the bound: does a player on a town like the user's pay more?* Yes, by the window,
+on every one of the three gestures; there is **no control** (the control's binary has no
+record on these saves and was not rebuilt), so "before" is the entry's cut alone for a
+building, and no number for the road edit and the drag.
+
+| Set (one worker; eight workers in two runs) | A building placed | Released | Of it the window | The entry's cut alone (before, by proxy) | A road edit's window | Drag |
+| --- | --- | --- | --- | --- | --- | --- |
+| The town of 2026-12-11 | 0.79 (0.86, 0.85) | 0.73 (1.03, 0.70) | 0.45 | 0.07 | 0.44 (0.72, 0.50) | the table under 3 |
+| The older town | 2.50 (4.24, 3.57) | 2.50 (4.20, 3.36) | 1.17 | 0.76 | 1.13 (1.59, 2.47) | |
+| Kuopio | 3.43 (5.82, 4.32) | 3.45 (5.95, 4.06) | 3.12 | 0.10 | 3.09 (2.71, 1.86) | |
+
+A building that grows costs 0.7 to 3.3 ms more than the cut of its entry on these towns, 3 to
+34 times that cut, and nothing changes for it (61 of 61, 510 of 512). A road edit's window is
+0.4 to 3.1 ms, in the book's job, off the frame. A stroke's release holds the core 0.5 to
+3.0 ms and a preview move costs 0.6 to 2.7 ms off the core; the pre-`PARCEL-39` record on the
+benchmark city (quoted) was 1.4 and 0.96 for a closed block.
+
+*D. Is growth exposed?* Yes. A queued spawn starts by its event in the tick
+(`schedule.rs`, `start_pending_demand_spawn`, then `execute_parcel_spawn` and
+`place_on_parcel` or `place_on_lot`), on the simulation thread, in the slot of its minute,
+with the book held: the step above falls in that frame. The hourly pass queues its spawns one
+game minute apart (`DEMAND_SPAWN_ACTIONS_PER_MINUTE` is 1), so at most one falls in a frame at
+any speed below 3,600 times at 60 frames a second, and at most 60 in a game hour. `place_on_lot`
+runs the window as well (`add_built_lot`), though its own comment says the window keeps the
+block. Removals are the other way round: the hourly pass removes its buildings as one batch,
+and the next adoption (`tell_book`) releases every one of their built parcels in one call, so
+`k` removals cost `k` windows in one frame. The 30k day's fixture does not exercise either:
+its city holds no parcels (the session says so), which is why that row read level.
+
+*E. Recommended, in the order of what the player gains.*
+
+| | Fix | Exact? | Proof and tests owed | Files; size | Accepting row |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Lines that zone no open curb skip the open land's work: the line step's window, the preview move's window, the press's open-land copy | Yes, no rule changes (table B, first row) | The U2a, U2b and U4c from-nothing checks after every edit, unchanged; one test: strokes and Block clicks on a closed block beside zoned open land leave `zoned_counters` unmoved and the book from nothing | `book.rs` (`after_lines`), `blocks/zoned.rs` (the match of a step's lines on the store's curb, rule 3's own code), `paint_mask/rest.rs`; about 150 lines and 100 of tests; 4 h | The drag record on the zoned city and the Block clicks on closed blocks: no worse than the control within the spread (0.13, 0.96, 1.38; 0.77 a click) |
+| 2 | PF1-b with PF1-a: a covered building's step is the cover test and its entries' cut; `add_built_lot` the same | Yes, by construction, after a change of rule 4 that the user must accept | The from-nothing checks; the census as a test (every free parcel of the five sets built and released: no block changes; the two cases above pinned); the 200-edit sequence with buildings on covered and uncovered land; the products' diff on the five sets listed for review | `blocks/zoned/land.rs` (cover in `Ground::new`), `book.rs` (`after_built`, `add_built_lot`), `zoned/window.rs` (`Region::of`); about 200 lines and 150 of tests; 8 h | Placement on the benchmark city: at most 1.0 ms at the median for add and release (the control's 0.58 and the cover test: a stated constant, since the cover reads the curb and lines of the parcel's cells); the towns' `PF1_BUILT`: the entry's cut and at most 0.5 ms |
+| 3 | The take's undo: a store made whole names the cells whose curb came out otherwise (the compare of step 9, across the rebuild) in place of "every cell"; the restores' windows fall to fix 2 | Yes: it is the window rule's own premise for a road edit, with the cells found by compare in place of by parts | The from-nothing checks; one test: an undo that restores houses moves `zoned_counters` by no world window and leaves the book from nothing; a whole rebuild with a changed curb beside zoned land still runs that window | `blocks/store.rs` (the held curb kept through `forget`, the compare), `book.rs` (`after_update`); about 100 lines and 80 of tests; 5 h | The take's undo with 1, 5 and 10 houses: within 1.1 times the control's rows of the same session and 1.2 ms a house (2.2, 1.9 and 1.7 times today) |
+| 4 | Short work stays on the calling thread (the window's cells and blocks, the preview's cuts, under a fixed count) | Yes (same bits at any worker count) | Round U2a's worker test; a measurement in a running game first | `zoned/land.rs`, `zoned/window.rs`, `paint_mask/rest.rs`, `book/free.rs`; about 60 lines; 3 h with the measurement | The eight-worker medians of the drag and `PF1_DRAG` rows within 1.2 times the one-worker ones |
+| 5 | On open land: the fall-back's cells known at the start (one ground); the preview matches a kept block before cutting it; the lines shared with the press | Yes | The from-nothing checks; the preview-equals-commit tests of rounds U2b and U4 | `zoned/window.rs`, `paint_mask/rest.rs`; about 120 lines; 4 h | `PF1_DRAG` on the city's fringe with one worker: a move at most 2.0, the release at most 2.5 (from 3.07 and 3.44), the press within 0.17 |
+| 6 | Each cell's land kept in the book between edits | Yes (item (i)), with a debug check of the kept land against a fresh one | A new invalidation to prove for strokes, road edits, built land and loads; memory per cell stated | `zoned/window.rs`, `book.rs`; about 300 lines; 12 h | Every window row: at most 0.5 of today's with one worker |
+
+*What to leave.* The taken land of buildings on closed blocks (78 % of the benchmark's
+window): only a city of the old lots holds it, a town grown on parcels holds built parcels on
+zoned land, which PF1-b covers; after fixes 1 and 2 it is paid only by a stroke or a road edit
+on open land beside such buildings. The fall-back's three by three (the rule; only on zonings
+over 1,024 m, which no town of the user's holds today). Fix 6 until 1 to 5 are timed: it is
+the largest change and the only one that adds state. The drawing's 7 to 11 µs a chunk was not
+looked at in this round.
+
+*Open.* (1) What a running game pays for the hand-over to the pool: every record here runs on
+an idle machine. (2) PF1-b's point (b), and the user's word on changing rule 4. (3) No
+control exists under the bound; fix 2's row on the towns is against the entry's cut. (4) The
+few Block clicks on open land that cost 29 to 46 ms were not split. (5) A profile of the
+window on the city alone (the one here is four fifths Kuopio). (6) Why the undo's update in
+place makes the store whole on the benchmark city, and the caller of the second world window:
+the control pays the same rebuild, so the store's part is not this track's regression; fix 3
+removes the windows that follow it, not the rebuild. (7) This round's placement record reads
+10.99 with eight workers where the session's binary read 7.83 in the same session: the record's
+own new lines or the spread, not split.
+
+**As built: round PF2 (2026-12-12).** Round PF1's fix 1 and rule PF1-a, both exact: no rule of
+the maker changes and no product moves. Nothing of rule PF1-b is built.
+
+*Fix 1: lines that zone no open curb do none of the open land's work.* A line step's lines
+(those it adds and those it drops, an erase's included) are tested before the window rule runs
+(`BlockStore::step_moves_open_land`, `blocks/zoned/land.rs`). The step skips the window when
+both hold:
+
+- (a) no line of the step has a piece of rule 3 on a street edge of open curb in its cells. The
+  test is rule 3's own match (`edge_pieces`, which `zoning` now calls too) against every street
+  edge of the store's curb in the cells the line lists (its box grown by `T`), walked or not;
+- (b) the step changes no side that a standing line zones. For every cell of the step's lines
+  that holds a street edge of open curb, either a line that stands before and after the step
+  lists it too, or no cell round it that holds a street edge is listed by such a line.
+
+Where both hold, the book runs no window: the open blocks stand, and the open entries whose
+boxes meet a line's box grown by `T` are matched again and cut only where their match changed
+(`open_matched`, the closed blocks' `blocks_near` for open entries). A preview move decides the
+same from its drawn lines on the press's copy of the curb (`CurbCopy::step_moves_open_land`),
+and the release decides again from its step on the store. The press asks once for the whole
+area of the gesture (`BlockStore::area_moves_open_land`): no street edge of open curb in the
+area's cells meets the area, and (b) holds for every cell of the area. Then no line the gesture
+can draw passes the per-step test, and the press copies no curb, no ring and no reach: only the
+store's closed blocks, the lines and the built land as before `PARCEL-39`, and the open entries
+whose boxes meet the area. The decision is never carried from the press to a move: a press
+that copied the curb leaves every move to its own test.
+
+*Why it is exact* (the proof of table B's first row). The book before the step is the book from
+nothing; the claim is that the zoned blocks from nothing are the same with and without the
+step's lines.
+
+1. Rules 4 to 7 read the lines through rule 3 alone: rule 4 lays shapes from the zoned parts of
+   each curb edge, rule 5 reads those shapes and the built land, rules 6 and 7 read the parts,
+   the shapes, the zoned edges and the curb. Rule 3 reads a line in two ways: its pieces (the
+   match of each segment on each street edge of its cells, joined across gaps under `T`,
+   resolved by id), and the cells it lists, which are the cells whose street edges rule 3
+   walks into sides (`Sides::new` and `along` cross a cell line only into a listed cell).
+2. By (a) the step's lines have no piece, so the pieces of every other line are the pieces
+   they had, and `resolve` meets the same pieces on every side. A dropped line had no piece
+   before the step either: the store's curb is not changed by a line step, so a line's match
+   is the same before and after it.
+3. By (b) every side that holds a piece is the same side. A side crosses a cell line only into
+   a cell that touches its cell. A cell that the step's lines alone list touches no cell with
+   a street edge that a standing line lists, so a side that enters it holds only edges of
+   such cells, where no standing line looks for a piece. Every other side has the same edges
+   in the same order, so its pieces join and resolve as before, and each edge's zoned parts,
+   taken from its own start, are the same.
+4. What remains is that the step's lines can add cells to the ground's reads (the curb of the
+   cells round theirs). Rules 4 to 7 read curb that no line zones only next to zoned edges and
+   to land: the next edge of a walked edge, the labels and corners within 8 m of land, which
+   lie in the cells round the walked cells and round the built land, read already. This is
+   item (i) of the amendment's proof, on which the window rule rests too (a window reads fewer
+   cells than from nothing).
+5. A line that matched open curb before the step but not after it, or the other way, needs a
+   change of the curb, which a line step does not make: it is a road edit, whose own window
+   runs on the cells the store marked. A gesture the land changed under (a road edit between
+   press and release) is refused at the release as before.
+
+(b) is not in round PF1's table: (a) alone leaves a case open in which a line that matches no
+curb still lengthens a side, so that a standing line's two pieces on either side of a gap under
+`T` join across a cell it alone lists. It is decided for review below.
+
+*The mixed steps.* A drag that starts on a closed block and runs on along open curb, a Block
+click with a side within `T` of open curb, or one line from a block's frontage onto open curb
+matches open curb by (a) and runs the window; the test reads the step's own lines each time, at
+each move and at the release.
+
+*Rule PF1-a: the edit of built land is its polygon's box.* `ZonedEdit` has a list `built`,
+taken as it is: no reach `G` and no whole curb edges in `Region::of`. The book gives it for a
+built parcel or taken land added, released or restored (`after_built`, `set_taken_land`) and
+for a lot (`add_built_lot`). The proof is the amendment's, with `E'` the box:
+
+- Rules 3 and 4 do not read built land (`Ground::new` lays a polygon as one more shape, owned by
+  the cell of its smallest vertex, after rule 4's shapes). So the one zoned shape a built record
+  changes is its own polygon, which lies in its box: the premise of the amendment's (iv), that
+  every changed shape lies in `E'`, holds without `G`.
+- Rule 5 reads the polygon in the cells its box touches (`by_cell` in `cell_land`): those are
+  `C0`. A part that the polygon joins, parts or holds meets the box, so step 3 asks it.
+- Rule 6's `holds_built` reads the polygons whose smallest vertex lies in a part: the part
+  holds a point of the box.
+- Rule 7's fall-back reads the polygon among the shapes of its owner cell (in `C0`) and takes it
+  out of the land of the cells round that one, widened by the seam (`fall_back`): the cells of
+  `Q` the amendment's (iii) names, `C0` and the cells round it.
+
+*Tests.* `paint/drag/open_tests.rs`: `lines_that_zone_no_open_curb_run_no_window` (a closed
+block between a zoning over the bound across the street and one under it beside the block; a
+stroke, an erase and a Block click on the block, two undos and a redo: the book's window
+counters do not move, the book is from nothing after each, each preview is its commit and ran
+no window, and each press copies 0 cells, 0 curb, 0 rings and 0 open entries, the same at 1x,
+4x and 16x background; a stroke on the open curb beside the block and one line from the
+block's frontage onto it run the window), and
+`a_drag_between_a_closed_block_and_open_land_previews_what_it_commits`. `book/open_tests.rs`:
+`every_free_parcel_built_and_released_keeps_the_book_from_nothing` (round PF1's census on the
+open town: every free parcel of every open entry, of a zoning over the bound and one under it
+across the line x = 0, built and released, and a built record on land no zoned curb lays; the
+book from nothing after each). The window harness of round U2a (`blocks/tests/zoned_window.rs`)
+gives built land as `built` boxes, so its 200-edit and 240-edit sequences and
+`built_land_placed_and_released_in_a_window_is_made_as_from_nothing` run rule PF1-a. The record
+probes that run the window of a building as the book does (`zoned_blocks_record`'s `U2C_BUILT`,
+`pf1_record`'s census and gestures, the placement record's `Pf1Split`, the take record's
+`PF1_TAKE_WINDOWS`) give its box as `built` too, so their timed lines are the new rule's.
+
+*Counts* (debug test build; "before" is the same tree with both skips switched off for one run,
+not kept). On round PF2's town (`closed_beside_open`: the closed block, the zoning over the
+bound across the street, one under it beside the block, `n` zoned streets of background about
+2.3 km east), each of the stroke, the erase and the Block click on the block:
+
+| Background | Press's copy before: cells, curb, rings, open entries, chunk lists | After | Window of a preview move and of the release before: cells, cells read, shapes | After |
+| --- | --- | --- | --- | --- |
+| 1x | 506, 6, 1, 5, 7 | 0, 0, 0, 0, 1 | 42, 4, 5 | none |
+| 4x | 506, 10, 1, 8, 11 | 0, 0, 0, 0, 1 | 42, 18, 17 | none |
+| 16x | 506, 26, 1, 20, 27 | 0, 0, 0, 0, 1 | 42, 50, 51 | none |
+
+Before, the window of a closed-block stroke read the background's curb (18 and 50 cells at 4x
+and 16x) and found no block to change; after, no window runs, the press copies one chunk list
+(the block's) at every background, and the book is the book from nothing after each gesture,
+undo and redo. Rule PF1-a, round PF1's census on the open town (63 buildings: every free
+parcel of the open entries and one on land no zoned curb lays): the windows of the buildings
+placed hold 1,620 cells in all (25.7 a building) where the region grown by `G` and the curb
+edges held 2,742 (43.5); no building's window grew; the book is from nothing after each of the
+126 edits.
+
+```bash
+$TEST_BINARY --exact nodes::sim::paint::drag::open_tests::lines_that_zone_no_open_curb_run_no_window
+$TEST_BINARY --exact simulation::parcels::book::open_tests::every_free_parcel_built_and_released_keeps_the_book_from_nothing
+```
+
+*Checks* (on the round's final tree): `cargo test --lib` whole in the debug test build, 4,338
+passed, 0 failed, 378 ignored (4,335 on the parent `1fca253b4`; the three tests above are new);
+`zoned_blocks_record` on the five sets byte-equal to round U4c's record (every row, closed blocks
+hash for hash); `cargo check --all-targets` without a warning; Clippy's warning set equal to round
+U1's base; `cargo doc` with no `missing_docs`; the Godot tests `paint_tool`,
+`parcel_paint_palette`, `parcel_paint_rest`, `parcel_zoning_face`, `zoning_cells_tool`,
+`parcel_paint_notice`, `parcel_draw_test`, `growth_meter` and `yard_props`, headless and isolated,
+pass with no script error. `pf1_record` runs and prints its lines (not timed).
+
+*Decided for review.* (1) Condition (b) beside round PF1's (a), above: a stricter test, so the
+window runs on a few strokes (a closed block in a cell whose only zoned curb lies in the next
+cell, listed by no other line) where (a) alone would skip it; exact either way it is taken. (2)
+The press's test is one test for its whole area, not per move: a press that passes it copies
+no open land, one that fails copies as before and each move decides. (3) The open entries a
+skipped step matches again are those whose boxes meet a line's grown box, as for closed
+blocks: a line within `T` of an open block's side but not of the curb (the outline's corners
+are rounded inward by up to a millimetre) still reaches the block's cut, which the window
+path's "kept, matched again" gave before.
+
+*What a timed row should show.* The drag record on the zoned benchmark city (every press in a
+closed block): the press at the control's 0.13 ms where the area's cells hold no open curb or
+(b) holds, the move's and the release's window gone (the record's `PF1 drag` window lines read
+none); the Block clicks on closed blocks back to about the control's 0.77 ms. A building placed
+or released on open land: the window of the parcel's box, about 0.6 of the cells it held on the
+census (25.7 against 43.5 a building), still a window (rule PF1-b is the user's). Unchanged:
+strokes on open land, road edits, the take's undo (round PF3).
+
+*Open.* Rule PF1-b (the user's decision). Fixes 3 to 6 of round PF1's table E. The workers'
+hand-over (PF1's first finding) is untouched.
+
+**As built: round PF3 (2026-12-12).** Fix 3 of table E: the undo of a take with houses runs no
+window of the whole world's zoned land. No rule of the maker changed and no product moved; the
+whole debug suite passes with no expectation edited. It answers point (6) of "Open" above.
+
+*Located, by a test with counters (the stroke through the grid town's house block, five
+houses taken, and its undo; a trace of every store update and window call, taken out again).*
+The undo makes three kinds of update of the book, in this order:
+
+| Call | Before this round | After |
+| --- | --- | --- |
+| The undo's update in place for the yards given back (`restore_undo_record`, `PARCEL-31`) | The store is told the restored edges alone (`note_edge` for each, which marks an edge's end nodes as the restored graph has them). An edge the undo took away is gone from that graph, so the node the edit made at its end (the stroke's T on the street it met) is not marked and its piece is not read again: the store still holds its chains, the walk meets a corner that is not one chain's end and another's start, and the update goes irregular ("a corner where not exactly one chain ends and one begins"). The store holds the pure function's result whole, with **no curb and no rings**; `last_dirty_cells` is `None`, and the book runs **the first window of the world**: it reads no curb (0 cells read, 8 shapes: built land alone) and drops both open blocks, as from nothing on such a store does. The restored houses' yards are queued and laid in this state. | The store is told the restore's owners, the nodes with the edges (`note_rebuilt` with the restored topology's edge and node ids): the update follows the pieces by its parts, marks 2 cells, and the book runs the window on those (4 cells read, 143 shapes, nothing dropped or made). |
+| One window per restored house (`restore_built`, the book's `after_built`) | 20 cells each on the benchmark city (round PF1) | Unchanged (fix 2's part) |
+| The publication's update in place (`publish_road_tool_view_with`, after `take_rebuilt_owners`), not the adoption PF1 read from the code | The store held whole is made again from nothing (`make_all`, `last_dirty_cells` `None` again): **the second window of the world** (4 cells read, 148 shapes, the two open blocks made back). | The same pieces read again are as the store holds them: no cell marked, no window. |
+
+So the irregular branch was a plain defect of the undo's path: its marks named fewer pieces
+than the restore rebuilt. Mending the marks is the only way to remove the two windows: while
+the store is irregular it holds no curb, so the book from nothing has no open land and a window
+over every zoned cell is what equality needs (and again when the store comes back). The mend
+removes the store's whole rebuild in the take's undo too, which the control paid as well
+(31 to 76 ms over its undo without houses, quoted in round PF1). A store that truly cannot follow
+its chains still holds no curb, and the book's open land is empty until it can: left as it is
+(the store's rebuild is not this round's; which edits of the game can still reach that branch
+was not looked at).
+
+*The rule for a rebuild from nothing (the brief's fix, for the rebuilds that remain: every owner
+noted, as a terrain sync or a load notes them, and a store coming back from irregular).* Before
+the rebuild the store holds what the zoned land reads of it, by shared pointer (`held_reads`:
+each cell's curb, each cell's rings as `rings_in` lists them); after a rebuild that ends by its
+parts it names, as `last_dirty_cells`, the cells within `LARGE_REACH_MM` of every curb edge that
+differs between the held curb and the new one, cell by cell (step 9's own `changed_bounds`), and
+every cell whose rings (class and thinned points, in order) differ (`changed_cells`). The book's
+`after_update` is unchanged: it runs the window on those cells as for a road edit, and none when
+there are none. A rebuild that goes irregular still gives `None`: its walk stops part way, when
+some rings are already gone, so the rings before are not known, and the store then holds no
+curb (above). Cost: `O(C n log n + R v)` once per rebuild from nothing, which walks the same
+cells and rings again; no state is kept past the update, no new structure.
+
+*The proof.* (1) The maker reads the store through `held_curb` and `rings_in` by cell and its
+frame, and nothing else (`blocks/zoned/land.rs` `Reads`; the window's region reads the curb
+alone); an update of the store changes no line and no built land. (2) The window rule's premise
+for a road edit (rounds SU2 and U2a) is that its cells hold every cell within `LARGE_REACH_MM`
+of a curb edge that came out otherwise; the compare is step 9's function on the curb before
+and after over every cell of either, so it gives step 9's set for the same change, and a cell
+step 9 does not visit has equal curbs both ways. (3) The rings are read only by a cell's own
+land (rule 5's road clip, its known winding), so a cell whose rings differ is an edit cell as it
+stands: the window makes the land of every cell of `C0` again. (4) Hence the window on those
+cells equals the book from nothing, as after a road edit; with no such cell nothing the maker
+reads changed and no window is needed. (5) Tested: the side street of bar PF3-2 told as a rebuild
+of every owner names the same 8 cells as the same street told by its parts, a rebuild with
+nothing changed names none and runs no window, and the book equals the book from nothing after
+each.
+
+*Tests* (`nodes/sim/core/scenario/parcel_road_cases/undo_windows.rs`; the grid town at the
+middle of a world of 8,192 m, so a far zoned street 3.3 km away is read only by a window of the
+world: an edit's window work must be the same with it and without it; the helpers `grid_city_of`
+and `painted_town_of` give the world's size). Together 8.1 s in the test profile.
+
+| Test | The cases | Result |
+| --- | --- | --- |
+| `a_takes_undo_with_houses_runs_no_window_of_the_world` (bar PF3-1) | The take of the stroke through the house block and its undo with 1, 3 and 6 houses taken (6 for ten asked: the block's side holds no more) beside the west zoning under the bound, and 6 beside a zoning of 1,300 m over it along a street south of the town | The book from nothing after the undo; no rebuild from nothing and no irregular store; the window work (cells read, curb edges, shapes, overlays, parts, window cells, entries in scope, blocks made) equal with the far street and without: 8, 144, 284, 18, 2, 36, 4, 4 for one house; 16, 288, 577, 36, 4, 68, 8, 8 for three; 28, 504, 1,021, 63, 7, 116, 14, 14 for six; 42, 1,008, 1,049, 91, 14, 271, 42, 42 for six beside the zoning over the bound. With the undo's old marks the test fails at its first case (a rebuild from nothing). |
+| `a_rebuild_from_nothing_runs_the_window_on_the_cells_whose_curb_changed` (bar PF3-2) | A rebuild of every owner with nothing changed; a side street into the zoned land over the bound told as a rebuild of every owner | None marked and the zoned counters unmoved; then the 8 cells the same street marks by its parts, every one beside them, the window work equal with the far street and without (6 cells read, 187 curb edges, 156 shapes, 13 overlays, 3 parts, 63 window cells, 6 in scope, 4 made); the book from nothing after each |
+| `a_sequence_of_takes_undos_and_strokes_keeps_the_book_from_nothing` (bar PF3-3) | 120 edits from xorshift64 seed `0x5EED_0C1A_2026_1212` on the town with both zonings and houses: 28 takes (strokes through the house block at three places), 25 undos, 18 redos, 16 strokes and 8 erases beside them (the west street's side and the long street's), 9 houses placed, 16 strokes south of the grid; 16 houses taken in all | The book from nothing after every edit (and inside every update and line step, the test build's own check) |
+
+The sequences of rounds U2a, U2b and U4c pass unchanged in the suite. The record of the five
+sets (`zoned_blocks_record`, round U4c's command and copies) is byte-equal to round U4c's in
+all 20 files, closed blocks hash for hash.
+
+*Counts per undo of a take with houses.* Before (round PF1, the benchmark city): two windows of
+the world (2 x 201 cells, 2 x 10,477 shapes) and one window per restored house (20 cells, about
+1,000 shapes), after a rebuild of the store from nothing. After: one window on the cells the
+restore's curb marks and one per restored house; no rebuild of the store. The take's record on
+the benchmark city (`parcel_take_record_on_the_benchmark_city`, round PF1's `PF1_TAKE` lines)
+compiles unchanged; with 30,000 residents it runs in release only and is the coordinator's
+timed row. Run once in the test build on a populated city of 3,000 residents (`METRUM_R1B_RESIDENTS=3000`,
+one sample, not a timing), its `PF1_TAKE` lines read for the undo and its adoption 37, 185 and 370
+window cells (39, 195 and 390 cells read; 2,847, 14,205 and 28,335 shapes) with 1, 5 and 10 houses
+restored: one window of 37 cells per house and nothing else, where one window of that city's
+world is 69 cells; the commit's windows are the same. What the row
+should show (expected, not measured): the undo with 1, 5 and 10 houses at about the undo without houses (5.5 to 6.2 ms)
+plus the restores' windows (1.1, 5.3 and 11.6 ms with eight workers, round PF1) and one window of
+the restore's cells, so below the control's 36.7, 58.1 and 83.2 ms, which paid the store's
+rebuild; the commit that takes the houses unchanged.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

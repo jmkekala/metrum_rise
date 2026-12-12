@@ -257,3 +257,81 @@ fn the_open_book_is_the_same_in_any_line_order_and_after_a_save_and_load() {
     assert!(load(&forward) == before, "saved and loaded");
     assert!(load(&forward) == before, "loaded twice");
 }
+
+// The free parcels of every open entry, in key order: each one's polygon in world millimetres
+// and its land use, as a placement records it.
+fn open_free_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, LandUse)> {
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    let mut out = Vec::new();
+    for (key, _) in book.open_blocks().iter() {
+        let Some(entry) = book.free_block(key) else {
+            continue;
+        };
+        for i in 0..entry.cut.free as usize {
+            if let (Some(land_use), Some(polygon)) = (
+                entry.cut.land_use[i],
+                book.to_world(key, &entry.cut.parcels[i].polygon),
+            ) {
+                out.push((polygon, land_use));
+            }
+        }
+    }
+    out
+}
+
+/// Round PF2, rule PF1-a (`docs/parcels.md` section 20.32, "As built: round PF2"): the edit of
+/// built land is its polygon's box. Round PF1's census on the open town: every free parcel of
+/// every open entry (a zoning over the bound, parted at the cell lines x = -512, 0 and 512 m;
+/// one under it across the line x = 0) built in turn and released again, and a built record on
+/// land no zoned curb lays, placed and released; the book equals the book from nothing after
+/// each (`check_free` inside every edit in debug test builds, and `check`). A building placed
+/// reads fewer window cells than with the region grown by `G` and the curb edges.
+#[test]
+fn every_free_parcel_built_and_released_keeps_the_book_from_nothing() {
+    let mut core = open_town();
+    zone_over_the_bound(&mut core, LineValue::Land(LandUse::ResidentialLow));
+    let shops = LineValue::Land(LandUse::CommercialLow);
+    assert!(zone(&mut core, shops, (-150.0, NORTH_Z), (80.0, NORTH_Z)));
+    check(&mut core, "zoned");
+    let parcels = open_free_parcels(&mut core);
+    assert!(parcels.len() > 40, "{} free parcels", parcels.len());
+    let across = |p: &[Point]| {
+        let (lo, hi) = (p.iter().map(|q| q[0]).min(), p.iter().map(|q| q[0]).max());
+        lo.zip(hi).is_some_and(|(lo, hi)| lo < 0 && hi > 0)
+    };
+    assert!(parcels.iter().any(|(p, _)| across(p)), "a parcel across the line x = 0");
+    let lot = |x: i64, z: i64| vec![[x, z], [x + 20_000, z], [x + 20_000, z + 20_000], [x, z + 20_000]];
+    let away = (lot(300_000, 400_000), LandUse::ResidentialLow);
+    let (mut cells, mut grown) = (Vec::new(), Vec::new());
+    for (n, (polygon, land_use)) in parcels.iter().chain([&away]).enumerate() {
+        let book = &mut core.parcels;
+        let build_generation = book.built().releases(0);
+        let id = book.add_built(BuiltRecord {
+            polygon: polygon.clone(),
+            land_use: *land_use,
+            build_generation,
+        });
+        // the window of this building against the region of a line step's box
+        let contents = book.contents();
+        let b = polygon_box(polygon);
+        let window = |edit: ZonedEdit| {
+            let (store, lines, built) = (&contents.store, &contents.lines, &contents.built);
+            open::window(store, lines, built, &contents.open, &edit).counters.window_cells
+        };
+        cells.push(window(ZonedEdit {
+            built: vec![b],
+            ..ZonedEdit::default()
+        }));
+        grown.push(window(ZonedEdit {
+            boxes: vec![b],
+            ..ZonedEdit::default()
+        }));
+        check(&mut core, &format!("parcel {n} built"));
+        assert!(core.parcels.release_built(id).is_some());
+        check(&mut core, &format!("parcel {n} released"));
+    }
+    let sum = |v: &[u64]| v.iter().sum::<u64>();
+    assert!(cells.iter().zip(&grown).all(|(c, g)| c <= g), "{cells:?} {grown:?}");
+    assert_eq!((sum(&cells), sum(&grown), cells.len()), (1620, 2742, 63), "window cells");
+}

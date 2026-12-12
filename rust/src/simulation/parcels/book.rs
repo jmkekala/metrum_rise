@@ -74,7 +74,10 @@ pub use open::Land;
 use super::blocks::{
     APRON_DEPTH_MM, BlockStore, OpenBlocks, RoadBlock, WorldFrame, ZonedCounters, ZonedEdit,
 };
-use super::frontage::{Cut, FrontageLines, LineError, LineValue, MatchCounters, blocks_of_line};
+use super::frontage::{
+    Cut, FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineError, LineValue, MatchCounters,
+    blocks_of_line,
+};
 use super::joined::PlotRequest;
 use super::land_use::LandUse;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
@@ -203,6 +206,25 @@ impl Contents {
         (self.free).recount(&keys, land, &self.lines, &self.built, world);
     }
 
+    // The open entries whose block's box meets a box of `lines` grown by `T`, to be matched again
+    // (`true`): those a line can zone by their outline, as `match_block` reads a line only for a
+    // block whose box meets its grown box (the closed blocks' `blocks_near`). A step that leaves
+    // the open blocks as they stand needs no more: an entry kept is cut again only where its
+    // match changed. `O(l c k log B)` for the `l` lines, the `c` cells of each and the `k`
+    // entries listed there.
+    fn open_matched(&self, lines: &[&FrontageLine], world: &WorldFrame) -> Vec<(u64, bool)> {
+        let land = self.land();
+        let t = LINE_TOLERANCE_MM;
+        let mut keys: Vec<(u64, bool)> = Vec::new();
+        for line in lines {
+            let b = polygon_box(&line.points);
+            let grown = [b[0] - t, b[1] - t, b[2] + t, b[3] + t];
+            let open = land.entries_meeting(world, grown).into_iter();
+            keys.extend(open.filter(|&k| self.open.get(k).is_some()).map(|k| (k, true)));
+        }
+        keys
+    }
+
     // The free parcels after the store's update: the closed blocks it changed cut again, and the
     // window rule on the cells it marked. Test builds then check the store and the cache
     // against blocks and cuts from nothing.
@@ -239,20 +261,27 @@ impl Contents {
     }
 
     // The free parcels after a line step touched the store's blocks `keys` (its closed ones are
-    // matched again) and changed the lines whose boxes are `boxes` (the window rule on them),
-    // checked in test builds.
-    fn after_lines(&mut self, keys: &[u64], boxes: Vec<[i64; 4]>, world: &WorldFrame) {
+    // matched again) and changed the lines of `step` (the window rule on their boxes), checked
+    // in test builds. A step whose lines cannot change the zoned land of open land (round PF2's
+    // fix 1, `BlockStore::step_moves_open_land`: decided from this step's lines on the store's
+    // curb as it stands, which a line step does not change) runs no window: the open blocks are
+    // the blocks from nothing as they were, and only the open entries a line can still match by
+    // their outline are matched again (`open_matched`).
+    fn after_lines(&mut self, keys: &[u64], step: &LineStep, world: &WorldFrame) {
         self.open_catch_up(world);
         let store = &self.store;
         let mut all: Vec<(u64, bool)> = (keys.iter())
             .filter(|&&k| store.block(k).is_some())
             .map(|&k| (k, true))
             .collect();
-        if !boxes.is_empty() {
+        let changed: Vec<&FrontageLine> = step.added.iter().chain(&step.dropped).collect();
+        if store.step_moves_open_land(&self.lines, &changed) {
             all.extend(self.open_edit(&ZonedEdit {
-                boxes,
+                boxes: step_boxes(step),
                 ..ZonedEdit::default()
             }));
+        } else {
+            all.extend(self.open_matched(&changed, world));
         }
         merge_keys(&mut all);
         let land = Land::new(&self.store, &self.open);
@@ -270,7 +299,7 @@ impl Contents {
             Vec::new()
         } else {
             self.open_edit(&ZonedEdit {
-                boxes,
+                built: boxes,
                 ..ZonedEdit::default()
             })
         };
@@ -704,7 +733,7 @@ impl ParcelBook {
             &mut counters,
         )?;
         contents.free.add_matching(&counters);
-        contents.after_lines(&touched, step_boxes(&step), &world);
+        contents.after_lines(&touched, &step, &world);
         self.counters.line_steps += 1;
         Ok(step)
     }
@@ -731,7 +760,7 @@ impl ParcelBook {
             &mut counters,
         );
         contents.free.add_matching(&counters);
-        contents.after_lines(&touched, step_boxes(step), &world);
+        contents.after_lines(&touched, step, &world);
         self.counters.line_steps += 1;
     }
 
@@ -857,7 +886,7 @@ impl ParcelBook {
         contents.free.install_entry(plot.block, entry);
         // the lot lies in its block's land: the window keeps the block and its new cut
         let keys = contents.open_edit(&ZonedEdit {
-            boxes: vec![polygon],
+            built: vec![polygon],
             ..ZonedEdit::default()
         });
         let land = Land::new(&contents.store, &contents.open);

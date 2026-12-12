@@ -264,6 +264,78 @@ fn median(values: &mut [f64]) -> f64 {
     values[values.len() / 2]
 }
 
+// Round PF1: the book's window counters summed so far and its built parcels released and
+// restored, for the phases of a sample (`docs/parcels.md` 20.32, "Analysis: round PF1").
+fn pf1_counts(core: &SimCore) -> [u64; 11] {
+    assert!(!core.parcels.in_job(), "the counters are read on an adopted book");
+    let z = core.parcels.zoned_counters();
+    let l = core.parcels.land_counters();
+    [
+        z.window_cells,
+        z.cells_read,
+        z.shapes,
+        z.overlays,
+        z.overlay_vertices,
+        z.in_scope,
+        z.made,
+        z.kept,
+        l.built_released,
+        l.built_restored,
+        l.taken_changed,
+    ]
+}
+
+// Round PF1: the window rule's call as `restore_built` makes it for each of the first `n`
+// houses of the row (its box as the edit, on the standing book), timed alone and summed; the
+// same calls with the house as the only built land read; and the window of the whole world.
+fn pf1_windows(core: &SimCore, ids: &[u64], n: usize) {
+    use crate::simulation::parcels::blocks::ZonedEdit;
+    let book = &core.parcels;
+    let world = *book.world();
+    let (store, lines, open) = (book.store(), book.lines(), book.open_blocks());
+    let land = |b: [i64; 4]| book.built().land_meeting(&world, b);
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let (mut sum, mut alone_sum, mut shapes, mut alone_shapes, mut cells) = (0.0, 0.0, 0, 0, 0);
+    for &id in ids.iter().take(n) {
+        let Some(record) = book.built().get(id) else {
+            continue;
+        };
+        let polygon = &record.polygon;
+        let pb = (polygon.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+            [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+        });
+        let edit = ZonedEdit {
+            built: vec![pb],
+            ..ZonedEdit::default()
+        };
+        let meets = |b: [i64; 4]| pb[0] <= b[2] && b[0] <= pb[2] && pb[1] <= b[3] && b[1] <= pb[3];
+        let alone = |b: [i64; 4]| if meets(b) { vec![polygon.clone()] } else { Vec::new() };
+        let (mut least, mut least_alone) = (f64::MAX, f64::MAX);
+        for _ in 0..3 {
+            let t = Instant::now();
+            let done = store.zoned_window(lines, &land, open, &edit);
+            least = least.min(ms(t));
+            let t = Instant::now();
+            let bare = store.zoned_window(lines, &alone, open, &edit);
+            least_alone = least_alone.min(ms(t));
+            (shapes, alone_shapes, cells) =
+                (done.counters.shapes, bare.counters.shapes, done.counters.window_cells);
+        }
+        sum += least;
+        alone_sum += least_alone;
+    }
+    let t = Instant::now();
+    let all = store.zoned_window(lines, &land, open, &ZonedEdit::world());
+    let world_ms = ms(t);
+    eprintln!(
+        "PF1_TAKE_WINDOWS {}",
+        serde_json::json!({"houses": n, "windows_ms": sum, "windows_alone_ms": alone_sum,
+            "last_shapes": shapes, "last_alone_shapes": alone_shapes, "last_window_cells": cells,
+            "world_window_ms": world_ms, "world_shapes": all.counters.shapes,
+            "world_cells": all.counters.window_cells, "open_entries": open.len()})
+    );
+}
+
 // One timed sample of `points`: the hover's plan off the core (the context's capture is
 // setup, not timed), then the commit as the player's click makes it, the first adoption, and
 // the undo. Returns the milliseconds of each and the take's building count.
@@ -278,6 +350,7 @@ fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u6
         .as_ref()
         .map_or(0, |pieces| pieces.take.buildings.len());
     let before = work(core);
+    let zoned_before = pf1_counts(core);
     let clicked = Instant::now();
     let outcome = core.commit_road(
         RoadCommitRequest {
@@ -299,14 +372,29 @@ fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u6
     let adopted = Instant::now();
     core.adopt_pending_cell_lots();
     let adopt_ms = adopted.elapsed().as_secs_f64() * 1000.0;
+    let zoned_adopt = pf1_counts(core);
     let spent = since(work(core), before);
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
+    let zoned_final = pf1_counts(core);
     let undone = Instant::now();
     assert!(core.undo_action_internal(), "the stroke's undo");
     let undo_ms = undone.elapsed().as_secs_f64() * 1000.0;
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
+    // round PF1: what the window rule and the book's built land did in each phase, read where
+    // the book is adopted (the commit with its adoption, the undo with the adoption after it)
+    let zoned_undo = pf1_counts(core);
+    let delta = |a: [u64; 11], b: [u64; 11]| -> [u64; 11] { std::array::from_fn(|i| b[i] - a[i]) };
+    eprintln!(
+        "PF1_TAKE {}",
+        serde_json::json!({"taken": take,
+            "fields": "window cells, cells read, shapes, overlays, overlay vertices, in scope, made, kept, built released, built restored, taken land changed",
+            "commit_and_adoption": delta(zoned_before, zoned_adopt),
+            "finalize": delta(zoned_adopt, zoned_final),
+            "undo_and_adoption": delta(zoned_final, zoned_undo),
+            "commit_ms": commit_ms, "adopt_ms": adopt_ms, "undo_ms": undo_ms})
+    );
     ([plan_ms, commit_ms, adopt_ms, undo_ms], take, spent)
 }
 
@@ -429,6 +517,11 @@ fn parcel_take_record_on_the_benchmark_city() {
         }
         let points = chosen.unwrap_or_else(|| panic!("no stroke takes {wanted}"));
         strokes.push((wanted, points));
+    }
+    // round PF1: the windows the undo's restores make, alone
+    let row: Vec<u64> = places.iter().map(|&(_, id, _)| id).collect();
+    for wanted in [1usize, 5, 10] {
+        pf1_windows(&core, &row, wanted);
     }
     let mut rows = Vec::new();
     for standing in [true, false] {

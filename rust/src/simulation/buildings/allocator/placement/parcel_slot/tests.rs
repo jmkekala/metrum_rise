@@ -7,7 +7,7 @@
 use super::ParcelSlotRejection;
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city};
+use crate::simulation::parcels::book::tests::{block_at, check, check_cuts, fill, grid_city_of};
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::frontage::LineValue;
@@ -101,7 +101,12 @@ pub(crate) fn install_stock(core: &mut SimCore) {
 // click on large land zones the street side under the point between its nodes, not the cell's
 // whole block of large land).
 pub(crate) fn painted_town() -> SimCore {
-    let mut core = grid_city();
+    painted_town_of(1024.0)
+}
+
+// The painted town on a flat world of `world_m` metres (round PF3).
+pub(crate) fn painted_town_of(world_m: f32) -> SimCore {
+    let mut core = grid_city_of(world_m);
     install_stock(&mut core);
     for (use_, x, z) in [
         (LandUse::ResidentialLow, -100.0, -100.0),
@@ -778,6 +783,134 @@ fn a_left_and_a_right_house_stand_as_their_sites_say() {
 // ---------------------------------------------------------------------------------------------
 // The cost (bar G1b-7).
 
+// Round PF1's split of the book's step for a building placed (`docs/parcels.md` 20.32,
+// "Analysis: round PF1"), measured on the book just after `add_built_site`: the window rule's
+// call alone as `after_built` made it (the least of three), the same call with the new parcel
+// as the only built land (so without the shapes of the city's buildings), the lookup of the
+// blocks under the parcel and the cut of those entries alone; and whether the step changed
+// anything but the entries under the parcel (the open blocks, and the free parcels of every
+// other entry within 300 m).
+#[derive(Default)]
+struct Pf1Split {
+    window: Vec<f64>,
+    window_alone: Vec<f64>,
+    under: Vec<f64>,
+    cut: Vec<f64>,
+    counts: Vec<[u64; 9]>,
+    alone_shapes: Vec<u64>,
+    open_changed: usize,
+    others_changed: usize,
+}
+
+impl Pf1Split {
+    fn split(
+        &mut self,
+        book: &crate::simulation::parcels::book::ParcelBook,
+        polygon: &[crate::simulation::parcels::types::Point],
+        pb: [i64; 4],
+        open_before: &crate::simulation::parcels::blocks::ZonedBlocks,
+        entries_before: &[(u64, Option<crate::simulation::parcels::book::free::FreeBlock>)],
+    ) {
+        use crate::simulation::parcels::blocks::ZonedEdit;
+        use crate::simulation::parcels::book::free::entry_from_nothing;
+        use std::time::Instant;
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let world = *book.world();
+        let (store, lines, open) = (book.store(), book.lines(), book.open_blocks());
+        let edit = ZonedEdit {
+            built: vec![pb],
+            ..ZonedEdit::default()
+        };
+        let land = |b: [i64; 4]| book.built().land_meeting(&world, b);
+        let meets = |b: [i64; 4]| pb[0] <= b[2] && b[0] <= pb[2] && pb[1] <= b[3] && b[1] <= pb[3];
+        let alone = |b: [i64; 4]| if meets(b) { vec![polygon.to_vec()] } else { Vec::new() };
+        let (mut least, mut least_alone) = (f64::MAX, f64::MAX);
+        for _ in 0..3 {
+            let t = Instant::now();
+            let done = store.zoned_window(lines, &land, open, &edit);
+            least = least.min(ms(t));
+            let c = done.counters;
+            let t = Instant::now();
+            let bare = store.zoned_window(lines, &alone, open, &edit);
+            least_alone = least_alone.min(ms(t));
+            if self.counts.len() < self.window.len() + 1 {
+                self.counts.push([
+                    c.window_cells,
+                    c.fall_back_cells,
+                    c.cells_read,
+                    c.shapes,
+                    c.overlays,
+                    c.overlay_vertices,
+                    c.made,
+                    done.make.len() as u64,
+                    done.drop.len() as u64,
+                ]);
+                self.alone_shapes.push(bare.counters.shapes);
+            }
+        }
+        self.window.push(least);
+        self.window_alone.push(least_alone);
+        let t = Instant::now();
+        let under = book.blocks_of_built(polygon);
+        self.under.push(ms(t));
+        let t = Instant::now();
+        for &key in &under {
+            if let Some(block) = book.block(key) {
+                std::hint::black_box(entry_from_nothing(lines, block, book.built(), &world));
+            }
+        }
+        self.cut.push(ms(t));
+        if open.zoned() != *open_before {
+            self.open_changed += 1;
+        }
+        if (entries_before.iter())
+            .any(|(k, e)| !under.contains(k) && book.free_block(*k) != e.as_ref())
+        {
+            self.others_changed += 1;
+        }
+    }
+
+    fn report(&mut self) {
+        let mid = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            (v.get(v.len() / 2).copied().unwrap_or(0.0), v.last().copied().unwrap_or(0.0))
+        };
+        let n = self.window.len();
+        let (window, alone, under, cut) = (
+            mid(&mut self.window),
+            mid(&mut self.window_alone),
+            mid(&mut self.under),
+            mid(&mut self.cut),
+        );
+        let mut columns = [0u64; 9];
+        for (k, column) in columns.iter_mut().enumerate() {
+            let mut v: Vec<u64> = self.counts.iter().map(|c| c[k]).collect();
+            v.sort_unstable();
+            *column = v.get(v.len() / 2).copied().unwrap_or(0);
+        }
+        self.alone_shapes.sort_unstable();
+        eprintln!(
+            "RECORD PF1 a building placed, split (n={n}; median, worst ms): the window's call {:.3}, {:.3}; the same with the new parcel as the only built land {:.3}, {:.3}; the blocks under it {:.4}, {:.4}; the cut of those entries alone {:.3}, {:.3}",
+            window.0, window.1, alone.0, alone.1, under.0, under.1, cut.0, cut.1
+        );
+        eprintln!(
+            "RECORD PF1 the window's medians: {} cells (fall-back {}), {} cells read, {} shapes ({} with the new parcel as the only built land), {} overlays of {} vertices, {} blocks made, {} new, {} dropped; the open blocks changed in {} of {n} placements; an entry not under the parcel changed in {}",
+            columns[0],
+            columns[1],
+            columns[2],
+            columns[3],
+            self.alone_shapes.get(n / 2).copied().unwrap_or(0),
+            columns[4],
+            columns[5],
+            columns[6],
+            columns[7],
+            columns[8],
+            self.open_changed,
+            self.others_changed
+        );
+    }
+}
+
 // A placement and a removal on the benchmark city, timed: houses placed one at a time on the
 // large land round the city painted with houses, each removed again; the book's part (the
 // built parcel recorded with its block cut again; released with its block cut again) and the
@@ -830,6 +963,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
     }
     let (mut book_add, mut alloc_place, mut alloc_remove, mut book_release) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut pf1 = Pf1Split::default();
     let catalog = core.demand.runtime_catalog().clone();
     let tuning = core.demand.runtime_tuning().clone();
     for (k, &at) in points.iter().enumerate().take(40) {
@@ -874,9 +1008,21 @@ fn parcel_placement_record_on_the_benchmark_city() {
         else {
             continue;
         };
+        // round PF1: what stands round the parcel before the building, for the split below
+        let polygon = record.polygon.clone();
+        let pb = (polygon.iter()).fold([i64::MAX, i64::MAX, i64::MIN, i64::MIN], |b, p| {
+            [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+        });
+        let open_before = core.parcels.open_blocks().zoned();
+        let near = [pb[0] - 300_000, pb[1] - 300_000, pb[2] + 300_000, pb[3] + 300_000];
+        let entries_before: Vec<(u64, Option<crate::simulation::parcels::book::free::FreeBlock>)> = (core.parcels.entries_meeting(near))
+            .into_iter()
+            .map(|k| (k, core.parcels.free_block(k).cloned()))
+            .collect();
         let t = Instant::now();
         let id = core.parcels.add_built_site(record, saved);
         book_add.push(ms(t));
+        pf1.split(&core.parcels, &polygon, pb, &open_before, &entries_before);
         let t = Instant::now();
         placement.parcel_id = LandId::built(id);
         let index =
@@ -915,6 +1061,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
         &mut alloc_remove,
     );
     stats("book: built parcel released, blocks cut", &mut book_release);
+    pf1.report();
     // the tap on a cell-lot building far from paint: removed, then put back by undo (a cell
     // building's placement by its other path), each adoption timed with the land counters
     let centre = (0..core.allocator.buildings.len())
