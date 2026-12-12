@@ -63,11 +63,12 @@ fn fence_family_of(core: &SimCore, index: usize) -> Option<crate::assets::LineFa
 }
 
 // Whether the plot of the building at `index` lays no border at all (round P13w): a generated
-// plot whose recipe's border is `Bare` (the row houses). It holds no line, so a neighbour's hedge
-// or fence lays every line it shares with it: the fence over the hedge over none. O(1).
+// plot whose recipe's border is `Bare` (the row houses; the shops since round BG2). It holds no
+// line, so a neighbour's hedge or fence lays every line it shares with it: the fence over the
+// hedge over none. O(1).
 fn bare(core: &SimCore, index: usize) -> bool {
     #[cfg(test)]
-    if ROWS_HEDGED.get() {
+    if BARE_HEDGED.get() {
         return false;
     }
     core.allocator.site_of(index).is_some_and(|site| {
@@ -80,18 +81,19 @@ fn bare(core: &SimCore, index: usize) -> bool {
 
 #[cfg(test)]
 thread_local! {
-    // Whether the row houses lay the hedge, as before round P13w: the tests' way to make a save
-    // of then (`with_rows_hedged`).
-    static ROWS_HEDGED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // Whether the bare plots lay the hedge, as the row houses did before round P13w and the
+    // shops before round BG2: the tests' way to make a save of then (`with_bare_hedged`).
+    static BARE_HEDGED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `f` with the row houses laying the low hedge as before round P13w (their border's kind
-/// the hedge): the load rule's tests make a save of then with it. Tests only; this thread.
+/// Runs `f` with the bare plots (the row houses, and the shops since round BG2) laying the low
+/// hedge as before (their border's kind the hedge): the load rule's tests make a save of then
+/// with it. Tests only; this thread.
 #[cfg(test)]
-pub(crate) fn with_rows_hedged<T>(f: impl FnOnce() -> T) -> T {
-    ROWS_HEDGED.set(true);
+pub(crate) fn with_bare_hedged<T>(f: impl FnOnce() -> T) -> T {
+    BARE_HEDGED.set(true);
     let out = f();
-    ROWS_HEDGED.set(false);
+    BARE_HEDGED.set(false);
     out
 }
 

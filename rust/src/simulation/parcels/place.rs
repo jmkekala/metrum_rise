@@ -6,11 +6,11 @@
 //! The steps:
 //!
 //! 1. **Which rectangle.** The need's `width x depth` is searched in the plot by the kernel's
-//!    test at the street, [`rect_fit`], with the frontage the plot was picked with. The first
-//!    rectangle found (the first place along the first frontage run, lowest height first) is
-//!    where the site stands. The test anywhere in a dead-end parcel, `rect_any`, places nothing:
-//!    an authored site's drive must reach the street, so a dead-end parcel is placed at its
-//!    frontage on the cap or not at all.
+//!    test at the street, [`rect_fit_longest`], with the frontage the plot was picked with. The
+//!    first rectangle found (the first place along the longest frontage run that holds it, lowest
+//!    height first; round BG2) is where the site stands. The test anywhere in a dead-end parcel,
+//!    `rect_any`, places nothing: an authored site's drive must reach the street, so a dead-end
+//!    parcel is placed at its frontage on the cap or not at all.
 //! 2. **The pose.** The need's centre goes to the rectangle's centre. The need's `along` axis
 //!    runs *against* the frame's direction `u`: the block outline runs with the land on its left,
 //!    and the game turns asset `+X` of a `+Z`-fronted asset to the right of its facing
@@ -30,7 +30,7 @@
 pub(crate) mod tests;
 
 use super::geom::{cross, dot, isqrt, len2, sub};
-use super::rect::{FoundRect, RectScratch, rect_fit};
+use super::rect::{FoundRect, RectScratch, rect_fit_longest};
 use super::types::{Block, EdgeKind, NO_SIDE, Point};
 use crate::assets::asset::PlotNeed;
 
@@ -125,7 +125,7 @@ impl SavedSite {
         }
     }
 
-    /// The rectangle again, with the size [`rect_fit`] gives a rectangle of the need's
+    /// The rectangle again, with the size [`rect_fit_longest`] gives a rectangle of the need's
     /// `width x depth` in this frame: `ceil(W |dir|)` by `ceil(D |dir|)`. O(1).
     pub fn rect(&self, need: &PlotNeed) -> FoundRect {
         let l2 = len2(self.dir);
@@ -176,7 +176,7 @@ impl SavedSite {
 /// A site placed in a plot: the rectangle found, its saved form and the pose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacedSite {
-    /// The rectangle the site stands on, as [`rect_fit`] found it.
+    /// The rectangle the site stands on, as [`rect_fit_longest`] found it.
     pub rect: FoundRect,
     /// What is saved with the built parcel.
     pub saved: SavedSite,
@@ -185,20 +185,20 @@ pub struct PlacedSite {
 }
 
 /// Places the asset with `need` in `plot` (`docs/parcels.md` section 18.1): the first rectangle
-/// of the need's size that [`rect_fit`] finds at the plot's frontage, and the asset's pose on
-/// it. `None` when the need does not fit at the frontage, a dead-end parcel whose need fits only
+/// of the need's size that [`rect_fit_longest`] finds at the plot's frontage, and the asset's pose
+/// on it. `None` when the need does not fit at the frontage, a dead-end parcel whose need fits only
 /// away from the street included.
 ///
 /// The pose is made from the saved form, so a load that makes it again from what was saved gets
 /// the same integers. A pure function of the plot and the need: no terrain, no roads, no hash
-/// map. The cost of one [`rect_fit`] (`O(n log n)` a search, `2f + 1` searches and more for a run
-/// of `f` frontage edges) and `O(1)` for the pose; no allocation once `scratch` has grown.
+/// map. The cost of one [`rect_fit_longest`] (`O(n log n)` a search, `2f + 1` searches and more for
+/// a run of `f` frontage edges) and `O(1)` for the pose; no allocation once `scratch` has grown.
 pub fn place_site(
     plot: &Plot<'_>,
     need: &PlotNeed,
     scratch: &mut RectScratch,
 ) -> Option<PlacedSite> {
-    let rect = rect_fit(plot.polygon, plot.front, need.width, need.depth, scratch)?;
+    let rect = rect_fit_longest(plot.polygon, plot.front, need.width, need.depth, scratch)?;
     let saved = SavedSite::of(plot.origin, &rect);
     Some(PlacedSite {
         rect,

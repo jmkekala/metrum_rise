@@ -264,7 +264,7 @@ fn row_and_house(core: &mut SimCore, row_first: bool, name: &str) -> [u64; 2] {
 /// buildings built under today's table. The same at an asset reload. In both orders of building.
 #[test]
 fn a_row_houses_hedge_of_an_earlier_build_goes_at_the_load() {
-    use crate::nodes::simulation_node::vegetation_api::with_rows_hedged;
+    use crate::nodes::simulation_node::vegetation_api::with_bare_hedged;
     for row_first in [true, false] {
         let name = format!("earlier hedge, the row first {row_first}");
         let zoned = || {
@@ -277,7 +277,7 @@ fn a_row_houses_hedge_of_an_earlier_build_goes_at_the_load() {
         row_and_house(&mut fresh, row_first, &format!("{name}: today"));
         // the same built while the row houses laid the hedge: the row's record holds one
         let mut before = zoned();
-        let handles = with_rows_hedged(|| row_and_house_unchecked(&mut before, row_first));
+        let handles = with_bare_hedged(|| row_and_house_unchecked(&mut before, row_first));
         let row_key = key_of(&before, handles[0]);
         let laid = |core: &SimCore| {
             (core.vegetation_edits.yard_record(row_key)[0]).map_or(0, |laid| laid.len())

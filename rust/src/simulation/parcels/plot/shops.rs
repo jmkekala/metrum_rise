@@ -14,8 +14,8 @@
 //! 2. **The front gap** `Fs`: the court's depth, or the dock lane's least length, the larger.
 //! 3. **Across**: the court centred on the building, or beside the dock lane on the main door's
 //!    side; `R` the hull of the building, the court and the lane with 2 m at each side.
-//! 4. **The rectangle** ([`plot_shop_on`]): `R` by [`rect_fit_room`], centred in its room, as
-//!    the house recipe's step 1.
+//! 4. **The rectangle** ([`plot_shop_on`]): `R` by [`rect_fit_room_longest`], centred in its
+//!    room, as the house recipe's step 1.
 //! 5. to 8. **The court, the dock, the paving and the ways** ([`ShopLayout`]), made from the
 //!    asset alone.
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
@@ -44,7 +44,7 @@ pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_fron
 pub use site::ShopSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room};
+use super::super::rect::{RectScratch, rect_fit_room_longest};
 
 /// The most rows of places a column takes: a court of five rows (17,500 deep) is about the front
 /// gap the dock lane needs anyway ([`DOCK_REACH_MM`]), so a court never makes a docked shop
@@ -128,13 +128,13 @@ pub struct ShopOnLand {
 
 /// The shop recipe on a plot of land without neighbours (`docs/parcels.md` section 21.4,
 /// steps 1 to 8 and 10; step 9 needs the neighbours): the layout from the asset's inputs, the
-/// recipe rectangle `W x D` found at the plot's frontage by [`rect_fit_room`] and centred in its
-/// room (its start halfway along the room, rounded down to the whole frame unit), and the pose.
-/// A dead-end parcel is tried at its frontage, the cap, as any parcel. Refused with
+/// recipe rectangle `W x D` found at the plot's frontage by [`rect_fit_room_longest`] and centred
+/// in its room (its start halfway along the room, rounded down to the whole frame unit), and the
+/// pose. A dead-end parcel is tried at its frontage, the cap, as any parcel. Refused with
 /// [`ShopRefusal::NoFit`] when `R` fits nowhere at the frontage.
 ///
-/// The cost of one [`rect_fit_room`] and `O(1)` for the rest; no allocation once `scratch` has
-/// grown.
+/// The cost of one [`rect_fit_room_longest`] and `O(1)` for the rest; no allocation once `scratch`
+/// has grown.
 pub fn plot_shop_on(
     plot: &Plot<'_>,
     shop: &ShopInputs,
@@ -142,8 +142,9 @@ pub fn plot_shop_on(
 ) -> Result<ShopOnLand, ShopRefusal> {
     let layout = ShopLayout::make(shop);
     let need = layout.need();
-    let (mut rect, room) = rect_fit_room(plot.polygon, plot.front, need.width, need.depth, scratch)
-        .ok_or(ShopRefusal::NoFit)?;
+    let (mut rect, room) =
+        rect_fit_room_longest(plot.polygon, plot.front, need.width, need.depth, scratch)
+            .ok_or(ShopRefusal::NoFit)?;
     rect.along += (room - rect.along) / 2;
     let saved = SavedSite::of(plot.origin, &rect);
     let pose = saved.pose(&need);

@@ -17,7 +17,8 @@
 //! 3. **Across**: the court centred on the building (or beside a front lane), kept off the face
 //!    a side apron stands on; `R` the hull of the building with an apron on each side face, the
 //!    court, the lanes and the side yards, with 2 m at each side, and the back yard behind.
-//! 4. **The rectangle** ([`plot_industry_on`]): `R` by [`rect_fit_room`], centred in its room.
+//! 4. **The rectangle** ([`plot_industry_on`]): `R` by [`rect_fit_room_longest`], centred in
+//!    its room.
 //! 5. to 8. **The court, the docks, the paving and the ways** ([`IndustryLayout`]), made from
 //!    the asset alone. The paving is one connected area (round P13n, the user's rule): the court,
 //!    the lanes and the turning yard joined by the yard, one rectangle of asphalt from the court's
@@ -48,7 +49,7 @@ pub use layout::{DockFace, IndustryDock, IndustryLayout};
 pub use plot::IndustryPlot;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room};
+use super::super::rect::{RectScratch, rect_fit_room_longest};
 
 /// The truck's lead (`CLASS_TABLE`'s freight row, `lead`): how far inside a gate its approach
 /// lies, and how far before a bay's entry edge the aisle point the lot proof derives, millimetres.
@@ -151,13 +152,13 @@ pub struct IndustryOnLand {
 
 /// The industry recipe on a plot of land without neighbours (`docs/parcels.md` section 21.4,
 /// steps 1 to 8 and 10; step 9 needs the neighbours): the layout from the asset's inputs, the
-/// recipe rectangle `W x D` found at the plot's frontage by [`rect_fit_room`] and centred in its
-/// room (its start halfway along the room, rounded down to the whole frame unit), and the pose.
-/// A dead-end parcel is tried at its frontage, the cap, as any parcel. Refused with
+/// recipe rectangle `W x D` found at the plot's frontage by [`rect_fit_room_longest`] and centred
+/// in its room (its start halfway along the room, rounded down to the whole frame unit), and the
+/// pose. A dead-end parcel is tried at its frontage, the cap, as any parcel. Refused with
 /// [`IndustryRefusal::NoFit`] when `R` fits nowhere at the frontage.
 ///
-/// The cost of one [`rect_fit_room`] and `O(1)` for the rest; no allocation once `scratch` has
-/// grown.
+/// The cost of one [`rect_fit_room_longest`] and `O(1)` for the rest; no allocation once `scratch`
+/// has grown.
 pub fn plot_industry_on(
     plot: &Plot<'_>,
     factory: &IndustryInputs,
@@ -165,8 +166,9 @@ pub fn plot_industry_on(
 ) -> Result<IndustryOnLand, IndustryRefusal> {
     let layout = IndustryLayout::make(factory);
     let need = layout.need();
-    let (mut rect, room) = rect_fit_room(plot.polygon, plot.front, need.width, need.depth, scratch)
-        .ok_or(IndustryRefusal::NoFit)?;
+    let (mut rect, room) =
+        rect_fit_room_longest(plot.polygon, plot.front, need.width, need.depth, scratch)
+            .ok_or(IndustryRefusal::NoFit)?;
     rect.along += (room - rect.along) / 2;
     let saved = SavedSite::of(plot.origin, &rect);
     let pose = saved.pose(&need);

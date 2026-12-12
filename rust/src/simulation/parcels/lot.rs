@@ -17,7 +17,7 @@
 use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
 use super::check::{frontage_flags, frontage_length};
 use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
-use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room};
+use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room, rect_fit_room_longest};
 use super::types::{Block, Parcel, Point, Profile};
 
 // The square of the tangent of 10 degrees in millionths (round S2's measure of "square").
@@ -93,7 +93,7 @@ pub fn landing_lot(
     let (w, d) = (profile.rect_width, profile.rect_depth);
     let (cw, cd) = (need.0.max(w), need.1.max(d));
     let (found, room) =
-        rect_fit_room(polygon, front, cw, cd, &mut s.rect).ok_or(LotRefusal::NoRoom)?;
+        rect_fit_room_longest(polygon, front, cw, cd, &mut s.rect).ok_or(LotRefusal::NoRoom)?;
     s.ring.points.clear();
     s.ring.points.extend_from_slice(polygon);
     s.ring.tags.clear();

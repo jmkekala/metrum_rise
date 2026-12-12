@@ -6253,10 +6253,17 @@ with `vegetation_api` under `nodes/simulation_node/`.
    `rect_fit(polygon, front, need.width, need.depth)` ([section 6](#6-the-building-rectangle)),
    `front` being the frontage the plot was picked with: for a strips group the union's edges on
    its side and leg ([section 10.2](#102-strips), condition 7), for every other parcel or plot
-   frontage by geometry against the block's street edges. This is growth's legality test
-   (`PARCEL-08`); placing reuses its result and searches nothing again. **The rectangle found is
-   where the site stands** (section 6): the first place along the first frontage run that holds
-   it, lowest height first. A dead-end parcel is tested the same way at its frontage on the cap;
+   frontage by geometry against the street edges of the block its own cut was given
+   (`FrontageCut::given_block`, round BG2), which are the curb that cut zones. This is growth's
+   legality test (`PARCEL-08`); placing reuses its result and searches nothing again. **The
+   rectangle found is where the site stands** (section 6): the first place along the **longest**
+   frontage run that holds it, lowest height first (round BG2, decided by the user on
+   2026-12-12; `rect_fit_longest`, `rect_fit_room_longest`). A run's length is the sum of its
+   edges' lengths, each rounded to the millimetre; on an exact tie the run whose first vertex
+   (where it leaves an edge that is no frontage) has the lower `point_key` goes first. A run
+   that does not hold the rectangle passes it to the next, so a shorter run that holds it is
+   taken when the longer does not. The kernel's own test (`rect_fit`, section 6) keeps the
+   polygon order: whether a rectangle fits never depends on the order. A dead-end parcel is tested the same way at its frontage on the cap;
    `rect_any` places nothing, because an authored site's drive must reach the street.
 2. **The pose.** Let the rectangle's frame direction be `u` (integers), `û = u / |u|` and
    `n = left(û)` the direction into the land. **The need's `along` axis runs against the
@@ -6287,7 +6294,7 @@ with `vegetation_api` under `nodes/simulation_node/`.
 | Straight frontage | The rectangle's front on the curb (`h = 0`), at the first place from the run's start. |
 | Curved frontage | The front on the run's chord at the lowest vertex height that fits, or on one run edge's line; the curb bends away from it by a verge, measured and paved across as today. The verge check below. |
 | Dead-end parcel | Placed as any parcel at its frontage on the cap; where the need fits only away from the street, the asset does not take the parcel. Measured in round 11a: a cap is about a drive wide (5 to 27 m on the test blocks' stubs), so of 109 dead-end parcels a 20 x 20 m house stands at the cap of 2 and fits only further in on 59 ([section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). |
-| Corner parcel | The first frontage run that holds the need: a strips parcel's polygon begins with its own curb, so it faces its own street; a box-split parcel faces the first run after its smallest vertex. `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
+| Corner parcel | Its frontage is the curb its own cut zones (round BG2): with one street zoned it has one run and faces that street whatever vertex its polygon starts at; a run on unzoned curb is never a front. With both streets zoned by its own cut it faces the longer run that holds the need, a tie to the lower `point_key` of a run's first vertex (the user, 2026-12-12; before round BG2 it faced the first run after its smallest vertex). `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
 | Joined plot of two or three parcels | One polygon (a box-split node or a strips union), placed by the same rule with the frontage it was picked with. |
 | Parcel much larger than the need | The rectangle at its first place; the rest is yard. Where the building should stand in the slack is question 5 of [18.8](#188-risks-measurements-and-questions). |
 
@@ -6700,7 +6707,10 @@ round 11e; each says what its options cost.
    until `PARCEL-13`.
 8. A box-split corner building faces the first frontage run after the polygon's smallest
    vertex: keep until play shows a need? Recommendation: keep; road class predicted nothing in
-   the research ([section 14](#14-evidence-from-the-research-prototype)).
+   the research ([section 14](#14-evidence-from-the-research-prototype)). **Decided by the user
+   on 2026-12-12** (play showed the need, round BG1): a corner parcel zoned on both streets by
+   its own cut faces its longer frontage, a tie to the lower `point_key` of a run's first
+   vertex; built in round BG2 ([18.1](#181-a-site-in-a-parcel), step 1).
 
 ### 18.9 Generated plots (`PARCEL-13`, later)
 
@@ -18601,6 +18611,212 @@ counts and the book's window counters (`RECORD PF5`).
 *Open:* point (b)'s decision for review; the latent outer-ring case above; the cover test is
 run again at release (no saved state), which the timed rows should weigh.
 
+**Report of 2026-12-12: round BG1.** A debug and analysis round on a report from play, on
+`parcel` `6e828402f`: "one industrial building that has frontage on wrong road on the corner",
+and "commercial, industrial and residential is not able to find valid parcels even there should
+be plenty of free parcels available". No game source changes in this round; the mend below is a
+patch file with its tests (`$ARTIFACTS/bug1212/bg1-mend.patch`).
+
+*The save, as read.* A flat 512 m world (65 x 65 terrain heights, all 0.0) with one four-way
+junction: 4 road edges, 5 frontage lines (ids 1 to 5, the next id 6), 14 built parcels (ids 0 to
+13, every generation 0, no block ever released), 14 buildings (9 houses, a row house, 4 machinery
+factories), 18 people, day 4. Nothing in it was erased, bulldozed or loaded over, so the town
+was drawn fresh in that build. The save holds the lines and the built parcels, not the free
+parcels: a load cuts them from nothing, so the book read here is the book from nothing. The
+panel's counts in the running game (free lots 7, 3 and 6; candidates 2, 3 and 0; lots that
+cannot fit 4, none and 6) are the counts this book gives, and round U5's build reads every lot
+as the head does: nothing here points at the window rule or at rounds PF2 and PF3.
+
+*Defect 1: a corner building faces the street its land is not zoned on (since round U5).*
+Building 3, a machinery factory on the corner parcel of the north-east block (industry zoned
+along the west street, 260.6 m; the south street's curb unzoned), faces the south street. The
+other three factories face their zoned streets. Cause: a building's rectangle is searched at
+"the first frontage run that holds the need" (18.1), and placement reads a free parcel's
+frontage against **every street edge of its block** (`check::frontage_flags` on the whole block
+in `parcel_slot/growth.rs` and `ParcelBook::plot_to_build`). Since round U5 a run's corner
+parcel also runs along the next street's curb, which its cut does not zone, so it has two
+frontage runs, and which is first depends on where the polygon starts (its smallest vertex).
+Round U5 took the click's lines from the parcel's own cut (`own_frontage`) but not the
+placement's frontage; its placed corner buildings happened to start at their zoned street.
+Measured with `metrum-game scene` on a copy of the save (every building removed, the machinery
+factory placed on the corner parcel): rounds U3 (`c2ad77f26`) and the control (`405dcc6f3`)
+give the corner parcel no factory (it stops short of the side street; no building faces an
+unzoned street); round U5 (`8addd33a6`) and the head build it facing the south street. The same
+build puts row house 2 on the north-west block's corner parcel facing the unzoned street (its
+zoned run is 26.4 m, the unzoned one 38.5 m, the row 35.4 m wide).
+
+*Defect 2: parcels of a later cut lose their frontage, so nothing fits them (older than
+`PARCEL-39`; from lines alone since round U5).* The five free industry parcels of the
+south-west block (24 to 43 m wide, 60.5 m deep, 1,449 to 2,592 m2) are refused for both
+factories with `NoFit`, step `one_street`, or `noplot`: the placement finds **no frontage run at
+all** on them, while the join's own test, which reads the block the kernel was given, says the
+joined plots fit. Cause: the same whole-block reading. The industry there is the block's second
+cut; its land is its copy's less the houses' claim and the house corner parcel, so the street
+edge of the root the kernel was given ends at a rounded crossing 1.61 mm inside the block's
+street edge (and 5 mm before the stretch's end), and the parcels' corners on it, rounded inward
+once more, lie 1.37 to 1.95 mm inside the block's edge. `frontage_flags` allows one rounding
+(1.41 mm), so none of the five parcels has a frontage edge, nor has a joined plot of them.
+The kernel's own guarantee is against the block it was given, where every parcel passes.
+Measured on the save's lines with every building removed: 5 of 7 industry parcels of that block
+without a frontage run at the head and at round U5, none at round U3, and 4 lots without one
+at the control (which cuts the land otherwise); with the save's built parcels, 5 lots at round
+U3 too. So the reading is older than the track; since round U5 a house corner parcel on the
+later cut's street brings it out wherever two land uses meet at a junction.
+
+*The mend (the patch file; 34 lines of source added and 4 removed in three files, two tests).* A free parcel's and
+a box-split joined plot's frontage for placement is read against **the block the kernel was
+given for it** (`FrontageCut::given_block`: its `CutPart::block`), in growth's scan, in
+`ParcelBook::plot_to_build` and for the lot and the rest of a parcel cut at a landing. That
+block's street edges are the curb the parcel's own cut zones, where the kernel laid them, so
+both defects go with one reading. Tests: `a_run_s_corner_parcel_is_placed_at_its_own_cut_s_curb`
+and `a_later_cut_s_parcels_keep_their_frontage_for_placement` (`frontage/tests/corner.rs`, the
+report's two blocks by coordinates; each also asserts what the whole-block reading gives). With
+it, debug `cargo test --lib`: 4,343 passed, 0 failed, 378 ignored; no expectation of the default
+suite moves (the ignored record tests were not run).
+
+| Measured on a copy of the save (debug `metrum-game`) | Head | With the mend |
+| --- | --- | --- |
+| Factory placed on the north-east corner parcel (buildings removed) | faces the unzoned south street | faces its zoned west street |
+| Factory placed in the south-west block | refused, `NoFit` | built on a joined plot of 3, facing its street |
+| Row house 2 on the north-west corner parcel | built, facing the unzoned street | not alone (26.4 m of its own curb); the corner joins its neighbour |
+| Lots with a building that stands: houses, shops, industry (7, 3, 6 free) | 6, 3, 0 | 5, 3, 2 (the rest are members of those plots, and one orphan) |
+| The same with every building removed (18, 3, 13 free) | 18, 3, 8 | 17, 3, 11 |
+| 24 hours from the save (32x) | no new building | a food factory in the south-west block, a row house, a kiosk |
+| Town of 2026-12-11: lots that stand, of 31 | 27 | 29 |
+
+*Terrain.* No lot of this save is refused by terrain, slope or a ramp, at the head or with the
+mend. The town of 2026-12-11 is not flat (terrain 94.1 to 111.7 m within 80 m of its roads), so
+its `SetbackRampTooSteep` is a real slope; but the refusal of both factories on its south-west
+industry corner lot (round U5's record) was defect 1 in effect: the factory was posed facing
+the unzoned side street, down the slope. With the mend that lot takes the machinery factory
+facing its zoned street (the food factory is still refused there, and on one other lot).
+
+*Not defects of the parcels.* (1) The panel's "4 lots cannot fit a legal building" for houses
+counts parcels the hour's scan did not offer: each need is offered its first standing plot of a
+block (round NP2), here one joined pair and the corner, and the four other parcels, which hold
+row houses as pairs, are counted as unusable (`unusable_lots` in `growth.rs`). The words
+mislead; a count of only the parcels in no standing plot would read 0. With the mend it would
+read 5 by the scan's rule (not run) unless the count changes too. (2) Houses and shops are held by the economy's own lines
+(applicants' income, customers, operating income) with 18 people: all three shop parcels take
+all five shops. (3) One industry parcel of the north-east block (44.7 m wide) lies between two
+built factories; no factory is under 55.4 m wide, so it holds nothing until a neighbour is
+freed: the joined plots' pick left it. It is the one true lot of the panel's six that cannot
+fit; the picking order could avoid such orphans (a later decision, beside `PARCEL-36`).
+
+*Recommended.* First the mend, as a fix round with the record tests run (`zoned_blocks_record`,
+the growth records) and the click's `own_frontage` read from the same block (by the measured
+coordinates one corner of the south-west block lies 1.47 mm off the copy's street edge, so the
+recolour click would skip two parcels there; not run). Then the panel's count. A corner parcel
+whose two streets are both zoned by its own cut still faces the first run after its smallest
+vertex (18.8, question 8): which street it should face (the longer frontage, the wider road)
+is the user's choice. A building already standing keeps its pose; the corner factory of the
+report turns only when it is bulldozed and grows again.
+
+**As built: round BG2 (2026-12-12).** The fix round of round BG1's report, decided by the user
+on 2026-12-12 ("we fix all as you recommend"), with the user's rule for a corner zoned on both
+streets. No parcel's cut changes; nothing is saved anew; no save format change.
+
+*The frontage a placement reads.* A free parcel's and a box-split node's frontage is read
+against the block the kernel was given for it (`FrontageCut::given_block`: its `CutPart::block`,
+the cut's copy or the root of its land that holds the parcel). That block's street edges are the
+curb the parcel's own cut zones, where the kernel laid them. The parts are already held by every
+entry (closed blocks, zoned blocks of open land, every cut of a block, the parcels a lot's rest
+leaves after the block is cut again), so the read costs no memory (0 bytes an entry) and one
+`O(log p)` look-up over the cut's `p` parts; `frontage_flags` then runs over the given block's
+edges, whose street edges are the whole block's zoned curb split at the run ends (at most two
+more a run), the others passed after `O(1)`: the read does not grow. Why it is needed for a
+later cut: its land is its copy's less the earlier cuts' claims, so the root's street edge ends
+at a crossing rounded inward and the parcels' corners on it, rounded inward once more, lie 1.4
+to 2 mm inside the block's own street edge, past the frontage test's reach of one lattice
+rounding (1.41 mm, which stays). The kernel's guarantee is against the given block, and the read
+no longer depends on that tolerance. The sites:
+
+| Site | Since round BG2 |
+| --- | --- |
+| Growth's scan of single parcels (`scan_block`) | changed |
+| A queued spawn's plot and the alternative (`free_land_plot`, `ParcelBook::plot_to_build`) | changed |
+| The lot at a landing and its rest (`landing_plot`'s and the scan's `landing_lot` street flags) | changed |
+| The entrance preview (`free_land_pose`) | on the cut's block, through `landing_plot` |
+| `place_on_lot` (`add_built_lot` reads the plot it is given) | on the cut's block, through `landing_plot` |
+| The lot verdicts' causes (`free_land_plot`, `plot_to_build`, `free_parcel_to_build`) | on the cut's block, through `plot_to_build` |
+| `metrum-game`'s `place_parcel` (`place_on_free_land`) | on the cut's block, through `plot_to_build` |
+| The recolouring click's lines (`FrontageCut::own_frontage`) | changed: the given block, not the cut's copy |
+
+*The longer frontage.* The placement's fits (`place_site`, the house, row, shop and factory plots,
+and the landing lot's cut rectangle) search the frontage runs longest first
+(`rect_fit_longest`, `rect_fit_room_longest`; 18.1 step 1): a run's length is the sum of its
+edges' lengths rounded to the millimetre, a tie to the run whose first vertex has the lower
+`point_key`. That vertex is a point of the parcel's polygon, which a load and a remake from
+nothing give to the millimetre, and its key names neither a compass direction nor the vertex the
+polygon starts at, so the tie is stable. A run that does not hold the rectangle passes it to the
+next. A run on unzoned curb is no frontage at all on the given block. `O(r m)` more to rank the
+`r` runs of an `m`-edge polygon; no allocation. The kernel's `rect_fit` keeps the polygon order;
+whether a rectangle fits never depends on the order. One consequence, decided for review: on a
+corner zoned on both streets a landing lot is cut at the longer run's corner end, and when that
+lot also holds the whole of the other street, the building on it faces the lot's own longer
+frontage (the grid town's first kiosk lot: 23.35 m of the west street, all 58.4 m of the north
+street; the kiosk faces north on a lot 25.35 m deep).
+
+*Tests* (debug, fresh). BG1's two tests, rewritten on shared helpers; the south-west block also
+with the land uses the other way round, every free parcel holding its profile's rectangle at its
+frontage; the recolouring click on that block (failed before the mend at parcel 13, passes
+after); a run's corner with one street zoned at 60, 90 and 120 degrees, both streets, the three
+methods' land uses and the four compass corners (the block turned), from every start vertex:
+always along the zoned street, while the whole-block reading faced the unzoned curb from some
+start; both streets zoned: the longer run, from every start, where the polygon order took the
+shorter; on hand-made corners the longer run, the shorter when only it holds the rectangle, the
+tie by key, one run bit for bit as before; a landing lot on a one-street corner cut at the zoned
+street (kiosks and factories over the sweep), the report's corner factory taking its whole parcel
+(`NoRoom`); the preview equal to the placement on the grid town's corner kiosk lot. The hour
+on one and eight workers (`the_hour_is_the_same_on_one_and_eight_workers`,
+`the_next_plot_is_the_same_on_any_worker_count`) passes.
+
+*Moved expectations* (each by the longer-frontage rule: all six pass with the polygon order put
+back, measured): the grid town's first kiosk lot (now at the west street's corner end), the level
+change on a lot (now read on the second block's lot; the corner lot's kiosk faces north and the
+barber does not stand there, asserted), the town with bends' kiosk landings (lots 33 to 45, no
+room 118 to 99, not square 7 to 9, the rest 9 to 14), the hillside's props fingerprint, the take
+record's four fingerprints, and the corner house of `a_side_street_removed...` (it faces the north
+street now, so the side street removed is the east one).
+
+*Products* (debug `metrum-game`, fresh, the head before the round against the round's tree). The
+five sets of round U4's record are byte-equal to the head's (20 files): no parcel's cut changes.
+On the three saves' copies, the lots that stand per land use (`query lots`, then with
+`--free-lots`): the round BG1 report's save, industry 0 to 2 and houses 6 to 5 (free lots:
+industry 8 to 11, houses 18 to 17); the second cut's save, industry 8 to 10; the stalled town's
+save, industry 7 to 6 (free lots: industry 21 to 20, houses unchanged at 49, two house
+models of one lot passing the site step now). The causes: the factories that now stand on the
+report's save stood refused `NoFit` at the one-street step (the later cut's parcels without frontage); on the second cut's
+save two factory lots refused at the site step (a setback ramp too steep) now stand, posed by
+the new order of runs; the report's save's row-house lot no longer stands because its 38.5 m run was along
+unzoned curb and its zoned run (26.4 m) is narrower than either row house; the stalled town's
+joined six-parcel factory lot now faces its longer run, where the site step refuses it (a tie-in
+of the site's support, a setback ramp too steep). The site step does not send a building back
+to the other run: a corner faces its longer frontage or no building stands, decided for review.
+Standing buildings placed again in order after the lots are freed (`place_parcel`): 1 of 14 on
+the report's save (a machinery factory facing north would face west, 18 m away) and 1 of 23 on
+the stalled town's save (a house facing north would face east); no building re-poses: each
+keeps its pose until it is bulldozed.
+
+*The shops' border* (decided by the user on 2026-12-12: commercial plots have no hedge or
+fence). The shop recipe's border is `BorderKind::Bare`, the row houses' rule since round P13w:
+a shop lays nothing and holds no line; a house's hedge or a factory's fence beside a shop stands
+on the line they share, once, as the neighbour's border; two shops have nothing between them.
+The border kinds, the houses' hedge, the row houses and the factories' fence are unchanged; no
+price or upkeep reads the border (no number moves); the paved plan keeps its strip for the
+border, which stays open ground. A save whose shops stand in a hedge loses it whole at the load
+(the bare rule's `YardEvent::Removed`; the neighbour lays its border again where the shop's
+stood): on the stalled town's save the one shop's 169 hedge modules go, the houses' 1,693 stay
+the same; the other two saves hold no shop with a hedge. In the tests a
+kiosk beside a house across the seam held 191 (or 160) modules before the load and none after,
+the borders then equal to the same two buildings built today. Tests (debug, fresh): two shops
+side by side, a shop beside a house (both orders of building and removal, through a save), a
+factory beside a shop (one fence, no hedge, both orders), the load rule above. Moved expectation:
+`a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house`, replaced by
+`a_shop_lays_no_border_and_a_house_beside_it_holds_the_line` (the rule it read changed), and the
+painted town's vegetation products without gardens (`TOWN_WITHOUT_GARDENS`: its shops lay no
+hedge; the old value passes with the shops' hedge put back, measured).
+
 ### 20.33 Design: one rule for the land a building takes (`PARCEL-42`)
 
 **Status (round UN1, 2026-12-12, branch `design-un1`): measured and designed; nothing of the
@@ -18955,7 +19171,8 @@ out again; their numbers are for the pick, not a record of a build.
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
 parcel is generated: the building is placed, the drive and the parking are made, the unloading
 place is placed, the entrance and the exit are made, and the plot uses the whole parcel, its
-hedge or fence on the parcel's border (the user, 2026-12-08). The frame is the user's: prototype
+hedge or fence on the parcel's border (the user, 2026-12-08; amended by the user on 2026-12-12:
+commercial plots have no hedge or fence, round BG2). The frame is the user's: prototype
 with the assets that spawn; player-placed buildings (services, extractors, fields, parking lots)
 keep their authored sites; the asset editor is redesigned for this method; a parcel-branch save
 need not load after it. **The target is the parcel system only** (the user, 2026-12-08): no rule,
@@ -19383,7 +19600,9 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      their borders again, whether or not their attachment moved.
    - **The fence** (round P13v, [21.31](#2131-as-built-round-p13v)): a plot whose recipe's
      border is the fence (the recipes' table, `plot/recipe.rs` `RECIPES`: the industry recipe;
-     the house and shop recipes the hedge; the row-house recipe none, round P13w) lays the registered fence family's steel fence instead of the
+     the house recipe the hedge; the row-house recipe none, round P13w; the shop recipe none
+     since round BG2, **decided by the user on 2026-12-12: commercial plots have no hedge or
+     fence**; it had the hedge) lays the registered fence family's steel fence instead of the
      hedge while `AssetRegistry::fence_family` offers one (the family holding the lowest
      qualified id when several); with none it keeps its hedge, to the bit. It stands on the
      hedge's lines (`plot/border.rs` `fence_stretches`: the same rows, corners and bends), but a
@@ -19409,14 +19628,15 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      ground under it does. Render data only: format 137 unchanged. Drawn since round P13w
      ([21.32](#2132-as-built-round-p13w)).
    - **None** (round P13w, [21.32](#2132-as-built-round-p13w); the user: the row houses "do not
-     need it"): a plot whose recipe's border is none (`BorderKind::Bare`: the row-house recipe)
-     lays nothing and holds no line. **One precedence on a shared line, stated once: the fence
+     need it"; round BG2, the user on 2026-12-12: commercial plots have no hedge or fence): a
+     plot whose recipe's border is none (`BorderKind::Bare`: the row-house recipe and the shop
+     recipe) lays nothing and holds no line. **One precedence on a shared line, stated once: the fence
      over the hedge over none.** A hedge plot leaves a stretch only to a fenced neighbour or to a
      hedge neighbour of lower id, never to a bare one, so a house beside a row house lays its
      hedge on the line they share whatever the ids, a factory beside a row house its fence, and
      two row houses nothing. At a hedge's removal no module is handed to a bare neighbour. A
      standing bare plot whose record holds a hedge of an earlier build (a save made while the
-     row houses laid the hedge) loses it whole at the load (`queue_loaded_borders`: its
+     row houses, or before round BG2 the shops, laid the hedge) loses it whole at the load (`queue_loaded_borders`: its
      removal) or at an asset reload, whatever the player cut, and the borders of the plots with
      generated plots touching it are laid again, by ascending id (`relay_bare`), so they take
      the lines it held and close the corners its hedge stood at. Authored yards (cell lots,
@@ -19608,7 +19828,10 @@ its way in is one straight line); the rear gap 3,000.
    equal to the one before it is left out at the conversion. A way's door point is the main
    entrance's own position, not its millimetre reading (round P13e2, as round P13c fixed for the
    house recipe: the walkers' way must start where the entrance cache puts the door, to the bit).
-9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
+9. **The border**: none since round BG2 (decided by the user on 2026-12-12: commercial plots have
+   no hedge or fence; 21.3 step 8, *None*): a house's hedge or a factory's fence beside a shop
+   stands on the line they share, as the neighbour's border. Until round BG2 21.3's step 8
+   unchanged (`border_stretches`, the low hedge).
 10. **The land left over**: 21.3's step 9.
 11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
     walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's
