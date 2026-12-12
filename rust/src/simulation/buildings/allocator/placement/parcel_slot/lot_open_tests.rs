@@ -10,7 +10,7 @@
 
 use super::growth::landing_plot;
 use super::growth_tests::execute;
-use super::tests::{FOOD, HOUSE, KIOSK, MACHINERY, install_stock};
+use super::tests::{FOOD, HOUSE, KIOSK, MACHINERY, ROW, install_stock, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -303,7 +303,7 @@ impl Seeded {
     }
 }
 
-// The free house and shop parcels of open land, by key, with their land use.
+// The free parcels of open land of every land use, by key, with their land use.
 fn open_free(core: &SimCore) -> Vec<(u64, LandUse)> {
     let book = &core.parcels;
     let mut out = Vec::new();
@@ -312,8 +312,7 @@ fn open_free(core: &SimCore) -> Vec<(u64, LandUse)> {
             continue;
         };
         for i in 0..entry.free_parcels().len() {
-            let land_use = entry.cut.land_use[i];
-            if let Some(u @ (LandUse::ResidentialLow | LandUse::CommercialLow)) = land_use {
+            if let Some(u) = entry.cut.land_use[i] {
                 out.push((entry.keys[i], u));
             }
         }
@@ -322,12 +321,26 @@ fn open_free(core: &SimCore) -> Vec<(u64, LandUse)> {
 }
 
 // What the sequence keeps between steps.
-#[derive(Default)]
 struct Kept {
+    // how many of `step`'s land uses the strokes paint (3: houses, shops, industry; 4: and row
+    // houses)
+    uses: u64,
     // a side street drawn by the last step, to undo
     drawn: bool,
     // built records on land no zoned curb lays, with their slots
     away: Vec<(u64, i64)>,
+    // landings by growth that cut a lot, by class: houses, row houses, shops, factories
+    lots: [u32; 4],
+}
+
+// The stock's building of each class the sequence lands, with its index in `Kept::lots`.
+fn class_of(land_use: LandUse) -> (&'static str, usize) {
+    match land_use {
+        LandUse::ResidentialMedium => (ROW, 1),
+        LandUse::CommercialLow => (KIOSK, 2),
+        LandUse::IndustrialLow => (MACHINERY, 3),
+        _ => (HOUSE, 0),
+    }
 }
 
 // One step of the seeded sequence on the open town with stock; returns its name and whether it
@@ -341,10 +354,15 @@ fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
         core.finalize_network_render_products();
         return format!("the side street undone ({done})");
     }
-    let uses = [LandUse::ResidentialLow, LandUse::CommercialLow, LandUse::IndustrialLow];
+    let uses = [
+        LandUse::ResidentialLow,
+        LandUse::CommercialLow,
+        LandUse::IndustrialLow,
+        LandUse::ResidentialMedium,
+    ];
     match rng.next(12) {
         0..=2 => {
-            let value = LineValue::Land(uses[rng.next(3) as usize]);
+            let value = LineValue::Land(uses[rng.next(kept.uses) as usize]);
             let length = 40.0 + rng.next(300) as f32;
             let done = zone(core, value, (x, z), (x + length, z));
             format!("{value:?} from {x} along {length} at z {z} ({done})")
@@ -368,8 +386,12 @@ fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
                 return "no free parcel".to_owned();
             }
             let (key, land_use) = free[rng.next(free.len() as u64) as usize];
-            let asset = if land_use == LandUse::CommercialLow { KIOSK } else { HOUSE };
+            let (asset, class) = class_of(land_use);
+            let lots = core.parcels.land_counters().lots;
             let placed = execute(core, &spawn_of(key, asset));
+            if core.parcels.land_counters().lots > lots {
+                kept.lots[class] += 1;
+            }
             format!("{asset} on {key:#x} ({placed:?})")
         }
         10 => {
@@ -412,31 +434,177 @@ fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
 /// stock (a zoning of houses over the bound, parted at the cell lines, and shops under it across
 /// the line x = 0): strokes of houses, shops and industry on both sides of the main street and
 /// across the cell lines, erases, undo and redo, side streets through the zoned land and its
-/// buildings undone (takes with houses and their restore), houses and kiosks placed by growth
-/// (kiosks on lots where one fits, covered), buildings removed, and built records on land no
-/// zoned curb lays (not covered) placed and released. The open entries and every entry equal
-/// the book from nothing after every edit (and inside every update in the debug test build).
+/// buildings undone (takes with houses and their restore), buildings placed by growth on every
+/// class's lot where one fits (houses, kiosks and factories; covered), buildings removed, and
+/// built records on land no zoned curb lays (not covered) placed and released. The open entries
+/// and every entry equal the book from nothing after every edit (and inside every update in the
+/// debug test build). Round UN3 (20.33) runs a second seed whose strokes paint row houses too,
+/// so lots of houses, row houses, shops and factories are cut and released in any order.
 #[test]
 fn a_seeded_sequence_with_buildings_lots_and_takes_keeps_the_book_from_nothing() {
-    let mut core = open_town();
-    install_stock(&mut core);
-    zone_over_the_bound(&mut core, LineValue::Land(LandUse::ResidentialLow));
-    let shops = LineValue::Land(LandUse::CommercialLow);
-    assert!(zone(&mut core, shops, (-150.0, NORTH_Z), (80.0, NORTH_Z)));
-    check(&mut core, "zoned");
-    let (mut rng, mut kept) = (Seeded(0x5EED_0C1A_2026_1212), Kept::default());
+    let mut all = [0; 4];
+    for (seed, uses) in [(0x5EED_0C1A_2026_1212, 3), (0x5EED_0C1A_2026_1213, 4)] {
+        let mut core = open_town();
+        install_stock(&mut core);
+        zone_over_the_bound(&mut core, LineValue::Land(LandUse::ResidentialLow));
+        let shops = LineValue::Land(LandUse::CommercialLow);
+        assert!(zone(&mut core, shops, (-150.0, NORTH_Z), (80.0, NORTH_Z)));
+        check(&mut core, "zoned");
+        let mut rng = Seeded(seed);
+        let mut kept = Kept { uses, drawn: false, away: Vec::new(), lots: [0; 4] };
+        let start = core.parcels.land_counters();
+        let (lots, built) = (start.lots, start.built_added);
+        let mut names = Vec::new();
+        for r in 0..200 {
+            let name = step(&mut core, &mut rng, &mut kept);
+            check(&mut core, &format!("{r}: {name}"));
+            names.push(name);
+        }
+        let land = core.parcels.land_counters();
+        let covered = core.parcels.zoned_counters().covered;
+        assert!(land.lots > lots, "lots were cut: {names:?}");
+        assert!(land.built_added - built > 5, "buildings were placed");
+        assert!(land.built_released > 0, "buildings were released");
+        assert!(covered > 0, "covered built land was read");
+        for (a, k) in all.iter_mut().zip(kept.lots) {
+            *a += k;
+        }
+    }
+    let painted = painted_sequence();
+    eprintln!("landings on lots (houses, row houses, shops, factories): open {all:?}, {painted:?}");
+    assert!(all[2] > 0 && all[3] > 0, "shops and factories landed on lots: {all:?}");
+    assert!(painted[0] > 0, "houses landed on lots: {painted:?}");
+}
+
+// The painted town's grid of 100 m blocks (streets at -150, -50, 50 and 150 m): its block
+// centres.
+const CENTRES: [f32; 3] = [-100.0, 0.0, 100.0];
+
+// The free parcels of every block of the painted town's grid, by key, with their land use.
+fn grid_free(core: &SimCore) -> Vec<(u64, LandUse)> {
+    let book = &core.parcels;
+    let mut out = Vec::new();
+    for x in CENTRES {
+        for z in CENTRES {
+            let p = [(x * 1000.0) as i64, (z * 1000.0) as i64];
+            let Some(entry) = book.block_at(p).and_then(|(key, _)| book.free_block(key)) else {
+                continue;
+            };
+            for i in 0..entry.free_parcels().len() {
+                if let Some(u) = entry.cut.land_use[i] {
+                    out.push((entry.keys[i], u));
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+// Round UN3: 200 seeded edits on the painted town (whose house blocks hold parcels wide enough
+// for a house's lot): blocks zoned with every land use or erased, undo, houses, row houses,
+// kiosks and factories placed by growth on lots where one fits, buildings removed in any order.
+// The book equals the book from nothing after every edit. No road edit: a street through a
+// block of this town crosses built parcels behind their houses, which `PARCEL-43` fails with or
+// without lots (`a_street_through_built_parcels_keeps_the_raster_from_nothing`); the open
+// town's runs above carry road edits and takes. Returns the landings that cut a lot, by class.
+fn painted_sequence() -> [u32; 4] {
+    let mut core = painted_town();
+    check(&mut core, "painted");
+    let uses = [
+        LandUse::ResidentialLow,
+        LandUse::ResidentialMedium,
+        LandUse::CommercialLow,
+        LandUse::IndustrialLow,
+    ];
+    let (mut rng, mut lots) = (Seeded(0x5EED_0C1A_2026_1214), [0; 4]);
     let start = core.parcels.land_counters();
-    let (lots, built) = (start.lots, start.built_added);
     let mut names = Vec::new();
     for r in 0..200 {
-        let name = step(&mut core, &mut rng, &mut kept);
-        check(&mut core, &format!("{r}: {name}"));
+        core.adopt_pending_cell_lots();
+        let x = CENTRES[rng.next(3) as usize];
+        let z = CENTRES[rng.next(3) as usize];
+        let name = match rng.next(9) {
+            0 => {
+                let value = match rng.next(5) {
+                    4 => LineValue::Erase,
+                    k => LineValue::Land(uses[k as usize]),
+                };
+                let p = [(x * 1000.0) as i64, (z * 1000.0) as i64];
+                format!("{value:?} on ({x}, {z}) ({:?})", core.zone_block_at(p, value))
+            }
+            1 => format!("undo ({})", core.undo_action_internal()),
+            2..=6 => {
+                let free = grid_free(&core);
+                if free.is_empty() {
+                    "no free parcel".to_owned()
+                } else {
+                    let (key, land_use) = free[rng.next(free.len() as u64) as usize];
+                    let (asset, class) = class_of(land_use);
+                    let before = core.parcels.land_counters().lots;
+                    let placed = execute(&mut core, &spawn_of(key, asset));
+                    if core.parcels.land_counters().lots > before {
+                        lots[class] += 1;
+                    }
+                    format!("{asset} on {key:#x} ({placed:?})")
+                }
+            }
+            _ => {
+                let n = core.allocator.buildings.len();
+                if n == 0 {
+                    "no building".to_owned()
+                } else {
+                    let index = rng.next(n as u64) as usize;
+                    format!("building {index} removed ({})", core.bulldoze_building(index))
+                }
+            }
+        };
+        check(&mut core, &format!("painted {r}: {name}"));
         names.push(name);
     }
     let land = core.parcels.land_counters();
-    let covered = core.parcels.zoned_counters().covered;
-    assert!(land.lots > lots, "lots were cut: {names:?}");
-    assert!(land.built_added - built > 5, "buildings were placed");
-    assert!(land.built_released > 0, "buildings were released");
-    assert!(covered > 0, "covered built land was read");
+    assert!(land.built_added - start.built_added > 5, "buildings were placed: {names:?}");
+    assert!(land.built_released > start.built_released, "buildings were released");
+    lots
+}
+
+
+
+/// A street through built parcels behind their houses (`PARCEL-43`, found by round UN3's
+/// painted sequence): every free house parcel of the painted town's house block built whole (no
+/// lot), then a street across the block 24 m in from its east curb, through the backs of the
+/// east row's parcels, and a built parcel of one new block only released (as a take does with
+/// a house the street hits). Each built parcel the street crosses lies in both new blocks and
+/// both entries paint it; the release cuts one block again, whose clear wipes the other's
+/// texels: the zoned-land raster differs from one written from nothing (the free cut and the
+/// keys do not).
+#[test]
+#[ignore = "PARCEL-43: a built parcel in two blocks is painted by both entries"]
+fn a_street_through_built_parcels_keeps_the_raster_from_nothing() {
+    let mut core = painted_town();
+    let block = core.parcels.block_at([-100_000, -100_000]).unwrap().0;
+    let entry = core.parcels.free_block(block).unwrap();
+    let o = entry.origin;
+    let houses: Vec<Vec<Point>> = (entry.free_parcels().iter().zip(&entry.cut.land_use))
+        .filter(|(_, u)| **u == Some(LandUse::ResidentialLow))
+        .map(|(p, _)| p.polygon.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect())
+        .collect();
+    assert!(houses.len() > 4, "the house block's parcels");
+    let mut ids = Vec::new();
+    for polygon in houses {
+        let land_use = LandUse::ResidentialLow;
+        ids.push(core.parcels.add_built(BuiltRecord { polygon, land_use, build_generation: 0 }));
+        check(&mut core, "a parcel built whole");
+    }
+    assert_eq!(try_commit(&mut core, (-79.0, -150.0), (-79.0, -50.0)), None, "the street");
+    core.adopt_pending_cell_lots();
+    check(&mut core, "the street");
+    let book = &core.parcels;
+    let blocks = |id| book.blocks_of_built(&book.built().get(id).unwrap().polygon).len();
+    let crossed = ids.iter().filter(|&&id| blocks(id) > 1).count();
+    let lone = *ids.iter().find(|&&id| blocks(id) == 1).expect("a parcel of one block");
+    assert!(crossed > 0, "the street crosses built parcels");
+    assert!(core.parcels.release_built(lone).is_some(), "released");
+    check(&mut core, "a parcel of one block released");
 }

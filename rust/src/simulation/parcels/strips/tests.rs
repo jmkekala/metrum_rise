@@ -112,6 +112,7 @@ fn every_test_block_gives_the_prototypes_count_and_hash() {
             recut: 13,
             lost: 0,
             regions: 0,
+            pieces: 0,
         }
     );
     assert_eq!((dead_end_parcels, box_pieces), DEAD_END_AND_BOX_PARCELS);
@@ -441,6 +442,9 @@ fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
     // of the free cut kept in an edited case, parcels given up, regions cut, parcels given up
     // though they share no built land
     let mut counts = [0u32; 8];
+    // the cases the amendment changes, the regions it takes whole in them, and their free
+    // parcels with it and without it
+    let mut amendment = [0u32; 4];
     for (index, tb) in blocks.iter().enumerate() {
         assert_eq!(stored[index].0, tb.name);
         let free = strips(&houses_block(&tb.raw, tb.key), &HOUSES);
@@ -453,7 +457,21 @@ fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
                 continue;
             };
             let block = houses_block_with(&case.raw, tb.key, &case.built);
-            let (after, stats) = strips_with_stats(&block, &HOUSES);
+            // the prototype's result is the strips' before the amendment of section 9.1 step 5
+            // (2026-12-12); with it a region that is one piece of one parcel of the free cut is
+            // that parcel, and the case passes both checks all the same
+            let (after, stats) = super::without_amendment(|| strips_with_stats(&block, &HOUSES));
+            let (amended, amended_stats) = strips_with_stats(&block, &HOUSES);
+            if amended != after {
+                amendment[0] += 1;
+                amendment[1] += amended_stats.pieces;
+                amendment[2] += amended.len() as u32;
+                amendment[3] += after.len() as u32;
+                let listed = with_built(amended.clone(), block.built());
+                if let Err(fault) = both_checks(&block, &HOUSES, &listed) {
+                    faults.push(format!("{label}, amended: {fault}"));
+                }
+            }
             // built parcels come out as they went in, byte for byte
             let listed = with_built(after.clone(), block.built());
             let built_out: Vec<&Vec<Point>> =
@@ -522,7 +540,13 @@ fn built_parcels_stay_and_every_built_case_gives_the_prototypes_result() {
     }
     assert!(faults.is_empty(), "{} faults: {faults:#?}", faults.len());
     assert_eq!(counts, BUILT_COUNTS);
+    assert_eq!(amendment, AMENDED_BUILT_CASES);
 }
+
+/// The built cases the amendment of section 9.1 step 5 changes (round UN3, 2026-12-12), the
+/// regions it takes whole as one parcel in them, and their free parcels with the amendment and
+/// before it.
+const AMENDED_BUILT_CASES: [u32; 4] = [16, 17, 79, 79];
 
 /// Cases, built parcels carried, free parcels, other parcels of the "kept" cases, parcels of
 /// the free cut kept in the edited cases, parcels given up, regions cut and parcels given up
@@ -563,8 +587,9 @@ fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
             })
             .collect()
     };
-    // cuts, built parcels, free parcels; then parcels given up and regions (strips only)
-    let mut box_in_strips = [0u32; 5];
+    // cuts, built parcels, free parcels; then parcels given up, regions cut and regions taken
+    // whole (strips only)
+    let mut box_in_strips = [0u32; 6];
     let mut strips_in_box = [0u32; 3];
     for tb in test_blocks().iter().step_by(2) {
         let plain = tb.block().expect("a valid block");
@@ -586,6 +611,7 @@ fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
             box_in_strips[2] += free.len() as u32;
             box_in_strips[3] += stats.lost;
             box_in_strips[4] += stats.regions;
+            box_in_strips[5] += stats.pieces;
         }
         // strips parcels built, the block then cut by the box split
         let built = hashed_third(&strips(&houses_block(&tb.raw, tb.key), &HOUSES), tb.key);
@@ -611,9 +637,11 @@ fn parcels_built_by_one_method_stand_in_a_block_cut_by_the_other() {
 }
 
 /// Every second test block, each box profile: cuts, built parcels, free parcels, parcels given
-/// up and regions with box-split parcels built and the strips cutting; cuts, built parcels and
-/// free parcels the other way round.
-const MIXED_COUNTS: ([u32; 5], [u32; 3]) = ([450, 673, 2_825, 2_200, 400], [450, 1_368, 1_296]);
+/// up, regions cut and regions taken whole (the amendment of section 9.1 step 5) with box-split
+/// parcels built and the strips cutting; cuts, built parcels and free parcels the other way
+/// round. Before the amendment (round UN3, 2026-12-12): 2,825 free parcels and 400 regions cut.
+const MIXED_COUNTS: ([u32; 6], [u32; 3]) =
+    ([450, 673, 2_828, 2_200, 390, 10], [450, 1_368, 1_296]);
 
 // ---------------------------------------------------------------------------------------------
 // Generated blocks (`docs/parcels.md` section 13, item 3): each case cut free, then with a

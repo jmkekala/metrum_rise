@@ -11,6 +11,12 @@
 //! zoned free parcel (`kind` `free`): its land use, area and street frontage. A row per owner of
 //! taken land (`kind` `taken`: a building the player placed) with its area.
 //!
+//! Round UN3's level-change count (20.33 point 9): a building on a lot names its level targets
+//! (the assets `next_level` gives it, every selection) that today's level change refuses on its
+//! lot (`level_change_pose`) and whose layout would have stood on the parcel of the cut from
+//! nothing it is cut of (`rect_stands_in` on that parcel, with the saved rectangle's frame);
+//! the summary counts them per land use.
+//!
 //! The summary: per land use the counts by kind, the sums and the distribution (least, first
 //! quartile, median, third quartile, greatest) of the excess along the street in metres and as
 //! a share of the land's extent, the excess area split into the part beside the need (the
@@ -33,7 +39,7 @@ use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::frontage::{Cut, LineValue};
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::plot::Recipe;
+use crate::simulation::parcels::plot::{Recipe, rect_stands_in};
 use crate::simulation::parcels::types::{Block, Point};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -87,11 +93,46 @@ fn lies_on(inner: &[P2], outer: &[P2]) -> bool {
     inner.iter().all(|&p| on_land(outer, p))
 }
 
-// A free parcel of the cut from nothing: its block, its outline in world metres and its box.
+// A free parcel of the cut from nothing: its block, its outline in world millimetres and in
+// world metres, and its box.
 struct Fresh {
     block: u64,
+    world: Vec<Point>,
     outline: Vec<P2>,
     bounds: [f64; 4],
+}
+
+// Selections tried for a building's level targets: `next_level` picks among an unfamilied
+// tier's assets by the selection modulo their count, so every target of a tier of up to this
+// many assets is named.
+const SELECTIONS: u64 = 64;
+
+// The level targets of building `index` (every selection's `next_level`, each once) that the
+// level change refuses on its lot and whose layout stands on `whole`, the parcel its lot is cut
+// of. `O(S + t (log n + v))` for the `S` selections and the `t` targets.
+fn refused_by_lot(core: &SimCore, index: usize, whole: &[Point]) -> (usize, Vec<String>) {
+    let allocator = &core.allocator;
+    let building = &allocator.buildings[index];
+    let mut targets: Vec<&str> = (0..SELECTIONS)
+        .filter_map(|k| allocator.registry.next_level(&building.asset_id, k))
+        .collect();
+    targets.sort_unstable();
+    targets.dedup();
+    let LandKind::Built(id) = building.parcel_id.kind() else {
+        return (targets.len(), Vec::new());
+    };
+    let saved = core.parcels.built().site(id);
+    let refused = (targets.iter())
+        .filter_map(|&t| {
+            let entry = allocator.registry.get(t)?;
+            if allocator.level_change_pose(index, entry, Some(&core.parcels)).is_some() {
+                return None;
+            }
+            let need = entry.plots.as_ref()?.as_ref().ok()?.layout_need(building.plot_choice?)?;
+            rect_stands_in(whole, saved?, &need).then(|| t.to_owned())
+        })
+        .collect();
+    (targets.len(), refused)
 }
 
 // The book of the same roads and frontage lines with no building: the free cut from nothing.
@@ -149,6 +190,10 @@ struct Sums {
     free: usize,
     free_frontage: f64,
     free_narrow: usize,
+    // the level targets of the buildings on lots, and those the lot refuses that the parcel it
+    // is cut of would have held (round UN3)
+    level_targets: usize,
+    level_refused: usize,
 }
 
 /// The rows and the summary (module documentation).
@@ -161,7 +206,7 @@ pub(in super::super) fn land(core: &mut SimCore) -> (Vec<Value>, Value) {
             if let Some(world) = fresh_book.to_world(block, &parcel.polygon) {
                 let outline = metres(&world);
                 let bounds = bounds(&outline);
-                fresh.push(Fresh { block, outline, bounds });
+                fresh.push(Fresh { block, world, outline, bounds });
             }
         }
     }
@@ -254,6 +299,14 @@ pub(in super::super) fn land(core: &mut SimCore) -> (Vec<Value>, Value) {
             "land_use": land_use_name(land_use), "class": class, "is": kind, "corner": corner,
             "pieces": whole.len(), "area": area, "width": width, "depth": depth,
             "front": front, "side": side, "polygon": outline});
+        if let (Some(parcel), "lot") = (cut_of, kind) {
+            let (targets, refused) = refused_by_lot(core, index, &parcel.world);
+            let s = sums.entry(land_use).or_default();
+            s.level_targets += targets;
+            s.level_refused += refused.len();
+            row["level_targets"] = json!(targets);
+            row["level_refused_by_lot"] = json!(refused);
+        }
         if let Some(need) = need {
             let (w, d) = (need.width as f64 / 1000.0, need.depth as f64 / 1000.0);
             let profile = Cut::of(land_use).profile();
@@ -361,7 +414,9 @@ pub(in super::super) fn land(core: &mut SimCore) -> (Vec<Value>, Value) {
                 "least_need_width_m": round(s.least_need),
                 "rests_at_least_need": {"buildings": s.need_rests.0, "width_m": round(s.need_rests.1)},
                 "free": s.free, "free_frontage_m": round(s.free_frontage),
-                "free_under_profile": s.free_narrow}),
+                "free_under_profile": s.free_narrow,
+                "level_targets_on_lots": s.level_targets,
+                "level_refused_by_lot": s.level_refused}),
         );
     }
     let share = if land_width > 0.0 { round(100.0 * (1.0 - need_width / land_width)) } else { 0.0 };

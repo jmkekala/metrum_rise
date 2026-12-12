@@ -66,6 +66,7 @@ struct Scratch {
     flags: Vec<bool>,
     rest_flags: Vec<bool>,
     lot: LotScratch,
+    fit: LotScratch,
 }
 
 // The record's reason for the lot function's refusal: the lot not a parcel and the building off
@@ -370,8 +371,16 @@ fn grow(block: &RoadBlock, zoning: &BlockZoning, u: LandUse, rule: Rule) -> Opti
             // the design's rule: the game's own lot function (rules 2 to 4)
             run.clips += 1;
             let (_, w, d) = needs[asset];
+            // the early test is exact (round UN3): the fit alone gives the same
+            let by_fit = crate::simulation::parcels::lot::landing_lot_by_fit(
+                &whole, &polygon, &front, &profile, (w, d), &mut s.fit,
+            );
             match landing_lot(&whole, &polygon, &front, &profile, (w, d), &mut s.lot) {
-                Ok(high) => Some((s.lot.lot.clone(), s.lot.rest.clone(), high)),
+                Ok(high) => {
+                    assert_eq!((Ok(high), &s.lot.lot), (by_fit, &s.fit.lot));
+                    Some((s.lot.lot.clone(), s.lot.rest.clone(), high))
+                }
+                Err(why) if by_fit != Err(why) => panic!("{why:?} against {by_fit:?}"),
                 Err(why) => {
                     run.refused[reason_of(why)] += 1;
                     None
