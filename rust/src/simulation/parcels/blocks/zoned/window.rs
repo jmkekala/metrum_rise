@@ -15,10 +15,9 @@ use super::super::{Defect, DefectCause, WORLD_CELL_MM, WorldFrame, in_order};
 use super::land::{Ground, Inputs, Reads, grown_cells, rings};
 use super::make::{Whole, fall_back, fall_back_corners, finish_whole, whole};
 use super::{
-    Held, OpenBlock, OpenBlocks, OpenDefect, ZONED_BLOCK_BOUND_MM, ZONED_EDIT_REACH_MM,
-    ZonedBlocks, ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
+    Held, OpenBlock, OpenBlocks, OpenDefect, POOL_CELLS, POOL_PARTS, ZONED_BLOCK_BOUND_MM,
+    ZONED_EDIT_REACH_MM, ZonedBlocks, ZonedClass, ZonedCounters, ZonedEdit, ZonedWindow,
 };
-use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
@@ -472,17 +471,16 @@ fn put_in_place(
     counters.in_scope = scope.len() as u64;
 
     // Step 5: every part under the bound whose box meets `E'`, whole (rule 6), in parallel
+    // from `POOL_PARTS` parts
     let under: Vec<&Shape> = (found.parts.iter().enumerate())
         .filter(|&(i, p)| found.class[i] == Some(Class::Under) && region.meets(bounds_of(&p.outer)))
         .map(|(_, p)| p)
         .collect();
     type Read = Result<Option<Whole>, (Defect, [i64; 4])>;
-    let read: Vec<Read> = crate::thread_pools::install(|| {
-        under
-            .par_iter()
-            .map(|p| whole(p, &found.ground, world).map_err(|d| (d, bounds_of(&p.outer))))
-            .collect()
-    });
+    let read: Vec<Read> =
+        crate::thread_pools::map_short_on_caller(&under, under.len(), POOL_PARTS, |p| {
+            whole(p, &found.ground, world).map_err(|d| (d, bounds_of(&p.outer)))
+        });
     let mut wholes: Vec<Whole> = Vec::new();
     let mut defects: Vec<OpenDefect> = Vec::new();
     for r in read {
@@ -542,30 +540,27 @@ fn put_in_place(
         zoning,
     }));
 
-    // Rule 7's fall-back for every cell of `Q`, in parallel
+    // Rule 7's fall-back for every cell of `Q`, in parallel from `POOL_CELLS` cells, each cell
+    // of `Q` counted as the nine cells whose land it reads
     if !found.q.is_empty() {
         let corners = fall_back_corners(&found.ground, world);
         let over = over_land(&found, world);
         let cells: Vec<Cell> = found.q.iter().copied().collect();
-        let parted: Vec<(Cell, Vec<super::super::RoadBlock>, Vec<Defect>)> =
-            crate::thread_pools::install(|| {
-                cells
-                    .par_iter()
-                    .filter_map(|&q| {
-                        let land: Vec<Vec<Point>> = (grown_cells(&BTreeSet::from([q]), 1).iter())
-                            .filter_map(|c| over.get(c))
-                            .flatten()
-                            .cloned()
-                            .collect();
-                        if land.is_empty() {
-                            return None;
-                        }
-                        let (blocks, defects) = fall_back(q, &land, &found.ground, &corners, world);
-                        Some((q, blocks, defects))
-                    })
-                    .collect()
+        type Parted = Option<(Cell, Vec<super::super::RoadBlock>, Vec<Defect>)>;
+        let parted: Vec<Parted> =
+            crate::thread_pools::map_short_on_caller(&cells, 9 * cells.len(), POOL_CELLS, |&q| {
+                let land: Vec<Vec<Point>> = (grown_cells(&BTreeSet::from([q]), 1).iter())
+                    .filter_map(|c| over.get(c))
+                    .flatten()
+                    .cloned()
+                    .collect();
+                if land.is_empty() {
+                    return None;
+                }
+                let (blocks, defects) = fall_back(q, &land, &found.ground, &corners, world);
+                Some((q, blocks, defects))
             });
-        for (q, blocks, faults) in parted {
+        for (q, blocks, faults) in parted.into_iter().flatten() {
             made.extend(blocks.into_iter().map(|block| OpenBlock {
                 zoning: world_box(&block),
                 block,

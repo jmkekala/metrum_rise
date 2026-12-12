@@ -22,8 +22,7 @@ use super::super::large::{
 use super::super::loops::{Loop, bounds_of};
 use super::super::overlay::{Shape, difference, intersection};
 use super::super::{APRON_DEPTH_MM, WorldFrame};
-use super::ZonedCounters;
-use rayon::prelude::*;
+use super::{POOL_CELLS, ZonedCounters};
 use std::collections::{BTreeMap, BTreeSet};
 
 // How many curb edges a walk over a curb return reads at most, as large land's walk.
@@ -321,47 +320,44 @@ impl<'a> Ground<'a> {
         }
     }
 
-    /// Rule 5 for the cells `cells`, in parallel: each cell's shapes within it less its road
-    /// land and closed blocks, by the integer overlay; `None` where a coordinate is out of the
-    /// overlay's range. Per cell one overlay of its shapes and one less its road land,
-    /// `O((v + P) log (v + P))` for its `v` shape vertices and the `P` points of its curb.
-    /// Returns per cell the overlays run, the vertices given them and the pieces.
+    /// Rule 5 for the cells `cells`, in parallel from `POOL_CELLS` cells holding a shape: each
+    /// cell's shapes within it less its road land and closed blocks, by the integer overlay;
+    /// `None` where a coordinate is out of the overlay's range. Per cell one overlay of its
+    /// shapes and one less its road land, `O((v + P) log (v + P))` for its `v` shape vertices
+    /// and the `P` points of its curb. Returns per cell the overlays run, the vertices given
+    /// them and the pieces.
     pub(super) fn cell_land(
         &self,
         reads: &Reads<'a>,
         cells: &[Cell],
     ) -> Vec<(u64, u64, Option<Vec<Shape>>)> {
         let world = reads.world;
-        crate::thread_pools::install(|| {
-            cells
-                .par_iter()
-                .map(|&c| {
-                    let Some(indices) = self.by_cell.get(&c) else {
-                        return (0, 0, Some(Vec::new()));
-                    };
-                    let r = cell_rectangle(c, world);
-                    if r[0] >= r[2] || r[1] >= r[3] {
-                        return (0, 0, Some(Vec::new()));
-                    }
-                    let origin = [r[0], r[1]];
-                    let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
-                    let subject: Vec<Vec<Point>> =
-                        indices.iter().map(|&i| self.shapes[i].2.clone()).collect();
-                    let mut vertices = subject.iter().map(Vec::len).sum::<usize>() as u64 + 4;
-                    let Some(reach) = intersection(origin, &subject, &[rectangle]) else {
-                        return (1, vertices, None);
-                    };
-                    if reach.is_empty() {
-                        return (1, vertices, Some(Vec::new()));
-                    }
-                    let reach = rings(reach);
-                    let own: Vec<&Stretch> = (reads.curb_of)(c)
-                        .map_or(Vec::new(), |curb| curb.stretches.iter().collect());
-                    let clip = road_clip(&own, &(reads.rings_of)(c), r);
-                    vertices += (reach.iter().chain(&clip)).map(Vec::len).sum::<usize>() as u64;
-                    (2, vertices, difference(origin, &reach, &clip))
-                })
-                .collect()
+        let holding = cells.iter().filter(|c| self.by_cell.contains_key(c)).count();
+        crate::thread_pools::map_short_on_caller(cells, holding, POOL_CELLS, |&c| {
+            let Some(indices) = self.by_cell.get(&c) else {
+                return (0, 0, Some(Vec::new()));
+            };
+            let r = cell_rectangle(c, world);
+            if r[0] >= r[2] || r[1] >= r[3] {
+                return (0, 0, Some(Vec::new()));
+            }
+            let origin = [r[0], r[1]];
+            let rectangle = vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+            let subject: Vec<Vec<Point>> =
+                indices.iter().map(|&i| self.shapes[i].2.clone()).collect();
+            let mut vertices = subject.iter().map(Vec::len).sum::<usize>() as u64 + 4;
+            let Some(reach) = intersection(origin, &subject, &[rectangle]) else {
+                return (1, vertices, None);
+            };
+            if reach.is_empty() {
+                return (1, vertices, Some(Vec::new()));
+            }
+            let reach = rings(reach);
+            let own: Vec<&Stretch> = (reads.curb_of)(c)
+                .map_or(Vec::new(), |curb| curb.stretches.iter().collect());
+            let clip = road_clip(&own, &(reads.rings_of)(c), r);
+            vertices += (reach.iter().chain(&clip)).map(Vec::len).sum::<usize>() as u64;
+            (2, vertices, difference(origin, &reach, &clip))
         })
     }
 }

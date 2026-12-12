@@ -485,14 +485,30 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .map(|b| matches!(b.land, crate::simulation::parcels::blocks::BlockLand::Large { .. }))
         .collect();
     let mut clicks: [(Vec<f64>, [u64; 6]); 2] = Default::default();
+    // round PF4: per click the book's stages (`book::step_split`), the rest of the click, and
+    // this record's own two counter reads
+    let mut splits: [Vec<[f64; 8]>; 2] = Default::default();
+    use crate::simulation::parcels::book::step_split;
     let t = Instant::now();
     for (&(x, z), &open) in points.iter().zip(&on_open) {
+        let probe = Instant::now();
         let before = core.parcels.zoned_counters();
+        let probe_ms = probe.elapsed().as_secs_f64() * 1000.0;
+        step_split::take();
         let click = Instant::now();
         fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
+        let click_ms = click.elapsed().as_secs_f64() * 1000.0;
+        let stages = step_split::take();
         let (times, sums) = &mut clicks[usize::from(open)];
-        times.push(click.elapsed().as_secs_f64() * 1000.0);
+        times.push(click_ms);
+        let probe = Instant::now();
         let after = core.parcels.zoned_counters();
+        let probe_ms = probe_ms + probe.elapsed().as_secs_f64() * 1000.0;
+        let mut split = [0.0; 8];
+        split[..6].copy_from_slice(&stages);
+        split[6] = click_ms - stages.iter().sum::<f64>();
+        split[7] = probe_ms;
+        splits[usize::from(open)].push(split);
         for (sum, value) in sums.iter_mut().zip([
             after.window_cells - before.window_cells,
             after.cells_read - before.cells_read,
@@ -520,6 +536,29 @@ fn parcel_scan_record_on_the_benchmark_city() {
             sums[3] / n,
             sums[4] / n,
             sums[5] / n
+        );
+    }
+    // round PF4 (`docs/parcels.md` 20.32, "As built: round PF4"): each stage's median over the
+    // clicks of each kind
+    for (label, split) in ["a closed block", "open land"].into_iter().zip(&splits) {
+        let medians: Vec<String> = (0..8)
+            .map(|stage| {
+                let mut v: Vec<f64> = split.iter().map(|s| s[stage]).collect();
+                v.sort_by(f64::total_cmp);
+                format!("{:.4}", v.get(v.len() / 2).copied().unwrap_or(0.0))
+            })
+            .collect();
+        eprintln!(
+            "RECORD PF4 Block click split on {label}: n={}; medians ms: lines written and matched {}, catch-up and keys {}, PF2's open-curb test {}, window or open entries matched {}, matches and cuts {}, check from nothing {}, the click outside the book's step {}, the record's counter reads {}",
+            split.len(),
+            medians[0],
+            medians[1],
+            medians[2],
+            medians[3],
+            medians[4],
+            medians[5],
+            medians[6],
+            medians[7]
         );
     }
     eprintln!(

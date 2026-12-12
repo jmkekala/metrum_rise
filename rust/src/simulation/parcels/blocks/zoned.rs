@@ -53,6 +53,20 @@ pub const ZONED_BLOCK_BOUND_MM: i64 = 1_024_000;
 /// zoned shape an edit changes lies farther from the edit's boxes.
 pub const ZONED_EDIT_REACH_MM: i64 = LARGE_REACH_MM + LINE_TOLERANCE_MM;
 
+// Round PF4 (section 20.32): the maker's per-cell and per-part work goes to the worker pool
+// only from these counts; under them it runs on the calling thread, by the same function in
+// the same order (`thread_pools::map_short_on_caller`), so the products are the same bits.
+// Cells: those of a call of rule 5 that hold a shape (a cell with none costs a lookup); a cell
+// of rule 7's fall-back counts as the nine cells whose land it reads. Measured on the release
+// test build, eight workers against one (round PF1 and round PF4's tables): the windows of the
+// towns and of Kuopio (9 to 28 cells, at most 20 read) read 1.2 to 4 times slower on the pool,
+// while the benchmark city's windows of a building (about 25 cells holding the taken land of
+// its buildings, fall-back 9) and of the world (201) read 1.5 to 2 times faster there.
+const POOL_CELLS: usize = 16;
+// Parts under the bound made whole (rule 6, step 5): a few on a town's window, each one
+// outline's labels and corners; hundreds from nothing.
+const POOL_PARTS: usize = 16;
+
 /// What the maker did, counted: the proof that its work follows the edit and rule 7's box, and
 /// the counts of round U1's cost probe.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

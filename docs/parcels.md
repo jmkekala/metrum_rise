@@ -18288,6 +18288,159 @@ Times are in ms; a pair separated by "/" is one run's median a side.
    running game. Fix 4 of round PF1's table E answers it.
 6. Open land over the bound (the press's copy, a move) is unchanged: fixes 4 to 6.
 
+**As built: round PF4 (2026-12-12).** Round PF1's fix 4: the open land's short work stays on
+the calling thread. No rule of the maker changed and no product moved: the five sets' record is
+byte-equal to round PF2's with eight workers and with one, and the whole debug suite passes with
+no expectation edited.
+
+*The rule.* Each of the five places where the open land's work went to the worker pool now
+goes through one helper, `thread_pools::map_short_on_caller(items, work, pool_from, f)`: the
+same function `f` over the same slice, results in the slice's order, run on the calling thread
+when `work` is under `pool_from` and by `par_iter` in the shared pool from it. One function,
+two drivers, so the bits are the same at any worker count. The places and their counts:
+
+| Place | Collection | Counted as (`work`) | From (`pool_from`) |
+| --- | --- | --- | --- |
+| Rule 5, `Ground::cell_land` (`blocks/zoned/land.rs`) | the cells of a window's growth | the cells that hold a shape (a cell with none costs one lookup) | `POOL_CELLS` = 16 |
+| Rule 7's fall-back (`zoned/window.rs`) | the cells of `Q` | nine a cell (the cells whose land it reads) | `POOL_CELLS` = 16 |
+| Rule 6, step 5 (`zoned/window.rs`) | the parts under the bound to make whole | one a part | `POOL_PARTS` = 16 |
+| The book's matches and cuts after a step (`FreeParcels::recount`, `book/free.rs`) | the keys to match and cut | one a key | `POOL_ENTRIES` = 16 |
+| The preview's cuts (`paint_mask/rest.rs`) | the touched blocks to cut from nothing | one a block | `POOL_ENTRIES` = 16 |
+
+*Why these counts* (round PF1's records and this round's, release, the same boot). The windows
+of the two towns and of Kuopio hold 9 to 28 cells of which at most 20 are read, a fall-back of
+none, a few parts and 1 to 7 entries to cut; with eight workers the before binary read them 1.2
+to 4 times slower than with one, two runs differing up to two times. The benchmark city's
+window of a building placed holds 27 cells (fall-back 9) with the taken land of its buildings in
+most of them, and a window of the world 201 cells; both read 1.5 to 2 times faster on the pool
+(round PF1: the placement's window 7.65 against 11.38 ms; the take's world window 18.2 against
+38.2 ms). A load cuts every entry. Sixteen keeps the second group on the pool (the placement's
+fall-back of 9 cells counts 81) and the first on the calling thread; the per-house windows of a
+take on the city (9 cells, 381 shapes) fall on the calling thread too (below).
+
+*Timed.* The before binary (`parcel` at `bba2cd740`, the "Timed again" run's) against this
+round's (the same tree with the change and the record lines below), release test builds, the
+same boot (kernel 7.3.6, up 27 hours), the machine otherwise idle (no build, Godot, Blender or
+other lock). Started at 04:21:26 on 2026-12-12, ended 04:45:34 (24 minutes). Each run alone under the exclusive
+timing lock and the run lock, on the performance cores, `METRUM_DEBUG=0`. Eight workers: every
+row before, after, after, before. One worker: the drag, the press and `pf1_record` the same; the
+placement, the take (three samples) and the Block clicks before and after once each. Times in
+ms at the median; "/" separates two runs.
+
+```bash
+P="taskset -c 0,2,4,6,8,10,12,14 env METRUM_DEBUG=0 PARCEL_CITY_ROADS=$ARTIFACTS/city30k.roads"
+# each: $P RAYON_NUM_THREADS={8,1} [ENV] $TEST_BINARY --exact --ignored --nocapture --test-threads=1 TEST
+#   the tests of round PF1's command list, with METRUM_R1B_SAMPLES=5 (eight workers) or 3 (one)
+#   for the take, and nodes::sim::core::lot_adoption::tests::parcel_book_record_on_the_benchmark_city
+#   (eight workers only)
+```
+
+| Row | Eight workers, before | Eight workers, after | One worker, before | One worker, after |
+| --- | --- | --- | --- | --- |
+| The town of 2026-12-11: a building placed; released; a road edit's window | 0.68, 0.66, 0.62 / 0.80, 0.75, 0.38 | 0.50, 0.44, 0.28 / 0.54, 0.46, 0.28 | 0.70, 0.69, 0.43 / 0.78, 0.70, 0.46 | 0.50, 0.46, 0.29 / 0.50, 0.46, 0.28 |
+| The same: a drag's press, a preview move, the release's step | 0.068, 1.04, 0.83 / 0.056, 0.89, 0.61 | 0.030, 0.52, 0.33 / 0.030, 0.52, 0.34 | 0.035, 0.61, 0.43 / 0.036, 0.72, 0.58 | 0.030, 0.53, 0.33 / 0.029, 0.52, 0.34 |
+| The older town: placed; released; road edit's window | 2.58, 2.45, 1.22 / 4.15, 4.32, 2.68 | 2.12, 2.09, 0.96 / 2.10, 2.09, 0.96 | 2.38, 2.39, 1.18 / 2.39, 2.38, 1.14 | 2.12, 2.08, 0.96 / 2.11, 2.08, 0.96 |
+| The same: press, move, release | 0.21, 3.27, 5.05 / 0.36, 6.37, 11.67 | 0.11, 2.39, 2.77 / 0.11, 2.41, 2.77 | 0.12, 2.64, 3.07 / 0.12, 2.71, 3.06 | 0.11, 2.41, 2.78 / 0.11, 2.41, 2.77 |
+| Kuopio: placed; released; road edit's window | 3.01, 2.48, 2.26 / 6.22, 7.05, 3.08 | 2.72, 2.62, 2.91 / 2.71, 2.63, 2.91 | 2.97, 2.82, 3.11 / 2.93, 2.78, 3.11 | 2.70, 2.64, 2.91 / 2.72, 2.63, 2.91 |
+| The same: press, move, release | 0.22, 3.01, 4.02 / 0.23, 2.78, 3.60 | 0.092, 2.17, 2.33 / 0.090, 2.17, 2.33 | 0.099, 2.47, 2.62 / 0.096, 2.41, 2.64 | 0.093, 2.18, 2.33 / 0.089, 2.18, 2.35 |
+| The benchmark city's fringe (`pf1_record`): placed; released; road edit's window | 3.54, 3.84, 9.74 / 4.66, 6.27, 4.50 | 2.81, 3.21, 2.38 / 2.74, 2.68, 2.32 | 3.08, 3.03, 3.15 / 3.09, 3.01, 2.89 | 2.78, 2.64, 2.71 / 2.75, 2.70, 2.71 |
+| The same: press, move, release | 1.53, 8.22, 8.77 / 1.29, 7.12, 9.98 | 0.43, 2.22, 2.38 / 0.52, 2.61, 2.56 | 0.43, 3.06, 3.18 / 0.45, 3.06, 3.20 | 0.44, 2.58, 2.79 / 0.43, 2.59, 2.77 |
+| Drag record, zoned city: press; cut a move; release's step | 0.137, 0.976, 1.385 / 0.138, 0.973, 1.388 | 0.142, 0.889, 1.316 / 0.140, 0.889, 1.299 | 0.132, 0.962, 1.405 / 0.132, 0.967, 1.398 | 0.142, 0.890, 1.304 / 0.140, 0.889, 1.304 |
+| Drag record, bare city | 0.023, 0.016, 0.048 / 0.022, 0.016, 0.047 | 0.021, 0.012, 0.043 / 0.022, 0.012, 0.043 | 0.022, 0.015, 0.045 / 0.022, 0.015, 0.043 | 0.021, 0.012, 0.044 / 0.021, 0.012, 0.043 |
+| `press_copy_record`, the press's own copy over the bound: press; move | 0.99, 4.79 / 2.37, 11.50 | 0.43, 2.27 / 0.44, 2.27 | 0.43, 3.02 / 0.44, 2.99 | 0.43, 2.59 / 0.43, 2.58 |
+| The same with every chunk list of the reach | 1.61, 2.78 / 2.91, 4.28 | 1.27, 2.31 / 1.37, 2.37 | 1.27, 3.01 / 1.27, 2.98 | 1.25, 2.60 / 1.24, 2.59 |
+| Placement, the city with its buildings: added; released | 7.38, 8.03 / 7.17, 8.20 | 6.95, 6.65 / 7.31, 6.90 | 8.00, 7.77 | 7.73, 7.44 |
+| The same: slot resolved and placed; bulldoze and adoption | 0.113, 5.87 / 0.120, 6.27 | 0.092, 4.60 / 0.097, 4.75 | 0.082, 10.79 | 0.085, 10.95 |
+| Take, commit with 1 / 5 / 10 houses | 43.5, 54.1, 67.8 / 43.7, 54.4, 67.3 | 43.7, 56.0, 70.1 / 43.7, 55.1, 69.6 | 80.0, 95.2, 113.4 | 80.5, 95.4, 113.1 |
+| Take, undo with 1 / 5 / 10 houses | 18.9, 43.4, 71.4 / 19.3, 42.5, 71.7 | 18.3, 44.4, 73.6 / 18.1, 42.9, 75.4 | 40.4, 90.6, 154.8 | 40.8, 91.8, 155.4 |
+| Take with no house standing: commit; undo (strokes 1, 5, 10) | 39.5 to 41.1; 5.2 to 6.6 | 39.5 to 41.9; 5.3 to 6.5 | 75.8 to 81.4; 11.0 to 13.1 | 75.6 to 81.7; 11.1 to 13.2 |
+| Block clicks, 630 painted: a closed block; open land; the whole setup | 1.758, 0.172, 1,339 / 1.783, 0.172, 1,335 | 1.664, 0.172, 1,277 / 1.676, 0.172, 1,275 | 1.790, 0.171, 1,453 | 1.673, 0.168, 1,375 |
+| The book from nothing (`W1_LOAD`, 576 blocks, three loads) | 10.33 / 10.55 | 10.55 / 10.19 | | |
+
+*Acceptance.*
+
+- **PF4-1: met.** With eight workers every `pf1_record` row of the two towns and Kuopio is within
+  1.09 times this round's one-worker median (the town's building placed, 0.542 against 0.50;
+  every other row within 1.02), and the two eight-worker runs agree within 1.08 (the same row;
+  every other within 1.04), where the before binary's differed up to 2.5 times (the older town's
+  release, 5.05 and 11.67). The calling thread is also faster than the pool with one worker: the
+  older town's release 2.77 against 3.07, the town's move 0.52 against 0.61 to 0.72.
+- **PF4-2: not met on two rows.** The take's commit with 5 and 10 houses reads 55.1 and 56.0,
+  69.6 and 70.1 against 54.1 and 54.4, 67.3 and 67.8 (worse by 0.7 to 1.9 and 1.8 to 2.8 ms,
+  1 to 4 %, beyond the pairs' 0.3 and 0.5), and its undo with 10 houses 73.6 and 75.4 against
+  71.4 and 71.7 (1.9 to 4.0 ms worse; with 5 houses 42.9 and 44.4 against 42.5 and 43.4, within
+  the spread). The per-house windows of a take (9 cells, 381 shapes, at most 8 holding a shape)
+  and each house's cut of 1 to 3 keys now run on the calling thread; by `PF1_TAKE_WINDOWS` (the
+  same windows timed alone in the record) the windows of 5 houses read 3.85 to 3.92 against 3.19
+  to 3.45, of 10 houses 7.72 to 7.76 against 6.47 to 8.02, so not all of it is the window.
+  With one worker the take's rows are level (commit with 10 houses 113.1 against 113.4, undo
+  155.4 against 154.8): the pool carried those per-house steps, and the calling thread does not. No
+  count separates these windows from the towns' and Kuopio's (9 window cells each, a handful
+  holding shapes): a size that kept them on the pool would put Kuopio's windows back there.
+  Every other row is no worse or better: the placement on the city (added 6.95 and 7.31 against
+  7.38 and 7.17; released 6.65 and 6.90 against 8.03 and 8.20), the take with no house, the
+  load of the book from nothing (10.19 and 10.55 against 10.33 and 10.55), the take's window of
+  the world (17.6 to 18.6 against 18.1 to 21.4, `PF1_TAKE_WINDOWS`) and the press's copy over the
+  bound (0.43 and 2.27 against 0.99 to 2.37 and 4.79 to 11.50).
+- **PF4-3: met.** `short_work_stays_on_the_calling_thread_with_the_same_results`
+  (`thread_pools.rs`, new): the helper under and over its count gives the same results in the
+  same order, under it on the calling thread. Round U2a's worker test
+  (`blocks/tests/zoned_window.rs`, one worker and eight) and every from-nothing sequence of
+  rounds U2a, U2b, U4c, PF2 and PF3 pass in the whole suite; the windows of the suite now run on
+  the calling thread and the windows from nothing on the pool, and the debug build checks the
+  first against the second after every edit. The five sets' record (`zoned_blocks_record`) is
+  byte-equal to round PF2's in all 20 files with `RAYON_NUM_THREADS=8` and with `=1`.
+
+*The closed-block Block click* (bar 4 of the brief). The book's line step gained test-only
+laps (`book::step_split`, a thread-local clock in test builds; nothing in the game's build), and
+`parcel_scan_record_on_the_benchmark_city` prints their medians over the 576 clicks on closed
+blocks (`RECORD PF4 Block click split`). This round's binary, eight workers, two runs:
+
+| Part of a closed-block click | ms at the median |
+| --- | --- |
+| The lines written and matched (`lines::write`: the lines checked, the older lines they may cover and whether each still wins, the erase test, the touched blocks) | 1.029, 1.034 |
+| The open land's catch-up and the touched keys | 0.0002 |
+| Round PF2's test of the step's lines on open curb (`step_moves_open_land`) | 0.0007 |
+| The open entries matched by their boxes (`open_matched`) | 0.009 |
+| The matches and cuts (`recount`: the closed block's own match and cut) | 0.576, 0.575 |
+| The rest of the click (the Block control's pick and fill, the undo push, the vegetation) | 0.089, 0.088 |
+| The record's own two counter reads | under 0.0001 |
+| The click (sum of the medians 1.70; median 1.664, 1.676) | |
+
+So round PF2's own work in the click is 0.01 ms, and no waste of it was found to remove. The
+control's whole click was 0.77 (quoted, "Timed again"). The difference lies in `lines::write`:
+a profile of this round's binary on the same record (`perf record --call-graph lbr`, read
+by `perf report --no-inline --children`, a locator only) puts 0.90 % of the run's cycles under
+the book's `write_lines`: 0.37 % in `after_lines` and 0.53 % in `wins` (the older lines the new
+ones may cover, each asked before and after the draw whether it still wins), of which 0.49 % is
+`Near::zonings`, the zonings of the closed blocks near each such line (`match_block`) and of the
+open sides near it (`match_run`, round U3's; at most 0.13 % in all, any caller). So about all of
+the 1.03 ms is `wins` re-matching the blocks and sides near the neighbours' lines; how much of
+it the control paid is not known (its binary has no record lines). It is not round PF2's code; written down as the next fix (below), not changed here.
+
+*A running game.* No command of `metrum-game` or `tools/game.py` reports a zoning step's time
+with the simulation running: the scene's `zone` and `drag` operations give the products, not
+the time, and run between the frames of `run`. Not built in this round.
+
+*Checks* (the final tree): `cargo test --lib` whole in the debug test build, 4,342 passed, 0 failed, 378
+ignored (4,341 on the parent; the helper's test is new), no expectation edited; `cargo check
+--all-targets` without a warning; Clippy's warning set equal to round U1's base; `cargo doc`
+with no `missing_docs`. The timed binary's tree differs from the final one only by Clippy's two
+findings on it, mended after the timing: a type alias for the fall-back's results and the
+test-only `step_split` module moved to the end of `book.rs` (no change of the code built for the
+game). No Godot run: nothing of `nodes/sim/render` changed beyond `paint_mask/rest.rs`'s driver.
+
+*Decided for review.* (1) The counts favour the player's towns over the benchmark city's take
+with many houses (PF4-2 above): the take is a rare commit of a road through houses on a city of
+old lots, 2 to 4 ms of 70; a town's every gesture was 1.5 to 4 times slower and unsteady. (2)
+Rule 5's count is the cells that hold a shape, not the cells of the call: the town's windows of
+up to 28 cells hold a handful, the city's a building's window most of its 27.
+
+*Open.* PF4-2's two take rows. The next fix for the Block click: time `wins` on both sides; where the open sides' match is
+the difference, a line with no street edge of open curb within `T` (round PF2's own test) needs
+no `sides_near`, which is exact by the same proof. What a running game pays (no tool). Rule PF1-b (the
+user's decision), fixes 5 and 6.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

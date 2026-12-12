@@ -275,7 +275,12 @@ impl Contents {
             .map(|&k| (k, true))
             .collect();
         let changed: Vec<&FrontageLine> = step.added.iter().chain(&step.dropped).collect();
-        if store.step_moves_open_land(&self.lines, &changed) {
+        #[cfg(test)]
+        step_split::lap(1);
+        let moves = store.step_moves_open_land(&self.lines, &changed);
+        #[cfg(test)]
+        step_split::lap(2);
+        if moves {
             all.extend(self.open_edit(&ZonedEdit {
                 boxes: step_boxes(step),
                 ..ZonedEdit::default()
@@ -284,10 +289,16 @@ impl Contents {
             all.extend(self.open_matched(&changed, world));
         }
         merge_keys(&mut all);
+        #[cfg(test)]
+        step_split::lap(3);
         let land = Land::new(&self.store, &self.open);
         (self.free).recount(&all, land, &self.lines, &self.built, world);
+        #[cfg(test)]
+        step_split::lap(4);
         #[cfg(all(test, debug_assertions))]
         self.check_free(&self.store.road_blocks(), world);
+        #[cfg(test)]
+        step_split::lap(5);
     }
 
     // The free parcels after built land whose polygons are `polygons` (world millimetres) was
@@ -725,6 +736,8 @@ impl ParcelBook {
         let world = self.world;
         let contents = self.contents_mut();
         let (mut touched, mut counters) = (Vec::new(), MatchCounters::default());
+        #[cfg(test)]
+        step_split::start();
         let step = lines::write(
             &mut contents.lines,
             &contents.store,
@@ -733,6 +746,8 @@ impl ParcelBook {
             &mut counters,
         )?;
         contents.free.add_matching(&counters);
+        #[cfg(test)]
+        step_split::lap(0);
         contents.after_lines(&touched, &step, &world);
         self.counters.line_steps += 1;
         Ok(step)
@@ -1458,4 +1473,43 @@ pub(crate) fn check_store(
         assert_eq!(&out, keys, "the book's store: the blocks of cell {cell:?}");
     }
     want
+}
+
+/// Test builds: round PF4's split of a line step's work in the book (`docs/parcels.md` 20.32,
+/// "As built: round PF4"), for the Block click record: per stage the milliseconds since the
+/// last lap, summed on the calling thread until taken. Stages: 0 the lines written and matched
+/// (`lines::write`), 1 the open land's catch-up and the touched keys, 2 round PF2's test of the
+/// step's lines on open curb, 3 the window or the open entries matched by their boxes, 4 the
+/// matches and cuts (`recount`), 5 the debug build's check from nothing.
+#[cfg(test)]
+pub(crate) mod step_split {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    thread_local! {
+        static SPLIT: Cell<[f64; 6]> = const { Cell::new([0.0; 6]) };
+        static AT: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    /// Starts the clock of a step.
+    pub(crate) fn start() {
+        AT.set(Some(Instant::now()));
+    }
+
+    /// Adds the time since the last lap (or start) to `stage`; nothing before a start.
+    pub(crate) fn lap(stage: usize) {
+        let now = Instant::now();
+        if let Some(at) = AT.get() {
+            let mut split = SPLIT.get();
+            split[stage] += now.duration_since(at).as_secs_f64() * 1000.0;
+            SPLIT.set(split);
+            AT.set(Some(now));
+        }
+    }
+
+    /// The stages summed since the last take; stops the clock.
+    pub(crate) fn take() -> [f64; 6] {
+        AT.set(None);
+        SPLIT.replace([0.0; 6])
+    }
 }
