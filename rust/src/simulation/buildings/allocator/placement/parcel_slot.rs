@@ -470,18 +470,6 @@ pub(crate) fn has_recipe(land_use: LandUse) -> bool {
     Recipe::of_land_use(land_use).is_some()
 }
 
-/// The recipe rectangle `W_R x D_R` a landing of `need` cuts a lot by (`docs/parcels.md` section
-/// 20.28, rule 1): a shop's or a factory's generated plot. `None` for every other need (a house,
-/// a row house, an authored site), which takes the whole parcel. O(1).
-pub(super) fn lot_need(need: &ParcelNeed<'_>) -> Option<PlotNeed> {
-    match need {
-        ParcelNeed::Generated(plots @ (AssetPlots::Shop(_) | AssetPlots::Industry(_))) => {
-            Some(plots.need())
-        }
-        ParcelNeed::Generated(_) | ParcelNeed::Authored(_) => None,
-    }
-}
-
 /// What `entry` needs of a parcel of `land_use` ([`ParcelNeed`]): its generated plot on a land
 /// use with a recipe, which must be the recipe its kind takes; `None` when the recipe refuses it
 /// (it then grows on no such parcel, its reason in `AssetEntry::plots`), when it is of another

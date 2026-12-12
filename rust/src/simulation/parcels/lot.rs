@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A parcel cut at a landing (`PARCEL-28`, `docs/parcels.md` section 20.28): the lot a shop or
-//! a factory takes of the free parcel it lands on, and the rest left free.
+//! A parcel cut at a landing (`PARCEL-28`, `docs/parcels.md` section 20.28, widened to every
+//! class by round UN3 of `PARCEL-42`, section 20.33): the lot a building takes of the free parcel
+//! it lands on, and the rest left free.
 //!
 //! [`landing_lot`] is rules 2 to 4 of section 20.28, a pure function of the free parcel's
 //! polygon and street flags, its block (for the flags of the pieces), the land use's profile
@@ -15,7 +16,7 @@
 //! `cut_in_two`, the box split's own cut of section 8.4).
 
 use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
-use super::check::{frontage_flags, frontage_length};
+use super::check::{frontage_flags, frontage_length, road_edge_flags};
 use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
 use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room, rect_fit_room_longest};
 use super::types::{Block, Parcel, Point, Profile};
@@ -23,8 +24,8 @@ use super::types::{Block, Parcel, Point, Profile};
 // The square of the tangent of 10 degrees in millionths (round S2's measure of "square").
 const SQUARE_TAN2_MILLIONTHS: i128 = 31_091;
 
-/// Why a landing takes the whole parcel (rules 2 to 4 of section 20.28): the reason at the
-/// low end, which is tried first.
+/// Why a landing takes the whole parcel (rules 2 to 4 of section 20.28): the reason at the end
+/// tried first (the corner end of a corner parcel, else the low end).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LotRefusal {
     /// The cut rectangle fits nowhere at the frontage, or the rest's extent along the frame is
@@ -53,6 +54,8 @@ pub struct LotScratch {
     // the clip's two pieces, in the order its walk finds them
     halves: [CutHalf; 2],
     flags: Vec<bool>,
+    // the parcel's edges on the road's edge (street and curb returns): where its corner lies
+    road: Vec<bool>,
     /// The lot: counter-clockwise from its smallest vertex, in the parcel's frame.
     pub lot: Vec<Point>,
     /// Per edge of [`Self::lot`], whether it is street frontage of the block.
@@ -70,7 +73,8 @@ pub struct LotScratch {
 ///    placement's own fit ([`rect_fit_room`]): its frame, first start and last start.
 /// 2. At the low end `C` stands at its first start and the cut line runs square to the frame
 ///    2 mm beyond its far side; at the high end `C` stands at the room's last start and the
-///    line runs 2 mm before its near side. The first end whose tests pass is taken.
+///    line runs 2 mm before its near side. The first end whose tests pass is taken: the corner
+///    end first on a corner parcel ([`corner_is_high`]), else the low end first.
 /// 3. The tests at an end, in order: the rest's extent along the frame is at least `W_p`; the
 ///    box split's own clip cuts the parcel into exactly two pieces of one ring each; the line
 ///    meets a street edge and every street edge it meets runs with the frame within 10
@@ -78,11 +82,33 @@ pub struct LotScratch {
 ///    `W_p`, the profile's rectangle fits at it); the building's rectangle fits at the lot's
 ///    frontage.
 ///
-/// `Ok(high)` (the end taken) with the lot, its flags and the rest in `s`; else the low end's
-/// reason. Bound: one rectangle fit on the parcel, and per end tried one clip `O(n log n +
-/// n^2)` (the clip's simple-polygon test) and three rectangle fits on pieces of `O(n)`
-/// vertices; no allocation once `s` has grown.
+/// Before any fit the exact early test [`lot_out_of_reach`] refuses (`NoRoom`) a parcel no frame
+/// of which is as long as `C` and the rest's `W_p` together: it refuses only what the fit and
+/// the rest's room would refuse.
+///
+/// `Ok(high)` (the end taken) with the lot, its flags and the rest in `s`; else the reason at the
+/// end tried first. Bound: the early test's `O(f n)`; past it one rectangle fit on the parcel,
+/// the road flags `O(n s)` for the block's `s` road edges, and per end tried one clip
+/// `O(n log n + n^2)` (the clip's simple-polygon test) and three rectangle fits on pieces of
+/// `O(n)` vertices; no allocation once `s` has grown.
 pub fn landing_lot(
+    whole: &Block,
+    polygon: &[Point],
+    front: &[bool],
+    profile: &Profile,
+    need: (i64, i64),
+    s: &mut LotScratch,
+) -> Result<bool, LotRefusal> {
+    let w = profile.rect_width;
+    if lot_out_of_reach(polygon, front, need.0.max(w) + w) {
+        return Err(LotRefusal::NoRoom);
+    }
+    landing_lot_by_fit(whole, polygon, front, profile, need, s)
+}
+
+// [`landing_lot`] past its early test: rules 2 to 4 from the cut rectangle's fit on. The tests
+// compare it with [`landing_lot`] on every parcel of the record sets (the early test is exact).
+pub(in crate::simulation::parcels) fn landing_lot_by_fit(
     whole: &Block,
     polygon: &[Point],
     front: &[bool],
@@ -98,14 +124,97 @@ pub fn landing_lot(
     s.ring.points.extend_from_slice(polygon);
     s.ring.tags.clear();
     s.ring.tags.resize(polygon.len(), TAG_CUT);
+    road_edge_flags(whole, polygon, &mut s.road);
+    let ends = if corner_is_high(polygon, front, &s.road, found.dir) {
+        [true, false]
+    } else {
+        [false, true]
+    };
     let mut first = None;
-    for high in [false, true] {
+    for high in ends {
         match lot_at_end(whole, polygon, front, &found, room, profile, need, high, s) {
             Ok(()) => return Ok(high),
             Err(why) => first = first.or(Some(why)),
         }
     }
     Err(first.unwrap_or(LotRefusal::NoRoom))
+}
+
+/// The early test of `docs/parcels.md` 20.33 point 10 (round UN3): whether no frame the cut
+/// rectangle's fit may search on `polygon` (each frontage run's chord and each frontage edge, by
+/// `front`) has the polygon `reach` millimetres long or more along it, `reach` being the cut
+/// rectangle's width and the profile's together. Exact: a lot at either end needs the polygon's
+/// extent along the fit's frame to hold the rectangle (its width rounded up in frame units) and
+/// the rest's room of at least `W_p` beside it, so where this is `true` the fit or the room test
+/// refuses too (`NoRoom`). The fit searches a subset of these frames, so the test is weaker than
+/// the fit, never stronger. `O(f n)` for the polygon's `n` vertices and `f` frontage edges and
+/// runs, integers only, no allocation.
+pub fn lot_out_of_reach(polygon: &[Point], front: &[bool], reach: i64) -> bool {
+    let n = polygon.len();
+    if n < 3 || front.len() != n {
+        return true;
+    }
+    let reach2 = reach as i128 * reach as i128;
+    // the polygon's extent along `u` is under `reach`: `ext^2 < reach^2 |u|^2` in frame units
+    let short = |u: Point| {
+        let l2 = len2(u);
+        if l2 == 0 {
+            return true;
+        }
+        let (lo, hi) = (polygon.iter()).fold((i128::MAX, i128::MIN), |(lo, hi), &p| {
+            (lo.min(dot(u, p)), hi.max(dot(u, p)))
+        });
+        (hi - lo) * (hi - lo) < reach2 * l2
+    };
+    let all = front.iter().all(|&f| f);
+    for i in (0..n).filter(|&i| front[i]) {
+        if !short(sub(polygon[(i + 1) % n], polygon[i])) {
+            return false;
+        }
+        // a run starts here: its chord, to the end of the run
+        if !all && !front[(i + n - 1) % n] {
+            let mut j = i;
+            while front[j % n] && j < i + n {
+                j += 1;
+            }
+            if !short(sub(polygon[j % n], polygon[i])) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether the corner of a corner parcel lies at the high end of the frame `u` the cut
+/// rectangle was found in (20.33 point 3, round UN3: a corner parcel's lot stands at the corner).
+/// The corner is the parcel's road edges (`road`: street and curb returns) that are not frontage
+/// running with the frame within 10 degrees: curb returns and the other street. `true` when
+/// there are such edges and all their ends lie beyond the middle of the parcel's extent along
+/// `u`; else the low end is tried first, as for any parcel. `O(n)`.
+pub fn corner_is_high(polygon: &[Point], front: &[bool], road: &[bool], u: Point) -> bool {
+    let n = polygon.len();
+    if road.len() != n || front.len() != n {
+        return false;
+    }
+    let (lo, hi) = (polygon.iter()).fold((i128::MAX, i128::MIN), |(lo, hi), &p| {
+        (lo.min(dot(u, p)), hi.max(dot(u, p)))
+    });
+    let mut any = false;
+    for i in (0..n).filter(|&i| road[i]) {
+        let e = sub(polygon[(i + 1) % n], polygon[i]);
+        let (c, k) = (cross(u, e), dot(u, e));
+        if front[i] && k > 0 && c * c * 1_000_000 <= SQUARE_TAN2_MILLIONTHS * k * k {
+            continue;
+        }
+        // both ends beyond the middle: `2 t > lo + hi`
+        for p in [polygon[i], polygon[(i + 1) % n]] {
+            if 2 * dot(u, p) <= lo + hi {
+                return false;
+            }
+        }
+        any = true;
+    }
+    any
 }
 
 // The tests of one end (rule 4); on success the lot, its flags and the rest are in `s`.
@@ -206,6 +315,7 @@ impl LotScratch {
             out.push((r.tags.as_ptr() as usize, r.tags.capacity()));
         }
         out.push((self.flags.as_ptr() as usize, self.flags.capacity()));
+        out.push((self.road.as_ptr() as usize, self.road.capacity()));
         out.push((self.lot_front.as_ptr() as usize, self.lot_front.capacity()));
         for v in [&self.lot, &self.rest] {
             out.push((v.as_ptr() as usize, v.capacity()));

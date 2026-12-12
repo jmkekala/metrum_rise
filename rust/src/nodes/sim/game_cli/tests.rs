@@ -475,7 +475,8 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
 // growth's own execution (houses on one stretch, shops on the other, a shop on the lot cut at
 // its landing), and the land query measures each building's land against its need: what the
 // land is of the free cut from nothing, its extent along its street at least its need's width
-// and its frontage on that street, with the excess the difference; a full town takes no more.
+// and its frontage on that street, with the excess the difference; a building on a lot names
+// its level targets and those its lot refuses (round UN3); a full town takes no more.
 #[test]
 fn the_land_query_measures_each_buildings_land_against_its_need() {
     let dir = scratch("land");
@@ -502,12 +503,18 @@ fn the_land_query_measures_each_buildings_land_against_its_need() {
         assert!(width >= need - 0.01, "{row}");
         assert!(row["front"].as_f64().unwrap() >= need - 0.01, "{row}");
         assert!((row["excess"]["width"].as_f64().unwrap() - (width - need)).abs() < 1e-9, "{row}");
+        // round UN3: a building on a lot names its level targets and those its lot refuses
+        let on_lot = row["is"] == "lot";
+        assert_eq!(row["level_targets"].is_u64(), on_lot, "{row}");
+        assert_eq!(row["level_refused_by_lot"].is_array(), on_lot, "{row}");
     }
+    assert!(lands.iter().any(|r| r["is"] == "lot"), "a building on a lot");
     for land_use in ["residential_low", "commercial_low"] {
         let of = &summary["by_land_use"][land_use];
         assert!(of["buildings"].as_u64() >= Some(1), "{summary}");
         assert!(of["bound_same_mix"].as_u64() >= of["buildings"].as_u64(), "{summary}");
         assert!(of["land_width_m"].as_f64() >= of["need_width_m"].as_f64(), "{summary}");
+        assert!(of["level_refused_by_lot"].as_u64() <= of["level_targets_on_lots"].as_u64());
     }
     let mut report = Vec::new();
     stage::Stage { core: &mut built.core, lots: &[], clock: &mut built.clock, report: &mut report }

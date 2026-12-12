@@ -36,7 +36,10 @@ use super::box_split;
 use super::box_split::cut::{Ring, TAG_BLOCKED};
 use super::box_split::regions::{RegionInput, free_regions};
 use super::check::{frontage_flags, frontage_length};
-use super::geom::{bounds, boxes_apart, inside_land, polygons_overlap, twice_area};
+use super::geom::{
+    Place, bounds, boxes_apart, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap,
+    round_len, sub as minus, twice_area,
+};
 use super::hash::{mix, point_key};
 use super::rect::{RectScratch, rect_any, rect_fit};
 use super::types::{
@@ -75,6 +78,10 @@ pub struct StripsStats {
     pub lost: u32,
     /// With built parcels: regions of free land cut as blocks of their own.
     pub regions: u32,
+    /// With built parcels: regions of free land that are one piece of one parcel of the free
+    /// cut and pass the parcel test, each taken as one parcel with no cut of its own (the
+    /// amendment of `docs/parcels.md` section 9.1, step 5, 2026-12-12).
+    pub pieces: u32,
 }
 
 /// Cuts one block by the strips and returns its free parcels. The block's built parcels are
@@ -121,6 +128,34 @@ pub(in crate::simulation::parcels) fn strips_beside_unzoned(
 /// `O(n k)` for `n` edges with `k` edges inside the bend rule's reach, as the preparation.
 pub(super) fn legs(block: &Block, profile: &Profile) -> Vec<i32> {
     Prep::new(block, profile, &[]).leg
+}
+
+// The prototype's recorded results are of the strips before the amendment of section 9.1 step 5
+// (2026-12-12): its tests compare against them with the amendment held off on their thread.
+#[cfg(test)]
+thread_local! {
+    static WITHOUT_AMENDMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the amendment of section 9.1 step 5 held off on this thread, as the strips
+/// were cut before it: what the prototype's recorded results compare with. Tests only.
+#[cfg(test)]
+pub(in crate::simulation::parcels) fn without_amendment<T>(f: impl FnOnce() -> T) -> T {
+    WITHOUT_AMENDMENT.with(|c| c.set(true));
+    let out = f();
+    WITHOUT_AMENDMENT.with(|c| c.set(false));
+    out
+}
+
+// Whether the amendment of section 9.1 step 5 applies (always, but in a test that holds it off).
+#[cfg(test)]
+fn amended() -> bool {
+    !WITHOUT_AMENDMENT.with(|c| c.get())
+}
+
+#[cfg(not(test))]
+fn amended() -> bool {
+    true
 }
 
 #[derive(Default)]
@@ -334,6 +369,91 @@ fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
         .collect()
 }
 
+// The amendment of section 9.1, step 5 (2026-12-12, round UN3): the region `sub` (a region of
+// free land with no hole, in normal form, its box `rb`) as one new parcel when it is one piece of
+// one parcel of the free cut and passes the parcel test; `None` when it is to be cut as a block of
+// its own. `cut` gives the free cut's parcels (polygon and kind). One piece of `P`: `P` is the only
+// parcel the region shares area with, `P` is not at a dead end, and every vertex of the region
+// lies inside `P`, on its outline or within the lattice rounding of an edge of `P`. The parcel's
+// side is the region's longest side (ties to the lower start key), at least `W` long, and the
+// building rectangle stands at the region's frontage against `block`'s street edges.
+//
+// Cost: the overlap test against each parcel of the free cut whose box meets `rb`, `O(v p)` to
+// place the region's `v` vertices against the matched parcel's `p` edges, `O(v)` for the sides
+// and one `rect_fit`; the polygon's one allocation is the new parcel itself.
+fn one_piece_parcel<'a>(
+    block: &Block,
+    profile: &Profile,
+    sub: &Block,
+    rb: [i64; 4],
+    cut: impl Iterator<Item = (&'a [Point], ParcelKind)>,
+    scratch: &mut Scratch,
+) -> Option<Parcel> {
+    let region = sub.outline();
+    let mut matched = None;
+    for (poly, kind) in cut {
+        if boxes_apart(&rb, &bounds(poly)) || !polygons_overlap(region, poly) {
+            continue;
+        }
+        if matched.is_some() {
+            return None;
+        }
+        matched = Some((poly, kind));
+    }
+    let (p, kind) = matched?;
+    if kind == ParcelKind::DeadEnd || !region.iter().all(|&q| in_or_near(p, q)) {
+        return None;
+    }
+    // the side: the longest, the lower start key on a tie
+    let n = region.len();
+    let length = |sd: &super::types::BlockSide| -> i64 {
+        (0..sd.edge_count as usize)
+            .map(|k| {
+                let i = (sd.first_edge as usize + k) % n;
+                round_len(len2(minus(region[(i + 1) % n], region[i])))
+            })
+            .sum()
+    };
+    let side = (sub.sides().iter())
+        .filter(|sd| !sd.closed && !sd.dead_end)
+        .max_by(|a, b| (length(a), b.start_key).cmp(&(length(b), a.start_key)))?;
+    let len = length(side);
+    if len < profile.rect_width {
+        return None;
+    }
+    let first = side.first_edge as usize;
+    let mut polygon = Vec::with_capacity(n);
+    polygon.extend_from_slice(&region[first..]);
+    polygon.extend_from_slice(&region[..first]);
+    frontage_flags(block, &polygon, &mut scratch.front);
+    let (w, d) = (profile.rect_width, profile.rect_depth);
+    rect_fit(&polygon, &scratch.front, w, d, &mut scratch.rect)?;
+    Some(Parcel {
+        anchor: polygon[0],
+        polygon,
+        kind: ParcelKind::Strip,
+        front_start: 0,
+        front_end: len,
+        pieces: 1,
+    })
+}
+
+// Whether `q` lies inside the polygon `p`, on its outline, or within the lattice rounding of an
+// edge of it (within the edge's extent, `cross^2 <= 2 |e|^2`, the reach of `frontage_flags`).
+// `O(p)`.
+fn in_or_near(p: &[Point], q: Point) -> bool {
+    if point_in_polygon(p, q) != Place::Outside {
+        return true;
+    }
+    let m = p.len();
+    (0..m).any(|i| {
+        let (a, b) = (p[i], p[(i + 1) % m]);
+        let (e, v) = (minus(b, a), minus(q, a));
+        let (k, c, l) = (dot(e, v), cross(e, v), len2(e));
+        (0..=l).contains(&k) && c * c <= 2 * l
+    })
+}
+
 // Section 9.1, steps 2 to 6: `free` is the block's cut with no built parcel.
 //
 // Cost for `k` parcels, `b` built parcels and an outline of `n` edges: every pair of a parcel
@@ -410,11 +530,11 @@ fn keep_round_built(
     }
     // step 5: the free land is the block less the built and kept parcels
     let mut out: Vec<Parcel> = Vec::with_capacity(free.len());
-    let mut lost: Vec<(Vec<Point>, [i64; 4])> = Vec::new();
+    let mut lost: Vec<(Vec<Point>, [i64; 4], ParcelKind)> = Vec::new();
     for (p, gone) in free.into_iter().zip(gone) {
         if gone {
             let bb = bounds(&p.polygon);
-            lost.push((p.polygon, bb));
+            lost.push((p.polygon, bb, p.kind));
         } else {
             out.push(p);
         }
@@ -451,7 +571,7 @@ fn keep_round_built(
         let rb = bounds(&ring.points);
         if !lost
             .iter()
-            .any(|(poly, pb)| !boxes_apart(&rb, pb) && polygons_overlap(&ring.points, poly))
+            .any(|(poly, pb, _)| !boxes_apart(&rb, pb) && polygons_overlap(&ring.points, poly))
         {
             continue;
         }
@@ -459,6 +579,16 @@ fn keep_round_built(
             st.skeleton_failed += 1;
             continue;
         };
+        // the amendment of 2026-12-12: one piece of one parcel of the free cut is that parcel
+        if region.rings.len() == 1 && amended() {
+            let kept = out.iter().map(|p| (&p.polygon[..], p.kind));
+            let cut = kept.chain(lost.iter().map(|(poly, _, kind)| (&poly[..], *kind)));
+            if let Some(p) = one_piece_parcel(block, profile, &sub, rb, cut, scratch) {
+                st.pieces += 1;
+                made.push(p);
+                continue;
+            }
+        }
         st.regions += 1;
         let sub_unzoned = region_unzoned(unzoned, ring, &sub);
         made.extend(cut(&sub, profile, sub.built(), &sub_unzoned, st, scratch));

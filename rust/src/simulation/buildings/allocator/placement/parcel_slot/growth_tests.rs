@@ -68,6 +68,22 @@ fn plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>>
     )
 }
 
+// The land's whole free parcel (or joined plot) as `free_land_plot` reads it now, in world
+// millimetres: where a lot whose trial is refused lands.
+fn whole_plot_now(core: &SimCore, action: &DemandSpawnAction) -> Option<Vec<[i64; 2]>> {
+    let land_use = core.parcels.free_parcel(key_of(action))?.land_use?;
+    let need = (core.allocator.registry.get(&action.asset_id))
+        .and_then(|entry| super::parcel_need(entry, land_use))?;
+    let plot = super::growth::free_land_plot(
+        &core.parcels,
+        key_of(action),
+        &need,
+        &mut RectScratch::default(),
+    )?;
+    let origin = plot.origin;
+    Some(plot.polygon.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect())
+}
+
 // A queued spawn at its minute, as the game executes it (`execute_seeded_demand_spawn_action`
 // through the book), its applicant stream seeded with its land.
 pub(super) fn execute(
@@ -107,8 +123,16 @@ fn execute_all(core: &mut SimCore, candidates: &[DemandSpawnAction]) -> (usize, 
     let (mut placed, mut gone) = (0, 0);
     for action in candidates {
         core.adopt_pending_cell_lots();
-        let now = plot_now(core, action);
-        match (now, execute(core, action)) {
+        let mut now = plot_now(core, action);
+        let mut whole_now = whole_plot_now(core, action);
+        let refused = core.parcels.land_counters().lots_refused;
+        let result = execute(core, action);
+        // a lot the kernel's trial refused lands on the whole parcel (`PARCEL-28` rule 6): the
+        // whole parcel's plot as it was read before the landing
+        if core.parcels.land_counters().lots_refused > refused {
+            now = whole_now.take();
+        }
+        match (now, result) {
             (None, Err(reason)) => {
                 assert_eq!(reason, DemandSpawnPlacementRejection::ParcelUnavailable);
                 gone += 1;
@@ -781,7 +805,8 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
          parcels {} {by_asset:?}); \
          single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
          ladder rungs beyond the first {}, lots asked {} (posed on the lot {}); \
-         assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}",
+         assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}; \
+         lots refused by the early test {}, fits run {}, lots cut {}",
         core.parcels.painted_block_count(),
         offered.len(),
         by_asset.values().sum::<usize>(),
@@ -795,6 +820,9 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         assets[&profile].candidates.len(),
         authored.len(),
         generated.len(),
+        counts.early,
+        counts.lots - counts.early,
+        counts.cut,
     );
     core
 }
@@ -884,7 +912,7 @@ fn landing_lot_asks_on_the_benchmark_city() {
         let rects: Vec<(i64, i64)> = (assets[&profile_id].candidates.iter())
             .filter_map(|c| core.allocator.registry.get(&c.qualified_id))
             .filter_map(|entry| super::parcel_need(entry, land_use))
-            .filter_map(|need| super::lot_need(&need))
+            .map(|need| need.rect())
             .map(|r| (r.width, r.depth))
             .collect();
         let profile = Cut::of(land_use).profile();
