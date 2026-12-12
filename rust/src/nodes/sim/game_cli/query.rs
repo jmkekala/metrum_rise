@@ -20,6 +20,7 @@
 mod agents;
 mod day;
 mod ground;
+mod land;
 pub(super) mod parcels;
 mod trips;
 mod yard;
@@ -38,9 +39,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 15] = [
+pub(super) const QUERIES: [&str; 16] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day", "plants", "edges", "ground", "parcels",
+    "trips", "day", "plants", "edges", "ground", "parcels", "land",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -125,6 +126,7 @@ pub(super) fn run(
             None => Err("ground needs --box X0,Z0,X1,Z1".to_string().into()),
         },
         "parcels" => Ok(parcels::parcels(core, area, false)),
+        "land" => Ok(land::land(core)),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -448,7 +450,7 @@ pub(super) fn command(args: &Args) -> Outcome<(String, i32)> {
     let save = resolve(&cwd, args.positional(1, "save")?);
     let kind = args.positional(
         2,
-        "query (summary, buildings, lots, ways, yards, tiles[_gl1|_gl2], agents, trips, day, parcels)",
+        "query (summary, buildings, lots, ways, yards, tiles[_gl1|_gl2], agents, trips, day, parcels, land)",
     )?;
     if !QUERIES.contains(&kind) {
         return Err(Failure::missing_query(kind));

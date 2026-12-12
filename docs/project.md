@@ -1004,6 +1004,12 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   Round V41b (2026-12-11, for review; [`terrain.md`](terrain.md#garden-and-yard-plants-veg-41)):
   the apple trees drawn past the fine tier to their 2 px distance from the same records, and a
   middle mesh of the two last tiers between the second switch and the reach; the forest unchanged.
+  `PARCEL-42` round UN1 (2026-12-12, measured and designed, for the user's pick;
+  [`parcels.md` 20.33](parcels.md#2033-design-one-rule-for-the-land-a-building-takes-parcel-42)):
+  one rule for the land a building takes of free zoned land; factories hold 1.9 times their need
+  because industry parcels are cut smaller than any factory and joined whole; recommended: the
+  industry grain sized for the largest factory, then `PARCEL-28`'s lot for every class and for
+  joined plots; four questions for the user; nothing of the game's rules changed.
 - **Constructive roadbed (`ROAD-68`, done 2026-10-30, on `main`; `ROAD-68-H`, the last gate, done
   on branch `road68-H` 2026-10-29/30, rounds 6-7, its misses carried or accepted by the user's decisions, question 66 (a) on 2026-10-30; on `road` since 2026-10-30)**: the legacy road-surface
   compiler (about 145k lines) is retired. Its rendered baseline missed 16.7 ms on every sampled

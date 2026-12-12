@@ -471,6 +471,51 @@ fn a_scene_zones_a_street_and_builds_on_a_named_plot() {
     assert!(!boxed.is_empty() && boxed.len() < rows.len(), "{} of {}", boxed.len(), rows.len());
 }
 
+// `PARCEL-42` (`docs/parcels.md` 20.33): `grow_full` fills a street's zoned land through
+// growth's own execution (houses on one stretch, shops on the other, a shop on the lot cut at
+// its landing), and the land query measures each building's land against its need: what the
+// land is of the free cut from nothing, its extent along its street at least its need's width
+// and its frontage on that street, with the excess the difference; a full town takes no more.
+#[test]
+fn the_land_query_measures_each_buildings_land_against_its_need() {
+    let dir = scratch("land");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "zone", "value": "residential_low", "from": [-110, 12], "to": [-1, 12]},
+                {"op": "zone", "value": "commercial_low", "from": [1, 12], "to": [110, 12]},
+                "grow_full"]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let grown = built.stage.last().unwrap().clone();
+    assert_eq!(grown["op"], "grow_full");
+    let placed = grown["placed"].as_u64().unwrap();
+    assert!(placed >= 2, "{grown}");
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "land", false, None).unwrap();
+    let lands: Vec<&serde_json::Value> = rows.iter().filter(|r| r["kind"] == "built").collect();
+    assert_eq!(lands.len() as u64, placed);
+    assert_eq!(summary["buildings"].as_u64(), Some(placed), "{summary}");
+    for row in &lands {
+        assert_ne!(row["is"], "other", "{row}");
+        let (width, need) = (row["width"].as_f64().unwrap(), row["need"][0].as_f64().unwrap());
+        assert!(width >= need - 0.01, "{row}");
+        assert!(row["front"].as_f64().unwrap() >= need - 0.01, "{row}");
+        assert!((row["excess"]["width"].as_f64().unwrap() - (width - need)).abs() < 1e-9, "{row}");
+    }
+    for land_use in ["residential_low", "commercial_low"] {
+        let of = &summary["by_land_use"][land_use];
+        assert!(of["buildings"].as_u64() >= Some(1), "{summary}");
+        assert!(of["bound_same_mix"].as_u64() >= of["buildings"].as_u64(), "{summary}");
+        assert!(of["land_width_m"].as_f64() >= of["need_width_m"].as_f64(), "{summary}");
+    }
+    let mut report = Vec::new();
+    stage::Stage { core: &mut built.core, lots: &[], clock: &mut built.clock, report: &mut report }
+        .apply(&[json!("grow_full")])
+        .unwrap();
+    assert_eq!(report[0]["placed"], 0, "{}", report[0]);
+}
+
 // The review of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the parcels query gives a row
 // per zoned block, with its outline, edge kinds, zoning and the input a test cuts again, and a
 // row per piece of its land in no parcel, with its reason; here the large land north of the

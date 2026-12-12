@@ -18601,6 +18601,355 @@ counts and the book's window counters (`RECORD PF5`).
 *Open:* point (b)'s decision for review; the latent outer-ring case above; the cover test is
 run again at release (no saved state), which the timed rows should weigh.
 
+### 20.33 Design: one rule for the land a building takes (`PARCEL-42`)
+
+**Status (round UN1, 2026-12-12, branch `design-un1`): measured and designed; nothing of the
+game's rules is changed; for the user's pick.** The user's order (2026-12-12): one rule for the
+land a building takes of free zoned land, the same for houses, row houses, shops, factories and
+placed buildings, with joined plots trimmed to what the building needs and the rest given back as
+free parcels; and the question whether industrial parcels are too large. This section holds the
+measurement, the rule, the options with what was measured for each, the questions for the user
+and the build plan. The round added two things to the agent tools, with a test: the query
+`metrum-game query SAVE land` and the scene operation `grow_full`
+([agent tools](agent_tools.md#metrum-game)).
+
+**How it was measured.** Three copies of the user's saves (the town of 2026-12-12; the town of
+2026-12-11 at its morning save, with 23 buildings, and at its noon save, zoned and empty), the
+user's packs. *As played*: the save read as it is. *Grown to full*: every building removed
+(`free_lots`), then `grow_full`: pass after pass each zoned free parcel takes one of the assets
+whose placement stands on it now (which one by the parcel's key hashed), placed by growth's own
+execution of a queued spawn (`execute_parcel_spawn`: a joined plot or a lot at a landing
+included), until a pass places nothing. No demand is asked, so a grown town is the land's
+capacity under today's rules, not a played town. Then `query SAVE land`: per building its land
+(area, extent along its street and back from it, by its facing), its need (the rectangle growth
+asks for it, `ParcelNeed::rect`: the recipe's plot with its drive, parking, landing and setbacks,
+21.2 to 21.4a), the excess of each, and what the land is of the free cut from nothing (the same
+lines with no building): one whole parcel, a join of two or three, or part of one. All rows were
+read with a debug build of this round's tree **with round BG2's frontage fix applied as a local
+patch** (not committed here): without it the later cut's industry parcels of the town of
+2026-12-12 take nothing. The commands, per save: `metrum-game scene SPEC --out DIR` with
+`"ops": ["free_lots", "grow_full"]`, then `metrum-game query SAVE land --packs $ARTIFACTS/mods
+--json` and `query SAVE lots`. Not measured: Kuopio zoned whole, the benchmark city and the grid
+town grown through the game (those sets hold roads and lines of houses only, no town with every
+land use; a debug build grows them too slowly for this round); their counts at the kernel's level
+are 20.28's and 20.29's. No building of an authored site and no placed building stands in the
+three saves (0 rows of each), so those two classes are reasoned, not measured.
+
+**The profiles in force, as read.** The rectangle and grain each land use is cut with are fixed
+values, not the assets' (`Profile::HOUSES`, `SHOPS`, `INDUSTRY`, `CITY` in `parcels/types.rs`,
+"placeholder values" for the three box-split ones; `profiles_from_assets` is read by the price
+list and the asset tool only): houses 18 x 22 m, widths 18 to 28 m, 40 m deep; shops 23.35 x
+32.5 m, grain 2,200 m2; industry 21.1 x 27.5 m, grain 2,000 m2. Open land zoned for a box-split
+land use is 60.5 m deep (the apron, `APRON_DEPTH_MM`), for every such land use. The needs of
+the user's pack, as the rows give them: houses 16.1 to 21.1 m wide and 19.7 to 24.0 m deep; row
+houses 35.4 x 27.4 and 40.8 x 29.6 m; shops 15.0 m wide and 18.4 to 28.4 m deep (kiosk, barber,
+salon) and 31.0 x 38.5 m (pharmacy; the grocery, 39.0 x 41.7 m by 20.28's table, landed in no
+run); factories 55.4 x 47.1 m and 65.1 x 52.3 m.
+
+**Sums over the sets** (measured; the tables per set follow):
+
+| Sets | Class | Buildings | On a join | Land over need | Excess along the street (of built frontage) | Of it the join's | Excess area behind the need | Rests at least the profile wide |
+|---|---|---|---|---|---|---|---|---|
+| As played (two saves) | Factories | 8 | 4 | 1.58 | 90 m (17 %) | 48 m | 61 % | 1 building, 22 m |
+| | Houses | 26 | 0 | 2.48 | 145 m (23 %) | 0 | 62 % | 0 |
+| | Row houses | 2 | 2 | 1.52 | 6 m (8 %) | 6 m | 77 % | 0 |
+| | Shops | 1 | 0 | 6.30 | 22 m (60 %) | 0 | 31 % | 0 |
+| Grown to full (three towns) | Factories | 17 | 13 | 1.93 | 446 m (31 %) | 399 m | 35 % | 6 buildings, 328 m |
+| | Houses | 57 | 2 | 2.50 | 399 m (27 %) | 46 m | 55 % | 3 buildings, 75 m |
+| | Row houses | 12 | 12 | 1.68 | 114 m (20 %) | 114 m | 53 % | 0 |
+| | Shops | 25 | 1 | 3.41 | 430 m (49 %) | 31 m | 34 % | 7 buildings, 232 m (3 on one parcel, 3 on a lot, 1 on a join: all but the join were refused a cut by today's tests) |
+
+Reading: *land over need* is the land's area over the need rectangle's; *excess along the
+street* is the land's extent along the building's street less the need's width, summed;
+*behind* is the share of the excess area that lies behind the need (the need's width times the
+land's depth beyond the need's), the rest lies beside it; *rests at least the profile wide*
+counts the buildings whose excess along the street is at least the profile's width (18, 23.35,
+21.1 m), the width test of a lot at a landing (20.28): an upper bound on what a trim with
+today's tests gives back, since the lot's other tests can still refuse. "Same mix on its needs"
+in the tables per set is the built frontage over the mean need's width: an upper bound on the
+buildings the same frontage would hold with no excess along the street (77 houses for 57, 49
+shops for 25, 23 factories for 17, 14 row houses for 12 on the grown towns).
+
+*The town of 2026-12-12 as played:* 14 buildings on 533 m of built frontage, of which 432 m is needed; 19.0 % carries nothing a building needs.
+
+| Class | Buildings | One parcel / join of 2 / of 3 / part of one / other | Land, m2 | Need, m2 | Land over need | Excess along the street, m: least / quartile / median / quartile / greatest | Sum, m (of built frontage) | Of it: join / corner parcel / one parcel / part of one / other | Excess area beside / behind, m2 | Rests at least the profile wide: buildings, m | Same mix on its needs: buildings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Houses | 9 | 9 / 0 / 0 / 0 / 0 | 8,600 | 3,537 | 2.43 | 0.6 / 2.4 / 5.5 / 7.4 / 9.7 | 46 (22 %) | 0 / 5 / 41 / 0 / 0 | 1,857 / 3,225 | 0, 0 | 11 |
+| Row houses | 1 | 0 / 1 / 0 / 0 / 0 | 1,653 | 1,208 | 1.37 | 0.5 / 0.5 / 0.5 / 0.5 / 0.5 | 1 (1 %) | 1 / 0 / 0 / 0 / 0 | 22 / 423 | 0, 0 | 1 |
+| Factories | 4 | 1 / 3 / 0 / 0 / 0 | 17,170 | 10,444 | 1.64 | 6.7 / 10.3 / 14.9 / 14.9 / 22.3 | 54 (20 %) | 47 / 7 / 0 / 0 / 0 | 3,344 / 3,541 | 1, 22 | 4 |
+
+Zoned free parcels left: shops 3 (147 m), factories 6 (195 m), row houses 7 (168 m).
+
+*The town of 2026-12-11 (the morning save) as played:* 23 buildings on 772 m of built frontage, of which 609 m is needed; 21.1 % carries nothing a building needs.
+
+| Class | Buildings | One parcel / join of 2 / of 3 / part of one / other | Land, m2 | Need, m2 | Land over need | Excess along the street, m: least / quartile / median / quartile / greatest | Sum, m (of built frontage) | Of it: join / corner parcel / one parcel / part of one / other | Excess area beside / behind, m2 | Rests at least the profile wide: buildings, m | Same mix on its needs: buildings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Houses | 17 | 13 / 0 / 0 / 1 / 3 | 16,929 | 6,762 | 2.50 | 1.0 / 2.5 / 6.3 / 8.5 / 11.3 | 98 (23 %) | 0 / 9 / 65 / 9 / 16 | 3,938 / 6,326 | 0, 0 | 22 |
+| Row houses | 1 | 0 / 1 / 0 / 0 / 0 | 1,650 | 971 | 1.70 | 5.9 / 5.9 / 5.9 / 5.9 / 5.9 | 6 (14 %) | 6 / 0 / 0 / 0 / 0 | 235 / 444 | 0, 0 | 1 |
+| Shops | 1 | 0 / 0 / 0 / 1 / 0 | 1,735 | 275 | 6.30 | 22.4 / 22.4 / 22.4 / 22.4 / 22.4 | 22 (60 %) | 0 / 0 / 0 / 22 / 0 | 1,256 / 566 | 0, 0 | 2 |
+| Factories | 4 | 2 / 0 / 1 / 0 / 1 | 17,080 | 11,233 | 1.52 | 0.2 / 4.6 / 12.8 / 12.8 / 18.6 | 36 (14 %) | 0 / 0 / 31 / 0 / 5 | 2,422 / 5,360 | 0, 0 | 4 |
+
+Zoned free parcels left: shops 11 (567 m), factories 21 (1111 m), houses 19 (562 m), row houses 30 (975 m).
+
+*The town of 2026-12-12, grown to full:* 23 buildings on 931 m of built frontage, of which 732 m is needed; 21.4 % carries nothing a building needs.
+
+| Class | Buildings | One parcel / join of 2 / of 3 / part of one / other | Land, m2 | Need, m2 | Land over need | Excess along the street, m: least / quartile / median / quartile / greatest | Sum, m (of built frontage) | Of it: join / corner parcel / one parcel / part of one / other | Excess area beside / behind, m2 | Rests at least the profile wide: buildings, m | Same mix on its needs: buildings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Houses | 9 | 9 / 0 / 0 / 0 / 0 | 8,600 | 3,571 | 2.41 | 0.6 / 3.3 / 5.2 / 7.3 / 9.7 | 45 (21 %) | 0 / 5 / 40 / 0 / 0 | 1,802 / 3,245 | 0, 0 | 11 |
+| Row houses | 4 | 0 / 4 / 0 / 0 / 0 | 7,302 | 4,595 | 1.59 | 0.5 / 3.6 / 5.6 / 5.6 / 15.1 | 25 (14 %) | 25 / 0 / 0 / 0 / 0 | 994 / 1,714 | 0, 0 | 4 |
+| Shops | 5 | 2 / 0 / 0 / 3 / 0 | 8,916 | 3,368 | 2.65 | 5.2 / 7.5 / 8.3 / 8.3 / 11.7 | 41 (28 %) | 0 / 0 / 13 / 28 / 0 | 2,480 / 3,109 | 0, 0 | 6 |
+| Factories | 5 | 1 / 3 / 1 / 0 / 0 | 23,224 | 14,633 | 1.59 | 10.3 / 12.6 / 14.9 / 15.3 / 35.7 | 89 (23 %) | 74 / 15 / 0 / 0 / 0 | 5,374 / 3,303 | 1, 36 | 6 |
+
+Zoned free parcels left: factories 3 (94 m), row houses 1 (26 m).
+
+*The town of 2026-12-11 (the noon save's lines), grown to full:* 25 buildings on 970 m of built frontage, of which 650 m is needed; 33.0 % carries nothing a building needs.
+
+| Class | Buildings | One parcel / join of 2 / of 3 / part of one / other | Land, m2 | Need, m2 | Land over need | Excess along the street, m: least / quartile / median / quartile / greatest | Sum, m (of built frontage) | Of it: join / corner parcel / one parcel / part of one / other | Excess area beside / behind, m2 | Rests at least the profile wide: buildings, m | Same mix on its needs: buildings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Houses | 14 | 13 / 1 / 0 / 0 / 0 | 13,632 | 5,611 | 2.43 | 0.6 / 2.1 / 5.6 / 7.3 / 17.3 | 78 (23 %) | 17 / 6 / 55 / 0 / 0 | 3,122 / 4,919 | 0, 0 | 18 |
+| Shops | 6 | 2 / 0 / 0 / 4 / 0 | 10,155 | 2,529 | 4.02 | 8.3 / 8.3 / 12.8 / 14.6 / 22.9 | 78 (46 %) | 0 / 0 / 38 / 40 / 0 | 4,712 / 2,916 | 0, 0 | 11 |
+| Factories | 5 | 1 / 1 / 3 / 0 / 0 | 27,805 | 14,633 | 1.90 | 5.2 / 17.0 / 30.9 / 48.4 / 63.2 | 165 (36 %) | 148 / 17 / 0 / 0 / 0 | 9,960 / 3,304 | 3, 142 | 7 |
+
+Zoned free parcels left: none.
+
+*The town of 2026-12-11 (the morning save's lines), grown to full:* 63 buildings on 2450 m of built frontage, of which 1580 m is needed; 35.5 % carries nothing a building needs.
+
+| Class | Buildings | One parcel / join of 2 / of 3 / part of one / other | Land, m2 | Need, m2 | Land over need | Excess along the street, m: least / quartile / median / quartile / greatest | Sum, m (of built frontage) | Of it: join / corner parcel / one parcel / part of one / other | Excess area beside / behind, m2 | Rests at least the profile wide: buildings, m | Same mix on its needs: buildings |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Houses | 34 | 33 / 1 / 0 / 0 / 0 | 34,447 | 13,457 | 2.56 | 0.1 / 2.9 / 6.6 / 11.5 / 28.4 | 276 (31 %) | 28 / 74 / 173 / 0 / 0 | 10,652 / 11,180 | 3, 75 | 48 |
+| Row houses | 8 | 0 / 8 / 0 / 0 / 0 | 15,091 | 8,716 | 1.73 | 5.6 / 9.1 / 12.9 / 13.6 / 16.2 | 90 (23 %) | 90 / 0 / 0 / 0 / 0 | 3,584 / 3,459 | 0, 0 | 10 |
+| Shops | 14 | 6 / 1 / 0 / 7 / 0 | 23,305 | 6,544 | 3.56 | 3.5 / 9.8 / 27.0 / 30.0 / 47.9 | 311 (56 %) | 31 / 41 / 105 / 134 / 0 | 14,091 / 4,712 | 7, 232 | 32 |
+| Factories | 7 | 2 / 2 / 3 / 0 / 0 | 43,644 | 19,856 | 2.20 | 0.2 / 8.6 / 12.8 / 65.9 / 83.6 | 193 (32 %) | 177 / 0 / 16 / 0 / 0 | 21,106 / 12,850 | 2, 150 | 10 |
+
+Zoned free parcels left: factories 12 (605 m), row houses 16 (489 m).
+
+*Free parcels that hold no asset of their land use* (`query SAVE lots`, the grown towns): the
+town of 2026-12-12 leaves 3 industry parcels (94 m of frontage together: 44.7 m between two
+built factories, and a pair of 23.9 and 25.7 m whose join is 49.6 m wide, under the smallest
+factory's 55.4 m; `PARCEL-41`) and one 26.4 m row-house parcel with no free neighbour; the noon
+town leaves none; the morning town leaves 12 industry parcels and 16 row-house parcels, the
+industry ones refused by the site on its slope (`SetbackRampTooSteep`,
+`SiteSupportTieInInvalid`) or members of a plot so refused, the row-house ones with no join that
+stands (`alone_no_pick`). No free parcel is narrower than its profile (0 of 160 over the played and
+grown sets).
+
+**Are industrial parcels too large?** The land a factory ends up holding is too large; the
+industry parcels themselves are too small. Industry is cut at a placeholder grain (21.1 x 27.5
+m, 2,000 m2) that no factory fits: its parcels are 24 to 43 m wide on the town of 2026-12-12
+against factories 55.4 and 65.1 m wide, so 13 of the 17 factories of the grown towns (4 of the 8
+as played) stand on a join of two or three whole parcels and hold 1.9 times their need (1.6 as
+played): 31 % of the frontage they are built on carries nothing they need (median 15 m a
+factory, up to 84 m), and 89 % of that excess is the join's. The other part is depth, which no
+rule along the street touches: zoned open land is 60.5 m deep for needs 47.1 and 52.3 m deep,
+8 to 13 m behind every factory (35 % of the excess area on the grown towns, 61 % as played).
+
+**What this does to the order's premise.** The trim of joined plots, with the tests a lot has
+today, gives back 328 of the 446 m on the grown towns (6 of 17 factories), but 22 of 90 m as
+played (1 of 8 factories), nothing for the corner factory of the user's picture (its excess is
+6.7 m along the street it faces, 15.3 m once round BG2 turns it to its zoned street, both under
+the rest's 21.1 m; and 13 to 24 m behind), nothing for row houses (0 of 14) and almost nothing
+for houses (3 of 83: two wide corner parcels and one join). A rest narrower than a parcel cannot
+go back under the pre-cut: it would be land in no parcel (20.28's 28 % of releases). So the
+order's rule is right and is kept below, but by itself it does not answer the picture. What
+does, measured, is the industry grain (point 8).
+
+**The rule.** *A building that lands on free zoned land takes a lot of it: along its street the
+wider of its need and its land use's profile, across the whole depth, at one end of the land it
+is offered (one free parcel, or the two or three side by side that pass the join's tests). The
+rest goes back as free land when it is a parcel by the kernel's own test; else the building
+takes all it was offered. A lot released joins the free land beside it. The same for a house, a
+row house, a shop, a factory, a building with an authored site and a building the player places
+on zoned land.* It is 20.28's rule with its rule 1 (where it applies) widened to every class
+and to joined plots; rules 2 to 8 stand as built (`parcels/lot.rs`, `ParcelBook::add_built_lot`,
+`landing_plot`). With it goes one value: *the grain of a box-split land use is sized so that
+its largest building stands on one free parcel* (point 8), so a join is the exception.
+
+**The points.**
+
+1. *What it needs.* Along the street: the recipe's rectangle `R` (21.2: the building with its
+   side setbacks, its drive and apron, its parking and its landing; the border's strip lies
+   inside the lot, as today), or the profile's width where that is wider (20.28 rule 2: a lot
+   freed alone between two built neighbours must be a parcel again). The profile's width is the
+   user's value (decided 2026-12-10 for shops: 23.35 m, so a kiosk's lot is 8.35 m wider than
+   its need; 14 of the 25 grown shops stand on such a lot). Depth: the whole depth of the land.
+   A rest behind a building has no street, so it is no parcel by the kernel's test and would be
+   land in no parcel; the plot uses the whole parcel (the user, 2026-12-08). Depth is a third
+   to a half of the excess area in every class, and for shops it is what the eye meets (a kiosk
+   18 m deep on land 60 m deep). It is not this rule's: question 3 puts it to the user with
+   drawings (`un1_5`, `un1_6`).
+2. *Joined plots.* The lot function runs on the join's polygon (two or three parcels' union,
+   section 10) as it runs on one parcel: the cut rectangle at the low end, then the high end;
+   the rest must be a parcel. When no end passes the join is taken whole, as today. The two
+   other ways out were weighed and dropped: *the rest given to the neighbour parcel* needs free
+   land joined across the split's own lines, a new rule in the frozen kernel, and still leaves a
+   gap when the neighbour is built; *the building shifted* is what trying both ends already
+   does. Counts (upper bound by the width test, grown towns): of 13 joined factories 6 give a
+   rest (328 m), 7 keep their join; of 12 joined row houses none; of 2 joined houses 1.
+3. *Houses and row houses.* The rule applies to them in the same words, and seldom cuts: a
+   house's parcel is 18 to 28 m wide for needs 16.1 to 21.1 m, so the rest is under 18 m but
+   for wide corner parcels (2 of 57 grown houses, both corners; 0 of 26 as played). The orphan
+   land of 20.28 is still there (run again on this tree: `the_landing_cut_on_the_town`, houses
+   under the lot rule, 2 cuts, land in no parcel after 1 of 49 single releases). Its cause, as
+   read (9.1 step 5): the strips cut the free land round a built parcel as a block of its own,
+   with widths hashed from where that region's frontage starts and ends, and "a region that is
+   no valid block gets no parcels"; a lot freed alone between built neighbours is such a
+   region. Round PF5 does not remove it: it makes a landing leave the block as it was, while
+   the cut inside the block still takes 9.1's path (read only, not tested). What the rule needs
+   of the strips: a region that is one piece of one former parcel (a rest, or a lot freed
+   alone) and passes the parcel test is that parcel, with no cut of its own. That is an
+   amendment of a frozen section (question 4); without it houses stay out of the rule in
+   effect, at the cost the numbers above show (little). A corner parcel's lot stands at the
+   corner (it keeps the curb return's strip, round U5); the rest lies along the same street.
+4. *Player placement.* As read: a building the player places (an explicit site, a field, an
+   extraction area) is taken land, its own site's polygons, and the free parcels round it are
+   cut again by the rule of built land (19.19, 19.24). So it already takes what it needs and
+   leaves the rest free, on zoned land; on unzoned land it takes its site and zones nothing.
+   Nothing changes; the place and the facing stay the player's. Not measured: no placed
+   building stands in the three saves.
+5. *Authored sites* (18.1): in the rule. The lot function takes any need's rectangle; today
+   `lot_need` leaves them out for no reason of geometry. Their plot is laid by `place_site` on
+   the lot. Not measured: none stands in the three saves.
+6. *Release and joining again.* Nothing is saved for a lot (20.28 rule 8), so the free cut is
+   a function of the block, its lines and its built parcels: a released lot joins the free land
+   beside it in its parcel of the free cut, all lots of a parcel released give it back to the
+   bit, whatever the order (tested for one parcel by round P28; the join's trim adds the same
+   test over two and three parcels). Free pieces of two parcels of the free cut stay two
+   parcels, which a later building may join (section 10): the user's joining rule to the
+   letter holds inside a parcel, as shipped with 20.28; with the grain of point 8 a parcel is
+   66 to 132 m of frontage, so it holds along most of a run. Of round PF5 the rule needs what
+   is there: a lot lies on land the zoned curb's shapes cover, so placing or releasing it
+   changes no block and the book's step is the trial's cut (`add_built_lot`).
+7. *Is the pre-cut still right?* Three ways, with what was measured.
+   - **(A) Today's pre-cut, join and trim at each landing.** The player sees parcels when
+     painting; a factory then lands on two or three of them and gives a piece back. Gives back
+     73 % of the factories' excess along the street on the grown towns and 24 % as played
+     (above). Adds: the lot function on a join's polygon, the trial over two or three leaves,
+     the scan's lot asks for every class. Removes nothing. Risk: low for the box split, the
+     strips' regions (point 3).
+   - **(B) Cut at a landing only: a run of zoned frontage is one piece of free land.** Tried
+     with what is built, as an experiment not kept: the grain of shops and industry raised until
+     a block's zoned land is one parcel (the record's town: shops 2 parcels of 417 and 453 m,
+     industry 5 of 392 to 735 m), every landing a lot by today's function
+     (`the_landing_cut_on_the_town`, the kernel's level, no joins): shops 10 buildings on 870 m,
+     the same 10 as today's grain; industry 14 on 2,715 m against 22 with the grain of point 8.
+     The lot's line must cut its parcel in two pieces square to the street; at a corner or a
+     bend it does not (not two pieces 1, not square 2 of 14), and that landing takes all the land
+     left. So (B) needs a new cut for corners and bends, which is the work the kernel already
+     does, and a preview of its own for the player, who would see a band and no parcels. It is
+     the only form that meets the joining rule to the letter along a whole edge and gives every
+     narrow rest back. Not recommended now: the largest change for a gain (C) reaches for
+     industry with one value.
+   - **(C) (A), with the grain sized so the largest building stands on one parcel.**
+     Recommended; point 8 has its measurement. The player sees industry parcels a factory fits;
+     a factory lands on one and gives the rest back by the rule shipped with 20.28; joins become
+     rare (1 of 21 factories against 13 of 17).
+   In all three the same roads, lines and built parcels give the same free land (determinism
+   as today); which building stands where depends on the order of landings in all three, as
+   today; none changes the save.
+8. *The profile's size.* The smallest building is the wrong grain where the buildings of a land
+   use differ much in size and the lot rule is there to cut a large parcel down: a parcel too
+   large is trimmed at the landing, a parcel too small can only be joined whole. **Measured, as
+   an experiment not kept** (one value, `Profile::INDUSTRY`'s grain 2,000 to 8,000 m2: twice the
+   largest factory's width times the 60.5 m depth, so the box split's smallest piece still holds
+   it; the three towns grown to full again by the game's own growth):
+
+   | Factories, grown to full | Today's grain | Grain 8,000 m2 |
+   |---|---|---|
+   | Town of 2026-12-12 | 5 (4 on joins); excess along the street 89 m (23 %); land 1.59 x need; 3 free parcels left (94 m) | 7 (5 on lots, 2 on one parcel); 37 m (8 %); 1.38 x; 1 left (45 m) |
+   | Town of 2026-12-11, noon | 5 (4 on joins); 165 m (36 %); 1.90 x; none left | 7 (5 on lots); 32 m (8 %); 1.36 x; 1 left (31 m) |
+   | Town of 2026-12-11, morning (its slope refuses much) | 7 (5 on joins); 193 m (32 %); 2.20 x; 12 left | 7 (1 on a join, 2 on lots); 112 m (21 %); 2.07 x; 6 left |
+   | Together | 17; 446 m (31 %); 1.93 x | 21; 181 m (13 %); 1.62 x |
+
+   The one large land left is a join of three round a corner of the morning town (83.6 m of
+   excess, 15,022 m2 for a 2,611 m2 need), which point 2's trim is for. At the kernel's level on
+   the record's town (no joins): 58 industry parcels hold 4 factories today; 24 parcels hold 19,
+   and 22 with the lot rule (14 cuts, no trial refused, no land in no parcel after a release).
+   Shops were tried at 4,800 m2 the same way: 9 buildings against today's 10, so the shops'
+   grain stays. What is left for factories after (C) is depth (56 % of their excess area) and a
+   lot's last metres under a parcel's width.
+9. *Level changes.* Today's rule stands (`a_level_change_on_a_lot_follows_todays_rule`): the
+   target is laid in the saved rectangle where it lies inside the built parcel, else refused.
+   Under the unified rule more buildings stand on land as wide as their need, so a change to a
+   wider building is refused more often than on today's oversized joins; a change to one no
+   wider than the lot stands as before. To keep the choice open the build's round 2 counts, per
+   class, the level targets of the user's pack that the lot refuses and the whole land would
+   have held; if that count is not 0 the user decides between leaving it (growth builds the
+   larger building elsewhere) and letting a level change take free land beside its lot as a
+   landing does. Not measured here: the three saves hold one level-2 building.
+10. *Cost and locality.* Per lot asked: one rectangle fit on the land and per end one clip
+    (`O(n log n + n^2)` for the land's `n` vertices, a join's union included) and three fits,
+    on the caller's scratch, no allocation once it has grown (20.29). The book's step is the
+    one block cut a landing costs today, and no window of the world runs (round PF5). The
+    scan's lot asks rise by one for every house's and row house's pose; nearly all end with no
+    room, so the exact early test of round P28b (the land's diameter under the cut rectangle's
+    width plus the profile's) is built with it: O(1) before any fit. With the grain of point 8
+    industry has about a third of its free parcels (24 for 58 on the record's town), so its
+    scan and its joined plots' order shrink. Nothing grows with the zoning's length or the
+    city. The timed rows: 20.29's scan record (shops 8.1 ms, factories 2.9 ms on the 30k city)
+    with a row for houses, within 10 % for shops and houses and no worse for factories; the
+    landing, release and press rows of 20.32's sessions at their levels.
+
+**Drawings** (plan drawings from the tool's rows by a script, `$ARTIFACTS/un1/`; the panels
+marked "the game" are the game's own cut and growth, the panels marked "drawn" clip each
+standing land to its lot's width and are not cut by the game):
+
+- `un1_1_factory_corner_town_1212.png`: the factory corner of the user's picture as played,
+  under rule (A) (one rest of 22 m; the corner factory unchanged), grown to full today, and
+  grown with the grain of point 8.
+- `un1_2_industry_southwest_town_1212.png`, `un1_4_industry_town_1211.png`: industry grown to
+  full today, under rule (A), and with the grain of point 8.
+- `un1_3_houses_and_shops_town_1211.png`: houses and shops today, under rule (A) (no rest), and
+  with every rest given back where it lies (slivers of 2 to 15 m between the buildings: why a
+  narrow rest stays with its building).
+- `un1_5_depth_factory_corner_town_1212.png`, `un1_6_depth_shops_town_1212.png`: the land behind
+  the need, today and with the yard kept to the need's depth.
+
+**Questions for the user** (each with the recommendation):
+
+1. *The industry grain.* Size industry parcels for the largest factory (8,000 m2; a factory then
+   lands on one parcel and gives the rest back)? **Recommended: yes** (`un1_1`, `un1_2`,
+   `un1_4`, last panels). It changes what zoned industry land looks like before it is built
+   (parcels 66 to 132 m wide instead of 24 to 43 m) and moves the industry records' pins.
+2. *The rest too narrow to be a parcel.* It stays with its building (recommended; `un1_3`
+   middle panel), or the pre-cut goes and land is cut only at landings ((B): every rest goes
+   back, a larger rebuild with a new cut at corners and no parcels to see on free land)?
+3. *Depth.* Leave the yard over the whole depth (today), or keep a plot's yard to its need's
+   depth and leave the land behind plain (`un1_5`, `un1_6`)? A visual choice of the recipes
+   (section 21), outside this rule. **Recommended: decide after question 1 is built**, on the
+   game's own pictures; for kiosks the land behind is 42 m.
+4. *The strips' regions.* May section 9.1 step 5 be amended so that a region that is one piece
+   of a former parcel and passes the parcel test is one parcel? **Recommended: yes**, measured
+   first in round 2; without it houses keep today's whole parcels.
+
+**Build plan** (each round bounded; from-nothing equality after every step, the debug suite,
+the record's diff for review and the timed rows are bars of every round).
+
+| Round | What | What the player sees | Bars | Estimate |
+|---|---|---|---|---|
+| UN2 | The industry grain (question 1): one value, the industry pins and records moved and listed, the three towns' `land` tables as the acceptance (the experiment's table above, to the count) | Industry parcels a factory fits; factories side by side with small yards beside them; fewer empty industry parcels | Excess along the street of factories at most 15 % on the three grown towns; joins at most 2 of 21; no land in no parcel after a single release (the record); the scan's factories row no worse | half a day |
+| UN3 | Rule 1 widened: the lot for every class on one parcel (houses, row houses, authored sites), with the early test of point 10; the strips' region amendment if question 4 allows | A wide corner house parcel holds two houses; nothing else moves | Land in no parcel after a single release 0 on every set and land use; the houses' digests moved only where a lot is cut, each listed; the level-change count of point 9; the scan rows within 10 % | one day |
+| UN4 | The join trimmed (point 2): the lot function on a join's polygon, the trial over its leaves, release in every order back to the free cut | The last large factory lands and the row houses' joins give back what is a parcel | P28-1's tests over joins of two and three; rests lost 0, others moved 0 after the trial on the record's sets; same hour on 1 and 8 workers | one day |
+| UN5 (only if question 3 says so) | The yard kept to the need's depth, in the recipes | Shallower paved yards, plain ground behind | The recipes' pins moved and listed; stills side by side for the user | one day |
+
+**Risks.** The grain moves every pin and record of industry and changes how zoned industry land
+looks; it was measured on three small towns of one pack, flat or gently sloped, and at the
+kernel's level on the record's town, not on the benchmark city or Kuopio through the game. The
+rests' counts under (A) are upper bounds by width alone. The lot's level-change refusals are
+not counted yet (point 9). The strips' amendment touches a frozen section. `PARCEL-41`'s
+orphans fall with the grain (3 parcels to 1 on the town of 2026-12-12) and do not go: a 45 m
+piece between two factories still holds nothing. Depth stays as it is until the user decides
+question 3.
+
+**Checks of round UN1** (fresh, a debug build of the round's tree without the local patch and
+without the experiments' values): `cargo check --all-targets` with no warning; `cargo clippy
+--all-targets` with no warning in the round's files; `cargo test --lib game_cli` 20 passed (the
+new `the_land_query_measures_each_buildings_land_against_its_need`: a street zoned for houses
+and shops, grown to full; every building's land is of the free cut, at least as wide as its
+need, and a second `grow_full` places nothing); the record `the_landing_cut_on_the_town` run as
+it stands. No release build and no timed run: the round changes no rule and no path of the
+game. The experiments of points 7 and 8 changed two grain values in a local tree and were taken
+out again; their numbers are for the pick, not a record of a build.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

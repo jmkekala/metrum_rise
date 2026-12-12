@@ -325,6 +325,83 @@ pub(crate) fn place_on_free_parcel(
     place_on_free_land(core, asset, key, false).map(|(idx, _)| idx)
 }
 
+/// Fills the zoned free land with buildings through growth's own execution (`PARCEL-42`,
+/// `docs/parcels.md` 20.33; the agent tools' `grow_full`): pass after pass, each zoned free
+/// parcel takes one of the assets whose placement stands on it now (the lot query's verdicts,
+/// `lot_causes`; which one by the parcel's key hashed), placed as a queued spawn is at its minute
+/// (`execute_parcel_spawn`: the plot its need takes, a joined plot or a lot at a landing
+/// included) and built at once, until a pass places nothing. No demand is asked, so the result
+/// is the land's capacity under today's rules, not a played town. The buildings placed and the
+/// passes run. A pass costs the lot query's `O(F x A)` placements and one execution a building.
+pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
+    use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandId};
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::parcels::hash::mix;
+    let (mut placed, mut passes) = (0usize, 0usize);
+    // a bound for a book that never settles; a town is full after a handful of passes
+    while passes < 64 {
+        passes += 1;
+        core.adopt_pending_cell_lots();
+        let picks: Vec<(u64, String)> = {
+            let env = BuildingSiteEnvironment {
+                road_surface: &core.transit_network.roadbed,
+                terrain: &core.heightmap,
+                parcels: (!core.parcels.in_job()).then_some(&core.parcels),
+            };
+            let catalog = core.demand.runtime_catalog();
+            let (verdicts, causes) =
+                core.allocator.lot_causes(&core.zoning, &core.region_graph, catalog, env);
+            // the free land's rows follow the cell lots', a parcel's rows side by side
+            let free = &verdicts[verdicts.len() - causes.len()..];
+            (free.chunk_by(|a, b| a.parcel == b.parcel))
+                .filter_map(|rows| {
+                    let stands: Vec<&str> = (rows.iter())
+                        .filter(|row| row.refusal.is_none())
+                        .map(|row| row.asset.as_str())
+                        .collect();
+                    let key = rows[0].parcel;
+                    let pick = stands.get((mix(key) % stands.len().max(1) as u64) as usize)?;
+                    Some((key, pick.to_string()))
+                })
+                .collect()
+        };
+        let before = placed;
+        for (key, asset) in picks {
+            core.adopt_pending_cell_lots();
+            if core.parcels.free_parcel(key).is_none() {
+                continue;
+            }
+            let action = DemandSpawnAction {
+                parcel_id: LandId::free(key),
+                asset_id: asset,
+            };
+            let result = core.allocator.execute_parcel_spawn(
+                &mut core.parcels,
+                &action,
+                Some(key),
+                &core.zoning,
+                &core.region_graph,
+                &core.transit_network.roadbed,
+                &core.heightmap,
+                core.demand.runtime_catalog(),
+                core.demand.runtime_tuning(),
+            );
+            if let Ok(idx) = result {
+                core.rebuild_building_entrances_internal();
+                core.prepare_site_queries();
+                core.publish_pending_building_site_changes();
+                core.complete_construction_site(idx);
+                placed += 1;
+            }
+        }
+        if placed == before {
+            break;
+        }
+    }
+    core.adopt_pending_cell_lots();
+    (placed, passes)
+}
+
 /// [`place_on_free_parcel`], or with `joined` on the plot growth gives `asset` at the free
 /// parcel `key` (`free_land_plot`, `docs/parcels.md` section 19.21): that parcel when the
 /// asset's need fits it at its frontage, else the joined plot of section 10 that the picking
