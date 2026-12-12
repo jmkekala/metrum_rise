@@ -7,8 +7,8 @@
 use super::*;
 use crate::simulation::parcels::check::check_parcels;
 use crate::simulation::parcels::fixtures::{
-    RawBlock, TestBlock, TestProfile, expected, generated_key, stored_results, test_block,
-    test_blocks,
+    RECORDED_INDUSTRY, RawBlock, TestBlock, TestProfile, expected, generated_key, stored_results,
+    test_block, test_blocks,
 };
 use crate::simulation::parcels::generate::{
     Rng, built_still_inside, edit_block, generated_block, pick_built,
@@ -599,7 +599,7 @@ pub(crate) fn slab_report(block: &Block, parcels: &[Parcel]) -> slab_check::Slab
 #[test]
 fn a_parcel_moved_onto_its_neighbour_is_caught_by_both_checks() {
     let block = test_block("297_025_0035").block().expect("a valid block");
-    let profile = Profile::INDUSTRY;
+    let profile = RECORDED_INDUSTRY;
     let mut parcels = box_split(&block, &profile);
     assert!(parcels.len() >= 2);
     assert_eq!(both_checks(&block, &profile, &parcels), Ok(()));
@@ -619,7 +619,7 @@ fn a_parcel_moved_onto_its_neighbour_is_caught_by_both_checks() {
 #[test]
 fn a_parcel_pushed_out_of_the_land_is_caught_by_both_checks() {
     let block = test_block("297_025_0035").block().expect("a valid block");
-    let profile = Profile::INDUSTRY;
+    let profile = RECORDED_INDUSTRY;
     let mut parcels = box_split(&block, &profile);
     // the first parcel is pushed 3 m to the west: it starts at the block's smallest vertex, so
     // it now reaches out of the land

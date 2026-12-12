@@ -19137,6 +19137,17 @@ standing land to its lot's width and are not cut by the game):
    of a former parcel and passes the parcel test is one parcel? **Recommended: yes**, measured
    first in round 2; without it houses keep today's whole parcels.
 
+**The user's answers (2026-12-12):** "as recommended", and one sentence more: "the asphalt yard
+should cover the whole parcel of commercial/industrial parcel". So:
+
+1. *The industry grain:* yes, sized for the largest factory. Built in round UN2 (below).
+2. *The rest too narrow to be a parcel:* it stays with its building (option A). No cut at
+   landings only.
+3. *Depth:* the yard keeps the whole depth, and the paved yard of a shop or a factory covers the
+   whole land the building holds. Round UN5 is not built; the paving is round YD1's, in the plot
+   recipes (section 21), not in the cut.
+4. *The strips' regions:* yes, the amendment of 9.1 step 5, in round UN3.
+
 **Build plan** (each round bounded; from-nothing equality after every step, the debug suite,
 the record's diff for review and the timed rows are bars of every round).
 
@@ -19145,7 +19156,7 @@ the record's diff for review and the timed rows are bars of every round).
 | UN2 | The industry grain (question 1): one value, the industry pins and records moved and listed, the three towns' `land` tables as the acceptance (the experiment's table above, to the count) | Industry parcels a factory fits; factories side by side with small yards beside them; fewer empty industry parcels | Excess along the street of factories at most 15 % on the three grown towns; joins at most 2 of 21; no land in no parcel after a single release (the record); the scan's factories row no worse | half a day |
 | UN3 | Rule 1 widened: the lot for every class on one parcel (houses, row houses, authored sites), with the early test of point 10; the strips' region amendment if question 4 allows | A wide corner house parcel holds two houses; nothing else moves | Land in no parcel after a single release 0 on every set and land use; the houses' digests moved only where a lot is cut, each listed; the level-change count of point 9; the scan rows within 10 % | one day |
 | UN4 | The join trimmed (point 2): the lot function on a join's polygon, the trial over its leaves, release in every order back to the free cut | The last large factory lands and the row houses' joins give back what is a parcel | P28-1's tests over joins of two and three; rests lost 0, others moved 0 after the trial on the record's sets; same hour on 1 and 8 workers | one day |
-| UN5 (only if question 3 says so) | The yard kept to the need's depth, in the recipes | Shallower paved yards, plain ground behind | The recipes' pins moved and listed; stills side by side for the user | one day |
+| ~~UN5 (only if question 3 says so)~~ | ~~The yard kept to the need's depth, in the recipes~~ Not built: the user's answer to question 3 keeps the whole depth; the paving over the whole land is round YD1's | ~~Shallower paved yards, plain ground behind~~ | ~~The recipes' pins moved and listed; stills side by side for the user~~ | ~~one day~~ |
 
 **Risks.** The grain moves every pin and record of industry and changes how zoned industry land
 looks; it was measured on three small towns of one pack, flat or gently sloped, and at the
@@ -19165,6 +19176,90 @@ need, and a second `grow_full` places nothing); the record `the_landing_cut_on_t
 it stands. No release build and no timed run: the round changes no rule and no path of the
 game. The experiments of points 7 and 8 changed two grain values in a local tree and were taken
 out again; their numbers are for the pick, not a record of a build.
+
+**As built: round UN2 (2026-12-12).** Question 1's answer: `Profile::INDUSTRY` keeps its
+21.1 x 27.5 m rectangle and its grain becomes 8,000 m2 (was 2,000 m2). One value: no setting, no
+value per pack. The rule, in the constant's comment: twice the widest factory need along the
+street times the depth of open land (60.5 m), rounded up to whole 500 m2. The widest need of the
+shipped pack and of the user's pack is the food processing factory's, 65.17 m (the machinery
+factory 55.46 m): 2 x 65.17 x 60.5 = 7,886 m2. Twice, because the box split keeps a piece of at
+most the grain and cuts a larger one in two, so open land ends in parcels of half the grain to
+the whole of it; half the grain at that depth is the widest factory's frontage. A factory then
+lands on one parcel and its lot (20.28) gives the rest back. A hashed cut off the middle can still
+leave a narrower parcel (free industry frontage after: least 28 to 40 m on the record's sets), and
+a pack with a wider factory gets joined plots, as every factory did before. The rectangle stays:
+it is the least frontage of a parcel and the least frontage a lot's rest keeps (20.28 rule 4).
+Nothing else changes: no rule of placement, no other land use's profile, no save format change.
+At load a save's free industry land is cut again at the new grain (the free cut is derived from
+the blocks and the profile); standing factories keep their land, joins included, until they
+are bulldozed.
+
+*Acceptance on the three towns grown to full* (`grow_full`, then `query SAVE land`; the same
+saves and asset copies as round UN1, a debug build of the round's tree, "before" its parent):
+
+| Town | Factories | One parcel / lot / join | Excess along the street | Land over need | Free industry parcels left |
+|---|---|---|---|---|---|
+| 2026-12-12 | 5 -> 7 | 1/0/4 -> 2/5/0 | 89 m (23 %) -> 37 m (8 %) | 1.59 -> 1.38 | 3 (94 m) -> 1 (45 m) |
+| 2026-12-11 noon | 5 -> 7 | 1/0/4 -> 2/5/0 | 165 m (36 %) -> 32 m (8 %) | 1.90 -> 1.36 | 0 -> 1 (31 m) |
+| 2026-12-11 morning | 7 -> 7 | 2/0/5 -> 4/2/1 | 193 m (32 %) -> 112 m (21 %) | 2.20 -> 2.07 | 12 (605 m) -> 6 (608 m) |
+| All three | 17 -> 21 | joins 13 -> 1 | 446 m (31 %) -> 181 m (13 %) | 1.93 -> 1.62 | 15 -> 8 |
+
+Bars: excess along the street at most 15 % (13 %, met); at most 2 factories on joins (1, met:
+the morning town's corner factory on a join of three, 139 m for its 56 m, round UN4's); factories
+standing no lower on each town (met). Houses, row houses and shops: the same rows before and
+after; on the two towns that place more factories, only the building index and the built
+parcel's id of the rows shift (the factories land earlier). The free parcels left hold nothing by
+`query SAVE lots`: the smallest pieces between factories, or slope and site refusals on the
+morning town.
+
+*The record* (`zoned_blocks_record`, before and after): the grid, Kuopio and the city sets
+equal. On the two sets with industry blocks the blocks, the built parcels (23) and the lines are
+equal, and every changed free row is an industry parcel (12 -> 5 and 21 -> 11 parcels, the same
+area); the land in no parcel differs only by slivers under 1 m2 in industry blocks, fewer of them.
+Land in no parcel after a single release (`PARCEL-28`'s record): 0 on every set, before and after;
+industry parcels 58 -> 24 (the town), 216 -> 88 (the bends town), 10,810 -> 3,989 (the benchmark
+city), with landings on lots 22, 61 and 3,192 of them.
+
+*Counts instead of timing* (the scan's `ScanCounts`, summed over the hours of growth until the
+industry is full; the new ignored record `industry_hour_record`): the 2026-12-12 town 4 h,
+31 parcels and 62 trials, 6 joined, 5 placed -> 3 h, 9 parcels and 18 trials, 6 posed on lots,
+7 placed, 3 lots cut; the two record towns 40 and 156 trials -> 20 and 42. The benchmark city's
+record path: free industry parcels scanned 2,247 -> 1,389, assets tried and lots asked 4,494 ->
+2,778, posed on a lot 31 -> 545, candidates 328 -> 384.
+
+*Moved pins, each with its cause.* The industry grain changed every one; none changed a rule:
+the shipped profile's pin; the kernel's recorded prototype fixtures keep the 2,000 m2 profile as
+`RECORDED_INDUSTRY` (the kernel tests hand the kernel a profile themselves); the corner test's
+later cut (7, 5) -> (2, 1); the review's fixes C (the hole cut's two parcels behind are gone with
+the industry parcels), D (free 15 -> 7) and G (sixteen slanted sides -> ten, cause not read); the
+painted town's fingerprints (the take's cost products, the yard props, the garden trees, the
+garden tier); the next-plot walk, the lot query's and the pointer's "why it stays empty" (in Rust and in
+the Godot test `parcel_paint_notice`) shown on row houses (factories no longer need joined plots
+or leave parcels nothing takes there); the joined factory of `parcel_cases` now
+stands alone; the save case grows half a day (its town queues no spawn on free land after its
+first day); the garden tier's street removal waits, within the day, until the family on its
+way in to one of the street's houses has landed (see below). New: two of the largest factory (and of the machinery factory) side by
+side on lots, the second on the first's rest, released in either order back to the free cut.
+
+*Found, not changed:* a road's take that removes a home a family is on its way in to makes that
+family a household (`ECON-29`), and the take's undo then refuses as a changed city (its journals'
+household count). A single bulldoze of such a home refuses the same way. The painted town showed
+it after the grain moved its timing.
+
+*Open:* whether the grain should come from `profiles_from_assets` (the widest factory of the
+packs in play) rather than one value; whether the rectangle should be the smallest factory's
+need.
+
+*Checks of round UN2* (fresh, a debug build of the round's tree): `cargo test --lib` 4,359
+passed, 0 failed, 379 ignored; `cargo check --all-targets` with no warning; `cargo clippy
+--all-targets` the same 14 warnings as before the round, none in its files; `cargo doc --no-deps`
+with no `missing_docs`; the Godot tests `paint_tool`, `parcel_paint_palette`,
+`parcel_paint_rest`, `parcel_zoning_face`, `zoning_cells_tool`, `parcel_paint_notice`,
+`parcel_draw_test`, `growth_meter` and `yard_props` pass with no script error, each headless in a
+throwaway profile
+(`parcel_draw_test` in gamescope's headless backend). No release build and no timed run: the
+counts above stand in for timing. The towns' and the records' numbers are from the test
+profile's debug builds of the round's tree and of its parent.
 
 ## 21. Generated plots (`PARCEL-13`)
 

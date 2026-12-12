@@ -824,6 +824,7 @@ fn a_tight_turns_sides_do_not_depend_on_the_order_of_roads_or_chains() {
 fn an_edit_away_from_a_tight_turn_keeps_its_sides_and_parcels() {
     use super::super::super::types::Profile;
     use super::super::split_road_block;
+    use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
     let before = kinked(27.98, false, false).blocks();
     let after = kinked(27.98, true, false).blocks();
     assert_eq!(causes(&after), []);
@@ -831,7 +832,7 @@ fn an_edit_away_from_a_tight_turn_keeps_its_sides_and_parcels() {
     assert_eq!((was.len(), is.len()), (1, 1));
     assert_eq!(south_sides(is[0]), south_sides(was[0]));
     assert_eq!(is[0], was[0]);
-    for profile in [Profile::HOUSES, Profile::INDUSTRY] {
+    for profile in [Profile::HOUSES, RECORDED_INDUSTRY] {
         assert_eq!(
             split_road_block(is[0], &profile),
             split_road_block(was[0], &profile)

@@ -18,6 +18,8 @@ pub(crate) use parcel_slot::tests as parcel_slot_tests;
 pub(crate) use parcel_slot::plot_tests::{check_generated_plot, street_line_of};
 #[cfg(test)]
 pub(crate) use parcel_slot::shop_tests::junction_tally;
+#[cfg(test)]
+pub(crate) use parcel_slot::ScanCounts;
 // The row houses' registry and checks (round P13r2), for the core's scenarios.
 #[cfg(test)]
 pub(crate) use parcel_slot::row_tests::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};

@@ -1290,3 +1290,96 @@ fn press_copy_record() {
         );
     }
 }
+
+// Round UN2's record (`PARCEL-42`, `docs/parcels.md` 20.33, "As built: round UN2"), by counts,
+// no timing: on each of the user's towns (`U1_TOWNS` NAME=SAVE=MODS pairs) with every building
+// removed, growth's industrial scan hour after hour as the zone slot asks it, its candidates
+// executed in order, until an hour places nothing: per hour the industry candidates offered,
+// the free parcels scanned, the assets tried and poses placed, the lots asked and posed on a
+// lot, the joined plots walked; and the factories placed and the lots cut. Run by hand:
+// `U1_TOWNS=... $TEST_BINARY --ignored --exact
+// nodes::sim::game_cli::tests::zoned_record::industry_hour_record --nocapture`.
+#[test]
+#[ignore = "round UN2's record: U1_TOWNS NAME=SAVE=MODS pairs (;)"]
+fn industry_hour_record() {
+    use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, ScanCounts};
+    use crate::simulation::zoning::ZoneType;
+    let out = super::scratch("industry_hour");
+    for town in std::env::var("U1_TOWNS")
+        .unwrap_or_default()
+        .split(';')
+        .filter(|t| !t.is_empty())
+    {
+        let [name, save, mods] =
+            <[&str; 3]>::try_from(town.split('=').collect::<Vec<_>>()).expect("NAME=SAVE=MODS");
+        let (entries, _) = load_packs(&[mods.to_string()], &out).unwrap();
+        let mut core = query::load_save(Path::new(save), &entries).unwrap();
+        // the stage's `free_lots`
+        while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
+            assert!(core.bulldoze_building(last), "building {last} bulldozes");
+        }
+        core.prepare_cell_lots_internal();
+        core.build_snapshot();
+        let mut hours = Vec::new();
+        for _ in 0..16 {
+            core.adopt_pending_cell_lots();
+            let catalog = core.demand.shared_runtime_catalog();
+            let assets =
+                (core.allocator).collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+            ScanCounts::start();
+            let found = core.allocator.collect_demand_spawn_candidates_from_assets(
+                &core.zoning,
+                &core.region_graph,
+                &catalog,
+                &[],
+                BuildingSiteEnvironment {
+                    road_surface: &core.transit_network.roadbed,
+                    terrain: &core.heightmap,
+                    parcels: Some(&core.parcels),
+                },
+                &assets,
+                Some(ZoneType::Industrial),
+            );
+            let counts = ScanCounts::stop();
+            let lots = core.parcels.land_counters().lots;
+            let mut placed = 0;
+            for candidate in &found.industrial {
+                core.adopt_pending_cell_lots();
+                let result = core.allocator.execute_parcel_spawn(
+                    &mut core.parcels,
+                    &candidate.action,
+                    Some(candidate.action.parcel_id.raw()),
+                    &core.zoning,
+                    &core.region_graph,
+                    &core.transit_network.roadbed,
+                    &core.heightmap,
+                    core.demand.runtime_catalog(),
+                    core.demand.runtime_tuning(),
+                );
+                if let Ok(idx) = result {
+                    core.rebuild_building_entrances_internal();
+                    core.prepare_site_queries();
+                    core.publish_pending_building_site_changes();
+                    core.complete_construction_site(idx);
+                    placed += 1;
+                }
+            }
+            let cut = core.parcels.land_counters().lots - lots;
+            hours.push(format!(
+                "[offered {}, parcels {}, assets {}, poses {}, lots asked {} (posed {}), joined {}; placed {placed}, lots cut {cut}]",
+                found.industrial.len(),
+                counts.parcels,
+                counts.assets,
+                counts.poses,
+                counts.lots,
+                counts.on_lots,
+                counts.joined,
+            ));
+            if placed == 0 {
+                break;
+            }
+        }
+        core.adopt_pending_cell_lots();
+        eprintln!("UN2_HOURS {name}: {} hours: {}", hours.len(), hours.join(" "));
+    }
+}

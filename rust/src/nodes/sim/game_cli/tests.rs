@@ -691,21 +691,23 @@ fn a_scene_builds_a_row_house_on_a_joined_plot() {
 // and whose parcel names no plot of the block's order (`noplot`) carries the refusing step with
 // what the parcel offers below the want and the block's pick; and the summary lists every joined
 // plot of the block with its verdict, the picked one among them. Since round NP2 each plot of
-// the order is named by a parcel of its own, so the street is short: three parcels, two plots
-// for the food processing factory.
+// the order is named by a parcel of its own, so the street is short. Since round UN2
+// (`PARCEL-42`) the industry grain is sized for the largest factory, so every industry parcel
+// of this street holds a factory alone; the street is zoned for row houses, which take joined
+// plots of the houses' parcels: the row house's refused parcel and its block's pick.
 #[test]
 fn the_lot_query_says_why_a_free_parcel_is_refused() {
     let dir = scratch("causes");
     let spec = SceneSpec::parse(
         r#"{"v": 1, "streets": [{"points": [[-70, 0], [70, 0]]}], "packs": ["test:setback"],
-        "ops": [{"op": "zone", "value": "industrial_low", "block": [-30, 40]}]}"#,
+        "ops": [{"op": "zone", "value": "residential_medium", "block": [-30, 40]}]}"#,
     )
     .unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
     let mut built = build(&spec, &dir, &entries).unwrap();
     let (rows, summary) = query::run(&mut built.core, &built.clock, "lots", false, None).unwrap();
-    let factory = "kuopio-test:building.industrial.food_processing_factory_1";
-    let rows: Vec<_> = rows.iter().filter(|r| r["asset"] == factory).collect();
+    let row_house = "kuopio-test:building.residential.rowhouse_1";
+    let rows: Vec<_> = rows.iter().filter(|r| r["asset"] == row_house).collect();
     assert!(!rows.is_empty(), "{summary}");
     for row in &rows {
         assert_eq!(row["parcels"][0], row["lot"], "{row}");
@@ -714,12 +716,12 @@ fn the_lot_query_says_why_a_free_parcel_is_refused() {
     let refused = rows.iter().find(|r| r["verdict"] == "noplot").expect("a parcel too small alone");
     let (cause, fit) = (&refused["cause"], &refused["cause"]["fit"]);
     assert!(cause["step"].as_str().is_some_and(|s| s.starts_with("alone_")), "{refused}");
-    // the factory's plot is generated: the parcel alone fails its fit along one street
+    // the row house's plot is generated: the parcel alone fails its fit along one street
     assert!(fit["street_widest_mm"].as_i64() < cause["want_mm"][0].as_i64(), "{refused}");
     assert!(fit["area_m2"].as_f64() > Some(0.0) && fit["runs"].is_array(), "{refused}");
     let joins = summary["joins"].as_array().unwrap();
     let picked = (joins.iter())
-        .find(|j| j["asset"] == factory && j["picked"] == true)
+        .find(|j| j["asset"] == row_house && j["picked"] == true)
         .expect("the block's picked joined plot");
     assert!(picked["parcels"].as_array().is_some_and(|p| p.len() > 1), "{picked}");
     assert_eq!(picked["fits"], true, "{picked}");

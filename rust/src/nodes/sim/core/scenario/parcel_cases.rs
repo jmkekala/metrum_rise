@@ -233,10 +233,11 @@ fn a_painted_town_grows_on_parcels_of_every_land_use() {
         core.allocator.buildings.len(),
         "{summary}"
     );
-    // the row houses and the factories stand on joined plots where no parcel of their land holds
-    // them alone: a row house's need fits no parcel of the houses' cut, and one industry parcel
-    // in nine holds a factory (section 5.2); a block cut by another land use's majority may hold
-    // either alone
+    // the row houses stand on joined plots where no parcel of their land holds them alone: a row
+    // house's need fits no parcel of the houses' cut; a block cut by another land use's majority
+    // may hold one alone. Round UN2 (`PARCEL-42`): the industry grain is sized for the largest
+    // factory, so the factories stand on one parcel or a lot of it (they stood on joined plots,
+    // one industry parcel in nine holding a factory alone)
     let mut kinds: BTreeMap<(bool, bool), usize> = BTreeMap::new();
     for b in &on_parcels {
         let row = b.asset_id == ROW || b.asset_id == ROW_2;
@@ -279,7 +280,7 @@ fn a_painted_town_grows_on_parcels_of_every_land_use() {
         "{summary}"
     );
     assert!(
-        kinds.get(&(false, true)).is_some_and(|&n| n > 0),
+        kinds.get(&(false, false)).is_some_and(|&n| n > 0),
         "{summary}"
     );
     // no two built parcels share area; each building's land is its built parcel

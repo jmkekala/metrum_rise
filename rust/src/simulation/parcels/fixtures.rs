@@ -147,6 +147,12 @@ impl TestBlock {
     }
 }
 
+/// The industry profile the prototype's results were recorded with: 21.1 x 27.5 m, grain
+/// 2,000 m2, the shipped value until round UN2 (`PARCEL-42`, `docs/parcels.md` 20.33) sized the
+/// game's industry grain for the largest factory. The kernel's tests that hand a profile to the
+/// kernel themselves keep it: the kernel did not change, and the prototype's hashes are its.
+pub const RECORDED_INDUSTRY: Profile = Profile::box_split(13, 21_100, 27_500, 2_000_000_000);
+
 /// The four profiles the prototype's results are recorded for, in the files' column order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestProfile {
@@ -154,7 +160,7 @@ pub enum TestProfile {
     Houses,
     /// [`Profile::CITY`], box split.
     City,
-    /// [`Profile::INDUSTRY`], box split.
+    /// [`RECORDED_INDUSTRY`], box split.
     Industry,
     /// [`Profile::SHOPS`], box split.
     Shops,
@@ -174,7 +180,7 @@ impl TestProfile {
         match self {
             TestProfile::Houses => Profile::HOUSES,
             TestProfile::City => Profile::CITY,
-            TestProfile::Industry => Profile::INDUSTRY,
+            TestProfile::Industry => RECORDED_INDUSTRY,
             TestProfile::Shops => Profile::SHOPS,
         }
     }

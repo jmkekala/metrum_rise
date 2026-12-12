@@ -4,10 +4,13 @@
 //! whose block's first joined plot the site solve refuses walks the block's order of plots and
 //! stands on the next one, through the scan, the landing and the lot query alike; a block whose
 //! every plot is refused gives nothing and places no plot twice a scan. The refusals are a
-//! test's ground (`refuse_sites_at`): a site solve centred on a point refuses.
+//! test's ground (`refuse_sites_at`): a site solve centred on a point refuses. Since round UN2
+//! (`PARCEL-42`, `docs/parcels.md` 20.33) the industry grain is sized for the largest factory and
+//! the painted town's factories stand on one parcel, so the walk is shown with the row house,
+//! which still takes joined plots of the houses' parcels (the rule is the same for every need).
 
 use super::growth_tests::{execute, scan};
-use super::tests::{FOOD, MACHINERY, install_stock, painted_town};
+use super::tests::{ROW, install_stock, painted_town};
 use super::{joined_request, parcel_need, parcel_pose, plot_of};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandId, LandKind};
@@ -18,7 +21,7 @@ use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::rect::RectScratch;
 use godot::prelude::Vector2;
 
-const LAND: LandUse = LandUse::IndustrialLow;
+const LAND: LandUse = LandUse::ResidentialMedium;
 
 // One plot of a factory's order in a block as the landing reads it now: its parcels by key, its
 // name's key, the first rung's pose centre, and whether the slot resolves on it.
@@ -83,9 +86,9 @@ fn order_of(core: &SimCore, asset: &str, block: u64) -> Vec<Ordered> {
 // where `a` is the first plot with a name that stands and `b` the next one with a name that
 // stands at another centre.
 fn case_of(core: &SimCore) -> (u64, &'static str, Vec<Ordered>, usize, usize) {
-    for (x, z) in [(-100.0, 0.0), (0.0, 0.0)] {
+    for (x, z) in [(0.0, -100.0)] {
         let block = block_at(core, x, z);
-        for asset in [MACHINERY, FOOD] {
+        for asset in [ROW] {
             let order = order_of(core, asset, block);
             let standing = |o: &Ordered| o.name.is_some() && o.stands;
             let Some(a) = order.iter().position(standing) else {
@@ -98,7 +101,7 @@ fn case_of(core: &SimCore) -> (u64, &'static str, Vec<Ordered>, usize, usize) {
             }
         }
     }
-    panic!("no industrial block of the painted town has two standing joined plots");
+    panic!("no row-house block of the painted town has two standing joined plots");
 }
 
 // The free parcels' keys of the block `block`, in the cut's order.
@@ -111,7 +114,7 @@ fn free_keys(core: &SimCore, block: u64) -> Vec<u64> {
 // The scan's candidates of `asset` on free land, by land key.
 fn offered(core: &mut SimCore, asset: &str) -> Vec<u64> {
     let found = scan(core);
-    let mut lands: Vec<u64> = (found.industrial.iter())
+    let mut lands: Vec<u64> = (found.residential.iter())
         .filter(|c| c.action.asset_id == asset)
         .filter_map(|c| match c.action.parcel_id.kind() {
             LandKind::Free(key) => Some(key),
@@ -207,19 +210,19 @@ fn a_refused_pick_passes_the_factory_to_the_next_joined_plot() {
     );
 }
 
-// A town of one industrial block (the painted town's grid, its block at (0, 0)): every joined
-// plot's work of a scan is that block's.
+// A town of one row-house block (the painted town's grid, its row-house block at (0, -100)):
+// every joined plot's work of a scan is that block's.
 fn one_block_town() -> (SimCore, u64) {
     let mut core = grid_city();
     install_stock(&mut core);
-    fill(&mut core, LineValue::Land(LAND), 0.0, 0.0);
+    fill(&mut core, LineValue::Land(LAND), 0.0, -100.0);
     core.adopt_pending_cell_lots();
-    let block = block_at(&core, 0.0, 0.0);
+    let block = block_at(&core, 0.0, -100.0);
     (core, block)
 }
 
-/// Every plot refused: the block offers neither factory, each plot of both orders is placed
-/// once a scan and solved once for its factory, and the next hour on the same land solves
+/// Every plot refused: the block offers no row house (factories before round UN2), each plot of
+/// its order is placed once a scan and solved once, and the next hour on the same land solves
 /// none again (the shared cache keeps the refusals).
 #[test]
 fn a_block_whose_every_plot_is_refused_gives_nothing_and_asks_no_plot_twice() {
@@ -227,7 +230,7 @@ fn a_block_whose_every_plot_is_refused_gives_nothing_and_asks_no_plot_twice() {
     let (mut core, block) = one_block_town();
     let mut plots = 0;
     let mut named = 0;
-    for asset in [MACHINERY, FOOD] {
+    for asset in [ROW] {
         let order = order_of(&core, asset, block);
         assert!(
             order.iter().any(|o| o.stands),
@@ -243,7 +246,7 @@ fn a_block_whose_every_plot_is_refused_gives_nothing_and_asks_no_plot_twice() {
     }
     let solves = core.allocator.site_feasibility_solve_count();
     ScanCounts::start();
-    let first = (offered(&mut core, MACHINERY), offered(&mut core, FOOD));
+    let first = (offered(&mut core, ROW), offered(&mut core, ROW));
     let counts = ScanCounts::stop();
     assert_eq!(first, (Vec::new(), Vec::new()));
     // `offered` scans twice: each scan places every plot of both orders once
@@ -254,7 +257,7 @@ fn a_block_whose_every_plot_is_refused_gives_nothing_and_asks_no_plot_twice() {
         "{solved} solves for {named} plots with a pose"
     );
     let again = core.allocator.site_feasibility_solve_count();
-    assert_eq!(offered(&mut core, FOOD), Vec::<u64>::new());
+    assert_eq!(offered(&mut core, ROW), Vec::<u64>::new());
     assert_eq!(
         core.allocator.site_feasibility_solve_count(),
         again,
@@ -276,7 +279,7 @@ fn the_next_plot_is_the_same_on_any_worker_count() {
             core.allocator
                 .refuse_sites_at(before[a].centre.expect("a pose"));
             let found = scan(&mut core);
-            let candidates: Vec<(u64, String)> = (found.industrial.iter())
+            let candidates: Vec<(u64, String)> = (found.residential.iter())
                 .map(|c| (c.action.parcel_id.raw(), c.action.asset_id.clone()))
                 .collect();
             let name = before[b].name.expect("a name");

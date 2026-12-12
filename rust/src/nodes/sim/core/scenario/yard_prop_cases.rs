@@ -490,9 +490,12 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // were `0x9ebe_0a32_8cf7_a3a5` and `0x3b5d_dc7b_3979_742d`); the hillside's does not move.
 // Round BG2 (`PARCEL-39`, 20.32) recorded the hillside's again: its block's corner houses face
 // their longer frontage (it was `0x815c_8642_c1f6_3a46`); the painted town's do not move.
+// Round UN2 (`PARCEL-42`) recorded the painted town's again: the industry grain is sized for the
+// largest factory, so its factories stand on lots of larger parcels and the town grows otherwise
+// (they were `0xf7bd_3a40_939b_cdf9` and `0x1f0f_cde1_ee22_4267`); the hillside's does not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
-    0xf7bd_3a40_939b_cdf9,
-    0x1f0f_cde1_ee22_4267,
+    0x1cf3_1e50_4a12_a533,
+    0x1c7a_f942_e0fe_f1b9,
     0xe072_8a15_349c_86d0,
 ];
 

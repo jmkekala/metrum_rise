@@ -307,5 +307,8 @@ fn the_towns_gardens_are_those_of_the_branch_point() {
 
 // The fingerprint of `the_towns_gardens_are_those_of_the_branch_point`'s large trees at `cac21cb91`,
 // recorded again by round U2b (`PARCEL-39`, 20.32: the town's zoned land is the book's blocks of
-// open land, so its houses stand on parcels cut otherwise; it was `0x6686_b68a_0e7e_5b4f`).
-const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x51b4_53b3_6c21_2e3a;
+// open land, so its houses stand on parcels cut otherwise; it was `0x6686_b68a_0e7e_5b4f`), and
+// by round UN2 (`PARCEL-42`: the industry grain is sized for the largest factory, so the town's
+// factories stand on lots of larger parcels and it grows otherwise; it was
+// `0x51b4_53b3_6c21_2e3a`).
+const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x181f_ec03_3526_f715;

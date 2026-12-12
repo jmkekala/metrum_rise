@@ -9,7 +9,7 @@ use super::*;
 use crate::simulation::parcels::blocks::{OVERLAY_SHIFT_BOUND_UM, RoadBlocks};
 use crate::simulation::parcels::book::free_parcel_key;
 use crate::simulation::parcels::check::frontage_flags;
-use crate::simulation::parcels::fixtures::{RawBlock, generated_key};
+use crate::simulation::parcels::fixtures::{RECORDED_INDUSTRY, RawBlock, generated_key};
 use crate::simulation::parcels::generate::{Rng, generated_block};
 use crate::simulation::parcels::geom::{dot, len2, sub};
 use crate::simulation::parcels::types::BuiltParcel;
@@ -897,8 +897,8 @@ fn the_reach_rule_with_a_third_built() {
                         return ([0; 5], key);
                     };
                     let with = with_a_third_built(block, &first);
-                    let given = split_blocks(&with, &Profile::INDUSTRY);
-                    let without = split_blocks(block, &Profile::INDUSTRY);
+                    let given = split_blocks(&with, &RECORDED_INDUSTRY);
+                    let without = split_blocks(block, &RECORDED_INDUSTRY);
                     let whole = |g: &[Block], b: &RoadBlock| {
                         g.len() == 1 && g[0].outline() == Block::new(&b.input).unwrap().outline()
                     };
@@ -981,7 +981,7 @@ fn the_pinned_blocks_with_a_third_built() {
     let with = houses(holed);
     // since round S1 (fix E) the hole is thinner than industry's building depth: land of the
     // root, one root holding every built parcel whole
-    let given = split_blocks(&with, &Profile::INDUSTRY);
+    let given = split_blocks(&with, &RECORDED_INDUSTRY);
     assert_eq!(given.len(), 1);
     for g in &given {
         assert!(g.built().iter().all(|b| inside_land(g.outline(), &b.polygon)));
@@ -1028,13 +1028,12 @@ fn the_mended_roots_give_parcels() {
 #[test]
 fn two_test_blocks_are_given_whole_with_a_third_built() {
     use crate::simulation::parcels::blocks::split_blocks;
-    use crate::simulation::parcels::types::Profile;
     let blocks = test_blocks();
     for key in [0x8557_aaee_4b18_1fb3, 0x8c01_c0b3_091e_7234] {
         let block = blocks.iter().find(|b| b.input.key == key).unwrap();
         let houses = zoning_by(block, |_, l| vec![(0, l, 0)]);
         let with = with_a_third_built(block, &cut_block(block, &houses).unwrap());
-        let given = split_blocks(&with, &Profile::INDUSTRY);
+        let given = split_blocks(&with, &RECORDED_INDUSTRY);
         let whole = Block::new(&with.input).unwrap();
         assert_eq!(given.len(), 1, "{key:016x}");
         assert_ne!(given[0].outline(), whole.outline(), "{key:016x}");
