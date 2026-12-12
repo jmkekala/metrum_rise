@@ -318,7 +318,8 @@ impl BuildingAllocator {
             saved,
         } = slot;
         let id = book.add_built_site(record, saved);
-        self.place_on_built(id, placement, key, catalog, tuning)
+        let land = book.built().get(id).map(|r| r.polygon.clone());
+        self.place_on_built(id, land.as_deref(), placement, key, catalog, tuning)
     }
 
     /// Places a slot resolved on the lot `plot` (`docs/parcels.md` section 20.28) as
@@ -341,14 +342,17 @@ impl BuildingAllocator {
             saved,
         } = slot;
         let id = book.add_built_lot(record, saved, plot)?;
-        Some(self.place_on_built(id, placement, key, catalog, tuning))
+        let land = book.built().get(id).map(|r| r.polygon.clone());
+        Some(self.place_on_built(id, land.as_deref(), placement, key, catalog, tuning))
     }
 
-    // The building of `placement` on the built parcel `id` just recorded, its applicant stream
-    // seeded with `key`: the allocator's own placement.
+    // The building of `placement` on the built parcel `id` just recorded, whose land is `land`
+    // (the book's polygon), its applicant stream seeded with `key`: the allocator's own
+    // placement.
     fn place_on_built(
         &mut self,
         id: u64,
+        land: Option<&[crate::simulation::parcels::types::Point]>,
         mut placement: ResolvedPlacement,
         key: u64,
         catalog: &RuntimeEconomyCatalog,
@@ -356,8 +360,8 @@ impl BuildingAllocator {
     ) -> usize {
         placement.parcel_id = LandId::built(id);
         let building_idx = self.place_building_instance(placement, Some(key), catalog, tuning);
-        self.parcel_buildings
-            .insert(id, self.building_handles.handle(building_idx));
+        let handle = self.building_handles.handle(building_idx);
+        self.index_built_land(id, handle, land.unwrap_or_default());
         building_idx
     }
 

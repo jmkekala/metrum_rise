@@ -514,7 +514,7 @@ pub(super) fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
 }
 
 // Bulldozes the building of `handle` and publishes the removal.
-fn remove(core: &mut SimCore, handle: u64) {
+pub(super) fn remove(core: &mut SimCore, handle: u64) {
     let index = (0..core.allocator.buildings.len())
         .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
         .expect("standing");
@@ -1122,7 +1122,7 @@ fn an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap() {
 
 // A blank world with one street along x from -80 to 80 m, its north side zoned by two frontage
 // lines 12 m off the centreline: houses from -75 to 0 m, shops from 0 to 75 m.
-fn mixed_street() -> SimCore {
+pub(super) fn mixed_street() -> SimCore {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world, plane};
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
@@ -1148,7 +1148,7 @@ fn mixed_street() -> SimCore {
 
 // On `mixed_street`, the shop parcel nearest the houses' land that takes the kiosk and the house
 // parcel nearest the shops' land that takes the house: a point inside each.
-fn across_the_seam(core: &SimCore) -> [[f64; 2]; 2] {
+pub(super) fn across_the_seam(core: &SimCore) -> [[f64; 2]; 2] {
     use crate::simulation::buildings::allocator::parcel_slot_tests::KIOSK;
     use crate::simulation::parcels::land_use::LandUse;
     let block = crate::simulation::parcels::book::tests::block_at(core, 0.0, 30.0);

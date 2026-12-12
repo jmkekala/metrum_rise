@@ -27,8 +27,8 @@ use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::nodes::sim::core::lot_fences::{FencedPlot, chunk_of};
 use crate::simulation::parcels::plot::BorderKind;
 use crate::simulation::parcels::plot::border::{
-    BorderLine, BorderScratch, Neighbour, STREET_INSET_MM, border_lines, border_stretches,
-    fence_stretches, frontage_of,
+    BorderLine, BorderScratch, BorderStretch, Neighbour, STREET_INSET_MM, border_lines,
+    border_stretches, fence_stretches, frontage_of,
 };
 use crate::simulation::parcels::plot::fence::{FenceNumbers, FencePlan, plan_fence as plan_fence_mm};
 use crate::simulation::parcels::types::Point;
@@ -141,20 +141,7 @@ pub(super) fn plan_fence(core: &mut SimCore, key: YardKey, relay: bool, layout: 
     let mut front = Vec::new();
     frontage_of(book, polygon, &mut front);
     let own = polygon_box(polygon);
-    let mut ids = Vec::new();
-    built.in_box(book.world(), own, &mut ids);
-    let neighbours: Vec<Neighbour<'_>> = (ids.iter())
-        .filter(|&&other| other != id)
-        .filter_map(|&other| {
-            let record = built.get(other)?;
-            let index = bordered_on(core, other)?;
-            boxes_touch(own, polygon_box(&record.polygon)).then_some(Neighbour {
-                id: other,
-                polygon: &record.polygon,
-                fenced: fence_family_of(core, index).is_some(),
-            })
-        })
-        .collect();
+    let neighbours = neighbours_of(core, id, polygon);
     let mut stretches = Vec::new();
     fence_stretches(
         polygon,
@@ -337,6 +324,50 @@ fn boxes_touch(a: [i64; 4], b: [i64; 4]) -> bool {
     a[0] <= b[2] + 2 && b[0] <= a[2] + 2 && a[1] <= b[3] + 2 && b[1] <= a[3] + 2
 }
 
+// The neighbours the border of the plot of the built parcel `id`, of `polygon`, reads: the
+// standing built parcels whose plots lay a border, found by the book's cell index, whose boxes
+// touch its own. `O(c log B + k)`.
+fn neighbours_of<'a>(core: &'a SimCore, id: u64, polygon: &[Point]) -> Vec<Neighbour<'a>> {
+    let book = &core.parcels;
+    let built = book.built();
+    let own = polygon_box(polygon);
+    let mut ids = Vec::new();
+    built.in_box(book.world(), own, &mut ids);
+    (ids.iter())
+        .filter(|&&other| other != id)
+        .filter_map(|&other| {
+            let record = built.get(other)?;
+            let index = bordered_on(core, other)?;
+            boxes_touch(own, polygon_box(&record.polygon)).then_some(Neighbour {
+                id: other,
+                polygon: &record.polygon,
+                fenced: fence_family_of(core, index).is_some(),
+            })
+        })
+        .collect()
+}
+
+/// The border the rule lays on the plot of the built parcel `id` as it stands (step 8), read
+/// for a shop's or factory's yard (round YD3, `docs/parcels.md` 21.36): its stretches into
+/// `out` (cleared), the fence's (`fence_stretches`) when the plot is fenced, else the hedge's
+/// (`border_stretches`), against the same neighbours as [`lay_border`]; and whether they are
+/// the fence. `None` (and `out` empty) when no plot that lays a border stands there. The
+/// stretches are the rule's, before the cut at the paving and the walls. `O(n k + s log s)`
+/// for its `n` edges and its neighbours' `k`, and the frontage's `O(b s n)`.
+pub(crate) fn border_of_plot(core: &SimCore, id: u64, out: &mut Vec<BorderStretch>) -> Option<bool> {
+    out.clear();
+    let index = bordered_on(core, id)?;
+    let book = &core.parcels;
+    let polygon = &book.built().get(id)?.polygon;
+    let mut front = Vec::new();
+    frontage_of(book, polygon, &mut front);
+    let neighbours = neighbours_of(core, id, polygon);
+    let fenced = fence_family_of(core, index).is_some();
+    let lay = if fenced { fence_stretches } else { border_stretches };
+    lay(polygon, &front, id, &neighbours, &mut BorderScratch::default(), out);
+    Some(fenced)
+}
+
 // The world rows of the border of the house on the built parcel of `key` (step 8): the
 // stretches of its polygon with the lower-id rule against its touching neighbours with
 // generated plots, the street rows first so the side rows join them, cut at the paving and the
@@ -355,21 +386,7 @@ fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
     let polygon = &built.get(id)?.polygon;
     let mut front = Vec::new();
     frontage_of(book, polygon, &mut front);
-    let own = polygon_box(polygon);
-    let mut ids = Vec::new();
-    built.in_box(book.world(), own, &mut ids);
-    let neighbours: Vec<Neighbour<'_>> = (ids.iter())
-        .filter(|&&other| other != id)
-        .filter_map(|&other| {
-            let record = built.get(other)?;
-            let index = bordered_on(core, other)?;
-            boxes_touch(own, polygon_box(&record.polygon)).then_some(Neighbour {
-                id: other,
-                polygon: &record.polygon,
-                fenced: fence_family_of(core, index).is_some(),
-            })
-        })
-        .collect();
+    let neighbours = neighbours_of(core, id, polygon);
     let mut stretches = Vec::new();
     // The lower-id rule: a neighbour with a generated plot of lower id keeps its stretch, built
     // first (ids only rise). Two plots placed before one publication (a shop set beside a shop

@@ -730,6 +730,9 @@ impl SimCore {
         if self.record_game_terrain_stroke(Box::new(heights)) {
             self.finish_game_terrain_dependents();
         }
+        // The yards over the changed ground (round YD2, marked by the payload bounds' base
+        // record), or over the ground a refused stroke's undo restored.
+        self.publish_pending_yards();
         true
     }
 

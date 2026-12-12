@@ -1038,7 +1038,7 @@ impl BuildingAllocator {
 
     /// The ground part of [`Self::record_building_site_change`]: parking's journal and
     /// [`Self::record_site_ramp_change`]'s outboxes. Returns the change's bounds.
-    fn record_site_ground_change(
+    pub(super) fn record_site_ground_change(
         &mut self,
         building_idx: usize,
         change: Option<SiteChange>,

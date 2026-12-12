@@ -144,6 +144,7 @@ mod tests {
             front_dir: Default::default(),
             corner_side: None,
             ramps: Default::default(),
+            yard: Default::default(),
             planting_world: Vec::new(),
             footprint_world: footprint,
             lot_footprint_world: lot,

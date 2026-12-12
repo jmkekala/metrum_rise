@@ -41,6 +41,7 @@ mod thread;
 mod trips;
 mod turnstile;
 mod water_preview;
+mod yard_paving;
 
 pub(crate) use budget::CityServicePolicy;
 pub use budget::CityTreasury;

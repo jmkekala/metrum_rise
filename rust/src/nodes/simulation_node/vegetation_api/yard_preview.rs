@@ -158,6 +158,7 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
             front_dir: Default::default(),
             corner_side: None,
             ramps: Default::default(),
+            yard: Default::default(),
             planting_world: planting
                 .iter()
                 .map(|area| {

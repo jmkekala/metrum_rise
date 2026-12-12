@@ -409,7 +409,8 @@ pub(super) fn restore(
 
 /// Gives every building on a built parcel the pose its saved rectangle makes (section 18.1: the
 /// rectangle's integers, then one conversion to floats, as the placement made it) and indexes it
-/// by its built id (`BuildingAllocator::parcel_buildings`). Call after [`restore`] and before the
+/// by its built id (`BuildingAllocator::parcel_buildings`, with its land in `parcel_lands`, round
+/// YD2). Call after [`restore`] and before the
 /// derived transforms, which keep a built parcel's pose. `O(B log n)`.
 ///
 /// A building on a generated plot takes its saved plot choice first (`drives`, rebuild path 2 of
@@ -425,6 +426,7 @@ pub(super) fn attach_buildings(
     drives: &BTreeMap<u64, PlotChoice>,
 ) -> SaveLoadResult<()> {
     allocator.parcel_buildings.clear();
+    allocator.parcel_lands.clear();
     for index in 0..allocator.buildings.len() {
         let LandKind::Built(id) = allocator.buildings[index].parcel_id.kind() else {
             continue;
@@ -450,7 +452,8 @@ pub(super) fn attach_buildings(
         building.center_y = pose.center_y;
         building.facing_dir = Vector2::new(pose.facing_dir[0], pose.facing_dir[1]);
         let handle = allocator.building_handles.handle(index);
-        allocator.parcel_buildings.insert(id, handle);
+        let land = book.built().get(id).map_or(&[][..], |record| &record.polygon[..]);
+        allocator.index_built_land(id, handle, land);
     }
     Ok(())
 }

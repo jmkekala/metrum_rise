@@ -523,6 +523,82 @@ fn the_land_query_measures_each_buildings_land_against_its_need() {
     assert_eq!(report[0]["placed"], 0, "{}", report[0]);
 }
 
+// `PARCEL-42` round YD2: a scene's `world.wave` lays its undulation over the plane, crest to
+// trough the range, period the wavelength along both axes; a wave without a positive wavelength
+// is refused.
+#[test]
+fn a_scene_world_lays_its_wave_over_the_plane() {
+    let dir = scratch("wave");
+    let spec = SceneSpec::parse(r#"{"v": 1, "world": {"climb": 0.0, "wave": [0.1, 32]}}"#).unwrap();
+    let built = build(&spec, &dir, &[]).unwrap();
+    let terrain = &built.core.heightmap;
+    let height = |x: f32, z: f32| {
+        let (gx, gz) = terrain.world_to_grid_coords(x, z);
+        terrain.get_height_interpolated(gx, gz)
+    };
+    let base = height(8.0, 0.0);
+    let heights = [height(0.0, 0.0), base, height(16.0, 0.0), height(16.0, 16.0), height(4.0, 0.0)];
+    assert!((height(0.0, 0.0) - base - 0.05).abs() < 1.0e-4, "a crest: {heights:?}");
+    assert!((height(16.0, 0.0) - base + 0.05).abs() < 1.0e-4, "a trough");
+    assert!((height(16.0, 16.0) - base - 0.05).abs() < 1.0e-4, "a crest");
+    let flat = SceneSpec::parse(r#"{"v": 1, "world": {"wave": [0.1, 0]}}"#).unwrap();
+    assert!(build(&flat, &dir, &[]).is_err());
+}
+
+// `PARCEL-42` round YD1 (`docs/parcels.md` 21.36): the paving query splits the land of each
+// building on a generated plot into the building, the paving and the rest, sampled on the
+// drawn ground's lattice, and measures the ground by zone. On a street that climbs 5 % a shop's
+// pad is level, its paving covers a part of its land only, the areas add up to the land's
+// (within the lattice's rounding of its outline), and the road's top before the land does not
+// stay level with the pad.
+#[test]
+fn the_paving_query_splits_a_shops_land_and_measures_its_ground() {
+    let dir = scratch("paving");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "world": {"climb": 0.05, "across": 0.0},
+        "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "zone", "value": "commercial_low", "from": [-30, 12], "to": [30, 12]},
+                "grow_full"]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let placed = built.stage.last().unwrap()["placed"].as_u64().unwrap();
+    assert!(placed >= 1, "{:?}", built.stage);
+    let (rows, summary) = query::run(&mut built.core, &built.clock, "paving", false, None).unwrap();
+    assert_eq!(rows.len() as u64, placed);
+    assert_eq!(summary["shop"]["buildings"].as_u64(), Some(placed), "{summary}");
+    let number = |v: &serde_json::Value| v.as_f64().unwrap();
+    for row in &rows {
+        let areas = &row["areas"];
+        let land = number(&areas["land_m2"]);
+        let parts = number(&areas["building_m2"]) + number(&areas["paved_m2"])
+            + number(&areas["unpaved_m2"]);
+        assert!((land - parts).abs() < 0.01 && land > 100.0, "{row}");
+        let share = number(&areas["paved_share"]);
+        assert!(share > 1.0 && share < 99.0, "{row}");
+        // the pad is level; the land beside it is not
+        assert_eq!(number(&row["pad"]["graded"]["over_5m"]), 0.0, "{row}");
+        assert!(number(&row["pad"]["base"]["over_5m"]) > 0.2, "{row}");
+        assert!(number(&row["around"]["graded"]["over_5m"]) > 0.0, "{row}");
+        // the street climbs past the level pad
+        let rise = &row["street"]["rise_whole_width"];
+        assert!(number(&rise[1]) - number(&rise[0]) > 0.5, "{row}");
+        assert!(number(&row["street"]["eased_ramp_holds_m"]) > 0.0, "{row}");
+        // what the site grades: a pad inside the recipe rectangle, a bank beside it; the
+        // level ground joined to the pad holds the pad's unpaved part and little more here
+        let grading = &row["grading"];
+        assert!(number(&grading["pad_m2"]) > 0.0, "{row}");
+        assert!(number(&grading["pad_m2"]) < number(&grading["lot_m2"]), "{row}");
+        assert!(number(&grading["tie_in_reach_m"]) > 0.0, "{row}");
+        assert!(number(&grading["tie_in_fall_m"]) > 0.0, "{row}");
+        assert!(number(&areas["level_joined_m2"]) >= number(&areas["unpaved_pad_m2"]), "{row}");
+        assert!(number(&areas["rule_share"]) >= share, "{row}");
+        assert!(number(&areas["rule_share"]) < 99.0, "{row}");
+        assert!(row["neighbours"].is_array(), "{row}");
+    }
+}
+
 // The review of 2026-12-09 (`docs/parcels.md` 20.24, round Q1): the parcels query gives a row
 // per zoned block, with its outline, edge kinds, zoning and the input a test cuts again, and a
 // row per piece of its land in no parcel, with its reason; here the large land north of the

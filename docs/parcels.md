@@ -20126,7 +20126,11 @@ its way in is one straight line); the rear gap 3,000.
    no hedge or fence; 21.3 step 8, *None*): a house's hedge or a factory's fence beside a shop
    stands on the line they share, as the neighbour's border. Until round BG2 21.3's step 8
    unchanged (`border_stretches`, the low hedge).
-10. **The land left over**: 21.3's step 9.
+10. **The land left over**: 21.3's step 9; since round YD2 ([21.36, as built: rounds
+    YD2 and YD3](#as-built-rounds-yd2-and-yd3)) the yard paves the land beyond each side of the
+    pad's box whose ground is smooth enough to pave, and the whole land when all of it is, to the
+    lot lines but a strip short of a hedge and at a fenced street row, so the open
+    planting keeps the sides that are not (the generator keeps every wild plant off paving).
 11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
     walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's
     rule, from the front path, the court, the lane, the lane joint (step 7a) or a path laid
@@ -20314,7 +20318,11 @@ of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron'
 9. **The border**: 21.3's step 8 (`border_stretches`); since round P13v the fence while a fence
    family is registered (`fence_stretches`, `plot/fence.rs`): its gates at the truck lane (4,500)
    and the court's aisles (6,000), [21.31](#2131-as-built-round-p13v).
-10. **The land left over**: 21.3's step 9.
+10. **The land left over**: 21.3's step 9; since round YD2 ([21.36, as built: rounds
+    YD2 and YD3](#as-built-rounds-yd2-and-yd3)) the yard paves the land beyond each side of the
+    pad's box whose ground is smooth enough to pave, and the whole land when all of it is, to the
+    lot lines but a strip short of a hedge and at a fenced street row, so the open
+    planting keeps the sides that are not (the generator keeps every wild plant off paving).
 
 Anchors in a fixed order: the main entrance (the building's own), the car Driveways by aisle, the
 freight Driveways `gate` in step 6's order, the places `0 .. m`, the bays `dock` in the same order.
@@ -25161,3 +25169,534 @@ city paints nothing, so no garden or far tier is drawn there. Still owed: the re
 street (no timed pose or fixture shows one) and the border events with the members alone (no
 record times a placement's or an undo's border event by itself; the take record's undo, which
 lays each given-back house's yard and garden again, is level with the control, 19.25).
+
+### 21.36 Design: round YD1
+
+**Status (2026-12-12, for the user's pick of the first build): designed and measured, not built.
+No rule of the game changes in this round.**
+
+**The order and the decision** (`PARCEL-42`, all of 2026-12-12). The order, the answer to
+question 3 of [20.33](#2033-design-one-rule-for-the-land-a-building-takes-parcel-42): "the
+asphalt yard should cover the whole parcel of commercial/industrial parcel". The concern that
+followed: the whole yard in asphalt "would probably give issues with graded road", the
+building's frontage "would be bumpy". The direction: "maybe the setback (grass) should be based
+to the grading for now instead of making the parcel lot asphalt", confirmed ("yes, this is what
+i mean") against this reading: the grass strip has no fixed width, it is whatever the grading
+leaves; on a flat town there is almost no grass and the asphalt reaches the street and the lot
+lines; beside a graded road the slope is grass and nothing paved is bumpy. And on the line
+between two lots: where two parcels side by side differ much in height, "either retaining wall
+is created or the [grass] margin. i think it should already work somewhat like this, difference
+is that the asphalt usually is not drawn to fill the parcel".
+
+So the rule decided: **the paving lies on the level ground the site makes, extended to the
+street line and the lot lines where the ground stays level; wherever the ground is a grading
+slope it is grass; nothing paved is bumpy.** The other reading (the paving as today, only the
+grass setback's width following the grading) was not taken: it leaves a flat town's shop at an
+eighth paved, which the order was against.
+
+The round measured what is paved today, what a site grades today and how smooth the ground is,
+designed the rule on today's grading, and stops before the build: the paving the rule adds is
+decided by the ground's height, which the site surface path does not read today (below), and
+the level ground itself cannot be widened on a slope without the pad's solve changing, which
+refuses lots. What can be built first without either is named below with its size.
+
+**Today, measured** (`metrum-game query SAVE paving`, new in this round, below; the three towns
+grown to full as round UN1 grew them, and a test street with shops and factories zoned on both
+sides, level and at five slopes; the pack's five shops and two factories, all of level 1,
+stand on the level street, on the street across a 12 % slope and on the one climbing 2 % across
+7 %, five of the seven on the other three; a sloped street's lots that reach past the test
+world's sloped plane, 128 m from its middle along the slope, are left out; a lattice point of
+the drawn ground, 0.5 m, counts 0.25 m2). A shop's paving covers 7 to 21 % of its land less the
+building, a factory's 28 to 56 %. The rest is natural ground with the open planting (18.4);
+the level pad's unpaved part is small, and on sloped land a part is the graded bank round the
+pad.
+
+| Land | Class | Lots | Land, m2 | Building | Paved | Paved share (per lot) | Unpaved: level pad | graded | natural |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | shop | 5 | 8,917 | 1,140 | 1,000 | 12.9 % (7.3 to 18.3) | 192 | 4 | 6,581 |
+| town of 2026-12-12 | factory | 5 | 23,228 | 4,934 | 7,325 | 40.0 % (34.6 to 47.9) | 0 | 6 | 10,962 |
+| town of 2026-12-11, first | shop | 6 | 10,164 | 629 | 986 | 10.3 % (7.3 to 12.9) | 33 | 217 | 8,300 |
+| town of 2026-12-11, first | factory | 5 | 27,818 | 4,948 | 7,876 | 34.4 % (22.6 to 50.1) | 492 | 4,548 | 9,953 |
+| town of 2026-12-11, second | shop | 14 | 23,304 | 1,801 | 2,244 | 10.4 % (4.8 to 33.8) | 254 | 1,312 | 17,693 |
+| town of 2026-12-11, second | factory | 7 | 43,644 | 6,625 | 10,190 | 27.5 % (9.3 to 56.6) | 308 | 7,698 | 18,823 |
+| test street, level | shop | 11 | 27,225 | 3,323 | 2,983 | 12.5 % (4.1 to 25.7) | 211 | 0 | 20,615 |
+| test street, level | factory | 6 | 25,259 | 6,464 | 9,392 | 50.0 % (43.7 to 60.6) | 0 | 0 | 9,322 |
+| test street, climb 4 % | shop | 4 | 13,764 | 2,024 | 1,728 | 14.7 % (4.1 to 20.6) | 194 | 518 | 9,245 |
+| test street, climb 4 % | factory | 2 | 8,863 | 2,401 | 3,612 | 55.9 % (48.9 to 65.3) | 214 | 989 | 1,618 |
+| test street, across 12 % | shop | 8 | 21,508 | 2,422 | 2,172 | 11.4 % (4.1 to 16.8) | 169 | 5,813 | 10,856 |
+| test street, across 12 % | factory | 4 | 16,880 | 4,433 | 6,372 | 51.2 % (43.7 to 60.6) | 0 | 5,569 | 452 |
+| test street, climb 2 %, across 7 % | shop | 6 | 17,968 | 2,228 | 1,829 | 11.6 % (4.1 to 16.8) | 156 | 2,417 | 11,280 |
+| test street, climb 2 %, across 7 % | factory | 4 | 16,880 | 4,433 | 6,764 | 54.3 % (43.7 to 65.3) | 320 | 2,985 | 2,320 |
+| test street, climb 8 % | shop | 5 | 12,705 | 2,492 | 2,128 | 20.8 % (5.3 to 39.1) | 239 | 1,262 | 6,538 |
+| test street, climb 8 % | factory | 2 | 12,705 | 2,046 | 3,261 | 30.6 % (26.1 to 35.4) | 199 | 1,995 | 5,154 |
+| test street, climb 4 %, across 8 % | shop | 6 | 11,495 | 407 | 816 | 7.4 % (4.6 to 12.2) | 48 | 1,296 | 8,886 |
+| test street, climb 4 %, across 8 % | factory | 2 | 9,710 | 2,046 | 3,261 | 42.5 % (40.2 to 46.0) | 200 | 2,176 | 1,997 |
+
+**What a site grades today** (read from the code and
+[`terrain.md`](terrain.md#sites-pads-and-paving), then measured: the query's `grading` and
+`neighbours`).
+
+- *The pad.* A generated shop's or factory's level pad is the convex hull of the recipe's own
+  paving that is no setback surface, kept 2 m inside the recipe rectangle `R` (the lot-edge
+  grading strip, `BUILDING_SITE_LOT_TIE_IN_WIDTH_M`). `R` is the rectangle the recipe lays its
+  pieces in; the land the building holds reaches beyond it (20.33: a kiosk leaves 42 m behind
+  it), and nothing of the site lies there. The pad is the drawn ground itself, exactly level.
+- *The front.* Before the pad's extent across, from its front edge to the road's outer edge,
+  the ground is one straight ramp, lawn and paving alike (`TERRAIN-78`), never steeper than
+  1:2 (`TERRAIN-82`: placement refuses a pad whose ramp would be). A drive's setback surface
+  is eased within 12 % (`BUILD-05`); the ground beside it follows in the ramp's side cones.
+- *The sides and the back.* The pad's sides grade out at 1:2 (`TIE_IN_SLOPE`) until they meet
+  the ground: the tie-in is twice as wide as the ground stands from the pad's height at the
+  pad's edge, to the 64 m cap, wherever that falls: in `R`'s 2 m strip, on the land left over,
+  or past the lot line on the neighbour's land.
+- *Between two pads* (`TERRAIN-83`). Two buildings' pads may differ in height by half the gap
+  between their outlines plus 2.0 m. The upper pad's 1:2 bank grades half the gap; what is left
+  is a step at the lower pad's edge, drawn as a concrete wall where it is over 5 cm, at most
+  2 m tall. A pad the standing neighbours leave no height for is refused
+  (`NeighborSiteHeightConflict`).
+
+| Land | Class | Lots | Land, m2 | Recipe rectangle | Pad (of the land) | Graded ground off the pad: greatest reach, m | its height there, m | Pads with a step over 0.35 m at their edge (greatest reading, m) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | shop | 5 | 8,917 | 3,368 | 2,153 (24 %) | 3.4 | 0.00 | 0 (0.00) |
+| town of 2026-12-12 | factory | 5 | 23,228 | 14,633 | 12,061 (52 %) | 3.5 | 0.00 | 0 (0.00) |
+| town of 2026-12-11, first | shop | 6 | 10,164 | 2,529 | 1,444 (14 %) | 13.6 | 0.72 | 0 (0.20) |
+| town of 2026-12-11, first | factory | 5 | 27,818 | 16,412 | 13,228 (48 %) | 35.4 | 7.75 | 0 (0.12) |
+| town of 2026-12-11, second | shop | 14 | 23,304 | 6,574 | 3,843 (16 %) | 30.3 | 2.76 | 0 (0.14) |
+| town of 2026-12-11, second | factory | 7 | 43,644 | 21,067 | 16,897 (39 %) | 137.7 | 20.89 | 0 (0.12) |
+| test street, level | shop | 11 | 27,225 | 8,712 | 5,965 (22 %) | 0.0 | 0.00 | 0 (0.00) |
+| test street, level | factory | 6 | 25,259 | 18,823 | 15,614 (62 %) | 0.0 | 0.00 | 0 (0.00) |
+| test street, climb 4 % | shop | 4 | 13,764 | 5,190 | 3,787 (28 %) | 3.3 | 1.30 | 0 (0.14) |
+| test street, climb 4 % | factory | 2 | 8,863 | 7,581 | 6,199 (70 %) | 4.8 | 2.42 | 0 (0.12) |
+| test street, across 12 % | shop | 8 | 21,508 | 6,385 | 4,365 (20 %) | 28.6 | 7.68 | 0 (0.15) |
+| test street, across 12 % | factory | 4 | 16,880 | 12,812 | 10,647 (63 %) | 15.6 | 7.78 | 0 (0.15) |
+| test street, climb 2 %, across 7 % | shop | 6 | 17,968 | 5,561 | 3,894 (22 %) | 24.0 | 4.04 | 0 (0.25) |
+| test street, climb 2 %, across 7 % | factory | 4 | 16,880 | 13,983 | 11,426 (68 %) | 13.4 | 4.86 | 0 (0.15) |
+| test street, climb 8 % | shop | 5 | 12,705 | 6,476 | 4,678 (37 %) | 35.5 | 2.65 | 0 (0.15) |
+| test street, climb 8 % | factory | 2 | 12,705 | 6,734 | 5,442 (43 %) | 10.7 | 5.35 | 0 (0.13) |
+| test street, climb 4 %, across 8 % | shop | 6 | 11,495 | 2,076 | 1,093 (10 %) | 13.9 | 3.43 | 0 (0.15) |
+| test street, climb 4 %, across 8 % | factory | 2 | 9,710 | 6,734 | 5,442 (56 %) | 19.0 | 5.79 | 0 (0.13) |
+
+The pad covers 14 to 24 % of a shop's land and 39 to 52 % of a factory's on the three towns,
+the recipe rectangle 25 to 38 % and 48 to 63 %. On level land little or nothing off the pad is
+marked graded (at most 3.5 m from it, with no height in it). On
+sloped land the graded ground of a lot (the site's own banks and ramp, and where they reach it
+a neighbour's or the road's) lies up to 35.5 m from a shop's pad and stands up to 7.8 m from
+the pad's height on the test streets, 2.8 m for a shop on the towns; the largest factory lot of
+the towns of 2026-12-11 has graded ground 137.7 m from its pad, 20.9 m from its height. No shop's
+or factory's pad has a wall's step at its edge: the drawn ground 0.1 m outside a pad's outline
+stands at most 0.25 m from the pad, what a 1:2 bank shows inside one lattice cell.
+
+**The user's belief, checked: it holds in substance, with three differences.** Between two
+lots of different heights the game makes a bank (the grass margin) and, for what the bank
+cannot take, a retaining wall; which one is not chosen, the bank comes first and the wall takes
+the rest. The differences: (1) the wall stands at the lower pad's edge, 2 m or more inside that
+building's recipe rectangle, not on the lot line; (2) the margin has no place of its own: the
+bank starts at the pad's edge and runs as far as the height asks, over the land left over and
+across the lot line; (3) the pads stand far apart, because a pad follows the recipe's paving
+and not the land, so the gap's bank usually grades the whole difference and a wall is rare:
+
+| Land | Pairs within 24 m | Gap between the pads, m (least, median) | Height difference, m (median, greatest) | Pairs the gap's bank grades whole | Pairs with a wall's step (greatest step, m) | Greatest allowed by the rule there, m |
+| --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | 8 | 10.3, 17.7 | 0.00, 0.00 | 8 (of them level within 5 cm: 8) | 0 (0.00) | 8.40 |
+| town of 2026-12-11, first | 6 | 13.6, 19.0 | 0.25, 0.87 | 6 (of them level within 5 cm: 2) | 0 (0.00) | 11.51 |
+| town of 2026-12-11, second | 12 | 9.1, 18.5 | 0.61, 1.55 | 12 (of them level within 5 cm: 0) | 0 (0.00) | 11.25 |
+| test street, level | 24 | 10.7, 17.5 | 0.00, 0.00 | 24 (of them level within 5 cm: 24) | 0 (0.00) | 7.35 |
+| test street, climb 4 % | 3 | 17.5, 17.5 | 1.62, 2.68 | 3 (of them level within 5 cm: 0) | 0 (0.00) | 10.75 |
+| test street, across 12 % | 14 | 13.6, 18.0 | 0.00, 0.00 | 14 (of them level within 5 cm: 14) | 0 (0.00) | 8.80 |
+| test street, climb 2 %, across 7 % | 9 | 13.6, 17.5 | 0.63, 1.49 | 9 (of them level within 5 cm: 0) | 0 (0.00) | 8.80 |
+| test street, climb 8 % | 8 | 13.9, 17.5 | 2.58, 5.50 | 8 (of them level within 5 cm: 0) | 0 (0.00) | 10.76 |
+| test street, climb 4 %, across 8 % | 8 | 17.5, 19.4 | 1.25, 2.20 | 8 (of them level within 5 cm: 0) | 0 (0.00) | 12.10 |
+
+Among the 92 pairs of shop and factory pads within 24 m of each other on the measured lands
+(pairs across a street included) the least gap is 9.1 m and the greatest height difference
+5.50 m (the street climbing 8 %): every pair's gap grades its whole difference as a bank and no
+wall stands; 48 of the pairs are level within 5 cm. Counting the houses beside them (217
+readings from a shop's or factory's pad), still no wall. The walls on these towns are between
+houses: two pairs on the second town of 2026-12-11 (gaps of 9.9 and 9.4 m, differences of 6.38
+and 5.89 m, steps of 1.41 and 1.19 m by the rule; the drawn ground 0.1 m outside a lower pad's
+edge stands up to 1.46 m above it).
+
+**The ground, measured.** Per zone of each land: `pad` (the support footprint), `front` (before
+the pad's front edge, within its extent across: the ramp's strip) and `around` (the rest, beside
+and behind). For the graded ground as drawn: the steepest slope between lattice points 0.5 m
+apart, the largest height difference 1 m and 5 m apart, and the bend, how far a point stands off
+the straight line between its neighbours 1 m either side (0 on a plane, whatever its slope). The
+base columns are the terrain before any grading. The worst lot of each class:
+
+| Land | Class | Zone | Slope | Over 1 m | Over 5 m | Bend over 1 m | Base: slope | Base: bend |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | shop | front | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| town of 2026-12-12 | shop | around | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| town of 2026-12-12 | factory | front | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| town of 2026-12-12 | factory | around | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| town of 2026-12-11, first | shop | front | 50 % | 0.49 | 0.62 | 0.25 | 13 % | 0.06 |
+| town of 2026-12-11, first | shop | around | 50 % | 0.50 | 0.77 | 0.25 | 13 % | 0.05 |
+| town of 2026-12-11, first | factory | front | 50 % | 0.50 | 2.45 | 0.48 | 30 % | 0.23 |
+| town of 2026-12-11, first | factory | around | 62 % | 0.62 | 3.11 | 0.52 | 62 % | 0.28 |
+| town of 2026-12-11, second | shop | front | 54 % | 0.53 | 2.34 | 0.47 | 27 % | 0.12 |
+| town of 2026-12-11, second | shop | around | 53 % | 0.51 | 2.50 | 0.46 | 24 % | 0.10 |
+| town of 2026-12-11, second | factory | front | 52 % | 0.50 | 2.50 | 0.47 | 20 % | 0.09 |
+| town of 2026-12-11, second | factory | around | 59 % | 0.59 | 2.50 | 0.41 | 44 % | 0.16 |
+| test street, level | shop | front | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| test street, level | shop | around | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| test street, level | factory | front | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| test street, level | factory | around | 0 % | 0.00 | 0.00 | 0.00 | 0 % | 0.00 |
+| test street, climb 4 % | shop | front | 50 % | 0.50 | 1.14 | 0.25 | 4 % | 0.00 |
+| test street, climb 4 % | shop | around | 50 % | 0.50 | 1.40 | 0.25 | 4 % | 0.00 |
+| test street, climb 4 % | factory | front | 50 % | 0.50 | 1.99 | 0.25 | 4 % | 0.00 |
+| test street, climb 4 % | factory | around | 50 % | 0.50 | 2.39 | 0.25 | 4 % | 0.00 |
+| test street, across 12 % | shop | front | 50 % | 0.50 | 1.02 | 0.40 | 12 % | 0.00 |
+| test street, across 12 % | shop | around | 50 % | 0.50 | 2.50 | 0.40 | 12 % | 0.00 |
+| test street, across 12 % | factory | front | 50 % | 0.50 | 1.02 | 0.40 | 12 % | 0.00 |
+| test street, across 12 % | factory | around | 50 % | 0.50 | 2.50 | 0.47 | 12 % | 0.00 |
+| test street, climb 2 %, across 7 % | shop | front | 50 % | 0.50 | 0.99 | 0.36 | 7 % | 0.00 |
+| test street, climb 2 %, across 7 % | shop | around | 54 % | 0.50 | 2.50 | 0.36 | 7 % | 0.00 |
+| test street, climb 2 %, across 7 % | factory | front | 50 % | 0.50 | 1.22 | 0.34 | 7 % | 0.00 |
+| test street, climb 2 %, across 7 % | factory | around | 50 % | 0.50 | 2.50 | 0.47 | 7 % | 0.00 |
+| test street, climb 8 % | shop | front | 50 % | 0.50 | 1.93 | 0.25 | 8 % | 0.00 |
+| test street, climb 8 % | shop | around | 50 % | 0.50 | 2.50 | 0.25 | 8 % | 0.00 |
+| test street, climb 8 % | factory | front | 50 % | 0.50 | 2.46 | 0.25 | 8 % | 0.00 |
+| test street, climb 8 % | factory | around | 50 % | 0.50 | 2.50 | 0.25 | 8 % | 0.00 |
+| test street, climb 4 %, across 8 % | shop | front | 50 % | 0.50 | 1.07 | 0.29 | 8 % | 0.00 |
+| test street, climb 4 %, across 8 % | shop | around | 50 % | 0.50 | 2.50 | 0.28 | 8 % | 0.00 |
+| test street, climb 4 %, across 8 % | factory | front | 50 % | 0.50 | 2.32 | 0.41 | 8 % | 0.00 |
+| test street, climb 4 %, across 8 % | factory | around | 50 % | 0.50 | 2.50 | 0.28 | 8 % | 0.00 |
+
+The pad's rows are left out: it is level everywhere, 0 in every column, by the terrain's rule.
+The town of 2026-12-12 and the level street are flat to the millimetre in every zone. On the two
+towns of 2026-12-11 and on every sloped street the land off the pad holds the pad's banks:
+slopes at the tie-in's 1:2 (50 %; more where the base terrain is steeper), 0.5 m of height over
+1 m, and bends of 0.25 to 0.5 m over 1 m where a bank or the front's ramp meets the pad or the
+natural ground; on the test streets the base terrain is a plane, with no bend at all. The
+grading makes the land off the pad rougher than the base terrain was: the bank is the price of
+the level pad. Today the planting and the grass hide it.
+
+**The street against the pad.** The pad is level and the road is not: along the land's street
+line the road's top (the sidewalk's back) stands above or below the pad. A drive's eased ramp
+holds 0.34 m of that at the least run of 3.75 m (the setback cap of 12 %; 0.70 m at the longest
+run of 7.75 m), and the front's straight ramp is as steep as 1:2 where the difference is half
+the run (1.88 m). Counted per lot, the road before the pad's extent across and before the land's
+whole width (read at the road's top nearest the land, against the run to the land's street line:
+the ramp itself runs on to the road's outer edge, so it is somewhat gentler than this count
+says); then the lots whose land off the pad is smooth by the bar below (and, in brackets,
+the lots whose natural ground and road lie within 0.05 m and within 0.34 m of the pad's height);
+and how far the natural ground beside and behind the pad stands from the pad's height (the cut
+or fill a level yard over the whole land would take):
+
+| Land | Class | Lots | Road before the pad: within the eased ramp | within 1:2 of the run | beyond | greatest, m | Whole width: eased | 1:2 | beyond | greatest, m | Land off the pad smooth (level within 0.05 m, within 0.34 m) | Natural ground from the pad's height, m (median, greatest) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | shop | 5 | 5 | 0 | 0 | 0.00 | 5 | 0 | 0 | 0.00 | 5 (5, 5) | 0.00, 0.00 |
+| town of 2026-12-12 | factory | 5 | 5 | 0 | 0 | 0.00 | 5 | 0 | 0 | 0.00 | 5 (5, 5) | 0.00, 0.00 |
+| town of 2026-12-11, first | shop | 6 | 5 | 1 | 0 | 0.47 | 5 | 1 | 0 | 0.73 | 0 (0, 0) | 0.71, 1.28 |
+| town of 2026-12-11, first | factory | 5 | 0 | 1 | 4 | 4.55 | 0 | 0 | 5 | 6.01 | 0 (0, 0) | 5.85, 7.94 |
+| town of 2026-12-11, second | shop | 14 | 8 | 6 | 0 | 1.39 | 4 | 9 | 1 | 3.05 | 0 (0, 2) | 1.38, 2.93 |
+| town of 2026-12-11, second | factory | 7 | 0 | 6 | 1 | 5.89 | 0 | 4 | 3 | 6.53 | 0 (0, 0) | 5.74, 21.25 |
+| test street, level | shop | 11 | 11 | 0 | 0 | 0.00 | 11 | 0 | 0 | 0.00 | 11 (11, 11) | 0.00, 0.00 |
+| test street, level | factory | 6 | 6 | 0 | 0 | 0.00 | 6 | 0 | 0 | 0.00 | 6 (6, 6) | 0.00, 0.00 |
+| test street, climb 4 % | shop | 4 | 1 | 3 | 0 | 1.20 | 0 | 3 | 1 | 2.06 | 0 (0, 0) | 1.78, 2.06 |
+| test street, climb 4 % | factory | 2 | 0 | 0 | 2 | 2.27 | 0 | 0 | 2 | 2.66 | 0 (0, 0) | 2.66, 2.66 |
+| test street, across 12 % | shop | 8 | 8 | 0 | 0 | 0.00 | 8 | 0 | 0 | 0.00 | 0 (0, 0) | 7.86, 7.86 |
+| test street, across 12 % | factory | 4 | 4 | 0 | 0 | 0.00 | 4 | 0 | 0 | 0.00 | 0 (0, 0) | 7.86, 7.86 |
+| test street, climb 2 %, across 7 % | shop | 6 | 3 | 3 | 0 | 0.38 | 1 | 5 | 0 | 0.79 | 0 (0, 0) | 5.12, 5.33 |
+| test street, climb 2 %, across 7 % | factory | 4 | 0 | 4 | 0 | 1.13 | 0 | 4 | 0 | 1.33 | 0 (0, 0) | 4.86, 5.33 |
+| test street, climb 8 % | shop | 5 | 0 | 3 | 2 | 2.26 | 0 | 2 | 3 | 3.34 | 0 (0, 0) | 2.11, 3.30 |
+| test street, climb 8 % | factory | 2 | 0 | 0 | 2 | 4.54 | 0 | 0 | 2 | 6.30 | 0 (0, 0) | 6.26, 6.26 |
+| test street, climb 4 %, across 8 % | shop | 6 | 6 | 0 | 0 | 0.32 | 0 | 6 | 0 | 0.88 | 0 (0, 0) | 5.97, 6.06 |
+| test street, climb 4 %, across 8 % | factory | 2 | 0 | 0 | 2 | 2.27 | 0 | 0 | 2 | 2.95 | 0 (0, 0) | 7.35, 7.35 |
+
+**The bar for paving** (from what the pad and the drives' ramps hold today): a slope of at most
+12 % (the setback cap) and a bend of at most 5 cm over 1 m (a drive's eased ramp at the cap
+bends 4.6 cm at the least run, by its profile; the pad 0), and no break against the sidewalk's
+back. Paving draped on the whole land as it lies meets it on 27 of the 102 lots measured:
+every lot of the flat town and the level street, and none of the 75 on sloped land, where it
+would lie on the 1:2 banks. So the whole land is not paved as it lies, as the user foresaw.
+
+**The rule as designed** (read from the code, not built; the same on flat and sloped ground, in
+integers, no state, no setting).
+
+> A shop's or a factory's generated plot paves (1) the recipe's own surfaces, as today, (2) its
+> pad whole, and (3) on each of the four sides of the pad's box (the street, the back, the two
+> side lines), all the land it holds beyond that side when the ground there is level with the
+> pad: every reading within 25 mm of the pad's height. A side that is not level is not paved
+> beyond the pad: it keeps today's ground, the ramp or the bank, in grass.
+
+- *One number.* 25 mm either way: any two points of the yard then stand within 5 cm of each
+  other, inside the bar above. The readings are the drawn ground's own lattice points (0.5 m)
+  of the land beyond the side, and on the street side the road's outer edge along the street
+  line; a reading is a height in millimetres against the pad's.
+- *What it gives.* On level land the four sides join: the paving covers the land from side line
+  to side line, from the sidewalk's back to the back line, and two neighbours' pavings meet on
+  the lot line. Beside a graded road nothing joins: the plot looks as today, but for the pad's
+  unpaved part. Between them, a lot level on some sides and banked on others paves the level
+  ones (a shop on level land beside one cut into a hill).
+- *What it does not do.* It grades nothing: the pad, its height, the ramps and the banks are
+  today's, so placement's solve reads the same inputs and no lot can be refused by it. It
+  therefore does not bring the paving to the wall's foot or the bank's top where the lot's
+  line lies beyond them on sloped land: that needs the level ground widened (the second step,
+  below).
+
+| Land | Class | Lots | Paved today | With the level ground paved (per lot) | Level ground joined to the pad, m2 | apart from it | Lots level on all four sides | on the street side | on no side |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town of 2026-12-12 | shop | 5 | 12.9 % | 100.0 % (100.0 to 100.0) | 6,777 | 0 | 5 | 5 | 0 |
+| town of 2026-12-12 | factory | 5 | 40.0 % | 100.0 % (100.0 to 100.0) | 10,968 | 0 | 5 | 5 | 0 |
+| town of 2026-12-11, first | shop | 6 | 10.3 % | 12.9 % (7.8 to 20.3) | 246 | 108 | 0 | 0 | 6 |
+| town of 2026-12-11, first | factory | 5 | 34.4 % | 37.1 % (24.9 to 54.3) | 609 | 48 | 0 | 0 | 5 |
+| town of 2026-12-11, second | shop | 14 | 10.4 % | 14.3 % (5.5 to 52.2) | 831 | 154 | 0 | 0 | 14 |
+| town of 2026-12-11, second | factory | 7 | 27.5 % | 28.7 % (9.4 to 57.9) | 443 | 40 | 0 | 0 | 7 |
+| test street, level | shop | 11 | 12.5 % | 99.6 % (99.1 to 100.0) | 20,826 | 0 | 11 | 11 | 0 |
+| test street, level | factory | 6 | 50.0 % | 99.6 % (99.0 to 100.0) | 9,322 | 0 | 6 | 6 | 0 |
+| test street, climb 4 % | shop | 4 | 14.7 % | 17.6 % (6.3 to 23.0) | 340 | 0 | 0 | 0 | 4 |
+| test street, climb 4 % | factory | 2 | 55.9 % | 59.5 % (52.1 to 69.5) | 234 | 0 | 0 | 0 | 2 |
+| test street, across 12 % | shop | 8 | 11.4 % | 12.7 % (4.7 to 19.1) | 246 | 0 | 0 | 0 | 8 |
+| test street, across 12 % | factory | 4 | 51.2 % | 51.6 % (44.0 to 61.0) | 46 | 0 | 0 | 0 | 4 |
+| test street, climb 2 %, across 7 % | shop | 6 | 11.6 % | 12.8 % (4.6 to 18.8) | 185 | 27 | 0 | 0 | 6 |
+| test street, climb 2 %, across 7 % | factory | 4 | 54.3 % | 57.6 % (43.8 to 70.0) | 399 | 8 | 0 | 0 | 4 |
+| test street, climb 8 % | shop | 5 | 20.8 % | 24.1 % (7.1 to 42.3) | 336 | 0 | 0 | 0 | 5 |
+| test street, climb 8 % | factory | 2 | 30.6 % | 32.6 % (27.9 to 37.7) | 216 | 0 | 0 | 0 | 2 |
+| test street, climb 4 %, across 8 % | shop | 6 | 7.4 % | 7.9 % (5.3 to 12.7) | 60 | 12 | 0 | 0 | 6 |
+| test street, climb 4 %, across 8 % | factory | 2 | 42.5 % | 45.3 % (42.6 to 49.1) | 209 | 12 | 0 | 0 | 2 |
+
+On the measured lots the four sides fall together: 27 lots are level on all four (every lot of
+the town of 2026-12-12 and of the level street), 75 on none, and no lot lies between. On the
+town of 2026-12-12 a shop's paved share goes from 12.9 to 100 % and a factory's from 40.0 to
+100 % (99.0 to 100 % on the level street: the rest is the lattice points on the street line itself,
+which the road's top holds); on the two towns of 2026-12-11 only the pad's unpaved part is
+added, a shop's share going from 10.3 to 12.9 % and from 10.4 to 14.3 %, a factory's from 34.4
+to 37.1 % and from 27.5 to 28.7 %. So on these lands the rule by sides gives what the same test
+by whole lots would (option (c) below), and a lot level on some sides only is not among them:
+that case is tested on a made scene in the build. The share's column counts every level reading
+joined to the pad, a few square metres more than the pad where the ground crosses the pad's
+height beside it; the "apart" column is such ground cut off from the pad (a contour's band),
+which a whole side's test never paves.
+
+**The points of the round's brief, answered for this rule.**
+
+1. *The shape.* Up to five more surfaces of the building's site client after the recipe's own
+   (`BuildingSiteSurfaceClient`, a world polygon): the pad's outline, and for each level side the
+   built parcel's polygon (a whole parcel, a lot of 20.28 or a join: one simple polygon in world
+   millimetres, `BuiltRecord::polygon`) cut by that side's line. The surface path takes any
+   simple polygon: the graded terrain sets a lattice point's class by the even-odd rule on the
+   surface's ring (`SiteBuffer::rasterize_classes`, `polygon_holds`, closed) and draws the edge
+   from the nearest material edge, so a slanted side line leaves no sliver and no cover by
+   rectangles is needed. The asphalt is the class the recipe's pieces have (21.2, one material):
+   no new material and no shader path. Nothing is saved: the built parcel's polygon is the
+   book's, and a generated plot is made again at a load (`save/parcels.rs` `attach_buildings`,
+   then the site clients). Two things are missing today. The allocator owns no part of the
+   book, so it must be given the polygon where it is given the built parcel: a map by built id
+   beside `parcel_buildings`, written at the same places (a placement, a load, an undo's
+   restore, a removal, a cleared store). And the site client is derived without the ground
+   (`derive_building_site_client` reads the allocator alone, in parallel): the level sides must
+   be resolved where the ramps are, at the next publication with the roads and the terrain
+   (`resolve_ramps`, the pending list), and again for the sites within the grading's reach when
+   a neighbour is placed or released, since its bank can reach this land. The recipe's
+   surfaces, the pad, the ramps, the places, the docks and the ways stay as they are: the new
+   surfaces are the client's alone, so no reader of the asset's site (the pad's hull, the lot
+   proof, the fence's cut) sees them. Per plot `O(v)` for the polygon's `v` vertices a side and
+   `O(A / 0.25)` readings for the land's area `A` at a resolve; nothing per frame or tick.
+2. *The ground under it.* It lies only on ground level with the pad, by the rule; nothing is
+   graded for it and nothing draped on a slope. The steepest paving stays the drives' ramps
+   (12 %). Lots standing: unchanged by construction (placement reads nothing new).
+3. *The rule of 2026-12-09* (`plot/paved.rs`). On a lot level on all sides its points 1 to 3
+   hold by construction (one area, on the street line, no ground between pieces), and point 4,
+   the strip kept for the border, goes for a shop (its border is bare since round BG2). A
+   factory's fence stands on the land's lines as today, then on the paving's edge: its lines
+   are the border's and its cut reads the recipe's own surfaces, which do not change. With the
+   pad paved whole no ground is left between the recipe's pieces on any lot. The test's new
+   lines: on level land the paved area is the built parcel's polygon less the building, vertex
+   for vertex in integers; on a slope it is the recipe's surfaces and the pad.
+4. *What stood on the land left over.* The open planting goes from the land the rule paves, with
+   no new rule: the generator keeps every wild plant off paving (`check_site`,
+   `placement_clear_for`), and the terrain draws asphalt where it drew grass. On a side that is
+   not level the planting stands as today. No yard prop and no garden stands on shop or factory
+   land (they are the houses'). Free parcels, houses and row houses are untouched; a released
+   building's surfaces go with its site client and the land is planted again as free land.
+5. *The street side.* The sidewalk is the road's and does not change. Where the street side is
+   level the paving meets the sidewalk's back along the whole street line; the paving's edge
+   rule lays no kerb there (`site/edging.rs` rule 2: no edge where a road or sidewalk lies
+   beyond), nor between two paved neighbours (rule 1), and a raised kerb where the yard's edge
+   meets ground. Cars still enter only at the court's gates (the Driveways; the lane graph does
+   not change), so on a level lot the yard itself shows no drive: the question is the user's
+   (below). Where the street side is not level the front is today's: the ramp in grass, the
+   drives paved.
+6. *Lots and neighbours.* Each built parcel's surfaces are cut from its own polygon. Two level
+   lots of one parcel meet on the lot line: the lot's neighbour is cut round the lot by the
+   kernel (`add_built_lot`), whose clip rounds its crossings to the millimetre lattice; whether
+   the two polygons' shared line is equal in integers is the build's first test (not read to
+   the end in this round). The edge rule probes 5 cm and the ground's lattice is 0.5 m, so a
+   millimetre shows in neither. Two lots of different heights keep today's ground between them:
+   the bank in grass, the wall at the lower pad's edge (`TERRAIN-83`); neither side is level,
+   so neither paves past its pad there. The threshold between the two cases is the rule's own
+   25 mm (the wall's own is 5 cm: a step under it is drawn as ground).
+7. *Cost.* A site surface is no mesh: the ground's own triangles carry the class, so the
+   triangle count does not change. A plot gains at most five polygons in its site client and in
+   the terrain's site buffer; the site's bounds in the 64 m site cells grow from `R`'s to the
+   land's on a level lot; the kerb rows inside the yard go and one row runs along the yard's
+   edge where it meets ground. The resolve reads the land's lattice once a site and once more
+   when a neighbour within reach changes. Nothing per frame or per tick.
+
+**Why it is not built in this round, and the two steps.**
+
+- *Step 1, the rule above.* It needs the land's polygon in the allocator and a resolve of the
+  level sides against the ground beside the ramps' (point 1), the tests on rectangles, slanted
+  and corner parcels, lots and joins, every shop and factory kind on slopes, one and eight
+  workers, the pins it moves, the Godot tests and the stills: a build round of its own. No
+  terrain mechanism, no material path, no lot refused. This round's time went to measuring
+  three directions in turn (the whole land, the smoothness, the grading).
+- *Step 2, the level ground widened* (the paving to the wall's foot or the bank's top on
+  sloped land, the user's picture of two neighbours). The pad would have to follow the land,
+  not the recipe's paving. Read, not measured: a wider pad changes the inputs of the support
+  solve (the tie-in rays start at its outline, and the neighbours' band narrows with the
+  smaller gap), so lots that stand today can be refused, against the round's bar; a pad from a
+  land that is not convex is new (the pad is a convex hull); and the natural ground of the land
+  stands far from the pad's height on sloped land (the last table's column: up to 7.9 m on the
+  test streets, up to 2.9 m for a shop and 21.3 m for a factory on the towns of 2026-12-11)
+  against the 2 m wall. A terrain track of its own, to be measured on a built pad; a bounded
+  form (the pad widened only while the ground beside stays within the 2 m wall and no
+  neighbour's band narrows) is its first design question.
+
+**The earlier options, as comparisons.** (a) Grade the whole land level and pave it: step 2
+without bounds; at least 19 of the 102 lots measured have a road more than 1:2 of the run from
+the pad's height before their whole width. (b) One paved ramp over the pad's extent to the
+sidewalk: the ground is there already (`TERRAIN-78`), but as steep as 1:2; within the eased
+ramp's cap 62 of 102 lots, within 1:2 27 more, beyond it 13: it paves slopes the rule keeps in
+grass. (c) The whole land paved only on lots level on every side, else as today: the rule
+above taken per lot instead of per side. (d) The whole land draped as it lies: the bumpy
+frontage, on none of the 75 sloped lots within the bar.
+
+**Questions for the user.**
+
+1. Build step 1 as designed (recommended), and open step 2 as a terrain track, or wait for
+   step 2 before anything is paved.
+2. The drive's readability: on a level lot the yard is paved to the sidewalk's back and nothing
+   in it shows where cars enter. Leave it so, or a later round for a mark (a kerb line along
+   the street line with gaps at the gates, or paint).
+3. The factory's fence: on the paving's edge, on the land's lines, as today (recommended), or
+   gone as the shops' hedge went.
+
+**The tool** (`rust/src/nodes/sim/game_cli/query/paving.rs`, [agent tools](agent_tools.md)):
+`metrum-game query SAVE paving` gives a row per building on a generated plot's built parcel:
+the land's areas (building, paved, the rest by its ground, the level ground joined to the pad
+and the share the rule would pave), the three zones' ground as drawn and before grading, the
+street against the pad, what the site grades (the recipe rectangle, the pad, the tie-in's reach
+and height, the step at the pad's edge, each side's distance from the pad's height) and the
+neighbours' pads (gap, height difference, the wall the gap leaves). Read-only. Test:
+`the_paving_query_splits_a_shops_land_and_measures_its_ground` (a shop on a street climbing
+5 %: the areas add up, the pad is level, the land beside it is not, the street climbs past the
+pad, the tie-in reaches off the pad, the rule's share stays under the whole).
+
+**Records.** Debug `metrum-game` of this round's tree, no timed measurement (the user was
+playing): `metrum-game scene $ARTIFACTS/specs/NAME.json --out $ARTIFACTS/slope --name NAME`
+for the six streets (`world.climb` and `world.across` 0 and 0, 0.04 and 0, 0 and 0.12, 0.02
+and 0.07, 0.08 and 0, 0.04 and 0.08; `commercial_low` and `industrial_low` zoned on both sides
+of a street from -240 to 240 m, or -120 to 120 and -110 to 110 for the last two; `grow_full`),
+placing 17 buildings on each of the first four and 7 and 8 on the short ones; `metrum-game query
+SAVE paving --json --out $ARTIFACTS/paving-NAME.json` on each and on round UN1's three grown
+towns.
+
+**What stays open.** The build, on the user's word. Lots standing: unchanged by this round (no
+rule changed). Not measured: the wild plants standing on shop and factory land today (the area
+is the first table's natural and graded columns); placement's refusals under step 2 (they need
+the pad built); whether a site's surfaces are resolved again when a neighbour's bank reaches
+them (read: the ramps are not; the build's first question). The stills of a shop and a factory
+before and after were not taken: there is no after.
+
+#### As built: rounds YD2 and YD3
+
+**Status (2026-12-12): step 1 built.** A shop's or factory's generated plot paves its recipe's
+surfaces as before, its pad whole, and the land beyond each side of the pad's box whose ground is
+smooth enough to pave, to the land's lines but a strip short of a hedge; where the whole land is
+smooth, the whole land. Nothing is graded, placement reads nothing new, no lot is refused,
+nothing is saved.
+
+**The user's decisions (2026-12-12).** On wavy flat land the 25 mm level test of the design
+above paved nothing beyond the pad: "demaning exactly flat could mean that yard is quite
+irregular", so a side is paved when its ground is **smooth enough**, not level with the pad
+(nothing paved is bumpy; "grass is what the grading leaves"). Round YD2 then stopped: paving to
+the lot lines removed the borders standing on them. Of three options the user took the second:
+"we go with the 2. and if factories there should be fance between. or retaining wall".
+
+**The rule (round YD3).** For each paved side, what the border rule stands on the land's line
+there decides the last strip (`SimCore::yard_line_insets`, `YardInputs::insets`):
+
+1. *No border* (the street line of a shop; a line shared with a shop's or a row house's land; a
+   line toward free land): the paving reaches the line; two paved neighbours meet on it with
+   integer-equal vertices.
+2. *A fence* (a factory's lines, so also between two factories): the paving reaches the line and
+   the fence stands on the paving's edge, one fence on a shared line, asphalt on both sides. The
+   fence tests read "no bay strictly inside a paving".
+3. *A hedge*, the land's own or the neighbour's who holds the line (a house beside a shop; a
+   factory's hedge in a pack with no fence family, its street row included): the paving stops
+   `GROUND_STRIP_MM` (2,000) short of the line and the hedge stands on ground.
+4. *Heights that differ*: today's mechanism stands as before (the user's "or retaining wall"):
+   the gap's 1:2 bank grades the difference, and what it cannot take is the retaining wall at the
+   lower pad's edge, 2 m or more inside that land (`TERRAIN-83`, the design's walls above). Such
+   a side fails the smooth test and is not paved; nothing is built for the wall.
+
+*The fenced street row* (decided by the coordinator on 2026-12-12 for the user's review): the
+fence's street row stands `STREET_INSET_MM` (750) inside the street line, so the paving stops at
+it (the fence on the paving's edge, the 0.75 m to the sidewalk ground) and the recipe's drive
+crosses the strip through the gate (tested: the drive's surface reaches the street line between
+an opening's posts). The options were (1) this; (2) paving to the street line with the fence on
+asphalt 0.75 m in; (3) the hedge's 2,000 mm strip.
+
+What stands on a line is the border rule's own answer for the plots standing
+(`border_of_plot`: `border_stretches` or `fence_stretches` of the land and of every standing land
+within 10 mm of it, the land uses' 5 mm seam included): a stretch other than a street row whose
+ends lie within 10 mm of an edge and overlap it by more than 10 mm stands on that edge; a land
+that lays a street row marks its frontage edges. The pavable land is the book's polygon cut by
+each moved edge (exact integer half-plane cuts); the pieces are cut from it. A land not convex
+across a moved edge paves its pad alone.
+
+**When a yard is resolved again.** The verdict is a function of the land, the pad (outline,
+height, facing), the visible surface over the land and the neighbours' borders. A yard is resolved
+again when: its own site was recorded (it copies the ramps' pending list; a re-derived client that
+keeps its ramps keeps its yard, `carry_ramps`); its land meets a publication's site change reach
+(`site_change_reaches`), a changed road piece grown by `GRADED_CHANGE_REACH_M`, or a base edit's
+rectangle grown by two base cells and 1 m; a land placed, released or changed in level touches it
+(`note_land_for_yards` from the lifecycle helpers, `yard_land_marks`, marked at the publication);
+every yard after a whole-catalog reload or a graded reset. Lands are found by the book's cell
+index (`BuiltParcels::in_box`) and the allocator's `parcel_lands` (the book's polygon by built id,
+derived, never saved): no new spatial structure. A load resolves every yard after the ramps. An
+undo that gives a building back resolves the yards beside it before laying its border, so a
+neighbour's paving has left the line before the hedge is planned. The paving moves no ground, so a
+resolve never asks for another, and the result equals a load of the same state in any order.
+
+**The test, smooth enough.** Over a side's readings, no slope over `SLOPE_PERMILLE` = 120 between
+neighbouring lattice points along the world's axes (0.5 m: at most 60 mm) and no bend over
+`BEND_MM` = 50 (a point off the line between its neighbours 1 m either side): the setback ramp's
+cap and the eased ramp's bend at that cap. The pad's own points read the pad's height, so the
+junction with the pad holds the same bar. The readings: every `GL0` lattice point within one
+lattice diagonal (0.71 m, exact in integer millimetres) of the land and of the side's part of the
+plane (beyond the box's front or back line, or beyond a side line between them); a road's top
+where a road covers it, else the drawn ground. The test reads the whole land, the strips
+included, so the paving lies inside what was read. The 25 mm test is kept as `YardTest::Level`
+for the paving query. A site surface is a class on the terrain's own triangles: the paving drapes.
+
+**Cost.** A resolve reads `O(A / 0.25)` lattice points of the land's box through
+`ground_at_lattice` in 8 m blocks and stops after every test has failed; the cuts are `O(v)` per
+moved edge and piece; the borders `O((1 + k) x border)` for `k` touching bordered neighbours.
+Yards resolve in parallel (Rayon), at publications and loads only, never per tick or frame.
+
+**Tests.** `yard_paving_cases.rs`: level ground (shops whole on the book's vertices, shops sharing
+lines exactly; hedged factories their land less 2,000 mm on every side); a slope (only smooth
+sides, no paved step over 60 mm); a shop beside a house (the strip on that line only, the street
+and the free side reached; in both orders the same yards, as a load gives them; the house placed
+on free land, released and the release undone: retreat, return, retreat); a shop beside a hedged
+factory; fenced factories side by side and beside a shop (both yards to the fence, the street
+fence on the paving's edge, the drive through the gate), a shop beside a row house; a neighbour,
+a road and a terrain stroke edited and undone, each current and equal to a load; one and eight
+workers bit for bit. Buildings have no redo in the game.
+
+**Records.** The suite, check, clippy and doc were run on this tree (debug `cargo test --lib`:
+4,370 passed, 0 failed, 379 ignored). The towns' table, the counts, the Godot tests and the still
+are owed by the next round.
+
+**Moved pins.** `garden_tier_cases`' town products hash (`TOWN_WITHOUT_GARDENS`): the yards'
+paving is in the products. The fence check's wording (case 2).
+
+**Open.** Step 2 on slopes (a level pad on sloped ground is ringed by its tie-in bank, so sloped
+towns pave little beyond the pad); the drive's readability on a fully paved lot; pads more than
+about 6 cm off wavy ground meet it by their own 1:2 tie-in and fail the side. For review: a line
+with a hedge on any part keeps the strip whole (no notches; a line with a hedge and a fence on
+different parts keeps it); across a 5 mm seam step the strip is measured from the hedged edge
+(2,000 or 2,005 mm from the other); the fenced street row above.

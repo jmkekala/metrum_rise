@@ -66,6 +66,7 @@ pub(crate) use placement::construction_duration_hours;
 pub(crate) use placement::BUILDING_SITE_ROAD_SAMPLE_INSET_M;
 #[cfg(test)]
 pub(crate) use site::SiteRoads;
+pub(crate) use site::paving;
 pub(crate) use site::BuildingSiteSurfaceClient;
 #[cfg(test)]
 pub(crate) use site::{RampView, SiteRamp, SiteRamps, resolve_ramps, resolve_ramps_unruled};
@@ -627,6 +628,12 @@ pub struct BuildingAllocator {
     /// (`docs/parcels.md` section 19.5): how a land id finds its building. Derived; written by
     /// `place_on_parcel` and the removal's release (round G1b).
     pub(crate) parcel_buildings: std::collections::BTreeMap<u64, Handle<Building>>,
+    /// The land of each built parcel a building stands on, by the book's id: the book's polygon
+    /// in world millimetres (`docs/parcels.md` 21.36, round YD2), which a shop's or factory's
+    /// yard is cut from. Derived, never saved; written beside [`Self::parcel_buildings`] by
+    /// the same lifecycle helpers ([`Self::index_built_land`], the removal's release), so the
+    /// two hold the same ids. Keyed by built id, so a swap-remove renumbers nothing in it.
+    pub(crate) parcel_lands: std::collections::BTreeMap<u64, std::sync::Arc<[[i64; 2]]>>,
     /// The parcel book's outbox (round G1b): buildings whose land may have changed (placed,
     /// moved, removed), told to the book at its next adoption (`Self::tell_book`).
     pub(crate) land_noted: Vec<Handle<Building>>,
@@ -749,6 +756,16 @@ pub struct BuildingAllocator {
     /// Whether every site's ramps resolve at the next publication: a road change met the site
     /// clients while they were being rebuilt.
     pub(crate) ramps_all_pending: bool,
+    /// Stable owners whose yards (`docs/parcels.md` 21.36, round YD2: a shop's or factory's
+    /// paving on the level land beside its pad) resolve at the next site publication: their
+    /// sites changed (copied from `ramp_pending`) or the ground over their land may have moved.
+    pub(crate) yard_pending: Vec<Handle<Building>>,
+    /// Whether every site's yard resolves at the next site publication.
+    pub(crate) yards_all_pending: bool,
+    /// Boxes (world metres) of the lands placed, released or changed in level since the last
+    /// site publication (round YD3, [`Self::note_land_for_yards`]): the yards whose land shares
+    /// a line with one resolve at that publication, as the core marks them.
+    pub(crate) yard_land_marks: Vec<[f64; 4]>,
     /// Separate explicit-site exclusion edits; ordinary parcel buildings do not block cells.
     /// Keeping envelopes separate avoids treating untouched land between sites as edited.
     pub(crate) cell_site_dirty_bounds: Vec<(f32, f32, f32, f32)>,
@@ -1174,6 +1191,7 @@ impl BuildingAllocator {
             buildings: Vec::new(),
             building_handles: HandleTable::default(),
             parcel_buildings: std::collections::BTreeMap::new(),
+            parcel_lands: std::collections::BTreeMap::new(),
             land_noted: Vec::new(),
             released_parcels: Vec::new(),
             land_reset: false,
@@ -1224,6 +1242,9 @@ impl BuildingAllocator {
             parking_site_changes: Vec::new(),
             ramp_pending: Vec::new(),
             ramps_all_pending: false,
+            yard_pending: Vec::new(),
+            yards_all_pending: false,
+            yard_land_marks: Vec::new(),
             cell_site_dirty_bounds: Vec::new(),
             site_feasibility: Default::default(),
             border_arrival: Default::default(),
@@ -1463,6 +1484,7 @@ impl BuildingAllocator {
         self.buildings.clear();
         self.building_handles.clear();
         self.parcel_buildings.clear();
+        self.parcel_lands.clear();
         self.land_noted.clear();
         self.released_parcels.clear();
         self.land_reset = true;
@@ -1499,6 +1521,9 @@ impl BuildingAllocator {
         self.parking_site_changes.clear();
         self.ramp_pending.clear();
         self.ramps_all_pending = false;
+        self.yard_pending.clear();
+        self.yards_all_pending = false;
+        self.yard_land_marks.clear();
         self.cell_site_dirty_bounds.clear();
         self.dirty = false;
         self.dirty_index = false;

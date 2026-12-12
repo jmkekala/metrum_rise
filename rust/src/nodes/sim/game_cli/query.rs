@@ -15,13 +15,16 @@
 //! paving's kerb and flush stretches, with what stands inside its parts' boxes); `ground` (each
 //! `GL0` lattice point of a box as baked and as queried, with the road over it, `TERRAIN-90`);
 //! `parcels` (the parcel book: every frontage line, every free parcel of the zoned blocks with its
-//! cut and every built parcel, `PARCEL-08` round G3, `PARCEL-09` round F2).
+//! cut and every built parcel, `PARCEL-08` round G3, `PARCEL-09` round F2); `paving` (what covers
+//! the land of each building on a generated plot and how smooth its ground is, `PARCEL-42`
+//! round YD1).
 
 mod agents;
 mod day;
 mod ground;
 mod land;
 pub(super) mod parcels;
+mod paving;
 mod trips;
 mod yard;
 
@@ -39,9 +42,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 16] = [
+pub(super) const QUERIES: [&str; 17] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day", "plants", "edges", "ground", "parcels", "land",
+    "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -127,6 +130,7 @@ pub(super) fn run(
         },
         "parcels" => Ok(parcels::parcels(core, area, false)),
         "land" => Ok(land::land(core)),
+        "paving" => Ok(paving::paving(core)),
         other => Err(Failure::missing_query(other)),
     }
 }

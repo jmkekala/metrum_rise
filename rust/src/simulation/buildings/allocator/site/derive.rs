@@ -350,6 +350,7 @@ impl BuildingAllocator {
                 .and_then(|site| site.asset.manifest.building.as_ref())
                 .and_then(|data| data.corner_side),
             ramps: Default::default(),
+            yard: Default::default(),
         }
     }
 
@@ -429,10 +430,10 @@ impl BuildingAllocator {
     }
 }
 
-// Moves `old`'s ramps to `new` when what they are resolved from (the footprint, the lot, the
-// front and side directions, the support height and the setback surfaces, `BUILD-05`) is
-// bitwise unchanged, so the site holds them until its publication. Returns whether they were
-// unchanged.
+// Moves `old`'s ramps and yard (round YD2) to `new` when what they are resolved from (the
+// footprint, the lot, the front and side directions, the support height and the setback
+// surfaces, `BUILD-05`) is bitwise unchanged, so the site holds them until its publication.
+// Returns whether they were unchanged.
 fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bool {
     fn setbacks(site: &BuildingSiteClient) -> impl Iterator<Item = &Vec<Vector2>> {
         let surfaces = site.surfaces.iter().filter(|surface| surface.setback);
@@ -446,6 +447,11 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
         && setbacks(old).eq(setbacks(new));
     if same {
         new.ramps = std::mem::take(&mut old.ramps);
+        // The yard reads the same pad, height and facing (`site/paving.rs`); its land is the
+        // building's own, which no re-derivation moves.
+        let kept = old.surfaces.len() - usize::from(old.yard.surfaces);
+        new.surfaces.extend(old.surfaces.drain(kept..));
+        new.yard = std::mem::take(&mut old.yard);
     }
     same
 }

@@ -22,6 +22,18 @@
 //! arm** is one line in [`every_generated_plot_is_one_paved_area`] once its yard round has landed,
 //! `super::industry::tests::paved_forms(&mut cases);`, with a `paved_forms` beside its own test
 //! of one paved area, as the shops' (`shops/tests.rs`).
+//!
+//! The rule reads a recipe's own surfaces in `R`'s frame. Since `PARCEL-42` round YD2
+//! (`docs/parcels.md` 21.36) a shop's or factory's yard lays more after them on the land
+//! (`buildings/allocator/site/paving.rs`): the pad whole and the land beyond each side of the
+//! pad's box whose ground is smooth enough to pave, or the whole land. Each piece abuts the
+//! pad's box and reaches the land's lines but a hedged one, where it stops `GROUND_STRIP_MM`
+//! short, and a fenced street row, where it stops at the fence (round YD3): the recipe's drive
+//! still crosses that strip to the street, so the paved area reaches the street by the drive as
+//! this rule asks; where the pad's outline is not its box, the box's
+//! corners outside the outline stay ground unless the whole land is paved (open in 21.36), and
+//! where the ground is not smooth the land left over keeps the open planting as before. The
+//! yard is the ground's, not the recipe's, so this rule does not read it.
 
 use super::GROUND_STRIP_MM;
 use super::shops::tests::{covered, overlaps};

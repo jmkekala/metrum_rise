@@ -153,6 +153,8 @@ impl BuildingAllocator {
             }
             LandKind::Built(id) => {
                 self.parcel_buildings.remove(&id);
+                self.note_land_for_yards(id);
+                self.parcel_lands.remove(&id);
                 self.released_parcels.push(id);
             }
             // a free key names no building's land: nothing was claimed
@@ -2514,6 +2516,10 @@ impl BuildingAllocator {
             // The yard key is the parcel and generation, which a level change keeps.
             self.queue_yard_removal(building_idx);
             self.queue_yard(building_idx, zone_cell_m);
+            // its border may change on the lines its neighbours' yards read (round YD3)
+            if let LandKind::Built(id) = self.buildings[building_idx].parcel_id.kind() {
+                self.note_land_for_yards(id);
+            }
         }
         let building = &self.buildings[building_idx];
         self.level_changes
