@@ -18233,6 +18233,61 @@ plus the restores' windows (1.1, 5.3 and 11.6 ms with eight workers, round PF1) 
 the restore's cells, so below the control's 36.7, 58.1 and 83.2 ms, which paid the store's
 rebuild; the commit that takes the houses unchanged.
 
+**Timed again: the worse rows after rounds PF2 and PF3 (2026-12-12).** The rows the timed
+session of the night of 2026-12-11 read worse, run again in the same boot after rounds PF2 and
+PF3 landed. Every number here was measured in this run; the first session's numbers are quoted
+only in the column "First session, branch".
+
+*Conditions.* Control: the first session's control binary, `parcel` at `405dcc6f3`, unchanged.
+Branch: `parcel` at `bba2cd740` (the tree of rounds PF1, PF2 and PF3; its record tests hold
+round PF1's lines, which the control's do not). Release builds, the same boot as the first
+session, kernel 7.3.6; the machine otherwise idle (no build, Godot or backup process, no other
+session's lock). Started by the coordinator at 03:40:20 on 2026-12-12, ended 03:49:24. Each row
+ran alone under the exclusive timing lock and the run lock, pinned to the performance cores
+(`0,2,4,6,8,10,12,14`) with `RAYON_NUM_THREADS=8` and `METRUM_DEBUG=0`, in the order control,
+branch, branch, control; the records with no control ran three times on the branch. The
+commands are the first session's for the same records, with `pf1_record` as in round PF1.
+Times are in ms; a pair separated by "/" is one run's median a side.
+
+| Row | Control | Branch | Ratio | First session, branch (quoted) | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Drag, zoned city (presses on closed blocks): press (core held); cut a move; release's step | 0.133, 0.964, 1.414 / 0.128, 0.956, 1.415 | 0.139, 0.966, 1.408 / 0.136, 0.959, 1.383 | 1.05; 1.00; 0.99 | 0.613, 2.41, 3.62 / 1.116, 5.36, 7.90 | **no worse** (round PF2: all 400 moves' windows read 0 cells). F3-5's core hold within 0.17 ms holds again on closed blocks (worst 0.169 and 0.147) |
+| Drag, bare city: press; cut; release | 0.018, 0.015, 0.045 / 0.019, 0.015, 0.046 | 0.023, 0.016, 0.049 / 0.024, 0.016, 0.048 | 1.3; 1.07; 1.07 | 0.101, 0.043, 0.078 / 0.097, 0.041, 0.073 | worse by 5 µs at the press, the rest within 3 µs |
+| The zone-slot record's setup: 630 blocks painted by Block clicks | 483.7 / 483.2 (0.77 a click) | 1,367 / 1,352 (2.2 a click) | 2.8 | 4,788 / 4,868 | **worse, less than it was** (9.9 before). The 576 clicks on closed blocks: 1.77 at the median (8.31 quoted from round PF1), their windows 0 cells; the 54 on open land 0.17 at the median, 31.8 at worst. What the closed-block click still spends above the control was not split |
+| Placement: built parcel added, block cut (n=31; worst) | 0.575; 1.64 / 0.586; 1.63 | 7.24; 13.4 / 8.11; 16.5 | 13 | 9.00; 15.5 / 7.72; 13.6 | **worse, unchanged within the spread.** Rule PF1-a's region reads 27 cells (fall-back 9) at the median where the first session read 30 (12): the window stays, as round PF1 said it would |
+| Placement: built parcel released | 0.551 / 0.527 | 6.88 / 8.59 | 14 | 8.37 / 7.44 | **worse, unchanged** |
+| Placement: slot resolved and placed; bulldoze and adoption | 0.082, 4.08 / 0.082, 3.95 | 0.113, 5.77 / 0.125, 7.08 | 1.45; 1.6 | 0.091, 4.60 / 0.099, 4.53 | worse and less steady than in the first session; the binary's new record lines run in the same loop and were not taken out to tell them apart |
+| Take, commit with 1 / 5 / 10 houses taken | 42.6, 51.0, 62.7 / 43.1, 51.0, 61.2 | 43.4, 53.9, 66.9 / 43.4, 54.4, 68.1 | 1.01 / 1.06 / 1.09 | 43.9, 57.0, 73.2 / 43.9, 56.8, 72.4 | worse at 5 and 10 houses by 6 and 9 % (12 and 19 % before): one window of 9 cells for each released house |
+| Take, undo with 1 / 5 / 10 houses | 32.4, 55.3, 82.1 / 35.8, 54.4, 81.9 | 18.6, 43.4, 72.8 / 17.9, 41.9, 71.1 | 0.54 / 0.78 / 0.88 | 82.0, 113.4, 145.7 / 82.1, 110.6, 145.7 | **better than the control** (round PF3: no window of the world, and the store's whole rebuild, which the control pays, is gone). Counters: 9, 45 and 90 window cells for 1, 5 and 10 houses |
+| Take with no house standing: commit; undo (strokes 1, 5, 10) | 39.4, 40.0, 41.2; 6.1, 5.6, 6.8 / 39.1, 40.4, 41.0; 5.2, 5.7, 6.7 | 39.8, 40.2, 41.2; 5.2, 5.8, 7.0 / 39.5, 40.2, 41.3; 5.7, 5.4, 6.7 | 1.00 | level | no worse |
+
+*Branch only (three runs; each run's median).*
+
+| Row | Run 1 | Run 2 | Run 3 | Note |
+| --- | --- | --- | --- | --- |
+| `press_copy_record`, the press's own copy on open land over the bound: press; one preview move | 1.19; 5.53 | 1.57; 7.26 | 1.64; 8.33 | not changed by rounds PF2 and PF3 (1.45; 7.73 in the first session) |
+| The same with every chunk list of the reach | 1.55; 2.63 | 1.95; 3.78 | 1.31; 2.57 | |
+| The town of 2026-12-11: a building placed; a drag on open land: press, a move, the release's step | 0.75; 0.046, 0.71, 0.58 | 0.70; 0.037, 0.63, 0.46 | 0.99; 0.070, 1.19, 0.90 | the home entry's cut alone 0.07 to 0.10 |
+| The older town: a building placed; press, a move, the release's step | 3.56; 0.69, 9.73, 13.19 | 7.24; 0.72, 10.26, 14.40 | 2.76; 0.55, 7.02, 11.57 | round PF1 read 2.50; 0.12, 2.71, 3.02 with one worker and 3.57 to 4.24; 0.12 to 0.32, 1.95 to 4.85, 2.91 to 7.52 with eight (quoted) |
+| Kuopio: a building placed; press, a move, the release's step | 5.26; 0.20, 2.91, 3.54 | 4.70; 0.37, 5.60, 5.74 | 4.02; 0.37, 5.32, 5.79 | |
+
+*What the run says.*
+1. Round PF2's first fix is accepted by its row: a stroke on a closed block costs what it cost
+   before `PARCEL-39`, and the press's core hold is back within F3-5's bound there.
+2. Round PF3 is accepted by its row: the take's undo with houses is below the control.
+3. **A building placed or released on zoned open land is still 13 to 14 times the control on
+   the benchmark city** (7 to 8 ms against 0.6). Rule PF1-a reads fewer cells and saves no
+   measurable time. The fix is rule PF1-b, the user's decision.
+4. **The Block click is still 2.8 times the control over the record's 630 clicks.** The window
+   is gone from the closed-block clicks; the rest of a click's 1.77 ms was not split.
+5. **With eight workers the open land's work on the towns is slow and unsteady**: on the older
+   town a preview move reads 7 to 10 ms and the release's step 12 to 14 ms in this run, where
+   one worker read 2.7 and 3.0 ms in round PF1 and eight workers 1.9 to 7.5 ms. This is round
+   PF1's first finding (short work handed to the pool from a thread outside it), now the
+   largest cost a player on a town under the bound would meet, and it is not yet measured in a
+   running game. Fix 4 of round PF1's table E answers it.
+6. Open land over the bound (the press's copy, a move) is unchanged: fixes 4 to 6.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
