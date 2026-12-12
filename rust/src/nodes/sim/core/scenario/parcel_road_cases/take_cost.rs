@@ -189,9 +189,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // corner parcel zoned on both streets faces its longer frontage, so the town's corner buildings
 // stand otherwise before the edits (U5's were `cd132b1abb84720a` and `602ce9fcaeed6e40` after
 // the edits, `1d2e3c32c64f53c2` after either undo); the two undos still give the same bytes.
+// Round UN2 (`PARCEL-42`) recorded all four again: the industry grain is sized for the largest
+// factory, so the town's factories stand on lots of larger parcels (BG2's were
+// `ae1863dd75068d69` and `2abc51f3ec603a6a` after the edits, `1ac224361cda43c4` after either
+// undo); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xae1863dd75068d69, 0x1ac224361cda43c4),
-    ("widening", 0x2abc51f3ec603a6a, 0x1ac224361cda43c4),
+    ("stroke", 0xbe2978a2113b83aa, 0xafee019c4d6ce483),
+    ("widening", 0x4778478529e075a9, 0xafee019c4d6ce483),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

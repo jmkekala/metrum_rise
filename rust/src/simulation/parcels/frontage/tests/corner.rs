@@ -699,14 +699,16 @@ fn south_west_cut(east: LandUse, north: LandUse) -> (Block, FrontageCut) {
 // free parcel has its frontage and holds its profile's rectangle there; against the whole
 // block's street edges, as placement read it, five of the seven industry parcels had none and
 // no building fitted them. Round BG2: the same with the two land uses the other way round
-// (industry north, houses east), where the later cut is again the industry's.
+// (industry north, houses east), where the later cut is again the industry's. Round UN2
+// (`PARCEL-42`): with the industry grain sized for the largest factory the east curb's industry
+// is two parcels, one of which had no frontage against the whole block (were seven and five).
 #[test]
 fn a_later_cut_s_parcels_keep_their_frontage_for_placement() {
     use crate::simulation::parcels::check::frontage_flags;
     use crate::simulation::parcels::rect::{RectScratch, rect_fit_longest};
     let (low, ind) = (LandUse::ResidentialLow, LandUse::IndustrialLow);
     let mut scratch = RectScratch::default();
-    for (east, north, want) in [(ind, low, Some((7, 5))), (low, ind, None)] {
+    for (east, north, want) in [(ind, low, Some((2, 1))), (low, ind, None)] {
         let (normal, cut) = south_west_cut(east, north);
         let mut front = Vec::new();
         let (mut industry, mut lost) = (0, 0);

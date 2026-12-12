@@ -65,11 +65,13 @@ fn verdict_town(across: f32) -> SimCore {
         40.0,
         30.0,
     );
-    // and industry south of it: every house parcel takes a house on its generated plot
-    // (`PARCEL-13` round P13c), while a factory leaves parcels too small for any building
+    // and row houses south of it: every house parcel takes a house on its generated plot
+    // (`PARCEL-13` round P13c), while a row house leaves parcels too small for it alone. Round
+    // UN2 (`PARCEL-42`): this was industry, whose parcels hold a factory alone since the grain
+    // is sized for the largest factory
     crate::simulation::parcels::book::tests::fill(
         &mut core,
-        LineValue::Land(LandUse::IndustrialLow),
+        LineValue::Land(LandUse::ResidentialMedium),
         40.0,
         -30.0,
     );

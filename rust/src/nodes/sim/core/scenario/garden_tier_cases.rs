@@ -36,8 +36,10 @@ const OLD_APPLE_PRESET: i64 = 27;
 // (`record_the_towns_garden_products`): 600 lines. Recorded again by round U2b (`PARCEL-39`, 20.32:
 // the town's houses stand on the parcels of its zoned blocks of open land; it was
 // `0x8430_9b98_2165_2536`), and by round BG2 (commercial plots have no hedge or fence: the
-// town's shops lay no hedge; it was `0x78b0f5be3b969802`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x8b18c4d000dd23e0;
+// town's shops lay no hedge; it was `0x78b0f5be3b969802`), and by round UN2 (`PARCEL-42`: the
+// industry grain is sized for the largest factory, so the town's factories stand on lots of larger
+// parcels and it grows otherwise; it was `0x8b18c4d000dd23e0`).
+const TOWN_WITHOUT_GARDENS: u64 = 0xb35470e1c848120a;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then
@@ -305,6 +307,17 @@ fn apple_house(core: &SimCore) -> usize {
         .expect("a house with an apple tree")
 }
 
+// No family is on its way in to a home on `edge`: a road's take that unhouses one makes a
+// household (`ECON-29`), which its undo refuses as a changed city.
+fn no_arrival_on(core: &SimCore, edge: usize) -> bool {
+    let agents = &core.agents.agents;
+    !(0..agents.len()).any(|i| {
+        agents.pending_household_size[i] > 0
+            && (core.allocator.buildings.get(agents.home_building[i]))
+                .is_some_and(|home| home.edge_idx == edge)
+    })
+}
+
 // An edit's deferred products published, as the frame after it does (`border_cases`).
 fn publish(core: &mut SimCore) {
     core.finalize_network_render_products();
@@ -423,12 +436,22 @@ fn the_far_tier_follows_a_removal_its_undo_and_a_players_tree() {
     // the street before a house with an apple tree removed (its houses go with it), then its undo
     // (the street comes back, not its houses: whatever changes must be seen)
     let edge = core.allocator.buildings[apple_house(&core)].edge_idx;
-    let seen_before = revisions(&core, &cut);
+    // the family on its way in to a house of the street lands first (since round UN2,
+    // `PARCEL-42`, one is at this hour): a take that unhouses it makes a household (`ECON-29`),
+    // which the take's undo refuses as a changed city
+    let day = core.time.day_index;
+    while !no_arrival_on(&core, edge) {
+        assert_eq!(core.time.day_index, day, "the family lands within the day");
+        core.step_frame(FRAME_DT_S);
+    }
+    publish(&mut core);
+    let settled = products(&core, true);
+    let seen_before = revisions(&core, &settled);
     assert!(core.bulldoze_road_edge_for_test(edge), "the street removed");
     publish(&mut core);
     let unbuilt = products(&core, true);
-    dirty(&core, &seen_before, &cut, &unbuilt, "the street's removal");
-    assert!(gardens(&unbuilt) != gardens(&cut));
+    dirty(&core, &seen_before, &settled, &unbuilt, "the street's removal");
+    assert!(gardens(&unbuilt) != gardens(&settled));
     let seen_removed = revisions(&core, &unbuilt);
     assert!(core.undo_action_internal(), "the street's undo");
     publish(&mut core);

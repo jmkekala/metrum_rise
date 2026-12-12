@@ -45,6 +45,9 @@ pub(crate) use placement::{
 pub(crate) use placement::parcel_slot_tests;
 #[cfg(test)]
 pub(crate) use placement::{check_generated_plot, junction_tally, street_line_of};
+// Growth's scan counts, for round UN2's record on the user's towns (`PARCEL-42`).
+#[cfg(test)]
+pub(crate) use placement::ScanCounts;
 #[cfg(test)]
 pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 #[cfg(test)]

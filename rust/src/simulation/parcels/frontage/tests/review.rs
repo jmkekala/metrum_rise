@@ -1479,7 +1479,8 @@ fn fix_d_parcel_20s_land_is_cut_to_the_grain() {
     let land: i128 = (cut.parcels[..cut.free as usize].iter())
         .map(|p| twice_area(&p.polygon))
         .sum();
-    assert_eq!(cut.free, 15, "parcel 20 was one of 8");
+    // round UN2 (`PARCEL-42`): the industry grain sized for the largest factory, 7 (15 before)
+    assert_eq!(cut.free, 7, "parcel 20 was one of 8");
     assert_eq!(over, [], "over twice the grain");
     // the block's parcels hold the land they held before the fix, to the square metre
     assert_eq!(land / 2_000_000, LAND_OF_ROW_5_M2);
@@ -1608,23 +1609,10 @@ const ROW_10_PARCELS: [(usize, f64, f64); 4] = [
 // The slanted sides the town keeps after fix G (section 20.24 row 10, round S2's as-built
 // section): the first point of each slanted edge (world metres) and why it is not square. Round
 // U2b (`PARCEL-39`, 20.32) keys a copy of open land's run ends by their world points, which
-// moves the strips' widths: two of row 10's went, six came (sixteen, twelve before).
-const SLANTED_SIDES_LEFT: [(f64, f64, &str); 16] = [
-    (
-        3069.8,
-        -8722.2,
-        "row 4: streets 79.8 degrees apart, square to the other",
-    ),
-    (
-        3072.5,
-        -8750.7,
-        "row 4: streets 79.8 degrees apart, square to the other",
-    ),
-    (
-        3120.2,
-        -8754.6,
-        "row 4: streets 79.8 degrees apart, square to the other",
-    ),
+// moves the strips' widths: two of row 10's went, six came (sixteen, twelve before). Round UN2
+// (`PARCEL-42`) sizes the industry grain for the largest factory: eight went with the industry
+// parcels they were cut in, two came (ten).
+const SLANTED_SIDES_LEFT: [(f64, f64, &str); 10] = [
     (
         3165.6,
         -8531.5,
@@ -1641,23 +1629,13 @@ const SLANTED_SIDES_LEFT: [(f64, f64, &str); 16] = [
         "row 5: streets 72.2 degrees apart, square to the east",
     ),
     (
-        3226.6,
-        -8667.2,
-        "row 5: streets 72.2 degrees apart, square to the east",
-    ),
-    (
-        3149.9,
-        -8855.6,
-        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+        3216.3,
+        -8622.9,
+        "since round UN2: the industry grain sized for the largest factory (`PARCEL-42`); cause not read",
     ),
     (
         3147.7,
         -8833.2,
-        "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
-    ),
-    (
-        3227.3,
-        -8900.3,
         "row 10: since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
     ),
     (
@@ -1681,14 +1659,9 @@ const SLANTED_SIDES_LEFT: [(f64, f64, &str); 16] = [
         "91: the block's own edge at the cell line x = 3072",
     ),
     (
-        3249.1,
-        -8442.7,
-        "since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
-    ),
-    (
-        3308.2,
-        -8428.9,
-        "since round U2b: the strips' widths by the world keys of a copy of open land; cause not read",
+        3153.7,
+        -8894.4,
+        "since round UN2: the industry grain sized for the largest factory (`PARCEL-42`); cause not read",
     ),
 ];
 
@@ -1705,8 +1678,8 @@ fn a_named_slanted_side(block: &RoadBlock, p: Point) -> bool {
 /// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street or
 /// named (since round U2b 58, 59 and 60 lie in parcels with a named slanted side; a side 10.2
 /// degrees off its own street where the block's two streets meet at 79.8 degrees is named), and
-/// the town keeps sixteen slanted sides (twelve before round U2b, 18 after round S1, 13 before
-/// it), each named.
+/// the town keeps ten slanted sides (sixteen before round UN2, twelve before round U2b, 18 after
+/// round S1, 13 before it), each named.
 #[test]
 fn fix_g_cuts_run_square_to_a_street() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
@@ -1763,27 +1736,17 @@ const BEHIND_BEFORE_S3: [(usize, f64, f64); 4] = [
 // The box-split parcels of the town that still lie behind their reach after round S3 (fix C):
 // the first point of each (its smallest vertex, world metres), its share behind in percent and
 // why test 7 of section 8.5 leaves it. Since round U2b (`PARCEL-39`, 20.32: a copy of open
-// land keys its runs' ends by their world points) 55's land lies within its reach: two left.
-const BEHIND_LEFT: [(f64, f64, i128, &str); 2] = [
-    (
-        3165.6,
-        -8531.5,
-        5,
-        "row 5, on the hole cut x = 3165.6: no cut of its parent passes test 7, the first taken",
-    ),
-    (
-        3165.6,
-        -8528.3,
-        24,
-        "row 5, on the hole cut x = 3165.6: no cut of its parent passes test 7, the first taken",
-    ),
-];
+// land keys its runs' ends by their world points) 55's land lies within its reach; since round
+// UN2 (`PARCEL-42`: the industry grain sized for the largest factory) the two on row 5's hole
+// cut x = 3165.6 are gone with the industry parcels they were: none left.
+const BEHIND_LEFT: [(f64, f64, i128, &str); 0] = [];
 
 /// Fix C (`PARCEL-24`, section 20.24 rows 4, 6 and 9): a box-split piece with more than 5 % of
 /// its area farther than the reach and 5 m from its own frontage is refused (test 7 of 8.5).
 /// The land of parcels 1, 7 and 15 is in parcels that lie within their own frontage's reach;
 /// 55's lies within its reach since round U2b; the town's box-split parcels behind their reach
-/// are the two named, each with its share (eight before round S3, three before round U2b).
+/// are those named, each with its share: none since round UN2 (two before it, three before
+/// round U2b, eight before round S3).
 #[test]
 fn fix_c_no_parcel_reaches_behind_a_neighbour() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};

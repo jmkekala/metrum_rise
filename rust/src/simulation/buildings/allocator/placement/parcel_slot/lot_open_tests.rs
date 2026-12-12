@@ -10,11 +10,12 @@
 
 use super::growth::landing_plot;
 use super::growth_tests::execute;
-use super::tests::{HOUSE, KIOSK, install_stock};
+use super::tests::{FOOD, HOUSE, KIOSK, MACHINERY, install_stock};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::parcels::book::PlotToBuild;
+use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::book::open_tests::{open_town, zone_over_the_bound};
 use crate::simulation::parcels::book::tests::{check, try_commit, zone};
 use crate::simulation::parcels::book::BuiltRecord;
@@ -171,6 +172,124 @@ fn a_kiosk_lands_on_a_lot_cut_of_a_free_parcel_of_open_land() {
         assert_eq!(core.parcels.built().get(built_id(&core, index)).unwrap().polygon, polygon);
         check(&mut core, "the whole parcel");
     }
+}
+
+// The free industry parcels of open land on which `asset` lands on a lot, by key, in the open
+// entries' order, with its plot.
+fn industry_lots(core: &SimCore, asset: &str) -> Vec<(u64, PlotToBuild)> {
+    let book = &core.parcels;
+    let mut out = Vec::new();
+    for (key, _) in book.open_blocks().iter() {
+        let Some(entry) = book.free_block(key) else {
+            continue;
+        };
+        for i in 0..entry.free_parcels().len() {
+            if entry.cut.land_use[i] != Some(LandUse::IndustrialLow) {
+                continue;
+            }
+            if let Some(plot) = plot_of(core, entry.keys[i], asset)
+                && plot.rest.is_some()
+            {
+                out.push((entry.keys[i], plot));
+            }
+        }
+    }
+    out
+}
+
+// The open town with the stock and industry zoned along 600 m of the main street's north side.
+fn industry_town() -> SimCore {
+    let mut core = open_town();
+    install_stock(&mut core);
+    let industry = LineValue::Land(LandUse::IndustrialLow);
+    assert!(zone(&mut core, industry, (-750.0, NORTH_Z), (-150.0, NORTH_Z)));
+    core.adopt_pending_cell_lots();
+    check(&mut core, "painted");
+    core
+}
+
+/// Round UN2 (`PARCEL-42`, `docs/parcels.md` 20.33): with the industry grain sized for the
+/// largest factory, 600 m of zoned industry frontage on open land holds two of the largest
+/// factory side by side, each on a lot cut of a free parcel (no join), the rest a free parcel
+/// of its block; the smallest factory takes a lot of the widest parcel and its rest, a free
+/// parcel, holds a second one. Released in either order, the free cut comes back. The book
+/// equals the book from nothing after every step.
+#[test]
+fn two_factories_land_side_by_side_on_lots_of_the_industry_grain() {
+    for (asset, reverse) in [(FOOD, false), (FOOD, true), (MACHINERY, false), (MACHINERY, true)] {
+        let mut core = industry_town();
+        let before = free(&core);
+        let mut placed = Vec::new();
+        let mut rest_of_first: Option<(u64, Vec<Point>)> = None;
+        while placed.len() < 2 {
+            // the first rest's own landing first, then the lots with the largest rest first; the
+            // first whose placement stands (a lot may still be refused, e.g. its drive at a
+            // junction)
+            let mut found = industry_lots(&core, asset);
+            found.sort_by_key(|(_, p)| {
+                std::cmp::Reverse(twice_area(p.rest.as_deref().unwrap_or(&[])))
+            });
+            let on_rest = (rest_of_first.as_ref())
+                .and_then(|(block, rest)| {
+                    let entry = core.parcels.free_block(*block)?;
+                    let at = entry.free_parcels().iter().position(|p| p.polygon == *rest)?;
+                    let key = entry.keys[at];
+                    Some((key, plot_of(&core, key, asset)?))
+                });
+            let land = core.parcels.land_counters();
+            let Some((index, plot)) = (on_rest.into_iter().chain(found))
+                .find_map(|(key, plot)| {
+                    execute(&mut core, &spawn_of(key, asset)).ok().map(|i| (i, plot))
+                })
+            else {
+                break;
+            };
+            let now = core.parcels.land_counters();
+            let lot = plot.rest.is_some();
+            assert_eq!(now.lots - land.lots, u64::from(lot), "{asset}: a lot where one is cut");
+            let o = plot.origin;
+            let world: Vec<Point> =
+                plot.polygon.iter().map(|p| [p[0] + o[0], p[1] + o[1]]).collect();
+            let built = core.parcels.built().get(built_id(&core, index)).unwrap();
+            assert_eq!(built.polygon, world, "{asset}: its plot");
+            if let Some(rest) = plot.rest.clone() {
+                let entry = core.parcels.free_block(plot.block).expect("the lot's block");
+                assert!(
+                    entry.free_parcels().iter().any(|p| p.polygon == rest),
+                    "{asset}: the rest is a free parcel"
+                );
+                rest_of_first.get_or_insert((plot.block, rest));
+            }
+            check(&mut core, "a factory landed");
+            placed.push((core.allocator.building_handles.handle(index), plot));
+        }
+        assert_eq!(placed.len(), 2, "{asset}: two factories side by side");
+        let first_rest = &rest_of_first.as_ref().expect("the first on a lot").1;
+        if asset == FOOD {
+            assert!(placed.iter().all(|(_, p)| p.rest.is_some()), "both on lots");
+        } else {
+            assert!(rest_holds(&placed[1].1, first_rest), "the second stands on the first's rest");
+        }
+        let order: Vec<_> =
+            if reverse { placed.iter().rev().collect() } else { placed.iter().collect() };
+        for (handle, _) in order {
+            let index = core.allocator.building_handles.resolve(*handle).unwrap();
+            assert!(core.bulldoze_building(index), "removed");
+            core.adopt_pending_cell_lots();
+            check(&mut core, "a factory's land released");
+        }
+        assert_eq!(free(&core), before, "{asset}, reverse {reverse}: the free cut given back");
+    }
+}
+
+// Whether `plot` (a lot found on a free parcel) lies on the free parcel `rest` of the same
+// block (both in the block's frame): its polygon inside the rest's box.
+fn rest_holds(plot: &PlotToBuild, rest: &[Point]) -> bool {
+    let (lo, hi) = rest.iter().fold(([i64::MAX; 2], [i64::MIN; 2]), |(lo, hi), p| {
+        ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+    });
+    (plot.polygon.iter())
+        .all(|p| (lo[0]..=hi[0]).contains(&p[0]) && (lo[1]..=hi[1]).contains(&p[1]))
 }
 
 // A small seeded generator (a linear congruential step): the sequence is fixed by its seed.
