@@ -809,6 +809,10 @@ fn drag_record_on_the_benchmark_city() {
         let (mut press_ms, mut begin_ms, mut move_ms, mut cut_ms, mut commit_ms) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut chunks, mut touched) = (Vec::new(), Vec::new());
+        // round PF1: each move's window on the copy by its counters, and the copy of the lines
+        // a press and every move make
+        let mut windows: Vec<[u64; 7]> = Vec::new();
+        let mut copy_ms = Vec::new();
         let mut longest: Option<(usize, Point)> = None;
         for &at in &presses {
             let started = Instant::now();
@@ -838,7 +842,20 @@ fn drag_record_on_the_benchmark_city() {
                 cut_ms.push(ms(started));
                 chunks.push(cut.chunks.len());
                 touched.push(cut.entries.len());
+                let w = cut.window.unwrap_or_default();
+                windows.push([
+                    w.window_cells,
+                    w.fall_back_cells,
+                    w.cells_read,
+                    w.shapes,
+                    w.overlay_vertices,
+                    w.in_scope,
+                    w.made,
+                ]);
             }
+            let started = Instant::now();
+            std::hint::black_box(book.lines().clone());
+            copy_ms.push(ms(started));
             let lines = drag.lines().to_vec();
             if lines.is_empty() {
                 continue;
@@ -864,6 +881,30 @@ fn drag_record_on_the_benchmark_city() {
             chunks.iter().max(),
             touched.iter().min(),
             touched.iter().max()
+        );
+        // round PF1 (`docs/parcels.md` 20.32, "Analysis: round PF1"): what the moves' windows
+        // read and made (the presses lie in closed blocks), and the lines' copy
+        let most = |k: usize| windows.iter().map(|w| w[k]).max().unwrap_or(0);
+        let mean = |k: usize| windows.iter().map(|w| w[k]).sum::<u64>() / windows.len().max(1) as u64;
+        eprintln!(
+            "PF1 drag {name}: {} moves' windows, mean and most: {} and {} cells (fall-back {} and {}), {} and {} cells read, {} and {} shapes, {} and {} overlay vertices, {} and {} entries in scope, {} and {} blocks made; the copy of the book's {} lines {}",
+            windows.len(),
+            mean(0),
+            most(0),
+            mean(1),
+            most(1),
+            mean(2),
+            most(2),
+            mean(3),
+            most(3),
+            mean(4),
+            most(4),
+            mean(5),
+            most(5),
+            mean(6),
+            most(6),
+            book.lines().iter().count(),
+            report(&mut copy_ms)
         );
         // the run across the most blocks of the sampled presses, dragged whole
         let (pieces, at) = longest.unwrap();
