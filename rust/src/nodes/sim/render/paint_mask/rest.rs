@@ -77,10 +77,14 @@ pub(crate) struct RestCopy {
 }
 
 // The window rule's reads round the drag's area, copied at the press (section 20.32, round
-// U2b): the store's curb and rings, the open entries listed there.
+// U2b): the store's curb and rings, the open entries listed there. No curb (`None`) where the
+// press proved that no line in its area can move the zoned land of open land (round PF2,
+// `BlockStore::area_moves_open_land`): then no move runs the window, and the open entries
+// copied are those whose boxes meet the area, which a move's lines can still match by their
+// outline.
 #[derive(Clone)]
 struct OpenCopy {
-    curb: CurbCopy,
+    curb: Option<CurbCopy>,
     entries: OpenBlocks,
     // the store's update count at the press: the copied curb is the store's while it holds
     store_updates: u64,
@@ -250,6 +254,9 @@ impl RestCopy {
         // the copied land: the area and the store's blocks it meets (round U3: open land needs
         // no block of the store, its runs are read off the curb)
         let blocks_box = (blocks.values()).map(block_box).fold(area, union);
+        if by_zonings && !store.area_moves_open_land(book.lines(), area) {
+            return Some(Self::of_quiet(book, area, blocks, blocks_box));
+        }
         // the bound on the window's reads and on the blocks it makes, keeps or drops
         let edit = ZonedEdit {
             boxes: vec![area],
@@ -283,7 +290,7 @@ impl RestCopy {
         };
         let built = book.built().near(&world, union(blocks_box, land));
         let open = OpenCopy {
-            curb: store.curb_copy(reads),
+            curb: Some(store.curb_copy(reads)),
             entries: book.open_blocks().copy_in(listed),
             store_updates: store.counters().updates,
         };
@@ -331,7 +338,7 @@ impl RestCopy {
             })
             .collect();
         #[cfg(test)]
-        let [cells, curb_cells, ring_cells] = open.curb.counts();
+        let [cells, curb_cells, ring_cells] = open.curb.as_ref().map_or([0; 3], CurbCopy::counts);
         #[cfg(test)]
         let copied = CopyCounters {
             by_zonings: reach.is_some(),
@@ -354,6 +361,64 @@ impl RestCopy {
             #[cfg(test)]
             copied,
         })
+    }
+
+    // The copy of a press whose area no line can move the zoned land of open land in (round
+    // PF2): the store's closed blocks, the lines and the built land as before `PARCEL-39`, and
+    // of open land only the entries whose boxes meet the area (a move's lines match those whose
+    // boxes meet theirs again), no curb, no ring and no reach. The chunks: those of the copied
+    // blocks and of the entries that meet the area. `O(c log B + k v + b + s)` as
+    // [`Self::of`] without its open land's part.
+    fn of_quiet(
+        book: &ParcelBook,
+        area: [i64; 4],
+        blocks: BTreeMap<u64, RoadBlock>,
+        blocks_box: [i64; 4],
+    ) -> RestCopy {
+        let world = *book.world();
+        let entries = book.open_blocks().copy_meeting(area);
+        let meeting: Vec<&RoadBlock> = entries.iter().map(|(_, e)| &e.block).collect();
+        let land = meeting.iter().map(|b| block_box(b)).fold(blocks_box, union);
+        let built = book.built().near(&world, land);
+        // no street edge of open curb meets the area, so it holds no street side of open land
+        // to copy (`open_pieces_in`, round U4) and no keep-empty curb line for a move to draw
+        let mut owners: Vec<[i32; 2]> = blocks.values().map(owner_chunk).collect();
+        owners.extend(meeting.iter().map(|b| owner_chunk(b)));
+        owners.sort_unstable();
+        owners.dedup();
+        let standing: Vec<([i32; 2], ChunkParcels)> = (owners.into_iter())
+            .map(|chunk| {
+                let mut parcels = ChunkParcels::default();
+                parcels_in_chunk(book, chunk, &mut parcels);
+                (chunk, parcels)
+            })
+            .collect();
+        #[cfg(test)]
+        let copied = CopyCounters {
+            by_zonings: true,
+            cells: 0,
+            curb_cells: 0,
+            ring_cells: 0,
+            entries: entries.len() as u64,
+            chunk_lists: standing.len() as u64,
+            chunk_parcels: (standing.iter()).map(|(_, p)| p.starts.len() as u64).sum(),
+            built: built.polygons() as u64,
+        };
+        RestCopy {
+            world,
+            blocks,
+            open_sides: BTreeMap::new(),
+            lines: book.lines().clone(),
+            built,
+            standing,
+            open: OpenCopy {
+                curb: None,
+                entries,
+                store_updates: book.store().counters().updates,
+            },
+            #[cfg(test)]
+            copied,
+        }
     }
 
     /// What the press copied.
@@ -426,7 +491,9 @@ impl RestPlan {
             boxes: drawn,
             ..ZonedEdit::default()
         };
-        (self.open.curb).asked_by(&lines, &land, &self.open.entries, &edit)
+        (self.open.curb.as_ref()).map_or([0; 3], |curb| {
+            curb.asked_by(&lines, &land, &self.open.entries, &edit)
+        })
     }
 
     // The cut, its new zoned free parcels marked when `mark`. The store's closed blocks the
@@ -439,12 +506,14 @@ impl RestPlan {
         let mut lines = self.lines.clone();
         let mut boxes = Vec::with_capacity(new.len());
         let mut drawn = Vec::with_capacity(new.len());
+        let mut ids = Vec::with_capacity(new.len());
         for (value, points) in new {
-            if lines.draw(*value, points.clone(), None).is_ok()
+            if let Ok(id) = lines.draw(*value, points.clone(), None)
                 && let Some(b) = line_box(points)
             {
                 boxes.push(b);
                 drawn.push(bounds(points));
+                ids.push(id);
             }
         }
         let touched: Vec<u64> = (self.blocks.iter())
@@ -455,15 +524,20 @@ impl RestPlan {
             .map(|(&key, _)| key)
             .collect();
         let (lines, built, world) = (&lines, &self.built, &self.world);
-        // the open land's window, on the copies
-        let window = (!drawn.is_empty()).then(|| {
-            let land = |b: [i64; 4]| built_land(built, world, b);
-            let edit = ZonedEdit {
-                boxes: drawn.clone(),
-                ..ZonedEdit::default()
-            };
-            (self.open.curb).zoned_window(lines, &land, &self.open.entries, &edit)
-        });
+        // the open land's window, on the copies, where the drawn lines can move the zoned land
+        // of open land (round PF2: decided per move from its lines, as the release decides from
+        // its step; a press with no curb copied proved no move can)
+        let step: Vec<_> = ids.iter().filter_map(|&id| lines.get(id)).collect();
+        let window = (self.open.curb.as_ref())
+            .filter(|curb| !step.is_empty() && curb.step_moves_open_land(lines, &step))
+            .map(|curb| {
+                let land = |b: [i64; 4]| built_land(built, world, b);
+                let edit = ZonedEdit {
+                    boxes: drawn.clone(),
+                    ..ZonedEdit::default()
+                };
+                curb.zoned_window(lines, &land, &self.open.entries, &edit)
+            });
         let mut blocks: BTreeMap<u64, &RoadBlock> = BTreeMap::new();
         let mut work: Vec<(u64, &RoadBlock)> = Vec::new();
         for &key in &touched {
@@ -492,6 +566,17 @@ impl RestPlan {
                 blocks.insert(made.block.input.key, &made.block);
                 work.push((made.block.input.key, &made.block));
                 open_boxes.insert(made.block.input.key, block_box(&made.block));
+            }
+        } else {
+            // the open blocks stand: those whose boxes meet a line's grown box are cut again,
+            // as the release matches them again (`ParcelBook`'s `open_matched`)
+            for (key, entry) in self.open.entries.iter() {
+                let b = block_box(&entry.block);
+                if boxes.iter().any(|&l| boxes_meet(l, b)) {
+                    blocks.insert(key, &entry.block);
+                    work.push((key, &entry.block));
+                    open_boxes.insert(key, b);
+                }
             }
         }
         let made: Vec<(u64, Option<FreeBlock>, Option<BlockZoning>)> =

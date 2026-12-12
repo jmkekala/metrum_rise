@@ -144,8 +144,9 @@ impl Book {
     fn place(&mut self, polygon: Vec<Point>) {
         let b = box_of(&polygon);
         self.built.push(polygon);
+        // the polygon's box as it is (rule PF1-a, round PF2), as the book gives it
         self.apply(ZonedEdit {
-            boxes: vec![b],
+            built: vec![b],
             ..ZonedEdit::default()
         });
     }
@@ -153,7 +154,7 @@ impl Book {
     fn release(&mut self, index: usize) {
         let polygon = self.built.remove(index);
         self.apply(ZonedEdit {
-            boxes: vec![box_of(&polygon)],
+            built: vec![box_of(&polygon)],
             ..ZonedEdit::default()
         });
     }

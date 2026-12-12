@@ -52,8 +52,8 @@ impl Region {
     // the cells they touch that meets them, whole, grown by `G` (a zoned piece's shape runs the
     // piece's whole length along its curb edge, and an edge runs up to a cell's side, so the
     // shapes an edit changes reach `G` past the edges whose zoning or neighbours it changes,
-    // not past the edit); and the boxes of entries a tie brought in. `O(c E)` for the `c`
-    // cells and their `E` curb edges.
+    // not past the edit); the boxes of built land placed or released, as they are; and the
+    // boxes of entries a tie brought in. `O(c E)` for the `c` cells and their `E` curb edges.
     fn of(edit: &ZonedEdit, joined: &[[i64; 4]], reads: &Reads) -> Region {
         let world = reads.world;
         let g = ZONED_EDIT_REACH_MM;
@@ -79,6 +79,11 @@ impl Region {
             }
         }
         boxes.extend(edges);
+        // Built land's boxes as they are (rule PF1-a, section 20.32, "As built: round PF2"):
+        // rules 3 and 4 do not read built land, so the one zoned shape a built record added or
+        // released changes is its own polygon, which lies in its box; no curb edge's shape
+        // changes for it, so neither `G` nor the whole edges are added.
+        boxes.extend(edit.built.iter().copied());
         boxes.extend(joined);
         for &b in &boxes {
             cells.extend(cells_of(world, b, 0));
@@ -757,6 +762,31 @@ impl OpenBlocks {
                     out.defects.insert(n, entry);
                 }
             }
+        }
+        out
+    }
+
+    /// A copy of the blocks whose outline's box meets the box `b` (world millimetres), with
+    /// their listings, and no defect: what the zoning tool's press copies where no line in its
+    /// area can move the zoned land of open land (round PF2), the entries a gesture's lines can
+    /// still match by their outline. `O(c log B + k (log B + c'))` as [`Self::copy_in`].
+    pub fn copy_meeting(&self, b: [i64; 4]) -> OpenBlocks {
+        let mut out = OpenBlocks::new(self.world);
+        out.next_defect = self.next_defect;
+        let cells: BTreeSet<Cell> = cells_of(&self.world, b, 0).collect();
+        for h in self.listed(&cells) {
+            let Held::Block(key) = h else {
+                continue;
+            };
+            let entry = &self.blocks[&key];
+            if out.blocks.contains_key(&key) || !meets(&world_box(&entry.block), b) {
+                continue;
+            }
+            out.list(entry.zoning, h);
+            if entry.class == ZonedClass::Whole {
+                out.by_base.insert((entry.base, key));
+            }
+            out.blocks.insert(key, entry.clone());
         }
         out
     }

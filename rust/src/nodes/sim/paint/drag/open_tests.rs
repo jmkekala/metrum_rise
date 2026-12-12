@@ -16,7 +16,7 @@ use crate::nodes::sim::core::CityTreasury;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::parcels::book::BuiltRecord;
 use crate::simulation::parcels::book::open_tests::open_town;
-use crate::simulation::parcels::book::tests::{commit, zone};
+use crate::simulation::parcels::book::tests::{check, commit, zone};
 use crate::simulation::parcels::land_use::LandUse;
 
 const HOUSES: LineValue = LineValue::Land(LandUse::ResidentialLow);
@@ -333,4 +333,132 @@ fn the_press_beside_a_zoning_over_the_bound_follows_neither_its_length_nor_the_b
             assert_eq!(seen[0].0.0, 22 * 21, "the cells of the copy: {:?}", seen[0]);
         }
     }
+}
+
+// Round PF2's town on a flat world of 6,144 m: the open town's main street of 1,600 m along
+// z = 100 m (pieces of 200 m from x = -800 m), a closed block of 200 by 150 m north of it
+// between x = -400 and -200 m, the street's south side zoned from x = -650 to 650 m (over rule
+// 7's bound, parted at the cell lines) and its north side from x = -180 to -20 m (under the
+// bound, beside the block), and `n` zoned streets of background about 2.3 km east.
+fn closed_beside_open(n: usize) -> SimCore {
+    let mut core = SimCore {
+        treasury: CityTreasury::new(1.0e9),
+        ..SimCore::new(WorldConfig::new(6144.0, 6144.0, 40.0, 10.0))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    for x in (-800..800).step_by(200) {
+        commit(&mut core, (x as f32, 100.0), (x as f32 + 200.0, 100.0));
+    }
+    commit(&mut core, (-400.0, 100.0), (-400.0, 250.0));
+    commit(&mut core, (-400.0, 250.0), (-200.0, 250.0));
+    commit(&mut core, (-200.0, 250.0), (-200.0, 100.0));
+    for k in 0..n {
+        let z = -2800.0 + 350.0 * k as f32;
+        commit(&mut core, (2000.0, z), (2200.0, z));
+        assert!(zone(&mut core, HOUSES, (2020.0, z + 8.0), (2180.0, z + 8.0)), "{k}");
+    }
+    crate::simulation::parcels::book::open_tests::zone_over_the_bound(&mut core, HOUSES);
+    assert!(zone(&mut core, SHOPS, (-180.0, NORTH as f32), (-20.0, NORTH as f32)));
+    core.adopt_pending_cell_lots();
+    core
+}
+
+// A gesture: its control, its value and its points (world metres), the first the press.
+type Gesture<'a> = (DragControl, LineValue, &'a [(f64, f64)]);
+
+/// Round PF2's fix 1 (`docs/parcels.md` section 20.32, "As built: round PF2"): a stroke, an
+/// erase and a Block click on a closed block beside zoned open land (a zoning over rule 7's
+/// bound across the street, one under it beside the block), and their undo and redo, run no
+/// window: the book's window counters do not move and the book is the book from nothing. Their
+/// presses copy no cell of open land and no open entry, the same beside 1, 4 and 16 zoned
+/// streets of background, and each preview is what its release commits. A stroke on the open
+/// curb beside the block, and one line from the block's frontage onto that curb, still run it.
+#[test]
+fn lines_that_zone_no_open_curb_run_no_window() {
+    let stroke = [(-380.0, NORTH), (-300.0, NORTH), (-220.0, NORTH)];
+    let mut seen = Vec::new();
+    for n in [1, 4, 16] {
+        let mut core = closed_beside_open(n);
+        check(&mut core, &format!("{n}x: zoned"));
+        assert!(!core.parcels.open_blocks().zoned().parted.is_empty(), "over the bound");
+        let before = core.parcels.zoned_counters();
+        let mut copies = Vec::new();
+        let gestures: [Gesture; 3] = [
+            (DragControl::Street, HOUSES, &stroke),
+            (DragControl::Street, LineValue::Erase, &[(-350.0, NORTH), (-320.0, NORTH)]),
+            (DragControl::Block, SHOPS, &[(-300.0, 238.0)]),
+        ];
+        for (control, value, points) in gestures {
+            let (x, z) = points[0];
+            let at = [(x * 1000.0) as i64, (z * 1000.0) as i64];
+            let press = ZoningDrag::press(&mut core, control, value, at).expect("a press");
+            copies.push(press.copy.copied());
+            let dragged = gesture(&mut core, control, value, points);
+            let name = format!("{n}x: {control:?} {value:?}");
+            assert!(dragged.committed.written >= 1, "{name}: {:?}", dragged.committed);
+            assert_preview_is_commit(&mut core, &dragged, &name);
+            assert!(dragged.preview.window.is_none(), "{name}: the preview ran no window");
+            check(&mut core, &name);
+            assert_eq!(core.parcels.zoned_counters(), before, "{name}: no window ran");
+        }
+        for (k, undo) in [true, true, false].into_iter().enumerate() {
+            let done = if undo {
+                core.undo_action_internal()
+            } else {
+                core.redo_terrain_action_internal()
+            };
+            assert!(done, "{n}x: step {k} undone or redone");
+            check(&mut core, &format!("{n}x: undo or redo {k}"));
+            assert_eq!(core.parcels.zoned_counters(), before, "{n}x: no window at undo {k}");
+        }
+        for copied in &copies {
+            assert_eq!(
+                (copied.cells, copied.curb_cells, copied.ring_cells, copied.entries),
+                (0, 0, 0, 0),
+                "{n}x: the press copies no open land: {copied:?}"
+            );
+        }
+        seen.push(copies);
+
+        // the open curb west of the block, by a stroke and by one line from the block's
+        // frontage across the side street onto it
+        assert!(zone(&mut core, HOUSES, (-480.0, NORTH as f32), (-420.0, NORTH as f32)));
+        check(&mut core, &format!("{n}x: open curb"));
+        let after = core.parcels.zoned_counters();
+        assert!(after.window_cells > before.window_cells, "{n}x: the stroke's window ran");
+        // in the stroke's own direction (a line zones the curb whose outline runs its way)
+        let points = &core.parcels.lines().iter().last().expect("a line").points;
+        let (z, east) = (points[0][1], points[0][0] < points[points.len() - 1][0]);
+        let line = if east {
+            vec![[-500_000, z], [-300_000, z]]
+        } else {
+            vec![[-300_000, z], [-500_000, z]]
+        };
+        core.parcels.write_lines(vec![(SHOPS, line)]).expect("a valid line");
+        check(&mut core, &format!("{n}x: block to open curb"));
+        assert!(
+            core.parcels.zoned_counters().window_cells > after.window_cells,
+            "{n}x: the line's window ran"
+        );
+    }
+    assert_eq!(seen[0], seen[1], "1x and 4x background");
+    assert_eq!(seen[0], seen[2], "1x and 16x background");
+}
+
+/// Round PF2's fix 1 on a drag that starts on the closed block and runs on towards open land,
+/// and one that starts on open land and runs onto the block: each is decided from its own lines
+/// at every move and at its release, and each preview is what its release commits.
+#[test]
+fn a_drag_between_a_closed_block_and_open_land_previews_what_it_commits() {
+    let mut core = closed_beside_open(1);
+    let from_block = [(-300.0, NORTH), (-380.0, NORTH), (-470.0, NORTH)];
+    let dragged = gesture(&mut core, DragControl::Street, HOUSES, &from_block);
+    assert_preview_is_commit(&mut core, &dragged, "from the block");
+    check(&mut core, "from the block");
+    let onto = [(-560.0, NORTH), (-450.0, NORTH), (-300.0, NORTH)];
+    let dragged = gesture(&mut core, DragControl::Street, SHOPS, &onto);
+    assert_open_preview_is_commit(&mut core, &dragged, "onto the block");
+    assert!(dragged.preview.window.is_some(), "a stroke on open curb runs the window");
+    check(&mut core, "onto the block");
 }

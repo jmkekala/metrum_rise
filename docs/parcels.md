@@ -17993,6 +17993,163 @@ removes the windows that follow it, not the rebuild. (7) This round's placement 
 10.99 with eight workers where the session's binary read 7.83 in the same session: the record's
 own new lines or the spread, not split.
 
+**As built: round PF2 (2026-12-12).** Round PF1's fix 1 and rule PF1-a, both exact: no rule of
+the maker changes and no product moves. Nothing of rule PF1-b is built.
+
+*Fix 1: lines that zone no open curb do none of the open land's work.* A line step's lines
+(those it adds and those it drops, an erase's included) are tested before the window rule runs
+(`BlockStore::step_moves_open_land`, `blocks/zoned/land.rs`). The step skips the window when
+both hold:
+
+- (a) no line of the step has a piece of rule 3 on a street edge of open curb in its cells. The
+  test is rule 3's own match (`edge_pieces`, which `zoning` now calls too) against every street
+  edge of the store's curb in the cells the line lists (its box grown by `T`), walked or not;
+- (b) the step changes no side that a standing line zones. For every cell of the step's lines
+  that holds a street edge of open curb, either a line that stands before and after the step
+  lists it too, or no cell round it that holds a street edge is listed by such a line.
+
+Where both hold, the book runs no window: the open blocks stand, and the open entries whose
+boxes meet a line's box grown by `T` are matched again and cut only where their match changed
+(`open_matched`, the closed blocks' `blocks_near` for open entries). A preview move decides the
+same from its drawn lines on the press's copy of the curb (`CurbCopy::step_moves_open_land`),
+and the release decides again from its step on the store. The press asks once for the whole
+area of the gesture (`BlockStore::area_moves_open_land`): no street edge of open curb in the
+area's cells meets the area, and (b) holds for every cell of the area. Then no line the gesture
+can draw passes the per-step test, and the press copies no curb, no ring and no reach: only the
+store's closed blocks, the lines and the built land as before `PARCEL-39`, and the open entries
+whose boxes meet the area. The decision is never carried from the press to a move: a press
+that copied the curb leaves every move to its own test.
+
+*Why it is exact* (the proof of table B's first row). The book before the step is the book from
+nothing; the claim is that the zoned blocks from nothing are the same with and without the
+step's lines.
+
+1. Rules 4 to 7 read the lines through rule 3 alone: rule 4 lays shapes from the zoned parts of
+   each curb edge, rule 5 reads those shapes and the built land, rules 6 and 7 read the parts,
+   the shapes, the zoned edges and the curb. Rule 3 reads a line in two ways: its pieces (the
+   match of each segment on each street edge of its cells, joined across gaps under `T`,
+   resolved by id), and the cells it lists, which are the cells whose street edges rule 3
+   walks into sides (`Sides::new` and `along` cross a cell line only into a listed cell).
+2. By (a) the step's lines have no piece, so the pieces of every other line are the pieces
+   they had, and `resolve` meets the same pieces on every side. A dropped line had no piece
+   before the step either: the store's curb is not changed by a line step, so a line's match
+   is the same before and after it.
+3. By (b) every side that holds a piece is the same side. A side crosses a cell line only into
+   a cell that touches its cell. A cell that the step's lines alone list touches no cell with
+   a street edge that a standing line lists, so a side that enters it holds only edges of
+   such cells, where no standing line looks for a piece. Every other side has the same edges
+   in the same order, so its pieces join and resolve as before, and each edge's zoned parts,
+   taken from its own start, are the same.
+4. What remains is that the step's lines can add cells to the ground's reads (the curb of the
+   cells round theirs). Rules 4 to 7 read curb that no line zones only next to zoned edges and
+   to land: the next edge of a walked edge, the labels and corners within 8 m of land, which
+   lie in the cells round the walked cells and round the built land, read already. This is
+   item (i) of the amendment's proof, on which the window rule rests too (a window reads fewer
+   cells than from nothing).
+5. A line that matched open curb before the step but not after it, or the other way, needs a
+   change of the curb, which a line step does not make: it is a road edit, whose own window
+   runs on the cells the store marked. A gesture the land changed under (a road edit between
+   press and release) is refused at the release as before.
+
+(b) is not in round PF1's table: (a) alone leaves a case open in which a line that matches no
+curb still lengthens a side, so that a standing line's two pieces on either side of a gap under
+`T` join across a cell it alone lists. It is decided for review below.
+
+*The mixed steps.* A drag that starts on a closed block and runs on along open curb, a Block
+click with a side within `T` of open curb, or one line from a block's frontage onto open curb
+matches open curb by (a) and runs the window; the test reads the step's own lines each time, at
+each move and at the release.
+
+*Rule PF1-a: the edit of built land is its polygon's box.* `ZonedEdit` has a list `built`,
+taken as it is: no reach `G` and no whole curb edges in `Region::of`. The book gives it for a
+built parcel or taken land added, released or restored (`after_built`, `set_taken_land`) and
+for a lot (`add_built_lot`). The proof is the amendment's, with `E'` the box:
+
+- Rules 3 and 4 do not read built land (`Ground::new` lays a polygon as one more shape, owned by
+  the cell of its smallest vertex, after rule 4's shapes). So the one zoned shape a built record
+  changes is its own polygon, which lies in its box: the premise of the amendment's (iv), that
+  every changed shape lies in `E'`, holds without `G`.
+- Rule 5 reads the polygon in the cells its box touches (`by_cell` in `cell_land`): those are
+  `C0`. A part that the polygon joins, parts or holds meets the box, so step 3 asks it.
+- Rule 6's `holds_built` reads the polygons whose smallest vertex lies in a part: the part
+  holds a point of the box.
+- Rule 7's fall-back reads the polygon among the shapes of its owner cell (in `C0`) and takes it
+  out of the land of the cells round that one, widened by the seam (`fall_back`): the cells of
+  `Q` the amendment's (iii) names, `C0` and the cells round it.
+
+*Tests.* `paint/drag/open_tests.rs`: `lines_that_zone_no_open_curb_run_no_window` (a closed
+block between a zoning over the bound across the street and one under it beside the block; a
+stroke, an erase and a Block click on the block, two undos and a redo: the book's window
+counters do not move, the book is from nothing after each, each preview is its commit and ran
+no window, and each press copies 0 cells, 0 curb, 0 rings and 0 open entries, the same at 1x,
+4x and 16x background; a stroke on the open curb beside the block and one line from the
+block's frontage onto it run the window), and
+`a_drag_between_a_closed_block_and_open_land_previews_what_it_commits`. `book/open_tests.rs`:
+`every_free_parcel_built_and_released_keeps_the_book_from_nothing` (round PF1's census on the
+open town: every free parcel of every open entry, of a zoning over the bound and one under it
+across the line x = 0, built and released, and a built record on land no zoned curb lays; the
+book from nothing after each). The window harness of round U2a (`blocks/tests/zoned_window.rs`)
+gives built land as `built` boxes, so its 200-edit and 240-edit sequences and
+`built_land_placed_and_released_in_a_window_is_made_as_from_nothing` run rule PF1-a. The record
+probes that run the window of a building as the book does (`zoned_blocks_record`'s `U2C_BUILT`,
+`pf1_record`'s census and gestures, the placement record's `Pf1Split`, the take record's
+`PF1_TAKE_WINDOWS`) give its box as `built` too, so their timed lines are the new rule's.
+
+*Counts* (debug test build; "before" is the same tree with both skips switched off for one run,
+not kept). On round PF2's town (`closed_beside_open`: the closed block, the zoning over the
+bound across the street, one under it beside the block, `n` zoned streets of background about
+2.3 km east), each of the stroke, the erase and the Block click on the block:
+
+| Background | Press's copy before: cells, curb, rings, open entries, chunk lists | After | Window of a preview move and of the release before: cells, cells read, shapes | After |
+| --- | --- | --- | --- | --- |
+| 1x | 506, 6, 1, 5, 7 | 0, 0, 0, 0, 1 | 42, 4, 5 | none |
+| 4x | 506, 10, 1, 8, 11 | 0, 0, 0, 0, 1 | 42, 18, 17 | none |
+| 16x | 506, 26, 1, 20, 27 | 0, 0, 0, 0, 1 | 42, 50, 51 | none |
+
+Before, the window of a closed-block stroke read the background's curb (18 and 50 cells at 4x
+and 16x) and found no block to change; after, no window runs, the press copies one chunk list
+(the block's) at every background, and the book is the book from nothing after each gesture,
+undo and redo. Rule PF1-a, round PF1's census on the open town (63 buildings: every free
+parcel of the open entries and one on land no zoned curb lays): the windows of the buildings
+placed hold 1,620 cells in all (25.7 a building) where the region grown by `G` and the curb
+edges held 2,742 (43.5); no building's window grew; the book is from nothing after each of the
+126 edits.
+
+```bash
+$TEST_BINARY --exact nodes::sim::paint::drag::open_tests::lines_that_zone_no_open_curb_run_no_window
+$TEST_BINARY --exact simulation::parcels::book::open_tests::every_free_parcel_built_and_released_keeps_the_book_from_nothing
+```
+
+*Checks* (on the round's final tree): `cargo test --lib` whole in the debug test build, 4,338
+passed, 0 failed, 378 ignored (4,335 on the parent `1fca253b4`; the three tests above are new);
+`zoned_blocks_record` on the five sets byte-equal to round U4c's record (every row, closed blocks
+hash for hash); `cargo check --all-targets` without a warning; Clippy's warning set equal to round
+U1's base; `cargo doc` with no `missing_docs`; the Godot tests `paint_tool`,
+`parcel_paint_palette`, `parcel_paint_rest`, `parcel_zoning_face`, `zoning_cells_tool`,
+`parcel_paint_notice`, `parcel_draw_test`, `growth_meter` and `yard_props`, headless and isolated,
+pass with no script error. `pf1_record` runs and prints its lines (not timed).
+
+*Decided for review.* (1) Condition (b) beside round PF1's (a), above: a stricter test, so the
+window runs on a few strokes (a closed block in a cell whose only zoned curb lies in the next
+cell, listed by no other line) where (a) alone would skip it; exact either way it is taken. (2)
+The press's test is one test for its whole area, not per move: a press that passes it copies
+no open land, one that fails copies as before and each move decides. (3) The open entries a
+skipped step matches again are those whose boxes meet a line's grown box, as for closed
+blocks: a line within `T` of an open block's side but not of the curb (the outline's corners
+are rounded inward by up to a millimetre) still reaches the block's cut, which the window
+path's "kept, matched again" gave before.
+
+*What a timed row should show.* The drag record on the zoned benchmark city (every press in a
+closed block): the press at the control's 0.13 ms where the area's cells hold no open curb or
+(b) holds, the move's and the release's window gone (the record's `PF1 drag` window lines read
+none); the Block clicks on closed blocks back to about the control's 0.77 ms. A building placed
+or released on open land: the window of the parcel's box, about 0.6 of the cells it held on the
+census (25.7 against 43.5 a building), still a window (rule PF1-b is the user's). Unchanged:
+strokes on open land, road edits, the take's undo (round PF3).
+
+*Open.* Rule PF1-b (the user's decision). Fixes 3 to 6 of round PF1's table E. The workers'
+hand-over (PF1's first finding) is untouched.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

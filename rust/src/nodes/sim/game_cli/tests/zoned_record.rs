@@ -529,7 +529,7 @@ fn u2c_probe(name: &str, book: &ParcelBook) {
     if let Some((home, polygon)) = parcel {
         let pb = box_of(&polygon);
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let with = built_in(&built, Some(&polygon));
@@ -911,7 +911,7 @@ fn pf1_census(name: &str, book: &ParcelBook, step: usize) {
             land
         };
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let t = Instant::now();
@@ -1045,7 +1045,7 @@ fn pf1_gestures(name: &str, book: &ParcelBook) {
         // the window alone on the book with the building, and the entry's cut alone
         let land = |b: [i64; 4]| book2.built().land_meeting(&world, b);
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let t = Instant::now();

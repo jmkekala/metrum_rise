@@ -305,7 +305,7 @@ fn pf1_windows(core: &SimCore, ids: &[u64], n: usize) {
             [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
         });
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let meets = |b: [i64; 4]| pb[0] <= b[2] && b[0] <= pb[2] && pb[1] <= b[3] && b[1] <= pb[3];

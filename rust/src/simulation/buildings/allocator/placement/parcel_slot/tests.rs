@@ -813,7 +813,7 @@ impl Pf1Split {
         let world = *book.world();
         let (store, lines, open) = (book.store(), book.lines(), book.open_blocks());
         let edit = ZonedEdit {
-            boxes: vec![pb],
+            built: vec![pb],
             ..ZonedEdit::default()
         };
         let land = |b: [i64; 4]| book.built().land_meeting(&world, b);
