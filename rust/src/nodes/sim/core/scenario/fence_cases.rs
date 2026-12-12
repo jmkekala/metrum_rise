@@ -519,6 +519,53 @@ fn a_factory_beside_a_row_house_fences_the_line_in_every_order() {
     }
 }
 
+/// Round BG2 (the user, 2026-12-12: commercial plots have no hedge or fence): a factory beside a
+/// shop across the land uses' 5 mm seam, built in both orders and removed in both: the factory's
+/// fence closes every line, the one it shares with the shop included, once; no hedge stands
+/// anywhere (the shop lays none).
+#[test]
+fn a_factory_beside_a_shop_fences_the_line_in_every_order() {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::KIOSK;
+    let machinery = FACTORIES[0];
+    for factory_first in [true, false] {
+        for factory_removed_first in [true, false] {
+            let name = format!(
+                "shop seam, the factory first {factory_first}, removed first {factory_removed_first}"
+            );
+            let mut core = street_zoned(&[
+                (LandUse::IndustrialLow, -60.0, 0.0),
+                (LandUse::CommercialLow, 0.0, 75.0),
+            ]);
+            with_fence(&mut core);
+            let factory = |core: &SimCore| {
+                picked(core, machinery, LandUse::IndustrialLow, [-30.0, 30.0]).expect("a factory")
+            };
+            let shop = |core: &SimCore| {
+                at_the_seam(core, KIOSK, LandUse::CommercialLow).expect("a shop at the seam")
+            };
+            let (f, s) = if factory_first {
+                let slot = factory(&core).0;
+                let f = build_all(&mut core, vec![slot], &name)[0];
+                let slot = shop(&core).0;
+                (f, build_all(&mut core, vec![slot], &name)[0])
+            } else {
+                let slot = shop(&core).0;
+                let s = build_all(&mut core, vec![slot], &name)[0];
+                let slot = factory(&core).0;
+                (build_all(&mut core, vec![slot], &name)[0], s)
+            };
+            assert_eq!(fenced(&core).len(), 1, "{name}: one fence");
+            assert!(hedges(&core).1.is_empty(), "{name}: no hedge");
+            let order = if factory_removed_first { [f, s] } else { [s, f] };
+            for (k, handle) in order.into_iter().enumerate() {
+                remove(&mut core, handle, &format!("{name}: removed {k}"));
+                assert!(hedges(&core).1.is_empty(), "{name}: no hedge after removal {k}");
+            }
+            assert!(core.lot_fences.plans.is_empty(), "{name}: no fence left");
+        }
+    }
+}
+
 /// Bar P13w-6 on the user's pack copy (round P13w): the Kuopio pack copy with the seven fence
 /// pieces drafted by `metrum-asset line-draft` (version 0.3.3) registered alone, each on a street
 /// zoned for its land use: its machinery factory fenced (the family found, every check of the

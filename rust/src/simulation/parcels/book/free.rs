@@ -57,10 +57,18 @@ use super::super::land_use::LandUse;
 use super::super::paint::{PaintBlocks, PaintRaster, ScanScratch, TexelChange, outline_spans};
 use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
+use crate::thread_pools::map_short_on_caller;
 use super::built::BuiltParcels;
-use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+// Round PF4 (`docs/parcels.md` 20.32): blocks to match and cut (the book's matches and cuts
+// after a step, the preview's cuts) go to the worker pool only from this count; under it they
+// run on the calling thread by the same function in the same order, the same bits. A step or a
+// preview move on a town cuts 1 to 7 entries, one cut taking 0.03 to 3.5 ms; a load cuts every
+// entry. Measured on the release test build with the window's cells (`POOL_CELLS` of
+// `blocks::zoned`), eight workers against one: see that constant.
+pub(crate) const POOL_ENTRIES: usize = 16;
 
 /// The key of a free parcel, or of a joined plot, of polygon `polygon` (in its block's frame)
 /// in the block `block_key` (section 19.5): [`LandId::FREE_BIT`], the top bit that is
@@ -290,8 +298,8 @@ impl FreeParcels {
 
     /// Matches every block of `keys` and cuts the zoned ones; a key `land` no longer offers
     /// drops its entry; a key given with `true` (reuse) whose block's zoning equals its entry's
-    /// keeps it, one given with `false` is cut again. In parallel; installed in ascending key
-    /// order.
+    /// keeps it, one given with `false` is cut again. In parallel from `POOL_ENTRIES` keys;
+    /// installed in ascending key order.
     pub(super) fn recount(
         &mut self,
         keys: &[(u64, bool)],
@@ -304,31 +312,28 @@ impl FreeParcels {
             return;
         }
         let entries = &self.blocks;
-        let made: Vec<(u64, Decision, FreeCounters)> = crate::thread_pools::install(|| {
-            keys.par_iter()
-                .map(|&(key, reuse)| {
-                    let mut counters = FreeCounters::default();
-                    let decision = match land.block(key) {
-                        Some(block) => match Block::new(&block.input) {
-                            Ok(normal) => {
-                                let zoning =
-                                    match_block(block, &normal, lines, &mut counters.matching);
-                                let stands = entries.get(&key).is_some_and(|e| e.zoning == zoning)
-                                    || (entries.get(&key).is_none() && !zoning.has_land_use());
-                                if reuse && stands {
-                                    Decision::Keep
-                                } else {
-                                    made_again(block, zoning, built, world)
-                                }
+        let made: Vec<(u64, Decision, FreeCounters)> =
+            map_short_on_caller(keys, keys.len(), POOL_ENTRIES, |&(key, reuse)| {
+                let mut counters = FreeCounters::default();
+                let decision = match land.block(key) {
+                    Some(block) => match Block::new(&block.input) {
+                        Ok(normal) => {
+                            let zoning =
+                                match_block(block, &normal, lines, &mut counters.matching);
+                            let stands = entries.get(&key).is_some_and(|e| e.zoning == zoning)
+                                || (entries.get(&key).is_none() && !zoning.has_land_use());
+                            if reuse && stands {
+                                Decision::Keep
+                            } else {
+                                made_again(block, zoning, built, world)
                             }
-                            Err(_) => Decision::Drop,
-                        },
-                        None => Decision::Drop,
-                    };
-                    (key, decision, counters)
-                })
-                .collect()
-        });
+                        }
+                        Err(_) => Decision::Drop,
+                    },
+                    None => Decision::Drop,
+                };
+                (key, decision, counters)
+            });
         self.install(made);
     }
 

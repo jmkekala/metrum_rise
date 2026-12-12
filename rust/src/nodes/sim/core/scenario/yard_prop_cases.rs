@@ -488,10 +488,12 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // the painted town's props and rows do not move. Round U2b (`PARCEL-39`, 20.32) recorded the
 // painted town's again: its houses stand on the parcels of its zoned blocks of open land (they
 // were `0x9ebe_0a32_8cf7_a3a5` and `0x3b5d_dc7b_3979_742d`); the hillside's does not move.
+// Round BG2 (`PARCEL-39`, 20.32) recorded the hillside's again: its block's corner houses face
+// their longer frontage (it was `0x815c_8642_c1f6_3a46`); the painted town's do not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
     0xf7bd_3a40_939b_cdf9,
     0x1f0f_cde1_ee22_4267,
-    0x815c_8642_c1f6_3a46,
+    0xe072_8a15_349c_86d0,
 ];
 
 /// Bar P13x-7: the user's pack copy (its folder in `P13X_PACK`, the Kuopio copy with the four yard

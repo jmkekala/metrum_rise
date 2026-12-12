@@ -15,8 +15,9 @@
 //! 2. **The front gap** `Fs`: the court's depth.
 //! 3. **Across**: the court flush with one end of the row, the front path over the court and every
 //!    door; `R` their hull with 2 m at each side, the same for both ends.
-//! 4. **The rectangle** ([`plot_row_on`]): `R` by [`rect_fit_room`], centred in its room, as the
-//!    house recipe's step 1; the court's end by the house recipe's drive side ([`drive_side`]).
+//! 4. **The rectangle** ([`plot_row_on`]): `R` by [`rect_fit_room_longest`], centred in its
+//!    room, as the house recipe's step 1; the court's end by the house recipe's drive side
+//!    ([`drive_side`]).
 //! 5. to 8. **The court, the paving, the porches and the ways** ([`RowLayout`]), made from the
 //!    asset and the court's end alone.
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
@@ -44,7 +45,7 @@ pub use plot::RowPlot;
 pub use site::RowSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room};
+use super::super::rect::{RectScratch, rect_fit_room_longest};
 use super::{DoorFace, drive_side};
 
 /// The land behind the row's box, millimetres: the pad's tie-in inset (`site/derive.rs`
@@ -112,15 +113,15 @@ pub struct RowOnLand {
 
 /// The row-house recipe on a plot of land without neighbours (`docs/parcels.md` section 21.4a,
 /// steps 1 to 8 and 10; step 9 needs the neighbours): the recipe rectangle `W x D` found at the
-/// plot's frontage by [`rect_fit_room`] and centred in its room (its start halfway along the
-/// room, rounded down to the whole frame unit), the court's end by the house recipe's drive side
-/// for a front door ([`drive_side`]: away from a corner, else the hash of `key` and
+/// plot's frontage by [`rect_fit_room_longest`] and centred in its room (its start halfway along
+/// the room, rounded down to the whole frame unit), the court's end by the house recipe's drive
+/// side for a front door ([`drive_side`]: away from a corner, else the hash of `key` and
 /// `generation`), and the layout and pose. `R`'s size is the same for both ends, so the end is
 /// chosen after the fit. A dead-end parcel is tried at its frontage, the cap, as any parcel.
 /// Refused with [`RowRefusal::NoFit`] when `R` fits nowhere at the frontage.
 ///
-/// The cost of one [`rect_fit_room`], `O(n)` for the court's end on the plot's `n` edges and
-/// `O(1)` for the rest; no allocation once `scratch` has grown.
+/// The cost of one [`rect_fit_room_longest`], `O(n)` for the court's end on the plot's `n` edges
+/// and `O(1)` for the rest; no allocation once `scratch` has grown.
 pub fn plot_row_on(
     plot: &Plot<'_>,
     key: u64,
@@ -130,7 +131,7 @@ pub fn plot_row_on(
 ) -> Result<RowOnLand, RowRefusal> {
     let (w, d) = row.recipe_size();
     let (mut rect, room) =
-        rect_fit_room(plot.polygon, plot.front, w, d, scratch).ok_or(RowRefusal::NoFit)?;
+        rect_fit_room_longest(plot.polygon, plot.front, w, d, scratch).ok_or(RowRefusal::NoFit)?;
     rect.along += (room - rect.along) / 2;
     let end = drive_side(DoorFace::Front, plot, &rect, key, generation);
     let layout = RowLayout::make(row, end);

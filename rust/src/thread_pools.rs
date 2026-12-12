@@ -215,6 +215,24 @@ pub(crate) fn install_background<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     BACKGROUND.install(op)
 }
 
+/// `f` over `items`, results in the order of `items`: on the calling thread when `work` (the
+/// caller's count of the work, at most `items.len()`) is under `pool_from`, else in the shared
+/// pool ([`install`]) by `par_iter`. One function, two drivers, the same results: for short
+/// work a hand-over to sleeping workers costs more than it saves (`PARCEL-39` round PF4,
+/// `docs/parcels.md` 20.32). `O(n)` calls of `f`, as `par_iter` makes.
+pub(crate) fn map_short_on_caller<T: Sync, R: Send>(
+    items: &[T],
+    work: usize,
+    pool_from: usize,
+    f: impl Fn(&T) -> R + Sync + Send,
+) -> Vec<R> {
+    use rayon::prelude::*;
+    if work < pool_from {
+        return items.iter().map(f).collect();
+    }
+    install(|| items.par_iter().map(f).collect())
+}
+
 /// Queues `op` on the background pool without waiting for it, from any thread of the extension
 /// (a worker of a test's own pool queues it there); [`stop`] waits for it to finish.
 #[track_caller]
@@ -388,6 +406,26 @@ mod tests {
         drop(pool);
         assert_eq!(ran.load(Ordering::SeqCst), 16);
         assert_eq!(JOINED_LIVE.load(Ordering::SeqCst), 0);
+    }
+
+    // Round PF4: short work runs on the calling thread, long work in the shared pool, and both
+    // give the same results in the same order.
+    #[test]
+    fn short_work_stays_on_the_calling_thread_with_the_same_results() {
+        let items: Vec<u64> = (0..64).map(|i| i * 0x9E37_79B9 % 1_000_003).collect();
+        let f = |&i: &u64| (i * i) ^ (i >> 3);
+        let want: Vec<u64> = items.iter().map(f).collect();
+        let caller = std::thread::current().id();
+        let short = super::map_short_on_caller(&items, 15, 16, |i| {
+            (f(i), std::thread::current().id())
+        });
+        assert!(short.iter().all(|&(_, thread)| thread == caller));
+        assert_eq!(short.iter().map(|s| s.0).collect::<Vec<_>>(), want);
+        let pooled = super::map_short_on_caller(&items, 16, 16, |i| {
+            (f(i), rayon::current_thread_index())
+        });
+        assert!(pooled.iter().all(|&(_, index)| index.is_some()));
+        assert_eq!(pooled.iter().map(|s| s.0).collect::<Vec<_>>(), want);
     }
 
     #[test]

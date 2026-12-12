@@ -463,3 +463,486 @@ fn the_town_s_industry_corner_reaches_the_side_street() {
         );
     }
 }
+
+// A block of the town of the report of 2026-12-12 (round BG1), as `metrum-game query parcels`
+// gives its input (the outline, the edges' kinds and sides, the two sides' start and end keys):
+// zoned open land at a four-way junction, two streets, a return of four chords.
+fn report_block(
+    key: u64,
+    outline: Vec<Point>,
+    kinds: &[u8],
+    sides: &[u32],
+    side_keys: [(u64, u64); 2],
+) -> RoadBlock {
+    let input = BlockInput {
+        key,
+        outline,
+        edge_kind: (kinds.iter())
+            .map(|&k| EdgeKind::from_code(k).unwrap())
+            .collect(),
+        edge_side: sides.to_vec(),
+        sides: (side_keys.iter())
+            .map(|&(start_key, end_key)| StreetSide {
+                start_key,
+                end_key,
+                dead_end: false,
+            })
+            .collect(),
+        built: Vec::new(),
+    };
+    RoadBlock {
+        land: BlockLand::Large { cell: (0, 0) },
+        origin: [-256_000, -256_000],
+        input,
+    }
+}
+
+// The machinery factory's rectangle (55.443 x 47.094 m), the report's corner building.
+const FACTORY: (i64, i64) = (55_443, 47_094);
+
+// Whether the rectangle's frame runs along `street` within 5.7 degrees.
+fn runs_along(dir: Point, street: Point) -> bool {
+    use crate::simulation::parcels::geom::{cross, len2};
+    let c = cross(dir, street);
+    100 * c * c <= len2(dir) * len2(street)
+}
+
+// The report's north-east block (round BG1): industry zoned along its west street, the south
+// street's curb beside the corner unzoned. The block, its cut and the west street's direction.
+fn north_east_cut() -> (Block, FrontageCut, Point) {
+    use crate::simulation::parcels::geom::sub;
+    let block = report_block(
+        7056572454344434063,
+        vec![
+            [308283, 54027],
+            [368780, 53429],
+            [371385, 316936],
+            [312339, 316134],
+            [311923, 316069],
+            [311374, 315765],
+            [310997, 315262],
+            [310859, 314649],
+        ],
+        &[0, 0, 1, 2, 2, 2, 2, 1],
+        &[NO_SIDE, NO_SIDE, 1, NO_SIDE, NO_SIDE, NO_SIDE, NO_SIDE, 0],
+        [
+            (11095228850852861337, 7208220484311454818),
+            (5445034956864400436, 9503997152415339428),
+        ],
+    );
+    let normal = Block::new(&block.input).unwrap();
+    let lengths = side_lengths(&normal);
+    let s = side_from(&normal, [310859, 314649]);
+    let z = zoning(
+        2,
+        &[(s, 0, lengths[s], LineValue::Land(LandUse::IndustrialLow))],
+    );
+    let mut t = Tally::default();
+    let cut = cut_and_check(&block, &z, &mut t).unwrap();
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    (normal, cut, sub([308283, 54027], [310859, 314649]))
+}
+
+// The north-east block's corner parcel: it holds a point 20 m from each curb.
+fn north_east_corner(cut: &FrontageCut) -> usize {
+    (cut.parcels[..cut.free as usize].iter())
+        .position(|p| point_in_polygon(&p.polygon, [335_000, 296_000]) != Place::Outside)
+        .unwrap()
+}
+
+// The report's corner factory (round BG1): industry zoned along the west street of the
+// junction's north-east block, the south street's curb beside it unzoned. Since round U5 the
+// corner parcel also runs along that curb. Read against the block the kernel was given
+// (`FrontageCut::given_block`) its frontage is its own cut's curb alone, so the factory's
+// rectangle stands along the zoned street; read against the whole block's street edges, as
+// placement did, the unzoned curb is the polygon's first frontage run and the rectangle stands
+// along it.
+#[test]
+fn a_run_s_corner_parcel_is_placed_at_its_own_cut_s_curb() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit_room, rect_fit_room_longest};
+    let (normal, cut, zoned) = north_east_cut();
+    let corner = north_east_corner(&cut);
+    let polygon = &cut.parcels[corner].polygon;
+    let mut scratch = RectScratch::default();
+    let mut front = Vec::new();
+    frontage_flags(cut.given_block(corner).unwrap(), polygon, &mut front);
+    let (rect, _) =
+        rect_fit_room_longest(polygon, &front, FACTORY.0, FACTORY.1, &mut scratch).unwrap();
+    assert!(
+        runs_along(rect.dir, zoned),
+        "the factory stands along its zoned street"
+    );
+    // the reading placement had: the whole block's street edges, the unzoned curb first
+    frontage_flags(&normal, polygon, &mut front);
+    let (rect, _) = rect_fit_room(polygon, &front, FACTORY.0, FACTORY.1, &mut scratch).unwrap();
+    assert!(!runs_along(rect.dir, zoned));
+}
+
+// A lot at a landing on a run's corner parcel (section 20.28, round BG2): a kiosk's lot on a
+// shop corner and a factory's on an industry corner, one street zoned, are cut at the zoned
+// street, every street edge of the lot along that street. The report's corner factory takes
+// its whole parcel (the cut rectangle does not fit it: `NoRoom`).
+#[test]
+fn a_landing_lot_on_a_run_s_corner_is_cut_at_its_zoned_street() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::geom::sub;
+    use crate::simulation::parcels::lot::{LotRefusal, LotScratch, landing_lot};
+    let mut s = LotScratch::default();
+    let mut front = Vec::new();
+    let (_, cut, _) = north_east_cut();
+    let corner = north_east_corner(&cut);
+    let (polygon, given) = (
+        &cut.parcels[corner].polygon,
+        cut.given_block(corner).unwrap(),
+    );
+    frontage_flags(given, polygon, &mut front);
+    let profile = LandUse::IndustrialLow.profile_in_force();
+    let got = landing_lot(given, polygon, &front, &profile, FACTORY, &mut s);
+    assert_eq!(got, Err(LotRefusal::NoRoom));
+    let mut lots = 0;
+    for theta in [60, 90, 120] {
+        let th = (theta as f64).to_radians();
+        for (value, need) in [
+            (LandUse::CommercialLow, (15_000, 18_350)),
+            (LandUse::IndustrialLow, FACTORY),
+        ] {
+            for along_s in [true, false] {
+                for quarter in 0..4 {
+                    let zone = [along_s, !along_s];
+                    let Some((cut, ret)) = cut_turned_corner(theta, value, zone, quarter) else {
+                        continue;
+                    };
+                    let (near, street) = if along_s {
+                        (ret[4], [1_000_000, 0])
+                    } else {
+                        let u = [
+                            (1e6 * th.cos()).round() as i64,
+                            (1e6 * th.sin()).round() as i64,
+                        ];
+                        (ret[0], [-u[0], -u[1]])
+                    };
+                    let street = turn(street, quarter);
+                    let free = &cut.parcels[..cut.free as usize];
+                    let Some(i) = free.iter().position(|p| p.polygon.contains(&near)) else {
+                        continue;
+                    };
+                    let given = cut.given_block(i).unwrap();
+                    frontage_flags(given, &free[i].polygon, &mut front);
+                    let profile = Cut::of(value).profile();
+                    let case = format!("{theta} {value:?} S {along_s} turn {quarter}");
+                    if landing_lot(given, &free[i].polygon, &front, &profile, need, &mut s).is_err()
+                    {
+                        continue;
+                    }
+                    lots += 1;
+                    let m = s.lot.len();
+                    for e in (0..m).filter(|&e| s.lot_front[e]) {
+                        let edge = sub(s.lot[(e + 1) % m], s.lot[e]);
+                        assert!(runs_along(edge, street), "{case}: lot edge {e} {:?}", s.lot);
+                    }
+                }
+            }
+        }
+    }
+    assert!(lots > 0);
+}
+
+// The report's south-west block (round BG1): `east` and `north` zoned as given, the east curb
+// 216.141 m up to the north street's corner parcel, the north curb 213.959 m.
+fn south_west_cut(east: LandUse, north: LandUse) -> (Block, FrontageCut) {
+    let block = report_block(
+        10905383565207397784,
+        vec![
+            [84397, 313038],
+            [85219, 252544],
+            [238762, 254630],
+            [236843, 60423],
+            [297340, 59825],
+            [299857, 314429],
+            [299745, 315012],
+            [299415, 315506],
+            [298920, 315834],
+            [298336, 315944],
+        ],
+        &[0, 0, 0, 0, 1, 2, 2, 2, 2, 1],
+        &[
+            NO_SIDE, NO_SIDE, NO_SIDE, NO_SIDE, 0, NO_SIDE, NO_SIDE, NO_SIDE, NO_SIDE, 1,
+        ],
+        [
+            (13828573180336749255, 9503997152415339428),
+            (11095228850852861337, 502112720080304238),
+        ],
+    );
+    let normal = Block::new(&block.input).unwrap();
+    let e = side_from(&normal, [297340, 59825]);
+    let n = side_from(&normal, [298336, 315944]);
+    let z = zoning(
+        2,
+        &[
+            (e, 0, 216_141, LineValue::Land(east)),
+            (n, 0, 213_959, LineValue::Land(north)),
+        ],
+    );
+    let mut t = Tally::default();
+    let cut = cut_and_check(&block, &z, &mut t).unwrap();
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    (normal, cut)
+}
+
+// The report's land without a building (round BG1): the junction's south-west block, houses
+// zoned along its north curb and industry along its east curb up to the houses' corner parcel.
+// The industry's land is its copy's less the houses' claim, so the street edge of the root the
+// kernel was given ends at a rounded crossing inside the block's own street edge, and its
+// parcels' corners, rounded once more, lie up to 1.95 mm inside that edge: past the frontage
+// test's reach of the lattice rounding (1.41 mm). Against the block the kernel was given every
+// free parcel has its frontage and holds its profile's rectangle there; against the whole
+// block's street edges, as placement read it, five of the seven industry parcels had none and
+// no building fitted them. Round BG2: the same with the two land uses the other way round
+// (industry north, houses east), where the later cut is again the industry's.
+#[test]
+fn a_later_cut_s_parcels_keep_their_frontage_for_placement() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit_longest};
+    let (low, ind) = (LandUse::ResidentialLow, LandUse::IndustrialLow);
+    let mut scratch = RectScratch::default();
+    for (east, north, want) in [(ind, low, Some((7, 5))), (low, ind, None)] {
+        let (normal, cut) = south_west_cut(east, north);
+        let mut front = Vec::new();
+        let (mut industry, mut lost) = (0, 0);
+        for i in 0..cut.free as usize {
+            let polygon = &cut.parcels[i].polygon;
+            frontage_flags(cut.given_block(i).unwrap(), polygon, &mut front);
+            assert!(front.contains(&true), "{east:?} parcel {i}: {polygon:?}");
+            let profile = Cut::of(cut.land_use[i].unwrap()).profile();
+            let (w, d) = (profile.rect_width, profile.rect_depth);
+            assert!(
+                rect_fit_longest(polygon, &front, w, d, &mut scratch).is_some(),
+                "{east:?} parcel {i}"
+            );
+            if cut.land_use[i] == Some(ind) {
+                industry += 1;
+                frontage_flags(&normal, polygon, &mut front);
+                lost += usize::from(!front.contains(&true));
+            }
+        }
+        assert!(industry > 0, "{east:?}");
+        if let Some(want) = want {
+            assert_eq!((industry, lost), want);
+        }
+    }
+}
+
+// The recolouring click on the report's south-west block (round BG2): a free parcel's lines run
+// along the curb its own cut zones (`FrontageCut::own_frontage`, round U5), read on the block
+// its cut was given, so a later cut's parcels, whose corners lie up to 1.95 mm inside the
+// copy's street edge, keep their frontage for the click.
+#[test]
+fn a_later_cut_s_parcels_recolour_along_their_own_curb() {
+    let (low, ind) = (LandUse::ResidentialLow, LandUse::IndustrialLow);
+    for (east, north) in [(ind, low), (low, ind)] {
+        let (_, cut) = south_west_cut(east, north);
+        for i in 0..cut.free as usize {
+            let own = cut.own_frontage(i).unwrap();
+            assert!(own.contains(&true), "{east:?} parcel {i}");
+        }
+    }
+}
+
+// Turns a block of the corner sweep by `quarter` quarter turns about the origin.
+fn turned(block: &RoadBlock, quarter: usize) -> RoadBlock {
+    let mut input = block.input.clone();
+    for p in &mut input.outline {
+        *p = turn(*p, quarter);
+    }
+    closed_at(&Block::new(&input).unwrap(), [0, 0])
+}
+
+fn turn(p: Point, quarter: usize) -> Point {
+    (0..quarter).fold(p, |[x, y], _| [-y, x])
+}
+
+// The corner block at `theta` turned by `quarter`, zoned with `value` as `zone` says (`S` from
+// the return, `U` up to it, 120 m each), cut; the cut and the turned return's ends.
+fn cut_turned_corner(
+    theta: i64,
+    value: LandUse,
+    zone: [bool; 2],
+    quarter: usize,
+) -> Option<(FrontageCut, [Point; 5])> {
+    let (block, ret) = corner_block(theta);
+    let block = turned(&block, quarter);
+    let ret = ret.map(|p| turn(p, quarter));
+    let normal = Block::new(&block.input).unwrap();
+    let lengths = side_lengths(&normal);
+    let far_u = [
+        (LEN * (theta as f64).to_radians().cos()).round() as i64,
+        (LEN * (theta as f64).to_radians().sin()).round() as i64,
+    ];
+    let (s, u) = (
+        side_from(&normal, ret[4]),
+        side_from(&normal, turn(far_u, quarter)),
+    );
+    let v = LineValue::Land(value);
+    let mut pieces = Vec::new();
+    if zone[0] {
+        pieces.push((s, 0, 120_000, v));
+    }
+    if zone[1] {
+        pieces.push((u, lengths[u] - 120_000, lengths[u], v));
+    }
+    let mut t = Tally::default();
+    let cut = cut_and_check(&block, &zoning(4, &pieces), &mut t)?;
+    assert_eq!(
+        t.faults(),
+        0,
+        "{theta} {value:?} {zone:?} {quarter}: {}",
+        t.line()
+    );
+    Some((cut, ret))
+}
+
+// A run's corner with one street zoned (round BG2): the corner parcel, which since round U5 also
+// runs along the unzoned curb, is placed along its zoned street whatever vertex its polygon
+// starts at, for both streets (both handednesses of the corner), the four compass corners of a
+// junction (the block turned), the three methods' land uses and three angles. Read against the
+// whole block, as placement did, some start faces the unzoned curb.
+#[test]
+fn a_run_s_corner_faces_its_zoned_street_from_every_start() {
+    use crate::simulation::parcels::check::frontage_flags;
+    use crate::simulation::parcels::rect::{
+        RectScratch, rect_fit, rect_fit_longest, rect_fit_room_longest,
+    };
+    let mut scratch = RectScratch::default();
+    let (mut cases, mut wrong_before) = (0, 0);
+    for theta in [60, 90, 120] {
+        let th = (theta as f64).to_radians();
+        for value in [
+            LandUse::ResidentialLow,
+            LandUse::CommercialLow,
+            LandUse::IndustrialLow,
+        ] {
+            for along_s in [true, false] {
+                for quarter in 0..4 {
+                    let zone = [along_s, !along_s];
+                    let Some((cut, ret)) = cut_turned_corner(theta, value, zone, quarter) else {
+                        continue;
+                    };
+                    // the zoned street's end at the return, and its direction counter-clockwise
+                    let (near, street) = if along_s {
+                        (ret[4], [1_000_000, 0])
+                    } else {
+                        let u = [
+                            (1e6 * th.cos()).round() as i64,
+                            (1e6 * th.sin()).round() as i64,
+                        ];
+                        (ret[0], [-u[0], -u[1]])
+                    };
+                    let street = turn(street, quarter);
+                    let free = &cut.parcels[..cut.free as usize];
+                    let Some(i) = free.iter().position(|p| p.polygon.contains(&near)) else {
+                        continue;
+                    };
+                    cases += 1;
+                    let profile = Cut::of(value).profile();
+                    let (w, d) = (profile.rect_width, profile.rect_depth);
+                    let whole = Block::new(&turned(&corner_block(theta).0, quarter).input).unwrap();
+                    let (mut front, mut old) = (Vec::new(), Vec::new());
+                    frontage_flags(cut.given_block(i).unwrap(), &free[i].polygon, &mut front);
+                    frontage_flags(&whole, &free[i].polygon, &mut old);
+                    let m = free[i].polygon.len();
+                    let mut faced_unzoned = false;
+                    for start in 0..m {
+                        let p: Vec<Point> =
+                            (0..m).map(|k| free[i].polygon[(start + k) % m]).collect();
+                        let f: Vec<bool> = (0..m).map(|k| front[(start + k) % m]).collect();
+                        let o: Vec<bool> = (0..m).map(|k| old[(start + k) % m]).collect();
+                        let case =
+                            format!("{theta} {value:?} S {along_s} turn {quarter} start {start}");
+                        let r = rect_fit_longest(&p, &f, w, d, &mut scratch).expect(&case);
+                        assert!(runs_along(r.dir, street), "{case}");
+                        let (r, _) =
+                            rect_fit_room_longest(&p, &f, w, d, &mut scratch).expect(&case);
+                        assert!(runs_along(r.dir, street), "{case}");
+                        let r = rect_fit(&p, &o, w, d, &mut scratch).expect(&case);
+                        faced_unzoned |= !runs_along(r.dir, street);
+                    }
+                    wrong_before += usize::from(faced_unzoned);
+                }
+            }
+        }
+    }
+    assert!(cases >= 60, "{cases} corner parcels");
+    assert!(wrong_before > 0);
+}
+
+// A run's corner with both streets zoned by its own cut (round BG2, the user's decision of
+// 2026-12-12): the corner parcel with two frontage runs faces the longer, from every start and
+// at the four compass corners; the polygon order alone faces the first run after its smallest
+// vertex, which is the shorter at some start.
+#[test]
+fn a_corner_zoned_on_both_streets_faces_its_longer_frontage() {
+    use crate::simulation::parcels::check::{frontage_flags, frontage_length};
+    use crate::simulation::parcels::geom::sub;
+    use crate::simulation::parcels::rect::{RectScratch, rect_fit, rect_fit_longest};
+    let mut scratch = RectScratch::default();
+    let (mut cases, mut shorter_before) = (0, 0);
+    for theta in [60, 90, 120] {
+        for value in [
+            LandUse::ResidentialLow,
+            LandUse::CommercialLow,
+            LandUse::IndustrialLow,
+        ] {
+            for quarter in 0..4 {
+                let Some((cut, _)) = cut_turned_corner(theta, value, [true, true], quarter) else {
+                    continue;
+                };
+                let profile = Cut::of(value).profile();
+                let (w, d) = (profile.rect_width, profile.rect_depth);
+                let mut front = Vec::new();
+                for i in 0..cut.free as usize {
+                    let polygon = &cut.parcels[i].polygon;
+                    let m = polygon.len();
+                    frontage_flags(cut.given_block(i).unwrap(), polygon, &mut front);
+                    // the runs: first vertex, edges, length
+                    let runs: Vec<(usize, usize, i64)> = (0..m)
+                        .filter(|&s| front[s] && !front[(s + m - 1) % m])
+                        .map(|s| {
+                            let len = (0..m).take_while(|&j| front[(s + j) % m]).count();
+                            let one: Vec<bool> = (0..m).map(|k| (k + m - s) % m < len).collect();
+                            (s, len, frontage_length(polygon, &one))
+                        })
+                        .collect();
+                    if runs.len() != 2 || runs[0].2 == runs[1].2 {
+                        continue;
+                    }
+                    let (long, short) = if runs[0].2 > runs[1].2 {
+                        (runs[0], runs[1])
+                    } else {
+                        (runs[1], runs[0])
+                    };
+                    let chord =
+                        |r: (usize, usize, i64)| sub(polygon[(r.0 + r.1) % m], polygon[r.0]);
+                    let alone = |r: (usize, usize, i64)| -> Vec<bool> {
+                        (0..m).map(|k| (k + m - r.0) % m < r.1).collect()
+                    };
+                    let holds = rect_fit(polygon, &alone(long), w, d, &mut scratch).is_some();
+                    let want = if holds { chord(long) } else { chord(short) };
+                    cases += 1;
+                    for start in 0..m {
+                        let p: Vec<Point> = (0..m).map(|k| polygon[(start + k) % m]).collect();
+                        let f: Vec<bool> = (0..m).map(|k| front[(start + k) % m]).collect();
+                        let case =
+                            format!("{theta} {value:?} turn {quarter} parcel {i} start {start}");
+                        let r = rect_fit_longest(&p, &f, w, d, &mut scratch).expect(&case);
+                        assert!(runs_along(r.dir, want), "{case}: {:?} want {want:?}", r.dir);
+                        let r = rect_fit(&p, &f, w, d, &mut scratch).expect(&case);
+                        shorter_before += usize::from(holds && !runs_along(r.dir, chord(long)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(cases > 0);
+    assert!(shorter_before > 0);
+}

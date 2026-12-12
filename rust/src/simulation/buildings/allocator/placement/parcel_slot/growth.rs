@@ -135,13 +135,18 @@ pub(crate) fn landing_plot(
     let Ok(whole) = Block::new(&block.input) else {
         return Some(plot);
     };
+    // the lot's and the rest's street flags against the block the parcel's cut was given, as
+    // the plot's own (round BG1)
+    let whole = (book.free_block(plot.block))
+        .and_then(|entry| entry.cut.given_block(*plot.parcels.first()? as usize))
+        .unwrap_or(&whole);
     let on = Plot {
         origin: plot.origin,
         polygon: &plot.polygon,
         front: &plot.front,
     };
     let land = (plot.key, plot.generation);
-    let (on_lot, _) = landing_pose(need, &on, land, block, &whole, plot.land_use, graph, lot, scratch);
+    let (on_lot, _) = landing_pose(need, &on, land, block, whole, plot.land_use, graph, lot, scratch);
     if on_lot {
         plot.polygon.clone_from(&lot.lot);
         plot.front.clone_from(&lot.lot_front);
@@ -429,7 +434,10 @@ impl BuildingAllocator {
                 continue;
             };
             let polygon = &cut.parcels[i].polygon;
-            frontage_flags(&whole, polygon, &mut s.front);
+            // the frontage a building is placed with: the curb the parcel's own cut zones, on
+            // the block the kernel was given (round BG1)
+            let whole = cut.given_block(i).unwrap_or(&whole);
+            frontage_flags(whole, polygon, &mut s.front);
             let plot = Plot {
                 origin: road_block.origin,
                 polygon,
@@ -448,7 +456,7 @@ impl BuildingAllocator {
                             &plot,
                             land,
                             road_block,
-                            &whole,
+                            whole,
                             use_,
                             graph,
                             &mut s.lot,

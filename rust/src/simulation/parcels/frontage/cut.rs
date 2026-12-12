@@ -142,17 +142,32 @@ impl FrontageCut {
         self.parts.get(part.checked_sub(1)?).map(|p| p.cut)
     }
 
+    /// The block the kernel was given for free parcel `index` ([`CutPart::block`]): its cut's
+    /// copy, or the root of the copy's land that holds it. Its street edges are the curb the
+    /// parcel's own cut zones, as the kernel laid them, so the frontage a building is placed
+    /// with is read against it (round BG1): the block's own street edges also hold curb the
+    /// cut does not zone (a run's corner, round U5), and a root's street edge that an earlier
+    /// cut's claim ends lies up to two roundings inside the block's. `None` for a built parcel.
+    /// `O(log p)` for the cut's `p` parts.
+    pub fn given_block(&self, index: usize) -> Option<&Block> {
+        if index >= self.free as usize {
+            return None;
+        }
+        let part = self.parts.partition_point(|p| p.first as usize <= index);
+        self.parts.get(part.checked_sub(1)?).map(|p| &p.block)
+    }
+
     /// Which edges of free parcel `index` front curb its own cut zones: the frontage rule of
-    /// section 6 (`frontage_flags`) on its cut's copy, whose street edges are that curb. What
-    /// the recolouring click writes its lines along (round U5): a corner parcel of a run's
-    /// corner also runs along the next street's curb, which its cut does not zone. `None` for a
-    /// built parcel, whose land use reads any cut's frontage. `O(v e)` for the parcel's `v`
-    /// edges and the copy's `e` street edges.
+    /// section 6 (`frontage_flags`) on the block its cut was given ([`Self::given_block`]),
+    /// whose street edges are that curb where the kernel laid it. What the recolouring click
+    /// writes its lines along (round U5): a corner parcel of a run's corner also runs along the
+    /// next street's curb, which its cut does not zone. Read on the given block and not the
+    /// cut's copy since round BG2: a later cut's parcels lie up to 1.95 mm inside the copy's
+    /// street edge. `None` for a built parcel, whose land use reads any cut's frontage. `O(v e)`
+    /// for the parcel's `v` edges and the given block's `e` edges.
     pub fn own_frontage(&self, index: usize) -> Option<Vec<bool>> {
-        let cut = self.cut_of(index)?;
-        let record = self.cuts.iter().find(|r| r.cut == cut)?;
         let mut flags = Vec::new();
-        frontage_flags(&record.copy, &self.parcels[index].polygon, &mut flags);
+        frontage_flags(self.given_block(index)?, &self.parcels[index].polygon, &mut flags);
         Some(flags)
     }
 }

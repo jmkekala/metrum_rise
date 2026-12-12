@@ -198,8 +198,11 @@ fn a_kiosk_on_every_shop_parcel_of_the_town_with_bends() {
     // a lot 33; no room 118, not two pieces 1, not square 7, the rest 9, the lot 1, off 0
     // (round S3's cut, test 7 of section 8.5, moved them from 173 parcels and 118, 1, 6, 12
     // and 3; round U2b's keys of a copy of open land, its runs' ends by their world points,
-    // from 116, 1, 7, 11 and 3; the lots found stay 33)
-    assert_eq!(got, [33, 118, 1, 7, 9, 1, 0], "{count:?}");
+    // from 116, 1, 7, 11 and 3; the lots found stay 33). Round BG2: a corner parcel, zoned on
+    // both streets here, takes its lot at its longer frontage, where it took it at the first run
+    // after its smallest vertex: lots 45, no room 99, not square 9, the rest 14 (were 33, 118, 7
+    // and 9)
+    assert_eq!(got, [45, 99, 1, 9, 14, 1, 0], "{count:?}");
 }
 
 /// The lot function allocates nothing once its scratch has grown (`PARCEL-28` round P28b): a

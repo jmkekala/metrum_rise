@@ -35,8 +35,9 @@ const OLD_APPLE_PRESET: i64 = 27;
 // Products over the town grown a day with its garden plants cut, at the branch point `b91403829`
 // (`record_the_towns_garden_products`): 600 lines. Recorded again by round U2b (`PARCEL-39`, 20.32:
 // the town's houses stand on the parcels of its zoned blocks of open land; it was
-// `0x8430_9b98_2165_2536`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x78b0f5be3b969802;
+// `0x8430_9b98_2165_2536`), and by round BG2 (commercial plots have no hedge or fence: the
+// town's shops lay no hedge; it was `0x78b0f5be3b969802`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x8b18c4d000dd23e0;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then

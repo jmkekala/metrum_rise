@@ -13,7 +13,8 @@
 //! Number sizes: frame coordinates stay under `2^44`, their doubled values under `2^45`, and
 //! every product formed here under `2^92`; `i128` holds all of it.
 
-use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
+use super::geom::{cross, dot, isqrt, len2, round_len, sub, twice_area};
+use super::hash::point_key;
 use super::types::Point;
 
 // A point in a frame: (along, across).
@@ -402,6 +403,59 @@ pub(super) fn run_turns(polygon: &[Point], s: usize, len: usize, chord: Point) -
     })
 }
 
+/// [`rect_fit`] as a placement searches it (`docs/parcels.md` section 18.1, round BG2): the
+/// same searches, but the frontage runs are tried **longest first** instead of in polygon
+/// order. A run's length is the sum of its edges' lengths, each rounded to the nearest
+/// millimetre (`check::frontage_length`'s); on an exact tie the run whose first vertex (where it
+/// leaves an edge that is no frontage) has the lower [`point_key`] goes first, so the order
+/// depends neither on where the polygon starts nor on the compass. A run that does not hold the
+/// rectangle passes it to the next, so the first run that holds it still decides. A polygon
+/// with one run, or frontage all round, gives [`rect_fit`]'s rectangle bit for bit; whether a
+/// rectangle fits never depends on the order. Placement reads the frontage of a free parcel
+/// against the block its own cut was given, so every run is curb its cut zones and a corner
+/// parcel zoned on both streets faces its longer frontage.
+///
+/// [`rect_fit`]'s cost and `O(r m)` to rank the polygon's `r` runs over its `m` edges; no
+/// allocation once `scratch` has grown.
+pub fn rect_fit_longest(
+    polygon: &[Point],
+    front: &[bool],
+    w: i64,
+    d: i64,
+    scratch: &mut RectScratch,
+) -> Option<FoundRect> {
+    fit_longest_first(polygon, front, (w, d), Frames::Run, scratch).map(|(found, _)| found)
+}
+
+/// [`rect_fit_room`] with its frontage runs tried longest first, as [`rect_fit_longest`] tries
+/// them: the generated plots' and the landing lot's fit (round BG2). Its cost and `O(r m)`.
+pub fn rect_fit_room_longest(
+    polygon: &[Point],
+    front: &[bool],
+    w: i64,
+    d: i64,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    fit_longest_first(polygon, front, (w, d), Frames::OneStreet, scratch)
+}
+
+// The frontage runs of `polygon` by `front`, in polygon order, as (first vertex, edges): a run
+// starts at a frontage edge that follows an edge that is none; a polygon that is frontage all
+// round is one run from vertex 0. `O(m)` for the polygon's `m` edges.
+fn runs(polygon: &[Point], front: &[bool]) -> impl Iterator<Item = (usize, usize)> {
+    let m = polygon.len();
+    let all = front.iter().all(|&f| f);
+    (0..m)
+        .filter(move |&s| front[s] && !(!all && front[(s + m - 1) % m]) && !(all && s > 0))
+        .map(move |s| {
+            let mut len = 1;
+            while len < m && front[(s + len) % m] {
+                len += 1;
+            }
+            (s, len)
+        })
+}
+
 // The searches at the street of section 6, with the frames `frames` allows.
 fn fit_at_street(
     polygon: &[Point],
@@ -414,55 +468,93 @@ fn fit_at_street(
     if m < 3 || front.len() != m || twice_area(polygon) < 2 * w as i128 * d as i128 {
         return None;
     }
-    let all = front.iter().all(|&f| f);
-    for s in 0..m {
-        // a run starts at a frontage edge that follows an edge that is none; a polygon that is
-        // frontage all round is one run from vertex 0
-        if !front[s] || (!all && front[(s + m - 1) % m]) || (all && s > 0) {
+    for (s, len) in runs(polygon, front) {
+        if let Some(r) = fit_run(polygon, s, len, (w, d), frames, scratch) {
+            return Some(r);
+        }
+    }
+    None
+}
+
+// [`fit_at_street`] with the runs ranked longest first, ties by the lower `point_key` of the
+// run's first vertex, then by that vertex's index (only for two runs whose keys collide).
+// The `r` runs are ranked by `r` passes over them, each taking the least rank above the last
+// tried: `O(r m)`, no allocation.
+fn fit_longest_first(
+    polygon: &[Point],
+    front: &[bool],
+    (w, d): (i64, i64),
+    frames: Frames,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    let m = polygon.len();
+    if m < 3 || front.len() != m || twice_area(polygon) < 2 * w as i128 * d as i128 {
+        return None;
+    }
+    // the rank of a run: its length negated, so the longest is least, then its key and vertex
+    let rank = |(s, len): (usize, usize)| {
+        let length: i64 = (0..len)
+            .map(|j| round_len(len2(sub(polygon[(s + j + 1) % m], polygon[(s + j) % m]))))
+            .sum();
+        ((-length, point_key(polygon[s]), s), len)
+    };
+    let mut last = None;
+    loop {
+        let next = (runs(polygon, front).map(rank))
+            .filter(|&(k, _)| last.is_none_or(|l| k > l))
+            .min_by_key(|&(k, _)| k);
+        let (k, len) = next?;
+        if let Some(r) = fit_run(polygon, k.2, len, (w, d), frames, scratch) {
+            return Some(r);
+        }
+        last = Some(k);
+    }
+}
+
+// The searches of section 6 on the one frontage run of `len` edges from vertex `s`: its chord,
+// then its edges, with the frames `frames` allows.
+fn fit_run(
+    polygon: &[Point],
+    s: usize,
+    len: usize,
+    (w, d): (i64, i64),
+    frames: Frames,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    let m = polygon.len();
+    let a = polygon[s];
+    let chord = sub(polygon[(s + len) % m], a);
+    // a run that turns offers only its long edges (`Frames::OneStreet`); a polygon that is
+    // frontage all round has no chord and is searched as before
+    let one_street =
+        frames == Frames::OneStreet && len2(chord) != 0 && run_turns(polygon, s, len, chord);
+    if !one_street {
+        let on_chord = Heights::RunVertices { floor: i128::MIN };
+        if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, w, d, scratch) {
+            return Some(r);
+        }
+    }
+    let mut prev: Option<(Point, Point)> = None;
+    for j in 0..len {
+        let (ea, eb) = (polygon[(s + j) % m], polygon[(s + j + 1) % m]);
+        let u = sub(eb, ea);
+        if len2(u) == 0
+            || (one_street && len2(u) < LONG_EDGE_MM * LONG_EDGE_MM)
+            || (!one_street && len2(chord) != 0 && cross(chord, u) == 0 && dot(chord, u) > 0)
+        {
             continue;
         }
-        let mut len = 1;
-        while len < m && front[(s + len) % m] {
-            len += 1;
+        if repeats(prev, ea, u) {
+            continue;
         }
-        let a = polygon[s];
-        let chord = sub(polygon[(s + len) % m], a);
-        // a run that turns offers only its long edges (`Frames::OneStreet`); a polygon that is
-        // frontage all round has no chord and is searched as before
-        let one_street = frames == Frames::OneStreet
-            && len2(chord) != 0
-            && run_turns(polygon, s, len, chord);
-        if !one_street {
-            let on_chord = Heights::RunVertices { floor: i128::MIN };
-            if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, w, d, scratch) {
-                return Some(r);
-            }
-        }
-        let mut prev: Option<(Point, Point)> = None;
-        for j in 0..len {
-            let (ea, eb) = (polygon[(s + j) % m], polygon[(s + j + 1) % m]);
-            let u = sub(eb, ea);
-            if len2(u) == 0
-                || (one_street && len2(u) < LONG_EDGE_MM * LONG_EDGE_MM)
-                || (!one_street
-                    && len2(chord) != 0
-                    && cross(chord, u) == 0
-                    && dot(chord, u) > 0)
-            {
-                continue;
-            }
-            if repeats(prev, ea, u) {
-                continue;
-            }
-            prev = Some((ea, u));
-            let heights = if len2(u) >= LONG_EDGE_MM * LONG_EDGE_MM {
-                Heights::RunVertices { floor: 0 }
-            } else {
-                Heights::Line
-            };
-            if let Some(r) = search_run(polygon, s, len, ea, u, heights, w, d, scratch) {
-                return Some(r);
-            }
+        prev = Some((ea, u));
+        let heights = if len2(u) >= LONG_EDGE_MM * LONG_EDGE_MM {
+            Heights::RunVertices { floor: 0 }
+        } else {
+            Heights::Line
+        };
+        if let Some(r) = search_run(polygon, s, len, ea, u, heights, w, d, scratch) {
+            return Some(r);
         }
     }
     None
@@ -764,5 +856,117 @@ mod tests {
         assert_eq!(room, 30_000);
         assert!(inside(&p, &deeper(&r, room)));
         assert!(!inside(&p, &deeper(&r, room + 1)));
+    }
+
+    // A corner parcel `w` along x by `h` along y with a 1.5 m chamfer at the origin (a curb
+    // return, no frontage) between its two frontage runs, the x run (`w - 1.5` m) and the y run
+    // (`h - 1.5` m, running towards the corner), turned by `quarter` quarter turns about the
+    // origin and started at vertex `start` (round BG2).
+    fn corner(w: i64, h: i64, quarter: usize, start: usize) -> (Vec<Point>, Vec<bool>) {
+        let base = [[1_500, 0], [w, 0], [w, h], [0, h], [0, 1_500]];
+        let front = [true, false, false, true, false];
+        let turn = |p: Point| (0..quarter).fold(p, |[x, y], _| [-y, x]);
+        (
+            (0..5).map(|i| turn(base[(start + i) % 5])).collect(),
+            (0..5).map(|i| front[(start + i) % 5]).collect(),
+        )
+    }
+
+    fn turned(p: Point, quarter: usize) -> Point {
+        (0..quarter).fold(p, |[x, y], _| [-y, x])
+    }
+
+    // Whether `dir` runs the way of `street`.
+    fn along(dir: Point, street: Point) -> bool {
+        cross(dir, street) == 0 && dot(dir, street) > 0
+    }
+
+    // The placement's order (round BG2): the longer run holds the rectangle, so it is the
+    // front, from every start and at every quarter turn, for both fits; the polygon order faces
+    // the x run from start 0 and the y run from start 3.
+    #[test]
+    fn a_corner_faces_its_longer_run_from_every_start() {
+        let mut scratch = RectScratch::default();
+        for (w, h, long) in [(40_000, 50_000, [0, -1]), (50_000, 40_000, [1, 0])] {
+            for quarter in 0..4 {
+                let mut first = None;
+                for start in 0..5 {
+                    let (p, f) = corner(w, h, quarter, start);
+                    let r = rect_fit_longest(&p, &f, 20_000, 30_000, &mut scratch).unwrap();
+                    assert!(along(r.dir, turned(long, quarter)), "{w} {quarter} {start}");
+                    let (room, _) =
+                        rect_fit_room_longest(&p, &f, 20_000, 30_000, &mut scratch).unwrap();
+                    assert_eq!(room, r);
+                    assert_eq!(*first.get_or_insert(r), r, "{w} {quarter} {start}");
+                }
+            }
+        }
+        let polygon_order = |start| {
+            let (p, f) = corner(40_000, 50_000, 0, start);
+            rect_fit(&p, &f, 20_000, 30_000, &mut RectScratch::default())
+                .unwrap()
+                .dir
+        };
+        assert!(along(polygon_order(0), [1, 0]));
+        assert!(along(polygon_order(3), [0, -1]));
+    }
+
+    // The first run that holds it still decides: on a 60 x 25 m corner a 20 x 40 m rectangle
+    // stands on the 23.5 m y run, as the 58.5 m x run is too shallow for it.
+    #[test]
+    fn a_corner_faces_its_shorter_run_when_only_that_holds_it() {
+        let mut scratch = RectScratch::default();
+        for quarter in 0..4 {
+            for start in 0..5 {
+                let (p, f) = corner(60_000, 25_000, quarter, start);
+                let r = rect_fit_longest(&p, &f, 20_000, 40_000, &mut scratch).unwrap();
+                assert!(along(r.dir, turned([0, -1], quarter)), "{quarter} {start}");
+            }
+        }
+    }
+
+    // On an exact tie the run whose first vertex has the lower `point_key` is the front, from
+    // every start: the rule names no compass direction and no polygon start.
+    #[test]
+    fn a_corner_s_tie_goes_to_the_lower_key_of_a_run_s_first_vertex() {
+        let mut scratch = RectScratch::default();
+        for quarter in 0..4 {
+            let (x0, y0) = (turned([1_500, 0], quarter), turned([0, 40_000], quarter));
+            let want = if point_key(x0) < point_key(y0) {
+                turned([1, 0], quarter)
+            } else {
+                turned([0, -1], quarter)
+            };
+            for start in 0..5 {
+                let (p, f) = corner(40_000, 40_000, quarter, start);
+                let r = rect_fit_longest(&p, &f, 20_000, 30_000, &mut scratch).unwrap();
+                assert!(along(r.dir, want), "{quarter} {start}");
+            }
+        }
+    }
+
+    // A polygon with one frontage run, or frontage all round, gives `rect_fit`'s rectangle bit
+    // for bit; a polygon with no frontage none.
+    #[test]
+    fn one_run_is_searched_as_the_polygon_order_searches_it() {
+        let mut scratch = RectScratch::default();
+        for start in 0..5 {
+            let (p, mut f) = corner(40_000, 50_000, 1, start);
+            f[(8 - start) % 5] = false;
+            let one = rect_fit(&p, &f, 20_000, 30_000, &mut scratch);
+            assert!(one.is_some());
+            assert_eq!(rect_fit_longest(&p, &f, 20_000, 30_000, &mut scratch), one);
+            let all = vec![true; 5];
+            let whole = rect_fit(&p, &all, 20_000, 30_000, &mut scratch);
+            assert_eq!(
+                rect_fit_longest(&p, &all, 20_000, 30_000, &mut scratch),
+                whole
+            );
+            let none = vec![false; 5];
+            assert_eq!(
+                rect_fit_longest(&p, &none, 20_000, 30_000, &mut scratch),
+                None
+            );
+        }
     }
 }

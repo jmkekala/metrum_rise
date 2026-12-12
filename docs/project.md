@@ -867,7 +867,9 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   hedge on a line two houses share whatever the order of building and removal; no save change.
   Round P13e2 (2026-12-08, for review; [`parcels.md` 21.16](parcels.md#2116-as-built-round-p13e2)):
   shops grown on painted shop land stand on generated plots (a parking court in front, a dock lane
-  to the pharmacy's and the grocery's loading bay, the low hedge on the border); one table names
+  to the pharmacy's and the grocery's loading bay, the low hedge on the border; no border since
+  round BG2, decided by the user on 2026-12-12: commercial plots have no hedge or fence, and a
+  loaded save's shop hedges go at the load); one table names
   each land use's recipe; save format 137 kept; houses, cell lots and explicit sites unchanged.
   Round P13s (2026-12-08, for review; [`parcels.md` 21.18](parcels.md#2118-as-built-round-p13s)):
   each street side's houses stand at one line, 6, 8 or 10 m from the street, further back on a

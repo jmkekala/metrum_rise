@@ -900,7 +900,7 @@ fn pf1_census(name: &str, book: &ParcelBook, step: usize) {
     let (mut times, mut changed, mut near_line) = (Vec::new(), 0usize, 0usize);
     let mut counts: [Vec<u64>; 6] = Default::default();
     let mut by_class = [[0usize; 2]; 2];
-    let mut shown = 0;
+    let (mut shown, mut covered, mut covered_changed) = (0, 0usize, 0usize);
     for (home, polygon) in parcels.into_iter().step_by(step.max(1)) {
         let pb = box_of(&polygon);
         let with = |b: [i64; 4]| -> Vec<Vec<Point>> {
@@ -944,6 +944,11 @@ fn pf1_census(name: &str, book: &ParcelBook, step: usize) {
         let parted = matches!(open.get(home).map(|e| e.class), Some(ZonedClass::Parted { .. }));
         let differs = !done.drop.is_empty() || !done.make.is_empty();
         by_class[usize::from(parted)][usize::from(differs)] += 1;
+        // round PF5 (rule PF1-b): a covered parcel lays no shape, so its window changes nothing
+        if store.built_covered(lines, &polygon) {
+            covered += 1;
+            covered_changed += usize::from(differs);
+        }
         if line < 6_000 {
             near_line += 1;
         }
@@ -973,7 +978,7 @@ fn pf1_census(name: &str, book: &ParcelBook, step: usize) {
     times.sort_by(f64::total_cmp);
     let [window, fall_back, read, shapes, vertices, scope] = counts.map(|mut v| mid(&mut v));
     eprintln!(
-        "PF1_CENSUS {name}: {} of {all} free parcels of open entries built in turn (every {step}th): the window changed a block for {changed} (whole entries: {} of {}; parted: {} of {}); {near_line} within 6 m of a cell line; the window's call {:.3} ms median, {:.3} worst; median and most: window cells {window:?}, fall-back {fall_back:?}, cells read {read:?}, shapes {shapes:?}, overlay vertices {vertices:?}, in scope {scope:?}",
+        "PF1_CENSUS {name}: {} of {all} free parcels of open entries built in turn (every {step}th): the window changed a block for {changed} (whole entries: {} of {}; parted: {} of {}); {covered} covered, of them {covered_changed} changed (rule PF1-b); {near_line} within 6 m of a cell line; the window's call {:.3} ms median, {:.3} worst; median and most: window cells {window:?}, fall-back {fall_back:?}, cells read {read:?}, shapes {shapes:?}, overlay vertices {vertices:?}, in scope {scope:?}",
         times.len(),
         by_class[0][1],
         by_class[0][0] + by_class[0][1],
@@ -1018,12 +1023,14 @@ fn pf1_gestures(name: &str, book: &ParcelBook) {
     let every = (parcels.len() / 12).max(1);
     let mut book2 = book.clone_for_test();
     let (mut add, mut release, mut cut, mut window) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut zoned = [0u64; 4];
+    let (mut zoned, mut freed, mut covered) = ([0u64; 6], [0u64; 3], 0);
     for (key, polygon, land_use) in parcels.into_iter().step_by(every).take(12) {
         let Some(block) = book2.open_blocks().get(key).map(|e| e.block.clone()) else {
             continue;
         };
         let pb = box_of(&polygon);
+        // round PF5 (rule PF1-b): a covered building's placing and release run no window
+        covered += usize::from(book2.store().built_covered(book2.lines(), &polygon));
         let before = book2.zoned_counters();
         let build_generation = book2.built().releases(key);
         let t = Instant::now();
@@ -1039,6 +1046,8 @@ fn pf1_gestures(name: &str, book: &ParcelBook) {
             after.cells_read - before.cells_read,
             after.made - before.made,
             after.kept - before.kept,
+            after.shapes - before.shapes,
+            after.overlays - before.overlays,
         ]) {
             *sum += value;
         }
@@ -1057,10 +1066,18 @@ fn pf1_gestures(name: &str, book: &ParcelBook) {
         let t = Instant::now();
         std::hint::black_box(book2.release_built(id));
         release.push(ms(t));
+        let released = book2.zoned_counters();
+        for (sum, value) in freed.iter_mut().zip([
+            released.window_cells - after.window_cells,
+            released.shapes - after.shapes,
+            released.overlays - after.overlays,
+        ]) {
+            *sum += value;
+        }
     }
     let n = add.len().max(1) as u64;
     eprintln!(
-        "PF1_BUILT {name}: {} buildings on free parcels of open entries: placed {} ms; released {} ms; of the placing, the window's call alone {} ms; the home entry's cut alone (the local remake) {} ms; a placing's window in the mean: {} cells, {} cells read, {} blocks made, {} kept",
+        "PF1_BUILT {name}: {} buildings on free parcels of open entries: placed {} ms; released {} ms; of the placing, the window's call alone {} ms; the home entry's cut alone (the local remake) {} ms; a placing's window in the mean: {} cells, {} cells read, {} blocks made, {} kept; {covered} covered (rule PF1-b); the book's window counters summed (cells, shapes, overlays): placing ({}, {}, {}), release {freed:?}",
         add.len(),
         med(&mut add),
         med(&mut release),
@@ -1069,7 +1086,10 @@ fn pf1_gestures(name: &str, book: &ParcelBook) {
         zoned[0] / n,
         zoned[1] / n,
         zoned[2] / n,
-        zoned[3] / n
+        zoned[3] / n,
+        zoned[0],
+        zoned[4],
+        zoned[5]
     );
     let lines = book.lines();
     let Some(line) = (lines.iter())
