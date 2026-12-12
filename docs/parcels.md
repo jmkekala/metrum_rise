@@ -19460,6 +19460,46 @@ equal on the final tree. The hour is the same on one and eight workers
 (`the_hour_is_the_same_on_one_and_eight_workers`, the painted town). No
 release build and no timed run: the counts stand in for timing.
 
+**Timed: the rows owed, after rounds PF4, PF5, BG2, UN2, UN3 and the paved yard landed
+(2026-12-12, evening).** One session on an idle machine, release test binaries of one boot: the
+control (`405dcc6f3`, before `PARCEL-39`), the tree after rounds PF2 and PF3 (`bba2cd740`,
+"earlier") and the landed tree (`parcel` at `7e4f79098`); each row alone under the timing lock,
+pinned to the eight performance cores, eight workers, alternated control, branch, branch, control
+(the landing scan: control, earlier, branch, branch, earlier, control); every run exit 0. Command
+per row: `$TEST_BINARY --exact --ignored --nocapture --test-threads=1 <record test>` with
+`RAYON_NUM_THREADS=8`; logs in `$ARTIFACTS/tm4/rec/`. Medians in ms, the two runs of a side
+given as a range.
+
+| Row (the 30k benchmark city) | Control | Landed tree | Bar | Verdict |
+|---|---|---|---|---|
+| A building placed on zoned land (the book's step) | 0.583 to 0.593 | 0.588 to 0.629 | at most 1.0 (round PF5) | met (7.2 to 8.1 before the rule) |
+| A building released | 0.517 to 0.529 | 0.565 to 0.597 | none | level |
+| Drag on zoned closed blocks: press, a move's cut, the release's step | 0.123, 0.952, 1.419 | 0.141 to 0.143, 0.887 to 0.888, 1.290 to 1.308 | no rise | met; the press 0.02 above |
+| Houses' scan, painted warm (`parcel_scan_record`) | 9.759 to 9.767 | 10.508 to 10.551 | within 10 % (round UN3) | met, 7.7 % above |
+| Shops' scan, painted warm (same record) | 1.526 to 1.608 | 1.532 to 1.586 | within 10 % | met |
+| Shops' landing scan (`landing_scan_timed_record`) | 8.09 to 8.20 (earlier 8.01 to 8.16) | 8.84 to 8.94 | within 10 % | met at the edge, 9.1 % above; lots posed 1,016 to 1,600 |
+| Factories' landing scan (same record) | 2.89 to 2.97 (earlier 2.94; one run 3.69) | 2.67 to 2.78 | no worse | met; parcels scanned 2,247 to 1,389 (round UN2) |
+| A road's take, commit with 1, 5, 10 houses | 43, 51, 61 | 44 to 45, 56, 70 to 71 | no worse | **missed with houses: 10 % above at 5, 15 % at 10** |
+| A road's take, undo with 1, 5, 10 houses | 32 to 33, 55 to 56, 79 to 83 | 18 to 20, 43 to 45, 74 to 75 | no worse | met, below the control |
+| 630 Block clicks | 484 to 490 | 1,287 to 1,289 | none here | 2.6 times the control (known since round PF4; a closed block's click 1.68 to 1.69) |
+
+The towns, the landed tree only, three runs (`pf1_record`): a building placed 0.201 to 0.205
+(the town of 2026-12-11; its entry's cut alone 0.050), 1.440 to 1.450 (the older town; cut alone
+0.828 to 0.832), 0.506 to 0.517 (Kuopio; 0.091 to 0.095), 0.526 to 1.151 (the city; 0.101 to
+0.187). Round PF5's bar for the towns (the entry's cut and at most 0.5 more) is met on three and
+missed by 0.11 on the older town. The older town with eight workers reads a preview move at 2.57
+to 2.59 and the release's step at 2.93 (7 to 10 and 12 to 14 before round PF4).
+
+What the run says. (1) Rule PF1-b did what it was for: a placement on zoned land is at the
+control. (2) Round UN3's count bar (the houses' fits) was a wrong proxy: the timed scan of houses
+rose 7.7 %, inside its bar. (3) The shops' landing scan sits at its bar's edge (9.1 %): the
+corner-first lot and the longer-frontage rule pose 58 % more shops on lots, each a fit and a pose
+more; a later change that adds to it needs its own measurement. (4) The take's commit with houses
+is the one miss: 5 to 10 ms above the control at 5 and 10 houses, and 2 to 4 above the tree after
+round PF3; the cause is not attributed in this session (candidates: the per-house windows of the
+release, not yet batched; the yards' marks at each release). It is `PARCEL-44`'s to attribute
+and fix. (5) The Block click stays as round PF4 left it.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
@@ -25688,8 +25728,24 @@ a road and a terrain stroke edited and undone, each current and equal to a load;
 workers bit for bit. Buildings have no redo in the game.
 
 **Records.** The suite, check, clippy and doc were run on this tree (debug `cargo test --lib`:
-4,370 passed, 0 failed, 379 ignored). The towns' table, the counts, the Godot tests and the still
-are owed by the next round.
+4,370 passed, 0 failed, 379 ignored). The Godot tests ran in the landing's gate (pass, no script error).
+
+**The towns' table (2026-12-12, evening; the debug tool of the paving's tree before round UN3 was
+merged in, against the same tree without the yard; `$ARTIFACTS/yd3/`).** Paved over the land less
+the building, before to after, and buildings standing:
+
+| Set | Shops | Factories | Buildings |
+|---|---|---|---|
+| Town of 2026-12-12 (flat) | 12.9 to 100 % | 48.2 to 98.6 % | 25, 25 |
+| Town of 2026-12-11, noon | 10.3 to 10.7 % | 50.6 to 53.5 % | 27, 27 |
+| Town of 2026-12-11, morning | 10.4 to 13.2 % | 29.8 to 31.0 % | 63, 63 |
+| Flat street | 12.5 to 100 % | 47.2 to 98.7 % | 17, 17 |
+| Street climbing 4 % | 13.5 to 47.0 % | 49.3 to 55.7 % | 17, 17 |
+| The four other sloped streets | 0.4 to 2.4 points more | 0 to 3.9 points more | equal |
+
+The saves are byte-equal before and after on every set. A factory's 98.6 % is the strip between
+its street fence and the sidewalk. Not run: the yard resolve's counts per neighbour edit and the
+still; the user play-tests the look.
 
 **Moved pins.** `garden_tier_cases`' town products hash (`TOWN_WITHOUT_GARDENS`): the yards'
 paving is in the products. The fence check's wording (case 2).
