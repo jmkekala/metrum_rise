@@ -153,8 +153,8 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
         if core.lot_fences.holds((b.parcel_id.raw(), b.build_generation)) {
             continue;
         }
-        // a row house lays no border and holds no hedge (round P13w): its neighbours' checks
-        // cover the lines it shares with them
+        // a row house lays no border and holds no hedge (round P13w), nor a shop since round
+        // BG2: its neighbours' checks cover the lines it shares with them
         let bare = (site.asset.plots.as_ref())
             .and_then(|plots| plots.as_ref().ok())
             .is_some_and(|plots| {
@@ -164,7 +164,7 @@ pub(crate) fn check_borders(core: &SimCore, name: &str) -> (usize, usize) {
             let key = (b.parcel_id.raw(), b.build_generation);
             assert!(
                 core.vegetation_edits.yard_record(key)[0].is_none_or(|laid| laid.is_empty()),
-                "{name}: built id {id}: a row house holds a hedge"
+                "{name}: built id {id}: a bare plot holds a hedge"
             );
             continue;
         }
@@ -685,34 +685,16 @@ fn build_and_remove(
     assert_eq!(hedges(core).1.len(), 0, "{name}: no hedge left");
 }
 
-/// Round P13e2 with round P13d's border: a shop on a generated plot lays the low hedge on its
-/// parcel's border by the house's path, open where its aisles' and lane's paving crosses the
-/// street row; one hedge on a line a shop shares with a shop (a row of the grid town's shop
-/// block: kiosk, barber, kiosk, barber) and with a house (the house block with one parcel's
-/// frontage rezoned for shops), in both orders of building and removal; the records and the
-/// hedge the same after a save and a load.
+/// Round BG2's border table (the user, 2026-12-12: commercial plots have no hedge or fence): a
+/// shop on a generated plot lays no border at all. Two shops side by side (a row of the grid
+/// town's shop block: kiosk, barber) have nothing between them and no hedge anywhere; a shop
+/// beside a house across the land uses' 5 mm seam has the house's hedge on the line they share,
+/// once (`check_borders`); in both orders of building and removal, the records and the hedge the
+/// same after a save and a load. (Round P13e2 had the shop lay the low hedge.)
 #[test]
-fn a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house() {
+fn a_shop_lays_no_border_and_a_house_beside_it_holds_the_line() {
     use crate::simulation::buildings::allocator::parcel_slot_tests::{BARBER, KIOSK};
     let shops = [KIOSK, BARBER];
-    for (s, order) in [
-        (&[0usize, 1][..], &[0usize, 1][..]),
-        (&[1, 0][..], &[1, 0][..]),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut core = painted_town();
-        let row = row_of(&core, [100.0, -100.0], shops).expect("a row of shop parcels");
-        build_and_remove(
-            &mut core,
-            &row,
-            &shops,
-            (order.0, order.1),
-            &format!("shops {s}"),
-        );
-    }
-    // the house block, the second parcel of a row of two rezoned for shops
     for (s, (builds, removals)) in [
         (&[0usize, 1][..], &[0usize, 1][..]),
         (&[1, 0][..], &[1, 0][..]),
@@ -720,10 +702,36 @@ fn a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house() {
     .into_iter()
     .enumerate()
     {
-        // a street whose north side is zoned for houses on its west half and for shops on its
-        // east half, so a shop parcel and a house parcel meet across the land uses' 5 mm seam
-        // (20.3): one hedge on the line, the second row not laid beside the first
-        // (`YARD_SHARE_M`)
+        let name = format!("shops {s}");
+        let mut core = painted_town();
+        let row = row_of(&core, [100.0, -100.0], shops).expect("a row of shop parcels");
+        let mut handles = [0u64; 2];
+        for &k in builds {
+            handles[k] = build(&mut core, shops[k], row[k]);
+            let (_, shared) = check_borders(&core, &format!("{name} built {k}"));
+            assert_eq!(shared, 0, "{name} built {k}: nothing on a shared line");
+            assert!(hedges(&core).1.is_empty(), "{name} built {k}: no hedge at all");
+        }
+        let path = temp(&format!("bg2-{name}"));
+        let loaded = save_and_load(&mut core, &path);
+        std::fs::remove_file(path).unwrap();
+        assert_hedges_equal(&core, &loaded, &name);
+        for &k in removals {
+            remove(&mut core, handles[k]);
+            check_borders(&core, &format!("{name} removed {k}"));
+        }
+        assert!(hedges(&core).1.is_empty(), "{name}: no hedge left");
+    }
+    // a street whose north side is zoned for houses on its west half and for shops on its east
+    // half, so a shop parcel and a house parcel meet across the land uses' 5 mm seam (20.3): the
+    // house's hedge on the line, the shop's none
+    for (s, (builds, removals)) in [
+        (&[0usize, 1][..], &[0usize, 1][..]),
+        (&[1, 0][..], &[1, 0][..]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut core = mixed_street();
         let mixed = across_the_seam(&core);
         build_and_remove(
@@ -733,6 +741,56 @@ fn a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house() {
             (builds, removals),
             &format!("mixed {s}"),
         );
+    }
+}
+
+/// Round BG2's load rule: a shop standing with a hedge of an earlier build (a save made while
+/// the shops laid the hedge) loses it whole at the load, and the house beside it across the
+/// seam lays its border again where the shop's stood; the borders then equal those of the same
+/// two buildings built under today's table. In both orders of building.
+#[test]
+fn a_shops_hedge_of_an_earlier_build_goes_at_the_load() {
+    use crate::nodes::simulation_node::vegetation_api::with_bare_hedged;
+    use crate::simulation::buildings::allocator::parcel_slot_tests::KIOSK;
+    for shop_first in [true, false] {
+        let name = format!("earlier hedge, the shop first {shop_first}");
+        let order: [usize; 2] = if shop_first { [0, 1] } else { [1, 0] };
+        let assets = [KIOSK, HOUSE];
+        let built = |core: &mut SimCore| {
+            let at = across_the_seam(core);
+            let mut handles = [0u64; 2];
+            for k in order {
+                handles[k] = build(core, assets[k], at[k]);
+            }
+            handles
+        };
+        let mut fresh = mixed_street();
+        built(&mut fresh);
+        check_borders(&fresh, &format!("{name}: today"));
+        let mut before = mixed_street();
+        let handles = with_bare_hedged(|| built(&mut before));
+        let shop = index_of(&before, handles[0]).expect("the shop");
+        let b = &before.allocator.buildings[shop];
+        let shop_key = (b.parcel_id.raw(), b.build_generation);
+        let laid = |core: &SimCore| {
+            (core.vegetation_edits.yard_record(shop_key)[0]).map_or(0, |laid| laid.len())
+        };
+        let had = laid(&before);
+        assert!(had > 0, "{name}: the shop laid a hedge before");
+        let path = temp(&format!("bg2-load-{shop_first}"));
+        let mut loaded = save_and_load(&mut before, &path);
+        std::fs::remove_file(path).unwrap();
+        loaded.publish_pending_building_site_changes();
+        eprintln!(
+            "BG2 shop hedge {name}: modules before {had}, after the load {}; hedge modules standing before {}, loaded {}, today {}",
+            laid(&loaded),
+            hedges(&before).1.len(),
+            hedges(&loaded).1.len(),
+            hedges(&fresh).1.len()
+        );
+        assert_eq!(laid(&loaded), 0, "{name}: the shop's hedge gone at the load");
+        check_borders(&loaded, &format!("{name}: loaded"));
+        assert_hedges_equal(&loaded, &fresh, &format!("{name}: loaded as today"));
     }
 }
 

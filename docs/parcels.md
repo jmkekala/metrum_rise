@@ -18466,12 +18466,51 @@ room 118 to 99, not square 7 to 9, the rest 9 to 14), the hillside's props finge
 record's four fingerprints, and the corner house of `a_side_street_removed...` (it faces the north
 street now, so the side street removed is the east one).
 
+*Products* (debug `metrum-game`, fresh, the head before the round against the round's tree). The
+five sets of round U4's record are byte-equal to the head's (20 files): no parcel's cut changes.
+On the three saves' copies, the lots that stand per land use (`query lots`, then with
+`--free-lots`): the round BG1 report's save, industry 0 to 2 and houses 6 to 5 (free lots:
+industry 8 to 11, houses 18 to 17); the second cut's save, industry 8 to 10; the stalled town's
+save, industry 7 to 6 (free lots: industry 21 to 20, houses unchanged at 49, two house
+models of one lot passing the site step now). The causes: the factories that now stand on the
+report's save stood refused `NoFit` at the one-street step (the later cut's parcels without frontage); on the second cut's
+save two factory lots refused at the site step (a setback ramp too steep) now stand, posed by
+the new order of runs; the report's save's row-house lot no longer stands because its 38.5 m run was along
+unzoned curb and its zoned run (26.4 m) is narrower than either row house; the stalled town's
+joined six-parcel factory lot now faces its longer run, where the site step refuses it (a tie-in
+of the site's support, a setback ramp too steep). The site step does not send a building back
+to the other run: a corner faces its longer frontage or no building stands, decided for review.
+Standing buildings placed again in order after the lots are freed (`place_parcel`): 1 of 14 on
+the report's save (a machinery factory facing north would face west, 18 m away) and 1 of 23 on
+the stalled town's save (a house facing north would face east); no building re-poses: each
+keeps its pose until it is bulldozed.
+
+*The shops' border* (decided by the user on 2026-12-12: commercial plots have no hedge or
+fence). The shop recipe's border is `BorderKind::Bare`, the row houses' rule since round P13w:
+a shop lays nothing and holds no line; a house's hedge or a factory's fence beside a shop stands
+on the line they share, once, as the neighbour's border; two shops have nothing between them.
+The border kinds, the houses' hedge, the row houses and the factories' fence are unchanged; no
+price or upkeep reads the border (no number moves); the paved plan keeps its strip for the
+border, which stays open ground. A save whose shops stand in a hedge loses it whole at the load
+(the bare rule's `YardEvent::Removed`; the neighbour lays its border again where the shop's
+stood): on the stalled town's save the one shop's 169 hedge modules go, the houses' 1,693 stay
+the same; the other two saves hold no shop with a hedge. In the tests a
+kiosk beside a house across the seam held 191 (or 160) modules before the load and none after,
+the borders then equal to the same two buildings built today. Tests (debug, fresh): two shops
+side by side, a shop beside a house (both orders of building and removal, through a save), a
+factory beside a shop (one fence, no hedge, both orders), the load rule above. Moved expectation:
+`a_shop_keeps_one_hedge_on_each_line_it_shares_with_a_shop_or_a_house`, replaced by
+`a_shop_lays_no_border_and_a_house_beside_it_holds_the_line` (the rule it read changed), and the
+painted town's vegetation products without gardens (`TOWN_WITHOUT_GARDENS`: its shops lay no
+hedge; the old value passes with the shops' hedge put back, measured).
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
 parcel is generated: the building is placed, the drive and the parking are made, the unloading
 place is placed, the entrance and the exit are made, and the plot uses the whole parcel, its
-hedge or fence on the parcel's border (the user, 2026-12-08). The frame is the user's: prototype
+hedge or fence on the parcel's border (the user, 2026-12-08; amended by the user on 2026-12-12:
+commercial plots have no hedge or fence, round BG2). The frame is the user's: prototype
 with the assets that spawn; player-placed buildings (services, extractors, fields, parking lots)
 keep their authored sites; the asset editor is redesigned for this method; a parcel-branch save
 need not load after it. **The target is the parcel system only** (the user, 2026-12-08): no rule,
@@ -18899,7 +18938,9 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      their borders again, whether or not their attachment moved.
    - **The fence** (round P13v, [21.31](#2131-as-built-round-p13v)): a plot whose recipe's
      border is the fence (the recipes' table, `plot/recipe.rs` `RECIPES`: the industry recipe;
-     the house and shop recipes the hedge; the row-house recipe none, round P13w) lays the registered fence family's steel fence instead of the
+     the house recipe the hedge; the row-house recipe none, round P13w; the shop recipe none
+     since round BG2, **decided by the user on 2026-12-12: commercial plots have no hedge or
+     fence**; it had the hedge) lays the registered fence family's steel fence instead of the
      hedge while `AssetRegistry::fence_family` offers one (the family holding the lowest
      qualified id when several); with none it keeps its hedge, to the bit. It stands on the
      hedge's lines (`plot/border.rs` `fence_stretches`: the same rows, corners and bends), but a
@@ -18925,14 +18966,15 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
      ground under it does. Render data only: format 137 unchanged. Drawn since round P13w
      ([21.32](#2132-as-built-round-p13w)).
    - **None** (round P13w, [21.32](#2132-as-built-round-p13w); the user: the row houses "do not
-     need it"): a plot whose recipe's border is none (`BorderKind::Bare`: the row-house recipe)
-     lays nothing and holds no line. **One precedence on a shared line, stated once: the fence
+     need it"; round BG2, the user on 2026-12-12: commercial plots have no hedge or fence): a
+     plot whose recipe's border is none (`BorderKind::Bare`: the row-house recipe and the shop
+     recipe) lays nothing and holds no line. **One precedence on a shared line, stated once: the fence
      over the hedge over none.** A hedge plot leaves a stretch only to a fenced neighbour or to a
      hedge neighbour of lower id, never to a bare one, so a house beside a row house lays its
      hedge on the line they share whatever the ids, a factory beside a row house its fence, and
      two row houses nothing. At a hedge's removal no module is handed to a bare neighbour. A
      standing bare plot whose record holds a hedge of an earlier build (a save made while the
-     row houses laid the hedge) loses it whole at the load (`queue_loaded_borders`: its
+     row houses, or before round BG2 the shops, laid the hedge) loses it whole at the load (`queue_loaded_borders`: its
      removal) or at an asset reload, whatever the player cut, and the borders of the plots with
      generated plots touching it are laid again, by ascending id (`relay_bare`), so they take
      the lines it held and close the corners its hedge stood at. Authored yards (cell lots,
@@ -19124,7 +19166,10 @@ its way in is one straight line); the rear gap 3,000.
    equal to the one before it is left out at the conversion. A way's door point is the main
    entrance's own position, not its millimetre reading (round P13e2, as round P13c fixed for the
    house recipe: the walkers' way must start where the entrance cache puts the door, to the bit).
-9. **The border**: 21.3's step 8 unchanged (`border_stretches`).
+9. **The border**: none since round BG2 (decided by the user on 2026-12-12: commercial plots have
+   no hedge or fence; 21.3 step 8, *None*): a house's hedge or a factory's fence beside a shop
+   stands on the line they share, as the neighbour's border. Until round BG2 21.3's step 8
+   unchanged (`border_stretches`, the low hedge).
 10. **The land left over**: 21.3's step 9.
 11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
     walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's

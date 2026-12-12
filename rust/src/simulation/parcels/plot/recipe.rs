@@ -50,9 +50,9 @@ pub enum BorderKind {
     /// The registered fence family's steel fence (round P13v); the hedge while no fence family
     /// is registered (`AssetRegistry::fence_family`).
     Fence,
-    /// No border at all (round P13w, the user: the row houses "do not need it"): the plot lays
-    /// nothing and holds no line, so a hedged or fenced neighbour lays every line it shares
-    /// with it.
+    /// No border at all (round P13w, the user: the row houses "do not need it"; round BG2, the
+    /// user on 2026-12-12: commercial plots have no hedge or fence): the plot lays nothing and
+    /// holds no line, so a hedged or fenced neighbour lays every line it shares with it.
     Bare,
 }
 
@@ -61,7 +61,7 @@ pub enum BorderKind {
 pub const RECIPES: [(LandUse, Recipe, BorderKind); 6] = [
     (LandUse::ResidentialLow, Recipe::House, BorderKind::Hedge),
     (LandUse::ResidentialMedium, Recipe::Row, BorderKind::Bare),
-    (LandUse::CommercialLow, Recipe::Shop, BorderKind::Hedge),
+    (LandUse::CommercialLow, Recipe::Shop, BorderKind::Bare),
     (LandUse::IndustrialLow, Recipe::Industry, BorderKind::Fence),
     (LandUse::IndustrialMedium, Recipe::Industry, BorderKind::Fence),
     (LandUse::IndustrialHigh, Recipe::Industry, BorderKind::Fence),

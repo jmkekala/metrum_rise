@@ -516,9 +516,9 @@ impl BuildingAllocator {
     ///   family) lays its border again (its removal, then its border, so the hedge goes and the
     ///   borders beside it leave the line); any other plans its fence alone (`YardEvent::Fence`),
     ///   with no neighbour's border laid again;
-    /// - none (round P13w, the row houses): a plot whose record holds a hedge (a save made before)
-    ///   has it removed, whole, and the borders it stood beside laid again, so they take the
-    ///   lines it held (`YardEvent::Removed` of a standing bare plot).
+    /// - none (round P13w, the row houses; round BG2, the shops): a plot whose record holds a
+    ///   hedge (a save made before) has it removed, whole, and the borders it stood beside laid
+    ///   again, so they take the lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
     /// And the yard props of every house on a generated plot of the house recipe, while a yard
     /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`): props are not saved.
