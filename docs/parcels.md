@@ -18150,6 +18150,89 @@ strokes on open land, road edits, the take's undo (round PF3).
 *Open.* Rule PF1-b (the user's decision). Fixes 3 to 6 of round PF1's table E. The workers'
 hand-over (PF1's first finding) is untouched.
 
+**As built: round PF3 (2026-12-12).** Fix 3 of table E: the undo of a take with houses runs no
+window of the whole world's zoned land. No rule of the maker changed and no product moved; the
+whole debug suite passes with no expectation edited. It answers point (6) of "Open" above.
+
+*Located, by a test with counters (the stroke through the grid town's house block, five
+houses taken, and its undo; a trace of every store update and window call, taken out again).*
+The undo makes three kinds of update of the book, in this order:
+
+| Call | Before this round | After |
+| --- | --- | --- |
+| The undo's update in place for the yards given back (`restore_undo_record`, `PARCEL-31`) | The store is told the restored edges alone (`note_edge` for each, which marks an edge's end nodes as the restored graph has them). An edge the undo took away is gone from that graph, so the node the edit made at its end (the stroke's T on the street it met) is not marked and its piece is not read again: the store still holds its chains, the walk meets a corner that is not one chain's end and another's start, and the update goes irregular ("a corner where not exactly one chain ends and one begins"). The store holds the pure function's result whole, with **no curb and no rings**; `last_dirty_cells` is `None`, and the book runs **the first window of the world**: it reads no curb (0 cells read, 8 shapes: built land alone) and drops both open blocks, as from nothing on such a store does. The restored houses' yards are queued and laid in this state. | The store is told the restore's owners, the nodes with the edges (`note_rebuilt` with the restored topology's edge and node ids): the update follows the pieces by its parts, marks 2 cells, and the book runs the window on those (4 cells read, 143 shapes, nothing dropped or made). |
+| One window per restored house (`restore_built`, the book's `after_built`) | 20 cells each on the benchmark city (round PF1) | Unchanged (fix 2's part) |
+| The publication's update in place (`publish_road_tool_view_with`, after `take_rebuilt_owners`), not the adoption PF1 read from the code | The store held whole is made again from nothing (`make_all`, `last_dirty_cells` `None` again): **the second window of the world** (4 cells read, 148 shapes, the two open blocks made back). | The same pieces read again are as the store holds them: no cell marked, no window. |
+
+So the irregular branch was a plain defect of the undo's path: its marks named fewer pieces
+than the restore rebuilt. Mending the marks is the only way to remove the two windows: while
+the store is irregular it holds no curb, so the book from nothing has no open land and a window
+over every zoned cell is what equality needs (and again when the store comes back). The mend
+removes the store's whole rebuild in the take's undo too, which the control paid as well
+(31 to 76 ms over its undo without houses, quoted in round PF1). A store that truly cannot follow
+its chains still holds no curb, and the book's open land is empty until it can: left as it is
+(the store's rebuild is not this round's; which edits of the game can still reach that branch
+was not looked at).
+
+*The rule for a rebuild from nothing (the brief's fix, for the rebuilds that remain: every owner
+noted, as a terrain sync or a load notes them, and a store coming back from irregular).* Before
+the rebuild the store holds what the zoned land reads of it, by shared pointer (`held_reads`:
+each cell's curb, each cell's rings as `rings_in` lists them); after a rebuild that ends by its
+parts it names, as `last_dirty_cells`, the cells within `LARGE_REACH_MM` of every curb edge that
+differs between the held curb and the new one, cell by cell (step 9's own `changed_bounds`), and
+every cell whose rings (class and thinned points, in order) differ (`changed_cells`). The book's
+`after_update` is unchanged: it runs the window on those cells as for a road edit, and none when
+there are none. A rebuild that goes irregular still gives `None`: its walk stops part way, when
+some rings are already gone, so the rings before are not known, and the store then holds no
+curb (above). Cost: `O(C n log n + R v)` once per rebuild from nothing, which walks the same
+cells and rings again; no state is kept past the update, no new structure.
+
+*The proof.* (1) The maker reads the store through `held_curb` and `rings_in` by cell and its
+frame, and nothing else (`blocks/zoned/land.rs` `Reads`; the window's region reads the curb
+alone); an update of the store changes no line and no built land. (2) The window rule's premise
+for a road edit (rounds SU2 and U2a) is that its cells hold every cell within `LARGE_REACH_MM`
+of a curb edge that came out otherwise; the compare is step 9's function on the curb before
+and after over every cell of either, so it gives step 9's set for the same change, and a cell
+step 9 does not visit has equal curbs both ways. (3) The rings are read only by a cell's own
+land (rule 5's road clip, its known winding), so a cell whose rings differ is an edit cell as it
+stands: the window makes the land of every cell of `C0` again. (4) Hence the window on those
+cells equals the book from nothing, as after a road edit; with no such cell nothing the maker
+reads changed and no window is needed. (5) Tested: the side street of bar PF3-2 told as a rebuild
+of every owner names the same 8 cells as the same street told by its parts, a rebuild with
+nothing changed names none and runs no window, and the book equals the book from nothing after
+each.
+
+*Tests* (`nodes/sim/core/scenario/parcel_road_cases/undo_windows.rs`; the grid town at the
+middle of a world of 8,192 m, so a far zoned street 3.3 km away is read only by a window of the
+world: an edit's window work must be the same with it and without it; the helpers `grid_city_of`
+and `painted_town_of` give the world's size). Together 8.1 s in the test profile.
+
+| Test | The cases | Result |
+| --- | --- | --- |
+| `a_takes_undo_with_houses_runs_no_window_of_the_world` (bar PF3-1) | The take of the stroke through the house block and its undo with 1, 3 and 6 houses taken (6 for ten asked: the block's side holds no more) beside the west zoning under the bound, and 6 beside a zoning of 1,300 m over it along a street south of the town | The book from nothing after the undo; no rebuild from nothing and no irregular store; the window work (cells read, curb edges, shapes, overlays, parts, window cells, entries in scope, blocks made) equal with the far street and without: 8, 144, 284, 18, 2, 36, 4, 4 for one house; 16, 288, 577, 36, 4, 68, 8, 8 for three; 28, 504, 1,021, 63, 7, 116, 14, 14 for six; 42, 1,008, 1,049, 91, 14, 271, 42, 42 for six beside the zoning over the bound. With the undo's old marks the test fails at its first case (a rebuild from nothing). |
+| `a_rebuild_from_nothing_runs_the_window_on_the_cells_whose_curb_changed` (bar PF3-2) | A rebuild of every owner with nothing changed; a side street into the zoned land over the bound told as a rebuild of every owner | None marked and the zoned counters unmoved; then the 8 cells the same street marks by its parts, every one beside them, the window work equal with the far street and without (6 cells read, 187 curb edges, 156 shapes, 13 overlays, 3 parts, 63 window cells, 6 in scope, 4 made); the book from nothing after each |
+| `a_sequence_of_takes_undos_and_strokes_keeps_the_book_from_nothing` (bar PF3-3) | 120 edits from xorshift64 seed `0x5EED_0C1A_2026_1212` on the town with both zonings and houses: 28 takes (strokes through the house block at three places), 25 undos, 18 redos, 16 strokes and 8 erases beside them (the west street's side and the long street's), 9 houses placed, 16 strokes south of the grid; 16 houses taken in all | The book from nothing after every edit (and inside every update and line step, the test build's own check) |
+
+The sequences of rounds U2a, U2b and U4c pass unchanged in the suite. The record of the five
+sets (`zoned_blocks_record`, round U4c's command and copies) is byte-equal to round U4c's in
+all 20 files, closed blocks hash for hash.
+
+*Counts per undo of a take with houses.* Before (round PF1, the benchmark city): two windows of
+the world (2 x 201 cells, 2 x 10,477 shapes) and one window per restored house (20 cells, about
+1,000 shapes), after a rebuild of the store from nothing. After: one window on the cells the
+restore's curb marks and one per restored house; no rebuild of the store. The take's record on
+the benchmark city (`parcel_take_record_on_the_benchmark_city`, round PF1's `PF1_TAKE` lines)
+compiles unchanged; with 30,000 residents it runs in release only and is the coordinator's
+timed row. Run once in the test build on a populated city of 3,000 residents (`METRUM_R1B_RESIDENTS=3000`,
+one sample, not a timing), its `PF1_TAKE` lines read for the undo and its adoption 37, 185 and 370
+window cells (39, 195 and 390 cells read; 2,847, 14,205 and 28,335 shapes) with 1, 5 and 10 houses
+restored: one window of 37 cells per house and nothing else, where one window of that city's
+world is 69 cells; the commit's windows are the same. What the row
+should show (expected, not measured): the undo with 1, 5 and 10 houses at about the undo without houses (5.5 to 6.2 ms)
+plus the restores' windows (1.1, 5.3 and 11.6 ms with eight workers, round PF1) and one window of
+the restore's cells, so below the control's 36.7, 58.1 and 83.2 ms, which paid the store's
+rebuild; the commit that takes the houses unchanged.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a

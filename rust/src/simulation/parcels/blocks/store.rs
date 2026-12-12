@@ -233,6 +233,13 @@ struct Made {
 // land by its parts and makes everything from nothing. The text says what was found.
 struct Irregular(&'static str);
 
+// What the zoned land read of the store before a rebuild from nothing (`BlockStore::held_reads`):
+// each cell's curb, and its rings as `rings_in` lists them. Lives for the update alone.
+struct HeldReads {
+    curbs: BTreeMap<Cell, Arc<Curb>>,
+    rings: BTreeMap<Cell, Vec<Arc<Loop>>>,
+}
+
 /// The blocks of a road graph, kept between edits.
 ///
 /// Memory is `O(V)` for the `V` chain vertices of the grounded pieces: the chains, each loop's
@@ -271,8 +278,10 @@ pub struct BlockStore {
     made_closed: Vec<LoopId>,
     // Every cell the last update that found something to do marked in its step 9 (within
     // `LARGE_REACH_MM` of a curb edge that came out otherwise, a cell whose curb went empty
-    // too), ascending; `None` after a rebuild from nothing: every cell. What the window rule of
-    // zoned open land reads as a road edit's cells (section 20.32, round U2b).
+    // too), ascending; after a rebuild from nothing the same compare across the rebuild, with a
+    // cell whose rings came out otherwise (`changed_cells`, round PF3); `None` when the update
+    // left the pure function's result whole: every cell. What the window rule of zoned open
+    // land reads as a road edit's cells (section 20.32, round U2b).
     dirty: Option<Vec<Cell>>,
     // The block indices of section 3.13: every block held by its key, and by every world cell
     // its outline's bounding box touches; each names the block by its entry and number.
@@ -472,12 +481,20 @@ impl BlockStore {
         self.changed.clear();
         let whole = self.all || self.irregular.is_some();
         self.dirty = (!whole).then(Vec::new);
+        // what the zoned land read of the store before a rebuild from nothing, for the compare
+        // after it (round PF3)
+        let held = whole.then(|| self.held_reads());
         let done = if whole {
             self.make_all(graph, roadbed)
         } else {
             let marked = std::mem::take(&mut self.marked);
             self.adopt(graph, roadbed, &marked)
         };
+        if let (Ok(()), Some(held)) = (&done, held) {
+            let cells = self.changed_cells(held);
+            self.counters.cells_marked = before.cells_marked + cells.len() as u64;
+            self.dirty = Some(cells);
+        }
         if let Err(Irregular(found)) = done {
             // land the store cannot follow by its parts: the pure function's result, whole
             self.forget();
@@ -531,6 +548,61 @@ impl BlockStore {
         self.gone = gone;
         // everything was forgotten: every cell may differ
         self.dirty = None;
+    }
+
+    // What the zoned land of open land reads of the store (`held_curb` and `rings_in` by cell,
+    // section 20.32, round PF3), held through a rebuild from nothing: shared pointers, no curb
+    // or ring copied. A store that holds the pure function's result whole holds neither, so
+    // this is empty then. `O(C + R log L)` for the `C` cells with curb and the `R` ring entries
+    // of the chunk index: once per rebuild from nothing, which walks them all again.
+    fn held_reads(&self) -> HeldReads {
+        let mut rings: BTreeMap<Cell, Vec<Arc<Loop>>> = BTreeMap::new();
+        for &cell in self.rings_by_cell.keys().chain(self.islands_by_cell.keys()) {
+            rings.entry(cell).or_insert_with(|| self.shared_rings(cell));
+        }
+        HeldReads {
+            curbs: self.curbs.clone(),
+            rings,
+        }
+    }
+
+    // The cells whose zoned land a rebuild from nothing may have changed, ascending and each
+    // once: the store's step 9 across the rebuild. A cell whose curb came out otherwise than
+    // `held` marks the cells within `LARGE_REACH_MM` of the edges that differ (`changed_bounds`,
+    // as an update by parts marks them); a cell whose rings (what `known_winding` reads of
+    // them: class and thinned points, in `rings_in`'s order) came out otherwise marks itself,
+    // since only that cell's own land reads them. Empty when nothing the zoned land reads
+    // changed. `O(C n log n + R v)` for the `C` cells with curb before or after, their `n`
+    // curb edges each, and the `R` rings of `v` points before or after: the store's cells once
+    // per rebuild from nothing, which already walks them.
+    fn changed_cells(&self, held: HeldReads) -> Vec<Cell> {
+        let world = self.world;
+        let mut dirty: BTreeSet<Cell> = BTreeSet::new();
+        let none = Curb::default();
+        let cells: BTreeSet<Cell> = held.curbs.keys().chain(self.curbs.keys()).copied().collect();
+        for cell in cells {
+            let was = held.curbs.get(&cell).map_or(&none, |c| &**c);
+            let now = self.curbs.get(&cell).map_or(&none, |c| &**c);
+            if let Some(bounds) = changed_bounds(was, now) {
+                dirty.extend(cells_of(&world, bounds, LARGE_REACH_MM));
+            }
+        }
+        let same_ring = |a: &Loop, b: &Loop| a.class == b.class && a.points == b.points;
+        let cells: BTreeSet<Cell> = (held.rings.keys())
+            .chain(self.rings_by_cell.keys())
+            .chain(self.islands_by_cell.keys())
+            .copied()
+            .collect();
+        for cell in cells {
+            let was = held.rings.get(&cell).map_or(&[][..], Vec::as_slice);
+            let now = self.rings_in(cell);
+            let same = was.len() == now.len()
+                && was.iter().zip(&now).all(|(a, b)| same_ring(a, b));
+            if !same {
+                dirty.insert(cell);
+            }
+        }
+        dirty.into_iter().collect()
     }
 
     // Every block from nothing, by the same steps as an edit: every grounded piece is marked.
@@ -1252,8 +1324,11 @@ impl BlockStore {
 
     /// The world cells the last update with something to do marked for large land (its step 9:
     /// the cells within `LARGE_REACH_MM` of every curb edge that came out otherwise, a cell
-    /// whose curb went empty included), ascending and each once; `None` after a rebuild from
-    /// nothing, when every cell may differ. What the book's zoned open land reads as a road
+    /// whose curb went empty included), ascending and each once. After a rebuild from nothing
+    /// the same rule across the rebuild: the curb the store held before it against the curb
+    /// after, cell by cell, and every cell whose rings of closed blocks came out otherwise
+    /// (round PF3). `None` when the update left the land the store cannot follow by its parts
+    /// whole, when every cell may differ. What the book's zoned open land reads as a road
     /// edit's cells (`docs/parcels.md` section 20.32, the window rule). `O(1)`.
     pub fn last_dirty_cells(&self) -> Option<&[(i32, i32)]> {
         self.dirty.as_deref()

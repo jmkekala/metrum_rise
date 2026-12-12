@@ -36,9 +36,15 @@ use std::time::{Duration, Instant};
 // The game's core on a flat world of 1,024 m with a grid of 3 by 3 blocks of 100 m, its roads
 // committed one by one through the road tool's commit, and every job adopted.
 pub(crate) fn grid_city() -> SimCore {
+    grid_city_of(1024.0)
+}
+
+// The same grid at the middle of a flat world of `world_m` metres (round PF3: far cells that
+// only a window of the whole world reads).
+pub(crate) fn grid_city_of(world_m: f32) -> SimCore {
     let mut core = SimCore {
         treasury: CityTreasury::new(1.0e9),
-        ..SimCore::new(WorldConfig::new(1024.0, 1024.0, 40.0, 10.0))
+        ..SimCore::new(WorldConfig::new(world_m, world_m, 40.0, 10.0))
     };
     core.benchmark_mode = false;
     core.precompute_road_mesh_data();
