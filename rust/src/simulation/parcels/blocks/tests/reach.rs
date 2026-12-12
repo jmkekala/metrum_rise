@@ -13,6 +13,7 @@ use super::super::super::types::{
     BlockInput, BuiltParcel, Parcel, Profile, StreetSide,
 };
 use super::super::lattice;
+use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
 use super::super::reach::{ReachCounters, roots_of, split_input, split_road_block};
 use super::holes::{FOUR_STREETS_ROADS, assert_order_free, layout_of, square_block};
 use super::split::{BOX_PROFILES, split_layouts};
@@ -21,7 +22,7 @@ use std::borrow::Cow;
 
 // The building depth the reach rule's tests give a thin hole to the root with: industry's, the
 // box split's deepest rectangle in force (round S1, fix E).
-const THIN: i64 = Profile::INDUSTRY.rect_depth;
+const THIN: i64 = RECORDED_INDUSTRY.rect_depth;
 
 // The one closed block of a layout.
 fn the_closed_block(blocks: &RoadBlocks) -> RoadBlock {
@@ -590,7 +591,7 @@ pub(super) fn record_reach(name: &str, blocks: &RoadBlocks) -> usize {
         }
     });
     let trimmed: Vec<&&RoadBlock> = (closed.iter())
-        .filter(|b| matches!(split_input(b, &Profile::INDUSTRY), Cow::Owned(_)))
+        .filter(|b| matches!(split_input(b, &RECORDED_INDUSTRY), Cow::Owned(_)))
         .collect();
     let trimmed_us = best_us(|| {
         for block in &trimmed {
@@ -782,7 +783,7 @@ fn the_reach_rules_products_recorded() {
         let (mut parcels, mut outside) = ([0usize; 3], [0usize; 3]);
         for (index, block) in blocks.iter().enumerate() {
             let land = block.input.outline.clone();
-            let roots = match split_input(block, &Profile::INDUSTRY) {
+            let roots = match split_input(block, &RECORDED_INDUSTRY) {
                 Cow::Owned(roots) => roots,
                 Cow::Borrowed(_) => Vec::new(),
             };

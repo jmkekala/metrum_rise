@@ -451,8 +451,22 @@ impl Profile {
     pub const HOUSES: Profile = Profile::strips(1, 18_000, 22_000, 23_000, 5_000, 40_000, 40_000);
     /// City centre and apartment blocks: 24.71 x 15 m, grain 1,300 m2 (placeholder values).
     pub const CITY: Profile = Profile::box_split(12, 24_710, 15_000, 1_300_000_000);
-    /// Industry: 21.1 x 27.5 m, grain 2,000 m2 (placeholder values).
-    pub const INDUSTRY: Profile = Profile::box_split(13, 21_100, 27_500, 2_000_000_000);
+    /// Industry: 21.1 x 27.5 m (placeholder rectangle), grain 8,000 m2, sized for the largest
+    /// factory (`PARCEL-42` round UN2, `docs/parcels.md` 20.33 point 8, the user's decision of
+    /// 2026-12-12).
+    ///
+    /// The grain's rule: twice the widest factory need along the street times the depth of
+    /// open land zoned for a box-split land use, rounded up to whole 500 m2. The widest need of
+    /// the shipped pack and of the user's pack is the food processing factory's, 65.17 m (its
+    /// depth 52.25 m), and open land is 60.5 m deep (`APRON_DEPTH_MM`): 2 x 65.17 x 60.5 =
+    /// 7,886 m2, so 8,000 m2. Why twice: the box split keeps a piece of at most the grain and
+    /// cuts a larger one in two, so a run of open land ends in parcels of about half the grain
+    /// to the whole of it, and half the grain at that depth is the widest factory's frontage;
+    /// a factory then lands on one parcel and its lot leaves the rest free (20.28). A hashed
+    /// cut off the middle can leave a narrower parcel, and a pack with a wider factory gets
+    /// joined plots for it, as every factory did before. The rectangle stays: it is the least
+    /// frontage of a parcel and the least frontage the rest of a lot must keep (20.28 rule 4).
+    pub const INDUSTRY: Profile = Profile::box_split(13, 21_100, 27_500, 8_000_000_000);
     /// Shops: 23.35 x 32.5 m, grain 2,200 m2 (placeholder values).
     pub const SHOPS: Profile = Profile::box_split(16, 23_350, 32_500, 2_200_000_000);
 }
@@ -717,7 +731,9 @@ mod tests {
         assert_eq!(h.greatest_area, 1_600_000_000);
         assert_eq!(h.drive_width, 5_000);
         assert_eq!(Profile::SHOPS.method, SplitMethod::BoxSplit);
-        assert_eq!(Profile::INDUSTRY.greatest_area, 2_000_000_000);
+        // round UN2 (`PARCEL-42`): the industry grain sized for the largest factory, was 2,000 m2
+        assert_eq!(Profile::INDUSTRY.greatest_area, 8_000_000_000);
+        assert_eq!((Profile::INDUSTRY.rect_width, Profile::INDUSTRY.rect_depth), (21_100, 27_500));
         assert_eq!(EdgeKind::from_code(2), Some(EdgeKind::CurbReturn));
         assert_eq!(EdgeKind::from_code(3), None);
     }

@@ -14,6 +14,7 @@ use super::super::super::slab_check;
 use super::super::super::strips::strips_with_stats;
 use super::super::super::types::{ParcelKind, Profile, SplitMethod};
 use super::super::super::{StripsStats, split_block};
+use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
 use super::holes::{
     grid_town, layout_of, lone_road_in_a_block, positive_world, ring_and_road_in_a_block,
     ring_road, square_block, two_roads_in_a_block,
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant};
 /// The three profiles the box split serves.
 pub(super) const BOX_PROFILES: [(&str, Profile); 3] = [
     ("city", Profile::CITY),
-    ("industry", Profile::INDUSTRY),
+    ("industry", RECORDED_INDUSTRY),
     ("shops", Profile::SHOPS),
 ];
 

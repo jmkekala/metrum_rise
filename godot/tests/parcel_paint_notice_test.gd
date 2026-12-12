@@ -295,10 +295,11 @@ func _test_reason_line() -> void:
 	_camera.focus_on(Vector3(0, 0, 30), 160.0)
 	await _frames(3)
 	await _click(controls._controls.button(1))
-	# industry (code 7): its factories leave parcels no building takes alone, so both kinds of
-	# line are shown; houses take a generated plot (`PARCEL-13` round P13c) on every house
-	# parcel of this land
-	await _click(controls.value_tile(7))
+	# row houses (code 2): they leave parcels no building takes alone, so both kinds of line are
+	# shown; houses take a generated plot (`PARCEL-13` round P13c) on every house parcel of this
+	# land, and since round UN2 (`PARCEL-42`) the industry grain is sized for the largest
+	# factory, so a factory takes its parcel alone here too (code 7 before)
+	await _click(controls.value_tile(2))
 	var fill := _camera.unproject_position(Vector3(40, _simulation.get_height_at(Vector2(40, 30)), 30))
 	_move(fill)
 	for pressed in [true, false]:

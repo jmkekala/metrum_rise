@@ -245,16 +245,19 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
     // machinery factory alone, and the town stops growing (round P13g2)
     super::generated_industry_cases::with_food_factory(&mut town.core);
     let mut order = Vec::new();
+    // half a day: since round UN2 (`PARCEL-42`) sized the industry grain for the largest
+    // factory, the town queues no spawn on free land in the three days after its first (it grew
+    // a day here before)
     run_hours(
         &mut town,
-        24,
+        12,
         |core| note_built(core, &mut order),
         |_, _| {},
     );
     assert!(!order.is_empty(), "the town grew on parcels");
     // bar F2-1: the town zoned by lines (houses, city, shops and industry on their streets, two
     // cuts in the large land north-west) is cut as `cut_block` cuts it from nothing, and grows
-    crate::simulation::parcels::book::tests::check(&mut town.core, "grown a day");
+    crate::simulation::parcels::book::tests::check(&mut town.core, "grown half a day");
     let book = &town.core.parcels;
     let cuts: std::collections::BTreeSet<LandUse> = (book.painted_blocks())
         .flat_map(|(_, e)| e.cut.cuts.iter().map(|c| c.cut.least()))
