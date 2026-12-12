@@ -1115,7 +1115,14 @@ impl ParcelBook {
                 let part = entry.cut.parts.iter().find(|p| p.cut == mine)?;
                 super::place::side_frontage(&part.block, &plot.polygon, side, &mut front);
             }
-            None => super::check::frontage_flags(&whole, &plot.polygon, &mut front),
+            None => {
+                // a free parcel or a box-split node: against the block its parcels' cut was
+                // given (round BG1), the whole block for a plot the entry does not hold
+                let given = (contents.free.block(key))
+                    .and_then(|entry| entry.cut.given_block(*plot.parcels.first()? as usize))
+                    .unwrap_or(&whole);
+                super::check::frontage_flags(given, &plot.polygon, &mut front)
+            }
         }
         Some(PlotToBuild {
             block: key,

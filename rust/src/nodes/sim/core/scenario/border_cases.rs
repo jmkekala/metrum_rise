@@ -814,11 +814,13 @@ fn publish_edit(core: &mut SimCore) {
     core.publish_pending_building_site_changes();
 }
 
-/// Round P13k, defect 3 (21.15's road that meets a side line): the house block's north street
-/// bulldozed beside its north-east corner house, which is attached to the east street: the
-/// removal does not move its attachment, and its north edge, no longer a street side, moves its
+/// Round P13k, defect 3 (21.15's road that meets a side line): the house block's east street
+/// bulldozed beside its north-east corner house, which is attached to the north street: the
+/// removal does not move its attachment, and its east edge, no longer a street side, moves its
 /// row from 750 mm in onto the line; every border whole; the hedges the same after a save and a
-/// load.
+/// load. Round BG2: the corner house faces its longer frontage, the north street (it faced the
+/// east street, the first run after its smallest vertex), so the side street bulldozed is the
+/// east one (it was the north one).
 #[test]
 fn a_side_street_removed_moves_the_corner_houses_row_onto_its_line() {
     let mut core = painted_town();
@@ -834,14 +836,14 @@ fn a_side_street_removed_moves_the_corner_houses_row_onto_its_line() {
             )
         })
         .collect();
-    let north = crate::simulation::parcels::book::tests::edge_between(
+    let east = crate::simulation::parcels::book::tests::edge_between(
         &core,
-        (-150.0, -50.0),
+        (-50.0, -150.0),
         (-50.0, -50.0),
     );
     assert!(
-        core.bulldoze_road_edge_for_test(north),
-        "the north street bulldozed"
+        core.bulldoze_road_edge_for_test(east),
+        "the east street bulldozed"
     );
     publish_edit(&mut core);
     let mut moved = 0;

@@ -156,30 +156,33 @@ fn a_kiosk_lands_on_a_lot_cut_of_its_parcel() {
         (1, 0)
     );
     // by coordinates (the block's frame): the lot 23.352 m along the street and as deep as the
-    // parcel, the rest the parcel's other 37.0 m with its corner's curb return. Round B2
-    // (`PARCEL-23`): the grid's outer bend at the block's east end is a street corner, so the
-    // block's parcels are cut otherwise (the wide parcel 60.4 m along the street and 62.4 m
-    // deep, was 65.7 m and 59.8 m)
+    // parcel, the rest the parcel's other 37.0 m. Round B2 (`PARCEL-23`): the grid's outer bend
+    // at the block's east end is a street corner, so the block's parcels are cut otherwise (the
+    // wide parcel 60.4 m along the street and 62.4 m deep, was 65.7 m and 59.8 m). Round BG2:
+    // the corner parcel is zoned on both its streets and faces its longer frontage, the west
+    // street's 60.4 m (the north street's is 58.4 m), so the lot is cut at that street's corner
+    // end and holds the curb return (it was cut at the north street's far end, the rest holding
+    // the return)
     assert_eq!(
         plot.polygon,
         vec![
-            [92_036, 394_590],
-            [115_388, 394_590],
+            [55_000, 431_648],
+            [115_388, 431_648],
             [115_388, 457_000],
-            [92_036, 457_000]
+            [57_000, 457_000],
+            [56_437, 456_919],
+            [55_690, 456_511],
+            [55_181, 455_831],
+            [55_000, 455_000]
         ]
     );
     assert_eq!(
         rest,
         vec![
             [55_000, 394_590],
-            [92_036, 394_590],
-            [92_036, 457_000],
-            [57_000, 457_000],
-            [56_437, 456_919],
-            [55_690, 456_511],
-            [55_181, 455_831],
-            [55_000, 455_000]
+            [115_388, 394_590],
+            [115_388, 431_648],
+            [55_000, 431_648]
         ]
     );
     let rest_key = key_of_polygon(&core, block, &rest);
@@ -249,12 +252,15 @@ fn a_town_with_lots_loads_as_it_stood() {
 
 /// Today's level change on a lot: a target that stands in the saved rectangle inside the built
 /// parcel (the barber, as wide as the kiosk) is laid there; one wider than the lot (the
-/// pharmacy, 31.03 m against the lot's 23.35 m) is refused.
+/// pharmacy, 31.03 m against the lot's 23.35 m) is refused. On the second shop block's lot:
+/// since round BG2 the first block's lot is cut at its corner parcel's longer frontage and holds
+/// the north street's whole 58.4 m as well, so its kiosk faces that street on a lot 25.35 m
+/// deep, where the barber's layout does not stand.
 #[test]
 fn a_level_change_on_a_lot_follows_todays_rule() {
     let (core, _, _, placed) = two_lots();
     let registry = &core.allocator.registry;
-    let index = index_of(&core, placed[0]);
+    let index = index_of(&core, placed[1]);
     let pose = |target: &str| {
         let target = registry.get(target).unwrap();
         (core.allocator).level_change_pose(index, target, Some(&core.parcels))
@@ -267,6 +273,13 @@ fn a_level_change_on_a_lot_follows_todays_rule() {
         pose(PHARMACY).is_none(),
         "the pharmacy is wider than the lot"
     );
+    // the first block's corner lot: its kiosk faces the north street (+z), the barber refused
+    let corner = index_of(&core, placed[0]);
+    let facing = core.allocator.buildings[corner].facing_dir;
+    assert!(facing.y > 0.99, "{facing:?}");
+    let barber = registry.get(BARBER).unwrap();
+    let on_corner = (core.allocator).level_change_pose(corner, barber, Some(&core.parcels));
+    assert!(on_corner.is_none());
 }
 
 /// Rule 6's fall-back: when the kernel's trial refuses the lot, the spawn lands on the whole

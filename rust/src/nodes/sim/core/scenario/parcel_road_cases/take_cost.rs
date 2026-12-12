@@ -185,10 +185,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // Round U5 (`PARCEL-39`, 20.32) recorded the stroke's again: its new street meets the house
 // block's zoned curb at corners its curb does not zone, where the corner parcels now take the
 // strip beside that curb and follow the curb return (U3's was `9f94bd6344b5ba4a`); the widening
-// and the two undos are unchanged.
+// and the two undos are unchanged. Round BG2 (`PARCEL-39`, 20.32) recorded all four again: a
+// corner parcel zoned on both streets faces its longer frontage, so the town's corner buildings
+// stand otherwise before the edits (U5's were `cd132b1abb84720a` and `602ce9fcaeed6e40` after
+// the edits, `1d2e3c32c64f53c2` after either undo); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xcd132b1abb84720a, 0x1d2e3c32c64f53c2),
-    ("widening", 0x602ce9fcaeed6e40, 0x1d2e3c32c64f53c2),
+    ("stroke", 0xae1863dd75068d69, 0x1ac224361cda43c4),
+    ("widening", 0x2abc51f3ec603a6a, 0x1ac224361cda43c4),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,

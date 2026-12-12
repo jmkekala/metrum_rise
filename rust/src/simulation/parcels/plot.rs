@@ -8,7 +8,7 @@
 //! corner seen from the street, `b` back from `R`'s street line, millimetres):
 //!
 //! 1. **The rectangle** ([`plot_on`]): `W = S + w + Bd + C` by `D = F + d + K` for the building
-//!    box `w x d`, found by [`rect_fit_room`] and centred in the room the search found.
+//!    box `w x d`, found by [`rect_fit_room_longest`] and centred in the room the search found.
 //! 2. **The drive side** ([`DriveSide`]): a side door's side; else away from a corner; else a hash
 //!    of the plot's free key and generation. The one choice saved.
 //! 3. to 7. **The layout** ([`PlotLayout`]): the building, the drive's band, its paving, the
@@ -67,7 +67,7 @@ use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
 use super::place::{PlacedSite, Plot, SavedSite};
-use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room};
+use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest};
 use super::types::BlockInput;
 
 /// Side gap: the least land between the building's walls and the side line away from the
@@ -208,21 +208,21 @@ pub struct PlotOnLand {
 
 /// The house recipe on a plot of land without neighbours (`docs/parcels.md` section 21.3,
 /// steps 1 to 7 and 9; step 8 needs the neighbours, [`border::border_stretches`]): the recipe
-/// rectangle `W x D` (at the least front gap) found at the plot's frontage by [`rect_fit_room`]
-/// and centred in its room, the drive side by step 2, the street's line of the side it stands
-/// on ([`street_line`], from the block `streets` as its maker wrote it) limited by the depth's
-/// room at that place ([`rect_depth_room`]), and the layout and pose of the ladder's first rung
-/// (the line with the own walk). The other rungs stand on the same rectangle's start
-/// ([`ladder`]); which one stands is the site's tests' answer, at placement.
+/// rectangle `W x D` (at the least front gap) found at the plot's frontage by
+/// [`rect_fit_room_longest`] and centred in its room, the drive side by step 2, the street's line
+/// of the side it stands on ([`street_line`], from the block `streets` as its maker wrote it)
+/// limited by the depth's room at that place ([`rect_depth_room`]), and the layout and pose of the
+/// ladder's first rung (the line with the own walk). The other rungs stand on the same rectangle's
+/// start ([`ladder`]); which one stands is the site's tests' answer, at placement.
 ///
 /// `key` and `generation` are the plot's free key and its block's generation (`PlotToBuild`),
 /// read by the drive side's hash only. A dead-end parcel is tried at its frontage, the cap, as
 /// any parcel. Refused with [`Refusal::NoFit`] when `R` fits nowhere at the frontage.
 ///
-/// The cost of one [`rect_fit_room`] (`O(n log n)` a search, `2f + 1` searches and more for a
-/// run of `f` frontage edges), `O(n)` for the drive side and the depth's room, `O(n + m)` for
-/// the street's line on a block of `m` vertices and `O(1)` for the rest; no allocation once
-/// `scratch` has grown.
+/// The cost of one [`rect_fit_room_longest`] (`O(n log n)` a search, `2f + 1` searches and more for
+/// a run of `f` frontage edges), `O(n)` for the drive side and the depth's room, `O(n + m)` for the
+/// street's line on a block of `m` vertices and `O(1)` for the rest; no allocation once `scratch`
+/// has grown.
 pub fn plot_on(
     plot: &Plot<'_>,
     streets: &BlockInput,
@@ -233,7 +233,7 @@ pub fn plot_on(
 ) -> Result<PlotOnLand, Refusal> {
     let (w, d) = house.recipe_size();
     let (mut rect, room) =
-        rect_fit_room(plot.polygon, plot.front, w, d, scratch).ok_or(Refusal::NoFit)?;
+        rect_fit_room_longest(plot.polygon, plot.front, w, d, scratch).ok_or(Refusal::NoFit)?;
     // centred in the room: the start halfway along it, rounded down to the whole frame unit
     rect.along += (room - rect.along) / 2;
     let side = drive_side(house.face(), plot, &rect, key, generation);

@@ -6253,10 +6253,17 @@ with `vegetation_api` under `nodes/simulation_node/`.
    `rect_fit(polygon, front, need.width, need.depth)` ([section 6](#6-the-building-rectangle)),
    `front` being the frontage the plot was picked with: for a strips group the union's edges on
    its side and leg ([section 10.2](#102-strips), condition 7), for every other parcel or plot
-   frontage by geometry against the block's street edges. This is growth's legality test
-   (`PARCEL-08`); placing reuses its result and searches nothing again. **The rectangle found is
-   where the site stands** (section 6): the first place along the first frontage run that holds
-   it, lowest height first. A dead-end parcel is tested the same way at its frontage on the cap;
+   frontage by geometry against the street edges of the block its own cut was given
+   (`FrontageCut::given_block`, round BG2), which are the curb that cut zones. This is growth's
+   legality test (`PARCEL-08`); placing reuses its result and searches nothing again. **The
+   rectangle found is where the site stands** (section 6): the first place along the **longest**
+   frontage run that holds it, lowest height first (round BG2, decided by the user on
+   2026-12-12; `rect_fit_longest`, `rect_fit_room_longest`). A run's length is the sum of its
+   edges' lengths, each rounded to the millimetre; on an exact tie the run whose first vertex
+   (where it leaves an edge that is no frontage) has the lower `point_key` goes first. A run
+   that does not hold the rectangle passes it to the next, so a shorter run that holds it is
+   taken when the longer does not. The kernel's own test (`rect_fit`, section 6) keeps the
+   polygon order: whether a rectangle fits never depends on the order. A dead-end parcel is tested the same way at its frontage on the cap;
    `rect_any` places nothing, because an authored site's drive must reach the street.
 2. **The pose.** Let the rectangle's frame direction be `u` (integers), `û = u / |u|` and
    `n = left(û)` the direction into the land. **The need's `along` axis runs against the
@@ -6287,7 +6294,7 @@ with `vegetation_api` under `nodes/simulation_node/`.
 | Straight frontage | The rectangle's front on the curb (`h = 0`), at the first place from the run's start. |
 | Curved frontage | The front on the run's chord at the lowest vertex height that fits, or on one run edge's line; the curb bends away from it by a verge, measured and paved across as today. The verge check below. |
 | Dead-end parcel | Placed as any parcel at its frontage on the cap; where the need fits only away from the street, the asset does not take the parcel. Measured in round 11a: a cap is about a drive wide (5 to 27 m on the test blocks' stubs), so of 109 dead-end parcels a 20 x 20 m house stands at the cap of 2 and fits only further in on 59 ([section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). |
-| Corner parcel | The first frontage run that holds the need: a strips parcel's polygon begins with its own curb, so it faces its own street; a box-split parcel faces the first run after its smallest vertex. `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
+| Corner parcel | Its frontage is the curb its own cut zones (round BG2): with one street zoned it has one run and faces that street whatever vertex its polygon starts at; a run on unzoned curb is never a front. With both streets zoned by its own cut it faces the longer run that holds the need, a tie to the lower `point_key` of a run's first vertex (the user, 2026-12-12; before round BG2 it faced the first run after its smallest vertex). `side_road` stays none (no corner asset is shipped, [section 15](#15-open-questions), 12). |
 | Joined plot of two or three parcels | One polygon (a box-split node or a strips union), placed by the same rule with the frontage it was picked with. |
 | Parcel much larger than the need | The rectangle at its first place; the rest is yard. Where the building should stand in the slack is question 5 of [18.8](#188-risks-measurements-and-questions). |
 
@@ -6700,7 +6707,10 @@ round 11e; each says what its options cost.
    until `PARCEL-13`.
 8. A box-split corner building faces the first frontage run after the polygon's smallest
    vertex: keep until play shows a need? Recommendation: keep; road class predicted nothing in
-   the research ([section 14](#14-evidence-from-the-research-prototype)).
+   the research ([section 14](#14-evidence-from-the-research-prototype)). **Decided by the user
+   on 2026-12-12** (play showed the need, round BG1): a corner parcel zoned on both streets by
+   its own cut faces its longer frontage, a tie to the lower `point_key` of a run's first
+   vertex; built in round BG2 ([18.1](#181-a-site-in-a-parcel), step 1).
 
 ### 18.9 Generated plots (`PARCEL-13`, later)
 
@@ -18388,6 +18398,73 @@ whose two streets are both zoned by its own cut still faces the first run after 
 vertex (18.8, question 8): which street it should face (the longer frontage, the wider road)
 is the user's choice. A building already standing keeps its pose; the corner factory of the
 report turns only when it is bulldozed and grows again.
+
+**As built: round BG2 (2026-12-12).** The fix round of round BG1's report, decided by the user
+on 2026-12-12 ("we fix all as you recommend"), with the user's rule for a corner zoned on both
+streets. No parcel's cut changes; nothing is saved anew; no save format change.
+
+*The frontage a placement reads.* A free parcel's and a box-split node's frontage is read
+against the block the kernel was given for it (`FrontageCut::given_block`: its `CutPart::block`,
+the cut's copy or the root of its land that holds the parcel). That block's street edges are the
+curb the parcel's own cut zones, where the kernel laid them. The parts are already held by every
+entry (closed blocks, zoned blocks of open land, every cut of a block, the parcels a lot's rest
+leaves after the block is cut again), so the read costs no memory (0 bytes an entry) and one
+`O(log p)` look-up over the cut's `p` parts; `frontage_flags` then runs over the given block's
+edges, whose street edges are the whole block's zoned curb split at the run ends (at most two
+more a run), the others passed after `O(1)`: the read does not grow. Why it is needed for a
+later cut: its land is its copy's less the earlier cuts' claims, so the root's street edge ends
+at a crossing rounded inward and the parcels' corners on it, rounded inward once more, lie 1.4
+to 2 mm inside the block's own street edge, past the frontage test's reach of one lattice
+rounding (1.41 mm, which stays). The kernel's guarantee is against the given block, and the read
+no longer depends on that tolerance. The sites:
+
+| Site | Since round BG2 |
+| --- | --- |
+| Growth's scan of single parcels (`scan_block`) | changed |
+| A queued spawn's plot and the alternative (`free_land_plot`, `ParcelBook::plot_to_build`) | changed |
+| The lot at a landing and its rest (`landing_plot`'s and the scan's `landing_lot` street flags) | changed |
+| The entrance preview (`free_land_pose`) | on the cut's block, through `landing_plot` |
+| `place_on_lot` (`add_built_lot` reads the plot it is given) | on the cut's block, through `landing_plot` |
+| The lot verdicts' causes (`free_land_plot`, `plot_to_build`, `free_parcel_to_build`) | on the cut's block, through `plot_to_build` |
+| `metrum-game`'s `place_parcel` (`place_on_free_land`) | on the cut's block, through `plot_to_build` |
+| The recolouring click's lines (`FrontageCut::own_frontage`) | changed: the given block, not the cut's copy |
+
+*The longer frontage.* The placement's fits (`place_site`, the house, row, shop and factory plots,
+and the landing lot's cut rectangle) search the frontage runs longest first
+(`rect_fit_longest`, `rect_fit_room_longest`; 18.1 step 1): a run's length is the sum of its
+edges' lengths rounded to the millimetre, a tie to the run whose first vertex has the lower
+`point_key`. That vertex is a point of the parcel's polygon, which a load and a remake from
+nothing give to the millimetre, and its key names neither a compass direction nor the vertex the
+polygon starts at, so the tie is stable. A run that does not hold the rectangle passes it to the
+next. A run on unzoned curb is no frontage at all on the given block. `O(r m)` more to rank the
+`r` runs of an `m`-edge polygon; no allocation. The kernel's `rect_fit` keeps the polygon order;
+whether a rectangle fits never depends on the order. One consequence, decided for review: on a
+corner zoned on both streets a landing lot is cut at the longer run's corner end, and when that
+lot also holds the whole of the other street, the building on it faces the lot's own longer
+frontage (the grid town's first kiosk lot: 23.35 m of the west street, all 58.4 m of the north
+street; the kiosk faces north on a lot 25.35 m deep).
+
+*Tests* (debug, fresh). BG1's two tests, rewritten on shared helpers; the south-west block also
+with the land uses the other way round, every free parcel holding its profile's rectangle at its
+frontage; the recolouring click on that block (failed before the mend at parcel 13, passes
+after); a run's corner with one street zoned at 60, 90 and 120 degrees, both streets, the three
+methods' land uses and the four compass corners (the block turned), from every start vertex:
+always along the zoned street, while the whole-block reading faced the unzoned curb from some
+start; both streets zoned: the longer run, from every start, where the polygon order took the
+shorter; on hand-made corners the longer run, the shorter when only it holds the rectangle, the
+tie by key, one run bit for bit as before; a landing lot on a one-street corner cut at the zoned
+street (kiosks and factories over the sweep), the report's corner factory taking its whole parcel
+(`NoRoom`); the preview equal to the placement on the grid town's corner kiosk lot. The hour
+on one and eight workers (`the_hour_is_the_same_on_one_and_eight_workers`,
+`the_next_plot_is_the_same_on_any_worker_count`) passes.
+
+*Moved expectations* (each by the longer-frontage rule: all six pass with the polygon order put
+back, measured): the grid town's first kiosk lot (now at the west street's corner end), the level
+change on a lot (now read on the second block's lot; the corner lot's kiosk faces north and the
+barber does not stand there, asserted), the town with bends' kiosk landings (lots 33 to 45, no
+room 118 to 99, not square 7 to 9, the rest 9 to 14), the hillside's props fingerprint, the take
+record's four fingerprints, and the corner house of `a_side_street_removed...` (it faces the north
+street now, so the side street removed is the east one).
 
 ## 21. Generated plots (`PARCEL-13`)
 
