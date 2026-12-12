@@ -18288,6 +18288,107 @@ Times are in ms; a pair separated by "/" is one run's median a side.
    running game. Fix 4 of round PF1's table E answers it.
 6. Open land over the bound (the press's copy, a move) is unchanged: fixes 4 to 6.
 
+**Report of 2026-12-12: round BG1.** A debug and analysis round on a report from play, on
+`parcel` `6e828402f`: "one industrial building that has frontage on wrong road on the corner",
+and "commercial, industrial and residential is not able to find valid parcels even there should
+be plenty of free parcels available". No game source changes in this round; the mend below is a
+patch file with its tests (`$ARTIFACTS/bug1212/bg1-mend.patch`).
+
+*The save, as read.* A flat 512 m world (65 x 65 terrain heights, all 0.0) with one four-way
+junction: 4 road edges, 5 frontage lines (ids 1 to 5, the next id 6), 14 built parcels (ids 0 to
+13, every generation 0, no block ever released), 14 buildings (9 houses, a row house, 4 machinery
+factories), 18 people, day 4. Nothing in it was erased, bulldozed or loaded over, so the town
+was drawn fresh in that build. The save holds the lines and the built parcels, not the free
+parcels: a load cuts them from nothing, so the book read here is the book from nothing. The
+panel's counts in the running game (free lots 7, 3 and 6; candidates 2, 3 and 0; lots that
+cannot fit 4, none and 6) are the counts this book gives, and round U5's build reads every lot
+as the head does: nothing here points at the window rule or at rounds PF2 and PF3.
+
+*Defect 1: a corner building faces the street its land is not zoned on (since round U5).*
+Building 3, a machinery factory on the corner parcel of the north-east block (industry zoned
+along the west street, 260.6 m; the south street's curb unzoned), faces the south street. The
+other three factories face their zoned streets. Cause: a building's rectangle is searched at
+"the first frontage run that holds the need" (18.1), and placement reads a free parcel's
+frontage against **every street edge of its block** (`check::frontage_flags` on the whole block
+in `parcel_slot/growth.rs` and `ParcelBook::plot_to_build`). Since round U5 a run's corner
+parcel also runs along the next street's curb, which its cut does not zone, so it has two
+frontage runs, and which is first depends on where the polygon starts (its smallest vertex).
+Round U5 took the click's lines from the parcel's own cut (`own_frontage`) but not the
+placement's frontage; its placed corner buildings happened to start at their zoned street.
+Measured with `metrum-game scene` on a copy of the save (every building removed, the machinery
+factory placed on the corner parcel): rounds U3 (`c2ad77f26`) and the control (`405dcc6f3`)
+give the corner parcel no factory (it stops short of the side street; no building faces an
+unzoned street); round U5 (`8addd33a6`) and the head build it facing the south street. The same
+build puts row house 2 on the north-west block's corner parcel facing the unzoned street (its
+zoned run is 26.4 m, the unzoned one 38.5 m, the row 35.4 m wide).
+
+*Defect 2: parcels of a later cut lose their frontage, so nothing fits them (older than
+`PARCEL-39`; from lines alone since round U5).* The five free industry parcels of the
+south-west block (24 to 43 m wide, 60.5 m deep, 1,449 to 2,592 m2) are refused for both
+factories with `NoFit`, step `one_street`, or `noplot`: the placement finds **no frontage run at
+all** on them, while the join's own test, which reads the block the kernel was given, says the
+joined plots fit. Cause: the same whole-block reading. The industry there is the block's second
+cut; its land is its copy's less the houses' claim and the house corner parcel, so the street
+edge of the root the kernel was given ends at a rounded crossing 1.61 mm inside the block's
+street edge (and 5 mm before the stretch's end), and the parcels' corners on it, rounded inward
+once more, lie 1.37 to 1.95 mm inside the block's edge. `frontage_flags` allows one rounding
+(1.41 mm), so none of the five parcels has a frontage edge, nor has a joined plot of them.
+The kernel's own guarantee is against the block it was given, where every parcel passes.
+Measured on the save's lines with every building removed: 5 of 7 industry parcels of that block
+without a frontage run at the head and at round U5, none at round U3, and 4 lots without one
+at the control (which cuts the land otherwise); with the save's built parcels, 5 lots at round
+U3 too. So the reading is older than the track; since round U5 a house corner parcel on the
+later cut's street brings it out wherever two land uses meet at a junction.
+
+*The mend (the patch file; 34 lines of source added and 4 removed in three files, two tests).* A free parcel's and
+a box-split joined plot's frontage for placement is read against **the block the kernel was
+given for it** (`FrontageCut::given_block`: its `CutPart::block`), in growth's scan, in
+`ParcelBook::plot_to_build` and for the lot and the rest of a parcel cut at a landing. That
+block's street edges are the curb the parcel's own cut zones, where the kernel laid them, so
+both defects go with one reading. Tests: `a_run_s_corner_parcel_is_placed_at_its_own_cut_s_curb`
+and `a_later_cut_s_parcels_keep_their_frontage_for_placement` (`frontage/tests/corner.rs`, the
+report's two blocks by coordinates; each also asserts what the whole-block reading gives). With
+it, debug `cargo test --lib`: 4,343 passed, 0 failed, 378 ignored; no expectation of the default
+suite moves (the ignored record tests were not run).
+
+| Measured on a copy of the save (debug `metrum-game`) | Head | With the mend |
+| --- | --- | --- |
+| Factory placed on the north-east corner parcel (buildings removed) | faces the unzoned south street | faces its zoned west street |
+| Factory placed in the south-west block | refused, `NoFit` | built on a joined plot of 3, facing its street |
+| Row house 2 on the north-west corner parcel | built, facing the unzoned street | not alone (26.4 m of its own curb); the corner joins its neighbour |
+| Lots with a building that stands: houses, shops, industry (7, 3, 6 free) | 6, 3, 0 | 5, 3, 2 (the rest are members of those plots, and one orphan) |
+| The same with every building removed (18, 3, 13 free) | 18, 3, 8 | 17, 3, 11 |
+| 24 hours from the save (32x) | no new building | a food factory in the south-west block, a row house, a kiosk |
+| Town of 2026-12-11: lots that stand, of 31 | 27 | 29 |
+
+*Terrain.* No lot of this save is refused by terrain, slope or a ramp, at the head or with the
+mend. The town of 2026-12-11 is not flat (terrain 94.1 to 111.7 m within 80 m of its roads), so
+its `SetbackRampTooSteep` is a real slope; but the refusal of both factories on its south-west
+industry corner lot (round U5's record) was defect 1 in effect: the factory was posed facing
+the unzoned side street, down the slope. With the mend that lot takes the machinery factory
+facing its zoned street (the food factory is still refused there, and on one other lot).
+
+*Not defects of the parcels.* (1) The panel's "4 lots cannot fit a legal building" for houses
+counts parcels the hour's scan did not offer: each need is offered its first standing plot of a
+block (round NP2), here one joined pair and the corner, and the four other parcels, which hold
+row houses as pairs, are counted as unusable (`unusable_lots` in `growth.rs`). The words
+mislead; a count of only the parcels in no standing plot would read 0. With the mend it would
+read 5 by the scan's rule (not run) unless the count changes too. (2) Houses and shops are held by the economy's own lines
+(applicants' income, customers, operating income) with 18 people: all three shop parcels take
+all five shops. (3) One industry parcel of the north-east block (44.7 m wide) lies between two
+built factories; no factory is under 55.4 m wide, so it holds nothing until a neighbour is
+freed: the joined plots' pick left it. It is the one true lot of the panel's six that cannot
+fit; the picking order could avoid such orphans (a later decision, beside `PARCEL-36`).
+
+*Recommended.* First the mend, as a fix round with the record tests run (`zoned_blocks_record`,
+the growth records) and the click's `own_frontage` read from the same block (by the measured
+coordinates one corner of the south-west block lies 1.47 mm off the copy's street edge, so the
+recolour click would skip two parcels there; not run). Then the panel's count. A corner parcel
+whose two streets are both zoned by its own cut still faces the first run after its smallest
+vertex (18.8, question 8): which street it should face (the longer frontage, the wider road)
+is the user's choice. A building already standing keeps its pose; the corner factory of the
+report turns only when it is bulldozed and grows again.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
