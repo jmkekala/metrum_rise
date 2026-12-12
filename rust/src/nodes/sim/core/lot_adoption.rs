@@ -218,6 +218,9 @@ impl SimCore {
         // The buildings' land changed since the last adoption (`docs/parcels.md` section 19.5,
         // round G1b): `O(1)` with nothing noted.
         (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        // The yards beside ground changed while a job held the book (round YD2): `O(1)` with
+        // none held.
+        self.publish_held_yards();
         // The borders of generated plots whose frontage a road edit moved are laid again
         // (`docs/parcels.md` section 21.3, step 8, round P13k): `O(1)` with no block changed.
         crate::nodes::simulation_node::vegetation_api::follow_frontage(self);

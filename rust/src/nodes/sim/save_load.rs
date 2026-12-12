@@ -290,9 +290,16 @@ impl SimCore {
         // before the reset below rebuilds the graded query index from the sites.
         self.allocator
             .resolve_all_site_ramps(&self.transit_network.roadbed);
+        // So are the shops' and factories' yards (round YD2), on the ground of those ramps,
+        // the loaded roads and terrain, read through the gather reference (the query index is
+        // rebuilt below, from the sites with their yards).
+        self.resolve_all_yards();
         self.terrain_dirty = true;
         self.water_dirty = true;
         self.mark_network_render_dirty();
+        // The reset's every-yard mark is the load's own, resolved above.
+        self.allocator.yards_all_pending = false;
+        self.held_yard_marks.clear();
         // Loading advances the render-facing road generation after the persisted
         // surface was rebuilt. Stamp a matching mesh generation before water payload workers
         // consume the refreshed snapshot.

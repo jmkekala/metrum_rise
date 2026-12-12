@@ -49,7 +49,9 @@ pub(super) struct SceneSpec {
     pub(super) ops: Vec<Value>,
 }
 
-/// The plane a street scene's world lies on: rise over run along x and along z.
+/// The plane a street scene's world lies on: rise over run along x and along z, and an optional
+/// undulation over it, `[range_m, wavelength_m]` (crest to trough, and the period along both
+/// axes: `range/2 cos(2 pi x / L) cos(2 pi z / L)` on each base sample, 8 m apart).
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct World {
@@ -57,6 +59,8 @@ pub(super) struct World {
     pub(super) climb: f32,
     #[serde(default)]
     pub(super) across: f32,
+    #[serde(default)]
+    pub(super) wave: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -150,7 +154,17 @@ pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome
         return Built { core, lots: Vec::new(), clock, stage: Vec::new() }.staged(&spec.ops);
     }
     let world = spec.world;
-    let mut core = blank_world(|c| plane(c, Vector2::new(world.climb, world.across)));
+    if let Some([range, wavelength]) = world.wave
+        && !(range.is_finite() && wavelength.is_finite() && range >= 0.0 && wavelength > 0.0)
+    {
+        return Err(format!("world.wave [{range}, {wavelength}]: a range of 0 or more and a positive wavelength").into());
+    }
+    let mut core = blank_world(|c| {
+        plane(c, Vector2::new(world.climb, world.across));
+        if let Some([range, wavelength]) = world.wave {
+            c.wave_terrain_internal(range, wavelength);
+        }
+    });
     for (k, street) in spec.streets.iter().enumerate() {
         let points: Vec<Vector2> = street.points.iter().map(|p| Vector2::new(p[0], p[1])).collect();
         add_street(&mut core, &points).map_err(|e| format!("street {k}: {e}"))?;

@@ -516,6 +516,28 @@ fn the_land_query_measures_each_buildings_land_against_its_need() {
     assert_eq!(report[0]["placed"], 0, "{}", report[0]);
 }
 
+// `PARCEL-42` round YD2: a scene's `world.wave` lays its undulation over the plane, crest to
+// trough the range, period the wavelength along both axes; a wave without a positive wavelength
+// is refused.
+#[test]
+fn a_scene_world_lays_its_wave_over_the_plane() {
+    let dir = scratch("wave");
+    let spec = SceneSpec::parse(r#"{"v": 1, "world": {"climb": 0.0, "wave": [0.1, 32]}}"#).unwrap();
+    let built = build(&spec, &dir, &[]).unwrap();
+    let terrain = &built.core.heightmap;
+    let height = |x: f32, z: f32| {
+        let (gx, gz) = terrain.world_to_grid_coords(x, z);
+        terrain.get_height_interpolated(gx, gz)
+    };
+    let base = height(8.0, 0.0);
+    let heights = [height(0.0, 0.0), base, height(16.0, 0.0), height(16.0, 16.0), height(4.0, 0.0)];
+    assert!((height(0.0, 0.0) - base - 0.05).abs() < 1.0e-4, "a crest: {heights:?}");
+    assert!((height(16.0, 0.0) - base + 0.05).abs() < 1.0e-4, "a trough");
+    assert!((height(16.0, 16.0) - base - 0.05).abs() < 1.0e-4, "a crest");
+    let flat = SceneSpec::parse(r#"{"v": 1, "world": {"wave": [0.1, 0]}}"#).unwrap();
+    assert!(build(&flat, &dir, &[]).is_err());
+}
+
 // `PARCEL-42` round YD1 (`docs/parcels.md` 21.36): the paving query splits the land of each
 // building on a generated plot into the building, the paving and the rest, sampled on the
 // drawn ground's lattice, and measures the ground by zone. On a street that climbs 5 % a shop's

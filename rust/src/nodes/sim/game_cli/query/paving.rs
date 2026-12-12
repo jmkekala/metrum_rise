@@ -29,6 +29,14 @@
 //! pad's height and joins the pad through paving, building or such ground (`level_apart_m2`:
 //! the same ground cut off from the pad), `rule_share` the paving's share with it paved.
 //!
+//! `yard` (round YD2, 21.36 step 1) is the yard the site holds (its paved sides' bits:
+//! 1 front, 2 back, 4 and 8 the side lines, 16 the whole land) beside what each test would
+//! pave: `smooth`, the rule (slope and bend bars), and `level`, the first design's 25 mm test.
+//! The summary's `yards` counts per class the plots paved on all four sides, some and none under
+//! each test, and the neighbouring pairs (two shop or factory lands sharing a line of at least
+//! 1 m): how many differ in whether the shared line is paved, and how many of those sharing a
+//! street differ in the front's paving.
+//!
 //! Read from the site clients, the parcel book and the graded queries; nothing is decided here.
 //! `O(A / 0.25 x (v + q))` a building for its land's area `A` in square metres, the `v`
 //! vertices of its land, surfaces and walls and one graded point query `q` a lattice point,
@@ -37,6 +45,9 @@
 
 use super::super::stage::land_use_name;
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::buildings::allocator::paving::{
+    YardInputs, YardScratch, YardTest, resolve_yard, side_facing,
+};
 use crate::simulation::buildings::allocator::{LandKind, setback_ramp_cap};
 use crate::simulation::parcels::plot::Recipe;
 use crate::simulation::terrain::graded::{GroundClass, TIE_IN_SLOPE, ramp_ease_m};
@@ -575,6 +586,7 @@ fn neighbours(core: &SimCore, pads: &[Vec<P2>], index: usize) -> Value {
 pub(super) fn paving(core: &mut SimCore) -> (Vec<Value>, Value) {
     core.adopt_pending_cell_lots();
     let mut rows = Vec::new();
+    let mut yards = Vec::new();
     let mut sums: BTreeMap<&'static str, (usize, Areas, [Rough; 3])> = BTreeMap::new();
     let pads: Vec<Vec<P2>> = (core.allocator.building_sites.iter())
         .map(|site| world(&site.footprint_world))
@@ -616,9 +628,20 @@ pub(super) fn paving(core: &mut SimCore) -> (Vec<Value>, Value) {
         for (all, of) in sum.2.iter_mut().zip(&rough) {
             all.merge(of);
         }
+        if let Some(inputs) = core.allocator.yard_inputs(index) {
+            let [smooth, level] = [YardTest::Smooth, YardTest::Level].map(|test| {
+                core.with_graded_surface(|surface, _| {
+                    resolve_yard(surface, &inputs, test, &mut YardScratch::default()).0
+                })
+            });
+            row["yard"] = json!({"site": core.allocator.building_sites[index].yard.sides,
+                "smooth": smooth, "level": level});
+            yards.push((index, class, record.polygon.clone(), [smooth, level]));
+        }
         rows.push(row);
     }
     let mut summary = serde_json::Map::new();
+    summary.insert("yards".into(), yard_summary(core, &yards));
     for (class, (buildings, areas, rough)) in sums {
         let mut of = json!({"buildings": buildings, "areas": areas.json()});
         for (zone, rough) in ZONES.iter().zip(&rough) {
@@ -627,4 +650,93 @@ pub(super) fn paving(core: &mut SimCore) -> (Vec<Value>, Value) {
         summary.insert(class.to_string(), of);
     }
     (rows, Value::Object(summary))
+}
+
+// One plot with a yard: its building, class, land and its sides under the smooth and the level
+// test.
+type YardRow = (usize, &'static str, Vec<[i64; 2]>, [u8; 2]);
+
+// The longest stretch two lands' sides share, millimetres, and its midpoint: collinear sides
+// (exact cross products) overlapping along their line. `O(v w)`.
+fn shared_line(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<(f64, [f64; 2])> {
+    let mut best: Option<(f64, [f64; 2])> = None;
+    let cross = |o: [i64; 2], p: [i64; 2], q: [i64; 2]| {
+        i128::from(p[0] - o[0]) * i128::from(q[1] - o[1])
+            - i128::from(p[1] - o[1]) * i128::from(q[0] - o[0])
+    };
+    for i in 0..a.len() {
+        let (p, q) = (a[i], a[(i + 1) % a.len()]);
+        let d = [(q[0] - p[0]) as f64, (q[1] - p[1]) as f64];
+        let length = d[0].hypot(d[1]);
+        if length == 0.0 {
+            continue;
+        }
+        for j in 0..b.len() {
+            let (r, t) = (b[j], b[(j + 1) % b.len()]);
+            // within a millimetre of the line through `p` and `q`
+            let off = |x: [i64; 2]| cross(p, q, x).unsigned_abs() as f64 / length;
+            if off(r) > 1.0 || off(t) > 1.0 {
+                continue;
+            }
+            let along = |x: [i64; 2]| ((x[0] - p[0]) as f64 * d[0] + (x[1] - p[1]) as f64 * d[1]) / length;
+            let (lo, hi) = (along(r).min(along(t)).max(0.0), along(r).max(along(t)).min(length));
+            if hi - lo > best.map_or(0.0, |(l, _)| l) {
+                let mid = 0.5 * (lo + hi) / length;
+                best = Some((hi - lo, [p[0] as f64 + d[0] * mid, p[1] as f64 + d[1] * mid]));
+            }
+        }
+    }
+    best
+}
+
+// The yards' counts (module documentation).
+fn yard_summary(core: &SimCore, yards: &[YardRow]) -> Value {
+    const SIDES: u8 = 15;
+    let mut by_class: BTreeMap<&str, [[usize; 3]; 2]> = BTreeMap::new();
+    for (_, class, _, tests) in yards {
+        let counts = by_class.entry(class).or_default();
+        for (k, &sides) in tests.iter().enumerate() {
+            let at = match sides & SIDES {
+                SIDES => 0,
+                0 => 2,
+                _ => 1,
+            };
+            counts[k][at] += 1;
+        }
+    }
+    let (mut pairs, mut differ, mut fronts, mut front_differ) = (0, [0; 2], 0, [0; 2]);
+    for (x, (ia, _, la, ta)) in yards.iter().enumerate() {
+        for (ib, _, lb, tb) in &yards[x + 1..] {
+            let Some((length, mid)) = shared_line(la, lb) else {
+                continue;
+            };
+            if length < 1_000.0 {
+                continue;
+            }
+            pairs += 1;
+            let point = Vector2::new((mid[0] / 1000.0) as f32, (mid[1] / 1000.0) as f32);
+            let (Some(a), Some(b)) = (core.allocator.yard_inputs(*ia), core.allocator.yard_inputs(*ib))
+            else {
+                continue;
+            };
+            let paved_at = |inputs: &YardInputs, sides: u8| sides & 16 != 0 || sides & side_facing(inputs, point) != 0;
+            let same_street = (core.allocator.buildings[*ia].facing_dir)
+                .dot(core.allocator.buildings[*ib].facing_dir)
+                > 0.99;
+            fronts += usize::from(same_street);
+            for k in 0..2 {
+                differ[k] += usize::from(paved_at(&a, ta[k]) != paved_at(&b, tb[k]));
+                let front = |sides: u8| sides & 1 != 0;
+                front_differ[k] += usize::from(same_street && front(ta[k]) != front(tb[k]));
+            }
+        }
+    }
+    let classes: serde_json::Map<String, Value> = (by_class.into_iter())
+        .map(|(class, [smooth, level])| {
+            let of = |c: [usize; 3]| json!({"all_four": c[0], "some": c[1], "none": c[2]});
+            (class.to_string(), json!({"smooth": of(smooth), "level": of(level)}))
+        })
+        .collect();
+    json!({"classes": classes, "pairs": pairs, "pairs_differ": {"smooth": differ[0], "level": differ[1]},
+        "street_pairs": fronts, "street_front_differ": {"smooth": front_differ[0], "level": front_differ[1]}})
 }

@@ -315,6 +315,8 @@ impl SimCore {
         let cell_m = f64::from(self.heightmap.cell_size_m());
         self.invalidate_parked_ground([rect], 2.0 * cell_m + 1.0);
         self.mark_lot_edge_ground_near([rect], 2.0 * cell_m + 1.0);
+        // The yards on that ground (round YD2), resolved at the edit's publication.
+        self.mark_yards_near([rect], 2.0 * cell_m + 1.0);
         if self.graded_edits.enabled {
             self.push_graded_edit(GradedEditKind::Base(rect));
         }
@@ -329,6 +331,8 @@ impl SimCore {
         self.parking.invalidate_all_ground();
         self.parking.mark_all_paint();
         self.mark_all_lot_edges();
+        // Every yard reads the ground again (round YD2); a load has resolved them already.
+        self.allocator.yards_all_pending |= !self.allocator.buildings.is_empty();
         self.vehicle_ground_generation += 1;
         if self.graded_edits.enabled {
             self.graded_edits.roadbed = Some(self.transit_network.roadbed.clone());

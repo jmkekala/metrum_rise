@@ -213,6 +213,37 @@ impl<'a> AreaWrites<'a> {
 }
 
 impl BuildingAllocator {
+    /// Indexes the building `handle` on the built parcel `id` of the book, whose land is
+    /// `polygon` (the book's, world millimetres): [`Self::parcel_buildings`] and
+    /// [`Self::parcel_lands`] together, at a placement, a load and an undo's restore, and notes
+    /// the land for the yards beside it ([`Self::note_land_for_yards`]). The removal's release
+    /// drops both, noting it too (`vacate_land`). `O(log n + v)` for the polygon's `v`
+    /// vertices.
+    pub(crate) fn index_built_land(&mut self, id: u64, handle: Handle<Building>, polygon: &[Point]) {
+        self.parcel_buildings.insert(id, handle);
+        self.parcel_lands.insert(id, polygon.into());
+        self.note_land_for_yards(id);
+    }
+
+    /// Where [`Self::parcel_buildings`] and [`Self::parcel_lands`] differ from `book`: an id in
+    /// one and not the other, or a polygon not the book's (test builds' check, round YD2).
+    /// `O(n v)`.
+    #[cfg(test)]
+    pub(crate) fn built_land_drift(&self, book: &ParcelBook) -> Option<String> {
+        if !self.parcel_buildings.keys().eq(self.parcel_lands.keys()) {
+            return Some(format!(
+                "parcel_buildings {} ids, parcel_lands {} ids",
+                self.parcel_buildings.len(),
+                self.parcel_lands.len()
+            ));
+        }
+        self.parcel_lands.iter().find_map(|(&id, polygon)| {
+            let record = book.built().get(id);
+            (record.map(|r| &r.polygon[..]) != Some(&polygon[..]))
+                .then(|| format!("built parcel {id}: land not the book's"))
+        })
+    }
+
     /// Tells `book` what changed of the buildings' land since the last telling (`docs/parcels.md`
     /// section 19.5): the built parcels whose buildings were removed are released, and each
     /// noted building's land is set as taken land (`ParcelBook::set_taken_land`): a building on

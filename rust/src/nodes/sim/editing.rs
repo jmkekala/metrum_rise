@@ -862,6 +862,8 @@ impl SimCore {
         self.precompute_road_mesh_data();
         self.rebuild_building_entrances_internal();
         self.refresh_authored_water_after_terrain_change();
+        // The yards over the edited ground (round YD2, marked by its base record).
+        self.publish_pending_yards();
     }
 
     /// Begins one batched terrain brush stroke.
@@ -1585,6 +1587,25 @@ impl SimCore {
         };
         self.terrain_brush_edit(pos, radius, TerrainBrushEdit::Single, |terrain, x, y, r| {
             slope.apply(terrain, x, y, r, strength);
+        });
+    }
+
+    /// Adds an undulation of `range_m` (crest to trough) and period `wavelength_m` along both
+    /// axes to every base sample, `range/2 cos(2 pi x / L) cos(2 pi z / L)` at its world point,
+    /// as one brush edit over the whole map (the `metrum-game` scene's `world.wave`).
+    pub(crate) fn wave_terrain_internal(&mut self, range_m: f32, wavelength_m: f32) {
+        let (width, height) = self.heightmap.world_size();
+        let radius = width.hypot(height);
+        self.terrain_brush_edit(Vector2::ZERO, radius, TerrainBrushEdit::Single, |terrain, _, _, _| {
+            let cell = terrain.cell_size_m();
+            let k = std::f32::consts::TAU / wavelength_m;
+            for gz in 0..=(height / cell).round() as usize {
+                for gx in 0..=(width / cell).round() as usize {
+                    let (x, z) = terrain.grid_to_world_coords(gx, gz);
+                    let wave = 0.5 * range_m * (k * x).cos() * (k * z).cos();
+                    terrain.set_height(gx, gz, terrain.get_height(gx, gz) + wave);
+                }
+            }
         });
     }
 
@@ -3306,6 +3327,8 @@ impl SimCore {
             &self.transit_network.roadbed,
         );
         let ramp_changes = self.allocator.graded_site_changes.split_off(start);
+        // The yards whose ground the road change can move (round YD2) resolve below.
+        self.mark_yards_near_roads(&changes.pieces);
         // Their render patches refresh without a height change: no base sample moved.
         let ramp_boxes = self.allocator.building_site_dirty_bounds.split_off(boxes_start);
         if !ramp_boxes.is_empty() {
@@ -3317,6 +3340,8 @@ impl SimCore {
         self.last_road_ramp_changes = ramp_changes;
         if ramps > 0 {
             self.publish_pending_building_site_changes();
+        } else {
+            self.publish_pending_yards();
         }
         patches
     }

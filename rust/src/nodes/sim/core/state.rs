@@ -399,6 +399,10 @@ pub struct SimCore {
     pub(crate) pending_cell_lots: Option<super::lot_adoption::PendingCellLots>,
     /// The road tool view an adoption published, until the simulation thread hands it over.
     pub(crate) adopted_road_tool_view: Option<super::road_tool_context::RoadToolPublication>,
+    /// The rectangles (world metres, grown by their reach) of ground changes made while a road
+    /// commit's job held the parcel book, whose yards are marked when the book is adopted
+    /// (round YD2, `yard_paving.rs`); a load drops them.
+    pub(crate) held_yard_marks: Vec<[f64; 4]>,
     /// Test switches of the deferred cell lots.
     #[cfg(test)]
     pub(crate) cell_lot_hooks: super::lot_adoption::CellLotTestHooks,
@@ -554,6 +558,7 @@ impl SimCore {
             road_tool_publisher: Default::default(),
             pending_cell_lots: None,
             adopted_road_tool_view: None,
+            held_yard_marks: Vec::new(),
             #[cfg(test)]
             cell_lot_hooks: Default::default(),
             road_terrain_inputs: Default::default(),
@@ -2007,9 +2012,16 @@ impl SimCore {
     // whole-catalog reload's.
     fn publish_pending_site_changes_but_terrain(&mut self, every_site: bool) {
         // The changed sites' ramps first (`TERRAIN-78`): a ramp that changed widens their
-        // records with its old and new sides.
+        // records with its old and new sides. Their yards are resolved after them (round YD2);
+        // after a whole-catalog reload every yard, whose lines' borders may have changed with
+        // the fence family (round YD3).
+        self.allocator.yards_all_pending |= every_site;
+        self.allocator.note_ramp_pending_yards();
         self.allocator
             .resolve_pending_site_ramps(&self.transit_network.roadbed);
+        // The shops' and factories' yards (round YD2): the changed sites' and those the
+        // changes' graded reach meets; their own changes ride on this publication.
+        self.resolve_publication_yards();
         self.last_site_terrain_changes.clear();
         std::mem::swap(
             &mut self.last_site_terrain_changes,

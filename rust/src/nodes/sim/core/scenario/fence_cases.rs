@@ -125,8 +125,10 @@ fn fenced(core: &SimCore) -> Vec<(u64, usize, &FencedPlot)> {
 ///   post within 1.0 m of the plot's paving or walls (the cut's opening), a post on a line a
 ///   fenced neighbour of lower id holds, or within 1.0 m of another free end (a corner's gap
 ///   under a metre);
-/// - no bay point (five along it) inside the paving, on a road, or off its parcel by more than
-///   2 mm; no hedge module standing on a bay's line (one border on a shared line).
+/// - no bay point (five along it) strictly inside a paving (more than 2 mm inside it: the yard
+///   paves to a fenced line and the fence stands on the paving's edge, the user's rule of
+///   2026-12-12, round YD3), on a road, or off its parcel by more than 2 mm; no hedge module
+///   standing on a bay's line (one border on a shared line).
 pub(super) fn check_fences(core: &SimCore, name: &str) -> FenceCounts {
     let mut n = FenceCounts::default();
     let all = fenced(core);
@@ -189,9 +191,12 @@ pub(super) fn check_fences(core: &SimCore, name: &str) -> FenceCounts {
                     inside(p, &polygon) || to_ring(p, &polygon) <= 0.002,
                     "{name}: {id}: a bay off its plot at {p:?}"
                 );
+                // On the edge of a yard's paving is not on it (round YD3: the user, 2026-12-12,
+                // "if factories there should be fance between": the yard paves to a fenced line,
+                // also between two factories, and the fence stands on the paving's edge).
                 assert!(
-                    !paving.iter().any(|ring| inside(p, ring)),
-                    "{name}: {id}: a bay on the paving at {p:?}"
+                    !paving.iter().any(|ring| inside(p, ring) && to_ring(p, ring) > 0.002),
+                    "{name}: {id}: a bay strictly inside a paving at {p:?}"
                 );
                 assert!(
                     core.transit_network

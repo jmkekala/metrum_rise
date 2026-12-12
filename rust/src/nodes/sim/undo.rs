@@ -774,6 +774,8 @@ impl SimCore {
             }
             // an edit with no redo was taken back: the redo history ends here, and a redo says so
             self.redo_ended = self.terrain_redo.is_empty();
+            // The yards over what it restored (round YD2).
+            self.publish_pending_yards();
             UndoOutcome::Done
         })
     }
@@ -815,6 +817,7 @@ impl SimCore {
             // The stroke's roads move with the ground again, in the same group as its terrain.
             let stands = self.record_game_terrain_stroke(backward);
             self.terrain_redo = remaining;
+            self.publish_pending_yards();
             if stands {
                 UndoOutcome::Done
             } else {
@@ -1175,6 +1178,8 @@ impl SimCore {
                     self.allocator.queue_border_again(index, cell_m);
                 }
             }
+            // the yards beside their lands first (round YD3), as at a removal's undo
+            self.publish_pending_yards();
             crate::nodes::simulation_node::vegetation_api::publish_yards(self);
         }
         // The authored water follows the restored ground through the edit's own update
@@ -1701,8 +1706,9 @@ impl SimCore {
         }
         if let Some((id, record, site)) = undo.built_parcel {
             let released = undo.released_from.as_deref();
+            let land = record.polygon.clone();
             self.parcels.restore_built(id, record, site, released);
-            self.allocator.parcel_buildings.insert(id, handle);
+            self.allocator.index_built_land(id, handle, &land);
         }
         self.allocator.land_noted.push(handle);
 
@@ -1735,6 +1741,9 @@ impl SimCore {
         // skipping whatever of it still stands.
         self.allocator
             .queue_yard(building_idx, self.zoning.config.zone_cell_m);
+        // The yards beside its land first (round YD3): a shop's paving that reached the line
+        // while it was gone stops short of its hedge before the hedge is laid.
+        self.publish_pending_yards();
         crate::nodes::simulation_node::vegetation_api::publish_yards(self);
         self.transit_network.flow_fields.mark_all_dirty();
         self.terrain_dirty = true;

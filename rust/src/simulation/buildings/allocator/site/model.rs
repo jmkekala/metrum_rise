@@ -55,6 +55,24 @@ pub(crate) struct BuildingSiteClient {
     /// footprint, the lot and the roadbed's grounded outer chains, never saved. Empty until
     /// resolved; a site holds its previous ramps between a mutator and its publication.
     pub(crate) ramps: SiteRamps,
+    /// A shop's or factory's yard (`docs/parcels.md` 21.36, round YD2, `site/paving.rs`): the
+    /// surfaces its resolve appended after the recipe's and the level sides they pave. Derived
+    /// from the land, the pad and the ground, never saved; none until resolved, held like the
+    /// ramps between a mutator and its publication.
+    pub(crate) yard: SiteYard,
+}
+
+/// What a site's yard resolve laid (`site/paving.rs`): the paved sides' bits
+/// ([`super::paving::FRONT`] and the rest, [`super::paving::WHOLE`] for the whole land) and how
+/// many surfaces it appended at the end of the client's surfaces. Two bytes, in the client's
+/// padding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SiteYard {
+    /// The paved sides' bits; 0 for none (the pad alone, or not resolved).
+    pub(crate) sides: u8,
+    /// The surfaces appended after the recipe's; 0 before the first resolve and for a site
+    /// without a yard.
+    pub(crate) surfaces: u8,
 }
 
 /// How many rulings a site's single ramp may have and still be held in the client itself

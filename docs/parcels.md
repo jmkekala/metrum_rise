@@ -19927,7 +19927,11 @@ its way in is one straight line); the rear gap 3,000.
    no hedge or fence; 21.3 step 8, *None*): a house's hedge or a factory's fence beside a shop
    stands on the line they share, as the neighbour's border. Until round BG2 21.3's step 8
    unchanged (`border_stretches`, the low hedge).
-10. **The land left over**: 21.3's step 9.
+10. **The land left over**: 21.3's step 9; since round YD2 ([21.36, as built: rounds
+    YD2 and YD3](#as-built-rounds-yd2-and-yd3)) the yard paves the land beyond each side of the
+    pad's box whose ground is smooth enough to pave, and the whole land when all of it is, to the
+    lot lines but a strip short of a hedge and at a fenced street row, so the open
+    planting keeps the sides that are not (the generator keeps every wild plant off paving).
 11. **The path to every other door** (round P13m, [21.25](#2125-as-built-round-p13m)): each
     walked door other than the main entrance (a staff door, `service_door`) by 21.3 step 6's
     rule, from the front path, the court, the lane, the lane joint (step 7a) or a path laid
@@ -20115,7 +20119,11 @@ of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron'
 9. **The border**: 21.3's step 8 (`border_stretches`); since round P13v the fence while a fence
    family is registered (`fence_stretches`, `plot/fence.rs`): its gates at the truck lane (4,500)
    and the court's aisles (6,000), [21.31](#2131-as-built-round-p13v).
-10. **The land left over**: 21.3's step 9.
+10. **The land left over**: 21.3's step 9; since round YD2 ([21.36, as built: rounds
+    YD2 and YD3](#as-built-rounds-yd2-and-yd3)) the yard paves the land beyond each side of the
+    pad's box whose ground is smooth enough to pave, and the whole land when all of it is, to the
+    lot lines but a strip short of a hedge and at a fenced street row, so the open
+    planting keeps the sides that are not (the generator keeps every wild plant off paving).
 
 Anchors in a fixed order: the main entrance (the building's own), the car Driveways by aisle, the
 freight Driveways `gate` in step 6's order, the places `0 .. m`, the bays `dock` in the same order.
@@ -25392,3 +25400,104 @@ is the first table's natural and graded columns); placement's refusals under ste
 the pad built); whether a site's surfaces are resolved again when a neighbour's bank reaches
 them (read: the ramps are not; the build's first question). The stills of a shop and a factory
 before and after were not taken: there is no after.
+
+#### As built: rounds YD2 and YD3
+
+**Status (2026-12-12): step 1 built.** A shop's or factory's generated plot paves its recipe's
+surfaces as before, its pad whole, and the land beyond each side of the pad's box whose ground is
+smooth enough to pave, to the land's lines but a strip short of a hedge; where the whole land is
+smooth, the whole land. Nothing is graded, placement reads nothing new, no lot is refused,
+nothing is saved.
+
+**The user's decisions (2026-12-12).** On wavy flat land the 25 mm level test of the design
+above paved nothing beyond the pad: "demaning exactly flat could mean that yard is quite
+irregular", so a side is paved when its ground is **smooth enough**, not level with the pad
+(nothing paved is bumpy; "grass is what the grading leaves"). Round YD2 then stopped: paving to
+the lot lines removed the borders standing on them. Of three options the user took the second:
+"we go with the 2. and if factories there should be fance between. or retaining wall".
+
+**The rule (round YD3).** For each paved side, what the border rule stands on the land's line
+there decides the last strip (`SimCore::yard_line_insets`, `YardInputs::insets`):
+
+1. *No border* (the street line of a shop; a line shared with a shop's or a row house's land; a
+   line toward free land): the paving reaches the line; two paved neighbours meet on it with
+   integer-equal vertices.
+2. *A fence* (a factory's lines, so also between two factories): the paving reaches the line and
+   the fence stands on the paving's edge, one fence on a shared line, asphalt on both sides. The
+   fence tests read "no bay strictly inside a paving".
+3. *A hedge*, the land's own or the neighbour's who holds the line (a house beside a shop; a
+   factory's hedge in a pack with no fence family, its street row included): the paving stops
+   `GROUND_STRIP_MM` (2,000) short of the line and the hedge stands on ground.
+4. *Heights that differ*: today's mechanism stands as before (the user's "or retaining wall"):
+   the gap's 1:2 bank grades the difference, and what it cannot take is the retaining wall at the
+   lower pad's edge, 2 m or more inside that land (`TERRAIN-83`, the design's walls above). Such
+   a side fails the smooth test and is not paved; nothing is built for the wall.
+
+*The fenced street row* (decided by the coordinator on 2026-12-12 for the user's review): the
+fence's street row stands `STREET_INSET_MM` (750) inside the street line, so the paving stops at
+it (the fence on the paving's edge, the 0.75 m to the sidewalk ground) and the recipe's drive
+crosses the strip through the gate (tested: the drive's surface reaches the street line between
+an opening's posts). The options were (1) this; (2) paving to the street line with the fence on
+asphalt 0.75 m in; (3) the hedge's 2,000 mm strip.
+
+What stands on a line is the border rule's own answer for the plots standing
+(`border_of_plot`: `border_stretches` or `fence_stretches` of the land and of every standing land
+within 10 mm of it, the land uses' 5 mm seam included): a stretch other than a street row whose
+ends lie within 10 mm of an edge and overlap it by more than 10 mm stands on that edge; a land
+that lays a street row marks its frontage edges. The pavable land is the book's polygon cut by
+each moved edge (exact integer half-plane cuts); the pieces are cut from it. A land not convex
+across a moved edge paves its pad alone.
+
+**When a yard is resolved again.** The verdict is a function of the land, the pad (outline,
+height, facing), the visible surface over the land and the neighbours' borders. A yard is resolved
+again when: its own site was recorded (it copies the ramps' pending list; a re-derived client that
+keeps its ramps keeps its yard, `carry_ramps`); its land meets a publication's site change reach
+(`site_change_reaches`), a changed road piece grown by `GRADED_CHANGE_REACH_M`, or a base edit's
+rectangle grown by two base cells and 1 m; a land placed, released or changed in level touches it
+(`note_land_for_yards` from the lifecycle helpers, `yard_land_marks`, marked at the publication);
+every yard after a whole-catalog reload or a graded reset. Lands are found by the book's cell
+index (`BuiltParcels::in_box`) and the allocator's `parcel_lands` (the book's polygon by built id,
+derived, never saved): no new spatial structure. A load resolves every yard after the ramps. An
+undo that gives a building back resolves the yards beside it before laying its border, so a
+neighbour's paving has left the line before the hedge is planned. The paving moves no ground, so a
+resolve never asks for another, and the result equals a load of the same state in any order.
+
+**The test, smooth enough.** Over a side's readings, no slope over `SLOPE_PERMILLE` = 120 between
+neighbouring lattice points along the world's axes (0.5 m: at most 60 mm) and no bend over
+`BEND_MM` = 50 (a point off the line between its neighbours 1 m either side): the setback ramp's
+cap and the eased ramp's bend at that cap. The pad's own points read the pad's height, so the
+junction with the pad holds the same bar. The readings: every `GL0` lattice point within one
+lattice diagonal (0.71 m, exact in integer millimetres) of the land and of the side's part of the
+plane (beyond the box's front or back line, or beyond a side line between them); a road's top
+where a road covers it, else the drawn ground. The test reads the whole land, the strips
+included, so the paving lies inside what was read. The 25 mm test is kept as `YardTest::Level`
+for the paving query. A site surface is a class on the terrain's own triangles: the paving drapes.
+
+**Cost.** A resolve reads `O(A / 0.25)` lattice points of the land's box through
+`ground_at_lattice` in 8 m blocks and stops after every test has failed; the cuts are `O(v)` per
+moved edge and piece; the borders `O((1 + k) x border)` for `k` touching bordered neighbours.
+Yards resolve in parallel (Rayon), at publications and loads only, never per tick or frame.
+
+**Tests.** `yard_paving_cases.rs`: level ground (shops whole on the book's vertices, shops sharing
+lines exactly; hedged factories their land less 2,000 mm on every side); a slope (only smooth
+sides, no paved step over 60 mm); a shop beside a house (the strip on that line only, the street
+and the free side reached; in both orders the same yards, as a load gives them; the house placed
+on free land, released and the release undone: retreat, return, retreat); a shop beside a hedged
+factory; fenced factories side by side and beside a shop (both yards to the fence, the street
+fence on the paving's edge, the drive through the gate), a shop beside a row house; a neighbour,
+a road and a terrain stroke edited and undone, each current and equal to a load; one and eight
+workers bit for bit. Buildings have no redo in the game.
+
+**Records.** The suite, check, clippy and doc were run on this tree (debug `cargo test --lib`:
+4,370 passed, 0 failed, 379 ignored). The towns' table, the counts, the Godot tests and the still
+are owed by the next round.
+
+**Moved pins.** `garden_tier_cases`' town products hash (`TOWN_WITHOUT_GARDENS`): the yards'
+paving is in the products. The fence check's wording (case 2).
+
+**Open.** Step 2 on slopes (a level pad on sloped ground is ringed by its tie-in bank, so sloped
+towns pave little beyond the pad); the drive's readability on a fully paved lot; pads more than
+about 6 cm off wavy ground meet it by their own 1:2 tie-in and fail the side. For review: a line
+with a hedge on any part keeps the strip whole (no notches; a line with a hedge and a fence on
+different parts keeps it); across a 5 mm seam step the strip is measured from the hedged edge
+(2,000 or 2,005 mm from the other); the fenced street row above.

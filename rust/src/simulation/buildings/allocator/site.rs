@@ -9,6 +9,7 @@ mod geometry;
 mod grading;
 mod model;
 mod neighbours;
+pub(crate) mod paving;
 mod query;
 mod ramp;
 
