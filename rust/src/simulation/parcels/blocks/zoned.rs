@@ -79,6 +79,9 @@ pub struct ZonedCounters {
     pub zoned_edges: u64,
     /// Shapes laid (rule 4), the built parcels and taken land among them.
     pub shapes: u64,
+    /// Built parcels and taken land read that the zoned curb's shapes cover (rule PF1-b): they
+    /// lay no shape of their own.
+    pub covered: u64,
     /// Overlays run.
     pub overlays: u64,
     /// Vertices given to those overlays.
@@ -290,13 +293,20 @@ impl BlockStore {
     /// millimetres: its boxes grown by [`ZONED_EDIT_REACH_MM`] and every curb edge of the cells
     /// they touch that meets them, whole, grown by as much. Monotone: an edit whose boxes lie in
     /// `edit`'s boxes has its region in these (the zoning tool's press bounds its copy by it,
-    /// round U2c). `O(c E)` for the `c` cells and their `E` curb edges.
-    pub fn zoned_region(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Vec<[i64; 4]> {
+    /// round U2c). With them the boxes of the built land `built` gives that meets them (rule
+    /// PF1-b, round PF5: its cover can change). `O(c E + b)` for the `c` cells, their `E` curb
+    /// edges and the `b` built polygons meeting the boxes.
+    pub fn zoned_region(
+        &self,
+        lines: &FrontageLines,
+        built: &dyn Fn([i64; 4]) -> Vec<Vec<Point>>,
+        edit: &ZonedEdit,
+    ) -> Vec<[i64; 4]> {
         let reads = Reads {
             curb_of: &|c| self.held_curb(c),
             rings_of: &|c| self.rings_in(c),
             lines,
-            built: &|_| Vec::new(),
+            built,
             world: self.frame(),
         };
         window::region_boxes(&reads, edit)
@@ -327,7 +337,7 @@ impl BlockStore {
                 boxes: vec![lb],
                 ..ZonedEdit::default()
             };
-            let region = self.zoned_region(lines, &edit);
+            let region = self.zoned_region(lines, &|_| Vec::new(), &edit);
             let differ = (all.iter().filter(|s| less.binary_search(s).is_err()))
                 .chain(less.iter().filter(|s| all.binary_search(s).is_err()));
             for shape in differ {
@@ -437,13 +447,19 @@ impl BlockStore {
     /// and no cell. Monotone as [`Self::zoned_region`] is: an edit whose boxes lie in `edit`'s
     /// has its `C0` in this one's, so its window, its reads and the entries it asks for lie in
     /// this reach, whatever it draws (but for two whole blocks with one base key, whose tie
-    /// brings the second's box into `E'`: none on real land). `O(c E)` as the region.
-    pub fn zoned_reach(&self, lines: &FrontageLines, edit: &ZonedEdit) -> Option<ZonedReach> {
+    /// brings the second's box into `E'`: none on real land). `built` as for
+    /// [`Self::zoned_region`]. `O(c E + b)` as the region.
+    pub fn zoned_reach(
+        &self,
+        lines: &FrontageLines,
+        built: &dyn Fn([i64; 4]) -> Vec<Vec<Point>>,
+        edit: &ZonedEdit,
+    ) -> Option<ZonedReach> {
         let reads = Reads {
             curb_of: &|c| self.held_curb(c),
             rings_of: &|c| self.rings_in(c),
             lines,
-            built: &|_| Vec::new(),
+            built,
             world: self.frame(),
         };
         window::region_cell_box(&reads, edit).map(|cells| ZonedReach {
@@ -454,6 +470,23 @@ impl BlockStore {
 }
 
 impl BlockStore {
+    /// Rule PF1-b (section 20.32, "As built: round PF5"): whether the shapes the zoned curb lays
+    /// by `lines` cover the built parcel or taken land `polygon` (world millimetres, either way
+    /// round), so that it lays no shape of its own and is no input of rules 5 to 7: adding or
+    /// releasing it changes no zoned block. The same test the window rule and the blocks from
+    /// nothing make. Rules 3 and 4 on the curb of the cells within three of the polygon's and
+    /// one overlay: it follows the polygon and the zoning round it, never the city.
+    pub fn built_covered(&self, lines: &FrontageLines, polygon: &[Point]) -> bool {
+        let reads = Reads {
+            curb_of: &|c| self.held_curb(c),
+            rings_of: &|c| self.rings_in(c),
+            lines,
+            built: &|_| Vec::new(),
+            world: self.frame(),
+        };
+        land::built_covered(&reads, polygon)
+    }
+
     /// Round PF2's fix 1 (section 20.32, "As built: round PF2"): whether the lines `step` (a
     /// line step's added and dropped lines, those still in `lines` told apart by id) can change
     /// the zoned land of open land on the store's curb. `false` proves that the zoned blocks

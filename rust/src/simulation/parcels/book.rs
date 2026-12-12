@@ -302,10 +302,24 @@ impl Contents {
     }
 
     // The free parcels after built land whose polygons are `polygons` (world millimetres) was
-    // added or released: the window rule on their boxes, then the blocks under them before
-    // (`before`) and after cut again with their zoning; checked in test builds.
+    // added or released: the window rule on the boxes of those the zoned curb's shapes do not
+    // cover, then the blocks under them before (`before`) and after cut again with their
+    // zoning; checked in test builds.
+    //
+    // Rule PF1-b (section 20.32, "As built: round PF5"): a covered polygon is no input of the
+    // zoned land's rules 5 to 7, so adding or releasing it changes no zoned block and its step is
+    // local: the cover test (`BlockStore::built_covered`: rules 3 and 4 on the curb of the cells
+    // within three of its cells, one overlay), then the entries under it cut again with it as
+    // built land. Nothing of it grows with the zoning's length or the city.
     fn after_built(&mut self, before: &[u64], polygons: &[&[Point]], world: &WorldFrame) {
-        let boxes: Vec<[i64; 4]> = polygons.iter().map(|p| polygon_box(p)).collect();
+        let boxes: Vec<[i64; 4]> = if self.open_pending {
+            Vec::new()
+        } else {
+            (polygons.iter())
+                .filter(|p| !self.store.built_covered(&self.lines, p))
+                .map(|p| polygon_box(p))
+                .collect()
+        };
         let mut keys = if boxes.is_empty() {
             Vec::new()
         } else {
@@ -363,6 +377,7 @@ fn add_zoned(sum: &mut ZonedCounters, c: &ZonedCounters) {
     sum.curb_edges += c.curb_edges;
     sum.zoned_edges += c.zoned_edges;
     sum.shapes += c.shapes;
+    sum.covered += c.covered;
     sum.overlays += c.overlays;
     sum.overlay_vertices += c.overlay_vertices;
     sum.parts += c.parts;
@@ -899,11 +914,19 @@ impl ParcelBook {
         let id = contents.built.insert(&world, record);
         contents.built.set_site(id, Some(site));
         contents.free.install_entry(plot.block, entry);
-        // the lot lies in its block's land: the window keeps the block and its new cut
-        let keys = contents.open_edit(&ZonedEdit {
-            built: vec![polygon],
-            ..ZonedEdit::default()
-        });
+        // A lot cut of a free parcel lies in the zoned land that cut it: when the zoned curb's
+        // shapes cover it (rule PF1-b) it changes no zoned block and its trial's cut is the
+        // block's; else (its curb's zoning is not the one it was cut by) the window runs.
+        let covered = (contents.built.get(id))
+            .is_some_and(|r| contents.store.built_covered(&contents.lines, &r.polygon));
+        let keys = if covered {
+            Vec::new()
+        } else {
+            contents.open_edit(&ZonedEdit {
+                built: vec![polygon],
+                ..ZonedEdit::default()
+            })
+        };
         let land = Land::new(&contents.store, &contents.open);
         (contents.free).recount(&keys, land, &contents.lines, &contents.built, &world);
         #[cfg(all(test, debug_assertions))]

@@ -62,6 +62,8 @@ mod industry_tests;
 #[cfg(test)]
 mod lot_tests;
 #[cfg(test)]
+mod lot_open_tests;
+#[cfg(test)]
 mod next_plot_tests;
 #[cfg(test)]
 pub(crate) mod plot_tests;

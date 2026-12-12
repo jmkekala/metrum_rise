@@ -51,8 +51,10 @@ impl Region {
     // the cells they touch that meets them, whole, grown by `G` (a zoned piece's shape runs the
     // piece's whole length along its curb edge, and an edge runs up to a cell's side, so the
     // shapes an edit changes reach `G` past the edges whose zoning or neighbours it changes,
-    // not past the edit); the boxes of built land placed or released, as they are; and the
-    // boxes of entries a tie brought in. `O(c E)` for the `c` cells and their `E` curb edges.
+    // not past the edit); the boxes of the built land that meets those (rule PF1-b: its cover
+    // can change); the boxes of built land placed or released, as they are; and the boxes of
+    // entries a tie brought in. `O(c E + b)` for the `c` cells, their `E` curb edges and the `b`
+    // built polygons meeting the boxes.
     fn of(edit: &ZonedEdit, joined: &[[i64; 4]], reads: &Reads) -> Region {
         let world = reads.world;
         let g = ZONED_EDIT_REACH_MM;
@@ -78,6 +80,18 @@ impl Region {
             }
         }
         boxes.extend(edges);
+        // Rule PF1-b (round PF5): every zoned shape the edit changes lies in the boxes so far
+        // (`G`'s sufficiency), and a built polygon's cover reads only the shapes that share a
+        // point with it, so a polygon whose cover the edit can change meets them. Such a polygon
+        // lays its shape or stops laying it: its box joins `E'`, as a built record's would.
+        if !edit.world {
+            let shaped = boxes.clone();
+            let mut held: BTreeSet<[i64; 4]> = BTreeSet::new();
+            for b in shaped {
+                held.extend((reads.built)(b).iter().map(|p| bounds_of(p)));
+            }
+            boxes.extend(held);
+        }
         // Built land's boxes as they are (rule PF1-a, section 20.32, "As built: round PF2"):
         // rules 3 and 4 do not read built land, so the one zoned shape a built record added or
         // released changes is its own polygon, which lies in its box; no curb edge's shape

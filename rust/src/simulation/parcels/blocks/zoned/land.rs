@@ -11,7 +11,9 @@
 use super::super::super::frontage::{
     FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineValue, edge_interval, resolve,
 };
-use super::super::super::geom::{len2, round_inward, round_len, sub, twice_area};
+use super::super::super::geom::{
+    Place, len2, point_in_polygon, round_inward, round_len, segments_touch, sub, twice_area,
+};
 use super::super::super::types::{EdgeKind, NO_SIDE, Point};
 use super::super::corner::convex_meet;
 use super::super::curb::{Curb, Stretch, cells_of};
@@ -182,9 +184,10 @@ pub(super) fn grown_cells(cells: &BTreeSet<Cell>, k: i32) -> BTreeSet<Cell> {
     out
 }
 
-/// What the ground of a window reads: the lines listed in the cells within two of it, the
-/// cells of those lines within those cells, the built land meeting the window's cells, and the
-/// cells whose curb is read. Two windows with equal inputs have the same ground.
+/// What the ground of a window reads: the built land meeting the window's cells, the lines
+/// listed in the cells within two of the window and of that land's cells, the cells of those
+/// lines within those cells, and the cells whose curb is read. Two windows with equal inputs
+/// have the same ground.
 #[derive(PartialEq, Eq)]
 pub(super) struct Inputs {
     lines: BTreeSet<u64>,
@@ -197,7 +200,25 @@ impl Inputs {
     /// The inputs of the window `window`. `O(c (log L + k))` for its `c` cells within two.
     pub(super) fn of(reads: &Reads, window: &BTreeSet<Cell>) -> Inputs {
         let world = reads.world;
-        let zone = grown_cells(window, 2);
+        let mut built: Vec<Vec<Point>> = Vec::new();
+        for &c in window {
+            let r = cell_rectangle(c, world);
+            if r[0] < r[2] && r[1] < r[3] {
+                built.extend((reads.built)(r));
+            }
+        }
+        built.sort_unstable();
+        built.dedup();
+        let built_cells: BTreeSet<Cell> = (built.iter())
+            .flat_map(|p| cells_of(world, bounds_of(p), 0))
+            .collect();
+        // Rule PF1-b (round PF5): the lines listed within two cells of the window and of every
+        // built polygon's cells, so that the curb edges within one cell of a built polygon, whose
+        // shapes are all that can meet it, are zoned as from every line and its cover reads
+        // the shapes it reads from nothing.
+        let mut around = window.clone();
+        around.extend(&built_cells);
+        let zone = grown_cells(&around, 2);
         let mut lines: BTreeSet<u64> = BTreeSet::new();
         let mut found = Vec::new();
         for &c in &zone {
@@ -209,16 +230,6 @@ impl Inputs {
         for line in lines.iter().filter_map(|&id| reads.lines.get(id)) {
             line_cells.extend(reads.lines.cells_of_line(line).filter(|c| zone.contains(c)));
         }
-        let mut built: Vec<Vec<Point>> = Vec::new();
-        for &c in window {
-            let r = cell_rectangle(c, world);
-            if r[0] < r[2] && r[1] < r[3] {
-                built.extend((reads.built)(r));
-            }
-        }
-        built.sort_unstable();
-        built.dedup();
-        let built_cells = (built.iter()).flat_map(|p| cells_of(world, bounds_of(p), 0));
         let mut read_cells: BTreeSet<Cell> = BTreeSet::new();
         for c in line_cells.iter().copied().chain(built_cells) {
             read_cells.extend(neighbourhood(c));
@@ -233,11 +244,12 @@ impl Inputs {
 }
 
 impl<'a> Ground<'a> {
-    /// The ground of the window `window`: the lines listed in the cells within two of it (so
-    /// that every curb edge within one cell of the window, and the edges after it that its
-    /// shapes read, is zoned as from every line: a line that zones an edge is listed in the
-    /// edge's cell); the built land meeting the window's cells; the curb of the cells round
-    /// those lines' cells (within two of the window) and that built land.
+    /// The ground of the window `window`: the lines listed in the cells within two of it and of
+    /// the cells of the built land meeting its cells (so that every curb edge within one cell
+    /// of the window or of that land, and the edges after it that its shapes read, is zoned as
+    /// from every line: a line that zones an edge is listed in the edge's cell); that built
+    /// land, each polygon laid only where the zoned curb's shapes do not cover it (rule PF1-b,
+    /// [`covers`]); the curb of the cells round those lines' cells and that built land.
     ///
     /// **Bound**, for the `c` cells within three of the window and their `E` curb edges, the
     /// `L` lines listed there and their `l` segments: the lines by `O(c (log L + k))`; the sides
@@ -255,36 +267,24 @@ impl<'a> Ground<'a> {
             built,
             read_cells,
         } = inputs;
-        let lines: Vec<&FrontageLine> =
-            lines.iter().filter_map(|&id| reads.lines.get(id)).collect();
-        let built = built.clone();
-        let mut stretches: Vec<&Stretch> = Vec::new();
-        let mut cell_of: Vec<Cell> = Vec::new();
-        for &c in read_cells {
-            if let Some(curb) = (reads.curb_of)(c) {
-                counters.cells_read += 1;
-                for st in &curb.stretches {
-                    counters.curb_edges += st.edges.len() as u64;
-                    stretches.push(st);
-                    cell_of.push(c);
-                }
+        let (sides, zoned, mut shapes) = lay_curb(reads, lines, line_cells, read_cells, counters);
+
+        // Rule 4 as amended by rule PF1-b (round PF5): a built parcel or taken land lays its own
+        // polygon, owned by the cell of its smallest vertex, only where the shapes of the zoned
+        // curb do not cover it (`covers`); a covered one is no input of rules 5 to 7.
+        let near = by_cells(world, &shapes);
+        let mut uncovered: Vec<Vec<Point>> = Vec::new();
+        for polygon in built {
+            let ccw_polygon = ccw(polygon.clone());
+            if covers(world, &shapes, &near, &ccw_polygon) {
+                counters.covered += 1;
+                continue;
             }
+            let smallest = ccw_polygon.iter().copied().min().unwrap_or([0, 0]);
+            shapes.push((world.cell_of(smallest), None, ccw_polygon));
+            uncovered.push(polygon.clone());
         }
-        let sides = Sides::new(Near::indexed(stretches), cell_of, line_cells);
-
-        // Rule 3: per curb edge, the parts zoned with a land use, as offsets along it in the
-        // chain's direction.
-        let zoned = zoning(&sides, &lines, reads.lines, line_cells);
-        counters.zoned_edges += zoned.iter().flatten().filter(|z| !z.is_empty()).count() as u64;
-
-        // Rule 4: the shapes, each with the cell and the curb edge that lay it.
-        let mut shapes: Vec<Laid> = Vec::new();
-        lay(&sides, &zoned, &mut shapes);
-        for polygon in &built {
-            let polygon = ccw(polygon.clone());
-            let smallest = polygon.iter().copied().min().unwrap_or([0, 0]);
-            shapes.push((world.cell_of(smallest), None, polygon));
-        }
+        let built = uncovered;
         counters.shapes += shapes.len() as u64;
         let mut by_cell: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
         let mut by_owner: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
@@ -360,6 +360,149 @@ impl<'a> Ground<'a> {
             (2, vertices, difference(origin, &reach, &clip))
         })
     }
+}
+
+// Rules 3 and 4 on the curb of `read_cells`: the sides walked in `line_cells`, each curb edge's
+// parts zoned by the lines `lines`, and the shapes they lay, each with the cell and the curb
+// edge that lay it. The bounds of `Ground::new`.
+fn lay_curb<'a>(
+    reads: &Reads<'a>,
+    lines: &BTreeSet<u64>,
+    line_cells: &BTreeSet<Cell>,
+    read_cells: &BTreeSet<Cell>,
+    counters: &mut ZonedCounters,
+) -> (Sides<'a>, Zoned, Vec<Laid>) {
+    let lines: Vec<&FrontageLine> = lines.iter().filter_map(|&id| reads.lines.get(id)).collect();
+    let mut stretches: Vec<&Stretch> = Vec::new();
+    let mut cell_of: Vec<Cell> = Vec::new();
+    for &c in read_cells {
+        if let Some(curb) = (reads.curb_of)(c) {
+            counters.cells_read += 1;
+            for st in &curb.stretches {
+                counters.curb_edges += st.edges.len() as u64;
+                stretches.push(st);
+                cell_of.push(c);
+            }
+        }
+    }
+    let sides = Sides::new(Near::indexed(stretches), cell_of, line_cells);
+
+    // Rule 3: per curb edge, the parts zoned with a land use, as offsets along it in the
+    // chain's direction.
+    let zoned = zoning(&sides, &lines, reads.lines, line_cells);
+    counters.zoned_edges += zoned.iter().flatten().filter(|z| !z.is_empty()).count() as u64;
+
+    // Rule 4: the shapes of the zoned curb, each with the cell and the curb edge that lay it.
+    let mut shapes: Vec<Laid> = Vec::new();
+    lay(&sides, &zoned, &mut shapes);
+    (sides, zoned, shapes)
+}
+
+// The shapes by the world cells their boxes touch, indices ascending.
+fn by_cells(world: &WorldFrame, shapes: &[Laid]) -> BTreeMap<Cell, Vec<usize>> {
+    let mut by_cell: BTreeMap<Cell, Vec<usize>> = BTreeMap::new();
+    for (index, (_, _, shape)) in shapes.iter().enumerate() {
+        for c in cells_of(world, bounds_of(shape), 0) {
+            by_cell.entry(c).or_default().push(index);
+        }
+    }
+    by_cell
+}
+
+/// Rule PF1-b's tolerance (section 20.32, "As built: round PF5"): a piece of a built polygon
+/// outside the zoned curb's shapes whose mean width (twice its area over its perimeter) is at
+/// most this many millimetres is no land of its own. Section 20.4 lets a free parcel's corners
+/// be rounded points within 2 mm of its block, so a parcel cut of the zoned land can leave the
+/// overlay's land by that much.
+pub(super) const COVER_TOLERANCE_MM: i64 = 2;
+
+// Whether two closed polygons share a point: an edge of one meets an edge of the other, or a
+// vertex of one lies in the other. Exact integer tests, `O(n m)`.
+fn polygons_meet(a: &[Point], b: &[Point]) -> bool {
+    let (Some(&a0), Some(&b0)) = (a.first(), b.first()) else {
+        return false;
+    };
+    point_in_polygon(b, a0) != Place::Outside
+        || point_in_polygon(a, b0) != Place::Outside
+        || (0..a.len()).any(|i| {
+            let (p, q) = (a[i], a[(i + 1) % a.len()]);
+            (0..b.len()).any(|j| segments_touch(p, q, b[j], b[(j + 1) % b.len()]))
+        })
+}
+
+/// Rule PF1-b's cover (section 20.32, "As built: round PF5"): whether the shapes of the zoned
+/// curb `shapes` (listed by cell in `near`, as [`by_cells`] lists them) cover the built polygon
+/// `polygon` (counter-clockwise). The shapes read are those whose boxes meet the polygon's box
+/// and that share a point with it; the polygon less their union, by one integer overlay, must
+/// leave no piece wider on average than [`COVER_TOLERANCE_MM`]. A function of the polygon and of
+/// those shapes alone, given to the overlay in ascending index order (the overlay's output does
+/// not hang on the order of its inputs). `O(k (n m))` to pick the `k` shapes of the polygon's
+/// cells, then one overlay `O((v + n) log (v + n))`.
+fn covers(
+    world: &WorldFrame,
+    shapes: &[Laid],
+    near: &BTreeMap<Cell, Vec<usize>>,
+    polygon: &[Point],
+) -> bool {
+    let b = bounds_of(polygon);
+    let mut picked: Vec<usize> = (cells_of(world, b, 0))
+        .flat_map(|c| near.get(&c).into_iter().flatten().copied())
+        .collect();
+    picked.sort_unstable();
+    picked.dedup();
+    let clip: Vec<Vec<Point>> = (picked.into_iter())
+        .map(|i| &shapes[i])
+        .filter(|(_, at, s)| {
+            at.is_some() && super::super::large::meets(&bounds_of(s), b) && polygons_meet(s, polygon)
+        })
+        .map(|(_, _, s)| s.clone())
+        .collect();
+    if clip.is_empty() {
+        return false;
+    }
+    let Some(rest) = difference([b[0], b[1]], &[polygon.to_vec()], &clip) else {
+        return false;
+    };
+    rest.iter().all(|piece| {
+        let rings = std::iter::once(&piece.outer).chain(&piece.holes);
+        let area: i128 = (std::iter::once(&piece.outer).map(|r| twice_area(r).abs()))
+            .chain(piece.holes.iter().map(|r| -twice_area(r).abs()))
+            .sum();
+        let perimeter: i128 = (rings.flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()]))))
+            .map(|(p, q)| i128::from(round_len(len2(sub(q, p)))))
+            .sum();
+        area <= i128::from(COVER_TOLERANCE_MM) * perimeter
+    })
+}
+
+/// Rule PF1-b's cover of the built polygon `polygon` (world millimetres, either way round) on its
+/// own (section 20.32, "As built: round PF5"): rules 3 and 4 on the curb of the cells round the
+/// lines listed within two cells of the polygon's cells, then [`covers`]. Every shape that can
+/// meet the polygon is laid by a curb edge within one cell of its cells, and those edges are
+/// zoned as from every line, so this is the cover a window or the blocks from nothing read.
+/// The book's local step for a building. **Bound**: rules 3 and 4 on the cells within three
+/// of the polygon's (`Ground::new`'s bound, no built land, no rule 5), then the cover's overlay.
+pub(super) fn built_covered<'a>(reads: &Reads<'a>, polygon: &[Point]) -> bool {
+    let world = reads.world;
+    let none: &'a dyn Fn([i64; 4]) -> Vec<Vec<Point>> = &|_| Vec::new();
+    let reads = Reads {
+        curb_of: reads.curb_of,
+        rings_of: reads.rings_of,
+        lines: reads.lines,
+        built: none,
+        world,
+    };
+    let window: BTreeSet<Cell> = cells_of(world, bounds_of(polygon), 0).collect();
+    let Inputs {
+        lines,
+        line_cells,
+        read_cells,
+        ..
+    } = Inputs::of(&reads, &window);
+    let mut counters = ZonedCounters::default();
+    let (_, _, shapes) = lay_curb(&reads, &lines, &line_cells, &read_cells, &mut counters);
+    let near = by_cells(world, &shapes);
+    covers(world, &shapes, &near, &ccw(polygon.to_vec()))
 }
 
 // Every ring of the shapes, outer and holes.

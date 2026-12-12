@@ -964,6 +964,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
     let (mut book_add, mut alloc_place, mut alloc_remove, mut book_release) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut pf1 = Pf1Split::default();
+    let mut pf5 = Vec::new();
     let catalog = core.demand.runtime_catalog().clone();
     let tuning = core.demand.runtime_tuning().clone();
     for (k, &at) in points.iter().enumerate().take(40) {
@@ -1019,9 +1020,17 @@ fn parcel_placement_record_on_the_benchmark_city() {
             .into_iter()
             .map(|k| (k, core.parcels.free_block(k).cloned()))
             .collect();
+        // round PF5 (rule PF1-b): whether the parcel is covered, and the book's window counters
+        // (cells, shapes, overlays) moved by its placement and its release
+        let covered = core.parcels.store().built_covered(core.parcels.lines(), &polygon);
+        let window = |c: crate::simulation::parcels::blocks::ZonedCounters| {
+            [c.window_cells, c.shapes, c.overlays]
+        };
+        let before = window(core.parcels.zoned_counters());
         let t = Instant::now();
         let id = core.parcels.add_built_site(record, saved);
         book_add.push(ms(t));
+        let placed = window(core.parcels.zoned_counters());
         pf1.split(&core.parcels, &polygon, pb, &open_before, &entries_before);
         let t = Instant::now();
         placement.parcel_id = LandId::built(id);
@@ -1037,6 +1046,9 @@ fn parcel_placement_record_on_the_benchmark_city() {
         let t = Instant::now();
         assert!(core.parcels.release_built_of_building(id).is_some());
         book_release.push(ms(t));
+        let released = window(core.parcels.zoned_counters());
+        let moved = |a: [u64; 3], b: [u64; 3]| [0, 1, 2].map(|i| b[i] - a[i]);
+        pf5.push((covered, moved(before, placed), moved(placed, released)));
         let t = Instant::now();
         assert!(core.bulldoze_building(index));
         core.adopt_pending_cell_lots();
@@ -1062,6 +1074,23 @@ fn parcel_placement_record_on_the_benchmark_city() {
     );
     stats("book: built parcel released, blocks cut", &mut book_release);
     pf1.report();
+    // round PF5: the window counters (cells, shapes, overlays) the covered and the uncovered
+    // placements and releases moved, summed
+    let sum = |covered: bool, k: usize| {
+        (pf5.iter().filter(|e| e.0 == covered)).fold([0u64; 3], |s, e| {
+            let m = if k == 0 { e.1 } else { e.2 };
+            [s[0] + m[0], s[1] + m[1], s[2] + m[2]]
+        })
+    };
+    let covered = pf5.iter().filter(|e| e.0).count();
+    eprintln!(
+        "RECORD PF5 covered: {covered} of {} placements covered; the window counters (cells, shapes, overlays) moved by the covered placements {:?} and releases {:?}, by the uncovered placements {:?} and releases {:?}",
+        pf5.len(),
+        sum(true, 0),
+        sum(true, 1),
+        sum(false, 0),
+        sum(false, 1)
+    );
     // the tap on a cell-lot building far from paint: removed, then put back by undo (a cell
     // building's placement by its other path), each adoption timed with the land counters
     let centre = (0..core.allocator.buildings.len())

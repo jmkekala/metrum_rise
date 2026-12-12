@@ -15380,7 +15380,13 @@ length.
    the last edge's shape produced through the corner up to the next street's curb (the claim's
    shape of 20.3 step 2.3). A road end in open land gives no land round its cap (decision 4 of
    3.14). Keep empty and erase give no land. Every built parcel and taken land of open land is
-   zoned land with its own polygon, so a building always lies in a block.
+   zoned land with its own polygon, so a building always lies in a block. *Amended by rule
+   PF1-b (the user, 2026-12-12; "As built: round PF5"):* a built parcel or taken land lays its
+   own polygon only where the shapes the zoned curb lays do not cover it. Cover is one integer
+   overlay: the polygon less the laid shapes that meet it (their boxes meet its box and they
+   share a point with it) leaves no piece whose mean width (twice its area over its perimeter)
+   passes 2 mm. A covered polygon is no input of rules 5, 6 and 7, so adding or releasing it
+   changes no block; it lies in the zoned curb's land.
 5. *Less road land.* The union of 4 less the road land of the cells it touches, by the integer
    overlay with the settings the block maker pins, with the seam of 3.5.
 6. *The connected parts are the zoned blocks.* A part that has no zoned curb and no built parcel
@@ -18440,6 +18446,160 @@ up to 28 cells hold a handful, the city's a building's window most of its 27.
 the difference, a line with no street edge of open curb within `T` (round PF2's own test) needs
 no `sides_near`, which is exact by the same proof. What a running game pays (no tool). Rule PF1-b (the
 user's decision), fixes 5 and 6.
+
+**As built: round PF5 (2026-12-12).** Rule PF1-b, the user's decision of 2026-12-12 ("we do as
+recommend"): a built parcel or taken land that the zoned curb's shapes cover lays no shape of its
+own, so a building placed or released on zoned land changes no block and its step in the book is
+local. Rule 4's text above carries the amendment. No other rule of the maker changed; no save
+table, column or `SAVE_VERSION` changed.
+
+*The rule, exactly.* For a built polygon `P` (a built parcel or one polygon of taken land):
+
+- *The shapes read*: the shapes of rule 4 laid by zoned curb (never another built polygon) whose
+  boxes meet `P`'s box and that share a point with `P` (`polygons_meet`, exact integer tests).
+  Every such shape is laid by a curb edge within one world cell of `P`'s cells: a shape lies
+  within two aprons and the seam of its curb edge, under a cell.
+- *Covered*: `P` less the union of those shapes, by one integer overlay (`blocks/zoned/land.rs`,
+  `covers`), leaves no piece whose mean width, twice its area over its perimeter, passes
+  `COVER_TOLERANCE_MM` = 2 mm. The tolerance is 20.4's: a free parcel's corners are rounded
+  points within 2 mm of its block, so a parcel cut of the zoned land can leave the overlay's land
+  by that much (round PF1's Kuopio parcel at (-198.9, 2,015.7) m is such a polygon). A sliver
+  along an edge of width `w` reads `w`; a real piece of land outside the shapes (a 10 m square
+  reads 2,500 mm) does not pass.
+- A covered polygon is no input of rule 5 (`cell_land`), rule 6 (`holds_built`) or rule 7's
+  fall-back (`by_owner`, `by_cell`): `Ground::new` lays it as no shape and lists it in no built
+  land. An uncovered one is laid and read as before.
+
+*The proof that cover reads the same from nothing, in a window and in the book.*
+
+1. Cover is a function of `P` and of the shapes it reads, given to the overlay in ascending
+   index order; the overlay's output does not hang on the order of its inputs (3.14's order
+   test), so equal inputs give the same answer bit for bit.
+2. Those shapes are laid by curb edges within one cell of `P`'s cells. Rules 3 and 4 zone such an
+   edge as from every line when the lines listed within two cells of `P`'s cells are read (the
+   premise `Ground::new` states for the window's own cells). The window's ground now reads the
+   lines listed within two cells of the window **and of the cells of every built polygon it
+   reads** (`Inputs::of`), the book's test (`BlockStore::built_covered`) the lines within two of
+   `P`'s cells, and from nothing reads every line. So all three lay the same shapes near `P`.
+3. Hence a window, the book and the blocks from nothing agree on every polygon's cover, and a
+   covered polygon is no input of any rule in all three: adding or releasing it changes no zoned
+   block **by construction**. The book's step for it is the cover test and the entries under it
+   cut again with it as built land (`after_built`; `add_built_lot` installs its trial's cut and
+   runs no window). Those entries' cuts read every built polygon in their block, as from nothing.
+4. *A later edit that changes a standing polygon's cover.* Cover reads only shapes that share a
+   point with `P`; an edit changes only shapes that lie in its region `E'` (`G`'s sufficiency,
+   round U2a: shapes laid with the edit and not without it, or the other way). So a polygon whose
+   cover an edit can change meets `E'`. Step 1 of the window rule now adds the box of every built
+   polygon whose box meets a box of `E'` (`Region::of`; a superset of those that can flip, and
+   none for an edit of built land, which changes no laid shape). A polygon that flips is then a
+   changed shape inside `E'`, which is the amendment's premise, and the window equals the blocks
+   from nothing. The zoning tool's press bounds its copies by the same region
+   (`BlockStore::zoned_region` and `zoned_reach` take the built land) and copies the curb within
+   three cells of the built land's cells (`paint_mask/rest.rs`, `BUILT_READS_MM`), what step 2
+   reads round it.
+5. Where the overlay's input is out of its range, or no shape meets `P`, `P` is not covered: it
+   lays its shape as before (the city's taken land on closed blocks, which no zoned curb's shape
+   meets: one cell lookup each, no overlay).
+6. Tested: the debug suite's from-nothing checks after every edit (rounds U2a, U2b, U4c, PF2,
+   PF3 sequences unchanged and passing), and the tests below.
+
+*Point (b), decided by proof: can a covered polygon be all that holds a part with no zoned curb?*
+**Yes.** Two cases: (i) land across another road within the reach: a road drawn through the back
+of zoned lots leaves the houses behind it on land the front curb's shapes still cover, whose own
+curb (the new road's) is not zoned; (ii) a ring of such land round a smaller zoned part (two
+loop roads within 60 m, the inner one's outer curb zoned): rule 6 reads a polygon's smallest
+vertex against a part's outer ring only, so a building in the inner part holds the ring. With
+rule 6 reading covered polygons as before (PF1's reading), case (ii) makes a local step inexact
+for the first building of a part, and a dropped part is not stored, so no local test can see it:
+every first building of a block under the bound would need the window. **Decided: a covered
+polygon is no input of rule 6 either** (exact by construction, no window). What differs from
+before: a part with no zoned curb that only covered buildings held is no block. It has no zoned
+curb, so no line with a land use matches its curb and it has no entry and no free parcel (read
+from the code); the buildings on it stand in no open block (their release counts and
+`blocks_of_built` read none; `plot::border::frontage_of` runs at a placement, when the parcel is
+in its block). No record set holds such a part (item 5 below). For review.
+
+*A latent case found, not changed:* rule 6's outer-ring reading lets a polygon hold a part whose
+hole it lies in; a window whose cells do not reach that hole reads no such polygon and can make
+the ring otherwise than from nothing. Not seen on any set; only uncovered polygons can now be in
+it.
+
+*The lot at a landing on open land (the user's question of 2026-12-12).* Yes: a shop or a
+factory that grows on a free parcel much larger than it takes a lot cut of that parcel on
+frontage-drawn land just as on a filled block, and the rest comes back as free parcels. Houses,
+row houses, joined plots, authored sites and player placement take the whole parcel, as on
+filled blocks. Rule 1 of 20.28 goes by the building, not by how the parcel was drawn: the
+landing's plot (`landing_plot`) and `add_built_lot` read the book's entry whatever its block, so
+before this round the same lot was taken on open land and the window ran after it (read from the
+code; the test below ran on this round's code only). Now the lot path runs the window only when
+the lot is not covered. The rest is the entry's cut with the
+lot as built land (`trial_lot`), and with the lot covered the window keeps every block, so the
+installed entry is the entry from nothing (the debug check after each step). In the test's town
+(the frozen pack's kiosk, shops along the open town's main street) the kiosk's lot is 23.4 by
+60.5 m (1,412.8 m²) of a free parcel 57.0 m wide under the bound, the rest a free parcel 33.7 m
+wide (2,037.5 m²); over the bound the parcel is 62.5 m wide and the rest 39.1 m (2,368.3 m²); a
+second kiosk then lands on a lot of the same block, both lots released in either order give the
+free cut back bit for bit, and with the trial refused the kiosk takes the whole parcel.
+
+*The save.* The save format does not change: no table, column or `SAVE_VERSION`. Blocks and free
+cuts are made again at load from the lines, the roads and the built land, so a save of the branch
+before this round loads with this round's blocks: the few products of item 5 below (one drawn
+curb sliver) come back made by the new rule.
+
+*Tests* (new; the whole debug suite passes with no expectation edited):
+
+| Test | The cases | Result |
+| --- | --- | --- |
+| `book/open_tests.rs`, `covered_buildings_change_no_block_and_run_no_window` | Round PF1's census on the open town (a zoning of 1,300 m over the bound, parted at x = -512, 0 and 512 m; shops of 230 m across x = 0): every free parcel of every open entry built and released; a record on land no zoned curb lays; a standing shop parcel uncovered by an erase of its line and covered again by a stroke | Every free parcel covered; `zoned_counters` unmoved and the open blocks unchanged at every build and release; the record away is not covered and runs the window; from nothing after every step |
+| `parcel_slot/lot_open_tests.rs`, `a_kiosk_lands_on_a_lot_cut_of_a_free_parcel_of_open_land` | The open town with the frozen pack's stock: shops along 250 m of open land under the bound, and over the bound (1,300 m), industry beside; each released in both orders | The kiosk's built parcel is the plot's lot, one lot counted and none refused; the lot covered and no window run; the rest a free parcel of its block; a second landing on the block where a lot fits; released in either order the free cut is as before any landing; a refused trial takes the whole parcel; from nothing after each |
+| `parcel_slot/lot_open_tests.rs`, `a_seeded_sequence_with_buildings_lots_and_takes_keeps_the_book_from_nothing` | 200 seeded edits on the open town with the stock (houses over the bound parted at the cell lines, shops under it across x = 0): strokes of houses, shops and industry on both sides of the street, erases, undo and redo, side streets through the zoned land and its houses undone (takes and restores), houses and kiosks grown on free parcels (lots where one fits), buildings removed, records on land no zoned curb lays placed and released | The open entries and every entry equal the book from nothing after every edit; lots cut, buildings placed, released and restored, covered and uncovered built land both read |
+
+*Item 5: the five sets' products* (the U1 record, `zoned_blocks_record`, this round's test binary
+against round PF4's final record): `city`, `cut2`, `grid`, `kuopio` and `stall`: every block
+and every parcel byte-equal (the `*.jsonl` block records and the summaries), so every closed
+block hash for hash. One drawn product differs: `stall.kept`'s first chunk draws 29 curb lines
+in place of 30; the line gone is a curb sliver of 1 mm (two points 1 mm apart) that an
+uncovered reading of a built parcel laid at the overlay's edge, the case of round PF1's polygon
+not inside the overlay's land to the millimetre. Its polygons are equal. The record's own
+counts: `stall`'s window reads 237 shapes in place of 256 (the covered built parcels lay none),
+and a changed shape now reaches 128.4 m past its line's box (1 past `G`), still inside the edit's
+region (`U2A_REACH`): a built parcel whose cover the erase takes lays its own shape, and step 4's
+widening holds it.
+
+*Item 6: counts in place of timing* (this round's test binary, debug assertions on, so its
+milliseconds are no timing; counts only):
+
+| Record | Round PF4 | Round PF5 |
+| --- | --- | --- |
+| `PF1_CENSUS`: the window changed a block for a free parcel built (cut2, stall, kuopio, city every 20th) | 0 of 31, 0 of 30, 2 of 512, 11 of 54 | 0, 0, 0, 0; every parcel covered (31, 30, 512, 54) |
+| `PF1_BUILT`: a placing's window in the mean (cells, cells read, blocks made), city | 28, 42, 5 | 0, 0, 0; 12 of 12 covered; the book's window counters (cells, shapes, overlays) summed over the 12 placings and the 12 releases: 0, 0, 0 on every set |
+| `RECORD PF1` placement record on the benchmark city: the open blocks changed | 12 of 31 placements | 0 of 31; `RECORD PF5`: 31 of 31 covered, window counters moved by placings and releases 0, 0, 0 |
+
+*What the timed rows should show* (not timed in this round): a covered building's placing and
+release are the cover test (rules 3 and 4 on the polygon's cells and one overlay of the shapes
+meeting it) plus the cut of the entries under it, so the placement row on the benchmark city
+falls from the window's call (5.3 to 5.7 ms median at round PF4) to about the control's local
+step plus the cover test; the towns' `PF1_BUILT` placings fall to the entry's cut plus the cover
+test. A stroke or road edit whose region meets built land grows by those polygons' boxes, and the
+ground of a window with built land reads lines within two cells of that land's cells, so
+`PF1_DRAG` and the stroke rows on built-up fringes may rise a little; a press copies the curb
+within three cells of each built polygon it reads.
+
+*Checks* (fresh, on the final tree): the whole debug lib suite (`cargo test --lib`): 4,345
+passed, 0 failed; no expectation moved. A first draft grew the press's copy by three cells round
+the window as well as round the built land, and round U4c's count bar
+(`the_press_beside_a_zoning_over_the_bound_follows_neither_its_length_nor_the_background`, 22 by
+21 cells over the bound) caught it at 22 by 23; the copy now grows by three cells round each
+built polygon only, and the bar holds unedited. `cargo check --all-targets` clean; clippy's
+warning set equal to the base; `cargo doc` with no `missing_docs`. Godot, headless in throwaway
+profiles (`parcel_draw_test` in gamescope's headless backend): `paint_tool`,
+`parcel_paint_palette`, `parcel_paint_rest`, `parcel_zoning_face`, `zoning_cells_tool`,
+`parcel_paint_notice`, `parcel_draw_test`, `growth_meter`, `yard_props` pass with no script
+error. The record lines `PF1_CENSUS`, `PF1_BUILT` and the placement record print the covered
+counts and the book's window counters (`RECORD PF5`).
+
+*Open:* point (b)'s decision for review; the latent outer-ring case above; the cover test is
+run again at release (no saved state), which the timed rows should weigh.
 
 ## 21. Generated plots (`PARCEL-13`)
 

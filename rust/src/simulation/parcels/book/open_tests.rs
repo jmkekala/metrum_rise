@@ -335,3 +335,78 @@ fn every_free_parcel_built_and_released_keeps_the_book_from_nothing() {
     assert!(cells.iter().zip(&grown).all(|(c, g)| c <= g), "{cells:?} {grown:?}");
     assert_eq!((sum(&cells), sum(&grown), cells.len()), (1620, 2742, 63), "window cells");
 }
+
+/// Round PF5, rule PF1-b (`docs/parcels.md` section 20.32, "As built: round PF5"): a built parcel
+/// the zoned curb's shapes cover lays no shape, so building and releasing it changes no zoned
+/// block and runs no window. Round PF1's census on the open town (a zoning over the bound parted
+/// at the cell lines, one under it across the line x = 0): every free parcel of every open entry
+/// built and released, each covered, the window counters unmoved and the book from nothing after
+/// each; a record on land no zoned curb lays is not covered and runs the window; a standing built
+/// parcel uncovered by an erase of its line lays its shape and is covered again by a stroke, the
+/// book from nothing after each.
+#[test]
+fn covered_buildings_change_no_block_and_run_no_window() {
+    let mut core = open_town();
+    zone_over_the_bound(&mut core, LineValue::Land(LandUse::ResidentialLow));
+    let shops = LineValue::Land(LandUse::CommercialLow);
+    assert!(zone(&mut core, shops, (-150.0, NORTH_Z), (80.0, NORTH_Z)));
+    check(&mut core, "zoned");
+    let parcels = open_free_parcels(&mut core);
+    let mut covered = 0;
+    for (n, (polygon, land_use)) in parcels.iter().enumerate() {
+        let book = &mut core.parcels;
+        assert!(book.store().built_covered(book.lines(), polygon), "parcel {n} covered");
+        let open = book.open_blocks().zoned();
+        let counters = book.zoned_counters();
+        let build_generation = book.built().releases(0);
+        let id = book.add_built(BuiltRecord {
+            polygon: polygon.clone(),
+            land_use: *land_use,
+            build_generation,
+        });
+        assert_eq!(book.zoned_counters(), counters, "parcel {n} built: no window");
+        assert!(book.open_blocks().zoned() == open, "parcel {n} built: no block changes");
+        check(&mut core, &format!("parcel {n} built"));
+        assert!(core.parcels.release_built(id).is_some());
+        assert_eq!(core.parcels.zoned_counters(), counters, "parcel {n} released: no window");
+        check(&mut core, &format!("parcel {n} released"));
+        covered += 1;
+    }
+    assert!(covered > 40, "{covered} parcels");
+
+    // land no zoned curb lays: not covered, its shape laid, the window run
+    let away = vec![[300_000, 400_000], [320_000, 400_000], [320_000, 420_000], [300_000, 420_000]];
+    let book = &mut core.parcels;
+    assert!(!book.store().built_covered(book.lines(), &away));
+    let cells = book.zoned_counters().window_cells;
+    let id = book.add_built(BuiltRecord {
+        polygon: away,
+        land_use: LandUse::ResidentialLow,
+        build_generation: 0,
+    });
+    assert!(core.parcels.zoned_counters().window_cells > cells, "the window ran");
+    check(&mut core, "away built");
+    assert!(core.parcels.release_built(id).is_some());
+    check(&mut core, "away released");
+
+    // a standing built parcel on the shops' land, its line erased and painted again
+    let (polygon, land_use) = (parcels.iter())
+        .find(|(_, u)| *u == LandUse::CommercialLow)
+        .cloned()
+        .expect("a shop parcel");
+    let build_generation = core.parcels.built().releases(0);
+    core.parcels.add_built(BuiltRecord {
+        polygon: polygon.clone(),
+        land_use,
+        build_generation,
+    });
+    check(&mut core, "a shop built");
+    assert!(zone(&mut core, LineValue::Erase, (-160.0, NORTH_Z), (90.0, NORTH_Z)));
+    check(&mut core, "its line erased");
+    let book = &core.parcels;
+    assert!(!book.store().built_covered(book.lines(), &polygon), "uncovered by the erase");
+    assert!(zone(&mut core, shops, (-150.0, NORTH_Z), (80.0, NORTH_Z)));
+    check(&mut core, "painted again");
+    let book = &core.parcels;
+    assert!(book.store().built_covered(book.lines(), &polygon), "covered again");
+}
