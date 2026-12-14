@@ -911,7 +911,8 @@ Preserve painted cells and buildings, align new empty grids where possible, and 
 seam where existing frames are incompatible. This exception is intentional; do not move existing
 roads, paint or buildings to hide it. Compatible orthogonal joins must still share one lattice.
 
-**Road placement assistance:** the road options panel offers `Snap to zoning grid` for straight
+**Road placement assistance** (the `Snap to zoning grid` control went in `PARCEL-12` round p12-X2;
+Rust's option stays off): the road options panel offered `Snap to zoning grid` for straight
 roads. The checkbox is the only snapping control; the Shift shortcut is removed. Connections
 to existing roads remain enabled. Spline mode disables the checkbox without forgetting its setting.
 
