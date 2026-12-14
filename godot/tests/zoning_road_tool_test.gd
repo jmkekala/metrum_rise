@@ -1,57 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Tests native both-side zoning and the tool's hover cache, option changes and immediate clicks.
-## Reuses the native road fixture helpers; controlled cursor responses exercise input transitions.
+## Tests native both-side zoning (the road fill, terrain consistency, manual groups) through the
+## bridge. Reuses the native road fixture helpers.
 extends "res://tests/road_junction_preview_test.gd"
 
-class SimulationStub extends Node3D:
-	var hit := Vector3.ZERO
-	var edge := 4
-	var revision := 0
-	var previews := 0
-	var commits: Array = []
-	var single_commits := 0
-	var drag_commits := 0
-	var reject := false
-	var payload := {
-		"parcel_count": 1,
-		"corners": PackedVector3Array([Vector3(-10, 0, -6), Vector3(10, 0, -6), Vector3(10, 0, -26), Vector3(-10, 0, -26)]),
-		"color": Color.GREEN,
-	}
-	func get_zone_profiles() -> Array:
-		return [{"runtime_id": 1}, {"runtime_id": 2}]
-	func get_zoning_site_dependencies() -> PackedInt64Array:
-		return PackedInt64Array([revision])
-	func intersect_world_surface(_origin: Vector3, _direction: Vector3, _wait := false) -> Vector3:
-		return hit
-	func hover_world_surface(_origin: Vector3, _direction: Vector3) -> Vector3:
-		return hit
-	func get_zoning_road_at(_x: float, _z: float) -> int:
-		return edge
-	func get_zoning_road_preview_packed(_edge: int, _profile: int, _width: int, _depth: int, _gap: float) -> Dictionary:
-		previews += 1
-		return {"reason": "blocked"} if reject else payload
-	func apply_zoning_road_at(x: float, z: float, profile: int, width: int, depth: int, gap: float) -> bool:
-		commits.append([x, z, profile, width, depth, gap])
-		return not reject
-	func get_zoning_parcel_profile_runtime_id_at(_x: float, _z: float) -> int:
-		return -1
-	func get_zoning_parcel_preview(_x: float, _z: float, _profile: int, _width: int, _depth: int) -> Dictionary:
-		return {}
-	func apply_zoning_parcel_at(_x: float, _z: float, _profile: int, _width: int, _depth: int) -> bool:
-		single_commits += 1
-		return true
-	func apply_zoning_parcel_drag(_sx: float, _sz: float, _ex: float, _ez: float, _profile: int, _width: int, _depth: int, _gap: float) -> bool:
-		drag_commits += 1
-		return true
-
-class OverlayStub extends Node3D:
-	var refreshes := 0
-	func mark_zone_dirty() -> void:
-		refreshes += 1
-
 func _run() -> void:
-	_test_tool()
 	simulation = SimulationNode.new()
 	root.add_child(simulation)
 	await _test_native()
@@ -61,73 +14,6 @@ func _run() -> void:
 	if _failures == 0:
 		print("zoning_road_tool_test: PASS")
 	quit(0 if _failures == 0 else 1)
-
-func _test_tool() -> void:
-	var scene := Node3D.new()
-	root.add_child(scene)
-	var sim := SimulationStub.new()
-	sim.name = "SimulationNode"
-	scene.add_child(sim)
-	var overlay := OverlayStub.new()
-	overlay.name = "ZoningOverlay"
-	scene.add_child(overlay)
-	var camera := Camera3D.new()
-	scene.add_child(camera)
-	camera.position = Vector3(0, 100, 100)
-	camera.look_at(Vector3.ZERO)
-	camera.current = true
-	var tool := ZoningToolScript.new()
-	scene.add_child(tool)
-	tool.set_cell_workflow(false)
-	tool.active = true
-	tool._process(0.0)
-	_expect(tool.preview_mesh.visible and sim.previews == 1, "Road hover renders Rust geometry")
-	var mesh: Mesh = tool.preview_mesh.mesh
-	sim.hit.x = 40.0
-	tool._process(0.0)
-	_expect(tool.preview_mesh.mesh == mesh and sim.previews == 1, "Moving along one road reuses its preview")
-	tool.select_profile(2)
-	tool.set_parcel_options(3, 4, 5.0)
-	tool._process(0.0)
-	_expect(sim.previews == 2, "Changing selected options rebuilds the road preview")
-	sim.revision += 1
-	tool._process(0.0)
-	_expect(sim.previews == 3, "Stationary previews refresh on dependency changes")
-	sim.edge = 5
-	tool._process(0.0)
-	_expect(sim.previews == 4, "A different road rebuilds even without pointer movement")
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	tool._unhandled_input(press)
-	_expect(sim.commits == [[40.0, 0.0, 2, 3, 4, 5.0]], "Press commits once with the selected zoning options")
-	_expect(not tool.dragging and overlay.refreshes == 1, "Road press ends the gesture and refreshes the overlay")
-	press.pressed = false
-	tool._unhandled_input(press)
-	_expect(sim.commits.size() == 1 and sim.single_commits == 0, "Release cannot commit a second parcel")
-	sim.reject = true
-	tool._process(0.0)
-	_expect(not tool.preview_mesh.visible, "Blocked roads clear prior geometry")
-	press.pressed = true
-	tool._unhandled_input(press)
-	_expect(overlay.refreshes == 1 and not tool.dragging, "Rejected road clicks cannot fall through to single placement")
-	sim.edge = -1
-	tool._process(0.0)
-	_expect(not tool.preview_mesh.visible, "Leaving a road cannot retain its lots")
-	tool._unhandled_input(press)
-	press.pressed = false
-	tool._unhandled_input(press)
-	_expect(sim.single_commits == 1, "Off-road clicks preserve single parcel placement")
-	press.pressed = true
-	tool._unhandled_input(press)
-	sim.hit.x += 20.0
-	press.pressed = false
-	tool._unhandled_input(press)
-	_expect(sim.drag_commits == 1, "Off-road drags preserve parcel runs")
-	tool.active = false
-	tool._process(0.0)
-	_expect(not tool.preview_mesh.visible, "Deactivating the tool clears the preview")
-	scene.free()
 
 func _test_native() -> void:
 	_expect(simulation.create_blank_world(512.0, 512.0, 8.0, 0.0), "Zoning fixture must load")

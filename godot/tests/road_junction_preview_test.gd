@@ -44,7 +44,6 @@ const GRADED_FIELDS := ["level", "step", "samples_x", "samples_z", "graded", "se
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
 const TerrainScript := preload("res://scripts/renderers/terrain.gd")
-const ZoningToolScript := preload("res://scripts/tools/zoning_tool.gd")
 const RoadToolHudScript := preload("res://scripts/ui/road_tool_hud.gd")
 const LAYERS: Array[String] = ["skirt", "curb", "raised_step", "sidewalk", "road", "marking", "concrete", "lining", "median_grass"]
 var _failures := 0
@@ -122,9 +121,6 @@ func _test_zoning_buildability_feedback() -> void:
 	_expect(colors.size() == int(drag.get("parcel_count", 0)), "every drag parcel needs its feasibility color")
 	for color in colors:
 		_expect(color.r > color.g, "rejected zoning must be red")
-	var tool := ZoningToolScript.new()
-	_expect(tool._build_packed_parcels_mesh(drag, true) != null, "zoning tool must render rejected parcels")
-	tool.free()
 	_expect(simulation.get_zoning_parcel_preview(0.0, 16.0, 3, 2, 2).get("valid", false), "high-density preview remains valid without assets")
 	_expect(simulation.apply_zoning_parcel_at(0.0, 16.0, 3, 2, 2), "single high-density parcel commits without assets")
 	_expect(simulation.get_zoning_parcel_profile_runtime_id_at(0.0, 16.0) == 3, "single placement retains its density")

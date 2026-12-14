@@ -40,9 +40,8 @@
 ## there stays empty) and the next move `hover_changed(null)`. One one-shot timer, restarted by
 ## each move.
 ##
-## The Zoning palette's paint tile runs it (round X0, `docs/parcels.md` 19.18): the input manager
-## makes it, with the zoned-land overlay and the parcel outlines, and runs it as the Zoning tool.
-## The debug console's `paint` command is a second way in (`toggle`).
+## It is the Zoning tool (round X0, `docs/parcels.md` 19.18; the only one since `PARCEL-12`): the
+## input manager makes it, with the parcel outlines, and runs it when Zoning opens.
 ##
 ## Rust methods called: paint_begin(), paint_move(), paint_commit(), paint_cancel(),
 ## paint_preview(), paint_hover(), paint_hover_clear(), paint_hover_preview_end(),
@@ -361,13 +360,3 @@ func _mouse_world_pos(click := false) -> Variant:
 	if hit == null or hit is bool:
 		return hit
 	return Vector2(hit.x, hit.z)
-
-## The debug console's `paint`: opens Zoning with the zoning tool in `scene`'s palette, or gives
-## Zoning back to its cell tool when the zoning tool runs; returns what it did.
-static func toggle(scene: Node) -> String:
-	var ui: Node = scene.get_node_or_null("MainUI") if scene != null else null
-	if ui == null or not ui.has_method("toggle_land_paint"):
-		return "Zoning by street needs a running game."
-	if not ui.toggle_land_paint():
-		return "Zoning by street off: Zoning's cell tool again."
-	return "Zoning by street on: choose a land use, press by a street and drag along it. Escape or right-click cancels; Ctrl+Z undoes."

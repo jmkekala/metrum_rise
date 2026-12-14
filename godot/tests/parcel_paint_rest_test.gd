@@ -217,7 +217,6 @@ func _arrays(mesh: Mesh) -> Array:
 func _test_rest_preview() -> void:
 	await _key(KEY_Z)
 	_view = _ui.zoning_combined_hbox
-	await _click(_view.paint_button)
 	_expect(_input.is_land_paint() and _tool.active and _outlines.shown, "the zoning tool runs, its outlines shown")
 	# block NE (x 0 to 120, z -100 to 0) and block SW zoned with houses by Block clicks
 	await _click(_view.paint_controls._controls.button(1))

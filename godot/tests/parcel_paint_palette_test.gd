@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The zoning tool in the game scene (`PARCEL-09`, rounds X0 and F3, `docs/parcels.md` 19.18 and
-## 20.6), by events through the input routing on a town of four blocks: Z opens Zoning with the
-## cell tool; a click on the palette's paint tile runs the zoning tool in its place, with the
-## parcels' drawing shown (round V1: their fills and outlines; the texel tint and its overlay are
-## gone, so the zoning is read from the parcels' chunk revisions); tiles of its controls pick the control and the
-## value; a drag along a street side (its parcels previewed in the outlines while the button is
-## held, cleared at the release), a Block click and a second drag zone through the bridge; Ctrl+Z
-## takes the last drag back and Ctrl+Shift+Z zones it again; R in the middle of a drag cancels it,
-## ends the zoning tool and hides both drawings; then Zoning's cell tool fills cells as before; the
-## debug console's `paint` opens the zoning tool and gives Zoning back to the cell tool. Idle
-## frames with the tool not chosen, and with it chosen and the pointer still, ask, fetch, cut and
-## upload nothing. Headless.
+## 20.6; `PARCEL-12`, round p12-X1: the paint is the only Zoning tool), by events through the input
+## routing on a town of four blocks: Z opens Zoning with the paint, the parcels' drawing shown
+## (round V1: their fills and outlines; the texel tint and its overlay are gone, so the zoning is
+## read from the parcels' chunk revisions) and the cells' overlay not asked for; tiles of its
+## controls pick the control and the value; a drag along a street side (its parcels previewed in
+## the outlines while the button is held, cleared at the release), a Block click and a second drag
+## zone through the bridge; Ctrl+Z takes the last drag back and Ctrl+Shift+Z zones it again; R in
+## the middle of a drag cancels it, ends the zoning tool and hides the drawing; the number keys 1
+## and 2 choose Street and Block, with the palette open and shut. Idle frames with the tool not
+## chosen, and with it chosen and the pointer still, ask, fetch, cut and upload nothing. Headless.
 extends SceneTree
 
 const TIMEOUT_MS := 30000
@@ -81,8 +80,7 @@ func _run() -> void:
 	await _test_idle_unchosen()
 	await _test_paint()
 	await _test_cancel_on_tool_change()
-	await _test_cells_after()
-	_test_console()
+	await _test_number_keys()
 	_finish()
 
 func _finish() -> void:
@@ -225,31 +223,24 @@ func _counters() -> Array:
 
 # --- The steps ---
 
-# X0-5: with the paint tool not chosen the drawings ask, fetch and upload nothing, also while
-# Zoning's cell tool runs (cells and paint are never drawn together).
+# X0-5: with the paint tool not chosen the drawings ask, fetch and upload nothing.
 func _test_idle_unchosen() -> void:
 	var before := _counters()
 	await _frames(30)
 	_expect(_counters() == before and before == [0, 0, 0], "idle without the paint tool: nothing asked or uploaded: %s then %s" % [before, _counters()])
 	_expect(not _outlines.shown and not _tool.active, "the paint tool and its drawing start off")
-	await _key(KEY_Z)
-	_expect(_input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and _ui.zoning_combined_hbox.visible, "Z opens Zoning with the cell tool")
-	_expect(not _input.is_land_paint() and not _outlines.shown, "the cell tool shows no parcels")
-	await _frames(30)
-	_expect(_counters() == before, "the cell tool's frames ask the paint's drawings nothing: %s" % [_counters()])
-	_expect(not _tool.is_processing() and not _tool.is_physics_processing(), "the paint tool has no frame work")
 	# Bars X1-3 and F3-6: no drag preview is cut or drawn with the zoning tool not chosen.
 	_expect(_outlines.preview_shows == 0 and _outlines.preview_uploads == 0 and _simulation.get_zone_previews() == 0, "no drag preview without the zoning tool: %d, %d, %d" % [_outlines.preview_shows, _outlines.preview_uploads, _simulation.get_zone_previews()])
 
 func _test_paint() -> void:
 	var view: Node = _ui.zoning_combined_hbox
-	_expect(view.paint_button.is_visible_in_tree() and not view.paint_controls.is_visible_in_tree(), "the paint tile shows beside the cell tools, its controls hidden")
-	await _click(view.paint_button)
-	_expect(_input.is_land_paint() and _input.current_tool == _input.Tool.ZONING, "the paint tile runs the paint tool as the Zoning tool")
-	# The cells' overlay fades out over a few frames; it is no longer asked for.
-	_expect(_tool.active and not _input.zoning_tool.active and _input.zoning_overlay._tool_active_target == 0.0, "the paint tool replaces the cell tool and the cells' overlay")
+	_expect(not view.visible and not _input.is_land_paint(), "the Zoning palette starts closed")
+	await _key(KEY_Z)
+	_expect(_input.current_tool == _input.Tool.ZONING and _input.is_land_paint() and _ui.zoning_combined_hbox.visible, "Z opens Zoning with the paint tool")
+	# The cells' overlay is no longer asked for.
+	_expect(_tool.active and _input.zoning_overlay._tool_active_target == 0.0, "the paint tool is the Zoning tool and the cells' overlay stays off")
 	_expect(_outlines.shown, "the parcels' drawing is shown")
-	_expect(view.paint_button.button_pressed and view.paint_controls.is_visible_in_tree() and not view.cell_controls.is_visible_in_tree(), "the tile is marked, its controls replace the cell controls")
+	_expect(view.paint_controls.is_visible_in_tree() and view.paint_controls.number_tiles().size() == 2, "the palette shows the paint's controls and nothing else")
 	await _frames(3)
 	_expect(not _outlines._ring.is_empty(), "the parcels' drawing follows the zoning ring")
 	var unpainted := await _paint_states()
@@ -310,7 +301,7 @@ func _test_cancel_on_tool_change() -> void:
 	_expect(_input.current_tool == _input.Tool.ROAD and not _input.is_land_paint(), "R picks the road tool and ends the zoning tool")
 	_expect(not _tool.active and _tool.preview.is_empty() and _outlines.preview_chunks().is_empty(), "the drag is cancelled and its preview cleared")
 	_expect(not _outlines.shown, "the parcels' drawing is hidden")
-	_expect(not view.paint_button.button_pressed and not view.paint_controls.visible and view.cell_controls.get_parent().visible, "the tile is unmarked, the cell controls back")
+	_expect(not view.visible, "the palette closes with the tool")
 	_button(_screen(Vector2(-30, 7)), false)
 	await _frames(2)
 	_expect(_committed.size() == commits and await _paint_states() == before, "the release after it writes nothing")
@@ -321,46 +312,22 @@ func _test_cancel_on_tool_change() -> void:
 	await _key(KEY_ESCAPE)
 	_expect(_input.current_tool == _input.Tool.NONE, "Esc ends the road tool")
 
-# X0-2: Zoning's cell tool, by Z and its tiles, fills cells as before.
-func _test_cells_after() -> void:
+# The number keys of Zoning (decision 5 of `PARCEL-12`): 1 Street, 2 Block, with the palette open
+# and, as the global bindings, with it shut; 3 chooses nothing; the value stays as it was.
+func _test_number_keys() -> void:
 	var view: Node = _ui.zoning_combined_hbox
-	if view.visible:
-		await _key(KEY_ESCAPE)
 	await _key(KEY_Z)
-	_expect(_input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _input.is_land_paint(), "Z gives Zoning's cell tool, not the paint")
-	_expect(not _outlines.shown and _input.zoning_overlay.is_overlay_requested(), "the cells' overlay is requested, the parcels' drawing is not")
+	_expect(_input.is_land_paint() and view.visible, "Z opens Zoning with the paint tool")
+	var value: int = _tool.value
+	await _key(KEY_2)
+	_expect(_tool.control == 1 and _tool.value == value, "2 chooses Block with the palette open")
 	await _key(KEY_1)
-	var profile: int = _input.zoning_tool.current_profile_runtime_id
-	_expect(profile != 0, "1 picks a residential profile")
-	await _click(view.cell_controls._shape.button(2))
-	_expect(_input.zoning_tool.cell_shape == 2, "the Fill tile picks the cell fill")
-	var point := Vector2(-60, 60)
-	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
-	var ready := false
-	while Time.get_ticks_msec() < deadline and not ready:
-		ready = bool(_simulation.get_zoning_cells_preview_packed(2, PackedVector2Array([point]), 20.0, profile).get("valid", false))
-		await process_frame
-	_expect(ready, "the block's cells are generated")
-	var paint := await _paint_states()
-	var cells: PackedInt64Array = _simulation.get_zoning_cell_dependencies()
-	await _drag([point])
-	var changed := false
-	deadline = Time.get_ticks_msec() + TIMEOUT_MS
-	while Time.get_ticks_msec() < deadline and not changed:
-		var now: PackedInt64Array = _simulation.get_zoning_cell_dependencies()
-		for index in range(mini(now.size(), cells.size())):
-			# Index 8 is the rebuildable cache epoch, as the cell tool reads it.
-			if index != 8 and now[index] != cells[index]:
-				changed = true
-		await process_frame
-	_expect(changed, "the cell fill commits")
-	_expect(await _paint_states() == paint, "the cell fill leaves the paint as it was")
-	_expect(not _outlines.shown, "the parcels are still not drawn")
-
-# The debug console's `paint`: a second way in, through the palette.
-func _test_console() -> void:
-	var paint := load("res://scripts/tools/paint_tool.gd")
-	paint.toggle(_main)
-	_expect(_input.is_land_paint() and _tool.active and _outlines.shown and _ui.zoning_combined_hbox.visible, "the console's paint runs the paint tool in the Zoning palette")
-	paint.toggle(_main)
-	_expect(not _input.is_land_paint() and _input.current_tool == _input.Tool.ZONING and _input.zoning_tool.active and not _outlines.shown, "paint again gives Zoning back to the cell tool")
+	_expect(_tool.control == 0, "1 chooses Street")
+	await _key(KEY_3)
+	_expect(_tool.control == 0 and _tool.value == value, "3 chooses nothing")
+	await _key(KEY_ESCAPE)
+	_expect(_input.current_tool == _input.Tool.NONE and not _tool.active, "Esc ends the zoning tool")
+	await _key(KEY_ESCAPE)
+	_expect(not view.visible, "a second Esc closes the palette")
+	await _key(KEY_2)
+	_expect(_input.is_land_paint() and _tool.control == 1, "2 with the palette shut opens Zoning on Block")

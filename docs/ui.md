@@ -985,7 +985,7 @@ godot/
       road_tool.gd
       select_tool.gd
       network_tool.gd
-      zoning_tool.gd
+      paint_tool.gd
     renderers/                    Thin render bridges — read Rust state, update meshes
       network_renderer.gd
       buildings.gd

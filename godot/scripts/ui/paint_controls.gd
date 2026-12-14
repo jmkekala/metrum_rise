@@ -6,7 +6,8 @@
 ## tooltip (`paint_control_tiles`, `paint_values`), and one status line. A land use without stock
 ## is greyed (its tooltip says so) and stays zonable. Every change goes to the zoning tool, which
 ## cancels a drag in progress; the tool keeps the chosen control and value, so they survive
-## leaving and entering the tool.
+## leaving and entering the tool. These are the Zoning palette's only controls (`PARCEL-12`, round
+## p12-X1): the palette holds nothing else.
 ##
 ## The status line shows Rust's words as they come: the hover's (the parcel under the pointer and
 ## its land use, or why a press there takes nothing), the drag's (the value, the stretch's length,
@@ -18,7 +19,7 @@
 ## building of its land use takes it (worded in Rust; nothing for a parcel that can be built), and
 ## clears when the pointer moves on.
 ##
-## Rust methods called: paint_values(), paint_control_tiles(), paint_tool_tile(), paint_refusal_at()
+## Rust methods called: paint_values(), paint_control_tiles(), paint_refusal_at()
 extends HBoxContainer
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -29,8 +30,6 @@ const NO_STOCK_INK := Color(0.42, 0.42, 0.42)
 const STATUS_WIDTH := 360
 
 var paint_tool: Node3D
-## The zoning tool's own tile in the palette, named and explained by Rust.
-var tile: Button
 var _controls: IconChoice
 var _values: IconChoice
 # The value code of each value tile, in Rust's order.
@@ -45,10 +44,6 @@ var reason_queries := 0
 func _ready() -> void:
 	alignment = BoxContainer.ALIGNMENT_CENTER
 	add_theme_constant_override("separation", 6)
-	if tile != null:
-		var words: Dictionary = paint_tool.simulation_node.paint_tool_tile()
-		tile.text = str(words["name"])
-		tile.tooltip_text = str(words["tooltip"])
 	_controls = IconChoice.new()
 	for tile in paint_tool.simulation_node.paint_control_tiles():
 		_controls.add_item(str(tile["icon"]), str(tile["name"]), str(tile["tooltip"]))
@@ -112,6 +107,15 @@ func value_codes() -> Array[int]:
 ## The control tile of control code `code` (0 Street, 1 Block).
 func control_tile(code: int) -> Button:
 	return _controls.button(code)
+
+## The control tiles, Street then Block: the number keys 1 and 2 of Zoning press them. Empty
+## until the controls are built.
+func number_tiles() -> Array[Button]:
+	var tiles: Array[Button] = []
+	if _controls != null:
+		tiles.append(_controls.button(0))
+		tiles.append(_controls.button(1))
+	return tiles
 
 ## Chooses control `control_code` and value `value_code` as their tiles do (the stills' pointer
 ## views, `docs/agent_tools.md` "Stills"); a value the tool does not offer is left as it is.
