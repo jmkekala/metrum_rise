@@ -410,3 +410,202 @@ fn covered_buildings_change_no_block_and_run_no_window() {
     let book = &core.parcels;
     assert!(book.store().built_covered(book.lines(), &polygon), "covered again");
 }
+
+
+// Round PA44b's fixture (`PARCEL-44`): a closed square block of 200 m turned 0.5 rad, centred at
+// (-200, -300) m, and a street 40 m outside its south side, parallel to it and not joined to it,
+// zoned with houses on its side facing the block for 80 m. The zoned shapes reach across the
+// block's road into the block; the zoning's end line crosses it at an angle. Returns the core
+// and the map from the block's frame (along the side, across it) to the world in metres.
+fn closed_block_beside_zoning() -> (SimCore, impl Fn(f32, f32) -> (f32, f32)) {
+    let mut core = SimCore {
+        treasury: CityTreasury::new(1.0e9),
+        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    let (c, t) = ((-200.0f32, -300.0f32), 0.5f32);
+    let (u, v) = ((t.cos(), t.sin()), (-t.sin(), t.cos()));
+    let at = move |s: f32, w: f32| (c.0 + s * u.0 + w * v.0, c.1 + s * u.1 + w * v.1);
+    let corners = [at(-100.0, -100.0), at(100.0, -100.0), at(100.0, 100.0), at(-100.0, 100.0)];
+    for i in 0..4 {
+        commit(&mut core, corners[i], corners[(i + 1) % 4]);
+    }
+    commit(&mut core, at(-80.0, -140.0), at(80.0, -140.0));
+    core.adopt_pending_cell_lots();
+    let houses = LineValue::Land(LandUse::ResidentialLow);
+    assert!(zone(&mut core, houses, at(-50.0, -132.0), at(30.0, -132.0)));
+    check(&mut core, "zoned");
+    (core, at)
+}
+
+// An axis-aligned probe of 8.04 by 5.884 m about the point `(x, z)` m, world millimetres.
+fn probe((x, z): (f32, f32)) -> Vec<Point> {
+    let (x, z) = ((x * 1000.0) as i64, (z * 1000.0) as i64);
+    vec![[x - 4_123, z - 3_071], [x + 3_917, z - 3_071], [x + 3_917, z + 2_813], [x - 4_123, z + 2_813]]
+}
+
+// The open blocks from nothing (blocks, parted keys, defects) with the built land `built`.
+fn from_nothing(core: &SimCore, built: &[Vec<Point>]) -> ZonedBlocks {
+    let book = &core.parcels;
+    ZonedBlocks {
+        counters: Default::default(),
+        ..book.store().zoned_blocks(book.lines(), built)
+    }
+}
+
+// Built land `polygon` added, released and restored as a built parcel, then told and cleared as
+// taken land (id 0, owner 7), the book checked against the book from nothing after each step;
+// returns the window cells each step ran.
+fn built_steps(core: &mut SimCore, polygon: &[Point], name: &str) -> [u64; 5] {
+    let cells = |core: &SimCore| core.parcels.zoned_counters().window_cells;
+    let mut ran = [0; 5];
+    let before = cells(core);
+    let record = BuiltRecord {
+        polygon: polygon.to_vec(),
+        land_use: LandUse::ResidentialLow,
+        build_generation: 0,
+    };
+    let id = core.parcels.add_built(record);
+    ran[0] = cells(core) - before;
+    check(core, &format!("{name}: built"));
+    let before = cells(core);
+    let record = core.parcels.release_built(id).expect("standing");
+    ran[1] = cells(core) - before;
+    check(core, &format!("{name}: released"));
+    let before = cells(core);
+    core.parcels.restore_built(id, record, None, None);
+    ran[2] = cells(core) - before;
+    check(core, &format!("{name}: restored"));
+    assert!(core.parcels.release_built(id).is_some());
+    let before = cells(core);
+    core.parcels.set_taken_land(7, vec![polygon.to_vec()]);
+    ran[3] = cells(core) - before;
+    check(core, &format!("{name}: taken"));
+    let before = cells(core);
+    core.parcels.set_taken_land(7, Vec::new());
+    ran[4] = cells(core) - before;
+    check(core, &format!("{name}: taken land cleared"));
+    ran
+}
+
+/// Rule 4 as amended by the user on 2026-12-14 (round PA44b, `PARCEL-44`): built land inside
+/// closed blocks' land is no input of rules 5 to 7. Round PA44a's counterexample: of 120 probes
+/// near the zoning's end line in the closed block across the road, those inside the block give
+/// the open blocks from nothing they give without them (before the amendment 11 of them moved a
+/// corner by 1 mm); those that reach out of it onto its road may differ and stay inputs. In the
+/// book a probe inside runs no window when built, released, restored and told as taken land
+/// (id 0), and the book equals the book from nothing after each; one that reaches onto the road
+/// runs the window.
+#[test]
+fn built_land_inside_a_closed_block_is_no_input_of_the_zoned_land() {
+    let (mut core, at) = closed_block_beside_zoning();
+    let none = from_nothing(&core, &[]);
+    assert_eq!((none.blocks.len(), none.defects.len()), (1, 0), "the zoned block");
+    let (mut inside, mut outside, mut differ, mut covered) = (Vec::new(), Vec::new(), 0, 0);
+    for k in 0..40 {
+        let s = 20.0 + k as f32 * 0.537;
+        for w in [-92.0f32, -88.0, -84.0] {
+            let polygon = probe(at(s, w));
+            let book = &core.parcels;
+            // wholly within the zoned shapes: no input by rule PF1-b already
+            if book.store().built_covered(book.lines(), &polygon) {
+                covered += 1;
+                continue;
+            }
+            if book.store().built_in_closed_land(&polygon) {
+                assert_eq!(from_nothing(&core, std::slice::from_ref(&polygon)), none, "{s} {w}: inside");
+                inside.push(polygon);
+            } else {
+                differ += usize::from(from_nothing(&core, std::slice::from_ref(&polygon)) != none);
+                outside.push(polygon);
+            }
+        }
+    }
+    eprintln!(
+        "PA44b probes: {covered} covered, {} inside, {} outside, {differ} of them differ",
+        inside.len(),
+        outside.len()
+    );
+    assert!(inside.len() >= 11 && !outside.is_empty(), "{} inside", inside.len());
+    for (n, polygon) in inside.iter().enumerate().step_by(9) {
+        let ran = built_steps(&mut core, polygon, &format!("inside probe {n}"));
+        assert_eq!(ran, [0; 5], "inside probe {n}: no window");
+    }
+    let ran = built_steps(&mut core, &outside[0], "a probe onto the road");
+    assert!(ran.iter().all(|&c| c > 0), "a probe onto the road: the window runs {ran:?}");
+}
+
+/// Round PA44b's border cases: a triangle with one edge on an edge of the closed block's outline
+/// and its third vertex at the block's middle is inside (the polygon less the block's land leaves
+/// nothing); a rectangle from inside the block across its road onto the zoned open land is not,
+/// and its window runs. Both keep the book from nothing.
+#[test]
+fn built_land_on_a_closed_blocks_border_and_across_its_road() {
+    let (mut core, at) = closed_block_beside_zoning();
+    let blocks = core.parcels.store().road_blocks();
+    let closed = (blocks.blocks.iter())
+        .find(|b| b.land == crate::simulation::parcels::blocks::BlockLand::Closed)
+        .expect("the closed block");
+    let world: Vec<Point> = (closed.input.outline.iter())
+        .map(|q| [q[0] + closed.origin[0], q[1] + closed.origin[1]])
+        .collect();
+    let n = world.len() as i64;
+    let middle = [
+        world.iter().map(|p| p[0]).sum::<i64>() / n,
+        world.iter().map(|p| p[1]).sum::<i64>() / n,
+    ];
+    let triangle = vec![world[0], world[1], middle];
+    assert!(core.parcels.store().built_in_closed_land(&triangle), "on the border: inside");
+    assert_eq!(from_nothing(&core, std::slice::from_ref(&triangle)), from_nothing(&core, &[]));
+    assert_eq!(built_steps(&mut core, &triangle, "on the border"), [0; 5]);
+
+    // past the zoning's end (at 30 m along the side), so not covered by its shapes
+    let (a, b, c, d) = (at(40.0, -85.0), at(50.0, -85.0), at(50.0, -120.0), at(40.0, -120.0));
+    let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
+    let across = vec![mm(a), mm(d), mm(c), mm(b)];
+    assert!(!core.parcels.store().built_in_closed_land(&across), "across the road: not inside");
+    let ran = built_steps(&mut core, &across, "across the road");
+    assert!(ran.iter().all(|&c| c > 0), "across the road: the window runs {ran:?}");
+}
+
+/// Round PA44b, rule 6: a closed block in the hole of a part of zoned land with no zoned curb
+/// holds no part. A street zoned on its north side, a road 20 m north of it, and north of that
+/// road a small square loop (a closed block) that the zoned shapes reach round: the zoned land
+/// across the road is a ring round the loop with no zoned curb, dropped by rule 6. A building in
+/// the loop's block lies in that ring's hole; it is no input, and the blocks from nothing are the
+/// same with it.
+#[test]
+fn a_closed_block_in_a_parts_hole_holds_no_part() {
+    let mut core = SimCore {
+        treasury: CityTreasury::new(1.0e9),
+        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
+    };
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    commit(&mut core, (-400.0, -300.0), (-100.0, -300.0));
+    commit(&mut core, (-400.0, -280.0), (-100.0, -280.0));
+    let corners = [(-260.0, -266.0), (-240.0, -266.0), (-240.0, -246.0), (-260.0, -246.0)];
+    for i in 0..4 {
+        commit(&mut core, corners[i], corners[(i + 1) % 4]);
+    }
+    core.adopt_pending_cell_lots();
+    let houses = LineValue::Land(LandUse::ResidentialLow);
+    assert!(zone(&mut core, houses, (-330.0, -292.0), (-170.0, -292.0)));
+    check(&mut core, "zoned");
+    let closed = core.parcels.store().road_blocks();
+    let closed = (closed.blocks.iter())
+        .filter(|b| b.land == crate::simulation::parcels::blocks::BlockLand::Closed)
+        .count();
+    assert_eq!(closed, 1, "the loop's block");
+    let house = vec![[-252_000, -258_000], [-248_000, -258_000], [-248_000, -254_000], [-252_000, -254_000]];
+    assert!(core.parcels.store().built_in_closed_land(&house));
+    let book = &core.parcels;
+    let made = book.store().zoned_blocks(book.lines(), &[]);
+    eprintln!("PA44b hole: {} blocks, {} defects, {:?}", made.blocks.len(), made.defects.len(), made.counters);
+    // the land between the street and the road, and the ring round the loop, dropped
+    assert_eq!((made.blocks.len(), made.counters.dropped), (1, 1), "one block, the ring dropped");
+    let none = from_nothing(&core, &[]);
+    assert_eq!(from_nothing(&core, std::slice::from_ref(&house)), none);
+    assert_eq!(built_steps(&mut core, &house, "in the hole"), [0; 5]);
+}
