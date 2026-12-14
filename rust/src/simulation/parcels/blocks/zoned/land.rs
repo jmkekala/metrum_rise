@@ -12,7 +12,8 @@ use super::super::super::frontage::{
     FrontageLine, FrontageLines, LINE_TOLERANCE_MM, LineValue, edge_interval, resolve,
 };
 use super::super::super::geom::{
-    Place, len2, point_in_polygon, round_inward, round_len, segments_touch, sub, twice_area,
+    Place, cross_properly, dot, is_simple, len2, midpoint_in_polygon, on_segment, point_in_polygon,
+    round_inward, round_len, segments_touch, sub, twice_area,
 };
 use super::super::super::types::{EdgeKind, NO_SIDE, Point};
 use super::super::corner::convex_meet;
@@ -503,13 +504,15 @@ fn thin(rest: &[Shape]) -> bool {
 /// the polygon and of the store's rings alone: every reader (a window, the blocks from nothing,
 /// the book) gives the same answer.
 ///
-/// Round PA44c: the plain case, a polygon that meets no listed loop and holds none, is answered
-/// without the overlay ([`inside_without_overlay`]); only the other polygons run it, each counted
-/// in `counters.closed_overlays`. **Bound**: `O(c log C + r)` to list the `r` rings of the
-/// polygon's `c` cells; `O(n v)` for the plain case, the polygon's `n` edges against the `v`
-/// edges of the listed loops that meet its box; then, on a fall-through only, one overlay
-/// `O((n + v) log (n + v))`. Allocates the list of rings, and on a fall-through the list of
-/// clips and the overlay's own buffers.
+/// Round PA44c: the plain case, a simple polygon whose inside no listed loop enters (loops may
+/// touch or run along its outline, never cross it properly), is answered by the loops' winding
+/// just inside it, with no overlay (`inside_without_overlay`); only the other polygons run the
+/// overlay, each counted in `counters.closed_overlays`. **Bound**: `O(c log C + r)` to list the
+/// `r` rings of the polygon's `c` cells (no copies to drop when it lies in one cell);
+/// `O(n^2 + n v)` for the plain case, the polygon's `n` edges against the `v` edges of the listed
+/// loops that meet its box; then, on a fall-through only, one overlay `O((n + v) log (n + v))`.
+/// Allocates the list of rings, a short list of contacts when a loop touches the polygon, and on
+/// a fall-through the list of clips and the overlay's own buffers.
 pub(super) fn in_closed_land<'a>(
     rings_of: &(dyn Fn(Cell) -> Vec<&'a Loop> + Sync),
     world: &WorldFrame,
@@ -540,24 +543,32 @@ fn closed_land<'a>(
     counters: &mut ZonedCounters,
 ) -> bool {
     let b = bounds_of(polygon);
-    // A ring listed in several cells counts once: two copies would wind a block's land twice.
-    // The copies are found by address, and the rings are then put back in the order the cells
-    // listed them, so the overlay's input never depends on where the store's loops lie in memory.
-    let mut rings: Vec<(usize, &Loop)> = cells_of(world, b, 0).flat_map(rings_of).enumerate().collect();
-    rings.sort_unstable_by_key(|&(listed, l)| (std::ptr::from_ref::<Loop>(l) as usize, listed));
-    rings.dedup_by(|a, b| std::ptr::eq(a.1, b.1));
-    rings.retain(|&(_, l)| {
+    let mut cells = cells_of(world, b, 0);
+    let Some(first) = cells.next() else {
+        return false;
+    };
+    let mut rings = rings_of(first);
+    let mut several = false;
+    for c in cells {
+        several = true;
+        rings.extend(rings_of(c));
+    }
+    rings.retain(|l| {
         matches!(l.class, LoopClass::ClosedBlock | LoopClass::EnclosedIsland)
             && super::super::large::meets(&bounds_of(&l.points), b)
     });
+    // A cell lists a loop once (the store's cell indices are sets); a ring listed in several
+    // cells counts once, two copies would wind a block's land twice.
+    if several {
+        first_listings(&mut rings);
+    }
     if rings.is_empty() {
         return false;
     }
-    if plain && inside_without_overlay(polygon, b, rings.iter().map(|&(_, l)| l.points.as_slice())) {
+    if plain && inside_without_overlay(polygon, b, rings.iter().map(|l| l.points.as_slice())) {
         return true;
     }
-    rings.sort_unstable_by_key(|&(listed, _)| listed);
-    let clip: Vec<&[Point]> = rings.iter().map(|&(_, l)| l.points.as_slice()).collect();
+    let clip: Vec<&[Point]> = rings.iter().map(|l| l.points.as_slice()).collect();
     counters.closed_overlays += 1;
     match difference_of([b[0], b[1]], &[polygon], &clip) {
         Some(rest) => thin(&rest),
@@ -565,52 +576,83 @@ fn closed_land<'a>(
     }
 }
 
+// Each loop of `rings` once, at its first listing, in the cells' order: the overlay's input
+// never depends on where the store's loops lie in memory. `O(k d)` for the `k` listings and
+// their `d` loops on a short list, a sort `O(k log k)` on a long one.
+fn first_listings(rings: &mut Vec<&Loop>) {
+    if rings.len() <= 32 {
+        let mut kept = 0;
+        for i in 0..rings.len() {
+            let l = rings[i];
+            if !rings[..kept].iter().any(|&k| std::ptr::eq(k, l)) {
+                rings[kept] = l;
+                kept += 1;
+            }
+        }
+        rings.truncate(kept);
+        return;
+    }
+    let mut listed: Vec<(usize, &Loop)> = rings.drain(..).enumerate().collect();
+    listed.sort_unstable_by_key(|&(at, l)| (std::ptr::from_ref::<Loop>(l) as usize, at));
+    listed.dedup_by(|a, b| std::ptr::eq(a.1, b.1));
+    listed.sort_unstable_by_key(|&(at, _)| at);
+    rings.extend(listed.into_iter().map(|(_, l)| l));
+}
+
 // Round PA44c's plain case of `in_closed_land`: `true` proves the overlay's answer `true`;
 // `false` proves nothing (the overlay decides). `polygon` has the box `b`; `land` are the
 // listed loops (each once, rings of closed blocks and their island loops, boxes meeting `b`),
-// the overlay's clip.
+// the overlay's clip. Let `R` be the polygon's land (its points of winding not zero) and `K`
+// the loops' edges.
 //
-// The proof. (1) One face: when no edge of the polygon meets an edge of a loop (a touch at a
-// point, a shared vertex and a collinear overlap all meet) and no loop has a vertex inside the
-// polygon, the polygon's boundary is a connected curve that misses every loop, so it lies in one
-// face `F` of the plane less the loops; each loop is a connected curve off the polygon's
-// boundary with its one tested vertex outside, so it lies wholly in the polygon's winding-zero
-// land; every part of the polygon's land (winding not zero) is then bounded by the polygon's
-// edges and free of loops, so it lies in `F` too. (2) One winding: the overlay reads the clip by
-// the non-zero rule, a point being clip land when the sum of the clip contours' winding numbers
-// about it is not zero, and the clip contours are exactly `land`; that sum is constant on `F`
-// (it changes only across a loop's edge), so one vertex of the polygon, on no loop's edge by
-// (1), gives it for the whole polygon. (3) No rounding: when the sum is not zero, every point
-// of the subject is clip land, so the exact difference is empty; the overlay splits edges only
-// where they meet, the subject's edges meet no clip edge, and the clip's loops bound disjoint
-// lands (a block's ring and its islands, other blocks' rings), so they never cross properly and
-// no crossing is rounded off the lattice: the overlay gives no piece, and `thin` of none is
-// `true`. A sum of zero, or any meeting, falls through to the overlay.
+// The proof. (1) `R` misses `K`: the polygon is simple, so `R` is its open inside; no loop edge
+// crosses an edge of the polygon properly, and every loop edge stays out of `R`
+// ([`edge_stays_out`]). That covers a loop wholly inside the polygon and a loop vertex inside
+// it. Loop edges whose boxes miss `b` lie outside the polygon's box. (2) One face: `R` is
+// connected and misses `K`, so it lies in one face `F` of the plane less the loops. (3) One
+// winding: the overlay reads the clip by the non-zero rule, a point being clip land when the
+// sum of the clip contours' winding numbers about it is not zero, and the clip contours are
+// exactly `land`; that sum is constant on `F` (it changes only across a loop's edge), so one
+// point of `R` gives it for all of `R`. The point read is the middle of the polygon's first
+// edge moved a vanishing step into the polygon (`winding_about`'s shift, exact in integers: a
+// loop edge along that edge is decided by the shift, square to it). (4) No area left: with a
+// sum not zero `R` is clip land, so the exact difference has no area. Every meeting of a
+// subject edge and a clip edge is then a lattice point (a vertex of one on the other, or the
+// ends of a collinear overlap), and the clip's loops bound disjoint lands (a block's ring and
+// its islands, other blocks' rings), so they never cross properly: the overlay splits edges
+// only at lattice points and rounds nothing. What it may give is pieces of no area (along a
+// shared edge), and `thin` of those, area 0 against any perimeter, is `true`. A sum of zero,
+// or any check failed, falls through to the overlay.
 //
 // Arithmetic: exact. Every coordinate is first checked to lie within `OVERLAY_EXTENT_MM`
-// (2^29) of the overlay's origin, the box's least corner (a coordinate out of range falls
-// through: the overlay answers `false` there); differences are then below 2^30 and the
-// `orient` products below 2^61 in `i128`, and the winding's doubled world coordinates stay far
-// inside `i64` (the world frame is tens of kilometres). `O(n v)` for the polygon's `n` edges
-// against the `v` edges of `land` whose boxes meet `b`; no allocation.
+// (2^29) of the overlay's origin, the box's least corner (one out of range falls through:
+// the overlay answers `false` there); differences are then below 2^30, `orient` and `dot`
+// products below 2^61 in `i128`, and the doubled world coordinates of `winding_about` and
+// `midpoint_in_polygon` stay far inside `i64` (the world frame is tens of kilometres).
+// `O(n^2 + n v)` for the polygon's `n` edges (its simplicity) against the `v` edges of `land`
+// whose boxes meet `b`; allocates only a short list of contacts when a loop edge touches it.
 fn inside_without_overlay<'l>(
     polygon: &[Point],
     b: [i64; 4],
     land: impl Iterator<Item = &'l [Point]>,
 ) -> bool {
-    let Some(&vertex) = polygon.first() else {
-        return false;
-    };
     let in_range = |r: [i64; 4]| {
         r[0] - b[0] >= -OVERLAY_EXTENT_MM
             && r[2] - b[0] <= OVERLAY_EXTENT_MM
             && r[1] - b[1] >= -OVERLAY_EXTENT_MM
             && r[3] - b[1] <= OVERLAY_EXTENT_MM
     };
-    if !in_range(b) {
+    let area = twice_area(polygon);
+    if !in_range(b) || area == 0 || !is_simple(polygon) {
         return false;
     }
-    let n = polygon.len();
+    // the point read: twice the middle of the first edge, and the step into the polygon (left
+    // of the edge when the polygon runs counter-clockwise)
+    let (p0, p1) = (polygon[0], polygon[1]);
+    let at = [p0[0] + p1[0], p0[1] + p1[1]];
+    let d0 = sub(p1, p0);
+    let shift = if area > 0 { [-d0[1], d0[0]] } else { [d0[1], -d0[0]] };
+    let mut contacts: Vec<(i128, Point)> = Vec::new();
     let mut winding = 0;
     for l in land {
         let r = bounds_of(l);
@@ -618,27 +660,63 @@ fn inside_without_overlay<'l>(
             return false;
         }
         for i in 0..l.len() {
-            let (p, q) = (l[i], l[(i + 1) % l.len()]);
-            let e = [p[0].min(q[0]), p[1].min(q[1]), p[0].max(q[0]), p[1].max(q[1])];
+            let (a, c) = (l[i], l[(i + 1) % l.len()]);
+            let e = [a[0].min(c[0]), a[1].min(c[1]), a[0].max(c[0]), a[1].max(c[1])];
             if !super::super::large::meets(&e, b) {
                 continue;
             }
-            if (0..n).any(|j| segments_touch(p, q, polygon[j], polygon[(j + 1) % n])) {
+            let in_box = b[0] <= e[0] && b[1] <= e[1] && e[2] <= b[2] && e[3] <= b[3];
+            if !edge_stays_out(polygon, a, c, in_box, &mut contacts) {
                 return false;
             }
         }
-        // a loop inside the polygon has its box inside the polygon's
-        let held = r[0] >= b[0] && r[1] >= b[1] && r[2] <= b[2] && r[3] <= b[3];
-        if held && point_in_polygon(polygon, l[0]) != Place::Outside {
-            return false;
-        }
-        // a point off a loop's box has winding zero about it
-        if super::super::large::meets(&r, [vertex[0], vertex[1], vertex[0], vertex[1]]) {
-            let doubled = [2 * vertex[0], 2 * vertex[1]];
-            winding += winding_about(std::slice::from_ref(&l), doubled, [0, 0]);
+        // a point off a loop's box, and a vanishing step from it, have winding zero about it
+        if 2 * r[0] <= at[0] && at[0] <= 2 * r[2] && 2 * r[1] <= at[1] && at[1] <= 2 * r[3] {
+            winding += winding_about(std::slice::from_ref(&l), at, shift);
         }
     }
     winding != 0
+}
+
+// Whether no point of the loop edge from `a` to `c` lies inside the simple `polygon`, and the
+// edge crosses none of its edges properly; `in_box`: the edge's box lies in the polygon's.
+// With no proper crossing, the edge meets the polygon's outline only at lattice points (a
+// polygon vertex on the edge, an end of the edge on the outline; the ends of a collinear
+// overlap are among those): cut there, each piece between two contacts lies wholly on the
+// outline or wholly off it, so inside or outside by its middle. An edge with no contact is
+// one piece, outside when its box leaves the polygon's. `O(n)` and `O(k n)` for `k` contacts.
+fn edge_stays_out(
+    polygon: &[Point],
+    a: Point,
+    c: Point,
+    in_box: bool,
+    contacts: &mut Vec<(i128, Point)>,
+) -> bool {
+    let n = polygon.len();
+    let d = sub(c, a);
+    contacts.clear();
+    for j in 0..n {
+        let (p, q) = (polygon[j], polygon[(j + 1) % n]);
+        if !segments_touch(a, c, p, q) {
+            continue;
+        }
+        if cross_properly(a, c, p, q) {
+            return false;
+        }
+        for x in [p, q].into_iter().filter(|&x| on_segment(a, c, x)) {
+            contacts.push((dot(sub(x, a), d), x));
+        }
+        for x in [a, c].into_iter().filter(|&x| on_segment(p, q, x)) {
+            contacts.push((dot(sub(x, a), d), x));
+        }
+    }
+    if contacts.is_empty() {
+        return !in_box || midpoint_in_polygon(polygon, a, c) != Place::Inside;
+    }
+    contacts.extend([(0, a), (len2(d), c)]);
+    contacts.sort_unstable();
+    contacts.dedup();
+    contacts.windows(2).all(|w| midpoint_in_polygon(polygon, w[0].1, w[1].1) != Place::Inside)
 }
 
 /// Rule PF1-b's cover of the built polygon `polygon` (world millimetres, either way round) on its
