@@ -26268,3 +26268,8 @@ industrial and row-house land no asset of its use took; why is open.
   12); a quarter of the parcels stay free; employment runs a fifth under the cells' city with the
   same residents (fewer shops and factories). The economy runs (14 days, no envelope violation,
   freight deliveries rise); built twice, and on 1, 3 and 8 workers, the city is equal.
+- **After the merge of `PARCEL-44` (rounds PA44b, PA44c) and `PARCEL-45`.** The four runs again on the
+  merged tree (release, 2026-12-15): 56 of 56 recorded days the same, so neither moves the parcels'
+  city. Rows from this round: `PARCEL-46` (the stale parking list after an undo), `PARCEL-47` (the
+  anchors no car reaches) and `PARCEL-48` (the free parcels and the lower employment, to be read
+  before round T times the parcels' city).
