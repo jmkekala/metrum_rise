@@ -310,5 +310,7 @@ fn the_towns_gardens_are_those_of_the_branch_point() {
 // open land, so its houses stand on parcels cut otherwise; it was `0x6686_b68a_0e7e_5b4f`), and
 // by round UN2 (`PARCEL-42`: the industry grain is sized for the largest factory, so the town's
 // factories stand on lots of larger parcels and it grows otherwise; it was
-// `0x51b4_53b3_6c21_2e3a`).
-const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x181f_ec03_3526_f715;
+// `0x51b4_53b3_6c21_2e3a`), and by round P45 (`PARCEL-45`: the trial allows the take-out's seam,
+// so three factory lots refused before now land and the town grows otherwise; it was
+// `0x181f_ec03_3526_f715`).
+const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x5bcd_c70d_16dc_07d7;

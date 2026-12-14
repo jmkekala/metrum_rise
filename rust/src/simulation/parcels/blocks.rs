@@ -66,8 +66,9 @@ pub(super) use keys::closed_block_key;
 pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
 #[cfg(test)]
 pub(super) use large::needles_dropped;
+pub(super) use reach::TAKE_OUT_SEAM_MM;
 #[cfg(test)]
-pub(super) use reach::{OVERLAY_SHIFT_BOUND_UM, TAKE_OUT_SEAM_MM};
+pub(super) use reach::OVERLAY_SHIFT_BOUND_UM;
 pub use open_curb::{OpenSide, OpenStreet};
 pub use store::{BlockStore, StoreCounters};
 pub use zoned::{

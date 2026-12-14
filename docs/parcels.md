@@ -14670,8 +14670,11 @@ fit finds, all lengths compared as exact integers.
    rectangle; growth's scan, its execution and the entrance preview all call it, so they agree.
 6. **The kernel is the arbiter at execution.** The block is cut once with the lot as a built
    parcel. The cut stands when every other free parcel of the block is the polygon it was and
-   the rest's land lies in free parcels (the new parcels' area against the rest's, within 1 mm
-   along the rest's outline: the clip rounds its crossings to the lattice). Otherwise the whole
+   the rest's land lies in free parcels (the new parcels' area against the rest's, within 9 mm
+   along the rest's outline: 1 mm because the clip rounds its crossings to the lattice, and 8 mm,
+   `TAKE_OUT_SEAM_MM x sqrt 2` rounded up, because a later cut that takes the lot out of an
+   earlier cut's built parcel takes it out widened by the seam, and the land within `d` of a
+   polygon's outline is at most `d` times its perimeter; `PARCEL-45`). Otherwise the whole
    parcel is recorded and laid out as today. A passing landing costs the one block cut a landing
    costs today; a refused one costs two.
 7. **Cut again, joined again.** The rest is an ordinary free parcel: a later landing on it runs
@@ -15072,6 +15075,28 @@ sorted (the lot function finds them by side; a sort would only cost); the alloca
 the town with bends' shop parcels (171, every refusal but the building off its lot) rather than
 the user's town's 8; the test-only `buffer_marks` accessors sit beside each scratch, in
 `rect.rs` and `cut.rs` too (no rule touched); the asks record keeps the early-refusal count.
+
+**Round P45 (2026-12-14, `PARCEL-45`).** *The defect:* in a block with more than one box-split
+cut (shops on one street, industry on the next), the first cut keeps a built lot that no earlier
+claim holds whole, as a shape of its claim, and the later cut whose parcel the lot stands on takes
+it out widened by the take-out's seam (`TAKE_OUT_SEAM_MM`, 5 mm on each axis): the rest came back
+5 mm short along the cut line, more than rule 6's 1 mm along its outline, so the trial refused
+and the factory took its whole parcel. *The rule:* rule 6 allows 9 mm along the rest's outline
+(`REST_REACH_MM = 1 + 8`, 8 being `TAKE_OUT_SEAM_MM x sqrt 2` rounded up, held by two `const`
+assertions on the seam); one comparison, the same `O(n)`, the other half of the trial (every
+other free parcel to the bit) untouched. *The counts:* the painted town's growth (day 9) now
+lands its three refused factory lots (each rest one parcel, twice 605,000 mm2 short; two other
+trials exact): buildings 21 to 28, factories 4 to 6, households 21 to 28, jobs 43 to 55. The
+20.28 records (`LotTried`) on the user's town and the town with bends are unchanged count for
+count (trial refused 0, rest lost 0, land in no parcel after a release 0; the user's town's
+industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`); the benchmark
+city's record was not run (its roads file is not at hand). Tests: the slack at 9 mm exactly, and
+`a_factory_lot_beside_an_earlier_cut_stands_less_the_seam` (the worked examples' block, 160 x
+100 m, shops then industry: the trial stands, the rest one parcel 5 mm short along its 60.5 m cut
+line, every other parcel to the bit, the release gives the free cut back byte for byte); both
+fail under the 1 mm rule. The painted town's fingerprints that follow its growth were recorded
+again with that cause (its large trees, its products without gardens, its props and prop rows;
+the hillside's does not move).
 
 ### 20.30 As built: rounds B and B2
 

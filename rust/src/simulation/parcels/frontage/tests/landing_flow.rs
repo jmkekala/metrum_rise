@@ -10,6 +10,7 @@
 
 use super::review::town_cut;
 use super::*;
+use crate::simulation::parcels::blocks::TAKE_OUT_SEAM_MM;
 use crate::simulation::parcels::book::free_parcel_key;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::geom::twice_area;
@@ -413,4 +414,90 @@ fn every_class_on_a_lot_of_a_house_parcel_gives_it_back_in_any_order() {
     }
     // the house, the two row houses, the authored site; corner lots; trials refused
     assert_eq!((lots, corners, refused), ([8, 0, 0, 1], [2, 5], 0));
+}
+
+/// `PARCEL-45`: a factory's lot in a block with two box-split cuts, shops on one street and
+/// industry on the next (the worked examples' block, 160 x 100 m). The shops' cut, the first,
+/// keeps the built lot whole as a shape of its claim; the industry's cut takes it out widened by
+/// the take-out's seam, so the rest comes back 5 mm short along the cut line (twice 605,000 mm2
+/// short, where 1 mm along its outline allowed twice 165,643). The trial stands within the seam,
+/// every other free parcel is the bit it was, and the lot released gives the free cut back byte
+/// for byte (rule P28-1's wording).
+#[test]
+fn a_factory_lot_beside_an_earlier_cut_stands_less_the_seam() {
+    use super::sweeps::zoning_by;
+    let block = super::closed_at(&super::rounded_block(160_000, 100_000), [0, 0]);
+    let zoning = zoning_by(&block, |s, l| match s {
+        0 => vec![(0, l, 2)],
+        1 => vec![(0, l, 3)],
+        _ => vec![],
+    });
+    let whole = Block::new(&block.input).unwrap();
+    let (free0, keys0) = free_with(&block, &zoning, &[]);
+    let cut = cut_block(&block, &zoning).unwrap();
+    const FACTORY: usize = 3;
+    assert_eq!(cut.land_use[FACTORY], Some(LandUse::IndustrialLow));
+    assert!(cut.land_use[..FACTORY].contains(&Some(LandUse::CommercialLow)));
+    // the food factory's recipe rectangle (the pack table of section 20.28)
+    let profile = LandUse::IndustrialLow.profile_in_force();
+    let mut front = Vec::new();
+    frontage_flags(&whole, &free0[FACTORY].polygon, &mut front);
+    let mut s = LotScratch::default();
+    let polygon = &free0[FACTORY].polygon;
+    landing_lot(&whole, polygon, &front, &profile, (65_175, 52_250), &mut s).expect("a lot");
+    let (lot, rest) = (s.lot.clone(), s.rest.clone());
+    assert_eq!(
+        rest,
+        vec![
+            [65_505, 5_000],
+            [87_823, 5_000],
+            [87_823, 65_500],
+            [65_505, 65_500],
+            [65_505, 63_766],
+            [65_505, 36_261],
+            [65_505, 5_005]
+        ]
+    );
+    let (free1, _) = free_with(&block, &zoning, std::slice::from_ref(&lot));
+    assert!(
+        lot_cut_stands(&free0, FACTORY, &free1, &rest),
+        "the trial stands within the seam"
+    );
+    // every other free parcel the bit it was
+    let others = |free: &[Parcel], skip: Option<usize>| -> Vec<Vec<Point>> {
+        let mut v: Vec<Vec<Point>> = (free.iter().enumerate())
+            .filter(|&(j, _)| Some(j) != skip)
+            .map(|(_, p)| p.polygon.clone())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let new: Vec<&Parcel> = (free1.iter())
+        .filter(|p| !free0.iter().any(|q| q.polygon == p.polygon))
+        .collect();
+    assert_eq!(new.len(), 1, "the rest in one parcel");
+    let at = (free1.iter())
+        .position(|p| p.polygon == new[0].polygon)
+        .unwrap();
+    assert_eq!(others(&free0, Some(FACTORY)), others(&free1, Some(at)));
+    // the rest less the seam: 5 mm short along the 60.5 m cut line, nothing else
+    assert_eq!(
+        new[0].polygon,
+        vec![
+            [65_505, 5_000],
+            [87_818, 5_000],
+            [87_818, 5_005],
+            [87_818, 65_500],
+            [65_505, 65_500],
+            [65_505, 63_766],
+            [65_505, 36_261],
+            [65_505, 5_005]
+        ]
+    );
+    assert_eq!(
+        twice_area(&new[0].polygon) - twice_area(&rest),
+        -2 * TAKE_OUT_SEAM_MM as i128 * 60_500
+    );
+    // the lot released: the free cut, byte for byte
+    assert_eq!(free_with(&block, &zoning, &[]), (free0, keys0));
 }
