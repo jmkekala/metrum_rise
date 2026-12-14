@@ -112,12 +112,14 @@ func _reference(fixture: Dictionary) -> void:
 	road.simulation_node = simulation
 	road.make_chunks()
 	var generation := simulation.get_network_render_generation()
-	# The update only tries the core (`CODE-25`): while the simulation thread holds it the chunks
-	# stay at the older generation, so ask again each frame, as the acknowledgement below does.
+	# `_commit` returns at the commit's first published generation, and the commit's deferred
+	# work can advance it once more (seen under load: the update then refuses the older one for
+	# good). Ask each frame for the generation current then.
 	var chunks_deadline := Time.get_ticks_msec() + 20000
 	var updated: int = road.chunks.update(generation)
 	while updated != generation and Time.get_ticks_msec() < chunks_deadline:
 		await process_frame
+		generation = simulation.get_network_render_generation()
 		updated = road.chunks.update(generation)
 	_expect(updated == generation, "Reference uses the committed road chunks")
 	road.chunks.remove_child(road.chunks.chunk_root)
@@ -140,6 +142,10 @@ func _reference(fixture: Dictionary) -> void:
 	var ack_deadline := Time.get_ticks_msec() + 20000
 	while not acked and Time.get_ticks_msec() < ack_deadline:
 		await process_frame
+		# the generation can still advance (see the chunks' update above): take its chunks first
+		var current := simulation.get_network_render_generation()
+		if current != generation and road.chunks.update(current) == current:
+			generation = current
 		acked = simulation.acknowledge_network_render(generation)
 	_expect(acked, "%s: the committed road chunks are acknowledged" % fixture.name)
 	var terrain_deadline := Time.get_ticks_msec() + 20000
