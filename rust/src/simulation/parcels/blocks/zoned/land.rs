@@ -509,11 +509,15 @@ pub(super) fn in_closed_land<'a>(
     polygon: &[Point],
 ) -> bool {
     let b = bounds_of(polygon);
-    let mut rings: Vec<&Loop> = cells_of(world, b, 0).flat_map(rings_of).collect();
-    // a ring listed in several cells counts once: two copies would wind a block's land twice
-    rings.sort_unstable_by_key(|l| std::ptr::from_ref::<Loop>(l) as usize);
-    rings.dedup_by(|a, b| std::ptr::eq(*a, *b));
+    // A ring listed in several cells counts once: two copies would wind a block's land twice.
+    // The copies are found by address, and the rings are then put back in the order the cells
+    // listed them, so the overlay's input never depends on where the store's loops lie in memory.
+    let mut rings: Vec<(usize, &Loop)> = cells_of(world, b, 0).flat_map(rings_of).enumerate().collect();
+    rings.sort_unstable_by_key(|&(listed, l)| (std::ptr::from_ref::<Loop>(l) as usize, listed));
+    rings.dedup_by(|a, b| std::ptr::eq(a.1, b.1));
+    rings.sort_unstable_by_key(|&(listed, _)| listed);
     let clip: Vec<&[Point]> = (rings.iter())
+        .map(|&(_, l)| l)
         .filter(|l| matches!(l.class, LoopClass::ClosedBlock | LoopClass::EnclosedIsland))
         .filter(|l| super::super::large::meets(&bounds_of(&l.points), b))
         .map(|l| l.points.as_slice())
