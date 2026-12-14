@@ -1,11 +1,10 @@
-[gd_scene load_steps=16 format=3 uid="uid://c8n6j7m8x4y2"]
+[gd_scene load_steps=15 format=3 uid="uid://c8n6j7m8x4y2"]
 
 [ext_resource type="Script" path="res://scripts/core/main_scene.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/renderers/terrain.gd" id="1_terrain"]
 [ext_resource type="Script" path="res://scripts/renderers/water.gd" id="2_water"]
 [ext_resource type="Script" path="res://scripts/renderers/vegetation.gd" id="15_vegetation"]
 [ext_resource type="Script" path="res://scripts/tools/road_tool.gd" id="3_road"]
-[ext_resource type="Script" path="res://scripts/tools/zoning_tool.gd" id="4_zoning"]
 [ext_resource type="Script" path="res://scripts/tools/vegetation_tool.gd" id="16_vegetation_tool"]
 [ext_resource type="Script" path="res://scripts/renderers/buildings.gd" id="5_buildings"]
 [ext_resource type="Script" path="res://scripts/renderers/zoning_overlay.gd" id="12_zoneoverlay"]
@@ -57,9 +56,6 @@ script = ExtResource("3_road")
 
 [node name="ZoningOverlay" type="MeshInstance3D" parent="."]
 script = ExtResource("12_zoneoverlay")
-
-[node name="ZoningTool" type="Node3D" parent="."]
-script = ExtResource("4_zoning")
 
 [node name="Buildings" type="Node3D" parent="."]
 script = ExtResource("5_buildings")

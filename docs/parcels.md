@@ -26049,3 +26049,31 @@ Shortest first; each with the recommendation and what the other choice costs.
 | 8 | The published and frozen packs carry the old fields | Decision 3; ZA's test that such a manifest loads |
 | 9 | Timing rows read beside another session or a build | The standing timing rules; T and the final session at night |
 | 10 | A removal that reads faster than its control because work was dropped by mistake | Idle cell work does go (chunk warm-up, the lot service, the lot scan of growth's setup), so each faster row names the removed work beside its number |
+
+**As built: round p12-X1 (2026-12-14).** Godot only, no `.rs` file changed (`PARCEL-12`).
+
+- **Went.** Scripts `zoning_tool.gd`, `zoning_cells_tool.gd`, `zoning_cell_controls.gd` (with their
+  `.uid` files) and the `ZoningTool` node of `Main.tscn`. In `zoning_panel.gd` the paint tile, the
+  R C I tiles, the profile row and the options gear; in `main_ui.gd` the zone-type and profile
+  handlers, the parcel options popup and the paint tile's handlers; in `input_manager.gd` the
+  cell-tool branches, `set_land_paint`, `land_paint_changed` and the profile and parcel-option
+  entry points. The debug console's `paint` command and `PaintTool.toggle` are gone.
+- **As built.** Zoning always runs `PaintTool` (`is_land_paint()` is now "Zoning is the current
+  tool"). The palette is the paint's controls alone: Street, Block, the eleven values, the status
+  line. The cells' overlay is no longer asked for by Zoning.
+- **Keys.** In Zoning 1 = Street, 2 = Block (the palette's number badges, or
+  `choose_zoning_control` when the palette is shut); 3 is unbound; values by click only.
+- **Tests.** Deleted: `zoning_cells_tool_test`. Ported: `zoning_stock_test` (onto the value tiles'
+  `stocked` flag and grey ink), `parcel_paint_palette_test` (Z opens the paint; number keys; the
+  cell and console steps out), `parcel_paint_rest_test`, `parcel_paint_notice_test` and
+  `parcel_zoning_face_test` (no paint tile click; the tile's words check out). Setup edits:
+  `zoning_reference_test` now extends `road_junction_preview_test`; the removed tool's parts left
+  `zoning_road_tool_test` (its native tests stay for X2), `road_junction_preview_test`,
+  `inspect_lifecycle_test`, `zoning_ground_capture` and `paint_tool_test`'s stub. The stills
+  runner starts the tool by the dock button; its `tool` tooltip target is gone.
+- **Bridge functions no longer called from Godot.** The cell and rectangle functions of
+  `zoning_api.rs` and `cell_zoning_api.rs` the removed scripts called (X2 and Z1 list them),
+  `paint_tool_tile`, and `get_zone_profiles` and `get_stocked_zone_profile_ids` from `main_ui.gd`
+  (the asset editor and tests still call the first).
+- **Gate.** `./run.sh --test` on the final tree: rust, godot-main and godot-vehicle PASS; 0
+  `SCRIPT ERROR`.

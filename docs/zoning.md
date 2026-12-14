@@ -307,7 +307,8 @@ preview, submit, and render Rust-authored results.
 
 ## 5. Godot Responsibilities
 
-`godot/scripts/tools/zoning_tool.gd` owns tool input and UI state:
+`godot/scripts/tools/zoning_tool.gd` owned tool input and UI state (removed by `PARCEL-12`, round
+p12-X1: the paint tool `paint_tool.gd` is the Zoning tool; this list is the old tool's):
 
 - selected zoning profile
 - parcel width/depth in zoning cells

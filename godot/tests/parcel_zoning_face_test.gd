@@ -243,10 +243,7 @@ func _test_idle_off() -> void:
 # Step 3: the tiles as Rust lists them.
 func _test_tiles() -> void:
 	await _key(KEY_Z)
-	await _click(_view.paint_button)
-	_expect(_input.is_land_paint() and _tool.active, "the zoning tile runs the zoning tool")
-	var tile: Dictionary = _simulation.paint_tool_tile()
-	_expect(_view.paint_button.text == str(tile["name"]) and _view.paint_button.tooltip_text == str(tile["tooltip"]) and _view.paint_button.tooltip_text != "", "the zoning tile's name and tooltip are Rust's")
+	_expect(_input.is_land_paint() and _tool.active, "Z runs the zoning tool")
 	var controls: Node = _view.paint_controls
 	var codes: Array[int] = controls.value_codes()
 	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "eleven values, the land uses, keep empty, erase: %s" % [codes])
@@ -455,6 +452,5 @@ func _test_kept_choice() -> void:
 	_expect(not _input.is_land_paint() and not _tool.active and _outlines.hover_mesh() == null, "R leaves the zoning tool and its hover")
 	await _key(KEY_ESCAPE)
 	await _key(KEY_Z)
-	await _click(_view.paint_button)
 	_expect(_tool.active and _tool.control == 1 and _tool.value == INDUSTRY, "the control and value are kept: %d, %d" % [_tool.control, _tool.value])
 	_expect(controls.control_tile(1).button_pressed and controls.value_tile(INDUSTRY).button_pressed, "their tiles are marked")

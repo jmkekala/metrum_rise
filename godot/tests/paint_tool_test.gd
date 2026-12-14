@@ -80,9 +80,6 @@ class PaintSimulationStub extends Node3D:
 	func paint_control_tiles() -> Array:
 		return [{"code": 0, "icon": "road", "name": "Street", "tooltip": "drag"}, {"code": 1, "icon": "fill", "name": "Block", "tooltip": "click"}]
 
-	func paint_tool_tile() -> Dictionary:
-		return {"name": "Zone", "tooltip": "zone"}
-
 var _failures := 0
 var simulation: SimulationNode
 

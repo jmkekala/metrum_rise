@@ -71,10 +71,6 @@ var length_step_check: Button
 var length_step_spin: SpinBox
 var straight_grade_check: Button
 var zoning_combined_hbox: VBoxContainer
-var zoning_mode_menu: HBoxContainer
-var zoning_type_menu: HBoxContainer
-var zoning_profile_panel: PanelContainer
-var zoning_profile_menu: HBoxContainer
 var services_main_btn: Button
 var services_combined_hbox: VBoxContainer
 var service_category_menu: HBoxContainer
@@ -84,16 +80,6 @@ var industry_main_btn: Button
 var industry_combined_hbox: VBoxContainer
 var industry_asset_panel: PanelContainer
 var industry_asset_menu: HBoxContainer
-var zoning_options_btn: Button
-var zoning_options_popup: PopupPanel
-var zoning_width_spin: SpinBox
-var zoning_depth_spin: SpinBox
-var zoning_gap_spin: SpinBox
-var _zoning_options_open_on_button_down := false
-var _zoning_profiles_by_zone_type: Dictionary = {}
-var _zoning_type_buttons: Dictionary = {}
-var _zoning_profile_buttons: Dictionary = {}
-var _active_zoning_zone_type := ""
 var _service_assets_by_class: Dictionary = {}
 var _service_class_buttons: Dictionary = {}
 var _service_asset_buttons: Dictionary = {}
@@ -112,16 +98,6 @@ var _display_minute_of_day: int = -1
 var _display_speed: float = -1.0
 var _display_treasury: float = INF
 var _display_agent_count: int = -1
-
-const ZONING_MAIN_TYPES := [
-	{"id": "residential", "label": "Residential"},
-	{"id": "commercial", "label": "Commercial"},
-	{"id": "industrial", "label": "Industrial"},
-]
-
-const ZONING_PARCEL_WIDTH_DEFAULT_CELLS := 2
-const ZONING_PARCEL_DEPTH_DEFAULT_CELLS := 2
-const ZONING_PARCEL_GAP_DEFAULT_M := 0.0
 
 
 func _ready():
@@ -295,40 +271,11 @@ func _build_ui():
 	var zoning_view := ZoningPanel.new()
 	zoning_view.build()
 	zoning_combined_hbox = zoning_view
-	zoning_profile_panel = zoning_view.profile_panel
-	zoning_profile_menu = zoning_view.profile_menu
-	zoning_mode_menu = zoning_view.mode_menu
-	zoning_type_menu = zoning_view.type_menu
-	zoning_options_btn = zoning_view.options_button
-	zoning_options_btn.button_down.connect(_remember_zoning_options_button_down_state)
-	zoning_options_btn.pressed.connect(_toggle_zoning_options_popup)
-	_build_zoning_options_popup()
-	var cell_controls := zoning_view.cell_controls
-	cell_controls.zoning_tool = input_manager.zoning_tool
-	cell_controls.workflow_changed.connect(func(cells: bool):
-		zoning_options_btn.visible = not cells
-		zoning_options_popup.hide()
-		_refresh_zoning_profile_button_states()
-		_apply_number_badges())
-	# Right of the zone types, so the number keys (zones 1-3, then the tools) read left to right.
-	zoning_view.row.add_child(HudIcons.shell(cell_controls))
-	# The parcel paint (round X0) right of the cell tools: its tile, and its controls while it runs.
+	# The paint's controls are the whole palette (`PARCEL-12`); with no paint tool there are none.
 	if input_manager.paint_tool != null:
-		zoning_view.paint_controls.paint_tool = input_manager.paint_tool
-		zoning_view.paint_button.pressed.connect(func(): input_manager.set_land_paint(not input_manager.is_land_paint()))
-		zoning_view.row.add_child(HudIcons.shell(zoning_view.paint_row))
-	else:
-		zoning_view.paint_row.free()
+		zoning_view.attach(input_manager.paint_tool)
 	vbox.add_child(zoning_view)
 	zoning_view.hide()
-	for entry in ZONING_MAIN_TYPES:
-		var zone_type := str(entry.id)
-		var button := ZoningPanel.tile(zone_type, str(entry.label), "")
-		button.pressed.connect(func(): _toggle_zoning_zone_type(zone_type))
-		zoning_type_menu.add_child(button)
-		_zoning_type_buttons[zone_type] = button
-	_rebuild_zoning_profiles_index()
-	_collapse_zoning_profiles()
 
 	var services_view := AssetPanel.new()
 	services_view.build(true)
@@ -459,7 +406,6 @@ func _create_bottom_group_shell(content: Control) -> PanelContainer:
 
 func _connect_signals():
 	input_manager.tool_changed.connect(_refresh_hud_marks)
-	input_manager.land_paint_changed.connect(_on_land_paint_changed)
 	input_manager.tool_changed.connect(_follow_tool)
 	for panel in [road_combined_hbox, zoning_combined_hbox, services_combined_hbox, industry_combined_hbox, terrain_sub_menu]:
 		panel.visibility_changed.connect(_refresh_hud_marks)
@@ -563,31 +509,7 @@ func _on_zoning_main_pressed():
 	_deactivate_services_if_active()
 	_deactivate_industry_if_active()
 	zoning_combined_hbox.visible = !zoning_combined_hbox.visible
-	if zoning_combined_hbox.visible:
-		_collapse_zoning_profiles()
-	else:
-		_collapse_zoning_profiles()
 	input_manager._toggle_zoning_overlay()
-
-# The paint tool runs in place of the cell tools: its controls replace theirs in the row, and
-# the zone profiles fold away (choosing one gives Zoning back to the cells).
-func _on_land_paint_changed(active: bool) -> void:
-	var view: ZoningPanel = zoning_combined_hbox
-	HudIcons.mark(view.paint_button, active)
-	view.paint_controls.visible = active
-	view.cell_controls.get_parent().visible = not active
-	if active:
-		_collapse_zoning_profiles()
-		view.paint_controls.refresh_values()
-
-## The debug console's `paint`: opens the Zoning palette with the paint tool, or gives Zoning back
-## to its cell tool when the paint tool runs. True when the paint tool runs after the call.
-func toggle_land_paint() -> bool:
-	var paint: bool = not input_manager.is_land_paint()
-	if paint and not zoning_combined_hbox.visible:
-		_show_only_panel(zoning_combined_hbox)
-	input_manager.set_land_paint(paint)
-	return input_manager.is_land_paint()
 
 func _on_services_main_pressed():
 	road_combined_hbox.visible = false
@@ -760,199 +682,6 @@ func show_junction_window(node_id: int, screen_pos: Vector2 = Vector2.ZERO) -> v
 func hide_junction_window() -> void:
 	if junction_window:
 		junction_window.close_window()
-
-func _build_zoning_options_popup() -> void:
-	zoning_options_popup = PopupPanel.new()
-	zoning_options_popup.name = "ZoningOptions"
-	zoning_options_popup.exclusive = false
-	zoning_options_popup.add_theme_stylebox_override(
-		"panel",
-		UIStyle.panel_style(Color(0.09, 0.09, 0.10, 0.95), UIStyle.CORNER_PANEL, UIStyle.BORDER_ACCENT, 1)
-	)
-	add_child(zoning_options_popup)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 10)
-	zoning_options_popup.add_child(margin)
-
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 8)
-	margin.add_child(root)
-
-	zoning_width_spin = _make_zoning_dimension_spin(ZONING_PARCEL_WIDTH_DEFAULT_CELLS, 1.0, 8.0)
-	zoning_depth_spin = _make_zoning_dimension_spin(ZONING_PARCEL_DEPTH_DEFAULT_CELLS, 1.0, 12.0)
-	zoning_gap_spin = _make_zoning_dimension_spin(ZONING_PARCEL_GAP_DEFAULT_M, 0.0, 20.0)
-	root.add_child(_make_zoning_dimension_row("Width", zoning_width_spin, "cells"))
-	root.add_child(_make_zoning_dimension_row("Depth", zoning_depth_spin, "cells"))
-	root.add_child(_make_zoning_dimension_row("Gap", zoning_gap_spin, "m"))
-
-	zoning_width_spin.value_changed.connect(func(_value): _on_zoning_parcel_dimensions_changed())
-	zoning_depth_spin.value_changed.connect(func(_value): _on_zoning_parcel_dimensions_changed())
-	zoning_gap_spin.value_changed.connect(func(_value): _on_zoning_parcel_dimensions_changed())
-
-func _make_zoning_dimension_row(label_text: String, spin: SpinBox, unit_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-
-	var label := Label.new()
-	label.text = label_text
-	label.custom_minimum_size = Vector2(58, 0)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(label)
-
-	row.add_child(spin)
-
-	var unit := Label.new()
-	unit.text = unit_text
-	unit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	unit.custom_minimum_size = Vector2(38, 0)
-	row.add_child(unit)
-	return row
-
-func _make_zoning_dimension_spin(value: float, min_value: float, max_value: float) -> SpinBox:
-	var spin := SpinBox.new()
-	spin.min_value = min_value
-	spin.max_value = max_value
-	spin.step = 1.0
-	spin.value = value
-	spin.custom_minimum_size = Vector2(92, 34)
-	return spin
-
-func _toggle_zoning_options_popup() -> void:
-	if zoning_options_popup == null or zoning_options_btn == null:
-		return
-	if _zoning_options_open_on_button_down or zoning_options_popup.visible:
-		_zoning_options_open_on_button_down = false
-		zoning_options_popup.hide()
-		return
-	_zoning_options_open_on_button_down = false
-
-	var popup_size := Vector2i(250, 154)
-	var viewport_size := get_viewport().get_visible_rect().size
-	var button_pos := zoning_options_btn.global_position
-	var x := clampf(button_pos.x, 12.0, maxf(12.0, viewport_size.x - popup_size.x - 12.0))
-	var y := button_pos.y - float(popup_size.y) - 8.0
-	y = clampf(y, 40.0, maxf(40.0, viewport_size.y - popup_size.y - 12.0))
-	zoning_options_popup.position = Vector2i(int(round(x)), int(round(y)))
-	zoning_options_popup.size = popup_size
-	zoning_options_popup.popup()
-
-func _remember_zoning_options_button_down_state() -> void:
-	_zoning_options_open_on_button_down = zoning_options_popup != null and zoning_options_popup.visible
-
-func _on_zoning_parcel_dimensions_changed() -> void:
-	if input_manager == null or zoning_width_spin == null or zoning_depth_spin == null or zoning_gap_spin == null:
-		return
-	input_manager.set_zoning_parcel_options(
-		int(round(zoning_width_spin.value)),
-		int(round(zoning_depth_spin.value)),
-		float(zoning_gap_spin.value)
-	)
-
-func _rebuild_zoning_profiles_index() -> void:
-	_zoning_profiles_by_zone_type.clear()
-	var payload = simulation_node.get_zone_profiles()
-	if not (payload is Array):
-		return
-	for entry in payload:
-		if not (entry is Dictionary):
-			continue
-		var profile: Dictionary = entry
-		var zone_type := str(profile.get("zone_type", "")).strip_edges()
-		if zone_type.is_empty():
-			continue
-		if not _zoning_profiles_by_zone_type.has(zone_type):
-			_zoning_profiles_by_zone_type[zone_type] = []
-		var zone_profiles: Array = _zoning_profiles_by_zone_type[zone_type]
-		zone_profiles.append(profile)
-		_zoning_profiles_by_zone_type[zone_type] = zone_profiles
-
-func _toggle_zoning_zone_type(zone_type: String) -> void:
-	if zoning_profile_panel.visible and _active_zoning_zone_type == zone_type:
-		_collapse_zoning_profiles()
-		return
-	_open_zoning_zone_type(zone_type, true)
-
-func _open_zoning_zone_type(zone_type: String, auto_select_first_profile: bool = false) -> void:
-	if zone_type.is_empty() or not _zoning_profiles_by_zone_type.has(zone_type):
-		return
-
-	_active_zoning_zone_type = zone_type
-	_rebuild_zoning_profile_menu(zone_type)
-	zoning_profile_panel.visible = true
-	if auto_select_first_profile:
-		var profiles: Array = _zoning_profiles_by_zone_type.get(zone_type, [])
-		if not profiles.is_empty():
-			var first_profile: Dictionary = profiles[0]
-			_select_zoning_profile(zone_type, int(first_profile.get("runtime_id", 0)))
-			return
-	_refresh_zoning_type_button_states()
-	_refresh_zoning_profile_button_states()
-
-func _collapse_zoning_profiles() -> void:
-	_active_zoning_zone_type = ""
-	if zoning_profile_panel:
-		zoning_profile_panel.visible = false
-	_refresh_zoning_type_button_states()
-
-func _rebuild_zoning_profile_menu(zone_type: String) -> void:
-	while zoning_profile_menu.get_child_count() > 0:
-		var child := zoning_profile_menu.get_child(0)
-		zoning_profile_menu.remove_child(child)
-		child.queue_free()
-	_zoning_profile_buttons.clear()
-
-	var profiles: Array = _zoning_profiles_by_zone_type.get(zone_type, [])
-	# Read at each opening: a load reloads the packs.
-	var stocked: PackedInt32Array = simulation_node.get_stocked_zone_profile_ids()
-	for entry in profiles:
-		var profile: Dictionary = entry
-		var runtime_id := int(profile.get("runtime_id", 0))
-		var button := ZoningPanel.tile(zone_type,
-			str(profile.get("display_name", zone_type.capitalize())), str(profile.get("ui_description", "")),
-			str(profile.get("ui_color", "")), str(profile.get("density", "")), runtime_id in stocked)
-		button.pressed.connect(func(): _select_zoning_profile(zone_type, runtime_id))
-		zoning_profile_menu.add_child(button)
-		_zoning_profile_buttons[runtime_id] = button
-
-	var clear_btn := HudIcons.icon_button("erase", "Free", "", 64)
-	clear_btn.toggle_mode = true
-	HudIcons.set_accent(clear_btn, UIStyle.SIGN_RED)
-	clear_btn.pressed.connect(func(): _select_zoning_profile(zone_type, 0))
-	zoning_profile_menu.add_child(clear_btn)
-	_zoning_profile_buttons[0] = clear_btn
-	clear_btn.visible = not input_manager.zoning_tool.workflow_cells
-
-func _select_zoning_profile(zone_type: String, runtime_id: int) -> void:
-	_active_zoning_zone_type = zone_type
-	if zoning_profile_panel:
-		zoning_profile_panel.visible = true
-	input_manager.select_zone_profile(runtime_id)
-	_refresh_zoning_type_button_states()
-	_refresh_zoning_profile_button_states()
-
-func _refresh_zoning_type_button_states() -> void:
-	for zone_type in _zoning_type_buttons.keys():
-		var button: Button = _zoning_type_buttons[zone_type]
-		button.set_pressed_no_signal(
-			zoning_profile_panel.visible and str(zone_type) == _active_zoning_zone_type
-		)
-
-func _refresh_zoning_profile_button_states() -> void:
-	var current_runtime_id := _current_zoning_profile_runtime_id()
-	for runtime_id in _zoning_profile_buttons.keys():
-		var button: Button = _zoning_profile_buttons[runtime_id]
-		if int(runtime_id) == 0:
-			button.visible = not input_manager.zoning_tool.workflow_cells
-		button.set_pressed_no_signal(int(runtime_id) == current_runtime_id)
-
-func _current_zoning_profile_runtime_id() -> int:
-	if input_manager and input_manager.zoning_tool:
-		return int(input_manager.zoning_tool.current_profile_runtime_id)
-	return 0
 
 func _rebuild_service_assets_index() -> void:
 	_service_assets_by_class.clear()
@@ -1253,15 +982,12 @@ func _road_number_slots() -> Array:
 	slots.append([zebra_btn, HudIcons.activate.bind(zebra_btn)])
 	return slots
 
-# Zone types 1-3 (again: the zone's next profile), then the cell tools: the workflow switch,
-# the four shapes, erase.
+# Street and Block, the paint's two controls: the number keys 1 and 2 of Zoning.
 func _zoning_number_slots() -> Array:
 	var slots: Array = []
-	for entry in ZONING_MAIN_TYPES:
-		var zone_type := str(entry.id)
-		slots.append([_zoning_type_buttons[zone_type], _number_zone_type.bind(zone_type)])
-	for tile in zoning_combined_hbox.cell_controls.number_tiles():
-		slots.append([tile, HudIcons.activate.bind(tile)])
+	if zoning_combined_hbox.paint_controls != null:
+		for tile in zoning_combined_hbox.paint_controls.number_tiles():
+			slots.append([tile, HudIcons.activate.bind(tile)])
 	return slots
 
 func _toggle_road_builder() -> void:
@@ -1271,20 +997,7 @@ func _toggle_road_builder() -> void:
 	else:
 		HudIcons.activate(road_type_menu.builder_tile())
 
-func _number_zone_type(zone_type: String) -> void:
-	var profiles: Array = _zoning_profiles_by_zone_type.get(zone_type, [])
-	if not zoning_profile_panel.visible or _active_zoning_zone_type != zone_type or profiles.is_empty():
-		_open_zoning_zone_type(zone_type, true)
-		return
-	var current := _current_zoning_profile_runtime_id()
-	var next := 0
-	for index in profiles.size():
-		if int(Dictionary(profiles[index]).get("runtime_id", 0)) == current:
-			next = (index + 1) % profiles.size()
-	_select_zoning_profile(zone_type, int(Dictionary(profiles[next]).get("runtime_id", 0)))
-
-# Redrawn when the tiles change: road types refresh, the zoning workflow (its digit sits on the
-# workflow it switches to). The terrain row is fixed.
+# Redrawn when the tiles change: road types refresh. The zoning and terrain rows are fixed.
 func _apply_number_badges() -> void:
 	if not is_instance_valid(road_type_menu) or not is_instance_valid(zoning_combined_hbox) \
 			or not is_instance_valid(terrain_sub_menu):
@@ -1310,7 +1023,6 @@ func close_open_panel() -> bool:
 			panel.visible = false
 			get_meta("options_panel").visible = false
 			get_meta("road_sep").visible = false
-			_collapse_zoning_profiles()
 			_refresh_hud_marks()
 			return true
 	return false
@@ -1325,3 +1037,10 @@ func set_sim_speed_display(speed: float):
 	_display_speed = speed
 	if _top_status:
 		_top_status.mark_speed(speed)
+
+## Chooses Zoning's control `code` (0 Street, 1 Block) as its tile does: the number keys when the
+## palette is closed. Nothing without a paint tool.
+func choose_zoning_control(code: int) -> void:
+	var controls = zoning_combined_hbox.paint_controls
+	if controls != null:
+		controls.choose(code, input_manager.paint_tool.value)

@@ -2,7 +2,7 @@
 
 ## Native road/cell reference layouts through the production chunk renderer and terrain mesh.
 ## Set METRUM_ZONE_REFERENCE_DIR for PNGs and a manifest; use a real rendering device.
-extends "res://tests/zoning_cells_tool_test.gd"
+extends "res://tests/road_junction_preview_test.gd"
 
 const OverlayScript := preload("res://scripts/renderers/zoning_overlay.gd")
 var _records: Array[Dictionary] = []
