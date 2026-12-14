@@ -19500,6 +19500,39 @@ round PF3; the cause is not attributed in this session (candidates: the per-hous
 release, not yet batched; the yards' marks at each release). It is `PARCEL-44`'s to attribute
 and fix. (5) The Block click stays as round PF4 left it.
 
+**The take's miss, attributed (2026-12-14).** New release test binaries of the control
+(`405dcc6f3`) and the landed tree (`69a172d34`) on one boot, the record
+`parcel_take_record_on_the_benchmark_city` with nine samples a stroke, alternated and pinned as
+above. Two sessions on plain binaries give the times; a third on binaries with clocks added
+round the steps of a taken house's removal (scratch only, not committed) gives the steps. The
+third ran beside a backup and a file move, so only its step clocks are cited, and the record's
+own window clock from the two quiet sessions confirms them. Logs in `$ARTIFACTS/pa44/rec/`.
+Medians in ms for 1, 5 and 10 houses taken.
+
+| | Control | Landed tree |
+|---|---|---|
+| The commit | 43.1 to 44.0, 51.5 to 53.6, 62.0 to 64.5 | 44.4 to 45.3, 56.8 to 57.3, 71.6 to 72.6 |
+| The same strokes with the houses bulldozed first | 39.8 to 40.8, 40.4 to 41.5, 41.2 to 42.0 | 39.9 to 40.5, 40.6 to 41.1, 41.8 to 42.2 |
+| The commit's land take (`surface_land_ms`) | 3.3 to 3.4, 11.8 to 12.1, 21.3 to 21.6 | 4.1, 16.3 to 16.4, 29.7 to 30.2 |
+| In it, the book's releases (`release_built_of_building`, step clock) | 0.45, 2.07, 3.93 | 1.45, 6.50, 12.65 |
+| In it, the yards' resolve of the removals' publications (step clock) | none | 0.13, 0.56, 1.11 |
+
+The miss repeats (6 to 9 % at 5 houses, 12 to 15 % at 10) and lies whole in the land take, in
+the book's release: 0.87 to 1.0 ms more a house. Each taken house's release runs the window rule
+once (`after_built`, rule 4 of 20.32) over 9 cells, about 380 shapes of built and taken land and
+2,860 overlay vertices: 0.77 ms a window by the record's own clock (7.61 to 7.76 ms for ten;
+0.37 ms with the house as the only built land read), and it changes nothing (none in scope, made
+or kept). Rule PF1-b does not spare it: the row's houses stand in a closed block, whose land the
+zoned curb's shapes do not cover. The yards' resolve adds 0.11 ms a house, and the removal's
+publication as a whole is level with the control (14.3 against 14.7 ms at ten). The journal's
+capture, the evacuation and the allocator's removal are level. The other commit phases are level.
+
+Two fixes are open, neither built (`PARCEL-44`): (a) an exact skip, to be proven against the
+blocks from nothing as rule PF1-b was: a built polygon that lies inside closed blocks' land lays
+no shape on open land, so its release and its placement run no window; (b) one window for all of
+a take's releases (one edit holding every released box), which also serves a take on zoned open
+land. Fix (a) alone removes the miss on this row.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
