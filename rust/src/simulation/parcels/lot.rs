@@ -15,6 +15,7 @@
 //! once its buffers have grown (the clip writes its two pieces into the scratch too,
 //! `cut_in_two`, the box split's own cut of section 8.4).
 
+use super::blocks::TAKE_OUT_SEAM_MM;
 use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
 use super::check::{frontage_flags, frontage_length, road_edge_flags};
 use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
@@ -333,24 +334,44 @@ fn from_smallest(points: &[Point], out: &mut Vec<Point>) {
     out.extend_from_slice(&points[..m]);
 }
 
+// `TAKE_OUT_SEAM_MM x sqrt 2` rounded up: the farthest a point of the take-out's seam (the lot
+// widened by the seam on each axis) lies from the lot's outline, so from the rest's (the lot and
+// the rest share no inner point). The assertions fail the build when the seam changes.
+const SEAM_DIAGONAL_MM: i64 = 8;
+const _: () =
+    assert!(SEAM_DIAGONAL_MM * SEAM_DIAGONAL_MM >= 2 * TAKE_OUT_SEAM_MM * TAKE_OUT_SEAM_MM);
+const _: () = assert!(
+    (SEAM_DIAGONAL_MM - 1) * (SEAM_DIAGONAL_MM - 1) < 2 * TAKE_OUT_SEAM_MM * TAKE_OUT_SEAM_MM
+);
+
+// How far along the rest's outline rule 6 lets its land move (`PARCEL-45`): 1 mm for the
+// clip's rounding of its crossings to the lattice, and the take-out's seam, which a later cut
+// that takes the lot out of an earlier cut's built parcel cuts off the rest.
+const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
+
 /// Whether the new free parcels of a block cut with a lot built, of twice the area `new_area`
 /// together, hold the rest `rest` that [`landing_lot`] found (rule 6 of section 20.28): some
-/// land, and twice their area within twice the rest's perimeter of twice the rest's (1 mm
-/// along its outline, each edge's length rounded up: the clip of the region step rounds its
-/// crossings to the lattice). `O(n)`.
+/// land, and twice their area within twice the rest's perimeter times 9 mm of twice the rest's.
+/// The 9 mm are 1 mm for the clip of the region step, which rounds its crossings to the lattice
+/// (each edge's length is rounded up too), and 8 mm for the take-out's seam
+/// (`TAKE_OUT_SEAM_MM` on each axis, so within `TAKE_OUT_SEAM_MM x sqrt 2` of the rest's
+/// outline), which a later cut leaves off the rest when it takes the lot out of an earlier
+/// cut's built parcel (`PARCEL-45`); the points of a polygon within `d` of its outline have an
+/// area of at most `d` times its perimeter. `O(n)`.
 pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
     let m = rest.len();
     let perimeter: i128 = (0..m)
         .map(|j| isqrt(len2(sub(rest[(j + 1) % m], rest[j])) as u128) as i128 + 1)
         .sum();
-    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter
+    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter * REST_REACH_MM
 }
 
 /// Rule 6 of section 20.28, the kernel's trial: whether the cut of a block with a lot built
 /// (`after`, its free parcels) stands against the cut before (`before`, its free parcels, of
 /// which the lot was cut from the one at place `cut`): every other free parcel of `before` is a
 /// free parcel of `after` to the bit, and the free parcels of `after` that were not in `before`
-/// hold the rest `rest` ([`rest_in_parcels`]). `O((F + G) log F)` for the `F` and `G` free
+/// hold the rest `rest` ([`rest_in_parcels`]: within 9 mm along its outline, the clip's 1 mm
+/// and the take-out's seam). `O((F + G) log F)` for the `F` and `G` free
 /// parcels, one sorted list of references.
 pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[Point]) -> bool {
     let mut old: Vec<&[Point]> = (before.iter().enumerate())
