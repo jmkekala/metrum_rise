@@ -45,7 +45,6 @@ func _run() -> void:
 	input.set_process(false)
 	input.set_process_input(false)
 	input.set_process_unhandled_input(false)
-	_main.get_node("ZoningTool").set_process(false)
 	_main.get_node("RoadTool").set_process(false)
 	var old_camera: Node = _main.get_node("CameraNode")
 	old_camera.set_process(false)

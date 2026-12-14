@@ -88,7 +88,7 @@ func _run() -> void:
 	var ui := UiStub.new()
 	ui.name = "MainUI"
 	scene.add_child(ui)
-	for name in ["Terrain", "ZoningOverlay", "Water", "RoadTool", "ZoningTool", "VegetationTool", "Agents", "Buildings"]:
+	for name in ["Terrain", "ZoningOverlay", "Water", "RoadTool", "VegetationTool", "Agents", "Buildings"]:
 		var node := Node3D.new()
 		node.name = name
 		scene.add_child(node)

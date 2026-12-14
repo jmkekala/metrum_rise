@@ -16,13 +16,13 @@
 ## <out>/capture.json lists every image with whether the terrain settled before it was taken.
 ##
 ## The zoning tool's pointer states and the interface (round V1, `docs/parcels.md` 20.19): a view
-## with `pointer` runs the zoning tool as the Zoning palette's tile runs it and drives it as a
+## with `pointer` runs the zoning tool as the Zoning dock button runs it and drives it as a
 ## player does, by pointer events at the screen places of ground points through the tool's own
 ## script: `hover` moves the pointer there and waits for the hover's answer; `drag` presses at
 ## the first point and moves through the others with the button held, a frame each, and is held
 ## open at the shot (its live parcels landed), then cancelled, or with `release` committed as the
 ## player's release does (a scene zoned in the game). `ui` shows the game's interface
-## over the world for the view; `tooltip` (`tool`, `control:N`, `value:N`) then puts the pointer
+## over the world for the view; `tooltip` (`control:N`, `value:N`) then puts the pointer
 ## on that tile and shows its tooltip card. Each image records what the tool said (`tool`).
 extends SceneTree
 
@@ -223,12 +223,15 @@ func _pose(view: Dictionary) -> Dictionary:
 		return {}
 	var controls: Node = _ui.zoning_combined_hbox.paint_controls
 	if _tool == null:
-		# As the Zoning palette's tile starts it: the palette shown, the tool and its drawings on.
-		if not _ui.toggle_land_paint():
+		# As Zoning's dock button starts it: the palette shown, the tool and its drawings on.
+		var input: Node = _scene.get_node("InputManager")
+		if not input.is_land_paint():
+			_ui._on_zoning_main_pressed()
+		if not input.is_land_paint():
 			push_error("STILLS: the zoning tool did not start")
 			_failed = true
 			return {}
-		_tool = _scene.get_node("InputManager").paint_tool
+		_tool = input.paint_tool
 		await process_frame
 	_tool.active = true
 	controls.choose(1 if str(pointer.get("control", "street")) == "block" else 0, int(pointer.get("value", _tool.value)))
@@ -321,10 +324,10 @@ func _tool_settled() -> void:
 		push_error("STILLS: the zoning tool did not settle")
 
 func _tile(controls: Node, name: String) -> Control:
-	if name == "tool":
-		return _ui.zoning_combined_hbox.paint_button
 	var code := int(name.get_slice(":", 1))
-	return controls.control_tile(code) if name.begins_with("control:") else controls.value_tile(code)
+	if name.begins_with("control:"):
+		return controls.control_tile(code)
+	return controls.value_tile(code) if name.begins_with("value:") else null
 
 func _free_scene() -> void:
 	_parcel_drawings = []

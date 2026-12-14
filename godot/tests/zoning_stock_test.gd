@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Zoning profiles without stock (`TOOLS-32`): Rust names the profiles the enabled packs have a
-## building for, the zoning palette greys the others and says why in their tooltips, and the
-## new-game dialog's world-free check agrees with a loaded simulation.
+## Land uses without stock (`TOOLS-32`; ported onto the paint's value tiles by `PARCEL-12`, round
+## p12-X1): Rust names the profiles the enabled packs have a building for and flags each value of
+## `paint_values` `stocked` or not, the Zoning palette's value tiles grey the unstocked ones and
+## keep Rust's tooltips, and the new-game dialog's world-free check agrees with a loaded
+## simulation.
 extends SceneTree
 
 const TestPacks := preload("res://tests/test_packs.gd")
-const ZoningPanel := preload("res://scripts/ui/zoning_panel.gd")
+const PaintControls := preload("res://scripts/ui/paint_controls.gd")
+const PaintTool := preload("res://scripts/tools/paint_tool.gd")
 const HudIcons := preload("res://scripts/ui/hud_icons.gd")
 const NewGameDialog := preload("res://scripts/ui/new_game_dialog.gd")
 const ModPackConfig := preload("res://scripts/core/mod_pack_config.gd")
@@ -46,16 +49,28 @@ func _run() -> void:
 	_expect(low in stocked, "the test pack stocks residential low")
 	_expect(not (high in stocked), "the test pack leaves residential high empty")
 
-	var stocked_tile := ZoningPanel.tile("residential", "Low", "Houses.", "", "low", low in stocked)
-	var empty_tile := ZoningPanel.tile("residential", "High", "Blocks.", "", "high", high in stocked)
-	root.add_child(stocked_tile)
-	root.add_child(empty_tile)
-	var stocked_ink: Color = stocked_tile.get_node(NodePath(HudIcons.FEEDBACK)).ink
-	var empty_ink: Color = empty_tile.get_node(NodePath(HudIcons.FEEDBACK)).ink
-	_expect(empty_ink == ZoningPanel.NO_STOCK_INK and stocked_ink != ZoningPanel.NO_STOCK_INK, "only the empty profile's tile is greyed")
-	_expect(empty_tile.tooltip_text == "Blocks.\n\n" + ZoningPanel.NO_STOCK_NOTE, "the empty tile's tooltip says it has no buildings")
-	_expect(stocked_tile.tooltip_text == "Houses.", "a stocked tile's tooltip is its description")
-	_expect(empty_tile.toggle_mode and not empty_tile.disabled, "the empty tile stays selectable")
+	# The paint's value tiles for the test pack: a stocked land use keeps its colour, an unstocked
+	# one is greyed, and both stay selectable with Rust's tooltips.
+	var tool: Node3D = PaintTool.new()
+	tool.simulation_node = simulation
+	root.add_child(tool)
+	var controls: HBoxContainer = PaintControls.new()
+	controls.paint_tool = tool
+	root.add_child(controls)
+	var stocked_codes: Array[int] = []
+	var empty_codes: Array[int] = []
+	for entry in simulation.paint_values():
+		if bool(entry["zones"]):
+			(stocked_codes if bool(entry["stocked"]) else empty_codes).append(int(entry["code"]))
+	_expect(not stocked_codes.is_empty() and not empty_codes.is_empty(), "the test pack stocks some land uses and not others: %s, %s" % [stocked_codes, empty_codes])
+	for entry in simulation.paint_values():
+		var tile: Button = controls.value_tile(int(entry["code"]))
+		var ink: Color = tile.get_node(NodePath(HudIcons.FEEDBACK)).ink
+		var greyed := bool(entry["zones"]) and not bool(entry["stocked"])
+		_expect((ink == PaintControls.NO_STOCK_INK) == greyed, "value %d's tile is greyed only without stock" % int(entry["code"]))
+		_expect(tile.tooltip_text == str(entry["tooltip"]) and not tile.disabled, "value %d's tile keeps Rust's tooltip and stays selectable" % int(entry["code"]))
+	if not stocked_codes.is_empty() and not empty_codes.is_empty():
+		_expect(controls.value_tile(empty_codes[0]).tooltip_text != controls.value_tile(stocked_codes[0]).tooltip_text, "the unstocked tile's tooltip says it has no buildings")
 
 	var dialog: Window = NewGameDialog.new()
 	root.add_child(dialog)
@@ -67,8 +82,8 @@ func _run() -> void:
 	_expect(dialog.visible and dialog._pack_notice.visible == expected, "the dialog's notice follows the enabled packs")
 
 	dialog.free()
-	stocked_tile.free()
-	empty_tile.free()
+	controls.free()
+	tool.free()
 	simulation.free()
 	if _failures == 0:
 		print("zoning_stock_test: PASS")

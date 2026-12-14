@@ -289,7 +289,6 @@ func _inside(points: PackedVector2Array, first: int, end: int) -> Vector2:
 func _test_reason_line() -> void:
 	await _key(KEY_Z)
 	var view: Node = _ui.zoning_combined_hbox
-	await _click(view.paint_button)
 	_expect(_tool.active, "the paint tool runs")
 	var controls: Node = view.paint_controls
 	_camera.focus_on(Vector3(0, 0, 30), 160.0)
