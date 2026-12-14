@@ -15089,8 +15089,13 @@ lands its three refused factory lots (each rest one parcel, twice 605,000 mm2 sh
 trials exact): buildings 21 to 28, factories 4 to 6, households 21 to 28, jobs 43 to 55. The
 20.28 records (`LotTried`) on the user's town and the town with bends are unchanged count for
 count (trial refused 0, rest lost 0, land in no parcel after a release 0; the user's town's
-industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`); the benchmark
-city's record was not run (its roads file is not at hand). Tests: the slack at 9 mm exactly, and
+industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`). The benchmark
+city's record, run on 2026-12-15 once its roads file was made again (release, the cells' city's
+630 blocks, `LotTried`): houses 21,810 landings, shops 11,863, factories 3,177; on each, rest
+lost 0, rest in part 0 and land in no parcel after a single release 0; the trial refused 0 of the
+factories' 1,831 cuts and of the houses' 1,165, and 4 of the shops' 2,412 (4 before the rule,
+20.29 above); others moved 0 but the shops' 6, each at a whole-parcel landing on a rest's region as
+before (`PARCEL-30`). The city's cut is today's, so its counts are not those of the tables above. Tests: the slack at 9 mm exactly, and
 `a_factory_lot_beside_an_earlier_cut_stands_less_the_seam` (the worked examples' block, 160 x
 100 m, shops then industry: the trial stands, the rest one parcel 5 mm short along its 60.5 m cut
 line, every other parcel to the bit, the release gives the free cut back byte for byte); both
