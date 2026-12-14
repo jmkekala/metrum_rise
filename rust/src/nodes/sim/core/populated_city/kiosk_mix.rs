@@ -137,7 +137,7 @@ fn one_cell_lots_take_kiosks() {
     use crate::simulation::zoning::ZoneType;
     use crate::simulation::zoning::cells::CellSelectionShape;
     use glam::DVec2;
-    let (mut core, row_z, half_x) = super::street_grid(400.0);
+    let (mut core, row_z, half_x) = super::street_grid(400.0, super::CityLand::Cells);
     // Lanes 3.5 m and sidewalks 1.5 m: the first cell row's centres stand 10 m off the centre
     // line; a 4 m brush there selects that row alone.
     let (x0, x1, z) = (
@@ -151,7 +151,7 @@ fn one_cell_lots_take_kiosks() {
         CellSelectionShape::Brush { radius_m: 4.0 },
         &[DVec2::new(x0, z), DVec2::new(x1, z)],
     );
-    super::fill_lots(&mut core, 90);
+    super::fill_lots(&mut core, 90, super::CityLand::Cells);
     let kiosk = core
         .demand
         .runtime_catalog()

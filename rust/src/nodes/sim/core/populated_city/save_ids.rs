@@ -35,7 +35,9 @@ fn save_and_load(core: &mut SimCore, path: &Path) -> SimCore {
 // every agent alike each frame and byte-equal saves every 300 frames.
 #[test]
 fn a_grid_continues_across_a_save_after_road_edits_as_the_running_game() {
-    let mut city = PopulatedCity::build(2_000);
+    // The cells' city (`PARCEL-12` round F2): on the parcels' city the undo of the class change
+    // leaves a door's parking list stale (`parking/candidates.rs`), a defect of its own.
+    let mut city = PopulatedCity::build_on(2_000, super::CityLand::Cells);
     let core = &mut city.core;
     let graph = &core.region_graph;
     // The long street furthest out: a trunk to the world's edge, which no building fronts.

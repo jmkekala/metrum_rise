@@ -239,7 +239,7 @@ fn profile_demolitions(core: &mut SimCore, background: usize) -> serde_json::Val
     use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
     use crate::nodes::sim::core::RoadCommitRequest;
     house_residents(core);
-    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
+    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M, super::CityLand::Cells);
     let median_ms = |run: &mut dyn FnMut()| {
         let mut samples: Vec<f64> = (0..9)
             .map(|_| {
@@ -381,7 +381,7 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
     // west block into the crossing at x = 0, whose right pocket takes a built corner lot; the
     // ring at row 8's crossing at x = 0. Clear of the demolitions, whose last stroke meets row 6
     // east of that crossing.
-    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
+    let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M, super::CityLand::Cells);
     let block = |core: &SimCore, z: f32| {
         edge_between(core, node_at(core, -400.0, z), node_at(core, 0.0, z))
     };
@@ -477,7 +477,7 @@ fn profile_placements(core: &mut SimCore, background: usize) -> serde_json::Valu
     use crate::nodes::sim::core::{CoreLand, RoadLandTake};
     use crate::simulation::agriculture::PolygonFootprint;
     // South of the neighbourhood's first row street, on its outer side.
-    let request_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M)[0] - 15.0;
+    let request_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M, super::CityLand::Cells)[0] - 15.0;
     // Beside the trunk west of the grid, on unzoned land: the placement taking nothing, the
     // reference for what the take adds at each tier.
     const FREE_Z: f32 = 15.0;
@@ -1020,7 +1020,7 @@ fn benchmark_preview_locality() {
             .expect("the fixture roadbed is current");
         let mut context = RoadPreviewContext::capture(view);
         preview_land(&mut core, &mut context);
-        let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M);
+        let row_z = super::row_z_for(NEIGHBOURHOOD_SIDE_M, super::CityLand::Cells);
         let ground = |x: f32, z: f32| Vector3::new(x, core.heightmap.sample_height_world(x, z), z);
         let mut strokes: Vec<(String, [Vector3; 2])> = DEMOLITIONS
             .iter()

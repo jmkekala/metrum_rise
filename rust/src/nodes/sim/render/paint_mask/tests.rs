@@ -507,7 +507,7 @@ fn a_terrain_edit_lays_again_only_the_chunks_it_touches() {
 fn drawing_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
-    let (mut core, _) = PopulatedCity::build(30_000).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
     core.adopt_pending_cell_lots();
     // the city's builder lays its roads without a publication: its book is made as a load makes
     // it, as round W1's record does
