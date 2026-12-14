@@ -26063,3 +26063,22 @@ Shortest first; each with the recommendation and what the other choice costs.
   the snap checkbox assertions left `network_tool_chunk_renderer_test` and the grid-snap stills
   left `road_tool_capture`; `parcel_draw_test`'s probe shader lost the include. Left as they are
   (setup only or other reasons): `road_junction_preview_test` (above).
+- **Two waits in tests, found by the gates.** `zoning_reference_test` returned from its commit at
+  the first published network generation and then waited for the chunks of that generation; the
+  commit's deferred work can publish one more, and the chunk renderer answers an older
+  generation with -1 for good. The removed blocking cell preview used to hide it. The test now
+  reads the generation again each frame. `parcel_zoning_face_test` read the hover three frames
+  after Ctrl+Z, and the undo is queued for the simulation thread: under the gate's load the
+  hover could still read the zoned block (seen once). It now waits until the undo notice has
+  its answer. Neither is a change of the game.
+- **Gate (fresh, 2026-12-14, the tree with both waits).** rust PASS 4m11s, godot-main PASS 6m42s,
+  godot-vehicle PASS 1m29s, no script error. The run before it failed once on the rendered
+  `terrain_brush_tool_test` (`TERRAIN-81`, a known intermittent failure; this round changes no
+  terrain script) and the runs before the first wait failed on `zoning_reference_test`.
+- **Stills with Zoning closed (fresh, `tools/game.py stills`, debug builds).** The starter town
+  after a day, five views at 1600 x 1000, each side shot in two launches. The branch against
+  `parcel`: two views bitwise equal, three differ in 403 to 728 pixels (at most 0.045 %) by at
+  most 2/255. The same build against itself across the two launches: the same two views equal,
+  the same three differ in 254 to 738 pixels by at most 2/255. No difference beyond what two
+  launches of one build give.
+- **Proposed.** `UI-19`: Escape leaves the Zoning palette shown (present before this round).
