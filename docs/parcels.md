@@ -25789,3 +25789,191 @@ about 6 cm off wavy ground meet it by their own 1:2 tie-in and fail the side. Fo
 with a hedge on any part keeps the strip whole (no notches; a line with a hedge and a fence on
 different parts keeps it); across a 5 mm seam step the strip is measured from the hedged edge
 (2,000 or 2,005 mm from the other); the fenced street row above.
+
+---
+
+## 22. Removing the old zoning (`PARCEL-12`)
+
+**Status (2026-12-14): designed, for the user's review.** Design only: no code changed, nothing
+built, no test run. Every count is of the branch `parcel` at `d61b7f2c5`, by `git ls-files`,
+`wc -l`, `rg -c` and `#[test]` attributes (4,761 in the crate, 381 of them ignored). A test
+"touches cells" when the old machinery is named between its `#[test]` and the next one. The
+starting list is [section 17](#17-what-the-old-system-does-and-where-it-goes)'s table; this
+section says what is left of it today and in which round it goes.
+
+**Found, in short.**
+
+1. *No blocker.* Nothing a player or a system needs runs only on cells; four functions are lost
+   on purpose and one is undecided (22.2).
+2. *The old system is still the default.* The Zoning button opens the cell tool, the paint tool
+   is one tile beside it, and every fixture city but the painted town is built by cell paint.
+3. *The approved split is too coarse for what is counted* (about 37,000 lines in files that are
+   the old system's by name, 582 tests that touch it, 202 files outside its module that use its
+   stores): twelve rounds and one timing session are proposed (22.4).
+4. *Callers go first.* Godot stops calling, then Rust is deleted from the bridge down: a script
+   error exits 0 in a Godot test, and a bridge function is never dead code to the compiler.
+5. *The removal changes no city without cells.* From round F2 on, the parcel cities' recorded
+   hashes are the bar of every later round.
+
+### 22.1 Inventory
+
+| Group | Counted today | Goes, changes or is ported | Round |
+| --- | --- | --- | --- |
+| The module `simulation/zoning/` | 79 files, 21,111 lines, 171 tests | Goes, but `zone_type.rs` and `profiles/` (6 files, about 540 lines: the nine land uses and their registry). Helpers its last readers still need move to them: `road_piece_newly_covers`, `footprint_newly_covers`, `road_piece_newly_meets` and `RoadContact` to `core/road_edit_plan.rs` (the take of built parcels and plotted land reads them) | Z1 (all that writes or generates), Z3 (the stores) |
+| Readers in the simulation | Allocator (`buildings/`): 154 references in 13 files, 179 in 21 test files. Demand and agents (`economy/`): 47 in 11, 38 in 9. Network: 48 in 11, 16 in 5. Agriculture: 4 in 2. `ZoningSystem` is a parameter 154 times in 43 files. Vegetation and terrain read it only through the bridge and the core | The cell half goes: growth's lot scan beside the parcels' (`scan_with`), the arms of `LandKind::Zoning` (17 sites), `.zoning()` (31) and `.zoning_lot()` (9), `placement/feasibility/zoning.rs` (231 lines), the cell lots' half of `lot_verdicts.rs` and `cause.rs` (896 lines together; a free parcel's refusal stays), the lot owners of supply's rows, the parameter. The parcel half is not edited | Z2a (allocator, demand), Z2b (roads, network, placements) |
+| The core, `nodes/sim/` | 480 references in 32 files, 961 in 60 test files | `zoning.rs` (513 lines), `render/zoning.rs` (243) and `render/zoning_mask.rs` (287) go; the cell and rectangle paths of `editing.rs` (88 references), `undo.rs` (27), `core/state.rs` (22) and `core/road_edit_plan.rs` go; `core/lot_adoption.rs` (348) keeps the book's half and `adopt_pending_cell_lots` (426 references in 94 files) is renamed `adopt_parcel_book` | Z1, Z2a, Z2b |
+| The road tool | `RoadGridSnap`, the tool's copy of the cell store, `grid_rule` in `road_tool/snap.rs`, `tool_tests/grid_snap.rs`; the zoning-depth guide reads `CELL_DEPTH` (`road_tool/guides.rs`) | The snap and the copy go (standing decision). The depth guide: decision 4 | Z1 |
+| Ids and saves | `LandId`'s zoning range and `ParcelId` (`allocator/parcel_land.rs`); ten tables (`zoning_parcels`, seven `zoning_cell_*`, `cell_lot_side_roads`, `building_side_roads`), `save/cell_zoning.rs` (302), the lot records and the re-spacing of saves before `SAVE-13` in `save/world.rs`; `SAVE_VERSION` 137 | Go (`building_side_roads` with decision 6); the format steps once, to 138. `Building::parcel_id` and `LandId` keep their names and the raw values of built and free land | Z3 |
+| The bridge, `nodes/` | `cell_zoning_api.rs` (504 lines, 7 functions), `zoning_api.rs` (1,399 lines, 33 functions: 17 of the cell and rectangle tools, 16 of placements, fields, extraction, bulldoze and profiles), `variant_export/zoning.rs` (180) | 23 functions go. `get_zoning_cell_chunk_span` stays (the parcel outlines read it), as do the 16 others and the ring of `stream/layers/zoning.rs` (the outlines' own) | Z1 |
+| Godot scripts, scenes, UI | Seven files only the old system uses, 1,126 lines: `zoning_tool.gd` (516), `zoning_cells_tool.gd` (136), `zoning_cell_controls.gd` (64), `zoning_cells_overlay.gd` (139), `zoning_ground_masks.gd` (141), `zoning_grid.gdshader` (50), `zoning_ground.gdshaderinc` (80, included by four world shaders, three globals in `project.godot`). Shared: `zoning_panel.gd` (92), `main_ui.gd` (185 lines name zoning or cells), `input_manager.gd`, `zoning_overlay.gd` (169), `road_options_view.gd`, `road_tool.gd`, `select_tool.gd`, `highlight_mesh.gd`, `zebra_tool.gd`, `roundabout_tool.gd`, the debug console, `Main.tscn` (the `ZoningTool` node) | The seven go. The palette becomes the paint's controls alone (22.4, X1). `zoning_overlay.gd` keeps the no-build lines (`ROAD-110` stays open). The demolition previews lose their `lots` half. The two tools that key a preview on `get_zoning_overlay_revision` key it on the built parcels' draw epoch | X1 (tool, palette, input), X2 (overlays, mask, previews) |
+| Godot tests | 140 scripts, 17 name the old bridge | 5 deleted, 12 ported (22.5) | X1, X2 |
+| Agent tools | `street_scene.rs` `kind_lot` puts a zoned asset on a rectangle of the old parcel tool; through it `metrum-game scene` (`lots`), `place`, `query lots` and `--free-lots`, the operations `free_lots` and `bulldoze:I`; `tools/game.py` `compare place` and `record sim02`; 30 files, 8,734 lines, 37 tests through the scenes | Ported onto the `zone` and `place_parcel` operations (round G3). `metrum-asset` `set-lot` stays (explicit assets); `plot-needs` and `check` lose their cell-lot columns | F3; the asset tool in ZA |
+| Asset fields and the editor (21.5, 21.6) | `lot_width_cells` and `lot_depth_cells`: 218 and 214 references in 124 files. `min_zone_width_cells`, `min_zone_depth_cells`: 71 in 21. `corner_side` and the corner machinery: 302 references in 58 files outside tests (parking lots, docks and kerbs, walk plans, the site model, a save table), 159 in 38 test files. Editor: `yard_preview.gd` (72), `street_panel.gd` (61), `authoring/corner.rs` (194), `vegetation_api/yard_preview.rs` (314) | Decision 3: the two lot fields stay read; the others are no longer read. The four editor files go; `export_issues.rs` and `asset_export.rs` write and check no cell lot of a spawned asset; the site panels hide for every spawned asset | ZA |
+| Fixtures | The populated city: 32 files, 14,892 lines, 85 tests of its own, 86 tests in 41 files call it. Scenario towns: 30 files, 19,205 lines, 180 tests; `starter_town` 80 uses, `producer_town` 7, `painted_town` 17 (on parcels already). Recorded: `tools/sim02_fingerprints.json`, nine golden files under `nodes/` (two named for the 30k city), the snapshot key (`FIXTURE_ALGORITHM_REVISION` v15), eight graded traces in `godot/tests/fixtures/` | Rebuilt on parcels, baselines recorded once (22.3). The frozen pack and `city_stock.txt` do not change: their hash stays | F1, F2 |
+| Benches and integration tests | 10 benches: `agent_benchmark.rs` holds a `ZoningSystem`; `rust/tests/growth_scenario.rs`, `populated_city_scaling.rs` (its `zoning_s` column) | The parameter goes; the tests follow their fixtures | F1, F2, Z2b |
+| Docs | `zoning.md`: 5,013 lines, 11 sections, 59 subsections; 133 links to it from 15 docs and `CLAUDE.md` (roadmap 45, dashboard 29, this document 17, `roads.md` 12); 19 of 28 docs name zoning or cell lots | Sections 9 to 11 and the cell parts of 1 to 7 move to `docs/archive/`; `zoning.md` stays as the short contract of land uses, profiles and the no-build flag, pointing here | DOC |
+| Roadmap rows | 11 open `ZONE-` rows; `PERF-16`, `PERF-21`, `PERF-35`, `CODE-34`, `ROAD-110` | Table in 22.4 | DOC |
+
+### 22.2 Live functions with no parcel equivalent
+
+None is a blocker; each is named so that the loss is chosen, not found later.
+
+| Function today | Who uses it | Standing | Options |
+| --- | --- | --- | --- |
+| A lot of a chosen width, depth and gap, placed by hand (the Parcels workflow and its options) | The player | Lost on purpose (section 17, "Parcel tool: goes"); the stroke along a street and "keep empty" stand in | None open |
+| "Snap to zoning grid" in the road tool | The player | Lost on purpose (standing decision; `PARCEL-15`) | None open |
+| The road tool's zoning-depth guide: a circle and two offsets at the kerb plus six cells | The player, to space parallel streets | **Undecided**: no decision names it, and it reads the cell depth | Decision 4 |
+| Corner assets: `corner_side`, an entrance on the side street, authored in the editor's Street panel, grown on a corner cell lot of exactly their size | A pack's author; no shipped asset declares one (section 15, question 12) | Deferred there; a corner parcel takes any asset facing its first frontage | Decision 6 |
+| A zoned asset on a lot at an exact road station with its authored site (the agent tools' scenes and grade sweeps) | Agents, the records of `PARK-` and `TERRAIN-` rounds | Ported: a station names the free parcel that holds it, and the site is the recipe's. Sweeps of an authored site stay for explicit assets | F3 |
+| The authored site of a spawned asset (drive, parking, loading bay, surfaces, hedge, planting) | Cell lots only (21.5) | Lost on purpose; explicit assets keep theirs | Risk 5 |
+
+Still read by parcels, so **not** removed with the cells: `lot_width_cells` and `lot_depth_cells`
+(a parcel building stores them in `Building::width_cells` and `depth_cells`, 144 readers in 34
+files; a level change compares them; an explicit site is that rectangle), `config.zone_cell_m`,
+the 512 m chunk span and the zoning ring of the outlines.
+
+### 22.3 Fixtures
+
+| Fixture | Built today by | Rebuilt by | Recorded values that change once |
+| --- | --- | --- | --- |
+| Starter town (`GrowthScenario::starter_town`) and the producer town | Cell paint six rows deep | Round G2's painted town becomes the starter town (same roads, border and stock; Street strokes 12 m off each centreline, 19.21); `painted_town` is then its alias and goes. The producer town by the same strokes. `starter_town_with_kiosk` stays on cells until its `ZONE-28` test goes (Z1) | The day records of `rust/tests/growth_scenario.rs`; the numbers of the scenario cases that call the towns (64 tests in 17 files); parking digests and engine fingerprints read on them. The painted town's own hashes do not change |
+| Benchmark city (`PopulatedCity::build`; 10k and 30k timed) | `paint_districts`, the brush over bands of six and ten cells; `fill_lots` through the demand spawn path with no book | The same street pattern and district order. Each band is zoned by Street strokes on both sides of its row streets with the band's land use; the row spacing comes from that land use's profile depth, so plots meet back to back. `fill_lots` passes the book (`parcels: Some`) and adopts it before each pass; the store rule stays. The tier is still a count of residents and the map's side follows | `tools/sim02_fingerprints.json` (recorded again, which moves the snapshot key); the two 30k golden files and any of the other seven the suite shows reading the city; the envelope; the economy contract's rows (`PERF-01` to `PERF-05`); the 30k acceptance (`PERF-07`, with the known frames of `PERF-38` and `PERF-35` read again); K22's commit rows; the tier table of `populated_city_scaling` |
+| Locality fixtures (`commit_locality.rs`, K22's commit city) | The cells' lot plan in the commit | The parcel city; the commit's block job | K22's rows; `PERF-21` closes with its subject |
+| Street scenes | `kind_lot`'s rectangle | A Street stroke of the asset's land use across the station, then `place_on_free_parcel` at the station's point | Expected rows in `game_cli/tests` and `tools/test_game.py`; products of before and after are not comparable |
+| Godot fixtures | A street with a house on a cell lot (the demolition tests); the reference scenes' cell lattice | Round R1b's parcel town (`write_parcel_town_fixture`); the reference scenes keep their roads and lose the lattice checks | None expected: cells change no terrain, so the eight graded traces must replay byte for byte |
+| Frozen stock, frozen pack, saved benchmark cities | | Not rebuilt: the stock and the pack's hash stay; the snapshots are prepared again under the new key (and once more at Z3's format step) | |
+
+**Comparability.** Three records, never the first against the third:
+
+| Record | City | Binary | Says |
+| --- | --- | --- | --- |
+| (a) | built by cells | round F2's | the last baseline of the old fixture |
+| (b) | built by parcels | round F2's, in the same session and boot | what the fixture's change alone moves; the published baselines move to (b) |
+| (c) | built by parcels | the final tree, control = F2's landing | what the removal's code moves |
+
+For (a) and (b) the builder takes the land as a fixture parameter (cells or parcels) from F2 until
+Z1 deletes the cells' side, the snapshots carry it in their name and key, and
+`./run.sh --timing --level L` times both in one session at night. It is a parameter of a test
+fixture, not a switch of the game. **The behaviour bar from F2 on:** the parcel city's `SIM-02`
+fingerprints, its land record (`populated_city/land_record.rs`) and the painted town's 192 hourly
+hashes are equal before and after each of X1, X2, P1, Z1, Z2a, Z2b, ZA and Z3. A difference stops
+the round.
+
+### 22.4 The rounds
+
+Round names carry the row in briefs and branches (`p12-x1`): `X1` and `Z1` already name rounds
+of 19.27 and of `ZONE-08`. The approved five rounds become twelve rounds and a timing
+session for the counts above; each round is cut to be
+reviewable in one sitting. Files, lines and test counts are estimates from 22.1.
+
+| Round | Scope | Rests on | Bars | Stops when | Size |
+| --- | --- | --- | --- | --- | --- |
+| F1 | Scenario towns on parcels: `core/scenario.rs`, the case files that call the towns, `rust/tests/growth_scenario.rs` | The painted town is the starter town | No test deleted; every changed expected value listed before and after; the painted town's hashes equal | A town no longer settles (homes, jobs, treasury) under the same strokes: hand back, do not tune | 25 files, 600 lines |
+| F2 | The benchmark city on parcels beside the cells' one: `core/populated_city.rs` and its 31 files, the snapshot key, `tools/sim02_fingerprints.json`, the runner's choice of city, the golden files | The band rule of 22.3; decision 8 (`PARCEL-43`) | Both cities build at 10k and 30k; residents within 2 % of the tier; record (b)'s hashes written; counts of buildings, parcels, agents and cars of both in the doc | The fill cannot house the tier, or a commit through built parcels trips the book's check | 25 files, 900 lines |
+| F3 | Street scenes and agent tools on parcels: `core/street_scene.rs`, `game_cli/`, `tools/game.py`, `tools/test_game.py`, `agent_tools.md`; `query lots` answers for free parcels through `free_parcel_refusal` (round X1 of 19.27) | A station names the free parcel that holds it | The 37 scene tests pass with their changes listed; `tools/test_game.py` passes | A scene needs an authored site of a spawned asset | 30 files, 700 lines |
+| T | Records (a) and (b) timed in one session by the coordinator; the published baselines moved to (b) | F2 landed, a quiet machine | Level L rows of both cities; `PERF-07` on (b) met or its misses attributed | | no agent |
+| P1 | Tests of class "port" (22.5) moved onto parcel setup while both systems run: the test helpers among the 59 files outside the module that paint cells or prepare lots, then their tests. No production change | 22.5's rule | Ported count and list; no assertion changed but positions and counts, each listed; nothing deleted | An assertion fails for a reason other than a lot's shape | about 200 tests |
+| X1 | The zoning tool and palette in Godot: the three tool and control scripts out, `zoning_panel.gd`, `main_ui.gd`, `input_manager.gd`, `Main.tscn`, the debug console's toggle, their tests. No Rust | Zoning opens the paint tool; the palette is the paint's controls (Street, Block, the eleven values, the status line); the paint tile, the R C I tiles, the profile row and the options gear go; decision 5 | No `.rs` file in the diff; no removed script named anywhere under `godot/`; Godot tests green in the gate | A choice of layout or wording the row does not fix | 12 files, 900 lines out |
+| X2 | Overlays and previews in Godot: the cells' overlay and mask scripts out, the mask's include out of four world shaders and `project.godot`, `zoning_overlay.gd` down to the no-build lines, the `lots` half of the demolition previews, the snap button, the revision key of two tools, their tests, `run.sh`'s list | The built parcels' draw epoch replaces `get_zoning_overlay_revision` | No name of the 23 bridge functions left under `godot/`; stills of the standard views with Zoning closed equal pixel for pixel (the coordinator's); the eight traces replay | No single epoch of built parcels reaches the script | 20 files, 700 lines out |
+| Z1 | All that writes or generates cells and rectangles: the 23 bridge functions, `nodes/sim/zoning.rs`, the old paths of `editing.rs` and `undo.rs`, both render files, the road tool's snap and copy, the module's generation, selection, derivation and placement, the cells' side of F2's fixture, the tests of class "delete" and "coexistence" | Decisions 1, 2, 4 | The behaviour bar; no new clippy warning; tests deleted counted by class (about 380 expected); the road tool session's own benchmark | A deleted item is still read by the parcel path; a ported test fails | 110 files, 15,000 lines out |
+| Z2a | The read side in the allocator and demand: the lot scan, the `LandKind::Zoning` arms, the cell lots' half of the lot verdicts, supply's lot owners, the zoning half of the adoption and its rename (its own commit) | Z1: no lot can exist | The behaviour bar; level F rows owed (the adoption is a per-frame path) | A reader has no parcel answer for a land kind | 60 files, 3,000 lines out |
+| Z2b | The read side in roads and placements: the cells' and lots' half of the take, inherited paint, the `ZoningSystem` parameter (154 in 43 files), the old overlap tests of placements, fields and extraction, the pack change's lot invalidation, `agent_benchmark.rs` | Z2a | The behaviour bar; K22 rows owed | An attachment repair of a building depended on its lot | 60 files, 2,500 lines out |
+| ZA | Asset fields and the editor: `min_zone_*`, `corner_side`, the entrance's `street` and the corner machinery (decision 6), the four editor files, `export_issues.rs`, `asset_export.rs`, `metrum-asset`'s columns, `asset_editor.md` | Decisions 3, 6 | The behaviour bar; the frozen pack's hash unchanged; a manifest with the old fields loads (a test); tests per authored-site module counted before and after | A shipped or frozen asset declares `corner_side` | 70 files, 2,500 lines out |
+| Z3 | The stores, ids and saves: `ZoningSystem` (the registry moves to `SimCore`), the rest of the module, `LandId`'s zoning range, ten tables, `save/cell_zoning.rs`, `SAVE_VERSION` 138, the save's tests | Decision 7 | The behaviour bar on cities prepared again; `rg` finds none of `ZoningSystem`, `CellLot`, `ParcelStore`, `zoning::cells`, `LandKind::Zoning`; the module at about 600 lines; `load_s` compared | A table still holds data a parcel city writes | 110 files, 8,000 lines out |
+| DOC | `zoning.md`'s retired parts to `docs/archive/zoning_cells_<date>.md`, links to moved headings repointed, the rows below, `docs/README.md` | The table below | Every link in `docs/` resolves; no `ZONE-` row open without a parcel subject | A row not in the table | docs only |
+| N1 | Later, with the models session: decision 9 | | | | |
+
+**Order.** F1 beside X1; F2 beside X2; F3; T; P1; then Z1, Z2a, Z2b, ZA, Z3 one after the other
+(they share the allocator and the core, and each deletes what the one before left unread); DOC
+last; a level L session on the final tree against record (b)'s binary. Never more than two
+rounds at once; no two rounds of one step share a file (`tools/game.py` keeps F2 and F3 apart).
+
+**Roadmap rows at DOC.**
+
+| Row | Becomes | Why |
+| --- | --- | --- |
+| `ZONE-08`, `ZONE-09`, `ZONE-10`, `ZONE-11` | closed, superseded by `PARCEL-10` and `PARCEL-11` | Their subject (the ground mask; roads, edits and placements over cells and lots) is removed; built parcels have the take of round R1 |
+| `ZONE-18`, `ZONE-24`, `ZONE-30`, `PERF-16`, `PERF-21`, `CODE-34` | closed, subject removed | Pinned cells, the lot trim, curb frames, cell work at load, the lot plan, gestures in `zoning_tool.gd` |
+| `ZONE-25` | closed, done on parcels | Round X1 of 19.27 shows why a parcel stays empty |
+| `ZONE-12`, `ZONE-17`, `ZONE-19`, `ROAD-110` | carried over under their ids, reworded for parcels | Placement undo, a door's kerb stop near a junction, driveways in junctions and the no-build lines do not depend on cells |
+| `PERF-35` | read again on record (b) | The frame belongs to the old 30k city |
+
+### 22.5 Tests
+
+| Class | Rule | Does what | Count today |
+| --- | --- | --- | --- |
+| Fixture | Calls a fixture city or a street scene and names nothing of the old machinery itself | Nothing here: F1 to F3 move the fixture and record its numbers | 64 tests in 17 files (towns), 86 in 41 (benchmark city), 37 in 23 (scenes) |
+| Delete | Every value it asserts is read from the old stores or their products: `core.zoning` other than `.profiles`, `CellStore`, `ParcelStore`, a `CellLot` type, a `zoning_*` table, a going bridge function, a cell overlay or mask | Deleted in the round that deletes its subject | The module's 171 but its profile tests; about 210 of the 411 outside it |
+| Coexistence | Holds cells and parcels in one city (rounds G1b and G2) | Deleted in Z1; a test named "on a parcel and on a lot" keeps its parcel half | within the 20 of `simulation/parcels` |
+| Port | Writes cells or a rectangle only to get zoned land or a building, and asserts on something else | The setup becomes the parcel helper of F3; file and name stay (target: the same file). A position or count that differs because a parcel is not the lot's rectangle is recorded again and listed; any other failure stops the round | about 200 of the 411 |
+
+A mechanical round applies it so: take the `assert` lines between a `#[test]` and the next; if
+the root of every asserted expression is on the delete list, delete; if none is, port; a test
+with both is split and its parcel half kept. The 411 by place (touching, of all): `road_over_zoning`
+67 of 122, `zoning_buildability` 28 of 30, `save/tests/cell_zoning` 9 of 11, the allocator 70 of
+191, other core tests 74 of 681, other `nodes/sim` 32 of 687, scenario cases 51 of 180, network 21
+of 404, `simulation/parcels` 20 of 465, the populated city 13 of 85, economy 9 of 846. P1's first
+product is the exact list by class. Section 17's kept rows each name their parcel test in 19.24
+and 19.25; a cell test whose twin is named there is of class delete.
+
+Godot (17 of 140). Deleted: `zoning_cells_tool_test`, `zoning_road_tool_test`,
+`zoning_overlay_benchmark`, `zoning_ground_capture`, `zoning_road_commit_latency`. Ported:
+`zoning_reference_test` (the lattice checks go, the scenes and the recording of the graded traces
+stay), `zoning_stock_test` (onto the paint's value tiles), `parcel_paint_palette_test` and
+`parcel_draw_test` (Zoning opens the paint), and eight that use the old bridge as setup
+(`inspect_lifecycle_test`, `selection_gesture_test`, `road_lane_edit_test`, `road_pocket_test`,
+`road_junction_preview_test`, `road_tool_capture`, `road_chunk_renderer_benchmark`,
+`network_tool_chunk_renderer_test`).
+
+### 22.6 Decisions for the user
+
+Shortest first; each with the recommendation and what the other choice costs.
+
+| # | Decision | Recommended | The other choice costs |
+| --- | --- | --- | --- |
+| 1 | X1 before Z1, or after | Before: Godot stops calling, then Rust is deleted | Scripts calling removed functions fail without failing the gate (a script error exits 0), or the bridge keeps stubs for a round |
+| 2 | Does the roads' cell generation go with the cell tool | No: the tool in X1, generation in Z1 with all that writes cells | X1 becomes a Rust and Godot round too large for one sitting; generation without the tool costs one round of the idle work it costs today |
+| 3 | Old manifest fields | Ignored at load, never refused: `min_zone_*`, `corner_side` and the entrance's `street` are no longer read (`metrum-asset check` says so); `lot_width_cells` and `lot_depth_cells` stay read and required, with a row of their own for a site in metres | Refusing them breaks the published pack and the frozen pack, whose hash every city baseline rests on; dropping the two lot fields now rewrites 144 readers of a building's lot beside the removal |
+| 4 | The road tool's zoning-depth guide | Kept at today's depth, reading the reach of large land (`parcels::blocks::REACH_MM`, 60 m, [section 3.5](#35-large-land)) in place of six cells; `PARCEL-15` decides its final depth | Removed with the snap: nothing helps to space parallel streets until `PARCEL-15` |
+| 5 | The number keys in Zoning | 1 Street, 2 Block (the palette's badges left to right); values by click | 1 to 3 choose a zone type as today: a new rule for eleven values on three keys |
+| 6 | The corner machinery | Goes in ZA: nothing can set a side street once corner lots are gone, and a corner parcel's rule is designed when an asset asks (section 15, question 12) | 302 references stay unreachable and untested, with a save table |
+| 7 | The name `zoning` | The player's word and the tool's name stay "Zoning". In code the module `simulation::zoning` stays as the home of `ZoneType`, `ZoneDensity` and the profile registry (1,488 uses of `ZoneType` in 145 files untouched); `ZoningSystem` goes and `SimCore.zoning` becomes `SimCore.zone_profiles`; `parcels` keeps its name | A rename to `land_use` edits 145 files for no behaviour |
+| 8 | `PARCEL-43` and F2 | F2 runs first and stops if a commit of K22's city trips the book's check; `PARCEL-43` then goes before it. Not read in this round: whether any of K22's commits cuts a built parcel behind its building, the case of `PARCEL-43` | Fixing `PARCEL-43` first delays F2 for a case that may not occur |
+| 9 | What N1 is now | Re-scoped: the recipes of `PARCEL-13` already give every shipped spawned asset its need, so "trim each need to its authored site" has no spawned subject left. Asked of the models session: (a) the shipped pack republished without the authored sites of spawned assets (the editor's one edit that drops a site, as a batch) once ZA lands; (b) for each explicit asset a site rectangle in metres, for the row of decision 3 | N1 as written re-trims sites no parcel reads |
+| 10 | Twelve rounds and a timing session for the approved five | As 22.4 | Z1 and Z2 as approved are each about four rounds' work in one brief |
+| 11 | The rows' fates | As the table in 22.4 | |
+
+### 22.7 Risks
+
+| # | Risk | Guard |
+| --- | --- | --- |
+| 1 | The new fixture hides a regression of the code, or the reverse | Records (a), (b), (c); (a) and (b) on one binary in one session |
+| 2 | A deleted test guarded a kept behaviour | The classes of 22.5; ports done in P1 while the cells still run; each Z round lists what it deleted by class; every kept row of section 17 names its parcel test |
+| 3 | A script calls a removed function and the gate stays green | X before Z; X2's and Z1's bar that no going name is left under `godot/` |
+| 4 | The removal changes a parcel city (ids, order, owners' slots, profile ids) | The behaviour bar of 22.3 in every round |
+| 5 | The authored-site code (driveways, parking, loading bays, surfaces) loses the zoned assets its tests stood on | ZA counts tests per authored-site module before and after; none may fall to zero; explicit assets of the frozen pack carry them |
+| 6 | The deletion cascades past a round's bound | Delete in the order of dependence, a commit per layer, the tree compiling at each; at the bound hand back the next layer |
+| 7 | The format step refuses the saves in use: the user's towns, the three towns of `PARCEL-42`'s records, K22's saved cities | Standing decision; said before Z3 lands; the records name their commit, and the binary of F2's landing is kept for reading them |
+| 8 | The published and frozen packs carry the old fields | Decision 3; ZA's test that such a manifest loads |
+| 9 | Timing rows read beside another session or a build | The standing timing rules; T and the final session at night |
+| 10 | A removal that reads faster than its control because work was dropped by mistake | Idle cell work does go (chunk warm-up, the lot service, the lot scan of growth's setup), so each faster row names the removed work beside its number |
