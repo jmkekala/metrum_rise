@@ -19604,6 +19604,21 @@ block in the windows is no input now.
 
 *Values recorded again.* None: every pinned product of the debug suite stands as it was.
 
+**Round PA44c (2026-12-14): the plain case without an overlay.** `in_closed_land` answers a
+simple polygon whose inside no listed loop enters with no overlay: no loop edge crosses one of its
+edges properly, and each loop edge, cut at its contacts with the outline (lattice points: polygon
+vertices on it, its ends on the outline), has every piece's middle on or outside the polygon;
+loops may touch or run along the outline (a house's front on its block's ring). The loops'
+winding read just inside the middle of its first edge decides: not zero is inside; zero, or any
+check failed, runs the overlay as before. *Proof:* the inside is connected and misses every loop,
+so it lies in one face, where the non-zero sum the overlay reads is constant; inside land leaves
+the exact difference no area, and with no proper crossing the overlay rounds nothing, so it gives
+at most pieces of no area, which `thin` passes. *Bound:* `O(n^2 + n v)` against the `v` loop edges
+meeting the polygon's box, the overlay only on a fall-through; a polygon in one cell drops no
+copies of rings. *Counter:* `ZonedCounters::closed_overlays`. *Measured* (debug, both forms equal
+on all): the grid city's 72 parcels in closed blocks and the town's 5 houses, all without an
+overlay; 3,000 generated polygons, 330 of 348 inside without one (`blocks/zoned/land_tests.rs`).
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
