@@ -8,7 +8,7 @@
 //! invalidation did, and its generated cells as a load generates them (`ZONE-29`).
 
 use super::*;
-use crate::nodes::sim::core::populated_city::{row_z_for, zoned_city};
+use crate::nodes::sim::core::populated_city::{CityLand, row_z_for, zoned_city_on};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::zoning::ZoneType;
@@ -22,12 +22,12 @@ const H: f32 = CITY_SIDE_M * 0.5;
 
 // The z of row street `row` of the grid (`TOOLS-57` TP3: banded rows, not every 50 m).
 fn row(row: usize) -> f32 {
-    row_z_for(CITY_SIDE_M)[row]
+    row_z_for(CITY_SIDE_M, CityLand::Cells)[row]
 }
 
 // The z of the trunk, the grid's middle row.
 fn trunk_z() -> f32 {
-    let rows = row_z_for(CITY_SIDE_M);
+    let rows = row_z_for(CITY_SIDE_M, CityLand::Cells);
     rows[rows.len() / 2]
 }
 
@@ -141,7 +141,7 @@ fn narrow_road_marks_match_the_whole_ring_for_a_t_80_m_west_of_the_bands() {
 // After each, the narrow-marked city's generated cells must equal a load's.
 fn narrow_marks_match_the_whole_ring(last_t_west_m: f32) {
     let mut cores = [false, true].map(|full| {
-        let mut core = zoned_city(CITY_SIDE_M);
+        let mut core = zoned_city_on(CITY_SIDE_M, CityLand::Cells);
         // The player's edits record undo.
         core.benchmark_mode = false;
         core.zoning.full_road_marks = full;
@@ -251,7 +251,7 @@ fn deferred_cell_lots_equal_lots_planned_in_the_commit() {
     // The first city defers each commit's lots to a job adopted by the next frame or edit
     // (question 33 (c)); the second plans them in the commit, as before.
     let mut cores = [false, true].map(|in_commit| {
-        let mut core = zoned_city(CITY_SIDE_M);
+        let mut core = zoned_city_on(CITY_SIDE_M, CityLand::Cells);
         core.benchmark_mode = false;
         core.cell_lot_hooks.in_commit = in_commit;
         core

@@ -1134,6 +1134,7 @@ fn benchmark_populated_commit_prepare() {
         eprintln!(
             "COMMIT_PREPARE {}",
             serde_json::json!({"residents": residents, "key": key,
+                "land": super::CityLand::of_run().name(),
                 "generation_s": prepared.generation.map(|value| value.as_secs_f64()),
                 "generator": prepared.generator})
         );
@@ -1191,7 +1192,8 @@ fn commit_tiers() -> Vec<u32> {
 pub(super) fn commit_city(residents: u32) -> (crate::nodes::sim::core::state::SimCore, serde_json::Value) {
     let built = || serde_json::json!({"residents": residents, "source": "built"});
     if residents == 0 {
-        return (super::street_grid(super::side_m_for(1_300)).0, built());
+        let land = super::CityLand::of_run();
+        return (super::street_grid(super::side_m_for(1_300, land), land).0, built());
     }
     match std::env::var("METRUM_COMMIT_CITIES").as_deref() {
         Ok("built") => return (PopulatedCity::build(residents).core, built()),

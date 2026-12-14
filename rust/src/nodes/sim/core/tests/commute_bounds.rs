@@ -14,7 +14,9 @@ use crate::simulation::network::types::TransitFlags;
 use crate::simulation::zoning::ZoneType;
 use std::sync::atomic::AtomicU32;
 
-const CITY_SIDE_M: f32 = 800.0;
+// 1,200 m since the city is zoned on parcels (`PARCEL-12` round F2): its plots are fewer and
+// larger than the cells' lots, and the 800 m city held 84 workplaces.
+const CITY_SIDE_M: f32 = 1_200.0;
 // Every home would take minutes at test optimization; a stride still covers every row and column
 // (`TOOLS-57` TP3: the stock's rowhouses hold six homes a building, so fewer buildings).
 const HOME_STRIDE: usize = 3;

@@ -270,8 +270,8 @@ fn a_block_drawn_round_splits_its_land_in_every_paint_order() {
 #[test]
 fn the_fixtures_bands_split_their_land_between_facing_streets() {
     let side = 800.0;
-    let core = zoned_city(side);
-    let row_z = row_z_for(side);
+    let core = zoned_city_on(side, CityLand::Cells);
+    let row_z = row_z_for(side, CityLand::Cells);
     let half_x = 0.5 * CROSS_SPACING_M * (crosses_for(side) - 1) as f32;
     for (band, rows) in row_z.windows(2).enumerate() {
         let district = band_district(band);
