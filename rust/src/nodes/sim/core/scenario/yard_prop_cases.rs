@@ -255,7 +255,7 @@ pub(super) fn yard_counts(core: &mut SimCore) -> YardCounts {
 
 // The painted town grown `hours` hours, with the yard props' pack or not.
 pub(super) fn town(hours: u32, yard: bool) -> (GrowthScenario, Vec<u64>) {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     if yard {
         with_yard_props(&mut town.core);
     }
@@ -510,7 +510,7 @@ const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
 fn the_pack_copy_lays_the_same_yard_props_in_the_painted_town() {
     let pack = std::path::PathBuf::from(std::env::var("P13X_PACK").expect("P13X_PACK"));
     let (expected, _) = town(24, true);
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     for (id, _) in YARD_PACK {
         let text =
             std::fs::read_to_string(pack.join("assets").join(id).join("asset.toml")).unwrap();

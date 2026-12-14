@@ -134,7 +134,7 @@ struct Run {
 const HOURS: u32 = 24 * 8;
 
 fn run_painted_town(checks: bool) -> Run {
-    let mut scenario = GrowthScenario::painted_town();
+    let mut scenario = GrowthScenario::starter_town();
     // the food factory first: on generated plots growth's draw gives the town's industry to the
     // machinery factory alone (round P13g2)
     let set = super::generated_industry_cases::with_food_factory(&mut scenario.core);
@@ -379,7 +379,7 @@ fn pads_overlap(a: &[Vector2], b: &[Vector2], eps: f32) -> bool {
 fn cells_and_paint_on_the_same_land_keep_their_buildings_apart() {
     use crate::simulation::parcels::book::tests::zone;
     use crate::simulation::parcels::frontage::LineValue;
-    let mut scenario = GrowthScenario::starter_town();
+    let mut scenario = GrowthScenario::starter_town_on_cells();
     for x in [-212.0, -188.0] {
         for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
             let land = LineValue::Land(LandUse::ResidentialLow);

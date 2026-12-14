@@ -277,7 +277,7 @@ fn busy_city_continues_identically_after_save_load() {
 // (`ZONE-15`): its door on the side street, otherwise the shipped asset. The cached lot sizes are
 // dropped so the corner size is proposed.
 fn corner_grocery_town() -> GrowthScenario {
-    let mut scenario = GrowthScenario::starter_town();
+    let mut scenario = GrowthScenario::starter_town_on_cells();
     let core = &mut scenario.core;
     let entry = core
         .allocator
@@ -471,14 +471,18 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         commit_road(core, (x, -250.0), (x, 250.0));
         paint_cross_street(core, f64::from(x), ZoneType::Industrial);
     }
-    commit_road(core, (0.0, 250.0), (0.0, 390.0));
+    // The short extension goes on from the centre street's north end (250 m until round p12-F1
+    // of `PARCEL-12`).
+    let end = GrowthScenario::STREET_END_M;
+    commit_road(core, (0.0, end), (0.0, end + 140.0));
     // Two cell rows a side, the Kenney town's brush: the starter town's six-row brush
     // (`TOOLS-57` TP2) would house the factories' whole workforce here.
+    let end = f64::from(end);
     paint(
         core,
         ZoneType::Residential,
         CellSelectionShape::Brush { radius_m: 40.0 },
-        &[DVec2::new(0.0, 280.0), DVec2::new(0.0, 360.0)],
+        &[DVec2::new(0.0, end + 30.0), DVec2::new(0.0, end + 110.0)],
     );
     core.prepare_cell_lots_internal();
     core.allocator
@@ -1563,7 +1567,9 @@ fn a_stale_level_change_permit_is_rejected() {
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
-                    parcels: None,
+                    // as the queue reads it: a house on a generated plot reads its saved
+                    // rectangle (round P13c; `parcels: None` until round p12-F1 of `PARCEL-12`)
+                    parcels: (!core.parcels.in_job()).then_some(&core.parcels),
                 },
             )
             .is_some()
