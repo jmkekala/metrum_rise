@@ -112,7 +112,14 @@ func _reference(fixture: Dictionary) -> void:
 	road.simulation_node = simulation
 	road.make_chunks()
 	var generation := simulation.get_network_render_generation()
-	_expect(road.chunks.update(generation) == generation, "Reference uses the committed road chunks")
+	# The update only tries the core (`CODE-25`): while the simulation thread holds it the chunks
+	# stay at the older generation, so ask again each frame, as the acknowledgement below does.
+	var chunks_deadline := Time.get_ticks_msec() + 20000
+	var updated: int = road.chunks.update(generation)
+	while updated != generation and Time.get_ticks_msec() < chunks_deadline:
+		await process_frame
+		updated = road.chunks.update(generation)
+	_expect(updated == generation, "Reference uses the committed road chunks")
 	road.chunks.remove_child(road.chunks.chunk_root)
 	scene.add_child(road.chunks.chunk_root)
 	var road_chunks: int = road.chunks.chunks.size()
