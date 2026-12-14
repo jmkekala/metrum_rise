@@ -184,6 +184,15 @@ func _settle_tool() -> bool:
 	_expect(not _tool.is_processing(), "the zoning tool settles")
 	return not _tool.is_processing()
 
+# Frames until the simulation thread has run the queued undo: the notice polls its answer and
+# stops when it has come. A hover asked before that reads the land as it was before the undo.
+func _settle_undo() -> void:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	await process_frame
+	while _input.undo_notice.is_processing() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not _input.undo_notice.is_processing(), "the queued undo is run")
+
 # The pointer moved to a ground point with no button held, the hover settled.
 func _hover_at(world: Vector2) -> void:
 	_move(_screen(world))
@@ -402,6 +411,7 @@ func _test_ctrl_block() -> void:
 	await _settle_tool()
 	_expect(controls.status_text().contains("zoned already"), "a second Ctrl click there would write nothing, and the hover says so: '%s'" % controls.status_text())
 	await _key(KEY_Z, true)
+	await _settle_undo()
 	await _settle_tool()
 	_expect(_committed.size() == commits + 1 and _tool.preview.is_empty(), "Ctrl+Z starts no gesture")
 	_move(_screen(at), false, true)
@@ -419,6 +429,7 @@ func _test_ctrl_block() -> void:
 	_expect(_committed.size() == commits + 2 and int(by_block.get("written", -1)) == int(by_ctrl.get("written", -2)) and str(by_block.get("line", "")) == str(by_ctrl.get("line", "")), "the Block click zones what the Ctrl click zoned: %s and %s" % [by_block, by_ctrl])
 	await _settle_outlines()
 	await _key(KEY_Z, true)
+	await _settle_undo()
 	await _settle_tool()
 	# Ctrl up: the Street control's hover again at the next pointer event
 	await _click(controls.control_tile(0))
@@ -440,6 +451,7 @@ func _test_ctrl_block() -> void:
 	_expect(int(_committed[-1].get("written", 0)) == 1 and not str(_committed[-1].get("line", "")).contains("block"), "the drag writes its one stretch: %s" % [_committed[-1]])
 	await _settle_outlines()
 	await _key(KEY_Z, true)
+	await _settle_undo()
 	await _ctrl(false)
 	await _settle_tool()
 
