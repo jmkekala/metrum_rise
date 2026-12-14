@@ -82,6 +82,9 @@ pub struct ZonedCounters {
     /// Built parcels and taken land read that the zoned curb's shapes cover (rule PF1-b): they
     /// lay no shape of their own.
     pub covered: u64,
+    /// Built parcels and taken land read, not covered, that lie inside closed blocks' land (rule
+    /// 4 as amended by the user on 2026-12-14): they lay no shape of their own either.
+    pub closed: u64,
     /// Overlays run.
     pub overlays: u64,
     /// Vertices given to those overlays.
@@ -485,6 +488,16 @@ impl BlockStore {
             world: self.frame(),
         };
         land::built_covered(&reads, polygon)
+    }
+
+    /// Rule 4 as amended by the user on 2026-12-14 (section 20.32, "As built: round PA44b"):
+    /// whether the built parcel or taken land `polygon` (world millimetres, either way round)
+    /// lies inside closed blocks' land, so that it is no input of rules 5 to 7 and adding or
+    /// releasing it changes no zoned block. The same test the window rule and the blocks from
+    /// nothing make. It reads the rings of the polygon's cells and runs one overlay: it follows
+    /// the polygon and the blocks under it, never the city.
+    pub fn built_in_closed_land(&self, polygon: &[Point]) -> bool {
+        land::in_closed_land(&|c| self.rings_in(c), self.frame(), polygon)
     }
 
     /// Round PF2's fix 1 (section 20.32, "As built: round PF2"): whether the lines `step` (a

@@ -310,12 +310,16 @@ impl Contents {
     // zoned land's rules 5 to 7, so adding or releasing it changes no zoned block and its step is
     // local: the cover test (`BlockStore::built_covered`: rules 3 and 4 on the curb of the cells
     // within three of its cells, one overlay), then the entries under it cut again with it as
-    // built land. Nothing of it grows with the zoning's length or the city.
+    // built land. Nothing of it grows with the zoning's length or the city. Rule 4 as amended
+    // by the user on 2026-12-14 (round PA44b): a polygon inside closed blocks' land
+    // (`BlockStore::built_in_closed_land`) is no input either, so it runs no window; that test
+    // runs first, as it reads only the rings of the polygon's cells and no curb.
     fn after_built(&mut self, before: &[u64], polygons: &[&[Point]], world: &WorldFrame) {
         let boxes: Vec<[i64; 4]> = if self.open_pending {
             Vec::new()
         } else {
             (polygons.iter())
+                .filter(|p| !self.store.built_in_closed_land(p))
                 .filter(|p| !self.store.built_covered(&self.lines, p))
                 .map(|p| polygon_box(p))
                 .collect()
@@ -915,10 +919,13 @@ impl ParcelBook {
         contents.built.set_site(id, Some(site));
         contents.free.install_entry(plot.block, entry);
         // A lot cut of a free parcel lies in the zoned land that cut it: when the zoned curb's
-        // shapes cover it (rule PF1-b) it changes no zoned block and its trial's cut is the
-        // block's; else (its curb's zoning is not the one it was cut by) the window runs.
-        let covered = (contents.built.get(id))
-            .is_some_and(|r| contents.store.built_covered(&contents.lines, &r.polygon));
+        // shapes cover it (rule PF1-b) or it lies inside closed blocks' land (rule 4 as amended
+        // on 2026-12-14) it changes no zoned block and its trial's cut is the block's; else (its
+        // curb's zoning is not the one it was cut by) the window runs.
+        let covered = (contents.built.get(id)).is_some_and(|r| {
+            let store = &contents.store;
+            store.built_in_closed_land(&r.polygon) || store.built_covered(&contents.lines, &r.polygon)
+        });
         let keys = if covered {
             Vec::new()
         } else {

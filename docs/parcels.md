@@ -15454,7 +15454,11 @@ length.
    overlay: the polygon less the laid shapes that meet it (their boxes meet its box and they
    share a point with it) leaves no piece whose mean width (twice its area over its perimeter)
    passes 2 mm. A covered polygon is no input of rules 5, 6 and 7, so adding or releasing it
-   changes no block; it lies in the zoned curb's land.
+   changes no block; it lies in the zoned curb's land. *Amended again (the user, 2026-12-14;
+   "As built: round PA44b" in 20.33):* a built parcel or taken land that lies inside closed
+   blocks' land is no input of rules 5, 6 and 7 either: the polygon less the land of the closed
+   blocks listed in its cells, by one integer overlay, leaves no piece whose mean width passes
+   2 mm. A house across a road from zoned land no longer shapes a zoned block.
 5. *Less road land.* The union of 4 less the road land of the cells it touches, by the integer
    overlay with the settings the block maker pins, with the seam of 3.5.
 6. *The connected parts are the zoned blocks.* A part that has no zoned curb and no built parcel
@@ -19548,6 +19552,57 @@ book alike, as rule PF1-b made covered land none. The skip is then exact by cons
 house across a road no longer shapes a zoned block at all. Round PA44b builds it; recorded
 products that move by the millimetre are listed and recorded again, a larger move or a changed
 count stops the round.
+
+**As built: round PA44b (2026-12-14).** Rule 4 as the user amended it (its text in 20.32). No
+save table, column, `SAVE_VERSION` or index changed.
+
+*The predicate* (`BlockStore::built_in_closed_land`, `blocks/zoned/land.rs` `in_closed_land`).
+For a built polygon `P`: the rings of closed blocks and their island loops that the store lists
+in the cells of `P`'s box (`rings_in`, each loop once), those whose boxes meet `P`'s box, read by
+the non-zero winding rule (a block's ring runs clockwise, an island loop counter-clockwise: a
+point of a block's island winds zero, a point of a block inside an island one again). `P` less
+that land by one integer overlay must leave no piece whose mean width passes `COVER_TOLERANCE_MM`
+= 2 mm, rule PF1-b's sliver. A polygon with an edge on a block's border is inside (nothing is
+left); one that reaches onto the block's road, onto open land or into two blocks leaves a real
+piece and is not inside: it is laid and its window runs as before. No ring listed, or a
+coordinate out of the overlay's range: not inside.
+
+*Why it is exact.* The predicate reads the polygon and the store's rings in its cells alone, so a
+window, the blocks from nothing and the book give the same answer for every polygon (the zoning
+tool's copy holds those cells: the ground reads the curb round every built polygon's cells, and
+the copy asserts every cell asked). `Ground::new` lays no shape for a polygon inside and lists it
+in no built land, so it is no input of rule 5 (`cell_land`), rule 6 (`holds_built`) or rule 7's
+fall-back (`by_owner`, `by_cell`), as a covered one: adding, releasing or restoring it changes no
+zoned block by construction, and the book's `after_built` and `add_built_lot` (and `set_taken_land`
+through `after_built`) run no window for it. *The order with rule PF1-b:* the ground tests cover
+first (its counter `covered` reads as before), then closed land (`closed`); the book tests closed
+land first, as it reads no curb. The polygons that are no input are those of either test, each a
+function of the polygon alone, so the order changes only the cost and which counter counts.
+
+*Bound.* `O(c log C + r)` to list the `r` loops of the polygon's `c` cells, one overlay `O((n +
+v) log (n + v))` for its `n` vertices and their `v`; never the city. It allocates the loop list
+and the overlay's buffers; the loops' points are borrowed (`overlay::difference_of`).
+
+*Tests* (`book/open_tests.rs`). Round PA44a's counterexample, 120 probes: 30 covered, 60 inside,
+each giving the open blocks from nothing it gives without it (11 moved a corner by 1 mm before),
+30 reaching onto the block's road, 8 of which differ and stay inputs; inside, no window when
+built, released, restored, told and cleared as taken land (id 0), the book from nothing after
+each; onto the road, the window. A triangle with an edge on the block's outline is inside; a
+rectangle across the road onto open land is not. Rule 6: a loop's block in the hole of a ring of
+zoned land across a road (the ring dropped): a house in it changes no block.
+
+*Counters* (`parcel_road_cases/undo_windows.rs`, the grid town; cells read, curb edges, shapes,
+overlays, parts, window cells, entries in scope, blocks made). A take of 3 houses in the closed
+house block: the commit reads [4, 72, 140, 9, 1, 20, 2, 2], the same stroke's with no house (it
+read [16, 288, 571, 36, 4, 47, 8, 8] before: a window of 9 cells a house). Its undo still runs a
+window a house (47 window cells against 20 with no house): the undo restores the houses while the
+book's store still holds the take's road, on whose land they lie, so they are inputs there, as
+the predicate says; one window for a take's restores is the batch's (`PARCEL-44`). A take of 2
+houses on the zoned land west of the grid runs the windows it ran before ([4, 138, 140, 9, 1, 20,
+2, 2], undo [4, 72, 140, ...]), one shape fewer laid in each (141 before): a house of the closed
+block in the windows is no input now.
+
+*Values recorded again.* None: every pinned product of the debug suite stands as it was.
 
 ## 21. Generated plots (`PARCEL-13`)
 

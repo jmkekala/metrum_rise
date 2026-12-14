@@ -16,6 +16,7 @@ use crate::simulation::parcels::blocks::ZonedCounters;
 use crate::simulation::parcels::book::tests::{check, commit as road, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::types::Point;
 
 // A flat world of 8,192 m: the grid town in its four middle cells of 512 m, room for far cells.
 const WORLD_M: f32 = 8192.0;
@@ -322,4 +323,82 @@ fn a_sequence_of_takes_undos_and_strokes_keeps_the_book_from_nothing() {
     );
     assert!(kinds.iter().all(|&k| k >= 5), "{kinds:?}");
     assert!(taken >= 10, "{taken} houses taken");
+}
+
+// What a commit of `points` and its undo did to the window rule's counters, with the houses
+// taken and how many of the built polygons `land` lie inside closed blocks' land with the
+// take's road standing.
+fn take_windows(
+    core: &mut SimCore,
+    points: &[(f32, f32)],
+    land: &[Vec<Point>],
+    name: &str,
+) -> (usize, [u64; 8], [u64; 8], usize) {
+    let points = stroke(core, points);
+    let standing = parcel_buildings(core);
+    let zoned = core.parcels.zoned_counters();
+    assert_eq!(commit(core, &points), "", "{name}: the take");
+    check(core, &format!("{name}: committed"));
+    let taken = standing.len() - parcel_buildings(core).len();
+    let committed = moved(core.parcels.zoned_counters(), zoned);
+    let store = core.parcels.store();
+    let inside = land.iter().filter(|p| store.built_in_closed_land(p)).count();
+    let zoned = core.parcels.zoned_counters();
+    assert!(undo(core), "{name}: the undo");
+    check(core, &format!("{name}: undone"));
+    assert_eq!(parcel_buildings(core), standing, "{name}: the houses back");
+    (taken, committed, moved(core.parcels.zoned_counters(), zoned), inside)
+}
+
+/// Round PA44b (`PARCEL-44`, rule 4 as amended by the user on 2026-12-14): a road's take of
+/// houses that stand in a closed block (the grid town's house block, beside the zoned open land
+/// west of it) runs no window for their releases, nor for their restores at its undo; a take of
+/// houses on the zoned open land west of the grid (covered land, rule PF1-b, whose road changes
+/// the zoned curb) runs the windows it ran before the amendment.
+#[test]
+fn a_take_in_a_closed_block_runs_no_window_for_its_houses() {
+    let (mut core, built) = town_of(3, false, false);
+    assert!(built.len() >= 3, "{} houses", built.len());
+    // the houses stand inside the closed block before the take
+    let polygons: Vec<Vec<Point>> = (built.iter())
+        .map(|&id| core.parcels.built().get(id).expect("standing").polygon.clone())
+        .collect();
+    assert!(polygons.iter().all(|p| core.parcels.store().built_in_closed_land(p)));
+    let (taken, committed, undone, inside) =
+        take_windows(&mut core, &THROUGH, &polygons, "the house block");
+    // the same stroke with no house standing: the road's own windows
+    let mut bare = painted_town_of(WORLD_M);
+    bare.adopt_pending_cell_lots();
+    let (_, bare_committed, bare_undone, _) = take_windows(&mut bare, &THROUGH, &[], "no houses");
+    eprintln!(
+        "PA44b take in the closed block: {taken} houses, commit {committed:?}, undo {undone:?}, \
+         {inside} of {} houses' land inside closed land with the road; no houses: commit \
+         {bare_committed:?}, undo {bare_undone:?}",
+        polygons.len()
+    );
+    assert!(taken >= 1, "houses taken");
+    // the commit releases the houses from the closed block: they add no window (before the
+    // amendment the commit read [16, 288, 571, 36, 4, 47, 8, 8], a window of 9 cells a house)
+    assert_eq!(committed, bare_committed, "the houses' releases ran no window");
+    // the undo restores them while the book's store still holds the take's road, on whose land
+    // they lie: they are inputs there and each runs its window, as before the amendment
+    assert_eq!(inside, polygons.len() - taken, "the taken houses' land under the road");
+    assert_eq!(undone[5], bare_undone[5] + 9 * taken as u64, "the undo's windows");
+
+    let (mut core, _) = town_of(0, false, false);
+    let mut west = 0;
+    for key in 0..6 {
+        if place_at(&mut core, HOUSE, (-180.0, -100.0), key).is_ok() {
+            west += 1;
+        }
+    }
+    core.adopt_pending_cell_lots();
+    let (taken, committed, undone, _) =
+        take_windows(&mut core, &[(-185.0, -150.0), (-185.0, -50.0)], &[], "the west land");
+    eprintln!("PA44b take on zoned open land: {west} placed, {taken} taken, commit {committed:?}, undo {undone:?}");
+    assert!(taken >= 1, "houses taken");
+    // the windows of before the amendment; one shape fewer laid in each (141 then): a house of
+    // the house block that the windows read lies in its closed block and is no input now
+    assert_eq!(committed, [4, 138, 140, 9, 1, 20, 2, 2], "the take's windows");
+    assert_eq!(undone, [4, 72, 140, 9, 1, 20, 2, 2], "the undo's windows");
 }

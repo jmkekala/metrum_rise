@@ -67,6 +67,15 @@ pub(in crate::simulation::parcels) fn difference(
     overlay(origin, subject, clip, OverlayRule::Difference)
 }
 
+/// [`difference`] of borrowed contours: the same overlay, with no copy of them.
+pub(in crate::simulation::parcels) fn difference_of(
+    origin: Point,
+    subject: &[&[Point]],
+    clip: &[&[Point]],
+) -> Option<Vec<Shape>> {
+    overlay(origin, subject, clip, OverlayRule::Difference)
+}
+
 /// What `subject` and `clip` share, read and given out as [`difference`] does.
 pub(in crate::simulation::parcels) fn intersection(
     origin: Point,
@@ -76,27 +85,30 @@ pub(in crate::simulation::parcels) fn intersection(
     overlay(origin, subject, clip, OverlayRule::Intersect)
 }
 
-fn overlay(
+// The contours are read as slices (`Vec<Point>` or `&[Point]`), so a caller need not copy
+// contours it borrows.
+fn overlay<S: AsRef<[Point]>, C: AsRef<[Point]>>(
     origin: Point,
-    subject: &[Vec<Point>],
-    clip: &[Vec<Point>],
+    subject: &[S],
+    clip: &[C],
     rule: OverlayRule,
 ) -> Option<Vec<Shape>> {
-    let edges = subject.iter().chain(clip).map(Vec::len).sum();
+    let subjects = subject.iter().map(|c| (c.as_ref(), ShapeType::Subject));
+    let clips = clip.iter().map(|c| (c.as_ref(), ShapeType::Clip));
+    let edges = subject.iter().map(|c| c.as_ref().len()).sum::<usize>()
+        + clip.iter().map(|c| c.as_ref().len()).sum::<usize>();
     let mut overlay = Overlay::new_custom(edges, OPTIONS, SOLVER);
     let mut local: Vec<IntPoint> = Vec::new();
-    for (contours, role) in [(subject, ShapeType::Subject), (clip, ShapeType::Clip)] {
-        for contour in contours {
-            local.clear();
-            for p in contour {
-                let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
-                if x.abs() > OVERLAY_EXTENT_MM || y.abs() > OVERLAY_EXTENT_MM {
-                    return None;
-                }
-                local.push(IntPoint::new(x as i32, y as i32));
+    for (contour, role) in subjects.chain(clips) {
+        local.clear();
+        for p in contour {
+            let (x, y) = (p[0] - origin[0], p[1] - origin[1]);
+            if x.abs() > OVERLAY_EXTENT_MM || y.abs() > OVERLAY_EXTENT_MM {
+                return None;
             }
-            overlay.add_contour(&local, role);
+            local.push(IntPoint::new(x as i32, y as i32));
         }
+        overlay.add_contour(&local, role);
     }
     let world = |p: &IntPoint| [i64::from(p.x) + origin[0], i64::from(p.y) + origin[1]];
     let mut shapes: Vec<Shape> = overlay

@@ -21,8 +21,8 @@ use super::super::large::{
     Cell, Lookup, Near, Piece, SEAM_MM, apron_reach, cell_rectangle, corner_triangle,
     cut_return_to_streets, has_apron, neighbourhood, road_clip, seam_hull_by, street_shapes,
 };
-use super::super::loops::{Loop, bounds_of};
-use super::super::overlay::{Shape, difference, intersection};
+use super::super::loops::{Loop, LoopClass, bounds_of};
+use super::super::overlay::{Shape, difference, difference_of, intersection};
 use super::super::{APRON_DEPTH_MM, WorldFrame};
 use super::{POOL_CELLS, ZonedCounters};
 use std::collections::{BTreeMap, BTreeSet};
@@ -274,10 +274,19 @@ impl<'a> Ground<'a> {
         // curb do not cover it (`covers`); a covered one is no input of rules 5 to 7.
         let near = by_cells(world, &shapes);
         let mut uncovered: Vec<Vec<Point>> = Vec::new();
+        //
+        // Amended by the user on 2026-12-14 (round PA44b): built land inside closed blocks' land
+        // (`in_closed_land`) is no input of rules 5 to 7 either. The polygons that are no input
+        // are those of either test, each a function of the polygon and of what it reads alone,
+        // so the order of the two tests changes only which counter counts a polygon.
         for polygon in built {
             let ccw_polygon = ccw(polygon.clone());
             if covers(world, &shapes, &near, &ccw_polygon) {
                 counters.covered += 1;
+                continue;
+            }
+            if in_closed_land(reads.rings_of, world, polygon) {
+                counters.closed += 1;
                 continue;
             }
             let smallest = ccw_polygon.iter().copied().min().unwrap_or([0, 0]);
@@ -463,6 +472,12 @@ fn covers(
     let Some(rest) = difference([b[0], b[1]], &[polygon.to_vec()], &clip) else {
         return false;
     };
+    thin(&rest)
+}
+
+// Whether every piece of `rest` is no land of its own: its mean width (twice its area over its
+// perimeter) is at most [`COVER_TOLERANCE_MM`]. `O(n)` for the pieces' `n` vertices.
+fn thin(rest: &[Shape]) -> bool {
     rest.iter().all(|piece| {
         let rings = std::iter::once(&piece.outer).chain(&piece.holes);
         let area: i128 = (std::iter::once(&piece.outer).map(|r| twice_area(r).abs()))
@@ -473,6 +488,43 @@ fn covers(
             .sum();
         area <= i128::from(COVER_TOLERANCE_MM) * perimeter
     })
+}
+
+/// Rule 4 as amended by the user on 2026-12-14 (section 20.32, "As built: round PA44b"):
+/// whether the built parcel or taken land `polygon` (world millimetres, either way round) lies
+/// inside closed blocks' land, so that it is no input of rules 5 to 7. The land read: the rings
+/// of closed blocks and their island loops listed in the cells of the polygon's box
+/// (`rings_of`, each once), by the non-zero winding rule (a ring runs clockwise, an island loop
+/// counter-clockwise, so a point of a block's island has winding zero and a point of a block
+/// inside an island has winding one again). The polygon less that land, by one integer overlay,
+/// must leave no piece whose mean width passes [`COVER_TOLERANCE_MM`], rule PF1-b's sliver; with
+/// no ring listed, or a coordinate out of the overlay's range, it is not inside. A function of
+/// the polygon and of the store's rings alone: every reader (a window, the blocks from nothing,
+/// the book) gives the same answer. **Bound**: `O(c log C + r)` to list the `r` rings of the
+/// polygon's `c` cells, then one overlay `O((n + v) log (n + v))` for the polygon's `n`
+/// vertices and the rings' `v`. Allocates the list of rings and the overlay's own buffers.
+pub(super) fn in_closed_land<'a>(
+    rings_of: &(dyn Fn(Cell) -> Vec<&'a Loop> + Sync),
+    world: &WorldFrame,
+    polygon: &[Point],
+) -> bool {
+    let b = bounds_of(polygon);
+    let mut rings: Vec<&Loop> = cells_of(world, b, 0).flat_map(rings_of).collect();
+    // a ring listed in several cells counts once: two copies would wind a block's land twice
+    rings.sort_unstable_by_key(|l| std::ptr::from_ref::<Loop>(l) as usize);
+    rings.dedup_by(|a, b| std::ptr::eq(*a, *b));
+    let clip: Vec<&[Point]> = (rings.iter())
+        .filter(|l| matches!(l.class, LoopClass::ClosedBlock | LoopClass::EnclosedIsland))
+        .filter(|l| super::super::large::meets(&bounds_of(&l.points), b))
+        .map(|l| l.points.as_slice())
+        .collect();
+    if clip.is_empty() {
+        return false;
+    }
+    match difference_of([b[0], b[1]], &[polygon], &clip) {
+        Some(rest) => thin(&rest),
+        None => false,
+    }
 }
 
 /// Rule PF1-b's cover of the built polygon `polygon` (world millimetres, either way round) on its
