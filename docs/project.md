@@ -582,7 +582,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
 - **Scale target**: at least 1,000,000 total population across simulation tiers in one large world.
 - **Simulation model**: full-FSM simulation stays inside the active area of interest; distant world regions are expected to degrade to coarser flow-field or aggregate simulation.
 - **Current focus**: keep the playable small-to-medium city slice correct, deterministic, and scalable while the docs/planning cleanup continues and baseline water/render plus local road-build performance are hardened.
-- **Zoning removal (`PARCEL-12`)**: on the branch `parcel` the removal of the cell zoning is designed and waits for the user's review ([`parcels.md` section 22](parcels.md#22-removing-the-old-zoning-parcel-12), 2026-12-14); both zoning workflows stay live until its rounds land.
+- **Zoning removal (`PARCEL-12`)**: on the branch `parcel` the removal of the cell zoning is designed and decided, its rounds under way ([`parcels.md` section 22](parcels.md#22-removing-the-old-zoning-parcel-12), 2026-12-14); both zoning workflows stay live until its rounds land.
 
 ## Shipped Foundations
 
