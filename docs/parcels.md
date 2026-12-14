@@ -19533,6 +19533,22 @@ no shape on open land, so its release and its placement run no window; (b) one w
 a take's releases (one edit holding every released box), which also serves a take on zoned open
 land. Fix (a) alone removes the miss on this row.
 
+**Fix (a) is not exact as stated; rule 4 is amended (the user, 2026-12-14).** Round PA44a stopped
+at its proof and built nothing. A built polygon strictly inside one closed block still changes the
+zoned open block across the road from nothing by 1 mm: where a zoned shape's edge runs from open
+land into the closed block and crosses the polygon, rule 5's union cuts the edge at a rounded
+point inside it, and the edge's crossing with the curb then rounds to another millimetre (a closed
+square of 200 m turned 0.5 rad, a street 40 m outside it zoned for 80 m: 19 of 120 polygons of
+8 by 5.9 m near the zoning's end line differ, 11 of them with every vertex inside the block; the
+open block keeps its 4 vertices and one corner moves by 1 mm). A skip in the book alone would
+leave the book 1 mm from the blocks from nothing. Decided, of three options (the rule amended; a
+narrower skip without a rule change; the batch): **built land that lies inside closed blocks'
+land is no input of rules 5 to 7 in any reader**, the window, the blocks from nothing and the
+book alike, as rule PF1-b made covered land none. The skip is then exact by construction, and a
+house across a road no longer shapes a zoned block at all. Round PA44b builds it; recorded
+products that move by the millimetre are listed and recorded again, a larger move or a changed
+count stops the round.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
@@ -25794,7 +25810,8 @@ different parts keeps it); across a 5 mm seam step the strip is measured from th
 
 ## 22. Removing the old zoning (`PARCEL-12`)
 
-**Status (2026-12-14): designed, for the user's review.** Design only: no code changed, nothing
+**Status (2026-12-14): designed; decided by the user the same day: every decision of 22.6 as
+recommended, the split of 22.4 included; the rounds start with F1 and X1.** Design only: no code changed, nothing
 built, no test run. Every count is of the branch `parcel` at `d61b7f2c5`, by `git ls-files`,
 `wc -l`, `rg -c` and `#[test]` attributes (4,761 in the crate, 381 of them ignored). A test
 "touches cells" when the old machinery is named between its `#[test]` and the next one. The
