@@ -1230,11 +1230,12 @@ fn known_winding(own: &[&Stretch], rings: &[&Loop], q: [i64; 4]) -> (Point, Poin
 // vanishing `e > 0`: `at` is given as twice its coordinates, so the middle of an edge is
 // exact, and `shift` moves the point off an edge it lies on. Integers only: each test is
 // decided at the point itself and, on a tie, by the shift. `O(n)` for `n` contour edges.
-fn winding_about(contours: &[Vec<Point>], at: Point, shift: Point) -> i64 {
+pub(super) fn winding_about<C: AsRef<[Point]>>(contours: &[C], at: Point, shift: Point) -> i64 {
     // whether a vertex lies on or below the point's height
     let below = |v: Point| v[1] < at[1] || (v[1] == at[1] && shift[1] >= 0);
     let mut winding = 0;
     for contour in contours {
+        let contour = contour.as_ref();
         let n = contour.len();
         for i in 0..n {
             let (p, r) = (contour[i], contour[(i + 1) % n]);

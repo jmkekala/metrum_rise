@@ -382,6 +382,7 @@ fn add_zoned(sum: &mut ZonedCounters, c: &ZonedCounters) {
     sum.zoned_edges += c.zoned_edges;
     sum.shapes += c.shapes;
     sum.covered += c.covered;
+    sum.closed_overlays += c.closed_overlays;
     sum.overlays += c.overlays;
     sum.overlay_vertices += c.overlay_vertices;
     sum.parts += c.parts;
