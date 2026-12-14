@@ -44,7 +44,7 @@ func _process(_delta: float) -> void:
 	if point is bool:
 		return
 	var key: Array = [point, simulation_node.get_road_tool_surface_generation(),
-		simulation_node.get_zoning_overlay_revision(), simulation_node.get_agriculture_field_overlay_revision()]
+		built_parcels_epoch(), simulation_node.get_agriculture_field_overlay_revision()]
 	if key == _key:
 		return
 	_key = key

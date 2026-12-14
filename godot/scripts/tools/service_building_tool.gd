@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Explicit service-building placement tool with Rust-authored frontage snapping and validation.
-## A placement over zoned land takes it (`ZONE-11`): the hover outlines the lots and built parcels
+## A placement over zoned land takes it (`ZONE-11`): the hover outlines the built parcels
 ## (`PARCEL-10`) it would take
 ## with the bulldoze highlight and the price label names the buildings it demolishes.
 ##

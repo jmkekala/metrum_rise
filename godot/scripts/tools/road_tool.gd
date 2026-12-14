@@ -36,7 +36,7 @@
 ## preview's graded terrain tiles (`TERRAIN-07-E`) show on the terrain renderer's graded tiles
 ## from the frame their set lands in (`TERRAIN-14`: each pose's set is staged on the background
 ## pool, and frames without a new pose poll for it), and the commit's edit replaces them with the committed tiles in one frame. Also the snapping options
-## (network snap, guide lines, zoning grid, angle lock step, length step; Shift draws free of all
+## (network snap, guide lines, angle lock step, length step; Shift draws free of all
 ## but the network, B5). Heights (round I): each free end has a height handle, a grip above it;
 ## a press on a grip drags it (Rust projects the pointer onto its vertical line in 0.5 m steps,
 ## Shift free) until the release, and PageUp/PageDown (`step_height`) move the active handle by
@@ -52,9 +52,9 @@
 ## `set_option` forward one setting; the UI reads them back through `intent()` when a menu opens
 ## or a key acts. Rust stays the guard: the stroke's check refuses a median its lanes cannot
 ## carry.
-## A stroke over zoned land takes it (`ZONE-09`): the preview outlines the lots and the built
+## A stroke over zoned land takes it (`ZONE-09`): the preview outlines the built
 ## parcels (`PARCEL-10`, as their polygons) Rust says the stroke removes
-## (`road_tool_preview_lots`, `road_tool_preview_parcels`) with the bulldoze tool's highlight and
+## (`road_tool_preview_parcels`) with the bulldoze tool's highlight and
 ## the HUD names the
 ## buildings it demolishes (`demolish_count`); plotted land refuses with its reason.
 ## Rust methods called: road_tool_tick(), road_tool_tick_at(), road_tool_pointer(),
@@ -63,7 +63,7 @@
 ## road_tool_preview_current(), road_tool_preview_sequence(), road_tool_graded_changes(),
 ## road_tool_commit_answer(), road_tool_phase(), road_tool_mode(), road_tool_cursor(),
 ## road_tool_points(), road_tool_hue_times(), road_tool_hue_sequence(), road_tool_show_preview(),
-## road_tool_shown_sequence(), road_tool_preview_lots(), road_tool_preview_parcels(),
+## road_tool_shown_sequence(), road_tool_preview_parcels(),
 ## road_tool_request_preview(),
 ## road_tool_preview_requested(), road_tool_tick_off(), road_tool_show_chunks(),
 ## road_tool_clear_chunks(), road_tool_chunks_changed(), road_tool_drop_chunks(),
@@ -98,7 +98,7 @@ const ACTION_RAISE_HANDLE := 6
 const ACTION_LOWER_HANDLE := 7
 const ACTION_FORGET_PREVIEW := 8
 # `road_tool_set_flag`'s and `road_tool_set_step`'s codes by option name.
-const _FLAG_OPTIONS := {"network_snap": 0, "guide_lines": 1, "zoning_grid": 2, "continuous": 3, "straight_grade": 4}
+const _FLAG_OPTIONS := {"network_snap": 0, "guide_lines": 1, "continuous": 3, "straight_grade": 4}
 const _STEP_OPTIONS := {"angle_step_deg": 0, "length_step_m": 1}
 # The tick's flags (`road_tool_tick`): a new preview, the preview gone, a batch ghost, the ghost
 # gone, the gizmos, the hue, the chips, only the chips' corners, a landed graded set, the sent
@@ -363,7 +363,7 @@ func _has_session() -> bool:
 func intent() -> Dictionary:
 	return simulation_node.road_tool_intent() if _has_session() else {}
 
-## Sets one session option by name (`continuous`, `network_snap`, `guide_lines`, `zoning_grid`,
+## Sets one session option by name (`continuous`, `network_snap`, `guide_lines`,
 ## `straight_grade` through `road_tool_set_flag`; `angle_step_deg`, `length_step_m` through
 ## `road_tool_set_step`; `lanes` as a `Vector2i`). Returns "" when set, else
 ## `road_tool_option_unknown`.
@@ -493,18 +493,16 @@ func _show_preview() -> void:
 	# over once. Rust shows a valid preview's road chunks, or clears them.
 	var graded_ms := _show_graded(_preview)
 	simulation_node.road_tool_show_chunks(sequence)
-	_show_demolition(simulation_node.road_tool_preview_lots(),
-		simulation_node.road_tool_preview_parcels(false), simulation_node.road_tool_preview_parcels(true))
+	_show_demolition(simulation_node.road_tool_preview_parcels(false), simulation_node.road_tool_preview_parcels(true))
 	if preview_metrics != null:
 		_preview_metric_row["stage_install_ms"] = float(Time.get_ticks_usec() - stage_us) / 1000.0
 		_preview_metric_row["graded_install_ms"] = graded_ms
 		preview_metrics.installed(sequence)
 
-# Outlines `lots` (`ZONE-09`: the lots a valid stroke removes, four corners each, as Rust hands
-# them), as the bulldoze tool outlines what it removes; none clears them.
-func _show_demolition(lots: PackedVector3Array, parcels := PackedVector3Array(),
-		parcel_lines := PackedVector3Array()) -> void:
-	var mesh: Mesh = HighlightMesh.demolition_of(lots, parcels, parcel_lines)
+# Outlines the built parcels a valid stroke removes (`PARCEL-10`: Rust's triangles and outline
+# pairs), as the bulldoze tool outlines what it removes; none clears them.
+func _show_demolition(parcels := PackedVector3Array(), parcel_lines := PackedVector3Array()) -> void:
+	var mesh: Mesh = HighlightMesh.demolition_of(parcels, parcel_lines)
 	if mesh == null:
 		if _demolish_mesh != null:
 			_demolish_mesh.mesh = null

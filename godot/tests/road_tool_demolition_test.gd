@@ -3,8 +3,8 @@
 ## Roads over zoned land in the road tool (`ZONE-09`, PLAN-RZ test 9): on a street with one house
 ## on its cell lot (`METRUM_ROAD_DEMOLITION_FIXTURE`, written by the Rust recorder
 ## `record_road_demolition_fixture`, with the house stroke beside it in `<fixture>.json`), a
-## stroke over the house previews valid, names one demolished building in the HUD and outlines
-## its lot with the bulldoze highlight; the click commits and the house is gone. A stroke over a
+## stroke over the house previews valid, names one demolished building in the HUD (its cell
+## lot is no longer outlined, `PARCEL-12`); the click commits and the house is gone. A stroke over a
 ## placed parking lot previews its refusal and its click commits nothing. In the parcel town beside
 ## it (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) a stroke through the house block outlines
 ## the built parcels it takes as Rust triangulated them, concave ones included (the scene's
@@ -126,10 +126,6 @@ func _test_house(tool: Node3D, points: PackedVector3Array) -> void:
 	var lots: PackedVector3Array = preview.get("demolish_lots", PackedVector3Array())
 	_expect(lots.size() == 4, "one lot outline, four corners: %d" % lots.size())
 	_expect(tool.hud.text().contains("demolishes 1 building") and not tool.hud.text().contains("buildings"), "the HUD names the demolition: '%s'" % tool.hud.text())
-	var outline: MeshInstance3D = tool._demolish_mesh
-	_expect(outline != null and outline.visible and outline.mesh != null, "the lot is outlined")
-	if outline != null and outline.mesh != null:
-		_expect(outline.mesh.get_surface_count() == 2, "the outline is a fill and a line surface")
 	# The lot lies under the stroke: every corner within a lot's reach of its line.
 	for corner in lots:
 		var along := Geometry3D.get_closest_point_to_segment(corner, points[0], points[-1])

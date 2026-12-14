@@ -5,7 +5,7 @@
 ## Rust methods called: add_road(), get_closest_node(),
 ##   get_node_pos(), get_world_surface_height(),
 ##   intersect_world_surface(),
-##   get_road_surface_debug_data()
+##   get_road_surface_debug_data(), try_get_parcel_draw_epochs()
 ## Owns the shared blueprint mesh (the roundabout tool's ring; the road tool draws its preview as
 ## road chunks and its gizmos itself) and the hover cursor. The committed
 ## network's chunks are drawn by `road_chunk_renderer.gd` (`RENDER-52`), the road tool's `chunks`.
@@ -36,6 +36,9 @@ var _last_world_mouse_pos: Vector3 = Vector3.ZERO
 var _has_last_world_mouse_pos: bool = false
 var _scripted_pointer_enabled: bool = false
 var _scripted_pointer_position: Vector3 = Vector3.ZERO
+# The built parcels' draw epoch last read: `[next built id, built count]`, elements 3 and 4 of
+# `try_get_parcel_draw_epochs()`. Together they move whenever a built parcel is added or removed.
+var _built_epoch: Array = []
 
 const SURFACE_DEBUG_REFRESH_SEC := 0.2
 const SURFACE_PROBE_REFRESH_SEC := 0.25
@@ -161,6 +164,14 @@ func get_terrain_interaction(click := false):
 # one.
 func get_world_mouse_pos() -> Vector3:
 	return _last_world_mouse_pos
+
+# The built parcels' draw epoch, which keys a hover preview that names parcels (roundabout, zebra).
+# While the core is busy the call returns an empty array and the last value read stands. O(1).
+func built_parcels_epoch() -> Array:
+	var epochs: PackedInt64Array = simulation_node.try_get_parcel_draw_epochs()
+	if epochs.size() > 4:
+		_built_epoch = [epochs[3], epochs[4]]
+	return _built_epoch
 
 # The pointer's last world point, null before one (the surface probe's). The road tool reads its
 # cursor from Rust (`ROAD-112` round R2-10).
