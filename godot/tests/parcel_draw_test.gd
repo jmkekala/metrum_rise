@@ -11,19 +11,12 @@
 extends SceneTree
 const OutlinesScript := preload("res://scripts/renderers/parcel_outlines.gd")
 const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
-# The ground the probes look at: unshaded, black, with the zoning ground include (the cells,
-# none here).
+# The ground the probes look at: unshaded and black.
 const GROUND_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled;
-#include "res://scripts/shaders/zoning_ground.gdshaderinc"
-varying vec3 world_pos;
-void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec3 albedo = vec3(0.0);
-	vec3 emission = vec3(0.0);
-	apply_zoning_ground(world_pos, CAMERA_POSITION_WORLD, albedo, emission);
-	ALBEDO = albedo;
+	ALBEDO = vec3(0.0);
 }
 """
 # The town: streets along x at these lines and along z at these, blocks of 100 m. Block A

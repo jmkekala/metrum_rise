@@ -10,8 +10,8 @@
 ## A junction click also opens the Junction window (`junction_window.gd`) beside the click: its
 ## Turn pockets rows (`ROAD-95`, round R5c2) edit each incoming road's pocket, and this tool draws
 ## the highlighted row's road from the junction over the requested length and redraws the
-## junction's lanes after an edit or an undo. The lots and built parcels a widening or a pocket
-## would take (`ZONE-10`, `PARCEL-10`: Rust's `demolish_lots`, `demolish_parcels` in each verdict) are outlined with the bulldoze highlight
+## junction's lanes after an edit or an undo. The built parcels a widening or a pocket
+## would take (`ZONE-10`, `PARCEL-10`: Rust's `demolish_parcels` in each verdict) are outlined with the bulldoze highlight
 ## while that verdict is shown.
 ## Lane handles (Rust's `get_node_lanes`) sit across each arm in its lanes' order; an approach
 ## lane the junction's lane rules leave without a turn (Rust's `no_movement`, `ROAD-119`) is drawn
@@ -504,15 +504,14 @@ func set_selected_edge_class(class_int: int) -> void:
 ## direction, `ROAD-107`), `zoning` and `street_lights` (`ROAD-101`) in place: the first refusal
 ## (`invalid_reason`, `detail`), else `is_valid` with the selection's totals of Rust's
 ## `buildings_removed` and `cost_delta`, and `demolition_permanent` when any road's is, and the
-## lots and built parcels the widenings take (`demolish_lots`, `demolish_parcels`,
+## built parcels the widenings take (`demolish_parcels`,
 ## `demolish_parcel_lines`), which this tool outlines. Each road is checked as it
 ## stands, as Apply commits them one by one.
 func preview_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, median_width: float, parking: int,
 		speed_kmh: int, sidewalks: int, zoning: bool, street_lights: bool,
 		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array()) -> Dictionary:
 	var total := {"is_valid": true, "buildings_removed": 0, "cost_delta": 0.0, "demolition_permanent": false,
-		"demolish_lots": PackedVector3Array(), "demolish_parcels": PackedVector3Array(),
-		"demolish_parcel_lines": PackedVector3Array()}
+		"demolish_parcels": PackedVector3Array(), "demolish_parcel_lines": PackedVector3Array()}
 	for idx in selected_edges:
 		var verdict: Dictionary = simulation_node.preview_edge_cross_section(idx, fwd, bkw, median_style, median_width,
 			parking, speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths, footpath_width)
@@ -522,14 +521,13 @@ func preview_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, 
 		total.buildings_removed += int(verdict.get("buildings_removed", 0))
 		total.cost_delta += float(verdict.get("cost_delta", 0.0))
 		total.demolition_permanent = total.demolition_permanent or bool(verdict.get("demolition_permanent", false))
-		for key in ["demolish_lots", "demolish_parcels", "demolish_parcel_lines"]:
+		for key in ["demolish_parcels", "demolish_parcel_lines"]:
 			total[key].append_array(verdict.get(key, PackedVector3Array()))
 	show_demolition(total)
 	return total
 
-## Outlines what `verdict` demolishes with the bulldoze highlight: its lots (`demolish_lots`,
-## four corners each, as Rust packs them) and built parcels (`demolish_parcels`,
-## `demolish_parcel_lines`, `PARCEL-10`); an empty verdict hides it.
+## Outlines what `verdict` demolishes with the bulldoze highlight: its built parcels
+## (`demolish_parcels`, `demolish_parcel_lines`, `PARCEL-10`); an empty verdict hides it.
 func show_demolition(verdict: Dictionary) -> void:
 	var mesh: Mesh = HighlightMesh.demolition(verdict)
 	if mesh != null and _demolish_mi == null:

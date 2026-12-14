@@ -2,7 +2,6 @@
 
 // Shared surface program; wrappers only choose which faces are visible.
 #ifdef ZONING_SITE_SURFACE
-#include "res://scripts/shaders/zoning_ground.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 #include "res://scripts/shaders/terrain_brush.gdshaderinc"
 #endif
@@ -47,9 +46,6 @@ void fragment() {
 	METALLIC = 0.0;
 	SPECULAR = PAVING_SPECULAR;
 #ifdef ZONING_SITE_SURFACE
-	if (zoning_mask_enabled) {
-		apply_zoning_ground(world_pos, CAMERA_POSITION_WORLD, ALBEDO, EMISSION);
-	}
 	if (vegetation_brush_enabled) {
 		apply_vegetation_brush(world_pos.xz, ALBEDO, EMISSION);
 	}

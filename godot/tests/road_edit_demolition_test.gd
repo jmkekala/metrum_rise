@@ -4,8 +4,7 @@
 ## junction whose street is lined with houses (`METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, written by
 ## the Rust recorder `record_road_edit_demolition_fixture`, with the junction and a point on the
 ## widened arm in `<fixture>.json`; ids are found by position, as a save compacts them), the
-## roundabout tool's hover over the junction outlines the lots the ring takes with the bulldoze
-## highlight and names the buildings in its label, and the click builds the ring; the Road
+## roundabout tool's hover over the junction (its cell lots are no longer outlined, `PARCEL-12`) names the buildings in its label, and the click builds the ring; the Road
 ## Properties window's confirmation reads "Apply removes N". Each part loads the fixture afresh.
 ## In the parcel town beside it (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) the widening
 ## of the house block's south street takes houses on built parcels: its verdict outlines them as
@@ -121,7 +120,6 @@ func _test_ring(scene: Node3D) -> void:
 	_expect(count > 0, "the ring demolishes houses: %d" % count)
 	var lots: PackedVector3Array = preview.get("demolish_lots", PackedVector3Array())
 	_expect(lots.size() >= 4 and lots.size() % 4 == 0, "four corners per taken lot: %d" % lots.size())
-	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "the taken lots are outlined")
 	_expect(tool._label.text.contains("demolishes %d building" % count), "the label names the demolition: '%s'" % tool._label.text)
 	for corner in lots:
 		_expect(Vector2(corner.x - junction.x, corner.z - junction.z).length() < 60.0, "the outline lies at the ring: %s" % corner)

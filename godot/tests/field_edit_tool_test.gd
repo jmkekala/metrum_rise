@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Exercises vertex picking, release commits, rejection rollback and cancellation through the tool,
-## the lots a drag would take outlined and named in the hint (`ZONE-11`), also when the first
+## the parcels a drag would take outlined and named in the hint (`ZONE-11`), also when the first
 ## check finds the core held and the next frame asks again without a motion, and the industry tool's
 ## close click that the roadbed refuses keeping the polygon for the next click.
 ## Also checks that the farm inspector keeps resident household details beside its business data,
@@ -19,7 +19,7 @@ class SimulationStub extends Node3D:
 	var reject_area_quote := false
 	# Closes refused as while the roadbed compiles, before the commits go through.
 	var updating_roadbed := 0
-	# Houses a field check names, each with a 10 m lot outline.
+	# Houses a field check names, each with a 10 m parcel outline.
 	var demolish := 0
 	# Field checks answered pending, as while the simulation thread holds the core.
 	var pending := 0
@@ -65,13 +65,19 @@ class SimulationStub extends Node3D:
 		if pending > 0:
 			pending -= 1
 			return {"ok": false, "pending": true, "error": "Simulation busy; release to validate this move."}
-		var lots := PackedVector3Array()
+		# Each house a 10 m built parcel, as Rust hands them: two triangles and four outline pairs.
+		var parcels := PackedVector3Array()
+		var lines := PackedVector3Array()
 		for house in demolish:
 			var x := 10.0 * house
+			var square: Array[Vector3] = []
 			for corner in [Vector2(x, 0), Vector2(x + 10, 0), Vector2(x + 10, 10), Vector2(x, 10)]:
-				lots.append(Vector3(corner.x, 0.1, corner.y))
+				square.append(Vector3(corner.x, 0.1, corner.y))
+			parcels.append_array([square[0], square[1], square[2], square[0], square[2], square[3]])
+			for i in 4:
+				lines.append_array([square[i], square[(i + 1) % 4]])
 		return {"ok": not reject, "error": "field overlaps a road", "build_cost": 10000.0, "imported_utilities_per_day": 776.875,
-			"demolish_count": demolish, "demolish_lots": lots}
+			"demolish_count": demolish, "demolish_parcels": parcels, "demolish_parcel_lines": lines}
 	func resize_field_polygon(id: int, center: Vector2, expected: PackedVector2Array, polygon: PackedVector2Array) -> Dictionary:
 		commits += 1
 		previous = expected.duplicate()
@@ -158,7 +164,7 @@ func _run() -> void:
 	_expect(sim.commits == 0 and tool._committed == polygon, "Motion must not mutate the committed field")
 	_expect(tool._hint.text.contains("Expansion $10000") and tool._hint.text.contains("utilities $777/day"), "Resize shows the Rust construction and utility quote before release")
 	_expect(tool._hint.text.contains("demolishes 2 buildings"), "Resize names the buildings it demolishes: '%s'" % tool._hint.text)
-	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "Resize outlines the lots it takes")
+	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "Resize outlines the parcels it takes")
 	sim.demolish = 0
 	var release := InputEventMouseButton.new()
 	release.button_index = MOUSE_BUTTON_LEFT

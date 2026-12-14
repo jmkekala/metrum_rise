@@ -747,11 +747,8 @@ func _test_native_road_cursor_contract() -> void:
 	ui.road_tool = modes
 	ui._build_ui()
 	_expect(ui.get_meta("options_panel").get_index() < ui.road_sub_menu.get_parent().get_parent().get_index(), "road options must sit to the left of road types")
-	ui.zoning_grid_snap_check.button_pressed = true
-	_expect(modes.intent().zoning_grid, "the actual checkbox must enable zoning snap")
 	ui._set_draw_mode(1)
 	_expect(modes.draw_mode == 1 and ui.curve_btn.button_pressed and not ui.straight_btn.button_pressed, "the Curve button picks the simple curve")
-	_expect(not ui.zoning_grid_snap_check.disabled and modes.intent().zoning_grid, "the session snaps to the zoning grid in every mode")
 	ui.continuous_check.button_pressed = true
 	_expect(modes.intent().continuous, "the Continuous checkbox sets the tool's continuous option")
 	ui._set_draw_mode(2)
@@ -760,11 +757,9 @@ func _test_native_road_cursor_contract() -> void:
 	_expect(modes.draw_mode == 3 and ui.freeform_btn.button_pressed and not ui.s_curve_btn.button_pressed, "the Freeform button picks freeform")
 	ui._set_draw_mode(0)
 	_expect(modes.draw_mode == 0, "the Straight button picks straight mode")
-	ui.zoning_grid_snap_check.button_pressed = false
 	ui.free()
 	manager.free()
 	vegetation.free()
-	_expect(not modes.intent().zoning_grid, "zoning snapping starts disabled")
 	modes.blueprint_mesh = MeshInstance3D.new()
 	modes.add_child(modes.blueprint_mesh)
 	var shift := InputEventKey.new()
@@ -773,14 +768,12 @@ func _test_native_road_cursor_contract() -> void:
 	shift.shift_pressed = true
 	Input.parse_input_event(shift)
 	Input.flush_buffered_events()
-	_expect(not modes.intent().zoning_grid, "Shift must not enable zoning snap")
-	modes.set_option("zoning_grid", true)
-	_expect(modes.intent().zoning_grid, "checkbox controls zoning snap while Shift is held")
+	_expect(modes.intent().network_snap, "Shift leaves the network snap option on")
 	shift = InputEventKey.new()
 	shift.keycode = KEY_SHIFT
 	Input.parse_input_event(shift)
 	Input.flush_buffered_events()
-	_expect(modes.intent().zoning_grid, "releasing Shift must not change the checkbox setting")
+	_expect(modes.intent().network_snap, "releasing Shift must not change the option setting")
 	modes.cancel_road()
 	modes.free()
 	modes_simulation.free()

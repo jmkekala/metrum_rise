@@ -26122,3 +26122,63 @@ Shortest first; each with the recommendation and what the other choice costs.
   (the asset editor and tests still call the first).
 - **Gate.** `./run.sh --test` on the final tree: rust, godot-main and godot-vehicle PASS; 0
   `SCRIPT ERROR`.
+
+**As built: round p12-X2 (2026-12-14).** Godot only, no `.rs` file changed (`PARCEL-12`).
+
+- **Went.** Scripts `zoning_cells_overlay.gd` and `zoning_ground_masks.gd`, shader `zoning_grid.gdshader`
+  and include `zoning_ground.gdshaderinc` (with their `.uid` files); the include and its uses
+  out of `terrain_surface.gdshaderinc`, `paving_surface.gdshaderinc`, `site_ground.gdshader` and
+  `grass.gdshader`; the four globals it declared (`zoning_mask_enabled`, `zoning_mask_bounds`,
+  `zoning_masks`, `zoning_rows`) out of `project.godot`. `zoning_overlay.gd` keeps the no-build
+  lines (`ROAD-110`, `zoning_lines.gdshader`) and nothing else. "Snap to zoning grid" left
+  `road_options_view.gd`, `main_ui.gd` and `road_tool.gd` (no `zoning_grid` flag is sent). The
+  demolition previews lost their `lots` half: `HighlightMesh.demolition` draws the built parcels'
+  triangles and outline pairs only (road tool, select tool and junction window, service,
+  industry and field tools).
+- **The world looks the same with Zoning closed.** Every use was `if (zoning_mask_enabled)`, and the
+  only writer was the cells overlay: `visible and has_layers()`, false while the overlay was not
+  requested (Zoning closed), and the global's default in `project.godot` is `false`. The include
+  drew nothing then.
+- **Epoch.** `roundabout_tool.gd` and `zebra_tool.gd` key on `built_parcels_epoch()` in
+  `network_tool.gd`: elements 3 and 4 of `try_get_parcel_draw_epochs()` (next built id, built
+  count), the last value kept while the call returns empty. No single element is exact (a
+  removal moves the count only, a removal with an addition the id only), the pair is.
+- **The 23 functions** (callers left under `godot/`): `set_zoning_cell_overlay_visible`,
+  `try_get_zoning_cell_chunk_states`, `try_get_zoning_cell_chunk_packed`,
+  `get_zoning_cell_dependencies`, `get_zoning_cells_preview_packed`, `apply_zoning_cells_preview`,
+  `get_zoning_parcel_drag_preview`, `get_zoning_road_at`, `get_zoning_road_preview_packed`,
+  `apply_zoning_road_at`, `get_zoning_parcel_rezone_drag_preview_packed`,
+  `apply_zoning_parcel_rezone_drag`, `get_zoning_parcels_overlay`, `get_zoning_overlay_revision`,
+  `get_zoning_overlay_occupancy_revision`, `try_get_zoning_parcels_overlay_packed`: none. The
+  other seven are called by `road_junction_preview_test` alone, which tests the rectangle tool
+  itself (it goes with Z1): `apply_zoning_parcel_at`, `get_zoning_parcel_preview`,
+  `has_zoning_parcel_at`, `get_zoning_parcel_profile_runtime_id_at`,
+  `get_zoning_parcel_drag_preview_packed`, `apply_zoning_parcel_drag`,
+  `get_zoning_site_dependencies`. `zoning_reference_test` extends it.
+- **Tests.** Deleted: `zoning_road_tool_test`, `zoning_overlay_benchmark`, `zoning_ground_capture`,
+  `zoning_road_commit_latency` (out of `run.sh`'s list too). `zoning_reference_test` lost its
+  lattice, cell and paint checks (scenes and graded traces stay). Lot-outline assertions went
+  from `road_tool_demolition_test`, `road_edit_demolition_test` and `placement_demolition_test`
+  (their cell-lot payload checks stay); `field_edit_tool_test`'s mock hands parcel triangles;
+  the snap checkbox assertions left `network_tool_chunk_renderer_test` and the grid-snap stills
+  left `road_tool_capture`; `parcel_draw_test`'s probe shader lost the include. Left as they are
+  (setup only or other reasons): `road_junction_preview_test` (above).
+- **Two waits in tests, found by the gates.** `zoning_reference_test` returned from its commit at
+  the first published network generation and then waited for the chunks of that generation; the
+  commit's deferred work can publish one more, and the chunk renderer answers an older
+  generation with -1 for good. The removed blocking cell preview used to hide it. The test now
+  reads the generation again each frame. `parcel_zoning_face_test` read the hover three frames
+  after Ctrl+Z, and the undo is queued for the simulation thread: under the gate's load the
+  hover could still read the zoned block (seen once). It now waits until the undo notice has
+  its answer. Neither is a change of the game.
+- **Gate (fresh, 2026-12-14, the tree with both waits).** rust PASS 4m11s, godot-main PASS 6m42s,
+  godot-vehicle PASS 1m29s, no script error. The run before it failed once on the rendered
+  `terrain_brush_tool_test` (`TERRAIN-81`, a known intermittent failure; this round changes no
+  terrain script) and the runs before the first wait failed on `zoning_reference_test`.
+- **Stills with Zoning closed (fresh, `tools/game.py stills`, debug builds).** The starter town
+  after a day, five views at 1600 x 1000, each side shot in two launches. The branch against
+  `parcel`: two views bitwise equal, three differ in 403 to 728 pixels (at most 0.045 %) by at
+  most 2/255. The same build against itself across the two launches: the same two views equal,
+  the same three differ in 254 to 738 pixels by at most 2/255. No difference beyond what two
+  launches of one build give.
+- **Proposed.** `UI-19`: Escape leaves the Zoning palette shown (present before this round).

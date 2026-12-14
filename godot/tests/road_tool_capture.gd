@@ -6,16 +6,13 @@
 ## rendering device (gamescope's headless backend). Writes `<mode>.png` stills and
 ## `gizmo_upload.json` (milliseconds per upload while a curve is dragged).
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=snapping` writes round E's stills instead: the options panel's
-## Snapping and Steps rows, a guide line and the angle lock taking the cursor, then the zoning
-## grid holding it beside the dead end (the grid snap's curbs, round V2), then on the dead end's
-## centreline and a branch drawn from there (round GS).
+## Snapping and Steps rows, a guide line and the angle lock taking the cursor.
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=scurve_freeform` writes round N's: an S-curve mid-draw, a
 ## freeform draft in its edit phase, the committed freeform road, and
 ## `gizmo_upload_scurve_freeform.json` (uploads while an S-curve's end and a freeform handle are
 ## dragged).
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=restyle` writes round V's extras: a stroke climbing steeply, the
-## same straight stroke at a far zoom (the lines' and chips' size stays constant on screen), and
-## four road types snapped on one zoning grid with their curb lines.
+## same straight stroke at a far zoom (the lines' and chips' size stays constant on screen).
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=batch_ghost` writes round V2's: a level draft across a sculpted
 ## valley, which segments into ground, a bridge and ground, as tier 1's batch ghost.
 ## `METRUM_ROAD_TOOL_CAPTURE_SET=scurve_steps` writes round SC's: an S-curve after its first,
@@ -260,37 +257,6 @@ func _capture_snapping() -> void:
 	await _capture("snapping_angle_lock")
 	ui.angle_step_option.select(0)
 	ui.angle_step_option.item_selected.emit(0)
-	# Round V2: the zoning-grid snap on, the cursor over the dead end's cells near the start's
-	# east-west axis, so the grid holds it and the road's curbs show on the cell lines (round GS2:
-	# 0.9 m off the axis; the 32 degree pose before was outside the capture and only labelled grid).
-	_tool.set_option("zoning_grid", true)
-	_ray(Vector3(243.0, 0.0, 50.9))
-	var grid_snap := String(_simulation.road_tool_snapshot()["snap"])
-	_expect(grid_snap in ["grid", "angle_grid"], "the zoning grid takes the cursor (%s)" % grid_snap)
-	_ray(Vector3(243.0, 0.0, 50.9))
-	await _capture("snapping_grid_curbs")
-	# Round GS: with the grid on, the cursor over the dead-end road takes its centreline at the
-	# grid's position along it; a branch drawn from there shows its curbs on the cell lines.
-	_tool.cancel_road()
-	_ray(Vector3(231.3, 0.0, 0.9))
-	var on_road := String(_simulation.road_tool_snapshot()["snap"])
-	_expect(on_road == "grid_edge", "the grid holds the cursor on the road (%s)" % on_road)
-	_simulation.road_tool_press(0)
-	var road_start: Vector3 = _simulation.road_tool_snapshot()["cursor"]
-	_ray(Vector3(232.1, 0.0, 41.0))
-	var branch := String(_simulation.road_tool_snapshot()["snap"])
-	_expect(branch == "grid", "the grid takes the branch's end (%s)" % branch)
-	_ray(Vector3(232.1, 0.0, 41.0))
-	await _capture("snapping_grid_on_road")
-	# Round GS2: nearer the road, where the guide line across it through the start took the end
-	# before, the end still takes whole cells, curbs on the cell lines.
-	var near := Vector3(road_start.x + 0.9, 0.0, 19.3)
-	_ray(near)
-	branch = String(_simulation.road_tool_snapshot()["snap"])
-	_expect(branch == "grid", "the grid takes a near end from a road start (%s)" % branch)
-	_ray(near)
-	await _capture("snapping_grid_from_road")
-	_tool.set_option("zoning_grid", false)
 	_tool.cancel_road()
 	_tool.set_process(true)
 
@@ -553,30 +519,6 @@ func _capture_restyle() -> void:
 	_camera.look_at(Vector3(0.0, 0.0, 10.0))
 	await _capture("straight_far_zoom")
 	_tool.cancel_road()
-	# Item 8: four road types snapped on one zoning grid (a base road's cells), each drawn by
-	# vertical camera rays with the grid snap on; the curbs and their ticks show.
-	_camera.position = Vector3(0.0, 150.0, 200.0)
-	_camera.look_at(Vector3(0.0, 0.0, 100.0))
-	_tool._begin_stroke(Vector3(-140.0, 0.0, 40.0))
-	_tool.set_scripted_pointer(true, Vector3(140.0, 0.0, 40.0))
-	await _frames(3)
-	_expect(_tool._commit_segment(Vector3(140.0, 0.0, 40.0)), "the grid's base road commits")
-	await _ack()
-	_tool.cancel_road()
-	_tool.set_option("zoning_grid", true)
-	_tool.set_process(false)
-	_tool.set_scripted_pointer(false)
-	for type_id in ["builtin:road_2l", "builtin:road_4l", "builtin:walkway", "builtin:one_way_1l"]:
-		_tool.set_road_type(type_id)
-		_ray(Vector3(-43.0, 0.0, 103.0))
-		_simulation.road_tool_press(0)
-		_ray(Vector3(47.0, 0.0, 104.0))
-		var snap := String(_simulation.road_tool_snapshot()["snap"])
-		_expect(snap == "grid", "%s: the grid takes the cursor (%s)" % [type_id, snap])
-		_ray(Vector3(47.0, 0.0, 104.0))
-		await _capture("grid_curbs_" + type_id.trim_prefix("builtin:"))
-		_tool.cancel_road()
-	_tool.set_option("zoning_grid", false)
 	_tool.set_road_type("builtin:road_2l")
 	_tool.set_process(true)
 
