@@ -19619,6 +19619,36 @@ copies of rings. *Counter:* `ZonedCounters::closed_overlays`. *Measured* (debug,
 on all): the grid city's 72 parcels in closed blocks and the town's 5 houses, all without an
 overlay; 3,000 generated polygons, 330 of 348 inside without one (`blocks/zoned/land_tests.rs`).
 
+**Timed: rounds PA44b and PA44c (2026-12-14, fresh).** The take record
+(`parcel_take_record_on_the_benchmark_city`, release, eight workers on the P-cores, nine samples a
+row, same boot, control and branch alternated, each binary run twice; the control is the commit
+before the paved yard, as in "The take's miss, attributed").
+
+| Row | Control | Before (`parcel`) | PA44b | PA44c |
+| --- | --- | --- | --- | --- |
+| Take commit, 1 house, ms | 42.5 to 43.8 | 44.4 to 45.3 | 43.5 to 44.2 | 42.6 to 43.0 |
+| Take commit, 5 houses, ms | 51.4 to 52.5 | 56.8 to 57.3 | 52.1 to 53.1 | 51.2 to 51.4 |
+| Take commit, 10 houses, ms | 61.0 to 63.2 | 71.6 to 72.6 | 62.9 to 63.6 | 61.8 to 62.3 |
+| Take undo, 1 / 5 / 10 houses, ms | 32 to 36 / 54 to 56 / 83 to 87 | not read | 19 / 46 to 48 / 79 to 83 | 18 to 19 / 44 / 74 to 75 |
+| One house's window (9 cells), ms | no such clock | 0.76 to 0.79 (382 shapes) | 1.14 to 1.20 (40 shapes) | 0.63 to 0.64 (40 shapes) |
+| The whole world's window (201 cells), ms | no such clock | 16.1 to 17.2 (10,477 shapes) | 33.8 to 35.9 (754 shapes) | 20.3 to 21.1 (754 shapes) |
+
+Read plainly. *The take:* at the control with 1 and 5 houses; with 10 houses 1.0 ms (1.6 %)
+above the control of the same session (62.05 against 61.07 at the means), which is the yards'
+resolve of the taken houses (0.11 ms a house in the attribution, the paved yard's own work that
+the control does not have); the windows' part of the miss is gone. *The window an edit runs:*
+cheaper than before the amendment (0.63 against 0.77 ms), as it lays 40 shapes where it laid 382.
+Round PA44b alone made it dearer (one overlay for each built polygon read), which is why PA44c
+was built before anything landed. *The world's window:* 4 ms dearer than before (21 against 17
+ms): 9,723 built polygons take the closed-land test, 492 of them the overlay. It runs when the
+open blocks are made from nothing (a load, a whole rebuild of the store), never at an edit, so it
+is reported as a load cost and was not held as a gate (decided by the coordinator under the
+user's delegation, 2026-12-14 night, for review; the round's own bar for it, 17 ms, is missed).
+*Not timed again:* the other rows of "Timed: the rows owed" (a building placed on zoned land,
+the scans, the drag and the Block click); the one house's window above is their shared step.
+*Still open:* a take's undo runs one window a house (47 window cells against 20 in round
+PA44b's counter bar), though its time is below the control's.
+
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
