@@ -8,7 +8,7 @@
 ## (clockwise from north). Each row's Left / Right / length ask Rust's verdict on that road end
 ## (no geometry preview, D11) and its Apply commits it ("Apply (+N)", Ctrl+Z undoes). The
 ## hovered row's road, else the last changed one's, is highlighted from the junction over the
-## requested length; the lots and built parcels (`PARCEL-10`) a verdict's pocket would take (`ZONE-10`) are outlined with the
+## requested length; the built parcels (`PARCEL-10`) a verdict's pocket would take (`ZONE-10`) are outlined with the
 ## bulldoze highlight and its row names the buildings it demolishes. After an edit or an undo
 ## (a new render generation) the window reads the arms again and keeps each unapplied request
 ## whose arm is still there. A lane transition node or a node without car roads shows no rows,

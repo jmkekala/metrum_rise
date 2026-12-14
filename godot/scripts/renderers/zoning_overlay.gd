@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Zoning view visibility and road eligibility; cells and parcels tint the ground surface.
+## The no-build lines (`ROAD-110`), shown while the Zoning tool is open.
 ##
-## Rust methods called: get_zoning_overlay_revision(), get_zoning_overlay_occupancy_revision(),
-##   try_get_zoning_parcels_overlay_packed(), try_get_no_building_spawn_lines()
+## Rust methods called: try_get_no_building_spawn_lines()
 extends MeshInstance3D
 
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
@@ -14,84 +13,33 @@ var _tool_active: float = 0.0
 var _tool_active_target: float = 0.0
 const FADE_SPEED: float = 6.0
 
-var _zone_dirty: bool = true
 var _no_build_dirty: bool = true
-var _parcel_debug_count: int = 0
-var _zone_revision_seen: int = -1
-var _zone_occupancy_revision_seen: int = -1
 
 var _no_build_mesh_instance: MeshInstance3D = null
-var _cell_chunks: Node3D
 
 func _ready():
-	var cells := preload("res://scripts/renderers/zoning_cells_overlay.gd").new()
-	cells.simulation_node = simulation_node
-	add_child(cells)
-	_cell_chunks = cells
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	position = Vector3.ZERO
 	visible = false
 
 func _process(delta):
-	var overlay_requested := _overlay_requested()
-	if not PerfDebug.is_enabled():
-		if abs(_tool_active - _tool_active_target) > 0.001:
-			_tool_active = move_toward(_tool_active, _tool_active_target, FADE_SPEED * delta)
-		visible = _tool_active > 0.001 or _tool_active_target > 0.0
-		if overlay_requested:
-			_refresh_zone_dirty_from_revision()
-
-		if overlay_requested and _zone_dirty:
-			_zone_dirty = not _rebuild_parcel_overlay()
-		if overlay_requested and _no_build_dirty:
-			_no_build_dirty = not _rebuild_no_build_overlay()
-		elif _no_build_mesh_instance and not overlay_requested:
-			_no_build_mesh_instance.visible = false
-		return
-
-	var frame_start_us := Time.get_ticks_usec()
-	var fade_start_us := frame_start_us
+	var frame_start_us := Time.get_ticks_usec() if PerfDebug.is_enabled() else 0
 	if abs(_tool_active - _tool_active_target) > 0.001:
 		_tool_active = move_toward(_tool_active, _tool_active_target, FADE_SPEED * delta)
 	visible = _tool_active > 0.001 or _tool_active_target > 0.0
-	var fade_elapsed_ms := float(Time.get_ticks_usec() - fade_start_us) / 1000.0
-	var revision_elapsed_ms := 0.0
-	if overlay_requested:
-		var revision_start_us := Time.get_ticks_usec()
-		_refresh_zone_dirty_from_revision()
-		revision_elapsed_ms = float(Time.get_ticks_usec() - revision_start_us) / 1000.0
-
-	var parcel_elapsed_ms := 0.0
-	if overlay_requested and _zone_dirty:
-		var parcel_start_us := Time.get_ticks_usec()
-		var parcel_rebuilt := _rebuild_parcel_overlay()
-		parcel_elapsed_ms = float(Time.get_ticks_usec() - parcel_start_us) / 1000.0
-		_zone_dirty = not parcel_rebuilt
-	var no_build_elapsed_ms := 0.0
+	var overlay_requested := _overlay_requested()
+	var no_build_start_us := Time.get_ticks_usec() if PerfDebug.is_enabled() else 0
 	if overlay_requested and _no_build_dirty:
-		var no_build_start_us := Time.get_ticks_usec()
-		var no_build_rebuilt := _rebuild_no_build_overlay()
-		no_build_elapsed_ms = float(Time.get_ticks_usec() - no_build_start_us) / 1000.0
-		_no_build_dirty = not no_build_rebuilt
+		_no_build_dirty = not _rebuild_no_build_overlay()
 	elif _no_build_mesh_instance and not overlay_requested:
 		_no_build_mesh_instance.visible = false
-	PerfDebug.record(
-		"zoning",
-		float(Time.get_ticks_usec() - frame_start_us) / 1000.0,
-		{
-			"fade": fade_elapsed_ms,
-			"revision": revision_elapsed_ms,
-			"parcel": parcel_elapsed_ms,
-			"no_build": no_build_elapsed_ms,
-		}
-	)
-
-func mark_zone_dirty():
-	_zone_dirty = true
-
-func mark_occupied_dirty():
-	if _overlay_requested():
-		_refresh_zone_dirty_from_revision()
+	if PerfDebug.is_enabled():
+		var now_us := Time.get_ticks_usec()
+		PerfDebug.record(
+			"zoning",
+			float(now_us - frame_start_us) / 1000.0,
+			{"no_build": float(now_us - no_build_start_us) / 1000.0}
+		)
 
 func mark_no_build_dirty():
 	_no_build_dirty = true
@@ -100,43 +48,21 @@ func set_tool_active(active: bool):
 	_tool_active_target = 1.0 if active else 0.0
 	if active:
 		visible = true
-		if mesh == null:
-			_zone_dirty = true
 		_no_build_dirty = true
 	elif _no_build_mesh_instance:
 		_no_build_mesh_instance.visible = false
 
-func is_overlay_requested() -> bool:
-	return _overlay_requested()
-
 func full_refresh():
-	_zone_dirty = true
 	_no_build_dirty = true
-	if _cell_chunks:
-		_cell_chunks.full_refresh()
 
 func _overlay_requested() -> bool:
 	return _tool_active > 0.001 or _tool_active_target > 0.0
 
-func _refresh_zone_dirty_from_revision() -> void:
-	var revision := int(simulation_node.get_zoning_overlay_revision())
-	var occupancy_revision := int(simulation_node.get_zoning_overlay_occupancy_revision())
-	if revision == _zone_revision_seen and occupancy_revision == _zone_occupancy_revision_seen:
-		return
-	_zone_revision_seen = revision
-	_zone_occupancy_revision_seen = occupancy_revision
-	_zone_dirty = true
-
 func road_geometry_debug_patch_lines(_flat_pairs: PackedInt32Array) -> Array[String]:
 	return [
-		"zoning_overlay visible=%s tool_active=%.3f target=%.3f parcels=%d"
-		% [str(visible), _tool_active, _tool_active_target, _parcel_debug_count]
+		"zoning_overlay visible=%s tool_active=%.3f target=%.3f"
+		% [str(visible), _tool_active, _tool_active_target]
 	]
-
-func _rebuild_parcel_overlay() -> bool:
-	# Both workflows now upload through the local chunk renderer.
-	mesh = null
-	return true
 
 func _rebuild_no_build_overlay() -> bool:
 	if not _no_build_mesh_instance:
@@ -164,6 +90,3 @@ func _rebuild_no_build_overlay() -> bool:
 	im.surface_end()
 	_no_build_mesh_instance.mesh = im
 	return true
-
-func set_cell_preview(payload: Dictionary) -> void:
-	_cell_chunks.set_preview(payload)

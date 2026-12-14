@@ -3,11 +3,11 @@
 ## Plotted placements over zoned land (`ZONE-11`, round RZ11b, PLAN-RZ 11.6 test 6): on a street
 ## lined with houses (`METRUM_PLACEMENT_DEMOLITION_FIXTURE`, written by the Rust recorder
 ## `record_placement_demolition_fixture`, with the houses' front line and the pointers in
-## `<fixture>.json`), the service tool's hover over the houses outlines the lots the parking lot
-## takes with the bulldoze highlight and names the buildings in its price label, and the click
+## `<fixture>.json`), the service tool's hover over the houses names (its old cell lots are no
+## longer outlined, `PARCEL-12`) the buildings in its price label, and the click
 ## demolishes them; with the core held by the simulation thread the hover answers at once and the
 ## tool keeps its last preview. The field editor's drag over a placed lot shows the refusal in its
-## hint; its drag over houses outlines their lots and names them, and the release takes them. The
+## hint; its drag over houses names them, and the release takes them. The
 ## industry tool's extraction area closed over houses does the same. Each part loads the fixture
 ## afresh. A top-down orthographic camera is moved so the pointer's ray meets the point a step
 ## needs, so the tools resolve the pointer as they do in the game. In the parcel town beside it
@@ -162,7 +162,6 @@ func _test_service(scene: Node3D) -> void:
 	var count: int = tool._preview_cache_demolish_count
 	_expect(tool._preview_cache_placeable, "the lot over the houses is valid: '%s'" % tool._preview_cache_error)
 	_expect(count > 0 and count == int(_spec["lot_demolishes"]), "the hover names the houses the Rust hover took: %d" % count)
-	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "the taken lots are outlined")
 	_expect(tool._price_label.text.contains("demolishes %d building" % count), "the price label names the demolition: '%s'" % tool._price_label.text)
 	var payload: Dictionary = await _settled(func() -> Dictionary: return simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y))
 	var lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
@@ -179,7 +178,7 @@ func _test_service(scene: Node3D) -> void:
 	var held: Dictionary = simulation.get_service_building_placement_preview(asset, pointer.x + 5.0, pointer.y)
 	_expect(bool(held.get("pending", false)), "the hover answers pending while the core is held: %s" % held)
 	tool._update_preview()
-	_expect(tool._demolish_mesh.visible and tool._price_label.text == label, "the tool keeps its last preview while the core is held")
+	_expect(tool._price_label.text == label, "the tool keeps its last preview while the core is held")
 	_expect(bool(simulation.get_bulldoze_target_at(pointer.x, pointer.y).get("busy", false)), "the hovers left the core held")
 	# A waiting call ends the hold.
 	simulation.get_bulldoze_target_at(pointer.x, pointer.y, true)
@@ -245,7 +244,6 @@ func _test_field(scene: Node3D) -> void:
 	var count := int(validation.get("demolish_count", 0))
 	_expect(tool._valid and count > 0, "the drag over the houses is valid and takes them: %s" % validation)
 	_expect(tool._hint.text.contains("demolishes %d building" % count), "the hint names the demolition: '%s'" % tool._hint.text)
-	_expect(tool._demolish_mesh.visible and tool._demolish_mesh.mesh != null, "the taken lots are outlined")
 	var before := _buildings()
 	var release := InputEventMouseButton.new()
 	release.button_index = MOUSE_BUTTON_LEFT
@@ -285,7 +283,6 @@ func _test_extraction_area(scene: Node3D) -> void:
 	var count := int(quote.get("demolish_count", 0))
 	_expect(bool(quote.get("ok", false)) and count > 0, "the area over the houses is valid and takes them: %s" % quote)
 	_expect(tool._price_label.visible and tool._price_label.text.contains("demolishes %d building" % count), "the quote label names the demolition: '%s'" % tool._price_label.text)
-	_expect(tool._area_demolish_mesh.visible and tool._area_demolish_mesh.mesh != null, "the taken lots are outlined")
 	var before := _buildings()
 	tool._commit_polygon()
 	_expect(tool._mode == tool.Mode.PLACE_BUILDING, "the close commits the area")
@@ -324,10 +321,9 @@ func _test_service_over_parcels(scene: Node3D) -> void:
 	var mesh: Mesh = tool._demolish_mesh.mesh
 	_expect(tool._demolish_mesh.visible and mesh != null, "the taken parcels are outlined")
 	if mesh != null:
-		var lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
 		var drawn: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		# The lots' fans first (two triangles a lot), then Rust's triangles of the parcels.
-		_expect(drawn.slice(lots.size() / 4 * 6) == fill, "the drawn parcel triangles are Rust's: %d" % drawn.size())
+		# The fill surface is Rust's triangles of the parcels, as handed.
+		_expect(drawn == fill, "the drawn parcel triangles are Rust's: %d" % drawn.size())
 	var before := _buildings()
 	tool._unhandled_input(_left_click())
 	_expect(_buildings() == before - count + 1, "the click takes what the hover showed: %d -> %d" % [before, _buildings()])

@@ -493,9 +493,12 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // Round UN2 (`PARCEL-42`) recorded the painted town's again: the industry grain is sized for the
 // largest factory, so its factories stand on lots of larger parcels and the town grows otherwise
 // (they were `0xf7bd_3a40_939b_cdf9` and `0x1f0f_cde1_ee22_4267`); the hillside's does not move.
+// Round P45 (`PARCEL-45`) recorded the painted town's again: the trial allows the take-out's seam,
+// so three factory lots refused before now land and the town grows otherwise (they were
+// `0x1cf3_1e50_4a12_a533` and `0x1c7a_f942_e0fe_f1b9`); the hillside's does not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
-    0x1cf3_1e50_4a12_a533,
-    0x1c7a_f942_e0fe_f1b9,
+    0x973b_e501_506d_822a,
+    0x8919_1aa7_2e0b_91b6,
     0xe072_8a15_349c_86d0,
 ];
 

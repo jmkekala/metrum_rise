@@ -29,7 +29,6 @@ void vertex() {
 }
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
-#include "res://scripts/shaders/zoning_ground.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 #include "res://scripts/shaders/terrain_brush.gdshaderinc"
 
@@ -61,9 +60,6 @@ void fragment() {
 	ROUGHNESS = site_roughness;
 	SPECULAR = 0.08;
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);
-	if (zoning_mask_enabled) {
-		apply_zoning_ground(world_pos, CAMERA_POSITION_WORLD, ALBEDO, EMISSION);
-	}
 	if (vegetation_brush_enabled) {
 		apply_vegetation_brush(world_pos.xz, ALBEDO, EMISSION);
 	}

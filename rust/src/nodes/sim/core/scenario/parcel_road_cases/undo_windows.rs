@@ -402,3 +402,21 @@ fn a_take_in_a_closed_block_runs_no_window_for_its_houses() {
     assert_eq!(committed, [4, 138, 140, 9, 1, 20, 2, 2], "the take's windows");
     assert_eq!(undone, [4, 72, 140, 9, 1, 20, 2, 2], "the undo's windows");
 }
+
+/// Round PA44c (`PARCEL-44`): the closed-land test's plain case equals the overlay on the town's
+/// houses in its closed house block (their fronts lie on the block's ring), and answers every
+/// one of them with no overlay.
+#[test]
+fn the_closed_land_tests_plain_case_answers_the_towns_houses() {
+    let (core, built) = town_of(3, false, false);
+    let store = core.parcels.store();
+    let mut plain = 0;
+    for &id in &built {
+        let polygon = &core.parcels.built().get(id).expect("standing").polygon;
+        let [(fast, ran), (overlay, _)] = store.closed_land_both(polygon);
+        assert_eq!((fast, overlay), (true, true), "house {id}: inside, by both forms");
+        plain += usize::from(ran == 0);
+    }
+    eprintln!("PA44c town: {plain} of {} houses with no overlay", built.len());
+    assert!(built.len() >= 3 && plain * 100 >= built.len() * 95, "{plain} of {}", built.len());
+}

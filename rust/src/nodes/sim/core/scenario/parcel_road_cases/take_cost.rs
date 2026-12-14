@@ -339,7 +339,8 @@ fn pf1_windows(core: &SimCore, ids: &[u64], n: usize) {
         serde_json::json!({"houses": n, "windows_ms": sum, "windows_alone_ms": alone_sum,
             "last_shapes": shapes, "last_alone_shapes": alone_shapes, "last_window_cells": cells,
             "world_window_ms": world_ms, "world_shapes": all.counters.shapes,
-            "world_cells": all.counters.window_cells, "open_entries": open.len()})
+            "world_cells": all.counters.window_cells, "open_entries": open.len(),
+            "world_closed": all.counters.closed, "world_closed_overlays": all.counters.closed_overlays})
     );
 }
 

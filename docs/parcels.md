@@ -14670,8 +14670,11 @@ fit finds, all lengths compared as exact integers.
    rectangle; growth's scan, its execution and the entrance preview all call it, so they agree.
 6. **The kernel is the arbiter at execution.** The block is cut once with the lot as a built
    parcel. The cut stands when every other free parcel of the block is the polygon it was and
-   the rest's land lies in free parcels (the new parcels' area against the rest's, within 1 mm
-   along the rest's outline: the clip rounds its crossings to the lattice). Otherwise the whole
+   the rest's land lies in free parcels (the new parcels' area against the rest's, within 9 mm
+   along the rest's outline: 1 mm because the clip rounds its crossings to the lattice, and 8 mm,
+   `TAKE_OUT_SEAM_MM x sqrt 2` rounded up, because a later cut that takes the lot out of an
+   earlier cut's built parcel takes it out widened by the seam, and the land within `d` of a
+   polygon's outline is at most `d` times its perimeter; `PARCEL-45`). Otherwise the whole
    parcel is recorded and laid out as today. A passing landing costs the one block cut a landing
    costs today; a refused one costs two.
 7. **Cut again, joined again.** The rest is an ordinary free parcel: a later landing on it runs
@@ -15072,6 +15075,28 @@ sorted (the lot function finds them by side; a sort would only cost); the alloca
 the town with bends' shop parcels (171, every refusal but the building off its lot) rather than
 the user's town's 8; the test-only `buffer_marks` accessors sit beside each scratch, in
 `rect.rs` and `cut.rs` too (no rule touched); the asks record keeps the early-refusal count.
+
+**Round P45 (2026-12-14, `PARCEL-45`).** *The defect:* in a block with more than one box-split
+cut (shops on one street, industry on the next), the first cut keeps a built lot that no earlier
+claim holds whole, as a shape of its claim, and the later cut whose parcel the lot stands on takes
+it out widened by the take-out's seam (`TAKE_OUT_SEAM_MM`, 5 mm on each axis): the rest came back
+5 mm short along the cut line, more than rule 6's 1 mm along its outline, so the trial refused
+and the factory took its whole parcel. *The rule:* rule 6 allows 9 mm along the rest's outline
+(`REST_REACH_MM = 1 + 8`, 8 being `TAKE_OUT_SEAM_MM x sqrt 2` rounded up, held by two `const`
+assertions on the seam); one comparison, the same `O(n)`, the other half of the trial (every
+other free parcel to the bit) untouched. *The counts:* the painted town's growth (day 9) now
+lands its three refused factory lots (each rest one parcel, twice 605,000 mm2 short; two other
+trials exact): buildings 21 to 28, factories 4 to 6, households 21 to 28, jobs 43 to 55. The
+20.28 records (`LotTried`) on the user's town and the town with bends are unchanged count for
+count (trial refused 0, rest lost 0, land in no parcel after a release 0; the user's town's
+industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`); the benchmark
+city's record was not run (its roads file is not at hand). Tests: the slack at 9 mm exactly, and
+`a_factory_lot_beside_an_earlier_cut_stands_less_the_seam` (the worked examples' block, 160 x
+100 m, shops then industry: the trial stands, the rest one parcel 5 mm short along its 60.5 m cut
+line, every other parcel to the bit, the release gives the free cut back byte for byte); both
+fail under the 1 mm rule. The painted town's fingerprints that follow its growth were recorded
+again with that cause (its large trees, its products without gardens, its props and prop rows;
+the hillside's does not move).
 
 ### 20.30 As built: rounds B and B2
 
@@ -19603,6 +19628,51 @@ houses on the zoned land west of the grid runs the windows it ran before ([4, 13
 block in the windows is no input now.
 
 *Values recorded again.* None: every pinned product of the debug suite stands as it was.
+
+**Round PA44c (2026-12-14): the plain case without an overlay.** `in_closed_land` answers a
+simple polygon whose inside no listed loop enters with no overlay: no loop edge crosses one of its
+edges properly, and each loop edge, cut at its contacts with the outline (lattice points: polygon
+vertices on it, its ends on the outline), has every piece's middle on or outside the polygon;
+loops may touch or run along the outline (a house's front on its block's ring). The loops'
+winding read just inside the middle of its first edge decides: not zero is inside; zero, or any
+check failed, runs the overlay as before. *Proof:* the inside is connected and misses every loop,
+so it lies in one face, where the non-zero sum the overlay reads is constant; inside land leaves
+the exact difference no area, and with no proper crossing the overlay rounds nothing, so it gives
+at most pieces of no area, which `thin` passes. *Bound:* `O(n^2 + n v)` against the `v` loop edges
+meeting the polygon's box, the overlay only on a fall-through; a polygon in one cell drops no
+copies of rings. *Counter:* `ZonedCounters::closed_overlays`. *Measured* (debug, both forms equal
+on all): the grid city's 72 parcels in closed blocks and the town's 5 houses, all without an
+overlay; 3,000 generated polygons, 330 of 348 inside without one (`blocks/zoned/land_tests.rs`).
+
+**Timed: rounds PA44b and PA44c (2026-12-14, fresh).** The take record
+(`parcel_take_record_on_the_benchmark_city`, release, eight workers on the P-cores, nine samples a
+row, same boot, control and branch alternated, each binary run twice; the control is the commit
+before the paved yard, as in "The take's miss, attributed").
+
+| Row | Control | Before (`parcel`) | PA44b | PA44c |
+| --- | --- | --- | --- | --- |
+| Take commit, 1 house, ms | 42.5 to 43.8 | 44.4 to 45.3 | 43.5 to 44.2 | 42.6 to 43.0 |
+| Take commit, 5 houses, ms | 51.4 to 52.5 | 56.8 to 57.3 | 52.1 to 53.1 | 51.2 to 51.4 |
+| Take commit, 10 houses, ms | 61.0 to 63.2 | 71.6 to 72.6 | 62.9 to 63.6 | 61.8 to 62.3 |
+| Take undo, 1 / 5 / 10 houses, ms | 32 to 36 / 54 to 56 / 83 to 87 | not read | 19 / 46 to 48 / 79 to 83 | 18 to 19 / 44 / 74 to 75 |
+| One house's window (9 cells), ms | no such clock | 0.76 to 0.79 (382 shapes) | 1.14 to 1.20 (40 shapes) | 0.63 to 0.64 (40 shapes) |
+| The whole world's window (201 cells), ms | no such clock | 16.1 to 17.2 (10,477 shapes) | 33.8 to 35.9 (754 shapes) | 20.3 to 21.1 (754 shapes) |
+
+Read plainly. *The take:* at the control with 1 and 5 houses; with 10 houses 1.0 ms (1.6 %)
+above the control of the same session (62.05 against 61.07 at the means), which is the yards'
+resolve of the taken houses (0.11 ms a house in the attribution, the paved yard's own work that
+the control does not have); the windows' part of the miss is gone. *The window an edit runs:*
+cheaper than before the amendment (0.63 against 0.77 ms), as it lays 40 shapes where it laid 382.
+Round PA44b alone made it dearer (one overlay for each built polygon read), which is why PA44c
+was built before anything landed. *The world's window:* 4 ms dearer than before (21 against 17
+ms): 9,723 built polygons take the closed-land test, 492 of them the overlay. It runs when the
+open blocks are made from nothing (a load, a whole rebuild of the store), never at an edit, so it
+is reported as a load cost and was not held as a gate (decided by the coordinator under the
+user's delegation, 2026-12-14 night, for review; the round's own bar for it, 17 ms, is missed).
+*Not timed again:* the other rows of "Timed: the rows owed" (a building placed on zoned land,
+the scans, the drag and the Block click); the one house's window above is their shared step.
+*Still open:* a take's undo runs one window a house (47 window cells against 20 in round
+PA44b's counter bar), though its time is below the control's.
 
 ## 21. Generated plots (`PARCEL-13`)
 
@@ -26077,6 +26147,66 @@ Shortest first; each with the recommendation and what the other choice costs.
   (the asset editor and tests still call the first).
 - **Gate.** `./run.sh --test` on the final tree: rust, godot-main and godot-vehicle PASS; 0
   `SCRIPT ERROR`.
+
+**As built: round p12-X2 (2026-12-14).** Godot only, no `.rs` file changed (`PARCEL-12`).
+
+- **Went.** Scripts `zoning_cells_overlay.gd` and `zoning_ground_masks.gd`, shader `zoning_grid.gdshader`
+  and include `zoning_ground.gdshaderinc` (with their `.uid` files); the include and its uses
+  out of `terrain_surface.gdshaderinc`, `paving_surface.gdshaderinc`, `site_ground.gdshader` and
+  `grass.gdshader`; the four globals it declared (`zoning_mask_enabled`, `zoning_mask_bounds`,
+  `zoning_masks`, `zoning_rows`) out of `project.godot`. `zoning_overlay.gd` keeps the no-build
+  lines (`ROAD-110`, `zoning_lines.gdshader`) and nothing else. "Snap to zoning grid" left
+  `road_options_view.gd`, `main_ui.gd` and `road_tool.gd` (no `zoning_grid` flag is sent). The
+  demolition previews lost their `lots` half: `HighlightMesh.demolition` draws the built parcels'
+  triangles and outline pairs only (road tool, select tool and junction window, service,
+  industry and field tools).
+- **The world looks the same with Zoning closed.** Every use was `if (zoning_mask_enabled)`, and the
+  only writer was the cells overlay: `visible and has_layers()`, false while the overlay was not
+  requested (Zoning closed), and the global's default in `project.godot` is `false`. The include
+  drew nothing then.
+- **Epoch.** `roundabout_tool.gd` and `zebra_tool.gd` key on `built_parcels_epoch()` in
+  `network_tool.gd`: elements 3 and 4 of `try_get_parcel_draw_epochs()` (next built id, built
+  count), the last value kept while the call returns empty. No single element is exact (a
+  removal moves the count only, a removal with an addition the id only), the pair is.
+- **The 23 functions** (callers left under `godot/`): `set_zoning_cell_overlay_visible`,
+  `try_get_zoning_cell_chunk_states`, `try_get_zoning_cell_chunk_packed`,
+  `get_zoning_cell_dependencies`, `get_zoning_cells_preview_packed`, `apply_zoning_cells_preview`,
+  `get_zoning_parcel_drag_preview`, `get_zoning_road_at`, `get_zoning_road_preview_packed`,
+  `apply_zoning_road_at`, `get_zoning_parcel_rezone_drag_preview_packed`,
+  `apply_zoning_parcel_rezone_drag`, `get_zoning_parcels_overlay`, `get_zoning_overlay_revision`,
+  `get_zoning_overlay_occupancy_revision`, `try_get_zoning_parcels_overlay_packed`: none. The
+  other seven are called by `road_junction_preview_test` alone, which tests the rectangle tool
+  itself (it goes with Z1): `apply_zoning_parcel_at`, `get_zoning_parcel_preview`,
+  `has_zoning_parcel_at`, `get_zoning_parcel_profile_runtime_id_at`,
+  `get_zoning_parcel_drag_preview_packed`, `apply_zoning_parcel_drag`,
+  `get_zoning_site_dependencies`. `zoning_reference_test` extends it.
+- **Tests.** Deleted: `zoning_road_tool_test`, `zoning_overlay_benchmark`, `zoning_ground_capture`,
+  `zoning_road_commit_latency` (out of `run.sh`'s list too). `zoning_reference_test` lost its
+  lattice, cell and paint checks (scenes and graded traces stay). Lot-outline assertions went
+  from `road_tool_demolition_test`, `road_edit_demolition_test` and `placement_demolition_test`
+  (their cell-lot payload checks stay); `field_edit_tool_test`'s mock hands parcel triangles;
+  the snap checkbox assertions left `network_tool_chunk_renderer_test` and the grid-snap stills
+  left `road_tool_capture`; `parcel_draw_test`'s probe shader lost the include. Left as they are
+  (setup only or other reasons): `road_junction_preview_test` (above).
+- **Two waits in tests, found by the gates.** `zoning_reference_test` returned from its commit at
+  the first published network generation and then waited for the chunks of that generation; the
+  commit's deferred work can publish one more, and the chunk renderer answers an older
+  generation with -1 for good. The removed blocking cell preview used to hide it. The test now
+  reads the generation again each frame. `parcel_zoning_face_test` read the hover three frames
+  after Ctrl+Z, and the undo is queued for the simulation thread: under the gate's load the
+  hover could still read the zoned block (seen once). It now waits until the undo notice has
+  its answer. Neither is a change of the game.
+- **Gate (fresh, 2026-12-14, the tree with both waits).** rust PASS 4m11s, godot-main PASS 6m42s,
+  godot-vehicle PASS 1m29s, no script error. The run before it failed once on the rendered
+  `terrain_brush_tool_test` (`TERRAIN-81`, a known intermittent failure; this round changes no
+  terrain script) and the runs before the first wait failed on `zoning_reference_test`.
+- **Stills with Zoning closed (fresh, `tools/game.py stills`, debug builds).** The starter town
+  after a day, five views at 1600 x 1000, each side shot in two launches. The branch against
+  `parcel`: two views bitwise equal, three differ in 403 to 728 pixels (at most 0.045 %) by at
+  most 2/255. The same build against itself across the two launches: the same two views equal,
+  the same three differ in 254 to 738 pixels by at most 2/255. No difference beyond what two
+  launches of one build give.
+- **Proposed.** `UI-19`: Escape leaves the Zoning palette shown (present before this round).
 
 **As built: round p12-F2 (2026-12-14).** The benchmark city on parcels beside the cells' one
 (`PARCEL-12`; fixture only, no production code).

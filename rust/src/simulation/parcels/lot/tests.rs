@@ -154,14 +154,15 @@ fn a_refused_low_end_gives_the_high_end() {
     );
 }
 
-/// The rest's land counts as held when the new parcels' area is the rest's within 1 mm along
-/// its outline, and not when it is lost or held in part.
+/// The rest's land counts as held when the new parcels' area is the rest's within 9 mm along
+/// its outline (the clip's 1 mm and the take-out's seam, `PARCEL-45`), and not when it is lost
+/// or held in part.
 #[test]
-fn the_rest_is_held_within_a_millimetre_along_its_outline() {
+fn the_rest_is_held_within_the_seam_along_its_outline() {
     let rest = [[0, 0], [30_000, 0], [30_000, 40_000], [0, 40_000]];
     let area = twice_area(&rest);
-    // the perimeter is 140 m, each of its four edges rounded up by 1 mm
-    let slack = 2 * 140_004;
+    // the perimeter is 140 m, each of its four edges rounded up by 1 mm; 9 mm along it
+    let slack = 2 * 140_004 * 9;
     assert!(rest_in_parcels(&rest, area));
     assert!(rest_in_parcels(&rest, area - slack));
     assert!(!rest_in_parcels(&rest, area - slack - 1));

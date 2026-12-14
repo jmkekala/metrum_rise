@@ -247,7 +247,6 @@ void vertex() {
 }
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
-#include "res://scripts/shaders/zoning_ground.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 #include "res://scripts/shaders/terrain_brush.gdshaderinc"
 
@@ -314,9 +313,6 @@ void fragment() {
 	EMISSION = color * ground_shadow_ambient * scene_ambient_light.rgb
 		* mix(1.0, canopy_floor_sky_transmission, 1.0 - pow(1.0 - forest_cover, 2.0));
 	grass_cloud_sun = weather_cloud_sun((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	if (zoning_mask_enabled) {
-		apply_zoning_ground(root_position, CAMERA_POSITION_WORLD, ALBEDO, EMISSION);
-	}
 	if (vegetation_brush_enabled) {
 		// The root is constant along each blade. Fragment position gives the edge a derivative.
 		vec2 world_xz = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
