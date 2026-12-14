@@ -18,7 +18,6 @@ var freeform_btn: Button
 var continuous_btn: Button
 var network_snap_btn: Button
 var guide_lines_btn: Button
-var snap_btn: Button
 var straight_grade_btn: Button
 var angle_step_option: OptionButton
 var length_step_btn: Button
@@ -53,8 +52,6 @@ func _init() -> void:
 		"Snap to road junctions, ends and centrelines.")
 	guide_lines_btn = _toggle(snapping, "guide_lines", "Guide lines",
 		"Snap to the extensions of dead ends, square to nearby junctions and to the stroke's start.")
-	snap_btn = _toggle(snapping, "snap_to_grid", "Snap to zoning grid",
-		"Snap near parallel or perpendicular cell lines; draw other angles freely. Accounts for road widths. Existing road connections take priority.")
 	var structure := _column(options, "Structure")
 	straight_grade_btn = _toggle(structure, "straight_grade", "Straight grade",
 		"Run the road on a straight grade between its two end heights instead of following the ground: where it passes over the ground it becomes a bridge, through a hill a tunnel. Drag an end's height handle (or PageUp/PageDown) to raise or lower it.")

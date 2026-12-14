@@ -63,7 +63,6 @@ var curve_btn: Button
 var s_curve_btn: Button
 var freeform_btn: Button
 var continuous_check: Button
-var zoning_grid_snap_check: Button
 var network_snap_check: Button
 var guide_lines_check: Button
 var angle_step_option: OptionButton
@@ -600,7 +599,7 @@ func _on_road_types_changed(created_id: String) -> void:
 
 # The Snapping and Steps controls (`ROAD-112` round E): the session's snapping toggles and steps,
 # each sent to Rust by the road tool under its option name. The controls start at the tool's
-# values (the session's defaults: network snap and guide lines on, grid, angle lock and length
+# values (the session's defaults: network snap and guide lines on, angle lock and length
 # step off). Shift frees the cursor of all but the network while held.
 func _wire_snapping_options(view: RoadOptionsView) -> void:
 	var intent: Dictionary = road_tool.intent() if road_tool else {}
@@ -610,8 +609,6 @@ func _wire_snapping_options(view: RoadOptionsView) -> void:
 	guide_lines_check = view.guide_lines_btn
 	guide_lines_check.button_pressed = intent.get("guide_lines", true)
 	guide_lines_check.toggled.connect(func(enabled: bool): road_tool.set_option("guide_lines", enabled))
-	zoning_grid_snap_check = view.snap_btn
-	zoning_grid_snap_check.toggled.connect(func(enabled: bool): road_tool.set_option("zoning_grid", enabled))
 	angle_step_option = view.angle_step_option
 	var steps: Array = RoadOptionsView.ANGLE_STEPS_DEG
 	var angle_step := int(intent.get("angle_step_deg", 0.0))

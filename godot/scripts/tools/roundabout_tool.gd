@@ -7,14 +7,14 @@
 ## both held to the range Rust gives for the site. Rust owns the site, the ring's lanes, the
 ## verdict and the transaction: this script draws the ring outline and arm cuts `preview_roundabout`
 ## returns, blue when it would build, red with `road_reason_text` when not, and sends the click.
-## The lots and built parcels (`PARCEL-10`) the ring and its island would take (`ZONE-10`) are outlined with the bulldoze
+## The built parcels (`PARCEL-10`) the ring and its island would take (`ZONE-10`) are outlined with the bulldoze
 ## highlight and the label names the buildings it demolishes. The network's nodes near the pointer
 ## show as markers, the ones a click could replace; Rust fills their MultiMesh in one call
 ## (`ROAD-112` R2-8). The hover's queries read the road tool's context, never waiting for the
 ## simulation (`CODE-25`); the click asks again.
 ## Rust methods called: get_roundabout_site(), preview_roundabout(), place_roundabout(),
 ## roundabout_node_markers(),
-## get_road_tool_surface_generation(), get_zoning_overlay_revision(),
+## get_road_tool_surface_generation(), try_get_parcel_draw_epochs(),
 ## get_agriculture_field_overlay_revision().
 extends "res://scripts/tools/network_tool.gd"
 
@@ -129,7 +129,7 @@ func _update_preview() -> void:
 	var key: Array = [
 		pointer, _site.node, diameter, lanes,
 		simulation_node.get_road_tool_surface_generation(),
-		simulation_node.get_zoning_overlay_revision(),
+		built_parcels_epoch(),
 		simulation_node.get_agriculture_field_overlay_revision(),
 	]
 	if key == _key:
