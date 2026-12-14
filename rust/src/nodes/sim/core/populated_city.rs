@@ -3,8 +3,12 @@
 //! Pre-populated city for timing the economy ticks (`ECON-13`).
 //!
 //! East-west row streets, crossed by a street every 400 m, bound bands of land zoned in a
-//! repeating district pattern with the player's brush, each band as deep as its stock's deepest
-//! lot (`TOOLS-57` TP3). Every lot is filled through the demand spawn path with the city stock
+//! repeating district pattern. Since round F2 of `PARCEL-12` (`docs/parcels.md` section 22.3) a
+//! band is zoned with the parcel system's Street control on both sides of its row streets, the
+//! rows spaced so the two sides' land meets back to back at its land use's depth; the old city,
+//! each band painted with the cell brush as deep as its stock's deepest lot (`TOOLS-57` TP3),
+//! stays buildable through [`CityLand::Cells`] until the cells are removed. Every parcel or lot
+//! is filled through the demand spawn path with the city stock
 //! (`godot/tests/city_stock.txt`, frozen Kuopio assets), and households are admitted through the
 //! demand admission path; their carriers are placed at home instead of driving in, which is the
 //! only step that bypasses the game. The city then runs frame by frame at maximum speed, so agents
@@ -65,6 +69,11 @@ use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, retain_setup_store_spawns};
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::parcels::blocks::{REACH_MM, WorldFrame};
+use crate::simulation::parcels::book::ParcelBook;
+use crate::simulation::parcels::frontage::LineValue;
+use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::types::SplitMethod;
 
 use crate::simulation::zoning::ZoneType;
 use crate::simulation::zoning::cells::CellSelectionShape;
@@ -73,15 +82,67 @@ pub(crate) use stock::install_city_stock;
 
 // A row street's curb offset: half its 1 + 1 carriageway and its sidewalk. Neighbouring rows'
 // lots meet back to back when their centre lines are whole cells plus both offsets apart (the
-// zoning snap's rule, `docs/zoning.md`).
+// zoning snap's rule, `docs/zoning.md`); on parcels, when they are both land uses' depths plus
+// both offsets apart.
 const ROW_CURB_OFFSET_M: f32 = 5.0;
 const CELL_M: f32 = 10.0;
 const CROSS_SPACING_M: f32 = 400.0;
 const WORLD_MARGIN_M: f32 = 512.0;
-// The layout's fill with the city stock, sizing a tier's grid: 1,500 residents per km² of the
-// side, which the headroom widens. Measured (TP3): the 10k grid keeps 5.6% of its homes spare
-// and the 30k grid 4.0%.
-const RESIDENTS_PER_M2: f32 = 1.5e-3;
+// How far off a row street's centre line its Street strokes are drawn: inside the land, past
+// the curb, as the painted town's strokes (`GrowthScenario::painted_town`).
+const STROKE_OFFSET_M: f32 = 12.0;
+
+/// The land a benchmark city's bands are zoned with (`PARCEL-12` round F2, `docs/parcels.md`
+/// section 22.3): a parameter of the test fixture, not of the game. The cells' city stays
+/// buildable for the timing records of both cities until the cells are removed (round Z1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CityLand {
+    /// Each band zoned with the parcel system's Street control on both sides of its row
+    /// streets, and every free parcel filled through the parcel book: the city of every caller
+    /// that names no land.
+    #[default]
+    Parcels,
+    /// Each band painted with the old cell brush and every cell lot filled: the city before
+    /// round F2.
+    Cells,
+}
+
+impl CityLand {
+    /// The land's name in the snapshots' names and keys and in reports.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Parcels => "parcels",
+            Self::Cells => "cells",
+        }
+    }
+
+    /// The land of [`PopulatedCity::build`] in this process: in test builds
+    /// `METRUM_PERF_LAND` (`parcels` or `cells`) chooses it, so one test binary times both
+    /// cities (the timing runner's `--control-land` and `--branch-land`); else parcels.
+    pub fn of_run() -> Self {
+        #[cfg(test)]
+        if let Ok(value) = std::env::var("METRUM_PERF_LAND") {
+            return match value.as_str() {
+                "parcels" => Self::Parcels,
+                "cells" => Self::Cells,
+                _ => panic!("METRUM_PERF_LAND is parcels or cells"),
+            };
+        }
+        Self::default()
+    }
+
+    // The layout's fill with the city stock, sizing a tier's grid: residents per m² of the side,
+    // which the headroom widens, so the map's side follows the tier. Measured: on cells (TP3)
+    // 1,500 per km², the 10k grid keeping 5.6% of its homes spare and the 30k grid 4.0%; on
+    // parcels (round F2) a full grid houses about 1,000 residents per km² of its area against
+    // the cells' 1,360 (the 10k cells' size, 2.8 x 2.8 km, housed 7,847), so 1,100.
+    fn residents_per_m2(self) -> f32 {
+        match self {
+            Self::Parcels => 1.1e-3,
+            Self::Cells => 1.5e-3,
+        }
+    }
+}
 // Admission stops at the requested residents, so the grid keeps some homes empty.
 const SIDE_HEADROOM: f32 = 1.08;
 // The stock's homes hold one household of 1.75 people on average (a filled 10k grid, `TOOLS-57`
@@ -130,15 +191,40 @@ const DISTRICTS: [District; 11] = [
     district(ZoneType::Commercial, ZoneDensity::Low, 6),
 ];
 
+impl District {
+    // The district's land use on parcels.
+    fn land_use(self) -> LandUse {
+        LandUse::of_zoning(self.zone, self.density).expect("a land use for every district")
+    }
+
+    // How deep the district's land reaches from its curb on `land`: on cells its cells; on
+    // parcels the depth its land use's cut gives a band zoned from both sides (`docs/parcels.md`
+    // 20.3, step 2.2): a strips profile's depth, and the box split's reach (3.10), within which
+    // it takes all the land.
+    fn depth_m(self, land: CityLand) -> f32 {
+        match land {
+            CityLand::Cells => CELL_M * f32::from(self.depth_cells),
+            CityLand::Parcels => {
+                let profile = self.land_use().profile_in_force();
+                let depth_mm = match profile.method {
+                    SplitMethod::Strips => profile.depth,
+                    SplitMethod::BoxSplit => REACH_MM,
+                };
+                depth_mm as f32 / 1000.0
+            }
+        }
+    }
+}
+
 // The district of band `band`, between rows `band` and `band + 1`.
 fn band_district(band: usize) -> District {
     DISTRICTS[band % DISTRICTS.len()]
 }
 
-// The distance between the centre lines of rows `band` and `band + 1`: the band's lots on both
-// sides, back to back between the two curbs.
-fn band_width_m(band: usize) -> f32 {
-    2.0 * (ROW_CURB_OFFSET_M + CELL_M * f32::from(band_district(band).depth_cells))
+// The distance between the centre lines of rows `band` and `band + 1`: the band's lots or
+// parcels on both sides, back to back between the two curbs.
+fn band_width_m(band: usize, land: CityLand) -> f32 {
+    2.0 * (ROW_CURB_OFFSET_M + band_district(band).depth_m(land))
 }
 
 // Construction is free and the treasury never runs out, so city services stay funded in every
@@ -201,10 +287,11 @@ pub struct PopulatedCity {
 }
 
 impl PopulatedCity {
-    /// Builds a street grid large enough for `residents`, fills every zoned lot, admits
-    /// households until at least `residents` people live in the city, then runs two simulated
-    /// days so employment and inventories settle. The clock starts at day 1, 07:30, at maximum
-    /// speed.
+    /// Builds a street grid large enough for `residents`, fills every zoned parcel or lot,
+    /// admits households until at least `residents` people live in the city, then runs two
+    /// simulated days so employment and inventories settle. The clock starts at day 1, 07:30, at
+    /// maximum speed. The land is [`CityLand::of_run`]'s: parcels unless a test run asks for
+    /// cells.
     ///
     /// The grid floors its width to whole cross-street blocks. Where that loses more area than
     /// the side's headroom keeps, so the floored grid cannot house `residents` (1,300 and 13,000
@@ -213,26 +300,36 @@ impl PopulatedCity {
     /// built exactly as before. Panics if the wider grid holds too few homes as well, which means
     /// the sizing constants no longer match the bootstrap pack.
     pub fn build(residents: u32) -> Self {
-        Self::build_timed(residents).0
+        Self::build_on(residents, CityLand::of_run())
+    }
+
+    /// [`Self::build`] on the land `land`.
+    pub fn build_on(residents: u32, land: CityLand) -> Self {
+        Self::build_timed_on(residents, land).0
     }
 
     /// [`Self::build`], also returning the wall-clock cost of each phase, summed over both
     /// grids when the floored one was not wide enough.
     pub fn build_timed(residents: u32) -> (Self, PopulatedCityBuildTimes) {
-        let side_m = side_m_for(residents);
+        Self::build_timed_on(residents, CityLand::of_run())
+    }
+
+    /// [`Self::build_timed`] on the land `land`.
+    pub fn build_timed_on(residents: u32, land: CityLand) -> (Self, PopulatedCityBuildTimes) {
+        let side_m = side_m_for(residents, land);
         let floored = crosses_for(side_m);
         let mut times = PopulatedCityBuildTimes::default();
         let mut housed = 0;
         for crosses in [floored, floored + 1] {
             let started = Instant::now();
-            let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses);
+            let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses, land);
             times.street_grid += started.elapsed();
             let started = Instant::now();
             add_parking_lots(&mut core, &row_z, half_x);
-            paint_districts(&mut core, &row_z, half_x);
+            zone_districts(&mut core, &row_z, half_x, land);
             times.zoning += started.elapsed();
             let started = Instant::now();
-            fill_lots(&mut core, residents);
+            fill_lots(&mut core, residents, land);
             times.lots += started.elapsed();
             core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
             let mut city = Self {
@@ -252,7 +349,7 @@ impl PopulatedCity {
             times.warm_up = started.elapsed();
             return (city, times);
         }
-        panic!("{housed} residents housed, {residents} requested");
+        panic!("{housed} residents housed, {residents} requested on {}", land.name());
     }
 
     /// City totals at the current clock, in the growth scenario's record form.
@@ -400,8 +497,8 @@ impl PopulatedCity {
     }
 }
 
-pub(super) fn side_m_for(residents: u32) -> f32 {
-    (residents as f32 / RESIDENTS_PER_M2).sqrt() * SIDE_HEADROOM
+pub(super) fn side_m_for(residents: u32, land: CityLand) -> f32 {
+    (residents as f32 / land.residents_per_m2()).sqrt() * SIDE_HEADROOM
 }
 
 // The cross streets of a `side_m` grid: whole blocks, floored.
@@ -409,33 +506,42 @@ pub(super) fn crosses_for(side_m: f32) -> usize {
     (side_m / CROSS_SPACING_M) as usize + 1
 }
 
-/// Builds the street grid of a `side_m` square city with every zoned lot built and complete.
+/// Builds the street grid of a `side_m` square city on parcels with every parcel built and
+/// complete.
 #[cfg(test)]
 pub(super) fn zoned_city(side_m: f32) -> SimCore {
-    zoned_city_with_crosses(side_m, crosses_for(side_m))
+    zoned_city_on(side_m, CityLand::Parcels)
 }
 
-/// [`zoned_city`] with `crosses` cross streets, as [`PopulatedCity::build`] widens a grid.
+/// [`zoned_city`] on the land `land`.
 #[cfg(test)]
-pub(super) fn zoned_city_with_crosses(side_m: f32, crosses: usize) -> SimCore {
-    let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses);
+pub(super) fn zoned_city_on(side_m: f32, land: CityLand) -> SimCore {
+    zoned_city_with_crosses(side_m, crosses_for(side_m), land)
+}
+
+/// [`zoned_city_on`] with `crosses` cross streets, as [`PopulatedCity::build`] widens a grid.
+#[cfg(test)]
+pub(super) fn zoned_city_with_crosses(side_m: f32, crosses: usize, land: CityLand) -> SimCore {
+    let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses, land);
     add_parking_lots(&mut core, &row_z, half_x);
-    paint_districts(&mut core, &row_z, half_x);
+    zone_districts(&mut core, &row_z, half_x, land);
     // No household is admitted, so no smaller store is filled (`ECON-32`).
-    fill_lots(&mut core, 0);
+    fill_lots(&mut core, 0, land);
     core
 }
 
-// [`zoned_city`] in a square world `world_m` wide instead of the grid's own margin, its trunk
-// continuing to that world's west edge (`ROAD-68-G` part 8, the commit locality fixture).
+// The cells' [`zoned_city`] in a square world `world_m` wide instead of the grid's own margin,
+// its trunk continuing to that world's west edge (`ROAD-68-G` part 8, the commit locality
+// fixture, whose commits measure the cells' lot plan).
 #[cfg(test)]
 fn zoned_city_in_world(side_m: f32, world_m: f32) -> SimCore {
+    let land = CityLand::Cells;
     let (mut core, row_z, half_x) =
-        street_grid_in_world(side_m, crosses_for(side_m), Some(world_m));
+        street_grid_in_world(side_m, crosses_for(side_m), Some(world_m), land);
     add_parking_lots(&mut core, &row_z, half_x);
-    paint_districts(&mut core, &row_z, half_x);
+    zone_districts(&mut core, &row_z, half_x, land);
     // No household is admitted, so no smaller store is filled (`ECON-32`).
-    fill_lots(&mut core, 0);
+    fill_lots(&mut core, 0, land);
     core
 }
 
@@ -490,17 +596,57 @@ fn add_parking_lots(core: &mut SimCore, row_z: &[f32], half_x: f32) {
     }
 }
 
+// Zones every band in the repeating district pattern on `land`.
+fn zone_districts(core: &mut SimCore, row_z: &[f32], half_x: f32, land: CityLand) {
+    match land {
+        CityLand::Parcels => stroke_districts(core, row_z, half_x),
+        CityLand::Cells => paint_districts(core, row_z, half_x),
+    }
+}
+
+// The strips of the district pattern: each band's two row streets, the side facing the band
+// (`1.0` north of the row, `-1.0` south), and the outer sides of the first and last rows, which
+// take their band's district too.
+fn district_strips(row_z: &[f32]) -> impl Iterator<Item = (usize, usize, f32)> {
+    let bands = row_z.len() - 1;
+    let strips = (0..bands).flat_map(|band| [(band, band, 1.0), (band, band + 1, -1.0)]);
+    strips.chain([(0, 0, -1.0), (bands - 1, bands, 1.0)])
+}
+
+// Zones every band with the parcel system's Street control, as a player strokes a street side
+// (`SimCore::zone_stretch`, the tool's rule the agent tools and fixtures share): on each strip,
+// row block by row block, two strokes from the block's middle out past its ends, which take the
+// whole street side between the cross streets (a stroke ends at its side's end). One line step
+// each: `O(S)` strokes for `S = 2 x strips x row blocks`, each the step's cost, which cuts the
+// one block it zones (`O(1)` blocks a stroke; the block's neighbours are matched and kept).
+fn stroke_districts(core: &mut SimCore, row_z: &[f32], half_x: f32) {
+    let blocks = (2.0 * half_x / CROSS_SPACING_M) as usize;
+    let mm = |x: f32, z: f32| [(f64::from(x) * 1000.0) as i64, (f64::from(z) * 1000.0) as i64];
+    for (band, row, side) in district_strips(row_z) {
+        let value = LineValue::Land(band_district(band).land_use());
+        let z = row_z[row] + side * STROKE_OFFSET_M;
+        for block in 0..blocks {
+            let middle = -half_x + (block as f32 + 0.5) * CROSS_SPACING_M;
+            for end in [middle - CROSS_SPACING_M, middle + CROSS_SPACING_M] {
+                let done = core.zone_stretch(mm(middle, z), mm(end, z), value);
+                assert!(
+                    matches!(done, Some(Ok(lines)) if lines > 0),
+                    "band {band}, row {row}, block {block}: {done:?}"
+                );
+            }
+        }
+    }
+    core.adopt_pending_cell_lots();
+}
+
 // Zones every band in the repeating district pattern with the player's brush: the strip along
 // each of its two streets, from the curb to its depth, the brush on the strip's middle line
 // selecting its cell centres and no other. The outer sides of the first and last rows take their
 // band's district too.
 fn paint_districts(core: &mut SimCore, row_z: &[f32], half_x: f32) {
-    let bands = row_z.len() - 1;
-    let strips = (0..bands).flat_map(|band| [(band, band, 1.0), (band, band + 1, -1.0)]);
-    let outer = [(0, 0, -1.0), (bands - 1, bands, 1.0)];
-    for (band, row, side) in strips.chain(outer) {
+    for (band, row, side) in district_strips(row_z) {
         let district = band_district(band);
-        let depth_m = CELL_M * f32::from(district.depth_cells);
+        let depth_m = district.depth_m(CityLand::Cells);
         let z = f64::from(row_z[row] + side * (ROW_CURB_OFFSET_M + 0.5 * depth_m));
         let shape = CellSelectionShape::Brush {
             radius_m: f64::from(0.5 * depth_m - 1.0),
@@ -527,21 +673,25 @@ fn paint_districts(core: &mut SimCore, row_z: &[f32], half_x: f32) {
 /// spaced and alternating west and east. Returns the city, the z of every row street and the
 /// half width of the grid along x.
 #[cfg(test)]
-pub(super) fn street_grid(side_m: f32) -> (SimCore, Vec<f32>, f32) {
-    street_grid_with_crosses(side_m, crosses_for(side_m))
+pub(super) fn street_grid(side_m: f32, land: CityLand) -> (SimCore, Vec<f32>, f32) {
+    street_grid_with_crosses(side_m, crosses_for(side_m), land)
 }
 
 // `street_grid` with `crosses` cross streets instead of the side's floored count.
-fn street_grid_with_crosses(side_m: f32, crosses: usize) -> (SimCore, Vec<f32>, f32) {
-    street_grid_in_world(side_m, crosses, None)
+fn street_grid_with_crosses(
+    side_m: f32,
+    crosses: usize,
+    land: CityLand,
+) -> (SimCore, Vec<f32>, f32) {
+    street_grid_in_world(side_m, crosses, None, land)
 }
 
-// The z of every row street of a `side_m` grid, centred on 0: rows go in band by band while
-// they stay within the side, as whole cross blocks floor x.
-pub(super) fn row_z_for(side_m: f32) -> Vec<f32> {
+// The z of every row street of a `side_m` grid on `land`, centred on 0: rows go in band by band
+// while they stay within the side, as whole cross blocks floor x.
+pub(super) fn row_z_for(side_m: f32, land: CityLand) -> Vec<f32> {
     let mut row_z = vec![0.0];
     loop {
-        let next = row_z[row_z.len() - 1] + band_width_m(row_z.len() - 1);
+        let next = row_z[row_z.len() - 1] + band_width_m(row_z.len() - 1, land);
         if next > side_m {
             break;
         }
@@ -556,8 +706,9 @@ fn street_grid_in_world(
     side_m: f32,
     crosses: usize,
     world_m: Option<f32>,
+    land: CityLand,
 ) -> (SimCore, Vec<f32>, f32) {
-    let row_z = row_z_for(side_m);
+    let row_z = row_z_for(side_m, land);
     let rows = row_z.len();
     let half_x = (crosses - 1) as f32 * CROSS_SPACING_M * 0.5;
     let half_z = row_z[rows - 1];
@@ -574,7 +725,7 @@ fn street_grid_in_world(
     core.precompute_road_mesh_data();
     install_city_stock(&mut core);
 
-    let residents = (side_m / SIDE_HEADROOM).powi(2) * RESIDENTS_PER_M2;
+    let residents = (side_m / SIDE_HEADROOM).powi(2) * land.residents_per_m2();
     let trunks = ((residents / RESIDENTS_PER_BORDER).round() as usize).clamp(1, rows);
     // Trunk k runs from the west edge when k is even and to the east edge when it is odd; a
     // single trunk is the middle row from the west.
@@ -632,6 +783,13 @@ fn street_grid_in_world(
     core.subsume_world_scale_road_changes();
     core.bump_global_terrain_payload_generation();
     publish_kerbside_bays(&mut core, parked);
+    if land == CityLand::Parcels {
+        // The bulk load lays the roads without a publication, so the parcel book has no blocks:
+        // it is made from the roads as a load makes it, before anything stands on the land.
+        core.adopt_pending_cell_lots();
+        let world = WorldFrame::of_world(&core.config);
+        core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+    }
     (core, row_z, half_x)
 }
 
@@ -825,14 +983,27 @@ fn add_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32), lane
     );
 }
 
-// Spawns a building on every legal lot through the demand executor, then completes construction.
-// No economic proof runs, but the store size rule does (`ECON-32`): where a good has stores of
-// more than one size, each round keeps its largest stores and places a smaller one only for the
-// demand of `residents`, the population the city will admit, that the stores before it leave
-// (`retain_setup_store_spawns`). A lot whose smaller store is refused stays empty.
-fn fill_lots(core: &mut SimCore, residents: u32) {
+// Spawns a building on every legal parcel or lot through the demand executor, then completes
+// construction. No economic proof runs, but the store size rule does (`ECON-32`): where a good
+// has stores of more than one size, each round keeps its largest stores and places a smaller one
+// only for the demand of `residents`, the population the city will admit, that the stores before
+// it leave (`retain_setup_store_spawns`). A parcel or lot whose smaller store is refused stays
+// empty.
+//
+// On parcels each pass adopts the parcel book first, collects growth's candidates with it
+// (`parcels: Some`, one per free parcel or joined plot, `docs/parcels.md` 19.21) and places each
+// spawn through it, as a queued spawn is placed in the game (`execute_single_demand_spawn_action`
+// with the book): a placement takes its land from the book at once, so a later spawn of the pass
+// on land taken since reads it again and stands or is refused. A pass is `O(F x N)` placements
+// for `F` free parcels and `N` distinct needs (growth's scan bound), and the passes end when one
+// places nothing; nothing in a pass is quadratic in buildings.
+fn fill_lots(core: &mut SimCore, residents: u32, land: CityLand) {
     loop {
-        core.prepare_cell_lots_internal();
+        if land == CityLand::Cells {
+            core.prepare_cell_lots_internal();
+        } else {
+            core.adopt_pending_cell_lots();
+        }
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
         core.transit_network
@@ -846,7 +1017,7 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
             BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
-                parcels: None,
+                parcels: (land == CityLand::Parcels).then_some(&core.parcels),
             },
         );
         let mut plan = DemandBuildingActionPlan::default();
@@ -864,28 +1035,64 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
             residents,
             &mut plan.commercial.spawns,
         );
-        let execution = core.allocator.execute_demand_building_actions(
-            &plan,
-            &mut core.zoning,
-            &mut core.agents,
-            &mut core.households,
-            &mut core.logistics,
-            &mut core.treasury.balance,
-            &core.region_graph,
-            &core.transit_network,
-            &core.heightmap,
-            core.demand.runtime_catalog(),
-            core.demand.runtime_tuning(),
-            &mut (),
-        );
+        let placed = match land {
+            CityLand::Cells => {
+                let execution = core.allocator.execute_demand_building_actions(
+                    &plan,
+                    &mut core.zoning,
+                    &mut core.agents,
+                    &mut core.households,
+                    &mut core.logistics,
+                    &mut core.treasury.balance,
+                    &core.region_graph,
+                    &core.transit_network,
+                    &core.heightmap,
+                    core.demand.runtime_catalog(),
+                    core.demand.runtime_tuning(),
+                    &mut (),
+                );
+                execution.residential.spawn_executed
+                    + execution.commercial.spawn_executed
+                    + execution.industrial.spawn_executed
+            }
+            CityLand::Parcels => place_on_parcels(core, &plan),
+        };
         core.publish_pending_building_site_changes();
-        let placed = execution.residential.spawn_executed
-            + execution.commercial.spawn_executed
-            + execution.industrial.spawn_executed;
         if placed == 0 {
             break;
         }
     }
     core.allocator.complete_all_construction();
     core.publish_parking_sites();
+}
+
+// Places a pass's spawns one by one through the parcel book, residential, commercial and
+// industrial in plan order; returns how many stood. `O(spawns)` placements.
+fn place_on_parcels(core: &mut SimCore, plan: &DemandBuildingActionPlan) -> usize {
+    let mut placed = 0;
+    for (zone, spawns) in [
+        (ZoneType::Residential, &plan.residential.spawns),
+        (ZoneType::Commercial, &plan.commercial.spawns),
+        (ZoneType::Industrial, &plan.industrial.spawns),
+    ] {
+        for action in spawns {
+            let execution = core.allocator.execute_single_demand_spawn_action(
+                zone,
+                action,
+                None,
+                Some(&mut core.parcels),
+                &mut core.zoning,
+                &core.region_graph,
+                &core.transit_network.lane_system,
+                &core.transit_network.roadbed,
+                &core.heightmap,
+                core.demand.runtime_catalog(),
+                core.demand.runtime_tuning(),
+            );
+            placed += execution.residential.spawn_executed
+                + execution.commercial.spawn_executed
+                + execution.industrial.spawn_executed;
+        }
+    }
+    placed
 }
