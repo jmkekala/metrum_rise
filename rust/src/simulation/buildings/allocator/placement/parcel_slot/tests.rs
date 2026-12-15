@@ -947,7 +947,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
     use crate::simulation::parcels::book::tests::inside_point;
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     core.adopt_pending_cell_lots();
     assert!(
         core.allocator.registry.get(HOUSE).is_some(),

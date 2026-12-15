@@ -347,38 +347,61 @@ fn cell_partial_erase_uses_redevelopment_grace_and_compatible_repaint_cancels_it
 #[test]
 fn a_side_without_a_sidewalk_takes_no_zoned_building() {
     use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::economy::demand::tests::{free_land, parcel_book, zone_stretch_in};
     use crate::simulation::network::graph::SidewalkSides;
+    // On parcels (`PARCEL-12`, round p12-P1-4): `rezoning_fixture`'s street with its -z side
+    // zoned by a Street stroke, the house on the first free parcel that takes it, and the
+    // spawn asked of another free parcel of that side.
     let (mut allocator, mut zoning, mut graph) = rezoning_fixture();
-    let profile = zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    let free = zoning
-        .place_or_rezone_default_parcel_at(50.0, -20.0, profile, &graph)
-        .unwrap();
-    let action = DemandSpawnAction {
-        parcel_id: LandId::from(free),
-        asset_id: allocator.buildings[0].asset_id.clone(),
-    };
-    assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph, None));
-    // The lots stand on the left of a road running +x, at -z.
-    graph.edge_mut(0).set_sidewalks(SidewalkSides::RIGHT);
-    let network = TransitNetwork::new();
-    let catalog = load_runtime_economy_catalog().unwrap();
-    let tuning = crate::simulation::economy::definitions::load_runtime_economy_tuning().unwrap();
-    assert!(matches!(
-        allocator.execute_demand_spawn_action(
-            &action,
+    let asset = allocator.buildings[0].asset_id.clone();
+    allocator.buildings.clear();
+    give_structure_box(&mut allocator, &asset);
+    let mut book = parcel_book(&graph);
+    zone_stretch_in(&mut book, [0, -20_000], [100_000, -20_000], ZoneType::Residential);
+    let mut network = TransitNetwork::new();
+    let free = free_land(&book, ZoneType::Residential);
+    let home = (free.iter()).position(|&land| {
+        spawn_on_free_parcel(
+            &mut allocator,
+            &mut book,
             &mut zoning,
+            &mut network,
             &graph,
-            &network.roadbed,
-            &flat_test_terrain(),
-            &catalog,
-            &tuning,
-        ),
-        Err(DemandSpawnPlacementRejection::SlotUnavailable)
-    ));
-    assert!(allocator.compatibility_expired(0, 1, &zoning, &graph, None));
+            ZoneType::Residential,
+            land,
+            &asset,
+        )
+        .is_ok()
+    });
+    let home = home.expect("a free parcel takes the house");
+    assert_eq!(allocator.buildings.len(), 1);
+    let other = (free.iter().enumerate())
+        .find_map(|(i, &land)| (i != home).then_some(land))
+        .expect("a second free parcel on the side");
+    let action = DemandSpawnAction {
+        parcel_id: other,
+        asset_id: asset.clone(),
+    };
+    assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph, Some(&book)));
+    // The parcels stand on the left of a road running +x, at -z.
+    graph.edge_mut(0).set_sidewalks(SidewalkSides::RIGHT);
+    let refused = spawn_on_free_parcel(
+        &mut allocator,
+        &mut book,
+        &mut zoning,
+        &mut network,
+        &graph,
+        ZoneType::Residential,
+        action.parcel_id,
+        &action.asset_id,
+    );
+    // `SlotUnavailable`, as on the lot
+    assert!(
+        refused.as_ref().is_err_and(|why| why.contains("slot_unavailable: 1,")),
+        "the side without a sidewalk takes no building: {refused:?}"
+    );
+    assert_eq!(allocator.buildings.len(), 1);
+    assert!(allocator.compatibility_expired(0, 1, &zoning, &graph, Some(&book)));
 }
 
 #[test]
@@ -585,45 +608,31 @@ fn immigration_town() -> ImmigrationTown {
         &mut zoning,
         &mut allocator,
     );
-    let edge_id = graph.edge_count() - 1;
-
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
-    paint_zone_rect(
-        &mut zoning,
-        &graph,
-        -50.0,
-        -50.0,
-        150.0,
-        50.0,
-        ZoneType::Residential,
-    );
-    let parcel = zoning
-        .parcels()
-        .iter()
-        .find(|parcel| {
-            zoning
-                .profiles
-                .zone_type_for_runtime_id(parcel.zone_profile_runtime_id())
-                == ZoneType::Residential
-                && parcel.is_available()
-        })
-        .expect("residential test parcel")
-        .clone();
-    let center = parcel.front_center() + parcel.normal() * (map_cfg.zone_cell_m * 0.5);
-    let mut building = indexed_test_building(residential_asset_id, ZoneType::Residential, 0);
-    building.center_x = center.x;
-    building.center_y = center.y;
-    building.width_cells = 1;
-    building.depth_cells = 1;
-    building.zone_profile_runtime_id = parcel.zone_profile_runtime_id();
-    building.parcel_id = LandId::from(parcel.id());
-    building.facing_dir = parcel.normal();
-    building.frontage_t = parcel.frontage_center_t();
-    building.side_offset = 1.0;
-    building.edge_idx = edge_id;
-    building.side = parcel.side();
-    allocator.buildings.push(building);
-    zoning.occupy_parcel(parcel.id().raw(), 0);
+    // The home on a built parcel (`PARCEL-12`, round p12-P1-4): the street's sides zoned with
+    // Street strokes and the house placed on the first free parcel that takes it, as a queued
+    // spawn is placed on parcels.
+    give_structure_box(&mut allocator, &residential_asset_id);
+    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    zone_both_sides(&mut book, 0.0, 100.0, ZoneType::Residential);
+    let free = crate::simulation::economy::demand::tests::free_land(&book, ZoneType::Residential);
+    let placed = free.into_iter().find_map(|land| {
+        spawn_on_free_parcel(
+            &mut allocator,
+            &mut book,
+            &mut zoning,
+            &mut network,
+            &graph,
+            ZoneType::Residential,
+            land,
+            &residential_asset_id,
+        )
+        .ok()
+    });
+    assert_eq!(placed, Some(0), "the home stands on a parcel");
+    assert!(matches!(allocator.buildings[0].parcel_id.kind(), LandKind::Built(_)));
+    // The placement leaves a construction site; the home stands built, as the lot's did.
+    allocator.complete_construction(0);
     allocator.rebuild_zone_index();
 
     allocator.maintain(
