@@ -532,6 +532,15 @@ fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, Parcel
     (empty_zoning(), book)
 }
 
+// `parcel_run` with both sides of the 50 m street zoned (round p12-P1-2b): one side holds one
+// parcel wide enough for the six-household test house (need 25,500 mm, rule 21.3), both sides
+// hold two (28,165 mm and 27,227 mm), and two for the default shop; industry cuts one a side.
+fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
+    let (zoning, mut book) = parcel_run(graph, zone_type);
+    zone_stretch_in(&mut book, [0, 20_000], [50_000, 20_000], zone_type);
+    (zoning, book)
+}
+
 // The Street stroke from `from` to `to` (world millimetres) with `zone_type`'s low land use,
 // written through the book's `write_lines` as `SimCore::zone_stretch` writes a stroke on open
 // land: the curb of the open street side nearest `from` within the apron's reach, between the
@@ -1031,9 +1040,9 @@ fn displaced_households_plan_replacement_homes_without_new_jobs_or_arrivals() {
         if !connected {
             graph.set_node_type(0, NodeType::Junction);
         }
-        let zoning = residential_zoning_run(&graph);
+        let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
         let mut demand = DemandSystem::new();
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
         assert_eq!(
             demand.last_admission_diagnostics.incoming_household_need,
             0.0
@@ -1053,16 +1062,17 @@ fn displaced_households_plan_replacement_homes_without_new_jobs_or_arrivals() {
             "ten displaced households need both six-place homes"
         );
 
-        demand.set_queued_construction(
+        set_queued_on(
+            &mut demand,
             &allocator,
-            &zoning,
+            (&zoning, &book),
             0,
             homes
                 .iter()
                 .enumerate()
                 .map(|(i, home)| (i as u64 + 1, ZoneType::Residential, home)),
         );
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
         assert_eq!(
             demand
                 .last_building_action_diagnostics
@@ -1358,9 +1368,9 @@ fn constructing_workplace_plans_homes_without_admission_income() {
     let mut network = crate::simulation::network::TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let zoning = residential_zoning_run(&graph);
+    let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
     let mut demand = DemandSystem::new();
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
     let slots: u32 = demand
         .building_actions
         .residential
