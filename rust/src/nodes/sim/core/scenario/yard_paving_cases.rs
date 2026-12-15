@@ -21,7 +21,7 @@ use crate::simulation::buildings::allocator::paving::{
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::plot::{GROUND_STRIP_MM, Recipe};
-use crate::simulation::terrain::graded::LatticeBlock;
+use crate::simulation::terrain::graded::{GradedSurface, LatticeBlock};
 
 // One building's yard: its index, its land (world millimetres), the sides it paved and its
 // surfaces after the recipe's, in world millimetres.
@@ -291,6 +291,52 @@ fn on_a_slope_a_yard_paves_only_its_smooth_sides() {
         assert!(step <= 0.060 + 1.0e-6, "a paved step of {step} m: {yard:?}");
     }
     assert_current(&mut core, "slope");
+}
+
+/// `PARCEL-51`: a load's yard resolve (`SimCore::resolve_all_yards`) reads every lattice point
+/// through a query index of the loaded world, none by the gather reference's preparation of a
+/// point alone, and lays the yards the publications laid.
+#[test]
+fn a_loads_yards_are_read_through_the_query_index() {
+    let mut core = grown_street(Vector2::new(0.0, 0.08));
+    let before = yards(&core);
+    let counts = core.resolve_all_yards();
+    assert!(counts.readings > 0, "the yards read their land: {counts:?}");
+    assert_eq!(counts.unindexed, 0, "{counts:?}");
+    assert_eq!(counts.changed, 0, "{counts:?}");
+    assert_eq!(yards(&core), before);
+}
+
+/// `PARCEL-52`: a yard's resolve finds the moved pad points of each 64 m tile it reads once,
+/// however many 8 m blocks of the tile it reads, when its scratch has to find them itself: on
+/// the gather reference here, as in a publication while site changes wait for it.
+#[test]
+fn a_yard_finds_each_tiles_pad_walls_once() {
+    let core = grown_street(Vector2::new(0.0, 0.08));
+    let surface = GradedSurface {
+        terrain: &core.heightmap,
+        roadbed: &core.transit_network.roadbed,
+        sites: &core.allocator,
+        query_index: None,
+    };
+    let (mut finds, mut readings) = (0, 0);
+    for yard in yards(&core) {
+        let inputs = core.allocator.yard_inputs(yard.building).unwrap();
+        let mut scratch = YardScratch::default();
+        let (_, read, _) = resolve_yard(&surface, &inputs, YardTest::Smooth, &mut scratch);
+        // the 64 m tiles the land's readings lie in: its box grown past their reach
+        let (low, high) = (box_mm(&yard.land, 0), box_mm(&yard.land, 1));
+        let [across, along] = [0, 1].map(|k| {
+            (high[k] + 1_000).div_euclid(64_000) - (low[k] - 1_000).div_euclid(64_000) + 1
+        });
+        let tiles = (across * along) as u32;
+        assert!(tiles <= 4, "a land of the street lies in at most four tiles: {yard:?}");
+        let found = scratch.pad_wall_finds();
+        assert!(found <= tiles, "{found} finds over {tiles} tiles and {read} readings: {yard:?}");
+        finds += found;
+        readings += read;
+    }
+    assert!(finds > 0 && readings > 1_000, "{finds} finds, {readings} readings");
 }
 
 /// Round YD2: a yard is resolved again, to what a load gives, when its neighbour is released and

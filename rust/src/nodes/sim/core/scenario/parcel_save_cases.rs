@@ -349,6 +349,65 @@ fn a_town_of_cells_and_paint_saved_continues_as_the_running_game() {
     continue_alike(&mut town.core, &mut loaded, 6, "mixed", true);
 }
 
+// Every building's front verges, bit for bit.
+fn verges(core: &SimCore) -> Vec<[u32; 3]> {
+    (core.allocator.buildings.iter())
+        .map(|b| b.front_gap_m.map(f32::to_bits))
+        .collect()
+}
+
+/// `PARCEL-52`: a load measures a building's front verges on its site's lot front, as its
+/// placement and a commit's derivation do. The loaded store holds no catalogue until the load
+/// hands the live one over, and the verges were measured without it: on the building's whole
+/// cells centred on it, which is not a generated plot's lot. A road commit near such a building
+/// then found another verge on an unmoved road and recorded its site's change. The loaded
+/// town's verges are the running game's; deriving every attachment again changes no building
+/// and records no site change; and the same road commit records as many in both games.
+#[test]
+fn a_loaded_towns_front_verges_are_the_running_games() {
+    use crate::simulation::buildings::allocator::SiteSource;
+    let mut town = GrowthScenario::starter_town();
+    super::generated_industry_cases::with_food_factory(&mut town.core);
+    run_hours(&mut town, 12, |_| {}, |_, _| {});
+    let cell = town.core.config.zone_cell_m;
+    // the case: buildings whose whole cells read other verges than their sites' lot fronts
+    let bare = crate::assets::AssetRegistry::new();
+    let mismeasured = (town.core.allocator.buildings.iter())
+        .filter(|b| {
+            let whole_cells = SiteSource::new(&bare).front_gaps_of(b, &town.core.region_graph, cell);
+            whole_cells != b.front_gap_m
+        })
+        .count();
+    assert!(mismeasured > 0, "the town holds no building of the case");
+
+    let mut loaded = saved_and_loaded(&mut town.core, "verges");
+    assert_eq!(verges(&town.core), verges(&loaded), "the verges");
+    let pending = loaded.allocator.ramp_pending.len();
+    let again = loaded.allocator.rederive_parcel_attachments(
+        &loaded.parcels,
+        &loaded.region_graph,
+        None,
+        cell,
+    );
+    assert!(again.is_empty(), "derived again, none changes: {again:?}");
+    assert_eq!(loaded.allocator.ramp_pending.len(), pending, "no site change");
+
+    // a street from the main street north through the shops' block, in both games
+    commit_road(&mut town.core, (-100.0, 0.0), (-100.0, 240.0));
+    commit_road(&mut loaded, (-100.0, 0.0), (-100.0, 240.0));
+    assert_eq!(verges(&town.core), verges(&loaded), "the verges after a commit");
+    assert_eq!(
+        town.core.allocator.ramp_pending.len(),
+        loaded.allocator.ramp_pending.len(),
+        "the commit's site changes"
+    );
+    eprintln!(
+        "PARCEL_VERGES {} buildings, {mismeasured} of the case, {} site changes after the commit",
+        loaded.allocator.buildings.len(),
+        loaded.allocator.ramp_pending.len()
+    );
+}
+
 // Loads `path` into a fresh starter town holding `core`'s assets.
 fn load_into_town(core: &SimCore, path: &Path) -> Result<SimCore, String> {
     let mut town = GrowthScenario::starter_town();

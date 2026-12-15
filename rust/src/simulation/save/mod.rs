@@ -889,8 +889,10 @@ pub(crate) fn load_from_sqlite(
     parcels::restore(&mut parcel_book, saved_parcels, &allocator)?;
     parcels::attach_buildings(&mut allocator, &parcel_book, registry, &drives)?;
 
-    allocator.recompute_derived_transforms(&graph, &zoning)?;
+    // The loaded store's own registry is empty until the load hands the live one over: the
+    // verges are measured on the live catalogue's sites (`PARCEL-52`).
     let sites = crate::simulation::buildings::allocator::SiteSource::new(registry);
+    allocator.recompute_loaded_transforms(&graph, &zoning, sites)?;
     allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, sites);
     let lane_remap = agents::restore_lane_references(
         &conn,

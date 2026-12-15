@@ -1116,14 +1116,53 @@ impl BuildingAllocator {
         execution
     }
 
-    /// Recomputes world-space building transforms from saved frontage attachment data.
+    /// Recomputes world-space building transforms from saved frontage attachment data, on this
+    /// store's own catalogue: a test's store, which holds one. A load's does not yet
+    /// ([`Self::recompute_loaded_transforms`]).
+    #[cfg(test)]
     pub(crate) fn recompute_derived_transforms(
         &mut self,
         graph: &RegionGraph,
         zoning: &ZoningSystem,
     ) -> Result<(), String> {
         let sites = super::SiteSource::new(&self.registry);
-        for building in &mut self.buildings {
+        Self::derive_transforms(&mut self.buildings, sites, graph, zoning)?;
+        self.transforms_derived(zoning.config.zone_cell_m);
+        Ok(())
+    }
+
+    /// [`Self::recompute_derived_transforms`] at a load, using the live catalogue before its
+    /// ownership is transferred: the loaded store's own registry is empty until then, and a
+    /// front verge is measured on the lot front of the building's site
+    /// ([`SiteSource::front_gaps_of`](super::SiteSource::front_gaps_of)), which only the
+    /// catalogue knows (`PARCEL-52`). `O(B)` road lookups.
+    pub(crate) fn recompute_loaded_transforms(
+        &mut self,
+        graph: &RegionGraph,
+        zoning: &ZoningSystem,
+        sites: super::SiteSource<'_>,
+    ) -> Result<(), String> {
+        Self::derive_transforms(&mut self.buildings, sites, graph, zoning)?;
+        self.transforms_derived(zoning.config.zone_cell_m);
+        Ok(())
+    }
+
+    // What follows every building's transform derived again: the site clients and the revision.
+    fn transforms_derived(&mut self, zone_cell_m: f32) {
+        self.dirty = true;
+        self.rebuild_building_site_clients(zone_cell_m);
+        self.bump_building_ref_revision();
+    }
+
+    // The transform of each of `buildings` from its saved attachment on `graph`, its front
+    // verges measured on its site of `sites`.
+    fn derive_transforms(
+        buildings: &mut [super::Building],
+        sites: super::SiteSource<'_>,
+        graph: &RegionGraph,
+        zoning: &ZoningSystem,
+    ) -> Result<(), String> {
+        for building in buildings {
             // An explicitly placed site can outlive its driveway road. Its saved rigid pose
             // remains authoritative while disconnected; it offers no vehicle parking access.
             if building.edge_idx == usize::MAX
@@ -1196,10 +1235,6 @@ impl BuildingAllocator {
             building.side_offset = side_offset;
             building.front_gap_m = sites.front_gaps_of(building, graph, zone_cell_m);
         }
-
-        self.dirty = true;
-        self.rebuild_building_site_clients(zoning.config.zone_cell_m);
-        self.bump_building_ref_revision();
         Ok(())
     }
 

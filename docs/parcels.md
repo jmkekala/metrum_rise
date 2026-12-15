@@ -26401,6 +26401,114 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
   warning in the touched files.
 
+**As built: round P46 (2026-12-15).** `PARCEL-46`: a surface publication now lifts the lanes its edit
+rebuilt as soon as its roadbed is installed, before a moved ramp publishes the site changes waiting
+with it and their doors' lists; an undo's publication lifted them only afterwards. The save ids' road
+edits are back on the parcels' city, which passed before the fix as well: the failure needs the city
+of the round's first sizing (cause and smallest case in the roadmap row).
+
+**As built: round T (2026-12-15).** Records (a) and (b) of 22.3, timed in one session; no code
+changed. One release `$TEST_BINARY` (SHA-256 `190c885ffb9734c8`, the merged tree of round p12-F2)
+on both cities, the land chosen by `METRUM_PERF_LAND`:
+`tools/timing_session.py --level L --merge --control $TEST_BINARY --branch $TEST_BINARY
+--control-land cells --branch-land parcels --artifacts $ARTIFACTS/timing-T`, one boot, 8 workers
+on the pinned performance cores, snapshots prepared before the timed phase (03:47 to 04:10). The
+first pass's 1x rows and K22 rows ran beside a reading task and were noisy (up to 12,763 preempted
+frames a row); they were timed again on a quiet machine (`--rerun`, 04:11 to 04:25) and the table
+reads the rerun. Fresh numbers; the two cities are different cities (22.3), so a difference is the
+fixture's, not the code's.
+
+| Row (30k) | (a) built by cells | (b) built by parcels | Limit |
+| --- | --- | --- | --- |
+| City: agents, households, buildings, places with a yard | 30,283; 17,165; 10,462; 41,834 | 30,034; 17,167; 10,108; 54,835 | |
+| Roads: nodes, edges, lanes | 643; 1,218; 51,778 | 790; 1,509; 64,492 | |
+| 32x mean, p99, p99.9 (two rows a side) | 3.92, 10.15, 15.21 ms | 3.49, 7.76, 9.51 ms | |
+| 32x worst unpreempted frame; frames over 8 ms a day | 15.39 and 16.19 ms; 41.5 | 9.86 and 9.75 ms; 18 | 8 ms: both miss |
+| 1x mean, p99, p99.9 | 1.67, 2.84, 4.80 ms | 1.18, 2.29, 3.29 ms | |
+| 1x worst unpreempted frame; frames over 8 ms a day | 13.95 and 13.72 ms; 24.5 | 7.15 and 7.32 ms; 0 | 8 ms: (a) misses, (b) meets |
+| 1x mean agent, snapshot, slot | 1.174, 0.408, 0.050 ms | 0.829, 0.276, 0.043 ms | |
+| Load of the snapshot (`load_s`) | 2.30 s | 89.8 s | reported, not a bar |
+| K22 road commit, samples 0, 1, 2 (`commit_ms`) | 12.1, 6.5, 5.5 ms | 28.4, 265.0, 5.2 ms | |
+| K22 stage `surface_roadbed_ms`, the same samples | 2.4, under 1, under 1 ms | 16.0, 257.9, under 1 ms | |
+| Economy contract | hour mean 2.0 ms (10k) and 13.4 ms (30k); fails two work-scaling checks | not run to its end | |
+
+- **`PERF-07` on (b).** Met at 1x (both rows: worst unpreempted 7.15 and 7.32 ms, p99.9 3.20 and
+  3.38 ms). Missed at 32x by the worst frame and p99.9 (9.86 and 9.34 ms; 9.75 and 9.69 ms)
+  against 8 ms: the miss of `PERF-38`, which (a) shows larger in the same session (15.39 and
+  15.10 ms; 16.19 and 15.33 ms). The lower means of (b) are not a gain of the parcel code: its
+  city employs fewer residents and leaves parcels free (`PARCEL-48`).
+- **Load, `PARCEL-51`.** The parcels' city loads in 89.8 s (six rows, 89.8 to 90.1) against 2.3 s,
+  and at 10k in about 33 s against 0.8 s; all workers are busy for the whole of it. A sample of
+  the load puts the time in the graded surface's queries (the seams and sites of a window
+  gathered and sorted for each). Attributed and fixed in round P51, below.
+- **Road commit, `PARCEL-52`.** K22's second commit takes 265 ms on (b) and its first 28 ms (two
+  runs within 2 %), all of the excess in the stage that installs the roadbed and publishes its
+  terrain changes; the third equals (a)'s. Attributed and fixed in round P52, below: the cause
+  was the load.
+- **Contract.** On (a) it fails as `PERF-42` records, on work-scaling counters only
+  (`buyer_sites_built` per buyer-site rebuild 1.50 at 10k to 2,278.71 at 30k; fiscal
+  `cch_searches` 3,572 to 17,088; each against 3.50x), with the hour means far inside their
+  limits. On (b) it did not finish: each phase loads the snapshot again and the 30k phases ran
+  past the runner's time limit, so the contract on the parcels' city waits for `PARCEL-51`.
+- **The published baselines.** From this round the 30k acceptance, K22 and the contract read the
+  parcels' city (b). The rows above are its first record; the load, K22 and contract rows are
+  defects to fix and are recorded again when `PARCEL-51` and `PARCEL-52` close, before rounds Z
+  compare against them.
+
+**Recorded again: the landing of rounds P46, P51 and P52 (2026-12-15).** Level L session, one boot
+(the same as round T's), quiet, 8 workers on the pinned cores:
+`tools/timing_session.py --level L --control $TEST_BINARY --branch $TEST_BINARY
+--control-land parcels --branch-land parcels --artifacts $ARTIFACTS/timing-L1` with two binaries: the
+control is round T's (its 1x, K22 and contract rows reused from round T after the calibration passed:
+-1.3 % mean, -4.2 % p99, -2.8 % p99.9), the branch the release `$TEST_BINARY` of the landed tree
+(SHA-256 `e23fa84a5cac1a6d`), snapshots generated by it before the timed phase. Fresh numbers.
+
+| Row (30k, built by parcels) | Round T's binary | The landed tree | Verdict |
+| --- | --- | --- | --- |
+| 32x mean, p99, p99.9 | 3.44, 7.52, 9.24 ms | 3.42, 7.57, 9.33 ms | level |
+| 32x worst unpreempted frame; frames over 8 ms a day | 9.52 and 9.54 ms; 18 | 9.49 and 9.64 ms; 17.5 | the `PERF-38` miss, unchanged |
+| 1x mean, p99, p99.9 | 1.19, 2.31, 3.20 ms | 1.15, 2.22, 3.06 ms | level to better |
+| 1x worst unpreempted frame; frames over 8 ms a day | 7.15 ms; 0 | 7.35 and 7.52 ms; 0 | `PERF-07` met |
+| 1x mean agent, snapshot, slot | 0.837, 0.278, 0.043 ms | 0.813, 0.268, 0.043 ms | level |
+| Load of the snapshot (`load_s`) | 89.8 s | 4.16 s | `PARCEL-51` |
+| K22 road commit, samples 0, 1, 2 (`commit_ms`) | 28.4, 265.0, 5.2 ms | 29.3, 8.0, 4.7 ms | `PARCEL-52`; the first sample is `PARCEL-55` |
+| K22 stage `surface_roadbed_ms` | 16.0, 257.9, under 1 ms | 18.4, 2.9, 0.8 ms | |
+| Economy contract | not run to its end | hour mean 0.9 ms (10k) and 2.6 ms (30k); one work-scaling check fails | |
+
+The contract now runs on the parcels' city. Its one failure is the counter the cells' city fails
+too (`PERF-41`, `PERF-42`): fiscal `cch_searches` 2,737 at 10k to 10,673 at 30k (3.90x against
+3.60x); `buyer_sites_built` per rebuild, which fails on the cells' city, passes here. These rows
+are the parcels' city's baseline for rounds Z. The loaded cities of round T's own rows held the
+front verges of `PARCEL-52`'s defect; the frame rows above read level across the fix.
+
+**As built: round P51 (2026-12-15).** `PARCEL-51`, `PARCEL-52`: the two costs measured on the benchmark
+city zoned on parcels, attributed by counts (numbers in the roadmap rows). The load: its resolve of
+every yard (`resolve_all_yards`) read each lattice point through the gather reference, a window
+preparation a point. It now builds a query index of the loaded roads and sites for the resolve and
+drops it after; the core's own index is rebuilt by the load's graded reset as before, from the sites
+with their yards. `YardCounts::unindexed` counts the readings a resolve makes without an index (none
+at a load or a publication), and `a_loads_yards_are_read_through_the_query_index` pins it at 0.
+The commit: the second sample publishes the 178 site changes the first sample's entrance stage
+recorded after its own publication (89 buildings whose front verges differ from the stored ones);
+that cause is open in `PARCEL-52`. One part is fixed: a yard's resolve keeps the walled marks its
+scratch finds for a 64 m tile until its end (`QueryScratch::hold_pad_walls`; a resolve holds its
+surface, so nothing it reads changes between two blocks), pinned by
+`a_yard_finds_each_tiles_pad_walls_once` (328 finds over two tiles before, at most one a tile now).
+No save format step, no recorded value moved.
+
+**As built: round P52 (2026-12-15).** `PARCEL-52`: the 178 site changes came from the load, not from
+the commit. A building's front verges are derived, never saved. The load derived them
+(`recompute_derived_transforms`) on the loaded store's own asset registry, which is empty until the
+load hands the live one over, so every building was measured as one whose asset is missing: on its
+whole cells centred on it. That is a cell lot's front and not a generated plot's, whose lot is its
+recipe rectangle: 3,414 of the benchmark city's 10,108 loaded buildings held other verges than
+`SiteSource::front_gaps_of` gives on the same roads. A commit's `rederive_parcel_attachments` then
+found the right ones on roads that had not moved, in the 512 m chunks it reaches, and recorded two
+site changes a building; a later load brought the wrong ones back, so a loaded game differed from
+the running one. The load now measures with the live catalogue (`recompute_loaded_transforms`, as
+`rebuild_loaded_entrance_cache` does), pinned by `a_loaded_towns_front_verges_are_the_running_games`.
+No save format step; numbers in the roadmap row.
+
 **As built: round p12-P1-1 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 50 site-terrain
 tests of `place_yard_at`.
 
