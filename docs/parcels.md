@@ -26406,3 +26406,18 @@ rebuilt as soon as its roadbed is installed, before a moved ramp publishes the s
 with it and their doors' lists; an undo's publication lifted them only afterwards. The save ids' road
 edits are back on the parcels' city, which passed before the fix as well: the failure needs the city
 of the round's first sizing (cause and smallest case in the roadmap row).
+
+**As built: round P51 (2026-12-15).** `PARCEL-51`, `PARCEL-52`: the two costs measured on the benchmark
+city zoned on parcels, attributed by counts (numbers in the roadmap rows). The load: its resolve of
+every yard (`resolve_all_yards`) read each lattice point through the gather reference, a window
+preparation a point. It now builds a query index of the loaded roads and sites for the resolve and
+drops it after; the core's own index is rebuilt by the load's graded reset as before, from the sites
+with their yards. `YardCounts::unindexed` counts the readings a resolve makes without an index (none
+at a load or a publication), and `a_loads_yards_are_read_through_the_query_index` pins it at 0.
+The commit: the second sample publishes the 178 site changes the first sample's entrance stage
+recorded after its own publication (89 buildings whose front verges differ from the stored ones);
+that cause is open in `PARCEL-52`. One part is fixed: a yard's resolve keeps the walled marks its
+scratch finds for a 64 m tile until its end (`QueryScratch::hold_pad_walls`; a resolve holds its
+surface, so nothing it reads changes between two blocks), pinned by
+`a_yard_finds_each_tiles_pad_walls_once` (328 finds over two tiles before, at most one a tile now).
+No save format step, no recorded value moved.
