@@ -26601,3 +26601,29 @@ planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs
   is about cell lot widths.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4392 run, 4392
   passed, 382 skipped; clippy adds no warning in the touched files.
+
+**As built: round p12-P1-3 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 26 construction
+and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
+`core/tests/construction_throughput.rs`.
+
+- **The helpers.** `place_test_parcel_run` keeps its name and arguments: a Street stroke of the
+  zone's low land use through `SimCore::zone_stretch` on the test road's -z side (the book made
+  from the road first, as a load makes it); `place_test_parcel_run_at` takes the side's line.
+  `construction_execution_fixture` zones both sides (one side's strips give the six-household
+  test house, need 25.5 m across, one plot in 80 m) and names the free parcels that give the
+  asset a plot; `register_parcel_test_asset` gives the 6 m x 8 m box; `erase_test_free_parcel`
+  is a lot's removal. The old bodies stay as `*_cell_*` helpers until Z1.
+- **Ported, 20** (1 split): 10 of `tests.rs` and two ignored timing tests, the five lot-adoption
+  tests and their record on `CityLand::Parcels`, the throughput benchmark (compiled only), and
+  `BUILD-08`'s test (the structure grows wider than its built parcel). No asserted value
+  changed; the fixture's land in `$ARTIFACTS/p12-p1-3/changed-values.tsv`.
+- **Left on the cell fixture, 6.** Five need four homes or three factories; both sides of the
+  street give two of each (home parcels 21.7, 34.4, 23.9 m on one side and 23.3, 34.5, 22.2 m
+  on the other against the 25.5 m need; one 60 m industry parcel a side). One stopped: after
+  the allocator's bulldoze the built parcel is released only at the book's next adoption, so the
+  home placed again finds no free parcel (buildings 1 for 3); one adoption makes it pass.
+- **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
+  nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
+  61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
+  skipped; clippy adds no warning in the touched files.
