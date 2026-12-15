@@ -1538,7 +1538,9 @@ fn erase_test_free_parcel(core: &mut SimCore, land: LandId) {
         .to_world(found.block, &found.parcel.polygon)
         .expect("its block");
     let (x0, x1) = (world.iter().map(|p| p[0]).min(), world.iter().map(|p| p[0]).max());
-    let z = 20_000 * world.iter().map(|p| p[1]).sum::<i64>().signum();
+    // the middle of its depth: its own street's curb is the nearest, on either test road
+    let (z0, z1) = (world.iter().map(|p| p[1]).min(), world.iter().map(|p| p[1]).max());
+    let z = (z0.unwrap() + z1.unwrap()) / 2;
     let written = core.zone_stretch([x0.unwrap(), z], [x1.unwrap(), z], LineValue::Erase);
     assert!(matches!(written, Some(Ok(n)) if n > 0), "erase: {written:?}");
     core.adopt_pending_cell_lots();
@@ -1758,38 +1760,126 @@ fn hourly_passes_read_the_previous_hours_demand_sweep() {
 }
 
 fn construction_execution_fixture() -> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
+    construction_execution_fixture_on(&[0.0])
+}
+
+// The second test road of `construction_execution_two_road_fixture`: its line `z`, 160 m from
+// the first. A street's open land reaches 60.5 m from its curb (`APRON_DEPTH_MM`), so two
+// streets 160 m apart (curbs about 150 m apart) leave land between their aprons and their
+// blocks do not meet.
+const SECOND_TEST_ROAD_Z: f32 = 160.0;
+
+// `construction_execution_fixture` on two parallel test roads, both sides of each zoned like
+// the first's: four homes' and four factories' plots for the tests that need more than the
+// street's two sides give the test house (`PARCEL-12` round p12-P1-3b: one street side offers
+// one plot of the six-household house). The first road's plots come first.
+fn construction_execution_two_road_fixture()
+-> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
+    construction_execution_fixture_on(&[0.0, SECOND_TEST_ROAD_Z])
+}
+
+// The x of the cross road joining the second test road to the first: 85 m past the zoned
+// runs' end (170 m), so a stroke's end lies outside its curb's 60.5 m reach and every stroke
+// takes the curb of its own road (with the cross road at the first road's end, 180 m, the
+// stroke ending at 170 m took the cross road's curb and ran round the corner).
+const TEST_CROSS_ROAD_X: f32 = 260.0;
+
+// Lays the second test road along the line `z`: the first road carried on from its far
+// junction (180, 0) to (`TEST_CROSS_ROAD_X`, 0), a cross road to (`TEST_CROSS_ROAD_X`, `z`)
+// and the road back to (0, `z`), parallel to the first, so the graph routes between every pair
+// of plots. The first road is `add_test_border_road`'s.
+fn add_test_parallel_road(core: &mut SimCore, z: f32) {
+    let x = TEST_CROSS_ROAD_X;
+    let points = [
+        Vector3::new(180.0, 0.0, 0.0),
+        Vector3::new(x, 0.0, 0.0),
+        Vector3::new(x, 0.0, z),
+        Vector3::new(0.0, 0.0, z),
+    ];
+    let far = (core.region_graph.nodes().iter())
+        .position(|node| node.pos == points[0])
+        .expect("the first test road's junction") as u32;
+    let mut nodes = vec![far];
+    for &p in &points[1..] {
+        nodes.push(core.region_graph.add_node(p, NodeType::Junction));
+    }
+    for (ends, line) in nodes.windows(2).zip(points.windows(2)) {
+        (core.region_graph).add_edge(test_road_edge(ends[0], ends[1], line.to_vec()));
+    }
+    core.transit_network
+        .lane_system
+        .rebuild(&mut core.region_graph);
+}
+
+// The construction fixture with a test road at each line of `roads` (the first `0.0`, the
+// first road's), both sides of each zoned: homes along x 10..90 m, factories along 110..170 m.
+fn construction_execution_fixture_on(
+    roads: &[f32],
+) -> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
     let mut core = test_core();
     add_test_border_road(&mut core);
+    for &z in &roads[1..] {
+        add_test_parallel_road(&mut core, z);
+    }
     let home = register_parcel_test_asset(&mut core.allocator, "execution_home", ZoneType::Residential);
     let factory = register_parcel_test_asset(
         &mut core.allocator,
         "execution_factory",
         ZoneType::Industrial,
     );
-    // Both sides of the street: one side's strips give the test house one plot in 80 m.
-    for z in [-20.0, 20.0] {
-        place_test_parcel_run_at(&mut core, ZoneType::Residential, 10.0, 90.0, z);
-        place_test_parcel_run_at(&mut core, ZoneType::Industrial, 110.0, 170.0, z);
+    // Both sides of each street: one side's strips give the test house one plot in 80 m.
+    for &road in roads {
+        for z in [road - 20.0, road + 20.0] {
+            place_test_parcel_run_at(&mut core, ZoneType::Residential, 10.0, 90.0, z);
+            place_test_parcel_run_at(&mut core, ZoneType::Industrial, 110.0, 170.0, z);
+        }
     }
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
-    let actions = |zone, asset: &String| {
+    // One plot of a block for the need, as growth's scan offers it (`docs/parcels.md` 19.21,
+    // step 1): the further street sides' strips are all narrower than the test house, and their
+    // joined plots share parcels, so a block's second plot would not stand beside its first.
+    // The first road's sides give one plot each, so its list is the one-road fixture's.
+    let mut blocks = Vec::new();
+    let actions = |zone, asset: &String, blocks: &mut Vec<u64>| {
+        blocks.clear();
         (test_free_land(&core, zone, asset).into_iter())
+            .filter(|land| {
+                let block = core.parcels.free_parcel(land.raw()).expect("free land").block;
+                !blocks.contains(&block) && {
+                    blocks.push(block);
+                    true
+                }
+            })
             .map(|parcel_id| DemandSpawnAction {
                 parcel_id,
                 asset_id: asset.clone(),
             })
             .collect::<Vec<_>>()
     };
-    let homes = actions(ZoneType::Residential, &home);
-    let factories = actions(ZoneType::Industrial, &factory);
+    // The first road's plots first, in the one-road fixture's order, then the second road's
+    // (beside the four homes no factory on the second road was funded in round p12-P1-3b's
+    // runs; the tests start the first road's).
+    let road_of = |action: &DemandSpawnAction| {
+        let found = core.parcels.free_parcel(action.parcel_id.raw()).expect("free land");
+        let world = core.parcels.to_world(found.block, &found.parcel.polygon).expect("its block");
+        let middle = world.iter().map(|p| p[1]).sum::<i64>() / world.len() as i64;
+        (roads.iter().map(|&z| (middle - (f64::from(z) * 1000.0) as i64).abs()))
+            .enumerate()
+            .min_by_key(|&(_, d)| d)
+            .map(|(road, _)| road)
+    };
+    let mut homes = actions(ZoneType::Residential, &home, &mut blocks);
+    let mut factories = actions(ZoneType::Industrial, &factory, &mut blocks);
+    homes.sort_by_key(road_of);
+    factories.sort_by_key(road_of);
     assert!(homes.len() >= 2 && factories.len() >= 2);
     (core, homes, factories)
 }
 
 // The fixture before round p12-P1-3 on cell lots: four homes' and three factories' lots, for
-// the tests that need more plots than the parcels of the street's two sides give the test
-// house (`PARCEL-12`); they go with the cells in round Z1.
+// the two tests round p12-P1-3b stopped on (a permit and a level change that differ on parcel
+// land, `PARCEL-12`); they go with the cells in round Z1.
 fn construction_execution_cell_fixture() -> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
     let mut core = test_core();
     add_test_border_road(&mut core);
@@ -1894,7 +1984,7 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
     use crate::simulation::economy::agents::HouseholdAgeComposition;
     use crate::simulation::economy::definitions::load_runtime_economy_tuning;
 
-    let (mut core, homes, factories) = construction_execution_cell_fixture();
+    let (mut core, homes, factories) = construction_execution_two_road_fixture();
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     for _ in 0..4 {
@@ -1911,8 +2001,8 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
         core.households.households[household].budget = 10_000.0;
     }
     // Homes are seeded by their parcel ids (`DEM-03`): the places of these two left after the
-    // four elders draw applicants with 9 adults, too few for the factory; the third home's six
-    // places add 9 more.
+    // four elders draw applicants with too few adults for the factory; the third home's six
+    // places add enough (on cell lots 9 and 9 more).
     execute_test_construction(&mut core, &homes[3], ZoneType::Residential, 1);
     execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 2);
     execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 3);
@@ -2446,7 +2536,7 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
 #[test]
 fn homes_credit_the_same_families_proposed_queued_and_placed() {
     use crate::simulation::economy::households::applicant_places_and_members;
-    let (mut core, homes, factories) = construction_execution_cell_fixture();
+    let (mut core, homes, factories) = construction_execution_two_road_fixture();
     assert!(homes.len() >= 4);
     // Spawn ids run apart from parcel ids, as in a city with earlier spawns.
     core.next_spawn_id = 1_000;
@@ -2481,21 +2571,39 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
         })
         .into();
     assert_eq!(queued, proposed, "a queued home credits its proposal's families");
+    // A building on free land names its built parcel, not the free key it was queued on: each
+    // home's land is found again by its middle, inside the built parcel that took it.
+    let middles: Vec<_> = [0, 1, 2, 3]
+        .map(|position| {
+            let found = core.parcels.free_parcel(queue[position].1.parcel_id.raw()).unwrap();
+            let world = core.parcels.to_world(found.block, &found.parcel.polygon).unwrap();
+            let n = world.len() as i64;
+            let sum = |axis: usize| world.iter().map(|p| p[axis]).sum::<i64>() / n;
+            [sum(0), sum(1)]
+        })
+        .into();
     // The second home's lot is gone by its start: the later homes keep their seeds.
-    let removed = std::iter::once(homes[1].parcel_id.raw()).collect();
-    assert_eq!(core.zoning.remove_parcels_by_raw_ids(&removed), 1);
+    erase_test_free_parcel(&mut core, homes[1].parcel_id);
     for minute in 1..=queue.len() as u16 {
         core.execute_pending_demand_spawns_for_minute(1, minute);
     }
     for (position, (seed, workers, members)) in [0, 1, 2, 3].into_iter().zip(proposed) {
         let home = queue[position].1;
         assert_eq!(seed, home.parcel_id.raw() as usize);
-        let Some(placed) = core
-            .allocator
-            .buildings
-            .iter()
-            .position(|building| building.parcel_id == home.parcel_id)
-        else {
+        let on_land = |building: &crate::simulation::buildings::allocator::Building| {
+            use crate::simulation::buildings::allocator::LandKind;
+            let LandKind::Built(id) = building.parcel_id.kind() else {
+                return false;
+            };
+            let record = core.parcels.built().get(id).expect("its built parcel");
+            let m = middles[position];
+            let spans = |axis: usize| {
+                let along = record.polygon.iter().map(|p| p[axis]);
+                (along.clone().min().unwrap()..=along.max().unwrap()).contains(&m[axis])
+            };
+            spans(0) && spans(1)
+        };
+        let Some(placed) = core.allocator.buildings.iter().position(on_land) else {
             assert_eq!(position, 1, "only the home without a lot fails to place");
             continue;
         };
@@ -2518,7 +2626,7 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
 
 #[test]
 fn independent_factories_can_start_together_when_each_has_its_own_workforce() {
-    let (mut core, homes, factories) = construction_execution_cell_fixture();
+    let (mut core, homes, factories) = construction_execution_two_road_fixture();
     assert!(homes.len() >= 4);
     for (index, home) in homes.iter().take(4).enumerate() {
         execute_test_construction(&mut core, home, ZoneType::Residential, index as u16 + 1);
@@ -2907,7 +3015,7 @@ fn queued_business_reprices_freight_before_owner_funding() {
 // on the city without the bulldozed home that backed it (`SIM-02-I`).
 #[test]
 fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
-    let (mut core, homes, factories) = construction_execution_cell_fixture();
+    let (mut core, homes, factories) = construction_execution_fixture();
     execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
     execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 2);
     core.pending_demand_spawns
@@ -2931,6 +3039,8 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
         &mut core.logistics,
         &mut core.treasury.balance,
     ));
+    // the frame adopts before each minute event (rule of access, `docs/parcels.md` 19.2)
+    core.adopt_pending_cell_lots();
     core.prove_construction_permits_for_test(1, 2);
     assert!(core.pending_demand_spawns[0].permit.granted().is_none());
     assert_eq!(core.execute_pending_demand_spawns_for_minute(1, 3), 1);

@@ -411,4 +411,111 @@ impl DemandSystem {
         self.close_construction_epoch(households, allocator, graph);
         execution
     }
+
+    /// The book form of [`Self::execute_building_actions_for_test`] (`PARCEL-12`, round
+    /// p12-P1-2c): `plan`'s level changes as `SimCore` runs them on parcels, with the book
+    /// `parcels` where the game passes it. The workforce is counted and the construction epoch
+    /// lent as the cell form does; [`Self::queue_level_changes`] proves and queues the changes
+    /// in it and the epoch closes, as the hour's first slot runs them. Then the whole
+    /// `level changes` queue is served at once, oldest first, as
+    /// `SimCore::serve_level_change_queue` serves it a change a minute:
+    /// [`Self::check_level_change_permit`], `BuildingAllocator::apply_level_change_action`, and
+    /// the derived caches repaired. A plan with despawns or spawns is not this driver's (the
+    /// game runs them through its other queues).
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn execute_level_changes_on_book_for_test(
+        &mut self,
+        plan: &DemandBuildingActionPlan,
+        allocator: &mut BuildingAllocator,
+        zoning: &ZoningSystem,
+        households: &mut HouseholdSystem,
+        logistics: &mut ShipmentSystem,
+        treasury: f64,
+        (graph, network, terrain): (&RegionGraph, &TransitNetwork, &TerrainSystem),
+        parcels: &crate::simulation::parcels::book::ParcelBook,
+        now: u64,
+        policy: &CityFiscalPolicy,
+    ) {
+        assert!(
+            [&plan.residential, &plan.commercial, &plan.industrial]
+                .iter()
+                .all(|plan| plan.despawns.is_empty() && plan.spawns.is_empty()),
+            "the book form runs level changes only"
+        );
+        self.workforce_view.count_live(
+            allocator,
+            households,
+            &self.runtime_catalog,
+            &self.runtime_tuning,
+            policy.income_tax_rate,
+        );
+        self.lend_construction_epoch(
+            allocator,
+            households,
+            zoning,
+            Some(parcels),
+            graph,
+            network,
+            logistics,
+            policy,
+            treasury,
+            now,
+        );
+        self.queue_level_changes(
+            plan,
+            now,
+            allocator,
+            zoning,
+            households,
+            logistics,
+            treasury,
+            graph,
+            network,
+            terrain,
+            Some(parcels),
+            now,
+            policy,
+        );
+        self.close_construction_epoch(households, allocator, graph);
+
+        let cell_m = zoning.config.zone_cell_m;
+        allocator.prepare_building_site_query_index(cell_m);
+        let catalog = Arc::clone(&self.runtime_catalog);
+        let entrances_clean =
+            !allocator.entrances_dirty && allocator.entrances.len() == allocator.buildings.len();
+        let mut applied_any = false;
+        while let Some(request) = self.level_change_requests.pop_front() {
+            let Ok(building_idx) =
+                self.check_level_change_permit(&request, allocator, graph, &network.lane_system)
+            else {
+                continue;
+            };
+            let applied = allocator
+                .apply_level_change_action(
+                    building_idx,
+                    &request.target_asset_id,
+                    &catalog,
+                    cell_m,
+                    graph,
+                    crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+                        road_surface: &network.roadbed,
+                        terrain,
+                        parcels: Some(parcels),
+                    },
+                )
+                .is_some();
+            if applied && entrances_clean {
+                allocator.rebuild_entrances_of(&[building_idx], graph, &network.lane_system);
+            }
+            applied_any |= applied;
+        }
+        if applied_any {
+            allocator.rebuild_kept_zone_index();
+            if allocator.entrances_dirty || allocator.entrances.len() != allocator.buildings.len()
+            {
+                allocator.rebuild_entrance_cache(graph, &network.lane_system);
+            }
+        }
+    }
 }

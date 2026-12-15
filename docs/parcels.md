@@ -26625,7 +26625,7 @@ comparison on the city's land (factories of 55.5 m and 65.2 m against parcels of
 `noplot` in the lot query.
 
 **As built: round p12-P1-2b (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 16 demand
-planner tests round P1-2 left. Ported 12 (one an ignored benchmark), left 2, stopped 3.
+planner tests round P1-2 left. Ported 11 (one an ignored benchmark), left 2, stopped 3.
 
 - **Both sides.** `parcel_run_both_sides` zones both sides of the 50 m street, as round NP
   found: the house takes two parcels (28,165 mm and 27,227 mm), the default shop two of three.
@@ -26636,12 +26636,14 @@ planner tests round P1-2 left. Ported 12 (one an ignored benchmark), left 2, sto
   `SiteSupply::project_owner` (free land: its key's slot after the lots), through
   `ProjectReservations::project_owner_for_test`. A placed building's land is its built
   parcel; tests that occupied a lot place the building through the spawn placement.
-- **Stopped, 3.** The level changes of `execute_building_actions_for_test` run through
-  `execute_demand_building_actions`, which passes no book to `apply_level_change_action`
-  (`SimCore`'s queue passes it): replacement prices and the cyclic replacement wait for that
-  non-test change; the cyclic test's assets also get no plots (their test-catalog profiles are
-  not in the shipped catalog the plot recipe reads). The queued factory's home test has no
-  industrial land beside the two house parcels.
+- **Stopped, 3; two ported by round p12-P1-2c.** `execute_building_actions_for_test` passes no
+  book to `apply_level_change_action`; its book form `execute_level_changes_on_book_for_test`
+  runs the changes as `SimCore` does (`queue_level_changes` in the lent epoch, then the queue's
+  permit check and `apply_level_change_action` with the book). The cyclic replacement passes on
+  it, its recipes under shipped profiles' ids (plots take their places from the shipped
+  catalog); the queued factory's homes pass with industry on a second street 150 m away.
+  Replacement prices stays on cells: its target profile is the test catalog's, its plot refused
+  (`Workers`). `failed_reproofs…` keeps 1 for 2: the join leaves the shops' side one parcel.
 - **Left, 2.** `benchmark_active_construction_queue` builds its own lots; `growth_order`'s split
   is about cell lot widths. Values: `$ARTIFACTS/p12-p1-2/changed-values.tsv` (rows `2b`).
 
@@ -26665,6 +26667,14 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   on the other against the 25.5 m need; one 60 m industry parcel a side). One stopped: after
   the allocator's bulldoze the built parcel is released only at the book's next adoption, so the
   home placed again finds no free parcel (buildings 1 for 3); one adoption makes it pass.
+  *Round p12-P1-3b:* four ported. The bulldoze test adopts once after the removal (19.2); three
+  take a second road 160 m off (the aprons' 60.5 m do not meet), joined by a cross road 85 m
+  past the runs (at the first road's end a stroke took the cross road's curb), one plot a block
+  (19.21 step 1), the first road's first: four homes, four factories. Two stay on cells, stopped:
+  `queued_projects_start_only_at_their_permitted_doors…` (the four homes' seeds draw 34 adults,
+  not 29 or 30: three factory permits, not two) and `queued_buyers_and_supplier_replacement…`
+  (the supplier on its built parcel is not replaced; read, not proved: its level change's supply
+  is made with no parcel book, so the built parcel's door is not found).
 - **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
   nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
