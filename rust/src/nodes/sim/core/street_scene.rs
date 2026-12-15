@@ -170,7 +170,9 @@ const STROKE_OFF_M: f32 = 12.0;
 /// along it in plan from its middle, the station's point `out_m` from the centreline (default
 /// `10 m + half the asset's lot depth`). A zoned kind on parcels (`PARCEL-12` round p12-F3): a
 /// Street stroke of its land use across the station ([`zone_station`]), then the asset on the
-/// free parcel that holds the station's point ([`place_on_free_parcel`]); an explicit kind
+/// free parcel that holds the station's point ([`place_on_free_parcel`]), or on the joined plot
+/// growth gives it over that parcel when its need is wider than one parcel of the stroke (a row
+/// house on the houses' cut, [`place_on_free_land`]); an explicit kind
 /// through its tool. The building, or the refusal. `asset` must be registered. One stroke and
 /// one placement a station.
 pub(crate) fn place_kind_at(
@@ -204,7 +206,36 @@ pub(crate) fn place_station(
     let Some(key) = free_parcel_at(core, point) else {
         return (None, Err("no free parcel holds the station".to_owned()));
     };
-    (Some(key), place_on_free_parcel(core, asset, key))
+    // a need wider than twice the strips' least width cuts the stroke in two or more parcels:
+    // the asset takes the joined plot growth gives it over the station's parcel
+    let placed = match plot_holding(core, asset, land_use, key) {
+        Some(named) => place_on_free_land(core, asset, named, true).map(|(idx, _)| idx),
+        None => place_on_free_parcel(core, asset, key),
+    };
+    (Some(key), placed)
+}
+
+// The free parcel that names the plot growth gives `asset` over the free parcel `key`
+// (`free_land_plot`, `docs/parcels.md` section 10): `key` itself when the need fits it alone or
+// a joined plot it names holds the need, else the first parcel of its block, in the block's
+// order, whose joined plot takes `key`. `None` when no plot of the block takes `key` (the
+// placement on `key` alone then gives the refusal). `O(p)` plot picks for the block's `p` free
+// parcels.
+fn plot_holding(core: &SimCore, asset: &str, land_use: LandUse, key: u64) -> Option<u64> {
+    use crate::simulation::buildings::allocator::{free_land_plot, parcel_need};
+    use crate::simulation::parcels::rect::RectScratch;
+    let need = parcel_need(core.allocator.registry.get(asset)?, land_use)?;
+    let found = core.parcels.free_parcel(key)?;
+    let block = core.parcels.free_block(found.block)?;
+    let mut scratch = RectScratch::default();
+    let mut takes = |k: u64| {
+        free_land_plot(&core.parcels, k, &need, &mut scratch)
+            .is_some_and(|plot| plot.parcels.contains(&found.index))
+    };
+    if takes(key) {
+        return Some(key);
+    }
+    block.keys.iter().copied().find(|&k| k != key && takes(k))
 }
 
 // An explicit kind at `point` through its tool (a service building, else an industry one),
@@ -599,4 +630,24 @@ pub(crate) fn place_on_free_land(
     core.complete_construction_site(idx);
     core.adopt_pending_cell_lots();
     Ok((idx, taken))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `PARCEL-12` round p12-F3: a row house's need (40.8 m) is wider than one parcel of the
+    // houses' cut, so its station's stroke is cut in two; the scene builds it on the joined plot
+    // growth gives it over the station's parcel, on the 8 % street of `metrum-game`'s test.
+    #[test]
+    fn a_need_wider_than_one_parcel_builds_on_the_joined_plot() {
+        let mut core = blank_world(|c| plane(c, Vector2::new(0.08, 0.0)));
+        add_street(&mut core, &[Vector2::new(-100.0, 0.0), Vector2::new(100.0, 0.0)]).unwrap();
+        let ids = register_entries(&mut core, hillside_setback_entries());
+        let row_house = ids.iter().find(|id| id.ends_with("residential.rowhouse_1")).unwrap();
+        let (key, placed) = place_station(&mut core, row_house, 0, 0.0, -1.0, None);
+        assert!(key.is_some(), "a free parcel holds the station");
+        let idx = placed.expect("the row house builds");
+        assert_eq!(&core.allocator.buildings[idx].asset_id, row_house);
+    }
 }

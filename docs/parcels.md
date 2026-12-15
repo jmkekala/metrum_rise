@@ -26287,10 +26287,11 @@ industrial and row-house land no asset of its use took; why is open.
   12 m off the centreline as the towns' strokes, centred on the station, as long as the asset's
   need (`parcel_need`, growth's own) plus 1 m and never shorter than the profile's building
   rectangle; then `place_on_free_parcel` on the free parcel that holds the station's point
-  (`free_parcel_at`). The strips leave a stretch shorter than twice their least width whole, so
-  the stroke gives one parcel. The slack is there because the stroke's line lies on the curb: a
-  factory's 55.459 m need got 55.458 m of frontage, `NoFit`; the cell lot's width was no answer
-  either (a 10 m kiosk stroke cut no parcel, `too_small`). An explicit asset keeps its tool.
+  (`free_parcel_at`), or, for a need wider than one parcel of the stroke (a row house's 40.8 m
+  cut in two parcels of 20.9 m), the joined plot growth gives over that parcel (`plot_holding`,
+  `place_on_free_land`). The slack is there because the stroke's line lies on the curb: a
+  factory's 55.459 m need got 55.458 m of frontage, `NoFit`; the cell lot's width cut no parcel
+  for a 10 m kiosk (`too_small`). An explicit asset keeps its tool.
   `metrum-game scene` names the station's free parcel in the lot's row (`parcel`); a `row`'s
   lots are spaced by `station_width` (the stroke; an explicit asset's lot width). `place`
   sweeps the same path. `place_on_free_parcel` is no longer test-only: the scene tool is its
