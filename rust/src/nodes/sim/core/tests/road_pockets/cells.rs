@@ -404,9 +404,20 @@ fn the_users_pocketed_crossing_keeps_its_grid_through_a_save_and_removal() {
     assert_eq!(removed, control, "removed");
 }
 
-// Saves `core`, loads the save into a fresh core and returns the loaded cells near the origin,
-// or the load's error.
-fn cells_after_a_save_and_load(core: &mut SimCore) -> Result<BTreeSet<Cell>, String> {
+// The parcel book's land near every road (`PARCEL-12` round p12-P1-5, where the cells stood):
+// the block store's curbs, loops, rings and indices (`BlockStore::state`, section 3 of
+// `docs/parcels.md`), after the road tool's publication (the game's per-frame one) and an
+// adoption.
+fn book_land(core: &mut SimCore) -> String {
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    core.parcels.store().state()
+}
+
+// Saves `core`, loads the save into a fresh core and returns the loaded book's land
+// ([`book_land`]), or the load's error.
+fn book_after_a_save_and_load(core: &mut SimCore) -> Result<String, String> {
     let path = temp_save_path("pocket_partner");
     core.save_game_settled(path.to_str().unwrap(), None)
         .map_err(|err| format!("save: {err}"))?;
@@ -414,7 +425,7 @@ fn cells_after_a_save_and_load(core: &mut SimCore) -> Result<BTreeSet<Cell>, Str
     let result = loaded.load_game_internal(path.to_str().unwrap());
     let _ = std::fs::remove_file(&path);
     result.map_err(|err| format!("load: {err}"))?;
-    Ok(zoning(&mut loaded, DVec2::ZERO).cells)
+    Ok(book_land(&mut loaded))
 }
 
 // A city and the pieces of its pocketed road, each with its case name.
@@ -479,26 +490,28 @@ fn pocketed_middle_road() -> PocketedRoad {
 // the alignments while the bulldozed road still stood. Each removal of a piece of a pocketed
 // line (an arm's pocket edge or base piece; any piece of a road with a pocket at each end) now
 // saves a city that loads with its live cells, and its undo gives the frames back and saves too.
+// On parcels (`PARCEL-12` round p12-P1-5) the land read is the book's curbs and loops
+// ([`book_land`]) where the cells and their frames stood.
 #[test]
 fn removing_a_piece_of_a_pocketed_road_saves_a_city_that_loads() {
     for setup in [pocketed_arm as fn() -> PocketedRoad, pocketed_middle_road] {
         for index in 0..setup().1.len() {
             let (mut core, pieces) = setup();
             let (case, piece) = pieces[index];
-            let before = zoning(&mut core, DVec2::ZERO);
+            let before = book_land(&mut core);
             assert!(core.bulldoze_road_edge_for_test(piece), "{case}");
-            let live = zoning(&mut core, DVec2::ZERO).cells;
-            let loaded = cells_after_a_save_and_load(&mut core)
+            let live = book_land(&mut core);
+            let loaded = book_after_a_save_and_load(&mut core)
                 .unwrap_or_else(|err| panic!("{case}: {err}"));
-            assert!(loaded == live, "{case}: the loaded cells differ");
+            assert!(loaded == live, "{case}: the loaded land differs");
             assert!(core.undo_action_internal(), "{case}: undo");
-            let undone = zoning(&mut core, DVec2::ZERO);
-            assert_eq!(undone.frames, before.frames, "{case}: undo");
-            let loaded = cells_after_a_save_and_load(&mut core)
+            let undone = book_land(&mut core);
+            assert_eq!(undone, before, "{case}: undo");
+            let loaded = book_after_a_save_and_load(&mut core)
                 .unwrap_or_else(|err| panic!("{case}: undo: {err}"));
             assert!(
-                loaded == undone.cells,
-                "{case}: undo: the loaded cells differ"
+                loaded == undone,
+                "{case}: undo: the loaded land differs"
             );
         }
     }

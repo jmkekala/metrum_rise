@@ -107,8 +107,6 @@ fn a_ring_runs_with_the_island_on_the_drivers_left_and_every_arm_enters_and_leav
 // (`ROAD-62`: none does), and no cell stands around one.
 #[test]
 fn a_rings_inner_side_never_zones() {
-    use crate::simulation::core::config::WorldConfig;
-    use crate::simulation::zoning::cells::{CellBounds, CellStore};
     let (mut graph, applied) = bare_ring(50.0, 1, false);
     for &id in &applied.ring {
         let mut edge = graph.edge(id).clone();
@@ -117,31 +115,29 @@ fn a_rings_inner_side_never_zones() {
         assert!(!edge.zones_side(1), "the island side has no sidewalk");
         assert!(edge.zones_side(-1), "the sidewalk side is the rule's side");
     }
-    let bounds = CellBounds {
-        min: glam::DVec2::splat(-200.0),
-        max: glam::DVec2::splat(200.0),
-    };
-    let cells = |graph: &RegionGraph| {
-        let mut store = CellStore::default();
-        store.generate_in_bounds(graph, &WorldConfig::default(), bounds, |_| false);
-        store
-    };
-    let mut count = 0;
-    cells(&graph).visit_in_bounds(bounds, |_| count += 1);
-    assert_eq!(count, 0);
-    // With the flag cleared the walked side would grow cells and the island still none.
+    // On parcels (`PARCEL-12` round p12-P1-5; islands and open curbs, `docs/parcels.md` section
+    // 3, where the cells stood): the book made from the ring's roads with the flag cleared has an
+    // open curb on the walked side and no land on the island.
     for &id in &applied.ring {
         graph.edge_mut(id).no_building_spawn = false;
     }
-    let store = cells(&graph);
-    let mut count = 0;
-    store.visit_in_bounds(bounds, |_| count += 1);
-    assert!(count > 0, "the fixture grows cells on the walked side");
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(&graph);
+    let world =
+        crate::simulation::parcels::blocks::WorldFrame::new((-2048.0, -2048.0), (4096.0, 4096.0));
+    let book = crate::simulation::parcels::book::ParcelBook::from_roads(world, &graph, &roadbed);
+    let mm = |p: glam::DVec2| [(p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64];
+    let outside = mm(glam::DVec2::new(0.0, 40.0));
+    let reach = crate::simulation::parcels::blocks::APRON_DEPTH_MM;
+    assert!(
+        (book.store()).open_street_near(outside, reach, &mut Vec::new()).is_some(),
+        "the walked side has an open curb"
+    );
     for step in 0..36 {
         let angle = f64::from(step) * std::f64::consts::TAU / 36.0;
         for radius in [0.0, 6.0, 12.0] {
             let point = glam::DVec2::new(angle.cos(), angle.sin()) * radius;
-            assert!(store.pick(point).is_none(), "a cell on the island at {point}");
+            assert!(book.block_at(mm(point)).is_none(), "land on the island at {point}");
         }
     }
 }

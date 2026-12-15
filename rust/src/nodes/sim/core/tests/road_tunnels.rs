@@ -839,25 +839,30 @@ fn the_inspector_reports_a_car_in_a_tunnel_on_its_lane() {
 // 2026-11-01: no frontage along a tunnel's entry); R2b's control beside it attached there.
 #[test]
 fn no_parcel_fronts_a_tunnel_or_a_bridge() {
-    use crate::simulation::zoning::parcels::ParcelPlacementError;
+    // On parcels (`PARCEL-12` round p12-P1-5; a side that cuts no parcel, `docs/parcels.md`
+    // section 3): a Street stroke of the low residential land use 14 m off the road, 30 m along
+    // it (a house's parcel on a grounded road), leaves no free parcel holding its middle. The
+    // free parcel's key when one does.
     let place = |core: &mut SimCore, at: (f32, f32)| {
-        let core = &mut *core;
-        // A 10 m frontage fits the 20 m approaches.
-        core.zoning
-            .place_or_rezone_parcel_at(at.0, at.1, 0, 10.0, 15.0, &core.region_graph)
-            .map(|id| {
-                let edge = core.zoning.parcels.get(id).unwrap().edge_idx();
-                core.region_graph.edge(edge).class
-            })
+        use crate::nodes::sim::core::street_scene::free_parcel_at;
+        use crate::simulation::parcels::frontage::LineValue;
+        use crate::simulation::parcels::land_use::LandUse;
+        use crate::simulation::zoning::profiles::ZoneDensity;
+        let land_use = LandUse::of_zoning(ZoneType::Residential, ZoneDensity::Low).unwrap();
+        let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+        let (x, z) = (mm(at.0), mm(at.1));
+        core.adopt_pending_cell_lots();
+        core.finalize_network_render_products();
+        let _ = core.zone_stretch([x - 15_000, z], [x + 15_000, z], LineValue::Land(land_use));
+        match free_parcel_at(core, godot::prelude::Vector2::new(at.0, at.1)) {
+            Some(key) => Ok(key),
+            None => Err("no parcel"),
+        }
     };
     let mut tunnel = gentle_tunnel_core();
     // Beside the bore on the hill, and beside the western approach.
     for at in [(0.0, 14.0), (-90.0, 14.0)] {
-        assert_eq!(
-            place(&mut tunnel, at),
-            Err(ParcelPlacementError::NoRoadAttachment),
-            "{at:?}"
-        );
+        assert_eq!(place(&mut tunnel, at), Err("no parcel"), "{at:?}");
     }
     let mut bridge = flat_core();
     let result = run_stroke(
@@ -877,10 +882,7 @@ fn no_parcel_fronts_a_tunnel_or_a_bridge() {
         .unwrap();
     bridge.set_edge_class_internal(edge as i32, 1);
     assert_eq!(bridge.region_graph.edge(edge).class, EdgeClass::Bridge);
-    assert_eq!(
-        place(&mut bridge, (0.0, 14.0)),
-        Err(ParcelPlacementError::NoRoadAttachment)
-    );
+    assert_eq!(place(&mut bridge, (0.0, 14.0)), Err("no parcel"));
 }
 
 // The lining and collar triangles of every published piece of `core` as world points, each
