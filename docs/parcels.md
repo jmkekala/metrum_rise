@@ -26975,6 +26975,15 @@ ignored fixture recorders) are untouched. No production code changed. Checks: th
 4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
 library-test warnings, unchanged.
 
+**As built: round p12-P1-LO3 (2026-12-15).** Tests only (`PARCEL-12`, P1): the scarce labour
+test runs on parcels. Its premise (scarce labour) is set by the town's residential land, as the
+cells' test set it by its land: the town keeps the mine town's homes (the low strokes of the
+west street's both sides), and the expansion is the cells' test's on parcels with three
+industrial streets (24 new parcels, 96 jobs). Day 30: 45 residents, 34 employed; labour bound 10;
+11 workers supplied over the run; 2 entrants. One side's low stroke alone failed the town's own
+premise (19 residents on day 30, the test asks more than 20). No assertion changed. Values:
+`$ARTIFACTS/p12-p1-lo3`.
+
 **As built: round Z1b (2026-12-15).** Production and test code (`PARCEL-12`). The road tool's
 cell grid snap is gone: `zoning/cells/snapping.rs` (`RoadGridSnap`), `grid_rule` and its snap
 kinds (`grid`, `angle_grid`, `grid_edge`), the option (`RoadToolOption::ZoningGrid`, bridge flag

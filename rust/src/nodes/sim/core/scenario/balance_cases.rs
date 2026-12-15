@@ -437,55 +437,83 @@ fn assert_same_queued_spawns(source: &GrowthScenario, loaded: &GrowthScenario) {
     }
 }
 
-// On the starter town's cells (`PARCEL-12` round p12-F1): its premise is scarce labour in a
-// town of the cells' size and its labour count reads cell candidates. Round p12-P1-6 read it
-// again on the town on parcels, the same roads zoned by Street strokes: 16 new industrial
-// parcels (32 lots on cells) and 40 prospective workers against their 64 jobs, but 102 workers
-// supplied over the run (the bound is 64), so the premise does not hold there and it stays here.
+// On the starter town on parcels (`PARCEL-12` round p12-P1-LO3). The premise is scarce labour,
+// which the cells' test set by its land: only a short extension supplies new homes. On parcels
+// the same premise is set by the town's residential land: the town's full residential strokes
+// supplied 87 to 169 workers over the run against 64 to 128 jobs (rounds p12-P1-6, p12-P1-LO
+// and p12-P1-LO2), so the town keeps the mine town's land (`mine_homes`, the low strokes of the
+// west street's both sides). The expansion is the cells' test's on parcels: the main street's
+// extension, three industrial cross streets at the cells' 160 m step (24 new parcels, 96 jobs;
+// the cells' two gave 16), and the north road's short residential strokes. Measured (debug):
+// 45 residents and 34 employed on day 30; labour bound 10 (2 standing home slots, 8 possible
+// new homes); 11 workers supplied over the run; 2 entrants.
 #[test]
 fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::agents::age_group_can_work;
     use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
 
-    let mut scenario = GrowthScenario::starter_town_on_cells();
+    let mut scenario = GrowthScenario::starter_town_with_west_strokes(WORLD_SIZE_M, &mine_homes());
     // The starter town stops changing after its 10th day but for cash; 30 days leave margin.
     scenario.run_days(30);
     let before = scenario.record();
     assert!(before.residents > 20 && before.employed > 0);
     let core = &mut scenario.core;
+    // The industrial land: built parcels built under it and free parcels zoned with it.
     let industrial_lots = |core: &SimCore| {
-        core.zoning
-            .parcels()
-            .iter()
-            .filter(|parcel| {
-                core.zoning
-                    .profiles
-                    .profile_by_runtime_id(parcel.zone_profile_runtime_id())
-                    .is_some_and(|profile| profile.zone_type == ZoneType::Industrial)
+        let industrial = |land_use: LandUse| land_use.zoning().0 == ZoneType::Industrial;
+        let book = &core.parcels;
+        let built = (book.built().iter())
+            .filter(|(_, record)| industrial(record.land_use))
+            .count();
+        let free = (book.painted_blocks())
+            .flat_map(|(_, block)| block.keys.iter())
+            .filter(|&&key| {
+                book.free_parcel(key)
+                    .is_some_and(|parcel| parcel.land_use.is_some_and(industrial))
             })
-            .count()
+            .count();
+        built + free
     };
+    let stroke = |core: &mut SimCore, land_use: LandUse, from: (f32, f32), to: (f32, f32)| {
+        let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
+        let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+        assert!(matches!(done, Some(Ok(_))), "{land_use:?} {from:?}: {done:?}");
+    };
+    // The game's per-frame publication brings the book up to the roads.
+    let publish = |core: &mut SimCore| {
+        core.adopt_pending_cell_lots();
+        core.finalize_network_render_products();
+    };
+    publish(core);
     let lots_before = industrial_lots(core);
-    commit_road(core, (MAIN_STREET_END_X_M, 0.0), (600.0, 0.0));
+    commit_road(core, (MAIN_STREET_END_X_M, 0.0), (760.0, 0.0));
     // Whole industrial streets arrive in one player expansion, while only a short extension
-    // supplies new homes. Old vacant homes and unemployed adults also count. Two streets: the
-    // frozen pack's factories take 5 x 4 and 6 x 4 cell lots, the Kenney pack's 2 x 2, so one
-    // street held too few lots to keep the town's labour scarce (`TOOLS-57` TP2).
-    for x in [400.0, 560.0] {
+    // supplies new homes. Old vacant homes and unemployed adults also count. Each street zoned
+    // as the cells' brush zoned it: both sides, from the junction's clearance to the brush's
+    // reach.
+    let reach = CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
+    let clear = JUNCTION_CLEARANCE_M as f32;
+    for x in [400.0, 560.0, 720.0] {
         commit_road(core, (x, -250.0), (x, 250.0));
-        paint_cross_street(core, f64::from(x), ZoneType::Industrial);
+        publish(core);
+        for off in [-12.0, 12.0] {
+            stroke(core, LandUse::IndustrialLow, (x + off, -reach), (x + off, -clear));
+            stroke(core, LandUse::IndustrialLow, (x + off, clear), (x + off, reach));
+        }
     }
-    commit_road(core, (0.0, 250.0), (0.0, 390.0));
-    // Two cell rows a side, the Kenney town's brush: the starter town's six-row brush
-    // (`TOOLS-57` TP2) would house the factories' whole workforce here.
-    paint(
-        core,
-        ZoneType::Residential,
-        CellSelectionShape::Brush { radius_m: 40.0 },
-        &[DVec2::new(0.0, 280.0), DVec2::new(0.0, 360.0)],
-    );
-    core.prepare_cell_lots_internal();
+    let end = GrowthScenario::STREET_END_M;
+    commit_road(core, (0.0, end), (0.0, end + 140.0));
+    publish(core);
+    // The extension's homes, both sides from 30 to 110 m past the street's end (the cells' two
+    // cell rows a side; the starter town's six-row brush, `TOOLS-57` TP2, would house the
+    // factories' whole workforce here).
+    for off in [-12.0, 12.0] {
+        stroke(core, LandUse::ResidentialLow, (off, end + 30.0), (off, end + 110.0));
+    }
+    publish(core);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     core.transit_network
@@ -505,7 +533,7 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         BuildingSiteEnvironment {
             road_surface: &core.transit_network.roadbed,
             terrain: &core.heightmap,
-            parcels: None,
+            parcels: Some(&core.parcels),
         },
     );
     let possible_new_homes: u32 = candidates
