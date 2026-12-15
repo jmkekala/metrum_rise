@@ -26400,3 +26400,36 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   of `parcel`): 4388 run, 4388 passed, 382 skipped; `tools/test_game.py` 65 passed; the street
   scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
   warning in the touched files.
+
+**As built: round p12-P1-1 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 50 site-terrain
+tests of `place_yard_at`.
+
+- **The helper.** `place_yard_at(core, edge, side, t, asset)` keeps its name and arguments and
+  places through the street scene's station (`street_scene::place_kind_at`: `zone_station`, then
+  the free parcel or growth's joined plot); `t` becomes the station's plan distance from the
+  edge's middle. Its refusal is now the station's `String` (`Site(SiteSupportTieInInvalid)` for
+  the old `SiteSupportTieInInvalid`). The old body is `place_yard_on_cell_lot`, test-only, for
+  the delete test of `followed_street_save` and the tests left below; it goes in Z1. Helpers
+  that serve both paths take a `cells` flag (`kuopio_yard_core`, `houses`, `street`, `yards`,
+  `followed_street`).
+- **Ported, 28** (26 port, 2 split): passing on parcels, among them the 7 ignored (5 run once,
+  the two stills compiled only). Round p12-P1-1b ported 4 of the 21 first stopped: the source
+  height read at a base sample the pad holds, a construction site through
+  `execute_parcel_spawn`, the cars on the test's own bays, stations 32 m apart. Values recorded
+  again in `$ARTIFACTS/p12-p1-1/changed-values.tsv` (5 rows; the largest, houses 31 or 32 m
+  apart, not 20 or 24 m). The split tests lost their asserts on the cell lots' fractions,
+  corners, count and places; the undo, redo and the buildings' count stay.
+- **Left on the cell path for ZA, 9** (authored yard content a recipe's site lacks): the five
+  of round p12-P1-1 (hedge plans, yard planting, a flower bed) and four on the asphalt yard of
+  `site.surfaces[0]` (a recipe's first surface is its drive, on its setback ramp).
+- **Left on the cell path by a rule, 8**: the setback ramp's 12 % cap refuses the six-household
+  test house on an 8 % street (3; 21.15 to 21.18); pads on neighbouring plots stand 4 m apart
+  (2; 21.3's side gap); a setback ramp is eased, not a straight line (2; `BUILD-05`); a house
+  with no allowed height keeps its own after "Roads follow" (1; `TERRAIN-75`).
+- **Left on the cell path behind a defect, 5**, none fixed here: ramps stale after a "Roads
+  follow" release (2); a setback ramp over its pad's corner on a skewed street (1); a second
+  hedge row after a load, a removal and an undo (1); a border module 0.25 m into the lawn (1).
+  Rows `TERRAIN-92`, `TERRAIN-93`, `PARCEL-53` and `PARCEL-54`; `TERRAIN-94` for the review of
+  the last rule's case.
+- **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
+  passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.

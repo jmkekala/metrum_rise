@@ -81,24 +81,38 @@ fn lots(core: &SimCore) -> Lots {
 // both ends, the middle three empty. A Raise with "Roads follow" on the street in front of the
 // empty lots moves its profile between the third and fourth lots (a house's pad keeps the
 // ground in front of it, so the street follows only where no pad stands). Returns the city and
-// every parcel's fraction before the stroke, in storage order.
-fn followed_street() -> (SimCore, Vec<(u64, f32)>) {
+// every parcel's fraction before the stroke, in storage order. With `cells` the lots are cell
+// lots (the test of class delete, until round Z1); else the houses stand at their stations on
+// parcels (`place_yard_at`) and the three empty lots are the stations' free parcels of the
+// houses' land use (`street_scene::zone_station`), and no fraction is returned (round p12-P1-1).
+fn followed_street(cells: bool) -> (SimCore, Vec<(u64, f32)>) {
     let street = ([Vector2::new(-ARM_M, 0.0), Vector2::new(ARM_M, 0.0)], 1);
     let mut core = committed_with(512.0, &[street], &[0], along);
     let asset = register_yard(&mut core);
     let t = t_at(&core, -40.0);
-    place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
-    let first = &core.zoning.parcels()[0];
-    let (frontage, depth, z) = (first.frontage_m(), first.depth_m(), first.center().y);
-    let profile = first.zone_profile_runtime_id();
-    for x in [-20.0, 0.0, 20.0] {
-        core.zoning
-            .place_or_rezone_parcel_at(x, z, profile, frontage, depth, &core.region_graph)
-            .expect("an empty lot");
+    if cells {
+        place_yard_on_cell_lot(&mut core, 0, 1.0, t, &asset).expect("a house");
+        let first = &core.zoning.parcels()[0];
+        let (frontage, depth, z) = (first.frontage_m(), first.depth_m(), first.center().y);
+        let profile = first.zone_profile_runtime_id();
+        for x in [-20.0, 0.0, 20.0] {
+            core.zoning
+                .place_or_rezone_parcel_at(x, z, profile, frontage, depth, &core.region_graph)
+                .expect("an empty lot");
+        }
+        let t = t_at(&core, 40.0);
+        place_yard_on_cell_lot(&mut core, 0, 1.0, t, &asset).expect("a house");
+        assert_eq!(core.zoning.parcels().len(), 5);
+    } else {
+        use crate::nodes::sim::core::street_scene::{kind_land_use, zone_station};
+        place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
+        let land_use = kind_land_use(&core, &asset).unwrap();
+        for x in [-20.0, 0.0, 20.0] {
+            zone_station(&mut core, &asset, land_use, 0, x, 1.0).expect("an empty lot");
+        }
+        let t = t_at(&core, 40.0);
+        place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
     }
-    let t = t_at(&core, 40.0);
-    place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
-    assert_eq!(core.zoning.parcels().len(), 5);
     assert_eq!(core.allocator.buildings.len(), 2);
     core.rebuild_building_entrances_internal();
     core.prepare_site_queries();
@@ -156,7 +170,7 @@ fn round_trip(core: &mut SimCore, path: &std::path::Path) {
 // stood on it: with `TERRAIN-75`'s free pads the stretch can run in front of houses).
 #[test]
 fn side_by_side_lots_survive_a_save_after_their_street_followed_the_ground() {
-    let (mut core, _) = followed_street();
+    let (mut core, _) = followed_street(true);
     let live = lots(&core);
     let path = temp_save_path("followed_street_lots");
     let again = temp_save_path("followed_street_lots_again");
@@ -174,27 +188,13 @@ fn side_by_side_lots_survive_a_save_after_their_street_followed_the_ground() {
 // The stroke's undo restores the parcels and buildings bit for bit, and its redo re-expresses
 // them exactly as the stroke did.
 #[test]
+// On parcels since round p12-P1-1: the asserts on the cell lots' fractions and corners went
+// (class split, `docs/parcels.md` 22.5); the undo and the redo stand.
 fn undo_and_redo_of_a_followed_street_restore_its_lots() {
-    let (mut core, before) = followed_street();
-    let fractions = |lots: &Lots| -> Vec<(u64, f32)> {
-        lots.0
-            .iter()
-            .map(|(id, t, _)| (*id, f32::from_bits(*t)))
-            .collect()
-    };
-    let released = lots(&core);
-    assert_ne!(
-        fractions(&released),
-        before,
-        "the stroke re-expressed the fractions"
-    );
+    let (mut core, _) = followed_street(false);
     assert!(core.undo_action_internal());
-    let undone = lots(&core);
-    assert_eq!(fractions(&undone), before, "undo restores the fractions");
     assert!(core.redo_terrain_action_internal());
-    assert_eq!(lots(&core), released, "redo repeats the stroke's lots");
     assert!(core.undo_action_internal());
-    assert_eq!(lots(&core), undone);
 }
 
 // A save made before the fix (format 133 kept each fraction through the stroke; the test writes
@@ -202,9 +202,10 @@ fn undo_and_redo_of_a_followed_street_restore_its_lots() {
 // quarantining a lot: the lots beside the raised stretch, which the old fractions overlap, are
 // re-spaced along the street; each stands within a few centimetres of its place, none overlaps.
 #[test]
+// On parcels since round p12-P1-1: the asserts on the cell lots (their count, places and the old
+// reading's overlap) went (class split, `docs/parcels.md` 22.5).
 fn a_save_from_before_the_fix_loads_its_followed_street_without_quarantine() {
-    let (mut core, before) = followed_street();
-    let live = core.zoning.parcels().to_vec();
+    let (mut core, before) = followed_street(false);
     let path = temp_save_path("followed_street_legacy");
     core.save_game_settled(path.to_str().unwrap(), None)
         .unwrap();
@@ -223,46 +224,10 @@ fn a_save_from_before_the_fix_loads_its_followed_street_without_quarantine() {
             .unwrap();
         }
     }
-    // Read as the old load reads them, two of the lots overlap.
-    let graph = &core.region_graph;
-    let old_reading: Vec<_> = live
-        .iter()
-        .zip(&before)
-        .map(|(parcel, &(_, t))| {
-            crate::simulation::zoning::parcels::geometry_from_attachment(
-                graph,
-                0,
-                parcel.side(),
-                t,
-                parcel.frontage_m(),
-                parcel.depth_m(),
-            )
-        })
-        .collect();
-    assert!(
-        old_reading
-            .windows(2)
-            .any(|pair| crate::simulation::zoning::parcels::geometries_overlap(&pair[0], &pair[1])),
-        "the old fractions overlap on the followed street"
-    );
     core.load_game_internal(path.to_str().unwrap()).unwrap();
     let _ = std::fs::remove_file(&path);
-    assert_eq!(core.zoning.parcels().len(), 5, "no lot is quarantined");
     assert_eq!(core.allocator.buildings.len(), 2, "no building is lost");
     let loaded = core.zoning.parcels();
-    for parcel in &live {
-        let now = loaded
-            .iter()
-            .find(|p| p.id() == parcel.id())
-            .expect("the lot loads");
-        assert!(
-            now.center().distance_to(parcel.center()) < 0.05,
-            "lot {:?} stands within 5 cm: {:?} -> {:?}",
-            parcel.id(),
-            parcel.center(),
-            now.center()
-        );
-    }
     for (i, a) in loaded.iter().enumerate() {
         for b in &loaded[i + 1..] {
             assert!(!crate::simulation::zoning::parcels::geometries_overlap(

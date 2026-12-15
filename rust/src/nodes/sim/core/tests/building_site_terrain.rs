@@ -37,16 +37,85 @@ fn register_yard(core: &mut SimCore) -> String {
     id
 }
 
-fn place_yard(
-    core: &mut SimCore,
-    edge: usize,
-    side: f32,
-    asset: &str,
-) -> Result<usize, crate::simulation::buildings::allocator::DemandSpawnPlacementRejection> {
+fn place_yard(core: &mut SimCore, edge: usize, side: f32, asset: &str) -> Result<usize, String> {
     place_yard_at(core, edge, side, 0.5, asset)
 }
 
+// `asset` at the station of side `side` of `edge` at parameter `t`, on parcels (`PARCEL-12`
+// round p12-P1-1): the street scene's station (`place_kind_at`: a Street stroke of the asset's
+// land use, then the asset built on the free parcel there, or on growth's joined plot), the
+// station's point in plan as far from the edge's middle as the point at `t`. The building, or
+// the refusal.
 fn place_yard_at(
+    core: &mut SimCore,
+    edge: usize,
+    side: f32,
+    t: f32,
+    asset: &str,
+) -> Result<usize, String> {
+    let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
+    // `street_scene::station`'s measure: in plan along the chord from the edge's middle
+    let along_m = (at(t) - at(0.5)).dot((at(1.0) - at(0.0)).normalized());
+    crate::nodes::sim::core::street_scene::place_kind_at(core, asset, edge, along_m, side, None)
+}
+
+// `place_yard_at`'s station with the building left a construction site, as growth leaves one
+// between its placement and its completion (`PARCEL-12` round p12-P1-1b; the scene's station
+// builds at once): the station's Street stroke (`zone_station`) where no free parcel holds the
+// station's point yet, then growth's own execution on that parcel (`execute_parcel_spawn`), its
+// site change published. The building, or the refusal.
+fn place_yard_site_at(
+    core: &mut SimCore,
+    edge: usize,
+    side: f32,
+    t: f32,
+    asset: &str,
+) -> Result<usize, String> {
+    use crate::nodes::sim::core::street_scene::{
+        free_parcel_at, kind_land_use, kind_point, zone_station,
+    };
+    let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
+    let along_m = (at(t) - at(0.5)).dot((at(1.0) - at(0.0)).normalized());
+    let point = kind_point(core, asset, edge, along_m, side, None);
+    if free_parcel_at(core, point).is_none() {
+        let land_use = kind_land_use(core, asset).expect("a zoned asset");
+        zone_station(core, asset, land_use, edge, along_m, side)?;
+    }
+    let key = free_parcel_at(core, point).ok_or("no free parcel holds the station")?;
+    let action = DemandSpawnAction {
+        parcel_id: LandId::free(key),
+        asset_id: asset.to_owned(),
+    };
+    let building = core
+        .allocator
+        .execute_parcel_spawn(
+            &mut core.parcels,
+            &action,
+            Some(key),
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        !core.allocator.building_site_dirty_bounds.is_empty(),
+        "zoned placement must publish its own site change, just like explicit placement"
+    );
+    core.publish_pending_building_site_changes();
+    core.adopt_pending_cell_lots();
+    Ok(building)
+}
+
+// The cell-lot body of `place_yard_at` before round p12-P1-1: the asset's own lot rectangle by
+// the old parcel tool. Kept for the one test of class delete that calls it
+// (`followed_street_save::side_by_side_lots_survive_a_save_after_their_street_followed_the_ground`)
+// and the tests round p12-P1-1 left on the cell path: authored yard content a recipe's site
+// lacks (`docs/parcels.md` 22, for round ZA) and the ports that stopped, each with its reason in
+// the round's record. It goes in round Z1.
+fn place_yard_on_cell_lot(
     core: &mut SimCore,
     edge: usize,
     side: f32,
@@ -114,16 +183,29 @@ fn gameplay_terrain_keeps_building_pad_height_when_free_ground_moves() {
     let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
     let mut core = road_edit_order::committed(&strokes, &[0], true);
     let asset = register_yard(&mut core);
-    let building = place_yard(&mut core, 0, 1.0, &asset).expect("terrain protection fixture");
+    let building = place_yard_at(&mut core, 0, 1.0, 0.5, &asset).expect("terrain protection fixture");
     core.prepare_site_queries();
     let site = &core.allocator.building_sites[building];
     let pad =
         site.footprint_world.iter().copied().sum::<Vector2>() / site.footprint_world.len() as f32;
     let original_pad = site.support_height_m.to_bits();
     let surface = core.get_world_surface_height_internal(pad).to_bits();
-    let source = core.get_height_at_internal(pad).to_bits();
     let terrain = core.heightmap.clone_source_dense();
     assert_ne!(core.game_terrain_brush_status(pad, 100.0, false) & 2, 0);
+    // A base sample the pad holds (`PARCEL-12` round p12-P1-1b): on a parcel the recipe's pad is
+    // the house's own and does not hold the four 8 m samples round its centre, as the cell lot's
+    // pad (the house and its asphalt yard) did; the source is read at a sample it holds.
+    let mask = &core.terrain_brush_protection;
+    let held = (0..mask.samples.len())
+        .map(|k| {
+            let x = (mask.origin[0] + (k % mask.side) as i32) as usize;
+            let z = (mask.origin[1] + (k / mask.side) as i32) as usize;
+            let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);
+            Vector2::new(wx, wz)
+        })
+        .find(|&p| core.allocator.building_sites[building].contains_point(p))
+        .expect("a base sample in the pad");
+    let source = core.get_height_at_internal(held).to_bits();
     core.begin_game_terrain_stroke(
         TerrainBrushMode::Raise,
         pad,
@@ -140,7 +222,7 @@ fn gameplay_terrain_keeps_building_pad_height_when_free_ground_moves() {
             .to_bits(),
         original_pad
     );
-    assert_eq!(core.get_height_at_internal(pad).to_bits(), source);
+    assert_eq!(core.get_height_at_internal(held).to_bits(), source);
     assert_eq!(
         core.get_world_surface_height_internal(pad).to_bits(),
         surface
@@ -350,21 +432,21 @@ fn published_frame_queries_follow_every_kind_of_edit() {
 
     let asset = register_yard(&mut core);
     let rows = core.frame_queries().site_rows.clone();
-    let first = place_yard_at(&mut core, 0, 1.0, 0.25, &asset).expect("first site placement");
+    let first = place_yard_site_at(&mut core, 0, 1.0, 0.25, &asset).expect("first site placement");
     assert_frame_queries_current(&mut core, "site");
     // The residential site's three buffers take the new generation; the other six keep theirs.
     let placed = core.frame_queries().site_rows.clone();
     for (i, (before, after)) in rows.buffers.iter().zip(&placed.buffers).enumerate() {
         assert_eq!(after.generation != before.generation, i < 3, "site rows buffer {i}");
     }
-    place_yard_at(&mut core, 0, -1.0, 0.75, &asset).expect("second site placement");
+    place_yard_site_at(&mut core, 0, -1.0, 0.75, &asset).expect("second site placement");
     // Another rebuild (the road tool's, a payload drain's) takes the noted patches first.
     core.refresh_road_terrain_inputs();
     assert_frame_queries_current(&mut core, "second site");
     assert!(core.bulldoze_building(first));
     assert_frame_queries_current(&mut core, "site swap-remove");
     // A site's removal undone: the site returns with a new handle through the pending list.
-    let third = place_yard_at(&mut core, 0, 1.0, 0.25, &asset).expect("third site placement");
+    let third = place_yard_site_at(&mut core, 0, 1.0, 0.25, &asset).expect("third site placement");
     assert_frame_queries_current(&mut core, "third site");
     assert!(core.bulldoze_building(third));
     assert_frame_queries_current(&mut core, "third site removal");
@@ -388,7 +470,7 @@ fn published_frame_queries_follow_every_kind_of_edit() {
     core.align_events_to_clock();
     core.refresh_frame_queries();
     // The roster refills at the next moved building revision, here a placement.
-    place_yard_at(&mut core, 0, -1.0, 0.25, &asset).expect("site after the clock step");
+    place_yard_site_at(&mut core, 0, -1.0, 0.25, &asset).expect("site after the clock step");
     assert_frame_queries_current(&mut core, "clock set directly");
     assert_eq!(core.site_rows.full_passes(), passes + 1, "the clock step refills the roster");
 
@@ -483,13 +565,25 @@ fn place_kuopio_yard(
     road: usize,
     side: f32,
     asset: &str,
-) -> Result<usize, crate::simulation::buildings::allocator::DemandSpawnPlacementRejection> {
+) -> Result<usize, String> {
     let (edge, side) = kuopio_yard_edge(core, road, side);
     place_yard(core, edge, side, asset)
 }
 
-fn kuopio_yard_fixture() -> SimCore {
-    let mut core = kuopio_yard_core();
+// `place_kuopio_yard` on the asset's cell lot (`place_yard_on_cell_lot`): the tests left on the
+// cell path in round p12-P1-1, until round Z1.
+fn place_kuopio_yard_on_cell_lot(
+    core: &mut SimCore,
+    road: usize,
+    side: f32,
+    asset: &str,
+) -> Result<usize, crate::simulation::buildings::allocator::DemandSpawnPlacementRejection> {
+    let (edge, side) = kuopio_yard_edge(core, road, side);
+    place_yard_on_cell_lot(core, edge, side, 0.5, asset)
+}
+
+fn kuopio_yard_fixture(cells: bool) -> SimCore {
+    let mut core = kuopio_yard_core(cells);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     core
@@ -509,8 +603,10 @@ fn graded_surface_pose(core: &SimCore, point: Vector2) -> (f32, Vector3) {
     })
 }
 
-// The Kuopio yards placed on the reference save, before any terrain is built.
-fn kuopio_yard_core() -> SimCore {
+// The Kuopio yards placed on the reference save, before any terrain is built: at their stations
+// on parcels, or with `cells` on their cell lots (the tests left on the cell path in round
+// p12-P1-1, until round Z1).
+fn kuopio_yard_core(cells: bool) -> SimCore {
     let mut core = test_core();
     core.load_game_internal(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -522,7 +618,13 @@ fn kuopio_yard_core() -> SimCore {
     let mut rejected = Vec::new();
     for road in 0..KUOPIO_YARD_ROADS.len() {
         for side in [-1.0, 1.0] {
-            if let Err(reason) = place_kuopio_yard(&mut core, road, side, &asset) {
+            let placed = if cells {
+                place_kuopio_yard_on_cell_lot(&mut core, road, side, &asset)
+                    .map_err(|reason| format!("{reason:?}"))
+            } else {
+                place_kuopio_yard(&mut core, road, side, &asset)
+            };
+            if let Err(reason) = placed {
                 rejected.push((road, side, reason));
             }
         }
@@ -533,10 +635,19 @@ fn kuopio_yard_core() -> SimCore {
     // whose pads meet the front strip 16 m wide: no level pad meets its edge within 1:2 along
     // that front (`TERRAIN-82`), so both are refused.
     use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection as Rejection;
+    use crate::simulation::buildings::allocator::ParcelSlotRejection;
     let steep = Rejection::SiteSupportTieInInvalid;
-    assert_eq!(rejected, [(2, -1.0, steep), (2, 1.0, steep)]);
+    // on parcels the station's refusal is the slot's, which carries the site solve's
+    let steep = if cells {
+        format!("{steep:?}")
+    } else {
+        format!("{:?}", ParcelSlotRejection::Site(steep))
+    };
+    assert_eq!(rejected, [(2, -1.0, steep.clone()), (2, 1.0, steep)]);
     assert_eq!(core.allocator.buildings.len(), 6);
-    assert_eq!(core.zoning.parcels().len(), 8);
+    if cells {
+        assert_eq!(core.zoning.parcels().len(), 8);
+    }
     core
 }
 
@@ -606,7 +717,7 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
             .registry
             .register("test", manifest, String::new());
         for side in [-1.0, 1.0] {
-            let result = place_yard(&mut core, 0, side, &asset);
+            let result = place_yard_on_cell_lot(&mut core, 0, side, 0.5, &asset);
             if accepted {
                 result.unwrap();
             } else {
@@ -662,7 +773,7 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
 // near the yards takes the material class the legacy paving partition gives it.
 #[test]
 fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
-    let mut core = kuopio_yard_core();
+    let mut core = kuopio_yard_core(true);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     use crate::simulation::terrain::graded::site_tests::assert_allocator_sites_bake;
@@ -733,7 +844,7 @@ fn benchmark_kuopio_yard_placements() {
 #[test]
 #[ignore = "unprofiled query measurement; run alone with --release --ignored --nocapture"]
 fn graded_yard_height_query_benchmark() {
-    let core = kuopio_yard_fixture(); // Placement, compilation and coverage checks are not timed.
+    let core = kuopio_yard_fixture(false); // Placement, compilation and coverage checks are not timed.
     let points: Vec<_> = core
         .allocator
         .building_sites
@@ -788,7 +899,7 @@ fn spawn_yard_access_agent(
 
 #[test]
 fn cars_and_walkers_enter_and_exit_on_compiled_yards() {
-    let mut core = kuopio_yard_fixture();
+    let mut core = kuopio_yard_fixture(true);
     let mut points = Vec::new();
     let mut cut = 0;
     let mut fill = 0;
@@ -840,7 +951,7 @@ fn cars_and_walkers_enter_and_exit_on_compiled_yards() {
 fn cars_pitch_and_roll_on_compiled_yards_in_both_access_directions() {
     use crate::simulation::economy::agents::MODE_CAR;
 
-    let mut core = kuopio_yard_fixture();
+    let mut core = kuopio_yard_fixture(true);
     core.allocator
         .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
     let mut points = Vec::new();
@@ -981,7 +1092,7 @@ fn check_vehicle_contacts(core: &SimCore, transform: &[f32]) {
 fn graded_yard_access_snapshot_benchmark() {
     use crate::simulation::economy::agents::{MODE_CAR, MODE_WALK};
 
-    let mut core = kuopio_yard_fixture(); // Setup/compilation are outside the measurement.
+    let mut core = kuopio_yard_fixture(false); // Setup/compilation are outside the measurement.
     let points: Vec<_> = core
         .allocator
         .building_sites
@@ -1032,7 +1143,7 @@ fn graded_yard_access_snapshot_benchmark() {
 fn interpolated_vehicle_batch_keeps_lane_poses_and_supports_changed_xz() {
     use crate::simulation::economy::agents::MODE_CAR;
 
-    let mut core = kuopio_yard_fixture();
+    let mut core = kuopio_yard_fixture(false);
     let site = &core.allocator.building_sites[0];
     let p = &site.surfaces[0].vertices_world;
     let point = p[0].lerp(p[1], 0.43).lerp(p[3].lerp(p[2], 0.43), 0.2);
@@ -1073,7 +1184,7 @@ fn interpolated_vehicle_batch_keeps_lane_poses_and_supports_changed_xz() {
 fn vehicle_ground_lod_keeps_boundary_exact_and_shares_the_far_pose() {
     use crate::nodes::sim::render::vehicle_ground::ground_vehicle_basis;
 
-    let core = kuopio_yard_fixture();
+    let core = kuopio_yard_fixture(false);
     let site = &core.allocator.building_sites[0];
     let p = &site.surfaces[0].vertices_world;
     let point = p[0].lerp(p[1], 0.43).lerp(p[3].lerp(p[2], 0.43), 0.2);
@@ -1147,7 +1258,7 @@ fn a_resting_car_keeps_a_fresh_solve_until_the_ground_under_it_changes() {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let mut core = kuopio_yard_fixture();
+    let mut core = kuopio_yard_fixture(false);
     let site = &core.allocator.building_sites[0];
     let p = &site.surfaces[0].vertices_world;
     let point = p[0].lerp(p[1], 0.43).lerp(p[3].lerp(p[2], 0.43), 0.2);
@@ -1238,7 +1349,7 @@ fn a_standing_car_keeps_its_snapshot_ground_solve_until_the_ground_under_it_chan
     use crate::simulation::economy::agents::MODE_CAR;
     use std::collections::BTreeMap;
 
-    let mut core = kuopio_yard_fixture();
+    let mut core = kuopio_yard_fixture(true);
     core.agents = AgentSystem::new();
     let p = core.allocator.building_sites[0].surfaces[0].vertices_world.clone();
     let standing = p[0].lerp(p[1], 0.43).lerp(p[3].lerp(p[2], 0.43), 0.2);
@@ -1297,7 +1408,7 @@ fn a_standing_car_keeps_its_snapshot_ground_solve_until_the_ground_under_it_chan
 #[test]
 #[ignore = "unprofiled support-batch measurement; run alone with --release --ignored --nocapture"]
 fn graded_yard_vehicle_support_batch_benchmark() {
-    let core = kuopio_yard_fixture();
+    let core = kuopio_yard_fixture(false);
     for count in [100, 1_000, 10_000] {
         let mut transforms = Vec::with_capacity(count * 12);
         let flags = vec![1; count];
@@ -1367,7 +1478,7 @@ fn a_spawned_house_lays_its_yard_hedge_which_bulldozing_takes_and_undo_returns()
         .registry
         .register("test", manifest, String::new());
     assert_eq!(yard_hedge_count(&core), 0);
-    let building = place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
+    let building = place_kuopio_yard_on_cell_lot(&mut core, 0, -1.0, &asset).unwrap();
     let laid = yard_hedge_count(&core);
     // Most of a 20 m x 20 m lot's 80 m perimeter, less its gaps and anything the site rejects.
     assert!(laid > 40, "laid {laid}");
@@ -1461,7 +1572,7 @@ fn a_house_reaching_its_back_line_lays_every_planned_module() {
     core.allocator
         .registry
         .register("test", manifest, String::new());
-    place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
+    place_kuopio_yard_on_cell_lot(&mut core, 0, -1.0, &asset).unwrap();
     // Every planned module is laid: none is refused on the house's own lawn. A joined corner
     // runs a row on by half the hedge's width, which can add one module per end.
     let lengths: Vec<f32> = rows
@@ -1520,14 +1631,14 @@ fn spawned_houses_plant_their_own_yards_which_go_with_them_and_return_on_undo() 
     core.allocator
         .registry
         .register("test", manifest, String::new());
-    let first = place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
+    let first = place_kuopio_yard_on_cell_lot(&mut core, 0, -1.0, &asset).unwrap();
     let first_plants = yard_planting(&core);
     let trees = first_plants
         .iter()
         .filter(|plant| plant.species < 2)
         .count();
     assert!(trees > 0 && first_plants.len() > trees, "{first_plants:?}");
-    let second = place_kuopio_yard(&mut core, 1, -1.0, &asset).unwrap();
+    let second = place_kuopio_yard_on_cell_lot(&mut core, 1, -1.0, &asset).unwrap();
     let both = yard_planting(&core);
     // The same asset grows a different yard: compare each yard's plants in its own lot frame.
     let local = |building: usize,
@@ -1607,7 +1718,7 @@ fn a_flower_bed_grows_drifts_of_flowers_that_keep_their_room() {
     core.allocator
         .registry
         .register("test", manifest, String::new());
-    place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
+    place_kuopio_yard_on_cell_lot(&mut core, 0, -1.0, &asset).unwrap();
     let plants = yard_planting(&core);
     // Flower variants are bush pins 16 to 21: the six flowers past the hedges.
     assert!(plants.len() >= 10, "{plants:?}");
@@ -1661,7 +1772,7 @@ fn yard_hedges_stand_on_the_graded_lawn_of_a_sloping_yard() {
         .register("test", manifest, String::new());
     // The first yard road's yards are graded up to 2.7 m below the heightmap under their hedges.
     for side in [-1.0, 1.0] {
-        place_kuopio_yard(&mut core, 0, side, &asset).unwrap();
+        place_kuopio_yard_on_cell_lot(&mut core, 0, side, &asset).unwrap();
     }
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
@@ -1791,3 +1902,4 @@ fn gameplay_terrain_frees_the_yard_and_flattens_it_to_the_floor() {
     let after = off_floor(&core);
     assert!(after.iter().all(|&d| d < 0.01), "{after:?}");
 }
+
