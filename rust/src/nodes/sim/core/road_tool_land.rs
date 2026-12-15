@@ -411,26 +411,6 @@ impl SimCore {
 }
 
 #[cfg(test)]
-impl RoadToolLand {
-    /// How many of this land's parcel chunks are `other`'s own (shared) and how many differ.
-    pub(crate) fn shares_chunks_with(&self, other: &Self) -> (usize, usize) {
-        self.chunks
-            .iter()
-            .fold((0, 0), |(shared, rebuilt), (key, chunk)| {
-                if other
-                    .chunks
-                    .get(key)
-                    .is_some_and(|held| Arc::ptr_eq(held, chunk))
-                {
-                    (shared + 1, rebuilt)
-                } else {
-                    (shared, rebuilt + 1)
-                }
-            })
-    }
-}
-
-#[cfg(test)]
 impl SimCore {
     /// The road tool's land as of now: refreshed, then the last published.
     pub(crate) fn current_road_tool_land(&mut self) -> Arc<RoadToolLand> {
