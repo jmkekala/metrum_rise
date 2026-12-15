@@ -64,6 +64,13 @@ fn street() -> (SimCore, Vec<usize>, Assets) {
     (core, houses, assets)
 }
 
+// [`street`] on parcels (`street_with_parcel_houses`, `PARCEL-12` round p12-P1-7).
+fn street_on_parcels() -> (SimCore, Vec<usize>, Assets) {
+    let (mut core, houses) = street_with_parcel_houses();
+    let assets = register_assets(&mut core);
+    (core, houses, assets)
+}
+
 // An axis-aligned rectangle over x0..x1, z0..z1.
 fn rectangle(x0: f32, x1: f32, z0: f32, z1: f32) -> Vec<Vector2> {
     vec![
@@ -366,9 +373,21 @@ fn a_work_area_that_erased_paint_plans_its_lots() {
 // What a refused placement must leave as it was: the land, buildings and history
 // (`land_state`), the fields and areas.
 fn refused_state(core: &SimCore) -> (Vec<u64>, String, String) {
+    let (fields, areas) = work_areas(core);
+    (land_state(core), fields, areas)
+}
+
+// [`refused_state`] on parcels: `parcel_land_state` in place of `land_state`, the fields and
+// areas.
+fn refused_state_on_parcels(core: &mut SimCore) -> (Vec<String>, String, String) {
+    let (fields, areas) = work_areas(core);
+    (parcel_land_state(core), fields, areas)
+}
+
+// The fields' and areas' polygons by owner, as text, beside `land_state`.
+fn work_areas(core: &SimCore) -> (String, String) {
     let polygons = |sites: Vec<(usize, Vec<Vector2>)>| format!("{sites:?}");
     (
-        land_state(core),
         polygons(
             core.agriculture
                 .sites()
@@ -401,7 +420,7 @@ enum Plotted {
 #[test]
 fn plotted_land_refuses_every_placement() {
     for plotted in [Plotted::Lot, Plotted::Field, Plotted::Area] {
-        let (mut core, _, assets) = street();
+        let (mut core, _, assets) = street_on_parcels();
         // The plotted owner at x 0, on the +z curb; its lot spans x -10 to 10.
         let owner = match plotted {
             Plotted::Lot => core.place_service_building_internal(&assets.lot, 0.0, 30.0),
@@ -431,7 +450,7 @@ fn plotted_land_refuses_every_placement() {
         let mine = core
             .place_industry_building_internal(&assets.mine, -40.0, 8.0)
             .unwrap();
-        let state = refused_state(&core);
+        let state = refused_state_on_parcels(&mut core);
 
         // An explicit building over the plotted land.
         let (x, expected) = match plotted {
@@ -455,7 +474,7 @@ fn plotted_land_refuses_every_placement() {
             Err(expected),
             "{plotted:?}"
         );
-        assert_eq!(refused_state(&core), state, "{plotted:?}");
+        assert_eq!(refused_state_on_parcels(&mut core), state, "{plotted:?}");
 
         // The other farm's field and the other mine's area over it, each from its own lot, in a
         // strip inside the lots' depth.
@@ -495,7 +514,7 @@ fn plotted_land_refuses_every_placement() {
             area_reason,
             "{plotted:?}"
         );
-        assert_eq!(refused_state(&core), state, "{plotted:?}");
+        assert_eq!(refused_state_on_parcels(&mut core), state, "{plotted:?}");
     }
 }
 
@@ -503,7 +522,7 @@ fn plotted_land_refuses_every_placement() {
 // mine's lot and old area; the farm's and mine's own building footprints still refuse them.
 #[test]
 fn a_work_area_may_cover_its_owners_lot_and_old_polygon() {
-    let (mut core, _, assets) = street();
+    let (mut core, _, assets) = street_on_parcels();
     for (asset, x, field) in [(&assets.farm, -100.0, true), (&assets.mine, 100.0, false)] {
         // On the +z curb: the lot's back is its largest z.
         let owner = core
@@ -543,110 +562,71 @@ fn a_work_area_may_cover_its_owners_lot_and_old_polygon() {
 
 // Decision D-extraction-blocks: no cell is generated and no parcel accepted inside an area; a
 // painted cell standing under an area drawn before areas blocked zoning (an old save) keeps its
-// paint, and the next edit of the area takes it.
+// paint, and the next edit of the area takes it. On parcels (`PARCEL-12` round p12-P1-7): the
+// zoned free land under a new area is taken with it, so no free parcel stands inside it; a house
+// on a built parcel under an old save's area keeps its parcel, and the next edit of the area
+// takes them.
 #[test]
 fn an_extraction_area_blocks_cells_and_parcels() {
-    let (mut core, houses, assets) = street();
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, zone_side_at};
+    use crate::simulation::buildings::allocator::LandKind;
+    use crate::simulation::parcels::land_use::LandUse;
+    let (mut core, houses, assets) = street_on_parcels();
     let mine = core
         .place_industry_building_internal(&assets.mine, 110.0, -8.0)
         .unwrap();
     let z = front(&core, &houses);
     let area = rectangle(70.0, 99.0, z - 40.0, z);
-    assert!(core.prepare_cell_chunk_internal((0, 0)));
-    let cells_under = |core: &SimCore, polygon: &[Vector2]| {
-        let mut cells = Vec::new();
-        core.zoning.cells.visit_in_bounds(AREA, |key| {
-            if under(core, key, polygon) {
-                cells.push(key);
-            }
-        });
-        cells
-    };
+    let street = core.allocator.buildings[houses[0]].edge_idx;
+    let inside = Vector2::new(85.0, z - 15.0);
+    zone_side_at(&mut core, street, inside, 29.0, LandUse::ResidentialLow);
     assert!(
-        !cells_under(&core, &area).is_empty(),
-        "cells before the area"
+        free_parcel_at(&mut core, inside).is_some(),
+        "zoned land before the area"
     );
     core.commit_extractor_polygon_internal(mine, area.clone())
         .unwrap();
-    assert!(core.prepare_cell_chunk_internal((0, 0)));
     assert_eq!(
-        cells_under(&core, &area),
-        Vec::new(),
-        "no cell inside the area"
-    );
-    let geometry = core
-        .zoning
-        .preview_parcel_at(85.0, z - 15.0, 20.0, 20.0, &core.region_graph)
-        .unwrap();
-    let residential = core
-        .zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    assert_eq!(
-        core.allocator.zoning_site_feasibility(
-            &geometry,
-            residential,
-            &core.zoning,
-            &core.region_graph,
-            BuildingSiteEnvironment {
-                road_surface: &core.transit_network.roadbed,
-                terrain: &core.heightmap,
-                parcels: None,
-            },
-        ),
-        Err("extraction_area_overlap")
+        free_parcel_at(&mut core, inside),
+        None,
+        "no free parcel inside the area"
     );
 
-    // An old save's area over a house's painted cells, written straight into the index as a
-    // load does.
+    // An old save's area over a house's built parcel, written straight into the index as a load
+    // does.
     let house = houses
         .iter()
         .copied()
         .find(|&house| core.allocator.buildings[house].center_x > 30.0)
         .expect("a house east of x 30");
+    let LandKind::Built(id) = core.allocator.buildings[house].parcel_id.kind() else {
+        panic!("the house stands on a built parcel");
+    };
     let (x0, x1, _, _) = bounds(&core.allocator.building_sites[house].lot_footprint_world);
     let legacy = rectangle(x0, x1, z - 40.0, z);
-    let under_legacy: Vec<_> = painted(&core)
-        .into_iter()
-        .filter(|&(key, _)| under(&core, key, &legacy))
-        .collect();
-    assert!(!under_legacy.is_empty());
     let legacy_owner = core.allocator.buildings.len() + 7;
     core.allocator
         .extraction_clearance_mut()
         .set(legacy_owner, &legacy);
-    core.zoning.mark_cell_lots_dirty(CellBounds::from_points(
-        legacy
-            .iter()
-            .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y))),
-    ));
-    core.prepare_cell_lots_internal();
-    let painted_after = painted(&core);
-    for cell in &under_legacy {
-        assert!(painted_after.contains(cell), "{cell:?} keeps its paint");
-    }
+    core.adopt_pending_cell_lots();
+    assert!(
+        core.parcels.built().get(id).is_some(),
+        "the house keeps its built parcel"
+    );
     core.allocator
         .extraction_clearance_mut()
         .set(legacy_owner, &[]);
-    // The mine's area resized over those cells takes them, the house with them.
+    // The mine's area resized over that parcel takes it, the house with it.
     let buildings = core.allocator.buildings.len();
     core.commit_extractor_polygon_internal(mine, rectangle(x0, 99.0, z - 40.0, z))
         .unwrap();
-    for (key, _) in &under_legacy {
-        assert!(
-            core.zoning
-                .cells
-                .profile(*key)
-                .is_none_or(|profile| profile == 0),
-            "{key:?} is taken"
-        );
-    }
+    core.adopt_pending_cell_lots();
+    assert!(core.parcels.built().get(id).is_none(), "{id} is taken");
     assert!(
         core.allocator.buildings.len() < buildings,
         "the house is taken"
     );
-    assert_references_consistent(&core);
+    assert_references_consistent_on_parcels(&mut core, "the area's take");
 }
 
 // Determinism: two cities making the same placements end in the same land, cells, buildings and
