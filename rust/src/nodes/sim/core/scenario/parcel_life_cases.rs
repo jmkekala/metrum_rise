@@ -385,7 +385,7 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
 // the paint's brush strips lay in, which the paint's majority cut whole for houses), grown `days`
 // days.
 fn mixed_town(days: u32) -> GrowthScenario {
-    let mut town = GrowthScenario::starter_town();
+    let mut town = GrowthScenario::starter_town_on_cells();
     for x in [-235.0, -165.0] {
         for z in [-100.0, 100.0] {
             fill(&mut town.core, LineValue::Land(LandUse::ResidentialLow), x, z);
@@ -916,7 +916,7 @@ fn the_days_cleanup_reads_the_paint_for_parcel_buildings_alone() {
         at_start > 0 && reads >= at_start && reads <= 2 * ever,
         "{reads} {at_start} {ever}"
     );
-    let mut cells = GrowthScenario::starter_town();
+    let mut cells = GrowthScenario::starter_town_on_cells();
     run_hours(&mut cells, 24, |_| {}, |_, _| {});
     PAINT_READS.with(|r| r.set(0));
     run_days(&mut cells.core, 1);
@@ -942,7 +942,7 @@ fn living_town() -> (Vec<u64>, String) {
     use super::balance_cases::register_home_upgrades;
     use super::parcel_save_cases::{continue_alike, saved_and_loaded};
     use crate::simulation::parcels::book::tests::{check, check_cuts};
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     register_home_upgrades(&mut town.core);
     let mut hashes = Vec::new();
     let (mut placed, mut removed, mut levels) = (0usize, 0usize, 0usize);

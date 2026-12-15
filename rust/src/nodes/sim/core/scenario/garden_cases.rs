@@ -312,5 +312,6 @@ fn the_towns_gardens_are_those_of_the_branch_point() {
 // factories stand on lots of larger parcels and it grows otherwise; it was
 // `0x51b4_53b3_6c21_2e3a`), and by round P45 (`PARCEL-45`: the trial allows the take-out's seam,
 // so three factory lots refused before now land and the town grows otherwise; it was
-// `0x181f_ec03_3526_f715`).
-const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x5bcd_c70d_16dc_07d7;
+// `0x181f_ec03_3526_f715`), and by round p12-F1 (`PARCEL-12`: the starter town on parcels has
+// cross streets of 400 m half length, so it grows otherwise; it was `0x5bcd_c70d_16dc_07d7`).
+const TOWN_TREES_AT_BRANCH_POINT: u64 = 0x78e9_152e_9d76_bc30;

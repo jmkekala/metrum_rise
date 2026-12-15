@@ -155,7 +155,7 @@ struct Run {
 // game that never stopped (`continue_alike`: hour by hour the same city and book, the same save
 // bytes at the end), the checks of every generated house at the end.
 fn run(hours: u32, save_at: u32) -> Run {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     let mut hashes = Vec::new();
     let mut parked = 0;
     let mut houses = Vec::new();
@@ -245,7 +245,7 @@ fn a_painted_town_grows_its_houses_on_generated_plots_and_lives_in_them() {
 /// pose to the bit, its checks held.
 #[test]
 fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     run_hours(
         &mut town,
         24,
@@ -363,7 +363,7 @@ pub(super) fn plot_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
 /// path 2, and placement, path 1: above.)
 #[test]
 fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     run_hours(
         &mut town,
         24,
