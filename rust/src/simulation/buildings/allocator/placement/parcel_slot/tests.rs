@@ -401,12 +401,12 @@ const KINDS: [&str; 10] = [
 
 // The outcome of `asset` on the street's ground climbing `gradient`: on the parcel the book
 // picks, and on a zoning lot where the hillside matrices place one (the street's middle, the
-// lot's front 10 m from the centreline, `place_kind_at`), each as its refusal's name.
+// lot's front 10 m from the centreline, `place_kind_on_cell_lot`), each as its refusal's name.
 fn on_ground(
     asset: &str,
     gradient: godot::prelude::Vector2,
 ) -> (Result<(), String>, Result<(), String>) {
-    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     let mut core = slope_street(gradient, asset);
     let parcel = match place_at(&mut core, asset, (40.0, 30.0), 0) {
         Ok(_) => Ok(()),
@@ -418,7 +418,7 @@ fn on_ground(
     let tangent =
         super::super::super::BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5);
     let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
-    let lot = place_kind_at(&mut core, asset, 0, 0.0, side, None).map(|_| ());
+    let lot = place_kind_on_cell_lot(&mut core, asset, 0, 0.0, side, None).map(|_| ());
     (parcel, lot)
 }
 
@@ -471,13 +471,13 @@ fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
 
 // The lot's and the parcel's placement of every kind on the same ground (round G1c, finding 2):
 // per grade along the street and across it, (a) the lot where the hillside matrices place it
-// (the street's middle, its front 10 m from the centreline, `place_kind_at`), (b) the parcel,
+// (the street's middle, its front 10 m from the centreline, `place_kind_on_cell_lot`), (b) the parcel,
 // (c) a lot at the parcel's own pose (the parcel's centre on the flat, which no terrain moves:
 // the split and the rectangle read none). Each line: the verdict, the centre, the support.
 #[test]
 #[ignore = "a record: run by hand"]
 fn lots_and_parcels_on_the_same_ground_record() {
-    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     use crate::simulation::buildings::allocator::BuildingAllocator;
     use godot::prelude::Vector2;
     let show = |core: &SimCore, placed: Result<usize, String>| match placed {
@@ -534,7 +534,7 @@ fn lots_and_parcels_on_the_same_ground_record() {
                 } else {
                     -along
                 };
-                let placed = place_kind_at(&mut core, asset, 0, along, side, out);
+                let placed = place_kind_on_cell_lot(&mut core, asset, 0, along, side, out);
                 show(&core, placed)
             };
             let matrix = lot(0.0, None);

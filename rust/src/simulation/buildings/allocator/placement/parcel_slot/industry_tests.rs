@@ -239,7 +239,7 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
 #[test]
 #[ignore = "PARCEL-13 P13n record of the ground behind the factories"]
 fn factory_rear_ground_record() {
-    use crate::nodes::sim::core::street_scene::place_kind_at;
+    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     use crate::simulation::buildings::allocator::entrance::building_local_xz_pos;
     use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
     for asset in FACTORIES {
@@ -275,7 +275,7 @@ fn factory_rear_ground_record() {
                         0.5,
                     );
                     let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
-                    place_kind_at(&mut core, asset, 0, 0.0, side, None)
+                    place_kind_on_cell_lot(&mut core, asset, 0, 0.0, side, None)
                 };
                 let Ok(index) = index else {
                     eprintln!("P13N_REAR {asset} {kind} falling {percent} %: {index:?}");

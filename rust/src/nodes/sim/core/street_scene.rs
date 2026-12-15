@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Street scenes (`TOOLS-54`): a blank 512 m world shaped by a plane, followed-ground street
-//! strokes, and assets placed on lots beside a street on the real placement path. The builders
+//! strokes, and assets placed at stations beside a street on the real placement path (a zoned
+//! asset on the free parcel a Street stroke of its land use gives there, `PARCEL-12` round
+//! p12-F3). The builders
 //! of the `TERRAIN-82` hillside fixture, shared by its tests and the `metrum-game` tool so the
 //! two cannot drift, and the fixture's assets: the frozen test pack, embedded ([`test_pack`],
 //! `TOOLS-57`). The walkers set on its buildings live in [`walkers`], the trucks dispatched
@@ -25,11 +27,9 @@ pub(crate) use walkers::{
 use super::SimCore;
 use super::road_commit::RoadCommitRequest;
 use crate::assets::AssetManifest;
-use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, Site};
+use crate::simulation::buildings::allocator::{BuildingAllocator, Site};
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::economy::definitions::load_runtime_economy_catalog;
-use crate::simulation::economy::demand::DemandSpawnAction;
-use crate::simulation::zoning::profiles::ZoneDensity;
+use crate::simulation::parcels::land_use::LandUse;
 use godot::prelude::{Vector2, Vector3};
 use std::collections::HashMap;
 
@@ -162,10 +162,17 @@ pub(crate) fn plane(core: &mut SimCore, gradient: Vector2) {
     }
 }
 
-/// Places `asset` on side `side` of the straight `edge`, its lot's centre `along_m` metres
-/// along it in plan from its middle, the lot's point `out_m` from the centreline (default
-/// `10 m + half the lot's depth`): a zoned kind on a lot of its size and profile, an explicit
-/// one through its tool. The building, or the refusal. `asset` must be registered.
+// How far off the street's centreline a station's stroke runs, metres: the towns' Street
+// strokes (`GrowthScenario::starter_town`, `docs/parcels.md` 19.21).
+const STROKE_OFF_M: f32 = 12.0;
+
+/// Places `asset` at the station of side `side` of the straight `edge`: `along_m` metres
+/// along it in plan from its middle, the station's point `out_m` from the centreline (default
+/// `10 m + half the asset's lot depth`). A zoned kind on parcels (`PARCEL-12` round p12-F3): a
+/// Street stroke of its land use across the station ([`zone_station`]), then the asset on the
+/// free parcel that holds the station's point ([`place_on_free_parcel`]); an explicit kind
+/// through its tool. The building, or the refusal. `asset` must be registered. One stroke and
+/// one placement a station.
 pub(crate) fn place_kind_at(
     core: &mut SimCore,
     asset: &str,
@@ -174,6 +181,134 @@ pub(crate) fn place_kind_at(
     side: f32,
     out_m: Option<f32>,
 ) -> Result<usize, String> {
+    place_station(core, asset, edge, along_m, side, out_m).1
+}
+
+/// [`place_kind_at`], with the key of the free parcel that held the station's point (`None`
+/// for an explicit kind, or when the stroke left no free parcel there).
+pub(crate) fn place_station(
+    core: &mut SimCore,
+    asset: &str,
+    edge: usize,
+    along_m: f32,
+    side: f32,
+    out_m: Option<f32>,
+) -> (Option<u64>, Result<usize, String>) {
+    let point = kind_point(core, asset, edge, along_m, side, out_m);
+    let Some(land_use) = kind_land_use(core, asset) else {
+        return (None, place_explicit(core, asset, point));
+    };
+    if let Err(why) = zone_station(core, asset, land_use, edge, along_m, side) {
+        return (None, Err(why));
+    }
+    let Some(key) = free_parcel_at(core, point) else {
+        return (None, Err("no free parcel holds the station".to_owned()));
+    };
+    (Some(key), place_on_free_parcel(core, asset, key))
+}
+
+// An explicit kind at `point` through its tool (a service building, else an industry one),
+// built at once.
+fn place_explicit(core: &mut SimCore, asset: &str, point: Vector2) -> Result<usize, String> {
+    use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection as R;
+    let placed = match core.place_service_building_internal(asset, point.x, point.y) {
+        Err(R::NotServiceBuilding) => core.place_industry_building_internal(asset, point.x, point.y),
+        other => other,
+    }
+    .map_err(|e| format!("{e:?}"));
+    core.rebuild_building_entrances_internal();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    if let Ok(idx) = placed {
+        core.complete_construction_site(idx);
+    }
+    placed
+}
+
+/// The land use a zoned kind grows on (its zone type and density, low when it states none);
+/// `None` for an explicit kind. `asset` must be registered.
+pub(crate) fn kind_land_use(core: &SimCore, asset: &str) -> Option<LandUse> {
+    let entry = core.allocator.registry.get(asset)?;
+    let building = entry.manifest.building.as_ref()?;
+    LandUse::of(building.zone_type?, building.density_key().unwrap_or("low"))
+}
+
+/// The frontage a station of `asset` takes along its street, metres: a zoned kind's stroke
+/// ([`zone_station`]), an explicit kind's lot width. A scene's row of stations spaces them by
+/// it. `asset` must be registered.
+pub(crate) fn station_width(core: &SimCore, asset: &str) -> f32 {
+    match kind_land_use(core, asset) {
+        Some(land_use) => stroke_width(core, asset, land_use),
+        None => {
+            let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
+            site.lot(core.config.zone_cell_m).size()[0]
+        }
+    }
+}
+
+// The length of a station's stroke, metres: see `zone_station`.
+fn stroke_width(core: &SimCore, asset: &str, land_use: LandUse) -> f32 {
+    use crate::simulation::buildings::allocator::parcel_need;
+    let need = parcel_need(core.allocator.registry.get(asset).unwrap(), land_use)
+        .map_or(0, |need| need.rect().width);
+    (need + STROKE_SLACK_MM).max(land_use.profile_in_force().rect_width) as f32 / 1000.0
+}
+
+// What a station's stroke runs past its asset's need, millimetres: the stroke's line lies on the
+// curb, a millimetre short of the need without it (round p12-F3, a factory's 55.459 m need on a
+// 55.458 m frontage).
+const STROKE_SLACK_MM: i64 = 1_000;
+
+/// Zones the Street stroke of a station with `land_use` through the game's line step
+/// (`SimCore::zone_stretch`, as the towns zone): on side `side` of `edge`, 12 m off its
+/// centreline, centred `along_m` metres from the edge's middle, 1 m longer than the asset's need
+/// is wide (`parcel_need`, growth's own) and never shorter than the land use's least parcel
+/// frontage (the profile's building rectangle): the strips leave a stretch shorter than twice
+/// their least hashed width whole, so the stroke gives one parcel wherever the need is narrower
+/// than that. The step's refusal, or that it wrote nothing. `asset` must be registered.
+pub(crate) fn zone_station(
+    core: &mut SimCore,
+    asset: &str,
+    land_use: LandUse,
+    edge: usize,
+    along_m: f32,
+    side: f32,
+) -> Result<(), String> {
+    use crate::simulation::parcels::frontage::LineValue;
+    let width = stroke_width(core, asset, land_use);
+    let (centre, tangent) = station(core, edge, along_m);
+    let outward = Vector2::new(tangent.y, -tangent.x) * side;
+    let mid = centre + outward * STROKE_OFF_M;
+    let mm = |p: Vector2| {
+        [
+            (f64::from(p.x) * 1000.0).round() as i64,
+            (f64::from(p.y) * 1000.0).round() as i64,
+        ]
+    };
+    let (from, to) = (mid - tangent * (0.5 * width), mid + tangent * (0.5 * width));
+    match core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use)) {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(e)) => Err(format!("stroke: {e:?}")),
+        None => Err("stroke: no street side at the station".to_owned()),
+    }
+}
+
+/// Places `asset` on a cell lot at the station of [`place_kind_at`] (`kind_lot`'s rectangle,
+/// the scenes before `PARCEL-12` round p12-F3): kept for the tests that compare a cell lot with
+/// a parcel or read the cells' stores, until round Z1 deletes the cells. The building, or the
+/// refusal. `asset` must be registered.
+#[cfg(test)]
+pub(crate) fn place_kind_on_cell_lot(
+    core: &mut SimCore,
+    asset: &str,
+    edge: usize,
+    along_m: f32,
+    side: f32,
+    out_m: Option<f32>,
+) -> Result<usize, String> {
+    use crate::simulation::buildings::allocator::LandId;
+    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    use crate::simulation::economy::demand::DemandSpawnAction;
     let point = kind_point(core, asset, edge, along_m, side, out_m);
     let placed = if let Some(parcel) = kind_lot(core, asset, point)? {
         let catalog = load_runtime_economy_catalog().unwrap();
@@ -192,14 +327,7 @@ pub(crate) fn place_kind_at(
             )
             .map_err(|e| format!("{e:?}"))
     } else {
-        use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection as R;
-        match core.place_service_building_internal(asset, point.x, point.y) {
-            Err(R::NotServiceBuilding) => {
-                core.place_industry_building_internal(asset, point.x, point.y)
-            }
-            other => other,
-        }
-        .map_err(|e| format!("{e:?}"))
+        return place_explicit(core, asset, point);
     };
     core.rebuild_building_entrances_internal();
     core.prepare_site_queries();
@@ -235,6 +363,14 @@ pub(crate) fn kind_frame(
     // The lot of the asset's site, not yet placed (`PARCEL-13` round P13b).
     let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
     let [_, depth] = site.lot(core.config.zone_cell_m).size();
+    let (centre, tangent) = station(core, edge, along_m);
+    let out = out_m.unwrap_or(10.0 + depth * 0.5);
+    let outward = Vector2::new(tangent.y, -tangent.x) * side;
+    (centre + outward * out, outward)
+}
+
+// The centreline point `along_m` metres in plan from `edge`'s middle and the unit tangent there.
+fn station(core: &SimCore, edge: usize, along_m: f32) -> (Vector2, Vector2) {
     let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
     // The parameter whose point lies `along_m` from the middle in plan: the parameter follows the
     // road's length in 3D, and its grade is not uniform near the ends.
@@ -252,13 +388,13 @@ pub(crate) fn kind_frame(
         }
     }
     let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge, t);
-    let out = out_m.unwrap_or(10.0 + depth * 0.5);
-    let outward = Vector2::new(tangent.y, -tangent.x) * side;
-    (at(t) + outward * out, outward)
+    (at(t), tangent)
 }
 
 /// A zoned kind's lot of its size and profile at `point`, its raw parcel id; `None` for an
-/// explicit kind, which its tool places. `asset` must be registered.
+/// explicit kind, which its tool places. `asset` must be registered. The cells' tests only, until
+/// round Z1.
+#[cfg(test)]
 pub(crate) fn kind_lot(
     core: &mut SimCore,
     asset: &str,
@@ -270,6 +406,7 @@ pub(crate) fn kind_lot(
     };
     let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
     let [width, depth] = site.lot(core.config.zone_cell_m).size();
+    use crate::simulation::zoning::profiles::ZoneDensity;
     let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
     let density = match building.density_key() {
         Some("medium") => ZoneDensity::Medium,
@@ -315,8 +452,8 @@ pub(crate) fn free_parcel_at(core: &mut SimCore, point: Vector2) -> Option<u64> 
 /// with every check of `resolve_parcel_slot`, then `place_on_parcel`, the applicant seed the
 /// parcel's key; built, so its lot has its bays. The building, or the refusal: no such free
 /// parcel, not zoned, or the slot's reason. The book's `free_parcel_to_build` and the slot's
-/// bounds. The scenario tests' call; the agent tools call [`place_on_free_land`].
-#[cfg(test)]
+/// bounds. The scenario tests' and the street scenes' call ([`place_kind_at`]); the agent
+/// tools' `place_parcel` calls [`place_on_free_land`].
 pub(crate) fn place_on_free_parcel(
     core: &mut SimCore,
     asset: &str,

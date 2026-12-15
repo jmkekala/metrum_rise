@@ -12,7 +12,7 @@
 //! steps above 8 points, no wall face at its sides.
 
 use super::hillside_kinds::{
-    hillside_street, measure_site, own_walls, place_kind, tiles_about, walls,
+    hillside_street, measure_site, own_walls, place_kind_on_cell, tiles_about, walls,
 };
 use super::*;
 use crate::simulation::buildings::allocator::{SETBACK_RAMP_CAP_OVERRIDE, setback_ramp_cap};
@@ -273,7 +273,8 @@ fn place_and_measure(
     register_setback_kinds(&mut core);
     let tiles: Vec<TileKey> = tiles_about([-60.0, -70.0, 60.0, 70.0]);
     let before = walls(&mut core, &tiles);
-    let idx = place_kind(&mut core, asset, side)?;
+    // the setback versions' authored drives and walks: on a cell lot until rounds P1 and ZA
+    let idx = place_kind_on_cell(&mut core, asset, side)?;
     let (_, dropped, _, _) = measure_site(&mut core, idx);
     assert!(!dropped, "{asset}: the 1:2 rule dropped a ruling");
     let support = core.allocator.buildings[idx].support_height_m;

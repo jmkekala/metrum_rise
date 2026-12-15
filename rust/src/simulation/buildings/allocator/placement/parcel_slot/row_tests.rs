@@ -339,7 +339,7 @@ fn generated_row_slope_record() {
             eprintln!("{line}");
         }
         // the authored site on a zoning lot where the hillside matrices place one (the street's
-        // middle, `place_kind_at`), as `tests.rs`' `on_ground`; the doors pack's row house
+        // middle, `place_kind_on_cell_lot`), as `tests.rs`' `on_ground`; the doors pack's row house
         // states no site
         if asset == DOORS_ROW {
             continue;
@@ -351,7 +351,7 @@ fn generated_row_slope_record() {
             ("falling", Vector2::new(0.0, -1.0)),
         ] {
             let verdict = |percent: u32| {
-                use crate::nodes::sim::core::street_scene::place_kind_at;
+                use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
                 let mut core = row_street(direction * (percent as f32 / 100.0));
                 let tangent = super::super::super::BuildingAllocator::sample_tangent_on_edge(
                     &core.region_graph,
@@ -359,7 +359,7 @@ fn generated_row_slope_record() {
                     0.5,
                 );
                 let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
-                place_kind_at(&mut core, asset, 0, 0.0, side, None).map(|_| ())
+                place_kind_on_cell_lot(&mut core, asset, 0, 0.0, side, None).map(|_| ())
             };
             let (mut lo, mut hi) = (0u32, 51);
             while hi - lo > 1 {

@@ -245,7 +245,10 @@ impl Stage<'_> {
                             return Err(format!("building {last} would not bulldoze").into());
                         }
                     }
+                    // the cells' lots (a cells' city, until round Z1) and the parcel book's
+                    // free land the bulldozed buildings left
                     self.core.prepare_cell_lots_internal();
+                    self.core.adopt_pending_cell_lots();
                     self.core.build_snapshot();
                     self.report.push(json!({"op": "free_lots", "removed": before}));
                 }
