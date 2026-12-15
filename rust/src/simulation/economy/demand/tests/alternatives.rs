@@ -3211,15 +3211,30 @@ fn two_lots(graph: &RegionGraph, zone: ZoneType) -> ZoningSystem {
     zoning
 }
 
+// `two_lots` on parcels (round p12-P1-2): `parcel_run`'s two free parcels; industry, which
+// cuts one parcel a side of the test street, has both sides zoned.
+fn two_parcels(graph: &RegionGraph, zone: ZoneType) -> (ZoningSystem, ParcelBook) {
+    let (zoning, mut book) = parcel_run(graph, zone);
+    if zone == ZoneType::Industrial {
+        // the street's one industrial parcel a side: the other side too
+        zone_stretch_in(&mut book, [0, 20_000], [50_000, 20_000], zone);
+    }
+    assert_eq!(free_land(&book, zone).len(), 2);
+    (zoning, book)
+}
+
+// The land a plan reads: the zoning system, and the parcel book where the planner takes one.
+type PlanLand<'a> = (&'a ZoningSystem, Option<&'a ParcelBook>);
+
 fn plan(
     allocator: &BuildingAllocator,
     graph: &RegionGraph,
-    zoning: &ZoningSystem,
+    land: PlanLand<'_>,
     workers: u32,
     sales: &[(&str, f32)],
 ) -> DemandSystem {
     let tuning = load_runtime_economy_tuning().unwrap();
-    plan_with_quote(allocator, graph, zoning, workers, sales, |_, _| {
+    plan_with_quote(allocator, graph, land, workers, sales, |_, _| {
         Some(tuning.logistics.dispatch_fee_currency)
     })
 }
@@ -3227,18 +3242,18 @@ fn plan(
 fn plan_with_quote(
     allocator: &BuildingAllocator,
     graph: &RegionGraph,
-    zoning: &ZoningSystem,
+    land: PlanLand<'_>,
     workers: u32,
     sales: &[(&str, f32)],
     quote: impl Fn(LandId, &str) -> Option<f32>,
 ) -> DemandSystem {
-    plan_with_supply(allocator, graph, zoning, workers, sales, quote)
+    plan_with_supply(allocator, graph, land, workers, sales, quote)
 }
 
 fn plan_with_supply(
     allocator: &BuildingAllocator,
     graph: &RegionGraph,
-    zoning: &ZoningSystem,
+    (zoning, parcels): PlanLand<'_>,
     workers: u32,
     sales: &[(&str, f32)],
     supply: impl super::super::supply::ProjectSupply,
@@ -3264,7 +3279,7 @@ fn plan_with_supply(
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
-            parcels: None,
+            parcels,
         },
         supply,
     );
@@ -3340,7 +3355,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
         register_test_asset(&mut allocator, id, ZoneType::Industrial);
     }
     let graph = graph_with_connected_border();
-    let zoning = two_lots(&graph, ZoneType::Industrial);
+    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
     let catalog = load_runtime_economy_catalog().unwrap();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
@@ -3348,7 +3363,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
     let environment = BuildingSiteEnvironment {
         road_surface: &surface,
         terrain: &terrain,
-        parcels: None,
+        parcels: Some(&book),
     };
     let candidates = allocator.collect_demand_spawn_candidates_by_use(
         &zoning,
@@ -3379,7 +3394,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
     let demand = plan_with_supply(
         &allocator,
         &graph,
-        &zoning,
+        (&zoning, Some(&book)),
         10,
         &[],
         Probe {
@@ -3443,7 +3458,7 @@ fn growth_records_distinguish_missing_land_assets_and_unusable_sites() {
     let mut allocator = BuildingAllocator::new();
     let graph = graph_with_connected_border();
     let zoning = two_lots(&graph, ZoneType::Commercial);
-    let missing = plan(&allocator, &graph, &zoning, 8, &[]);
+    let missing = plan(&allocator, &graph, (&zoning, None), 8, &[]);
     let record = missing.last_building_action_diagnostics.commercial;
     assert!(record.assessed);
     assert!(!record.sites.has_assets);
@@ -3452,20 +3467,20 @@ fn growth_records_distinguish_missing_land_assets_and_unusable_sites() {
     assert_eq!(record.spawn_candidates, 0);
 
     register_test_asset(&mut allocator, "grocery", ZoneType::Commercial);
-    let no_land = plan(&allocator, &graph, &empty_zoning(), 8, &[]);
+    let no_land = plan(&allocator, &graph, (&empty_zoning(), None), 8, &[]);
     let record = no_land.last_building_action_diagnostics.commercial;
     assert!(record.sites.has_assets);
     assert_eq!(record.sites.free_lots, 0);
 
     // Stale road references are unavailable sites, not missing assets or missing zoning.
-    let no_road = plan(&allocator, &RegionGraph::new(), &zoning, 8, &[]);
+    let no_road = plan(&allocator, &RegionGraph::new(), (&zoning, None), 8, &[]);
     let record = no_road.last_building_action_diagnostics.commercial;
     assert_eq!(record.sites.free_lots, 2);
     assert_eq!(record.sites.unusable_lots, 2);
     assert_eq!(record.sites.missing_asset_lots, 0);
     assert_eq!(record.spawn_candidates, 0);
 
-    let market = plan(&allocator, &graph, &zoning, 8, &[]);
+    let market = plan(&allocator, &graph, (&zoning, None), 8, &[]);
     let record = market.last_building_action_diagnostics.commercial;
     assert_eq!(record.sites.unusable_lots, 0);
     assert_eq!(record.spawn_candidates, 2);
@@ -3491,7 +3506,7 @@ fn losing_priority_category_does_not_hide_viable_service() {
     let demand = plan(
         &allocator,
         &graph,
-        &zoning,
+        (&zoning, None),
         8,
         &[("household_supplies", 6.0), ("personal_services", 5.0)],
     );
@@ -3527,11 +3542,11 @@ fn selected_category_releases_other_lots_to_remaining_categories() {
         Some("health_essentials_small"),
     );
     let graph = graph_with_connected_border();
-    let zoning = two_lots(&graph, ZoneType::Commercial);
+    let (zoning, book) = two_parcels(&graph, ZoneType::Commercial);
     let demand = plan(
         &allocator,
         &graph,
-        &zoning,
+        (&zoning, Some(&book)),
         9,
         &[("personal_services", 80.0), ("health_essentials", 100.0)],
     );
@@ -3548,7 +3563,7 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
     let a = register_test_asset(&mut allocator, "factory_a", ZoneType::Industrial);
     let b = register_test_asset(&mut allocator, "factory_b", ZoneType::Industrial);
     let graph = graph_with_connected_border();
-    let zoning = industrial_zoning_run(&graph);
+    let (zoning, book) = parcel_run(&graph, ZoneType::Industrial);
     let catalog = load_runtime_economy_catalog().unwrap();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
@@ -3561,7 +3576,7 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &terrain,
-            parcels: None,
+            parcels: Some(&book),
         },
     );
     let preferred = &candidates.industrial[0].action;
@@ -3576,13 +3591,13 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
         1,
         Some("machinery_factory_basic"),
     );
-    let demand = plan(&allocator, &graph, &zoning, 4, &[]);
+    let demand = plan(&allocator, &graph, (&zoning, Some(&book)), 4, &[]);
     let selected = &demand.building_actions.industrial.spawns;
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0].asset_id, *alternative_id);
     assert_eq!(selected[0].parcel_id, preferred.parcel_id);
     assert_eq!(
-        plan(&allocator, &graph, &zoning, 3, &[])
+        plan(&allocator, &graph, (&zoning, Some(&book)), 3, &[])
             .building_actions
             .industrial
             .spawns
@@ -3603,9 +3618,9 @@ fn export_openings_use_shared_labor_instead_of_one_project_quota() {
         Some("machinery_factory_basic"),
     );
     let graph = graph_with_connected_border();
-    let zoning = two_lots(&graph, ZoneType::Industrial);
+    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
     for (workers, projects) in [(3, 0), (4, 1), (7, 1), (8, 2)] {
-        let demand = plan(&allocator, &graph, &zoning, workers, &[]);
+        let demand = plan(&allocator, &graph, (&zoning, Some(&book)), workers, &[]);
         assert_eq!(
             demand.building_actions.industrial.spawns.len(),
             projects,
@@ -4190,10 +4205,11 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
         }
         allocator.seed_applicants_by_index_for_test();
         let graph = graph_with_connected_border();
-        let zoning = if matches!(kind, "queued" | "new") {
-            two_lots(&graph, ZoneType::Industrial)
+        let (zoning, book) = if matches!(kind, "queued" | "new") {
+            two_parcels(&graph, ZoneType::Industrial)
         } else {
-            empty_zoning()
+            let world = WorldFrame::of_world(&WorldConfig::default());
+            (empty_zoning(), ParcelBook::new(world))
         };
         let terrain = TerrainSystem::new(4, 4);
         let mut surface = RoadbedSystem::new(512.0);
@@ -4211,17 +4227,17 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
 
         demand.downgrade_action_credit.residential = 2.0;
         if kind == "queued" {
-            let queued: Vec<_> = zoning
-                .parcels()
-                .iter()
-                .map(|parcel| DemandSpawnAction {
-                    parcel_id: LandId::from(parcel.id()),
+            let queued: Vec<_> = free_land(&book, ZoneType::Industrial)
+                .into_iter()
+                .map(|parcel_id| DemandSpawnAction {
+                    parcel_id,
                     asset_id: factory.clone(),
                 })
                 .collect();
-            demand.set_queued_construction(
+            set_queued_on(
+                &mut demand,
                 &allocator,
-                &zoning,
+                (&zoning, &book),
                 0,
                 queued
                     .iter()
@@ -4244,7 +4260,7 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
             BuildingSiteEnvironment {
                 road_surface: &surface,
                 terrain: &terrain,
-                parcels: None,
+                parcels: Some(&book),
             },
             |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
         );
@@ -4569,9 +4585,9 @@ fn an_unreachable_factory_does_not_block_other_sites() {
         Some("machinery_factory_basic"),
     );
     let graph = graph_with_connected_border();
-    let zoning = two_lots(&graph, ZoneType::Industrial);
-    let first = zoning.parcels().iter().map(|p| LandId::from(p.id())).min().unwrap();
-    let demand = plan_with_quote(&allocator, &graph, &zoning, 4, &[], |parcel, _| {
+    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
+    let first = free_land(&book, ZoneType::Industrial).into_iter().min().unwrap();
+    let demand = plan_with_quote(&allocator, &graph, (&zoning, Some(&book)), 4, &[], |parcel, _| {
         (parcel != first).then_some(4.0)
     });
     assert_eq!(demand.building_actions.industrial.spawns.len(), 1);
