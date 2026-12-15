@@ -118,8 +118,9 @@ fn a_removed_and_a_new_lot_leave_every_list_a_rebuild_gives() {
 #[test]
 fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     use crate::simulation::economy::demand::DemandSpawnAction;
-    // It spawns again on the cell lot it bulldozed: the cells' city.
-    let mut core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Cells);
+    // It spawns again on the free parcel its bulldoze released: the parcels' city (`PARCEL-12`
+    // round p12-P1-6).
+    let mut core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Parcels);
     let lot_bearing = |core: &super::SimCore, i: usize| {
         let building = &core.allocator.buildings[i];
         building.zone_type != crate::simulation::zoning::ZoneType::None
@@ -141,17 +142,14 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     let building = &core.allocator.buildings[built];
     let zone = building.zone_type;
     let asset_id = building.asset_id.clone();
-    let front = core
-        .zoning
-        .parcel_by_raw_id(building.parcel_id.raw())
-        .and_then(|parcel| parcel.cell_lot())
-        .expect("a cell lot")
-        .origin();
+    let centre = godot::prelude::Vector2::new(building.center_x, building.center_y);
     assert!(core.bulldoze_building(built));
-    // The bulldoze released the lot and its lot service cut the cells again (`ZONE-22`): the
-    // spawn takes the lot now on them.
+    // The bulldoze released its built parcel and the next adoption cut the block again: the
+    // spawn takes the free parcel now under its centre.
+    let key = crate::nodes::sim::core::street_scene::free_parcel_at(&mut core, centre)
+        .expect("a free parcel where the building stood");
     let action = DemandSpawnAction {
-        parcel_id: LandId::from_raw(core.zoning.cells.lot(front).expect("a generated cell")),
+        parcel_id: LandId::free(key),
         asset_id,
     };
     let sites = core.allocator.buildings.len();
@@ -160,7 +158,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
         zone,
         &action,
         None,
-        None,
+        Some(&mut core.parcels),
         &mut core.zoning,
         &core.region_graph,
         &core.transit_network.lane_system,
@@ -344,6 +342,8 @@ fn count_junction_kerb_cuts_on_the_cached_city() {
     println!(
         "JUNCTION_KERB_CUTS buildings={} lots={} driveways={driveways} in_junction={in_junction} buildings_with_one={buildings}",
         city.core.allocator.buildings.len(),
-        city.core.zoning.parcels().len()
+        // The buildings' land: the cells' lots, or on the parcels' city (the default land,
+        // `PARCEL-12` round p12-P1-6) its built parcels.
+        city.core.zoning.parcels().len() + city.core.parcels.built().len()
     );
 }

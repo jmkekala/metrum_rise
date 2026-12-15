@@ -1017,7 +1017,7 @@ fn a_border_the_player_cut_stays_cut_when_it_is_laid_again() {
 }
 
 /// Round P13k, defect 5 (21.15's authored neighbour within 2.5 m): an authored yard's hedge (a
-/// zoning lot's yard event, laid by `plan_row` as every authored yard's) standing 1 m outside a
+/// built parcel's yard event, laid by `plan_row` as every authored yard's) standing 1 m outside a
 /// house parcel's side or rear line when the house is built: the house's row leaves the net's
 /// gap beside it, one hedge on the line while both stand; when the authored yard goes, the gap
 /// is laid by the same event path; every border whole; the hedges the same after a save and a
@@ -1049,11 +1049,15 @@ fn an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap() {
     // 1 m outside the line (right of it: the polygon is counter-clockwise), its middle 8 m
     let out = Vector2::new(u.y, -u.x);
     let middle = (a + c) * 0.5 + out * 1.0;
-    let authored = (LandId::from_raw(0x5EED).raw(), 0);
+    // An authored yard's key on parcels (`PARCEL-12` round p12-P1-6): a built parcel's land, as
+    // an authored asset's site on a built parcel lays its yard; no built parcel of the town
+    // holds the id.
+    let authored = (LandId::built(0x5EED).raw(), 0);
     assert!(matches!(
         LandId::from_raw(authored.0).kind(),
-        LandKind::Zoning(_)
+        LandKind::Built(_)
     ));
+    assert!(core.parcels.built().get(0x5EED).is_none());
     core.allocator.pending_yards.push(YardEvent::Placed {
         key: authored,
         hedge: Some(YardHedgeKind::Low),
