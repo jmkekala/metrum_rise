@@ -21857,7 +21857,9 @@ its removal (the shared lines handed to the standing neighbours), then its borde
 layout, whose drive may stand elsewhere in the same rectangle. (4) A load: the hedges are saved as
 yard edits, as today; nothing is planned. (5) An asset reload: `repose_generated_plots` queues each
 standing house's removal and border, by ascending id. (6) An undo of a removal: the restored house
-lays its border; its shared lines stay with the neighbours that hold them. (7) A road edit: a road
+lays its border (its removal queued first, `PARCEL-53`: the undo's entrance rebuild may have
+queued its border already, and a border laid over its own record stands twice); its shared lines
+stay with the neighbours that hold them. (7) A road edit: a road
 that covers a built parcel takes its building (R1), whose hedge goes by path 2, so no row is left on
 land a road took; `rederive_parcel_attachments` lays the border again for every house whose
 attachment or front verges the edit moved, with its frontage read from the roads as they stand
@@ -26539,8 +26541,33 @@ tests of `place_yard_at`.
   hedge row after a load, a removal and an undo (1); a border module 0.25 m into the lawn (1).
   Rows `TERRAIN-92`, `TERRAIN-93`, `PARCEL-53` and `PARCEL-54`; `TERRAIN-94` for the review of
   the last rule's case.
+  After round P53 (below): the hedge test is on parcel setup (29 ported); the sloping-street
+  test waits on a rule, not on a defect (after the held Flatten one house stands 0.13 m under
+  its connection and one keeps its height by `TERRAIN-75`); three tests remain behind
+  `TERRAIN-92` and `TERRAIN-93`.
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
+
+**As built: round P53 (2026-12-15).** `PARCEL-53` and `PARCEL-54`, the two yard border defects of
+round p12-P1-1b; cases and numbers in the roadmap rows.
+
+- **A second hedge row after a load, a removal and an undo.** Two steps met. The load left the
+  house front verges its roads do not give (`PARCEL-52`); the undo's entrance rebuild derived
+  them again and queued the border again (its removal, then its border), and the undo queued the
+  border once more with no removal. A border laid over its own record joins its rows to the
+  corners already standing, so the rear row came at another pitch beside the first. `PARCEL-52`
+  took the first step away; the undo now queues the yard's removal before its yard
+  (`queue_border_again`, as a level change, a reload and a road edit do), which does nothing
+  where no record stands. `O(1)` more at an undo. Tests: the cell path's test moved onto parcel
+  setup with no assert changed, and `an_undo_lays_one_border_on_a_house_whose_front_verges_it_derives_again`.
+- **A border module 0.25 m into the lawn.** No module is: the plant is the garden's apple tree,
+  which roots 0.25 m deep as a tree does (`plant_sink`), and the tests' helper took it for a
+  hedge module. The helper reads the hedges' pins only; no game code changed. The sloping
+  street's test stays on the cell path by a rule (after the stroke a house stands 0.13 m under
+  its connection and one keeps its height, `TERRAIN-75`), no longer behind this defect.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed,
+  382 skipped; the site-terrain batch, 65 passed; clippy adds no warning in touched files. With
+  `PARCEL-52`'s load step taken back in the work tree the moved test counts 163 for 128.
 
 **As built: round p12-P1-2 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 31 demand
 planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs`,

@@ -561,7 +561,8 @@ impl BuildingAllocator {
     /// again (its removal, then its border, as a level change does): a road edit moved the
     /// frontage its border was laid with (`docs/parcels.md` section 21.3, step 8, round P13k),
     /// or a road edit's undo gave the building back on roads it restores after (`PARCEL-31`;
-    /// any yard, an authored one laid again as placed). `O(1)`.
+    /// any yard, an authored one laid again as placed), or a removal's undo gave it back
+    /// (`PARCEL-53`: the entrance rebuild may have queued its border already). `O(1)`.
     pub(crate) fn queue_border_again(&mut self, building_idx: usize, zone_cell_m: f32) {
         self.queue_yard_removal(building_idx);
         self.queue_yard(building_idx, zone_cell_m);
