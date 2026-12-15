@@ -1878,8 +1878,8 @@ fn construction_execution_fixture_on(
 }
 
 // The fixture before round p12-P1-3 on cell lots: four homes' and three factories' lots, for
-// the two tests round p12-P1-3b stopped on (a permit and a level change that differ on parcel
-// land, `PARCEL-12`); they go with the cells in round Z1.
+// `queued_projects_start_only_at_their_permitted_doors…`, which round p12-P1-3b stopped on (its
+// permits differ on parcel land, `PARCEL-12`); it goes with the cells in round Z1.
 fn construction_execution_cell_fixture() -> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
     let mut core = test_core();
     add_test_border_road(&mut core);
@@ -3355,6 +3355,10 @@ fn lane_change_snapshot_benchmark() {
     }
 }
 
+// On parcels since round LC (`PARCEL-12`): the two-road fixture, the groceries' land on both
+// sides of its cross road, and the replacement run as the game runs it (the driver's queue
+// applies it with the book; the direct execution reads none and refuses a change on a
+// generated plot, `docs/parcels.md` 21.12).
 #[test]
 fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
     use crate::simulation::economy::agents::HouseholdAgeComposition;
@@ -3363,7 +3367,7 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
 
     let mut outcomes = Vec::new();
     for reload in [false, true] {
-        let (mut core, homes, factories) = construction_execution_cell_fixture();
+        let (mut core, homes, factories) = construction_execution_two_road_fixture();
         core.transit_network
             .rebuild_cch_and_check(&core.region_graph);
         // The live processor gains a level-2 tier, so its replacement must revalidate the
@@ -3387,41 +3391,30 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
             .registry
             .register("test", manifest, String::new());
         let target = "test:execution_factory_l2".to_owned();
-        let shop = register_test_asset(&mut core.allocator, "execution_shop", ZoneType::Commercial);
-        let commercial = core
-            .zoning
-            .profiles
-            .default_runtime_id_for_zone_type(ZoneType::Commercial)
-            .unwrap();
-        core.zoning
-            .place_parcel_run_at(
-                10.0,
-                20.0,
-                170.0,
-                20.0,
-                commercial,
-                20.0,
-                30.0,
-                0.0,
-                &core.region_graph,
-            )
-            .unwrap();
+        let shop =
+            register_parcel_test_asset(&mut core.allocator, "execution_shop", ZoneType::Commercial);
+        // The groceries' land: both sides of the cross road, between the two test roads' aprons.
+        {
+            use crate::simulation::parcels::frontage::LineValue;
+            use crate::simulation::parcels::land_use::LandUse;
+            use crate::simulation::zoning::profiles::ZoneDensity;
+            let land_use = LandUse::of_zoning(ZoneType::Commercial, ZoneDensity::Low).unwrap();
+            let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+            for x in [TEST_CROSS_ROAD_X - 20.0, TEST_CROSS_ROAD_X + 20.0] {
+                let written = core.zone_stretch(
+                    [mm(x), mm(30.0)],
+                    [mm(x), mm(130.0)],
+                    LineValue::Land(land_use),
+                );
+                assert!(matches!(written, Some(Ok(n)) if n > 0), "shop run: {written:?}");
+            }
+        }
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
-        let shops: Vec<_> = core
-            .zoning
-            .parcels()
-            .iter()
-            .filter(|parcel| {
-                core.zoning
-                    .profiles
-                    .profile_by_runtime_id(parcel.zone_profile_runtime_id())
-                    .unwrap()
-                    .zone_type
-                    == ZoneType::Commercial
-            })
-            .map(|parcel| DemandSpawnAction {
-                parcel_id: LandId::from(parcel.id()),
+        let shops: Vec<_> = test_free_land(&core, ZoneType::Commercial, &shop)
+            .into_iter()
+            .map(|parcel_id| DemandSpawnAction {
+                parcel_id,
                 asset_id: shop.clone(),
             })
             .take(3)
@@ -3459,6 +3452,9 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                 core.allocator.buildings[home].occupancy += 1;
             }
         }
+        // The fields set above change the vacancies the spawns indexed; the level change queue
+        // keeps a current index.
+        core.allocator.rebuild_zone_index();
         for (index, action) in shops.iter().enumerate() {
             core.pending_demand_spawns
                 .push_back(super::state::PendingDemandSpawnAction {
@@ -3498,9 +3494,28 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                     building: demand_building_action_key(&core.allocator.buildings[supplier]),
                     target_asset_id: target.clone(),
                 });
+                // A business plan's probe of the last grocery's free land keeps its door
+                // (`PERF-38`), as the hour's plans do before the actions slot.
+                core.demand.keep_free_land_door_for_test(
+                    shops[2].parcel_id,
+                    &shop,
+                    &core.allocator,
+                    &core.zoning,
+                    &core.parcels,
+                    &core.transit_network,
+                    &core.region_graph,
+                );
+                assert_eq!(core.demand.kept_free_land_doors_for_test(), 1);
                 proofs = core.run_planning_slot_actions_for_test(&plan, 1, minute);
                 assert_eq!(
                     core.allocator.buildings[supplier].asset_id, target,
+                    "reload={reload}"
+                );
+                // The replacement's proof reads the book as the hour's plans do, so the kept
+                // door stands; a proof without the book drops every free parcel's door.
+                assert_eq!(
+                    core.demand.kept_free_land_doors_for_test(),
+                    1,
                     "reload={reload}"
                 );
                 let first = proofs[0]

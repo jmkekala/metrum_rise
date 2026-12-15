@@ -9688,6 +9688,14 @@ kind that changes road land goes through the same take and the same removal:
 | A placement (an explicit building, a field, an extraction area) | The built parcels its lot or polygon covers, without journals (no undo); round R1b releases their parcels before the site is placed (tested: a parking lot over two houses on parcels) | As a stroke |
 | The no-build flag | Nothing (it changes no road land) | Those on the flagged side go with the editing path's maintenance as a lot's building does (round G3), their parcels released (tested); the others are attached again |
 
+**The road-end guard (`PARCEL-57`, round P57, 2026-12-15).** A building on a built parcel guards
+a road end as a lot's building does (`ROAD-118` round JS3): a stretch is fronted when an occupied
+lot's frontage meets it or a built parcel's polygon meets its frontage band (`FrontageBand`: the
+stretch's centreline pieces widened to each side's outermost profile band, the curb chain, plus
+`BUILT_PARCEL_CONTACT_INSET_M`). The commit reads the live core (`CoreLand`, the book's cell index),
+the preview the road tool's published land; per call `O(c log n + k v s)` for the band box's `c`
+world cells, the `k` built parcels found, their `v` vertices and the band's `s` pieces.
+
 **The removal and the undo record.** The commit removes the take's lot buildings in one batch as
 before (`demolish_for_road`, no journal), then each building on a built parcel as the bulldoze
 removes one, but for its entrance rebuild (`remove_building_journaled`: the bulldoze's capture,
@@ -26665,13 +26673,38 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   (19.21 step 1), the first road's first: four homes, four factories. Two stay on cells, stopped:
   `queued_projects_start_only_at_their_permitted_doors…` (the four homes' seeds draw 34 adults,
   not 29 or 30: three factory permits, not two) and `queued_buyers_and_supplier_replacement…`
-  (the supplier on its built parcel is not replaced; read, not proved: its level change's supply
-  is made with no parcel book, so the built parcel's door is not found).
+  (the supplier on its built parcel is not replaced; *ported by round LC, below: the test's
+  driver applied the change without the book*).
 - **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
   nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**Round LC (2026-12-15): a business on a built parcel changes its level in the game.** The
+stopped `queued_buyers_and_supplier_replacement…` met a test driver, not a rule or a refusal of
+the game. On the two-road fixture the permit was granted (the built parcel's door is found from
+its building, with or without the book; carrier quote 6.84), and the change was refused in
+`level_change_target`: the test factory stands on a generated plot, `level_change_pose` needs
+the book, and `run_planning_slot_actions_for_test` applied through
+`execute_demand_building_actions`, which reads none (21.12, path 4). The game proves with
+`queue_level_changes` and applies from the `level changes` queue, both with the book; the
+driver now does the same, and the test passes on parcels (groceries on both sides of the
+fixture's cross road), the supplier `execution_factory_l2` at minute 7 with and without a
+reload. The cyclic replacement of round p12-P1-2c passes through the same permit for the same
+reason: its driver applies with the book.
+
+*`PARCEL-60`, fixed.* The permit's supply was made with no book (`LevelChangeGuard::prepare`).
+No door was lost by it, but the doors kept for free land (`PERF-38`, `SiteDoors`) follow the
+book's revision the caller reads, so each business level change proved in an hour dropped them
+all and the next hour's plans derived every free parcel's door again (the test: one kept door,
+none after the proof; one with the fix). By reading only (`demand_site_entrance`; the test's
+target has the standing asset's layout): a target whose layout differs had its door read at the
+standing pose, not at the target's in the saved rectangle. The guard now carries the book `queue_level_changes` is given: one `O(log n)` read
+of the saved rectangle for such a target, nothing per hour otherwise. The benchmark cities'
+stock has no level-2 shop or factory (`godot/tests/city_stock.txt`), and a home's change needs
+no supply, so no recorded day is expected to move; the envelope was not run. Logs:
+`$ARTIFACTS/lc/`.
 
 **As built: round p12-P1-5 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 39 road-edit
 tests of batch P1-5.
@@ -26698,6 +26731,10 @@ tests of batch P1-5.
   `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
   taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
   add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
+  Round P57: the two guard tests ported (`PARCEL-57` done; the arc's side zoned from 24 m before
+  the end, 13.5 m holding no house parcel). The undo goes through because the newest record is
+  the house's zoning stroke, not the sidewalk edit (`PARCEL-58`, cause not the row's; on cells).
+  The unstaged add is reached only by tests and bare-land fixtures (`PARCEL-59` closed; to Z1).
 
 **As built: round p12-P1-4 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 32 allocator
 tests of batch P1-4.
@@ -26746,6 +26783,10 @@ road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), le
 - **Stopped, 1.** `demolition_undo_rechecks_authored_parcels_inside_the_removed_field`: the
   stroke's own undo record comes first; with it dropped the farm's undo runs (expected refused)
   and its lot and field take the free parcel, inside the field and on the old lot alike.
+  Decided by the coordinator under the user's delegation, for review: no change to the undo. A
+  stroke always leaves a newer undo record and a house on that land refuses the undo by the
+  building count, so play cannot reach the case; the test's subject, land changed with no
+  history entry, goes with the cells (class Delete, round Z1).
 - **Records on parcels** (release, run lock, under load; cells or the round's own in brackets).
   Grid alignment: 6,656 m, 140 patches, 7,832 tiles (5,888, 106, 5,824). Drawing: 144 chunks
   (113), outline points 559,760 and 317,016 (446,025; 356,469). Vegetation: 782 blocks, plants

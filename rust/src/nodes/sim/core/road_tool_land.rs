@@ -22,7 +22,9 @@ use std::sync::Arc;
 use glam::DVec2;
 use godot::prelude::Vector2;
 
-use super::road_edit_plan::{RoadLandSource, RoadLandTake, box_mm, polygon_box_meets};
+use super::road_edit_plan::{
+    FrontageBand, RoadLandSource, RoadLandTake, box_mm, polygon_box_meets,
+};
 use super::state::SimCore;
 use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::buildings::allocator::ExplicitSiteSnapshot;
@@ -266,8 +268,11 @@ impl RoadLandSource for ViewLand<'_> {
 
 impl RoadFrontages for RoadToolLand {
     // The published parcels the stretch's chunks hold, as the parcel store answers it
-    // ([`crate::simulation::zoning::parcels::ParcelStore`]'s `fronted`). `O(stretch segments +
-    // parcels in the chunks)`; refused poses only.
+    // ([`crate::simulation::zoning::parcels::ParcelStore`]'s `fronted`), else the published built
+    // parcels whose polygons meet the stretch's frontage band, as the live core answers it
+    // ([`super::road_edit_plan::CoreLand`]'s, `PARCEL-57`). `O(stretch segments + parcels in the
+    // chunks)`, then `O(c + k log k + k v s)` for the `c` world cells the band's box touches, the
+    // `k` built parcels found, their `v` vertices and the band's `s` pieces; refused poses only.
     fn fronted(&self, graph: &RegionGraph, edge_idx: usize, stations_m: [f32; 2]) -> bool {
         let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) else {
             return false;
@@ -286,6 +291,13 @@ impl RoadFrontages for RoadToolLand {
                             )
                     })
                 });
+        });
+        if fronted || self.built.is_empty() {
+            return fronted;
+        }
+        let band = FrontageBand::of(edge, stations_m);
+        self.visit_built_in(band.box_mm(), |parcel| {
+            fronted = fronted || band.meets(&parcel.polygon);
         });
         fronted
     }

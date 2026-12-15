@@ -10,8 +10,7 @@
 //! and undo and redo restore the graph, the roadbed, the zoning and the buildings bit for bit.
 //! Guarded road ends (an occupied parcel, another road in the way) keep round JS5a's arc.
 
-// On cells until the stub guard reads built parcels (`PARCEL-12` round p12-P1-5 stopped it).
-use super::super::road_pockets::buildings::{grow_on_cells as grow, register_houses};
+use super::super::road_pockets::buildings::{grow, register_houses};
 use super::contacts::{city, lay, preview_parked, v};
 use super::lead_ins::{assert_drawn_kept, drawn_of};
 use super::stubs_and_joins::{edgeless_nodes, node_near};
@@ -288,7 +287,9 @@ fn road_ends_of_differing_types_make_a_corner() {
 }
 
 // Guarded road ends keep round JS5a's arc into the road end: a house fronting the street's last
-// metres, and a walkway lying across the growth's way.
+// metres, and a walkway lying across the growth's way. The house stands on a built parcel
+// (`PARCEL-57`): its side is zoned from 24 m before the end, as in
+// `a_stub_with_a_house_is_not_removed` (the cells' 13.5 m stroke holds no house parcel).
 #[test]
 fn guarded_road_ends_keep_the_arc() {
     // A house on the street's north curb by its end.
@@ -303,13 +304,13 @@ fn guarded_road_ends_keep_the_arc() {
     let street = (0..core.region_graph.edge_count())
         .find(|&edge| !core.region_graph.edge(edge).deleted)
         .unwrap();
-    let houses = grow(&mut core, street, 1.0, [-14.0, -0.5]);
+    let houses = grow(&mut core, street, 1.0, [-24.0, -0.5]);
     assert!(!houses.is_empty(), "a house stands");
     let land = core.refresh_road_tool_land().expect("the land");
     let length_m = core.region_graph.edge(street).physical_length;
     assert!(land.fronted(&core.region_graph, street, [length_m - 10.0, length_m]));
-    // The live parcels answer the commit's guard (the view's published land answers a preview's
-    // alike, `a_stub_with_a_house_is_not_removed`).
+    // The live core's land answers the commit's guard (the view's published land answers a
+    // preview's alike, `a_stub_with_a_house_is_not_removed`).
     let road_end = node_near(&core, v(0.0, 0.0));
     let street_points = core.region_graph.edge(street).geometry.clone();
     let points = lay(&core, &[v(6.0, 86.0), v(6.0, 6.0)]);
