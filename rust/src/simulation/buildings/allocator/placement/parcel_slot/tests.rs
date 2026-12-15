@@ -1173,8 +1173,9 @@ fn back_of(core: &SimCore, index: usize) -> f32 {
 }
 
 // A flat world, one street along x of `length` metres, an explicit farm north of its middle with
-// a field of 4 ha behind it, and explicit houses (a test copy made explicit, `PARCEL-12` round M1b) every 25 m along its south side; nothing
-// painted. The core, the farm and the houses, adopted.
+// a field of 4 ha behind it, and explicit houses (a test copy made explicit, `PARCEL-12` round
+// M1b) every 25 m along its south side; nothing painted. The core, the farm and the houses,
+// adopted.
 fn tap_town(length: f32) -> (SimCore, usize, Vec<usize>) {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world};
     use godot::prelude::Vector2;
