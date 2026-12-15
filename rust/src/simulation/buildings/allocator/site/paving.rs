@@ -125,6 +125,15 @@ pub(crate) struct YardScratch {
     heights: Vec<f64>,
 }
 
+#[cfg(test)]
+impl YardScratch {
+    /// How many tiles' moved pad points the resolves found themselves
+    /// ([`QueryScratch::pad_wall_finds`]).
+    pub(crate) fn pad_wall_finds(&self) -> u32 {
+        self.query.pad_wall_finds()
+    }
+}
+
 // The pad's box in the building's frame: `f` the facing, `a = (-f.z, f.x)` across, and the
 // pad's extent along each, `[least, greatest]`.
 #[derive(Clone, Copy)]
@@ -315,17 +324,19 @@ fn near_land(land: &[[i64; 2]], p: [i64; 2]) -> bool {
 }
 
 /// The sides of the yard `inputs` whose readings pass `test` ([`FRONT`] and the rest; with
-/// [`WHOLE`] every bit when the whole land's readings do), read on `surface`, and the number
-/// of lattice points read off the pad. 0 for a site without a box (no facing, pad or land).
-/// The module's cost.
+/// [`WHOLE`] every bit when the whole land's readings do), read on `surface`, the number
+/// of lattice points read off the pad, and how many of those were read without the query index
+/// ([`YardCounts::unindexed`]). 0 for a site without a box (no facing, pad or land).
+/// The module's cost; the tiles' moved pad points the scratch has to find itself are found once
+/// a tile for the resolve, not once a block ([`QueryScratch::hold_pad_walls`], `PARCEL-52`).
 pub(crate) fn resolve_yard(
     surface: &GradedSurface<'_>,
     inputs: &YardInputs,
     test: YardTest,
     scratch: &mut YardScratch,
-) -> (u8, usize) {
+) -> (u8, usize, usize) {
     let Some(pad) = PadBox::of(inputs) else {
-        return (0, 0);
+        return (0, 0, 0);
     };
     let support = f64::from(inputs.support_height_m);
     let (min, max) = inputs.land.iter().fold(
@@ -343,6 +354,8 @@ pub(crate) fn resolve_yard(
     } = scratch;
     let block = block.get_or_insert_with(Default::default);
     block.forget();
+    // The surface is held for the whole resolve: nothing its blocks read changes between them.
+    query.hold_pad_walls();
     masks.clear();
     masks.resize(width * rows, 0);
     heights.clear();
@@ -357,7 +370,7 @@ pub(crate) fn resolve_yard(
         }
     }
     let mut alive = EVERY;
-    let mut read = 0;
+    let (mut read, mut unindexed) = (0, 0);
     // Block rows of the lattice, each read block by block, then tested against the rows
     // before it: a slope reads a point's row and the one before, a bend two rows either side.
     let mut row = first[1];
@@ -380,7 +393,11 @@ pub(crate) fn resolve_yard(
                         read += 1;
                         match surface.roadbed.exposed_height_at(point.x, point.y) {
                             Some(top) => f64::from(top),
-                            None => surface.ground_at_lattice([ii, jj], block, query),
+                            None => {
+                                let ground = surface.ground_at_lattice([ii, jj], block, query);
+                                unindexed += usize::from(!block.indexed());
+                                ground
+                            }
                         }
                     };
                 }
@@ -394,7 +411,7 @@ pub(crate) fn resolve_yard(
         row = end;
     }
     let sides = if alive & WHOLE != 0 { EVERY } else { alive };
-    (sides, read)
+    (sides, read, unindexed)
 }
 
 // The tests of `alive` still passing after row `j`'s readings: for the level test each reading
@@ -564,10 +581,15 @@ pub(crate) struct YardCounts {
     pub(crate) changed: usize,
     /// Lattice points read off the pads.
     pub(crate) readings: usize,
+    /// Those of them read without the query index, by the gather reference's preparation of
+    /// each point alone: every one when no index is given, else those of the blocks the index
+    /// is not ready for. A load and a publication read none so (`PARCEL-51`).
+    pub(crate) unindexed: usize,
 }
 
-// One site's fresh yard: its index, what it laid, its surfaces and the points read.
-type FreshYard = (usize, SiteYard, Vec<BuildingSiteSurfaceClient>, usize);
+// One site's fresh yard: its index, what it laid, its surfaces and the points read, all and
+// without the index.
+type FreshYard = (usize, SiteYard, Vec<BuildingSiteSurfaceClient>, [usize; 2]);
 
 impl BuildingAllocator {
     /// What the yard of the site at `idx` is resolved from, when it has one: a building on a
@@ -607,12 +629,13 @@ impl BuildingAllocator {
             (indices.par_iter().zip(insets))
                 .map_init(YardScratch::default, |scratch, (&idx, insets)| {
                     let Some(mut inputs) = self.yard_inputs(idx) else {
-                        return (idx, SiteYard::default(), Vec::new(), 0);
+                        return (idx, SiteYard::default(), Vec::new(), [0; 2]);
                     };
                     inputs.insets = insets;
-                    let (sides, read) = resolve_yard(surface, &inputs, YardTest::Smooth, scratch);
+                    let (sides, read, unindexed) =
+                        resolve_yard(surface, &inputs, YardTest::Smooth, scratch);
                     let (yard, surfaces) = yard_surfaces(&inputs, sides);
-                    (idx, yard, surfaces, read)
+                    (idx, yard, surfaces, [read, unindexed])
                 })
                 .collect()
         })
@@ -657,8 +680,9 @@ impl BuildingAllocator {
             resolved: fresh.len(),
             ..Default::default()
         };
-        for (idx, yard, surfaces, read) in fresh {
+        for (idx, yard, surfaces, [read, unindexed]) in fresh {
             counts.readings += read;
+            counts.unindexed += unindexed;
             if self.holds_yard(idx, yard, &surfaces) {
                 continue;
             }
@@ -673,10 +697,11 @@ impl BuildingAllocator {
         }
         crate::debug_log!(
             "buildings",
-            "yards_resolved resolved={} changed={} readings={}",
+            "yards_resolved resolved={} changed={} readings={} unindexed={}",
             counts.resolved,
             counts.changed,
-            counts.readings
+            counts.readings,
+            counts.unindexed
         );
         counts
     }
