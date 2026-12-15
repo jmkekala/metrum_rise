@@ -1318,7 +1318,9 @@ fn industry_hour_record() {
         while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
             assert!(core.bulldoze_building(last), "building {last} bulldozes");
         }
-        core.prepare_cell_lots_internal();
+        // the removals free their built parcels at the book's next adoption (`docs/parcels.md`
+        // 19.2; the cell lots' plan before `PARCEL-12` round p12-P1-7)
+        core.adopt_pending_cell_lots();
         core.build_snapshot();
         let mut hours = Vec::new();
         for _ in 0..16 {

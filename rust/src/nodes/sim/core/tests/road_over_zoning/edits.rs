@@ -27,6 +27,11 @@ fn t_with_houses() -> (SimCore, u32) {
     t_on(street_with_houses())
 }
 
+// [`t_with_houses`] on parcels (`street_with_parcel_houses`, `PARCEL-12` round p12-P1-7).
+fn t_with_parcel_houses() -> (SimCore, u32) {
+    t_on(street_with_parcel_houses())
+}
+
 // The T on a street with houses, `street_with_houses`'s or another of its form.
 fn t_on((mut core, _): (SimCore, Vec<usize>)) -> (SimCore, u32) {
     assert_eq!(commit(&mut core, &SIDE), "");
@@ -282,19 +287,23 @@ fn plotted_land_refuses_each_in_place_edit() {
     };
     for edit in EDITS {
         for (kind, reason) in [("field", "field_overlap"), ("extraction", "extraction_area_overlap")] {
-            let (mut core, node) = t_with_houses();
+            let (mut core, node) = t_with_parcel_houses();
             let owner = core.allocator.buildings.len();
             match kind {
                 "field" => core.allocator.field_clearance_mut().set(owner, &polygon(edit)),
                 _ => core.allocator.extraction_clearance_mut().set(owner, &polygon(edit)),
             }
-            let state = (land_state(&core), graph_digest(&core));
+            let state = (parcel_land_state(&mut core), graph_digest(&core));
             assert!(!edit.apply(&mut core, node), "{edit:?} over a {kind}");
             let rejection = core.last_road_rejection.take();
             if !matches!(edit, Edit::Widen) {
                 assert_eq!(rejection.map(|r| r.reason).as_deref(), Some(reason), "{edit:?}");
             }
-            assert_eq!((land_state(&core), graph_digest(&core)), state, "{edit:?} over a {kind}");
+            assert_eq!(
+                (parcel_land_state(&mut core), graph_digest(&core)),
+                state,
+                "{edit:?} over a {kind}"
+            );
         }
     }
 }
@@ -708,7 +717,7 @@ fn a_bridge_brought_to_the_ground_takes_the_lots_under_it() {
 #[test]
 fn a_field_refuses_a_bridge_brought_to_the_ground() {
     use crate::simulation::network::types::EdgeClass;
-    let (mut core, houses) = street_with_houses();
+    let (mut core, houses) = street_with_parcel_houses();
     let x = core.allocator.buildings[houses[houses.len() / 2]].center_x;
     let bridge = bridge_over_houses(&mut core, x);
     let owner = core.allocator.buildings.len();
@@ -719,12 +728,12 @@ fn a_field_refuses_a_bridge_brought_to_the_ground() {
         Vector2::new(x - 1.0, -38.0),
     ];
     core.allocator.field_clearance_mut().set(owner, &field);
-    let state = (land_state(&core), graph_digest(&core));
+    let state = (parcel_land_state(&mut core), graph_digest(&core));
     core.set_edge_class_internal(bridge as i32, 0);
     assert_eq!(core.region_graph.edge(bridge).class, EdgeClass::Bridge);
     let reason = core.last_road_rejection.take().map(|r| r.reason);
     assert_eq!(reason.as_deref(), Some("field_overlap"));
-    assert_eq!((land_state(&core), graph_digest(&core)), state);
+    assert_eq!((parcel_land_state(&mut core), graph_digest(&core)), state);
 }
 
 // The Godot road edit demolition test's fixture (`godot/tests/road_edit_demolition_test.gd`,

@@ -26735,3 +26735,57 @@ tests of batch P1-5.
   the end, 13.5 m holding no house parcel). The undo goes through because the newest record is
   the house's zoning stroke, not the sidewalk edit (`PARCEL-58`, cause not the row's; on cells).
   The unstaged add is reached only by tests and bare-land fixtures (`PARCEL-59` closed; to Z1).
+
+**As built: round p12-P1-4 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 32 allocator
+tests of batch P1-4.
+
+- **Helpers.** `parcel_book` (`parcel_run`'s first step), `zone_stretch_in`, `free_land` and
+  `run_hourly_pass_on` reachable from the allocator's tests; there `zone_both_sides` (a Street
+  stroke on both sides of a +x test street), `give_structure_box` (the 6 m x 8 m box) and
+  `spawn_on_free_parcel` (`execute_single_demand_spawn_action` with the book).
+- **Ported, 21** (11 port, 1 split, 9 records switched to `CityLand::Parcels`): the two tick
+  tests, the two hash-order tests (the hash's land is the free parcel's key the spawn named and
+  its generation, as growth's `spawn_selection_key`), the immigration town (the home on a built
+  parcel, completed), the sidewalk rule (`SlotUnavailable` as on the lot), the spawn plan, the
+  shop's startup budget, both curved-yards tests (one straight hedge down the line two strips
+  share on the bend, no doubled module; on a straight street a neighbour moves no module), and the
+  land kind test's none, built and free. Values in `$ARTIFACTS/p12-p1-4/changed-values.tsv`.
+- **Already on parcels, 1**: `the_scan_reads_painted_blocks_only_and_cuts_nothing` (its
+  `zoning()` is `LandUse`'s).
+- **Duplicates for Z1, 2**: the rezone-grace splits of `lifecycle.rs` (grace and removal:
+  `a_repaint_under_a_building_starts_the_grace_of_a_lot`; the next generation:
+  `a_parcel_cleared_and_built_again_draws_with_the_next_generation`).
+- **Left for Z1, 8**: the despawn, downgrade and upgrade test and the action lookup benchmark
+  (subject: `execute_demand_building_actions` itself); the rezone maintenance benchmark (a bare
+  allocator's maintenance reads no book, so a built parcel's grace stands); the stale attachment
+  repair (a built parcel's attachment comes from its pose, 18.2); `every_kind_builds…` and the
+  three lot-against-parcel records (their parcel rows run on parcels; the lot rows go).
+- **The 30k records on parcels** (one release process, pinned, under load): 782 painted blocks
+  (630 on cells); free parcels: houses 26,036 (4,406), shops 13,168 (1,682), industry 5,673
+  (2,097). The placement record's cell-lot tap line has no cell lot to read.
+
+**As built: round p12-P1-7 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 25 field,
+road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), left 5, stopped 1.
+
+- **Helpers.** `street_with_parcel_houses` (one Street stroke grown by `grow`), with
+  `t_with_parcel_houses`, `street_on_parcels`; `parcel_land_state` (`left_behind`, the built
+  records, edges, undo depth) for `land_state`; `assert_references_consistent_on_parcels`;
+  `fields.rs`'s `parcel_land` and `zoned_at` (a stroke's free parcel for an authored one).
+- **Ported.** The `ZONE-09/10/11` refusals on houses on built parcels; none duplicates round
+  R1b's stroke test (these: an undo, in-place edits, a bridge brought down, placements, staged
+  and failed-node reads). Fields' splits: the cell caches' asserts became `parcel_land` equal
+  across the refused undo; an authored parcel's feasibility has its twin in
+  `explicit_sites_fields_and_extraction_areas_are_taken_land`. The global pool's town zones by
+  Street strokes. Values: `$ARTIFACTS/p12-p1-7/changed-values.tsv` (5 rows).
+- **Left, 5.** `a_fields_release_follows_its_marks` (cell rows; Z1); the depth guide
+  (`zoning_depth_m` reads `CELL_DEPTH` rows; Z2); `cell_town_yards_record`; the graded-curve
+  commit (only the lot plan's test hook); the undo scaling record (waits on the stop).
+- **Stopped, 1.** `demolition_undo_rechecks_authored_parcels_inside_the_removed_field`: the
+  stroke's own undo record comes first; with it dropped the farm's undo runs (expected refused)
+  and its lot and field take the free parcel, inside the field and on the old lot alike.
+- **Records on parcels** (release, run lock, under load; cells or the round's own in brackets).
+  Grid alignment: 6,656 m, 140 patches, 7,832 tiles (5,888, 106, 5,824). Drawing: 144 chunks
+  (113), outline points 559,760 and 317,016 (446,025; 356,469). Vegetation: 782 blocks, plants
+  26,743 unpainted and 22,717 painted (7,264; 1,128, an older city).
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
+  skipped; clippy adds no warning in the touched files.

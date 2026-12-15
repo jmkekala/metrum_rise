@@ -6,14 +6,20 @@ use super::super::placement::stable_parcel_selection_hash;
 use super::support::*;
 use super::*;
 
-fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u16, u64) {
-    register_test_asset(&mut allocator, "base", "b.com.shop", ZoneClass::Commercial);
+// The pioneer house of the startup demand on parcels (`PARCEL-12`, round p12-P1-4): houses on
+// both sides of the street's first 45 m and shops past 55 m, zoned with Street strokes; the hour's
+// plan on the book, its spawns placed as the game places a queued spawn on parcels. Returns the
+// house's asset, its zone profile, and the free parcel's key and generation its spawn named: the
+// selection hash's land on parcels (growth's `spawn_selection_key` over the key the scan reads).
+fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u16, u64, u32) {
+    use crate::simulation::economy::demand::DemandSystem;
+    use crate::simulation::economy::demand::tests::{parcel_book, run_hourly_pass_on};
+    let shop = register_test_asset(&mut allocator, "base", "b.com.shop", ZoneClass::Commercial);
+    give_structure_box(&mut allocator, &shop);
 
     let map_cfg = WorldConfig::default();
     let mut zoning = ZoningSystem::new(&map_cfg);
-    let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
-    let mut logistics = ShipmentSystem::new();
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
 
@@ -27,24 +33,9 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
-    paint_zone_rect(
-        &mut zoning,
-        &graph,
-        -50.0,
-        -50.0,
-        45.0,
-        50.0,
-        ZoneType::Residential,
-    );
-    paint_zone_rect(
-        &mut zoning,
-        &graph,
-        55.0,
-        -50.0,
-        150.0,
-        50.0,
-        ZoneType::Commercial,
-    );
+    let mut book = parcel_book(&graph);
+    zone_both_sides(&mut book, 0.0, 45.0, ZoneType::Residential);
+    zone_both_sides(&mut book, 55.0, 100.0, ZoneType::Commercial);
 
     // Funded construction supplies the housing need. An empty shop cannot promise
     // wages from the spending of households which have not arrived yet.
@@ -68,26 +59,41 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
     allocator.buildings.push(factory);
     allocator.rebuild_zone_index();
 
-    execute_startup_demand_building_pass(
-        &mut allocator,
-        &mut zoning,
-        &mut agents,
-        &mut households,
-        &mut logistics,
-        &mut network,
-        &graph,
-    );
-
-    let residential = allocator
-        .buildings
-        .into_iter()
-        .find(|building| building.zone_type == ZoneType::Residential)
-        .expect("pioneer demand should place a residential building");
-    let profile = zoning
-        .parcel_by_raw_id(residential.parcel_id.raw())
-        .expect("spawned parcel")
-        .zone_profile_runtime_id();
-    (residential.asset_id, profile, residential.parcel_id.raw())
+    let mut demand = DemandSystem::new();
+    for _ in 0..24 {
+        run_hourly_pass_on(
+            &mut demand,
+            &allocator,
+            &mut households,
+            (&graph, &zoning, &book),
+            1_000.0,
+        );
+        for action in demand.building_actions.residential.spawns.clone() {
+            let LandKind::Free(key) = action.parcel_id.kind() else {
+                panic!("a spawn on parcels names a free parcel: {action:?}");
+            };
+            if let Ok(index) = spawn_on_free_parcel(
+                &mut allocator,
+                &mut book,
+                &mut zoning,
+                &mut network,
+                &graph,
+                ZoneType::Residential,
+                action.parcel_id,
+                &action.asset_id,
+            ) {
+                let house = &allocator.buildings[index];
+                assert_eq!(house.asset_id, action.asset_id);
+                return (
+                    house.asset_id.clone(),
+                    house.zone_profile_runtime_id,
+                    key,
+                    house.build_generation,
+                );
+            }
+        }
+    }
+    panic!("pioneer demand should place a residential building");
 }
 
 #[test]
@@ -107,10 +113,13 @@ fn test_startup_demand_residential_family_selection_uses_parcel_hash_order() {
         ZoneClass::Residential,
         Some("family_b"),
     );
-    let (selected_asset, profile_runtime_id, parcel_id) = startup_residential_selection(allocator);
+    give_structure_box(&mut allocator, &family_a_id);
+    give_structure_box(&mut allocator, &family_b_id);
+    let (selected_asset, profile_runtime_id, parcel_id, generation) =
+        startup_residential_selection(allocator);
     let expected_asset_id =
-        if stable_parcel_selection_hash(profile_runtime_id, parcel_id, 0, "family_a")
-            <= stable_parcel_selection_hash(profile_runtime_id, parcel_id, 0, "family_b")
+        if stable_parcel_selection_hash(profile_runtime_id, parcel_id, generation, "family_a")
+            <= stable_parcel_selection_hash(profile_runtime_id, parcel_id, generation, "family_b")
         {
             family_a_id
         } else {
@@ -137,10 +146,13 @@ fn test_startup_demand_residential_variant_selection_uses_parcel_hash_order() {
         ZoneClass::Residential,
         Some("shared_family"),
     );
-    let (selected_asset, profile_runtime_id, parcel_id) = startup_residential_selection(allocator);
+    give_structure_box(&mut allocator, &variant_a_id);
+    give_structure_box(&mut allocator, &variant_b_id);
+    let (selected_asset, profile_runtime_id, parcel_id, generation) =
+        startup_residential_selection(allocator);
     let expected_asset_id =
-        if stable_parcel_selection_hash(profile_runtime_id, parcel_id, 0, &variant_a_id)
-            <= stable_parcel_selection_hash(profile_runtime_id, parcel_id, 0, &variant_b_id)
+        if stable_parcel_selection_hash(profile_runtime_id, parcel_id, generation, &variant_a_id)
+            <= stable_parcel_selection_hash(profile_runtime_id, parcel_id, generation, &variant_b_id)
         {
             variant_a_id
         } else {

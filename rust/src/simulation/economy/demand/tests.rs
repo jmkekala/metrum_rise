@@ -547,11 +547,8 @@ fn zoning_run(graph: &RegionGraph, zone_type: ZoneType) -> ZoningSystem {
 // `zoning_run` zones, the whole 50 m street (its 30 m run cuts one parcel where the cells made
 // two lots; the whole side cuts two for houses and shops, one for industry), and a zoning
 // system that holds only the profiles. The planner reads the book where it takes `parcels`.
-fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
-    let mut roadbed = RoadbedSystem::new(512.0);
-    roadbed.compile_dirty(graph);
-    let world = WorldFrame::of_world(&WorldConfig::default());
-    let mut book = ParcelBook::from_roads(world, graph, &roadbed);
+pub(crate) fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
+    let mut book = parcel_book(graph);
     zone_stretch_in(&mut book, [0, -20_000], [50_000, -20_000], zone_type);
     assert!(!free_land(&book, zone_type).is_empty(), "the stroke cuts free parcels");
     (empty_zoning(), book)
@@ -560,10 +557,20 @@ fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, Parcel
 // `parcel_run` with both sides of the 50 m street zoned (round p12-P1-2b): one side holds one
 // parcel wide enough for the six-household test house (need 25,500 mm, rule 21.3), both sides
 // hold two (28,165 mm and 27,227 mm), and two for the default shop; industry cuts one a side.
-fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
+pub(crate) fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
     let (zoning, mut book) = parcel_run(graph, zone_type);
     zone_stretch_in(&mut book, [0, 20_000], [50_000, 20_000], zone_type);
     (zoning, book)
+}
+
+// The parcel book of `graph`'s roads, unpainted, made as a load makes it: `parcel_run`'s first
+// step, for tests that write their own strokes (`zone_stretch_in`; the allocator's, round
+// p12-P1-4).
+pub(crate) fn parcel_book(graph: &RegionGraph) -> ParcelBook {
+    let mut roadbed = RoadbedSystem::new(512.0);
+    roadbed.compile_dirty(graph);
+    let world = WorldFrame::of_world(&WorldConfig::default());
+    ParcelBook::from_roads(world, graph, &roadbed)
 }
 
 // The Street stroke from `from` to `to` (world millimetres) with `zone_type`'s low land use,
@@ -571,7 +578,7 @@ fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSys
 // land: the curb of the open street side nearest `from` within the apron's reach, between the
 // places of the two points along it, in the side's own direction. The test roads are straight,
 // so the places are the points' projections on that curb edge's line.
-fn zone_stretch_in(book: &mut ParcelBook, from: Point, to: Point, zone_type: ZoneType) {
+pub(crate) fn zone_stretch_in(book: &mut ParcelBook, from: Point, to: Point, zone_type: ZoneType) {
     let land_use = low_land_use(zone_type);
     let store = book.store();
     let (street, _) = (store.open_street_near(from, APRON_DEPTH_MM, &mut Vec::new()))
@@ -591,7 +598,7 @@ fn zone_stretch_in(book: &mut ParcelBook, from: Point, to: Point, zone_type: Zon
 
 // The land ids of `book`'s free parcels zoned with `zone_type`'s low land use, by block and
 // then the cut's order.
-fn free_land(book: &ParcelBook, zone_type: ZoneType) -> Vec<LandId> {
+pub(crate) fn free_land(book: &ParcelBook, zone_type: ZoneType) -> Vec<LandId> {
     let land_use = low_land_use(zone_type);
     (book.painted_blocks())
         .flat_map(|(_, block)| block.keys.iter().copied())
@@ -601,7 +608,7 @@ fn free_land(book: &ParcelBook, zone_type: ZoneType) -> Vec<LandId> {
 }
 
 // The low-density land use of a zone type, as the test assets declare `density: low`.
-fn low_land_use(zone_type: ZoneType) -> LandUse {
+pub(crate) fn low_land_use(zone_type: ZoneType) -> LandUse {
     match zone_type {
         ZoneType::Residential => LandUse::ResidentialLow,
         ZoneType::Commercial => LandUse::CommercialLow,
@@ -611,7 +618,7 @@ fn low_land_use(zone_type: ZoneType) -> LandUse {
 }
 
 // `DemandSystem::run_hourly_pass` with the parcel book `parcels` where the planner reads parcels.
-fn run_hourly_pass_on(
+pub(crate) fn run_hourly_pass_on(
     demand: &mut DemandSystem,
     allocator: &BuildingAllocator,
     households: &mut HouseholdSystem,

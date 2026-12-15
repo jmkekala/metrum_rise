@@ -12,7 +12,9 @@
 //! taken.
 
 use super::fields::farm_fixture;
-use super::road_pockets::buildings::{grow_on_cells as grow, register_frozen_houses, register_houses};
+use super::road_pockets::buildings::{
+    grow as grow_on_parcels, grow_on_cells as grow, register_frozen_houses, register_houses,
+};
 use super::road_terrain_plan::commit_ready;
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
@@ -120,8 +122,47 @@ fn street_with_houses_on(shape: impl Fn(&mut SimCore)) -> (SimCore, Vec<usize>) 
     (core, houses)
 }
 
+// [`street_with_houses`] on parcels (`PARCEL-12` round p12-P1-7): the south side zoned from
+// x -60 to 60 by one Street stroke and filled by growth (`grow_on_parcels`), each house on a
+// built parcel, a family of two in each.
+fn street_with_parcel_houses() -> (SimCore, Vec<usize>) {
+    let (mut core, street) = street_on(|_| {});
+    let houses = houses_grown(&mut core, street, grow_on_parcels);
+    (core, houses)
+}
+
+// What a refused edit must leave as it was on parcels: `land_state`'s parts with the book in
+// place of the cells and the old parcel store (round G1b's whole-building comparison: the
+// buildings, agents, households, sites, entrances and the book's built parcels, taken land and
+// free parcels), the built parcels' records, the graph's edges and the undo history.
+fn parcel_land_state(core: &mut SimCore) -> Vec<String> {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
+    let whole = format!("{:?}", left_behind(core));
+    let built: Vec<_> = (core.parcels.built().iter())
+        .map(|(id, record)| (id, record.clone()))
+        .collect();
+    vec![
+        whole,
+        format!("{built:?}"),
+        format!(
+            "edges {} undo {}",
+            core.region_graph.edge_count(),
+            core.undo_stack.len()
+        ),
+    ]
+}
+
 // Houses grown on the south curb of `street` from x -60 to 60, a family of two in each.
 fn houses_along(core: &mut SimCore, street: usize) -> Vec<usize> {
+    houses_grown(core, street, grow)
+}
+
+// [`houses_along`] grown by `grow` (the cells' or the parcels').
+fn houses_grown(
+    core: &mut SimCore,
+    street: usize,
+    grow: fn(&mut SimCore, usize, f32, [f32; 2]) -> Vec<usize>,
+) -> Vec<usize> {
     let houses = grow(core, street, -1.0, [-60.0, 60.0]);
     assert!(houses.len() >= 4, "houses along the street: {houses:?}");
     for &house in &houses {
@@ -267,6 +308,30 @@ fn assert_references_consistent(core: &SimCore) {
             assert_eq!(buildings[index].parcel_id, LandId::from(parcel.id()));
         }
     }
+    assert_homes_consistent(core);
+}
+
+// [`assert_references_consistent`] on parcels (`PARCEL-12` round p12-P1-7): every building on a
+// built parcel has its record in the book, the book equals cuts from nothing on the live roads,
+// and every household and agent names a standing house or none.
+fn assert_references_consistent_on_parcels(core: &mut SimCore, what: &str) {
+    use crate::simulation::buildings::allocator::LandKind;
+    core.adopt_pending_cell_lots();
+    for (index, building) in core.allocator.buildings.iter().enumerate() {
+        if let LandKind::Built(id) = building.parcel_id.kind() {
+            assert!(
+                core.parcels.built().get(id).is_some(),
+                "{what}: building {index} on its built parcel {id}"
+            );
+        }
+    }
+    crate::simulation::parcels::book::tests::check(core, what);
+    assert_homes_consistent(core);
+}
+
+// Every household and agent names a standing house or none.
+fn assert_homes_consistent(core: &SimCore) {
+    let buildings = &core.allocator.buildings;
     let homes = &core.agents.agents.home_building;
     for (agent, &home) in homes.iter().enumerate() {
         assert!(
@@ -604,31 +669,35 @@ fn undo_of_a_split_returns_its_houses_to_the_restored_street() {
 
 // Decision D5: while a plotted reservation (here a field) holds land an erased cell would take
 // back, the road's undo is refused whole and changes nothing; once the land is free, it runs.
+// On parcels (`PARCEL-12` round p12-P1-7): the land the undo gives back is a taken house's
+// built parcel; the field lies on its lot.
 #[test]
 fn undo_is_refused_while_a_field_holds_restored_land() {
-    let (mut core, _) = street_with_houses();
-    let painted_before = painted(&core);
+    use crate::simulation::buildings::allocator::LandKind;
+    let (mut core, houses) = street_with_parcel_houses();
+    let lots: Vec<(u64, [Vector2; 4])> = (houses.iter())
+        .map(|&house| {
+            let LandKind::Built(id) = core.allocator.buildings[house].parcel_id.kind() else {
+                panic!("house {house} stands on a built parcel");
+            };
+            (id, core.allocator.building_sites[house].lot_footprint_world)
+        })
+        .collect();
     let undo_depth = core.undo_stack.len();
     assert_eq!(commit(&mut core, &SIDE), "");
     core.adopt_pending_cell_lots();
-    let erased = painted_before
-        .iter()
-        .find(|(key, _)| core.zoning.cells.profile(*key).is_none_or(|p| p == 0))
-        .map(|&(key, _)| key)
-        .expect("the stroke erased paint");
-    let frame = core.zoning.cells.frame(erased.grid).unwrap();
-    let field = frame
-        .corners(erased.x, erased.y)
-        .map(|p| Vector2::new(p.x as f32, p.y as f32));
+    let field = (lots.iter())
+        .find(|(id, _)| core.parcels.built().get(*id).is_none())
+        .map(|&(_, lot)| lot)
+        .expect("the stroke took a house");
     let owner = core.allocator.buildings.len();
     core.allocator.field_clearance_mut().set(owner, &field);
-    let state = land_state(&core);
+    let state = parcel_land_state(&mut core);
     assert!(!core.undo_action_internal(), "the undo is refused");
-    assert_eq!(land_state(&core), state, "a refused undo changes nothing");
+    assert_eq!(parcel_land_state(&mut core), state, "a refused undo changes nothing");
     assert_eq!(core.undo_stack.len(), undo_depth + 1, "the record stays");
     core.allocator.field_clearance_mut().set(owner, &[]);
     assert!(core.undo_action_internal());
-    assert_eq!(painted(&core), painted_before);
 }
 
 // Rule 2 (decision D4): a stroke over a placed building's lot is refused before anything is
@@ -638,13 +707,16 @@ fn a_road_over_a_plotted_building_is_refused_and_changes_nothing() {
     let (mut core, farm, _) = farm_fixture();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
-    let state = land_state(&core);
+    // the fixture's road reaches the book at a publication
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let state = parcel_land_state(&mut core);
     let lot = core.allocator.building_sites[farm].lot_footprint_world;
     let x = (lot[0].x + lot[2].x) * 0.5;
     let stroke = [Vector3::new(x, 0.0, 80.0), Vector3::new(x, 0.0, 0.0)];
     assert_eq!(commit(&mut core, &stroke), "plotted_building_overlap");
     assert!(!core.transit_network.road_edit_is_staged());
-    assert_eq!(land_state(&core), state);
+    assert_eq!(parcel_land_state(&mut core), state);
     assert!(core.transit_network.roadbed.failed_nodes().is_empty());
 }
 
@@ -661,13 +733,16 @@ fn an_extraction_area_refuses_the_road() {
         Vector2::new(140.0, 70.0),
     ];
     core.allocator.extraction_clearance_mut().set(farm, &area);
-    let state = land_state(&core);
+    // the fixture's road reaches the book at a publication
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let state = parcel_land_state(&mut core);
     let stroke = [
         Vector3::new(160.0, 0.0, 90.0),
         Vector3::new(160.0, 0.0, 0.0),
     ];
     assert_eq!(commit(&mut core, &stroke), "extraction_area_overlap");
-    assert_eq!(land_state(&core), state);
+    assert_eq!(parcel_land_state(&mut core), state);
     core.allocator.extraction_clearance_mut().clear();
     assert_eq!(
         commit(&mut core, &stroke),
@@ -1052,7 +1127,7 @@ fn a_bridge_deck_covers_no_cell() {
 // Decision D2: a bridge's deck over a farm field is no field overlap.
 #[test]
 fn a_bridge_deck_over_a_field_is_no_field_overlap() {
-    let (mut core, _) = street_with_houses();
+    let (mut core, _) = street_with_parcel_houses();
     let owner = core.allocator.buildings.len();
     let field = [
         Vector2::new(80.0, -60.0),
