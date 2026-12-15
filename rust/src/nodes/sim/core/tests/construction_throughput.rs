@@ -4,7 +4,6 @@
 
 use super::*;
 use std::time::Instant;
-use crate::simulation::buildings::allocator::LandId;
 
 fn fixture(districts: usize) -> (SimCore, Vec<DemandSpawnAction>) {
     let mut core = test_core();
@@ -29,70 +28,48 @@ fn fixture(districts: usize) -> (SimCore, Vec<DemandSpawnAction>) {
         .rebuild(&mut core.region_graph);
     core.transit_network
         .rebuild_cch_and_check(&core.region_graph);
-    let home = register_test_asset(
+    let home = register_parcel_test_asset(
         &mut core.allocator,
         "throughput_home",
         ZoneType::Residential,
     );
-    let factory = register_test_asset(
+    let factory = register_parcel_test_asset(
         &mut core.allocator,
         "throughput_factory",
         ZoneType::Industrial,
     );
+    // Each district's Street strokes on both sides of its street (`PARCEL-12` round p12-P1-3,
+    // as `construction_execution_fixture`); its new free parcels that give the asset a plot are
+    // the free land before and after them told apart, the first two factories of each kept.
+    let mut homes = Vec::new();
+    let mut factories = Vec::new();
     for district in 0..districts {
         let x = (district % 32) as f32 * 256.0;
-        let z = (district / 32) as f32 * 64.0 - 20.0;
-        for (zone, start, end) in [
-            (ZoneType::Residential, 10.0, 90.0),
-            (ZoneType::Industrial, 110.0, 170.0),
+        let z = (district / 32) as f32 * 64.0;
+        for (zone, asset, start, end, keep) in [
+            (ZoneType::Residential, &home, 10.0, 90.0, usize::MAX),
+            (ZoneType::Industrial, &factory, 110.0, 170.0, 2),
         ] {
-            let profile = core
-                .zoning
-                .profiles
-                .default_runtime_id_for_zone_type(zone)
-                .unwrap();
-            core.zoning
-                .place_parcel_run_at(
-                    start + x,
-                    z,
-                    end + x,
-                    z,
-                    profile,
-                    20.0,
-                    30.0,
-                    0.0,
-                    &core.region_graph,
-                )
-                .unwrap();
+            let before: HashSet<LandId> = test_free_land(&core, zone, asset).into_iter().collect();
+            for side in [-20.0, 20.0] {
+                place_test_parcel_run_at(&mut core, zone, start + x, end + x, z + side);
+            }
+            let new = (test_free_land(&core, zone, asset).into_iter())
+                .filter(|id| !before.contains(id))
+                .take(keep)
+                .map(|parcel_id| DemandSpawnAction {
+                    parcel_id,
+                    asset_id: asset.clone(),
+                });
+            if zone == ZoneType::Residential {
+                homes.extend(new);
+            } else {
+                factories.extend(new);
+            }
         }
     }
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
-    let mut homes = Vec::new();
-    let mut factories = Vec::new();
-    let mut per_district = vec![0; districts];
-    for parcel in core.zoning.parcels() {
-        let zone = core
-            .zoning
-            .profiles
-            .profile_by_runtime_id(parcel.zone_profile_runtime_id())
-            .unwrap()
-            .zone_type;
-        let (actions, asset) = if zone == ZoneType::Residential {
-            (&mut homes, &home)
-        } else {
-            let count = &mut per_district[parcel.edge_idx()];
-            if *count == 2 {
-                continue;
-            }
-            *count += 1;
-            (&mut factories, &factory)
-        };
-        actions.push(DemandSpawnAction {
-            parcel_id: LandId::from(parcel.id()),
-            asset_id: asset.clone(),
-        });
-    }
     assert_eq!(factories.len(), districts * 2);
     for action in &homes {
         let before = core.allocator.buildings.len();
