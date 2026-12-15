@@ -26819,3 +26819,56 @@ session of the same boot after the drift calibration passed (+1.8 % mean).
 - The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
   `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
 - The book's record owed by round p12-P1-3, quiet this time: `PARCEL-61`.
+
+**As built: round p12-P1-6 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 24 tests of batch
+P1-6 (benchmark city, scenario cases, saves). Ported 8 (1 split), already on parcels 9, left 3,
+stopped 3 (2 on their premise, 1 on decision 1).
+
+- **Ported.** The bands' parcel half (each side of a band holds its land use to its depth); the
+  construction site respawned on the free parcel its bulldoze released; the stale vacancy wait
+  reads `ParcelBook::is_current`; the authored hedge's key a built parcel's land; the stale-index
+  readers gain the parcel outlines' chunk and the zoning tool's hover; the authoritative save on a
+  built parcel and a free one (`sqlite_round_trip_preserves_authoritative_state`); the housing
+  probe by Street strokes (compiled, not run); the two 30k records. Values:
+  `$ARTIFACTS/p12-p1-6/changed-values.tsv`.
+- **Already on parcels, 9.** The runner's seven but the preview locality (land by
+  `METRUM_PERF_LAND`; cells named only in measured subjects: phase `lots`, the frame's cell chunks,
+  a diagnostic line), the save ids' road edits (round P46), the 100 ha farm, the site record's
+  parcel rows (its `cell_town` row goes at Z1).
+- **Left, 3.** The parking digest (`PARCEL-47`: on parcels one row house rejects six anchors); the
+  road grade test's frontage half (duplicate of `built_parcels_releases_counter_and_slots_round_trip`,
+  Z3); the legacy quarantine (class Delete at Z3: a bad built parcel refuses the load, 19.3, S1-4).
+- **Stopped, 3.** `benchmark_preview_locality`: its fixture is the cells' commit-locality city and
+  its rows print cells and lots; a port changes what they say (decision 1). The 100 ha mine: one
+  street houses 145 adults on parcels (56 on cells) against the break-even near 128. The scarce
+  labour test: 16 new industrial parcels (32 lots), 40 prospective workers against 64 jobs (65 of
+  128 on cells), but 102 workers supplied over 270 days against the bound of 64.
+- **Found.** The contract's `perf_contract_phase` plans and executes with no book: `PARCEL-62`.
+- **Records** (release, run lock, under load). Save: 744 zoned blocks, 9,740 built, 10,108
+  buildings; save 834 ms, writer 5.8 ms, file 153 MB (parcel tables 1.8 MB); load 4,688 ms, cut
+  375 ms (S1-7 on cells: 523 ms, 84 MB, 2,142 ms). The block fill writes nothing on a fully zoned
+  city. Kerb cuts: 16 of 7,337 driveways in a junction (cells: 255 of 22,037).
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
+  skipped; clippy adds no warning in the touched files.
+
+**As built: round p12-P1-8 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 8 site tests
+of batch P1-8. Ported 1, already on parcels 1, left for ZA 4, left with F3's hillside tests 1,
+stopped 1.
+
+- **Ported.** `door_walkers_walk_the_way_they_are_quoted` on `scene::build` (the cells' scene
+  builder went with it): the recipe's plot gives the setback factory a 23.85 m door way, walked
+  as quoted; its lower bound 30 m became 20 m (`$ARTIFACTS/p12-p1-8/changed-values.tsv`).
+  `hillside_walls_draw_an_exact_edge` already built its rows and blocks on parcels (round p12-F3).
+- **Left for ZA, 4** (authored site of a spawned asset). The two reload tests of `walked_ways.rs`
+  and `yard_walks.rs`: the recipe makes the plot from the building, not from `site_surfaces`, so
+  a reload without the authored paving leaves the plot's way (23.85 m) and yard places standing;
+  no manifest edit takes the way from under the walker. `setback_versions_build_on_the_hillside`
+  and the ignored `setback_cap_matrix` (its helper): on parcels the 3, 5 and 10 m versions take
+  one plot (a 6.0 m drive, a 4.5 m walk, 4 bays, not round L2's 6), so no version's own setback
+  is measured. The same class as round p12-P1-1's nine, with these missing products.
+- **Left with F3's hillside tests.** `a_moved_band_re_solves_its_lot_as_a_fresh_solve`: on
+  parcels A's parcel reaches 65.5 m, street B lies at 131 m and B's barber stays offered beside
+  A's (pads about 66 m apart), the premise of `back_to_back_blocks_build_on_four_percent_and_not_on_ten`.
+- **Stopped, 1.** `trucks_and_cars_turn_out_left_and_right_continuously`: the trucks pass on
+  parcels; both fixture commuters leave their houses (one bay each) walking (`MODE_WALK`, the
+  sidewalk lane), so no car is drawn at its lane point. Left on the cell path.

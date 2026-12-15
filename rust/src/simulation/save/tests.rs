@@ -528,9 +528,44 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         .profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .expect("residential runtime id");
-    zoning
-        .restore_parcel_from_attachment(1, edge_id, 1, 0.5, 39.0, 40.0, residential_profile, &graph)
-        .expect("save test parcel");
+    // The land on parcels (`PARCEL-12` round p12-P1-6): a Street stroke zones the street's north
+    // side; building 0 stands on its first free parcel, built with a rectangle, and the pending
+    // spawn names the free parcel the cut leaves beside it.
+    let mut parcels = {
+        let mut road_surface = crate::simulation::network::roadbed::RoadbedSystem::new(512.0);
+        road_surface.compile_dirty(&graph);
+        ParcelBook::from_roads(WorldFrame::of_world(&config), &graph, &road_surface)
+    };
+    crate::simulation::economy::demand::tests::zone_stretch_in(
+        &mut parcels,
+        [-20_000, 10_000],
+        [20_000, 10_000],
+        ZoneType::Residential,
+    );
+    let land = crate::simulation::economy::demand::tests::free_land(&parcels, ZoneType::Residential);
+    let free_key = |land: LandId| match land.kind() {
+        crate::simulation::buildings::allocator::LandKind::Free(key) => key,
+        other => panic!("free land: {other:?}"),
+    };
+    let built_parcel = {
+        let free = parcels.free_parcel(free_key(land[0])).expect("a free parcel");
+        let (block, polygon) = (free.block, free.parcel.polygon.clone());
+        let record = crate::simulation::parcels::book::BuiltRecord {
+            polygon: parcels.to_world(block, &polygon).expect("its block"),
+            land_use: crate::simulation::parcels::land_use::LandUse::ResidentialLow,
+            build_generation: 0,
+        };
+        let site = crate::simulation::parcels::place::SavedSite {
+            block_origin: [0, 0],
+            anchor: [0, 10_000],
+            dir: [1, 0],
+            along: -15_000,
+            across: 30_000,
+        };
+        parcels.add_built_site(record, site)
+    };
+    let spawn_land =
+        crate::simulation::economy::demand::tests::free_land(&parcels, ZoneType::Residential)[0];
     let mut pollution = PollutionSystem::new(&config);
     pollution.grid.data[0] = 3.0;
     pollution.back.data[1] = 4.0;
@@ -562,6 +597,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         residential_profile,
         residential_asset,
     ));
+    allocator.buildings[0].parcel_id = LandId::built(built_parcel);
     allocator
         .recompute_derived_transforms(&graph, &zoning)
         .expect("transforms");
@@ -949,7 +985,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         due_minute: 1234,
         zone_type: ZoneType::Residential,
         action: DemandSpawnAction {
-            parcel_id: LandId::from_raw(42),
+            parcel_id: spawn_land,
             asset_id: "building.residential.save_test".to_owned(),
         },
         planned_day_index: 2,
@@ -1027,7 +1063,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 resource_deposits: &resource_deposits,
                 graph: &graph,
                 zoning: &zoning,
-                parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
+                parcels: &parcels,
                 pollution: &pollution,
                 noise: &noise,
                 demand: &demand,
@@ -1466,7 +1502,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let loaded_pending = &loaded.pending_demand_spawns[0];
     assert_eq!(loaded_pending.due_minute, 1234);
     assert_eq!(loaded_pending.zone_type, ZoneType::Residential);
-    assert_eq!(loaded_pending.action.parcel_id, LandId::from_raw(42));
+    assert_eq!(loaded_pending.action.parcel_id, spawn_land);
     assert_eq!(
         loaded_pending.action.asset_id,
         "building.residential.save_test"
@@ -1490,11 +1526,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         VehicleFrontageAccess::BothSides
     );
     assert_eq!(
-        loaded
-            .zoning
-            .profiles
-            .zone_type_for_runtime_id(loaded.zoning.parcels()[0].zone_profile_runtime_id()),
-        ZoneType::Residential
+        loaded.parcels.built().get(built_parcel).map(|built| built.land_use.zoning().0),
+        Some(ZoneType::Residential)
     );
     assert_eq!(loaded.allocator.buildings.len(), 2);
     let explicit = &loaded.allocator.buildings[1];

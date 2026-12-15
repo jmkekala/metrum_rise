@@ -152,16 +152,6 @@ pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome
     build_with(spec, base, entries, place_station)
 }
 
-/// [`build`] with each lot on a cell lot (`street_scene::place_kind_on_cell_lot`): the scene
-/// tests of an authored site of a spawned asset, until rounds P1 and ZA.
-#[cfg(test)]
-pub(super) fn build_on_cell_lots(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome<Built> {
-    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
-    build_with(spec, base, entries, |core, asset, edge, along, side, out| {
-        (None, place_kind_on_cell_lot(core, asset, edge, along, side, out))
-    })
-}
-
 fn build_with(spec: &SceneSpec, base: &Path, entries: &[Entry], place: PlaceAt) -> Outcome<Built> {
     if let Some(save) = &spec.save {
         let path = resolve(base, save);
