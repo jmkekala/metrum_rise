@@ -12,7 +12,7 @@
 //! taken.
 
 use super::fields::farm_fixture;
-use super::road_pockets::buildings::{grow, register_frozen_houses, register_houses};
+use super::road_pockets::buildings::{grow_on_cells as grow, register_frozen_houses, register_houses};
 use super::road_terrain_plan::commit_ready;
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;

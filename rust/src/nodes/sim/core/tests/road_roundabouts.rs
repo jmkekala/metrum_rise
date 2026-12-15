@@ -477,10 +477,12 @@ fn a_trimmed_arms_dependents_move_and_return() {
         .find_node_within(Vector3::new(150.0, 0.0, 0.0), 1.0)
         .map(|end| live_arms(&core, end)[0])
         .unwrap();
-    let (_, parcel) = house_fronting(&mut core, arm, (20.0, -12.0));
+    // 40 m out (20 m on a lot): no street side's stroke starts within the crossing's corner.
+    let (_, parcel) = house_fronting(&mut core, arm, (40.0, -12.0));
     let buildings = core.allocator.buildings.len();
     assert_eq!(ring_edit(&mut core, junction(node, 60.0)), "");
-    assert!(core.zoning.parcel_by_raw_id(parcel).is_none(), "the lot is taken");
+    core.adopt_pending_cell_lots();
+    assert!(core.parcels.built().get(parcel).is_none(), "the built parcel is taken");
     assert_eq!(core.allocator.buildings.len(), buildings - 1, "its house is demolished");
 }
 

@@ -3843,24 +3843,37 @@ mod tests {
             roundabout: None,
         });
         core.region_graph.rebuild_adjacency_list();
-        let residential = core
-            .zoning
-            .profiles
-            .default_runtime_id_for_zone_type(ZoneType::Residential)
-            .unwrap();
-        core.zoning
-            .place_or_rezone_default_parcel_at(0.0, -20.0, residential, &core.region_graph)
-            .expect("parcel");
-        core.zoning
-            .place_or_rezone_default_parcel_at(0.0, 20.0, residential, &core.region_graph)
-            .expect("second parcel");
-        let original_parcel_ids = core
-            .zoning
-            .parcels()
-            .iter()
-            .map(|parcel| parcel.id())
-            .collect::<Vec<_>>();
-        assert_eq!(original_parcel_ids.len(), 2);
+        // Free parcels on both sides (`PARCEL-12` round p12-P1-5, where two empty lots stood):
+        // the road is laid straight into the graph, so the book is made from the roads first, as
+        // a load makes it, then each side zoned by a Street stroke.
+        {
+            use crate::simulation::parcels::blocks::WorldFrame;
+            use crate::simulation::parcels::book::ParcelBook;
+            use crate::simulation::parcels::frontage::LineValue;
+            use crate::simulation::parcels::land_use::LandUse;
+            use crate::simulation::zoning::profiles::ZoneDensity;
+            core.transit_network.roadbed.compile_dirty(&core.region_graph);
+            let world = WorldFrame::of_world(&core.config);
+            core.parcels =
+                ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
+            let land_use = LandUse::of_zoning(ZoneType::Residential, ZoneDensity::Low).unwrap();
+            for z in [-12_000, 12_000] {
+                let written =
+                    core.zone_stretch([-50_000, z], [50_000, z], LineValue::Land(land_use));
+                assert!(matches!(written, Some(Ok(n)) if n > 0), "side {z}: {written:?}");
+            }
+        }
+        // The free parcels at the two points after the edit's publication (as Godot's: it
+        // brings the book up to the edit or its undo).
+        let free_keys = |core: &mut SimCore| {
+            core.adopt_pending_cell_lots();
+            core.finalize_network_render_products();
+            [-20.0, 20.0].map(|z| {
+                crate::nodes::sim::core::street_scene::free_parcel_at(core, Vector2::new(0.0, z))
+            })
+        };
+        let original_parcel_ids = free_keys(&mut core);
+        assert!(original_parcel_ids.iter().all(Option::is_some), "{original_parcel_ids:?}");
 
         let target = core.resolve_bulldoze_target(0.0, 0.0).expect("road target");
         assert_eq!(target.kind, BulldozeTargetKind::Road);
@@ -3872,7 +3885,6 @@ mod tests {
 
         assert_eq!(core.bulldoze_prepared_target_internal(target), Some(true));
         assert!(core.region_graph.edge(0).deleted);
-        assert!(core.zoning.parcels().is_empty());
         assert!(
             !core
                 .region_graph
@@ -3881,17 +3893,14 @@ mod tests {
         );
         assert!(core.network_dirty);
         assert!(core.terrain_dirty);
+        assert_eq!(free_keys(&mut core), [None, None], "no street side, no free parcel");
 
         assert!(core.undo_action_internal());
         assert!(!core.region_graph.edge(0).deleted);
         assert_eq!(
-            core.zoning
-                .parcels()
-                .iter()
-                .map(|parcel| parcel.id())
-                .collect::<Vec<_>>(),
+            free_keys(&mut core),
             original_parcel_ids,
-            "sparse zoning undo must preserve stable parcel ids and storage order"
+            "the undo gives the free parcels back under their keys"
         );
         assert!(
             core.region_graph
@@ -4148,11 +4157,9 @@ mod tests {
 
     #[test]
     fn building_bulldoze_undo_restores_swap_removed_building_and_site() {
+        use crate::assets::AssetManifest;
+        use crate::nodes::sim::core::street_scene::built_house_at;
         let mut core = test_core();
-        core.allocator.buildings = vec![
-            test_building("building.removed", -20.0, 3.0),
-            test_building("building.moved", 20.0, 7.0),
-        ];
         let start = core
             .region_graph
             .add_node(Vector3::new(-60.0, 0.0, 0.0), NodeType::Junction);
@@ -4160,74 +4167,84 @@ mod tests {
             .region_graph
             .add_node(Vector3::new(60.0, 0.0, 0.0), NodeType::Junction);
         let edge = add_test_road_edge(&mut core.region_graph, start, end);
-        let mut parcel_ids = Vec::new();
-        for (idx, x) in [-20.0, 20.0].into_iter().enumerate() {
-            let id = core
-                .zoning
-                .place_or_rezone_default_parcel_at(x, -20.0, 0, &core.region_graph)
-                .unwrap();
-            let parcel = core.zoning.parcel_by_raw_id(id.raw()).unwrap();
-            let building = &mut core.allocator.buildings[idx];
-            building.parcel_id = LandId::from(id);
-            building.edge_idx = edge;
-            building.frontage_t = parcel.frontage_center_t();
-            building.center_y = parcel.center().y;
-            assert!(core.zoning.occupy_parcel(id.raw(), idx));
-            parcel_ids.push(id.raw());
+        core.region_graph.rebuild_adjacency_list();
+        // Two houses on built parcels (`PARCEL-12` round p12-P1-5, where two test buildings
+        // stood on lots): the road is laid straight into the graph, so the book is made from the
+        // roads first, as a load makes it. Each house has its own asset, named as the buildings
+        // were, with a 6 m x 8 m structure box (no recipe makes a plot without one).
+        {
+            use crate::simulation::parcels::blocks::WorldFrame;
+            use crate::simulation::parcels::book::ParcelBook;
+            core.transit_network.roadbed.compile_dirty(&core.region_graph);
+            let world = WorldFrame::of_world(&core.config);
+            core.parcels =
+                ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
         }
-        core.allocator
-            .rebuild_building_site_clients(core.zoning.config.zone_cell_m);
-        core.allocator.rebuild_zone_index();
+        for name in ["removed", "moved"] {
+            let mut manifest: AssetManifest = serde_json::from_value(serde_json::json!({
+                "asset_id": name, "display_name": "House",
+                "building": {
+                    "placement_mode": "zoned_private", "zone_type": "residential", "density": "low",
+                    "lot_width_cells": 1, "lot_depth_cells": 1,
+                    "flat_size_m2": 80.0, "household_capacity": 1
+                },
+                "mesh_parts": [{"name": "main", "lods": [{"file": "lod0.glb", "distance_min_m": 0.0}]}],
+                "anchors": [{"type": "entrance", "name": "main", "position": [0.0, 0.0, 0.5], "forward": [0.0, 0.0, 1.0]}]
+            }))
+            .unwrap();
+            manifest.validate().unwrap();
+            manifest.mesh_parts[0].imported_bounds = Some([[-3.0, 0.0, -7.5], [3.0, 6.0, 0.5]]);
+            core.allocator.registry.register("test", manifest, String::new());
+        }
+        let mut parcel_ids = Vec::new();
+        for (idx, (asset, x)) in [("test:removed", -20.0), ("test:moved", 20.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let (index, id) = built_house_at(&mut core, asset, edge, Vector2::new(x, -20.0));
+            assert_eq!(index, idx);
+            parcel_ids.push(id);
+        }
         let original_sites = core.allocator.building_sites.clone();
+        // The deadlines the two placements listed (built at once, their entries left to lapse).
+        let placed_deadlines = core.allocator.pending_construction.clone();
         // The removed building is still a construction site.
         let complete_slot =
             core.allocator.now_slot + 4 * crate::simulation::core::scheduler::SLOTS_PER_HOUR;
         core.allocator.buildings[0].construction_total_hours = 4;
         core.allocator.buildings[0].construction_complete_slot = complete_slot;
-        core.allocator.building_handles.register_appended(2);
         let removed = core.allocator.building_handles.handle(0);
         let moved = core.allocator.building_handles.handle(1);
+        // The built parcel `id`'s building's index, read through its handle.
+        let on_parcel = |core: &SimCore, id: u64| {
+            core.parcels.built().get(id)?;
+            let handle = *core.allocator.parcel_buildings.get(&id)?;
+            core.allocator.building_handles.resolve(handle)
+        };
 
         assert!(core.bulldoze_building(0));
         assert_eq!(core.allocator.buildings.len(), 1);
-        assert_eq!(core.allocator.buildings[0].asset_id, "building.moved");
-        assert_eq!(
-            core.zoning
-                .parcel_by_raw_id(parcel_ids[0])
-                .unwrap()
-                .occupied_building(),
-            None
-        );
-        assert_eq!(
-            core.zoning
-                .parcel_by_raw_id(parcel_ids[1])
-                .unwrap()
-                .occupied_building(),
-            Some(0)
-        );
+        assert_eq!(core.allocator.buildings[0].asset_id, "test:moved");
+        core.adopt_pending_cell_lots();
+        assert_eq!(on_parcel(&core, parcel_ids[0]), None);
+        assert_eq!(on_parcel(&core, parcel_ids[1]), Some(0));
 
         assert!(core.undo_action_internal());
         assert_eq!(core.allocator.buildings.len(), 2);
-        assert_eq!(core.allocator.buildings[0].asset_id, "building.removed");
-        assert_eq!(core.allocator.buildings[1].asset_id, "building.moved");
+        assert_eq!(core.allocator.buildings[0].asset_id, "test:removed");
+        assert_eq!(core.allocator.buildings[1].asset_id, "test:moved");
         // The moved building keeps its handle; the restored one takes a new handle and lists
         // its construction deadline again.
         let handles = &core.allocator.building_handles;
         assert_eq!(handles.resolve(moved), Some(1));
         assert_eq!(handles.resolve(removed), None);
         assert_eq!(handles.resolve(handles.handle(0)), Some(0));
-        assert_eq!(
-            core.allocator.pending_construction,
-            [(handles.handle(0), complete_slot)]
-        );
+        let mut listed = placed_deadlines;
+        listed.push((handles.handle(0), complete_slot));
+        assert_eq!(core.allocator.pending_construction, listed);
+        core.adopt_pending_cell_lots();
         for (idx, id) in parcel_ids.into_iter().enumerate() {
-            assert_eq!(
-                core.zoning
-                    .parcel_by_raw_id(id)
-                    .unwrap()
-                    .occupied_building(),
-                Some(idx)
-            );
+            assert_eq!(on_parcel(&core, id), Some(idx));
         }
         assert_eq!(core.allocator.building_sites.len(), original_sites.len());
         for (restored, original) in core.allocator.building_sites.iter().zip(&original_sites) {
@@ -5323,8 +5340,15 @@ mod tests {
         );
         finalize_network_render_for_test(&mut core);
         let original_edge = core.region_graph.edge(0).clone();
-        let original_cell_frames = core.zoning.cells.saved_road_alignments();
-        assert_eq!(original_cell_frames.len(), 1);
+        // The book's curbs and loops (`PARCEL-12` round p12-P1-5, where the road's one cell
+        // frame record stood).
+        let book_land = |core: &mut SimCore| {
+            core.adopt_pending_cell_lots();
+            core.finalize_network_render_products();
+            core.adopt_pending_cell_lots();
+            core.parcels.store().state()
+        };
+        let original_land = book_land(&mut core);
         let mut building = test_building("test", 70.0, 0.0);
         building.edge_idx = 0;
         building.cell_x = 20;
@@ -5370,10 +5394,7 @@ mod tests {
         assert!(core.last_road_timing.contains("field_overlap"));
         assert_eq!(core.undo_stack.len(), 30);
         assert_eq!(core.region_graph.edge_count(), 1);
-        assert_eq!(
-            core.zoning.cells.saved_road_alignments(),
-            original_cell_frames
-        );
+        assert_eq!(book_land(&mut core), original_land);
         assert_eq!(
             core.region_graph.edge(0).physical_geometry,
             original_edge.physical_geometry

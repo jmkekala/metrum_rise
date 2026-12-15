@@ -434,9 +434,16 @@ fn a_dissolved_joint_is_a_hole_live_and_loaded() {
         let graph = &core.region_graph;
         assert_ne!(graph.get_valid_node(joint as u32), joint as u32, "{label}: merged");
         let mut loaded = saved_and_loaded(&mut core, "dissolved_joint");
+        // the loaded book's curbs are the running game's (`PARCEL-12` round p12-P1-5: the
+        // block store's state where the cells' road grid alignments stood)
+        for game in [&mut core, &mut loaded] {
+            game.adopt_pending_cell_lots();
+            game.finalize_network_render_products();
+            game.adopt_pending_cell_lots();
+        }
         assert_eq!(
-            loaded.zoning.cells.saved_road_alignments(),
-            core.zoning.cells.saved_road_alignments(),
+            loaded.parcels.store().state(),
+            core.parcels.store().state(),
             "{label}"
         );
         let place = at(joint);
