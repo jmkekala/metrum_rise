@@ -97,11 +97,6 @@ pub(crate) fn half_extents(query: &RoadToolQuerySnapshot) -> (f32, f32) {
     (world_w * 0.5, world_h * 0.5)
 }
 
-// The lane-width proxy for the zoning snap: lanes times the lane width, at least 2 m.
-pub(crate) fn lane_width_m(fwd_lanes: i32, bkw_lanes: i32) -> f32 {
-    ((fwd_lanes.clamp(0, 4) + bkw_lanes.clamp(0, 4)) as f32 * crate::config::LANE_WIDTH).max(2.0)
-}
-
 // The nearer of the road and terrain hits, and whether it is the road's.
 pub(crate) fn closest_cursor_hit(
     ray_origin: Vector3,

@@ -11,7 +11,6 @@ mod geometry;
 mod lots;
 mod queries;
 mod selection;
-mod snapping;
 mod sources;
 mod store;
 
@@ -22,7 +21,6 @@ pub(crate) use geometry::{
 };
 pub(crate) use lots::{CellFrontage, CellLot};
 pub(crate) use selection::{CellEdit, CellSelection, CellSelectionShape};
-pub(crate) use snapping::RoadGridSnap;
 pub(crate) use sources::CellCurveSource;
 pub(crate) use store::{
     CellMaps, CellStore, LiveMaps, RoadAlignmentRecords, RoadCellAlignment, SharedMaps,

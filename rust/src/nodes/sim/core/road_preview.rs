@@ -248,8 +248,6 @@ impl ViewGround {
 /// Immutable road-tool inputs from one published simulation generation.
 #[derive(Clone)]
 pub(crate) struct RoadToolQuerySnapshot {
-    /// Persistent curb frames from the same publication as the graph.
-    pub(crate) zoning_grid: crate::simulation::zoning::cells::RoadGridSnap,
     pub(crate) terrain: Arc<TerrainSystem>,
     pub(crate) region_graph: Arc<RegionGraph>,
     pub(crate) roadbed: Arc<RoadbedSystem>,
@@ -344,10 +342,6 @@ pub(crate) fn road_tool_snapshot_from_core(core: &SimCore) -> Option<RoadToolQue
         return None;
     }
     Some(RoadToolQuerySnapshot {
-        zoning_grid: core
-            .zoning
-            .cells
-            .road_grid_snap(f64::from(core.config.zone_cell_m)),
         terrain: Arc::new(core.heightmap.clone()),
         region_graph: Arc::new(core.region_graph.clone()),
         roadbed: Arc::new(core.transit_network.roadbed.clone()),

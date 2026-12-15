@@ -26975,6 +26975,62 @@ ignored fixture recorders) are untouched. No production code changed. Checks: th
 4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
 library-test warnings, unchanged.
 
+**As built: round p12-P1-LO3 (2026-12-15).** Tests only (`PARCEL-12`, P1): the scarce labour
+test runs on parcels. Its premise (scarce labour) is set by the town's residential land, as the
+cells' test set it by its land: the town keeps the mine town's homes (the low strokes of the
+west street's both sides), and the expansion is the cells' test's on parcels with three
+industrial streets (24 new parcels, 96 jobs). Day 30: 45 residents, 34 employed; labour bound 10;
+11 workers supplied over the run; 2 entrants. One side's low stroke alone failed the town's own
+premise (19 residents on day 30, the test asks more than 20). No assertion changed. Values:
+`$ARTIFACTS/p12-p1-lo3`.
+
+**As built: round Z1b (2026-12-15).** Production and test code (`PARCEL-12`). The road tool's
+cell grid snap is gone: `zoning/cells/snapping.rs` (`RoadGridSnap`), `grid_rule` and its snap
+kinds (`grid`, `angle_grid`, `grid_edge`), the option (`RoadToolOption::ZoningGrid`, bridge flag
+code 2, the intent's `zoning_grid`; Godot sent none since p12-X2, no script changed), the view's
+grid field, the grid curbs (`push_grid_curbs`, `grid_curb_offset_m`, `lane_width_m`) and the
+commit breakdown's `zoning_snap_ms`. The depth guide reads kerb plus `REACH_MM` (60 m) in place
+of six cell rows (60 m at 10 m cells): 65 m for the two-lane road before and after. 8 tests went
+(`grid_snap.rs`, 2 `Delete` tests of `labels.rs`, one grid-only precedence test), 4 lost grid
+rows; 1,152 lines out, 44 in; nothing became test-only. `GizmoLineClass::GridCurb`, its look and
+the Godot palette row stay, drawn by nothing (removal renumbers the looks). Checks: debug suite
+4129 run, 4129 passed, 368 skipped (before 4137 to run; the 8 gone, none ignored); clippy 9 and
+16, unchanged; rustdoc no missing docs.
+
+**Landing of rounds Z1a and Z1b, and `PARCEL-62` (2026-12-15): timing and records.** One quiet
+session, release binaries, 8 workers pinned to 8 cores, one boot, no other work on the machine.
+
+- **The road tool's session benchmark** (`road_tool_session_benchmark`, the locality mode, 20
+  trails, 10,240 moves a row, C B B C under the run and exclusive timing locks; control the tree
+  before round Z1b, `$BENCH_BINARY` of each side; us a move, p50 / p99 at 30,000 background
+  buildings): straight 122.3 to 123.2 / 160.2 to 160.5 on the control, 120.1 to 120.3 / 160.7 to
+  165.4 on the branch; curve 130.2 to 131.3 / 169.6 to 170.9 against 128.0 to 128.3 / 170.4 to
+  171.9. The p50 is about 2 % lower (bar: within 5 %), every p99 under 0.25 ms, and the rows are
+  flat from 0 to 30,000 background buildings. The trail's frame digests are the same at every
+  tier on each binary and differ between the two (`28f4fc5ae27ffacf`, `07410a0d1d75f347` before;
+  `5faf6b237f7d8a55`, `653f48d600f7e883` after): the benchmark's fixture had the grid snap on, and
+  the snap is gone. Criterion's rows were not run.
+- **Level R with the K22 and contract rows** (`python3 tools/timing_session.py --level R --k22
+  --contract --control $CONTROL_TEST_BINARY --branch $TEST_BINARY --control-land parcels
+  --branch-land parcels --artifacts $ARTIFACTS`; the control is round P51's landing, its 32x row
+  calibrated against the afternoon's session, -0.2 % mean):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.474 / 7.58 / 9.14 ms | 3.461 / 7.68 / 9.27 ms | level; acceptance fails on all four rows alike (longest frame 9.43 to 9.70 ms): `PERF-38` |
+| K22 commit, 30k | 8.64 ms | 8.24 ms | level |
+| Economy contract, hour mean 10k / 30k | 0.9 / 2.6 ms (the morning's row, reused) | 1.0 / 2.5 ms | level |
+
+- **`PARCEL-62`, the contract's phases with the book** (the same binary's rows against round
+  `TERRAIN-93`'s landing session of the same evening, where the phases passed no book): planning
+  0.97 to 1.77 ms at 10k and 1.33 to 3.45 ms at 30k; execution 0.15 to 0.42 ms and 0.32 to 0.94
+  ms. These are the phases' true rows on the parcels' city and the baseline from here on; the
+  hour's mean, which always ran the game's own hour, did not move. From 10k to 30k planning grows
+  1.95 times for 3 times the residents. The contract's verdict is "failed" on the fiscal
+  `cch_searches` scaling alone (2,737 to 10,673), as before (`PERF-41`, `PERF-42`).
+- **The behaviour bar** (covers rounds Z1a and Z1b): `tools/sim02_gate.py --identical --jobs 2
+  envelope`, then `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
+
 **As built: round Z1d (2026-12-15).** Test code only (`PARCEL-12`). The other tests of cells
 and lots are gone: 78 tests (68 `Delete`, 10 `Coexistence`; 65 run, 13 ignored) from the 31
 files the list names (it was briefed as 33), 8 files whole (the `zoning_buildability` tree and
