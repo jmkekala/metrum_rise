@@ -47,4 +47,3 @@ pub(crate) mod water_reflection;
 pub(crate) mod water_screen_hull;
 /// Zoning and environment rendering (image overlays).
 pub mod zoning;
-pub(crate) mod zoning_mask;

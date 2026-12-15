@@ -26940,6 +26940,32 @@ minutes.
 - The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
   `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
 
+**As built: round p12-P1-LO2 (2026-12-15).** Tests only (`PARCEL-12`, P1): the five tests round
+p12-P1-LO stopped on. **Ported, 3:** the curb tests of the road pockets' buildings grow on
+parcels (Street strokes); the curb helper reads the land's front from the book (the built
+parcel's street edge, `frontage_of`) and holds the front gaps within the 1 mm lattice
+([3.3](#33-the-lattice-and-the-curb-as-sampled)) plus the file's 1e-4 float slack (measured
+0.0009994507 m; was exactly 0). **Stopped, 2:** the scarce labour test on parcels (the cells'
+test kept): 3 industrial streets give 24 parcels (96 jobs), 4 give 32 (128), 40 prospective
+workers each, but 142 and 169 workers supplied over the run; each street adds 32 jobs and
+about 27 workers, and the 2,048 m world holds no fifth street at the 160 m step.
+`benchmark_active_construction_queue` (kept): queueing reads the land behind a free key
+(`free_land_available`, a book lookup), so a synthetic key is skipped as stale.
+Values: `$ARTIFACTS/p12-p1-lo2`.
+
+**As built: round Z1a (2026-12-15).** Production and test code (`PARCEL-12`). The 23 bridge
+functions of the old zoning tools are gone (6 of `cell_zoning_api.rs`, 17 of `zoning_api.rs`),
+with 3 whole files (`variant_export/zoning.rs`, `simulation_node/tests/zoning.rs`, the zoning mask),
+the cell overlay's request path (two sim-thread commands and their arms, the bridge's chunk job)
+and the Godot junction test's rectangle-tool checks: 2,176 lines out, 23 in, 15 tests (13 run, 2
+ignored). Against the plan's table, `zoning/system/preview.rs` and its road fill, the `road_edge_at`
+chain and four items of `nodes/sim/zoning.rs` stay: street scenes, the cells' fixtures and the cell
+overlay's frame path still read them (layers Z1f to Z1h). Beyond the table the chase took
+`graded_surface_corners` and the cell store's `chunk_state` (with 6 Delete tests); made test-only
+(`#[cfg(test)]`, go with their tests in Z1d/Z1h): `zoning_site_feasibility` and its cache arm,
+`parcel_geometry_overlaps_explicit_site`, `NEIGHBOUR_TOUCH_M`, `prepare_requested_cell_chunk`.
+Checks: debug suite 4240 run, 4240 passed, 368 skipped (before 4253, 370); clippy 9 and 16, unchanged.
+
 **As built: round Z1c (2026-12-15).** Test code only (`PARCEL-12`). The tests of roads over
 cells and lots are gone: 104 tests (none ignored) from 14 files in `road_over_zoning`, 6
 files whole (`batch_preview`, `corner_lots/freight_gates`, `dissolve`, `plots`, `relay`,
