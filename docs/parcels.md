@@ -26601,3 +26601,17 @@ planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs
   is about cell lot widths.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4392 run, 4392
   passed, 382 skipped; clippy adds no warning in the touched files.
+
+**Round NP (2026-12-15): the five stopped tests met a rule, not a defect.** The refused parcel
+is 21,835 mm wide and lies beside the street's junction end; the tests' house holds six
+households, so its need (21.3 step 1) is 25,500 mm by 17,000 mm (2,000 + 6,000 + 15,500 +
+2,000 across: six places of 2,500 mm and 500 mm), and `rect_fit_room` passes 21,835 mm at
+most. No end margin or border rule takes part. The block's other parcel (28,165 mm) carries
+the house alone, so the pair is no group (10.2 condition 4) and the narrow parcel reads
+`noplot`. A longer street does not help: the strips' widths are hashed, and one zoned side
+offers one residential candidate at every length up to 180 m (the default shop: two from
+80 m). With both sides of the 50 m street zoned two parcels carry the house (28,165 mm and
+27,227 mm) and two the shop, as `two_parcels` has it for industry. `PARCEL-48` is the same
+comparison on the city's land (factories of 55.5 m and 65.2 m against parcels of 20 m to
+50 m). Left open as `PARCEL-56`: a parcel a neighbour's joined plot will take also reads
+`noplot` in the lot query.
