@@ -1337,7 +1337,7 @@ fn told_as_everything(core: &mut SimCore, name: &str) {
     check(core, name);
 }
 
-// Bar G1c-3: after every step of a mixed list of placements on parcels and lots, removals,
+// Bar G1c-3: after every step of a mixed list of placements on parcels, removals,
 // undos and writes of a field and an extraction area beside painted land, the book is what
 // telling every building gives.
 #[test]
@@ -1392,18 +1392,12 @@ fn the_tapped_book_equals_telling_everything() {
             .push(place_at(&mut core, HOUSE, (x, 30.0), k as u64).expect("a parcel house"));
         told_as_everything(&mut core, "a parcel house");
     }
-    let lot_house = spawn_on_lot(&mut core, HOUSE_LEFT, -150.0, -20.0).expect("a lot house");
-    told_as_everything(&mut core, "a lot house");
     // by handle: the field written again may take a parcel house (round P13c: the house stands
     // centred in its parcel's room, the west one inside the field's square), which moves the
     // buildings after it
     let handle = |core: &SimCore, index: usize| core.allocator.building_handles.handle(index);
     let parcel_houses: Vec<_> = parcel_houses.iter().map(|&i| handle(&core, i)).collect();
-    let (lot_house, farm, mine) = (
-        handle(&core, lot_house),
-        handle(&core, farm),
-        handle(&core, mine),
-    );
+    let (farm, mine) = (handle(&core, farm), handle(&core, mine));
     let farm_index = core.allocator.building_handles.resolve(farm).unwrap();
     let back = back_of(&core, farm_index);
     (core.commit_field_polygon_internal(farm_index, square(-130.0, back, 220.0)))
@@ -1415,7 +1409,6 @@ fn the_tapped_book_equals_telling_everything() {
         .expect("a parcel house standing");
     for (name, handle) in [
         ("a parcel house", parcel_house),
-        ("a lot house", lot_house),
         ("the farm", farm),
         ("the mine", mine),
     ] {

@@ -114,7 +114,7 @@ pub(super) fn hedge_modules(core: &SimCore, building: usize) -> Vec<(Vector2, f3
 
 // Every module stands 0.05 m into the lawn under it, and the car on the visible ground, as a
 // fresh solve puts it. Returns the modules' heights and the car's.
-fn assert_standing(core: &mut SimCore, building: usize, stage: &str) -> (Vec<f32>, f32) {
+fn assert_standing(core: &mut SimCore, building: usize, bay: Vector2, stage: &str) -> (Vec<f32>, f32) {
     core.prepare_site_queries();
     let modules = hedge_modules(core, building);
     assert!(modules.len() > 40, "{stage}: modules {}", modules.len());
@@ -126,7 +126,11 @@ fn assert_standing(core: &mut SimCore, building: usize, stage: &str) -> (Vec<f32
         );
     }
     core.build_snapshot();
-    let poses = core.parking.published_poses();
+    // The car on the test's own bay: a house on a parcel has its recipe's places too, whose cars
+    // are published as well (`PARCEL-12` round M1).
+    let poses: Vec<_> = (core.parking.published_poses().into_iter())
+        .filter(|(_, _, position, _, _)| [position[0], position[2]] == [bay.x, bay.y])
+        .collect();
     assert_eq!(poses.len(), 1, "{stage}");
     let (model, source, position, heading, pose) = poses[0];
     let fresh = core.parked_ground_pose(model, source, position, heading);
@@ -165,7 +169,7 @@ fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
             touched,
             untouched,
             lawn,
-        } = yards(true);
+        } = yards(false);
         let y = core.get_world_surface_height_internal(lawn);
         core.parking.add_place(
             PlaceSource::Kerb {
@@ -185,7 +189,7 @@ fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
         let site = core.allocator.building_sites[touched].clone();
         let pad_point = pad_centre(&site);
         let pad_surface = core.get_world_surface_height_internal(pad_point).to_bits();
-        let (hedge_before, car_before) = assert_standing(&mut core, touched, "before");
+        let (hedge_before, car_before) = assert_standing(&mut core, touched, lawn, "before");
         let far = untouched_bits(&core, untouched);
 
         core.begin_game_terrain_stroke(mode, lawn, 20.0, 2.0, Vector3::ZERO, Vector3::ZERO);
@@ -193,7 +197,7 @@ fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
             core.game_terrain_stroke_step(lawn, 1.0 / 30.0);
         }
         assert!(core.finish_game_terrain_stroke());
-        let (hedge_after, car_after) = assert_standing(&mut core, touched, "release");
+        let (hedge_after, car_after) = assert_standing(&mut core, touched, lawn, "release");
         let sign = if matches!(mode, TerrainBrushMode::Raise) {
             1.0
         } else {
@@ -223,14 +227,14 @@ fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
         assert_eq!(untouched_bits(&core, untouched), far);
 
         assert!(core.undo_action_internal());
-        let (hedge_undone, car_undone) = assert_standing(&mut core, touched, "undo");
+        let (hedge_undone, car_undone) = assert_standing(&mut core, touched, lawn, "undo");
         assert_eq!(car_undone.to_bits(), car_before.to_bits());
         assert_eq!(
             hedge_undone.iter().map(|y| y.to_bits()).collect::<Vec<_>>(),
             hedge_before.iter().map(|y| y.to_bits()).collect::<Vec<_>>()
         );
         assert!(core.redo_terrain_action_internal());
-        let (hedge_redone, car_redone) = assert_standing(&mut core, touched, "redo");
+        let (hedge_redone, car_redone) = assert_standing(&mut core, touched, lawn, "redo");
         assert_eq!(car_redone.to_bits(), car_after.to_bits());
         assert_eq!(
             hedge_redone.iter().map(|y| y.to_bits()).collect::<Vec<_>>(),

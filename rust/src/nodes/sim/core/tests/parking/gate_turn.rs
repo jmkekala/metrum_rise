@@ -342,7 +342,7 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
 fn trucks_and_cars_turn_out_left_and_right_continuously() {
     use crate::nodes::sim::core::street_scene::{
         add_street, blank_world, dispatch_truck, hillside_entries, hillside_setback_entries,
-        place_kind_at, place_kind_on_cell_lot, register_entries,
+        place_kind_at, register_entries,
     };
     use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
     use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;
@@ -352,10 +352,9 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
     ids.extend(register_entries(&mut c, hillside_setback_entries()));
     let id = |name: &str| ids.iter().find(|id| id.ends_with(name)).unwrap().clone();
     let (factory, house) = (id("machinery_factory_1"), id("house_1"));
-    // the factories' authored yards and gates: on cell lots until rounds P1 and ZA (`PARCEL-12`
-    // round p12-F3)
+    // the factories' authored yards and gates, on parcels (`PARCEL-12` round M1)
     let mut place = |asset: &str, side: f32, along: f32| {
-        place_kind_on_cell_lot(&mut c, asset, 0, along, side, None).unwrap()
+        place_kind_at(&mut c, asset, 0, along, side, None).unwrap()
     };
     let yards = [place(&factory, 1.0, -80.0), place(&factory, 1.0, 80.0)];
     // The houses on parcels (`PARCEL-12` round GT). A house's generated plot has one place a
