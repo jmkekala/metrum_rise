@@ -327,7 +327,8 @@ fn perf_contract_phase() {
             crate::simulation::buildings::allocator::BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
                 terrain: &core.heightmap,
-                parcels: None,
+                // The game's hour plans with the book (`PARCEL-62`).
+                parcels: Some(&core.parcels),
             },
             60,
         ),
@@ -339,7 +340,7 @@ fn perf_contract_phase() {
                     &core.allocator,
                     &mut core.households,
                     &core.zoning,
-                    None,
+                    Some(&core.parcels),
                     &core.region_graph,
                     &core.transit_network,
                     &mut core.logistics,
