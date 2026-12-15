@@ -26698,3 +26698,31 @@ tests of batch P1-5.
   `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
   taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
   add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
+
+**As built: round p12-P1-4 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 32 allocator
+tests of batch P1-4.
+
+- **Helpers.** `parcel_book` (`parcel_run`'s first step), `zone_stretch_in`, `free_land` and
+  `run_hourly_pass_on` reachable from the allocator's tests; there `zone_both_sides` (a Street
+  stroke on both sides of a +x test street), `give_structure_box` (the 6 m x 8 m box) and
+  `spawn_on_free_parcel` (`execute_single_demand_spawn_action` with the book).
+- **Ported, 21** (11 port, 1 split, 9 records switched to `CityLand::Parcels`): the two tick
+  tests, the two hash-order tests (the hash's land is the free parcel's key the spawn named and
+  its generation, as growth's `spawn_selection_key`), the immigration town (the home on a built
+  parcel, completed), the sidewalk rule (`SlotUnavailable` as on the lot), the spawn plan, the
+  shop's startup budget, both curved-yards tests (one straight hedge down the line two strips
+  share on the bend, no doubled module; on a straight street a neighbour moves no module), and the
+  land kind test's none, built and free. Values in `$ARTIFACTS/p12-p1-4/changed-values.tsv`.
+- **Already on parcels, 1**: `the_scan_reads_painted_blocks_only_and_cuts_nothing` (its
+  `zoning()` is `LandUse`'s).
+- **Duplicates for Z1, 2**: the rezone-grace splits of `lifecycle.rs` (grace and removal:
+  `a_repaint_under_a_building_starts_the_grace_of_a_lot`; the next generation:
+  `a_parcel_cleared_and_built_again_draws_with_the_next_generation`).
+- **Left for Z1, 8**: the despawn, downgrade and upgrade test and the action lookup benchmark
+  (subject: `execute_demand_building_actions` itself); the rezone maintenance benchmark (a bare
+  allocator's maintenance reads no book, so a built parcel's grace stands); the stale attachment
+  repair (a built parcel's attachment comes from its pose, 18.2); `every_kind_builds…` and the
+  three lot-against-parcel records (their parcel rows run on parcels; the lot rows go).
+- **The 30k records on parcels** (one release process, pinned, under load): 782 painted blocks
+  (630 on cells); free parcels: houses 26,036 (4,406), shops 13,168 (1,682), industry 5,673
+  (2,097). The placement record's cell-lot tap line has no cell lot to read.

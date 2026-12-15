@@ -478,7 +478,7 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(15);
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
@@ -725,7 +725,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
     use crate::simulation::parcels::book::tests::{fill, inside_point};
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);

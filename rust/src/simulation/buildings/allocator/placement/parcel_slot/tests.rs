@@ -947,7 +947,7 @@ fn parcel_placement_record_on_the_benchmark_city() {
     use crate::simulation::parcels::book::tests::inside_point;
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     core.adopt_pending_cell_lots();
     assert!(
         core.allocator.registry.get(HOUSE).is_some(),
@@ -1110,8 +1110,9 @@ fn parcel_placement_record_on_the_benchmark_city() {
         sum(false, 1)
     );
     // the tap on a cell-lot building far from paint: removed, then put back by undo (a cell
-    // building's placement by its other path), each adoption timed with the land counters
-    let centre = (0..core.allocator.buildings.len())
+    // building's placement by its other path), each adoption timed with the land counters; the
+    // city on parcels holds no cell lot, so the line goes with the cells (round p12-P1-4)
+    let Some(centre) = (0..core.allocator.buildings.len())
         .filter(|&i| core.allocator.buildings[i].parcel_id.zoning().is_some())
         .min_by(|&a, &b| {
             let d = |i: usize| {
@@ -1120,7 +1121,10 @@ fn parcel_placement_record_on_the_benchmark_city() {
             };
             d(a).total_cmp(&d(b))
         })
-        .unwrap();
+    else {
+        eprintln!("RECORD tap on a cell-lot removal: no cell-lot building in the city");
+        return;
+    };
     core.adopt_pending_cell_lots();
     let before = core.parcels.land_counters();
     assert!(core.bulldoze_building(centre));
