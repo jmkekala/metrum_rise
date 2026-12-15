@@ -74,11 +74,47 @@ fn curb(edge: &Edge, point: Vector2) -> (f32, f32) {
     RoadProfile::for_edge(edge).side_half_widths_m(positive)
 }
 
+// Zones `edge`'s street side `sign` (+1 north, +z: the positive lateral side of a road running
+// east) over `xs` (world x; the arms run west or east) with the low residential land use by one
+// Street stroke through the game's line step (`SimCore::zone_stretch`, 6 m past the curb's
+// sidewalk edge), then fills the zoned free land through growth's own execution
+// (`street_scene::grow_full`, built at once). Returns the buildings grown that front `edge`, in
+// growth order (`PARCEL-12` round p12-P1-5; the cells' body is `grow_on_cells`).
+pub(in crate::nodes::sim::core::tests) fn grow(
+    core: &mut SimCore,
+    edge: usize,
+    sign: f32,
+    xs: [f32; 2],
+) -> Vec<usize> {
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    use crate::simulation::zoning::profiles::ZoneDensity;
+    // the game's per-frame publication brings the book up to the roads the test laid
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let road = core.region_graph.edge(edge).clone();
+    let (_, outer) = curb(&road, Vector2::new(xs[0], sign * 10.0));
+    let row = sign * (outer + 6.0);
+    let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+    let land_use = LandUse::of_zoning(ZoneType::Residential, ZoneDensity::Low).unwrap();
+    let written = core.zone_stretch(
+        [mm(xs[0]), mm(row)],
+        [mm(xs[1]), mm(row)],
+        LineValue::Land(land_use),
+    );
+    assert!(matches!(written, Some(Ok(_))), "a street side beside the curb: {written:?}");
+    let before = core.allocator.buildings.len();
+    crate::nodes::sim::core::street_scene::grow_full(core);
+    (before..core.allocator.buildings.len())
+        .filter(|&index| core.allocator.buildings[index].edge_idx == edge)
+        .collect()
+}
+
 // Paints the frontage row along `edge`'s curb on the side `sign` (+1 north, +z: the positive
 // lateral side of a road running east) over `xs` (world x; the arms run west or east), prepares
 // the lots and grows a house on each one that fronts that curb. Returns the buildings grown, in
-// growth order.
-pub(in crate::nodes::sim::core::tests) fn grow(
+// growth order. The cells' `grow` before round p12-P1-5, for the tests left on cells.
+pub(in crate::nodes::sim::core::tests) fn grow_on_cells(
     core: &mut SimCore,
     edge: usize,
     sign: f32,
@@ -296,7 +332,7 @@ fn buildings_on_a_pocket_edge_front_their_true_curbs() {
             let (mut core, pocket) = pocketed(lanes, roles);
             for sign in [1.0, -1.0] {
                 let label = format!("{lanes}+{lanes} {name} pocket, side {sign}");
-                let grown = grow(&mut core, pocket, sign, [-55.0, -25.0]);
+                let grown = grow_on_cells(&mut core, pocket, sign, [-55.0, -25.0]);
                 assert!(
                     !grown.is_empty(),
                     "{label}: a house grows on the pocket edge"
@@ -321,7 +357,7 @@ fn buildings_on_a_plain_road_keep_their_products() {
         let (west, _) = arm_end(&core, node, Vector3::new(-200.0, 0.0, 0.0));
         let mut digest = Vec::new();
         for sign in [1.0, -1.0] {
-            for building in grow(&mut core, west, sign, [-55.0, -25.0]) {
+            for building in grow_on_cells(&mut core, west, sign, [-55.0, -25.0]) {
                 assert_on_its_curb(&core, building, &format!("{lanes}+{lanes} plain"));
                 digest.extend(frontage_products(&core, building));
             }
@@ -353,7 +389,7 @@ fn the_pocket_edit_keeps_the_buildings_it_moves_on_their_curb() {
             register_houses(&mut core);
             let (west, end) = arm_end(&core, node, Vector3::new(-200.0, 0.0, 0.0));
             // The curb the pocket keeps, out past a 100 m pocket's transition.
-            let houses = grow(&mut core, west, -widened, [-150.0, -25.0]);
+            let houses = grow_on_cells(&mut core, west, -widened, [-150.0, -25.0]);
             let check = |core: &mut SimCore, step: &str| {
                 core.prepare_cell_lots_internal();
                 core.rebuild_building_entrances_internal();
@@ -409,7 +445,7 @@ fn the_pocket_edit_keeps_the_buildings_it_moves_on_their_curb() {
             }
             assert_eq!(states, vec![original]);
             // Houses on the curb the pocket widens: the pocket takes their lots.
-            assert!(!grow(&mut core, west, widened, [-55.0, -25.0]).is_empty());
+            assert!(!grow_on_cells(&mut core, west, widened, [-55.0, -25.0]).is_empty());
             let buildings = core.allocator.buildings.len();
             assert_eq!(
                 pocket_edit(&mut core, request(west, end, roles, 60.0)),

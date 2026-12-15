@@ -10,7 +10,8 @@
 //! and undo and redo restore the graph, the roadbed, the zoning and the buildings bit for bit.
 //! Guarded road ends (an occupied parcel, another road in the way) keep round JS5a's arc.
 
-use super::super::road_pockets::buildings::{grow, register_houses};
+// On cells until the stub guard reads built parcels (`PARCEL-12` round p12-P1-5 stopped it).
+use super::super::road_pockets::buildings::{grow_on_cells as grow, register_houses};
 use super::contacts::{city, lay, preview_parked, v};
 use super::lead_ins::{assert_drawn_kept, drawn_of};
 use super::stubs_and_joins::{edgeless_nodes, node_near};
@@ -27,11 +28,20 @@ fn roads(core: &SimCore) -> Vec<Option<Vec<Vector3>>> {
         .collect()
 }
 
-// The zoning cells and the buildings, bit for bit where they hold floats.
-fn land_hash(core: &SimCore) -> u64 {
+// The parcel book's land and the buildings, bit for bit where they hold floats: the block
+// store's curbs, loops and indices (`BlockStore::state`), the frontage lines, the zoned-land
+// raster and the built parcels (`PARCEL-12` round p12-P1-5, where the cells' curb frames stood).
+fn land_hash(core: &mut SimCore) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::hash::DefaultHasher::new();
-    format!("{:?}", core.zoning.cells.saved_road_alignments()).hash(&mut hasher);
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    book.store().state().hash(&mut hasher);
+    book.lines().hash().hash(&mut hasher);
+    book.raster().hash().hash(&mut hasher);
+    for (id, record) in book.built().iter() {
+        (id, &record.polygon).hash(&mut hasher);
+    }
     for building in &core.allocator.buildings {
         (building.edge_idx, building.parcel_id).hash(&mut hasher);
         [
@@ -46,8 +56,11 @@ fn land_hash(core: &SimCore) -> u64 {
     hasher.finish()
 }
 
-// Graph, roadbed and land, bit for bit.
-fn state(core: &SimCore) -> [u64; 3] {
+// Graph, roadbed and land, bit for bit, after the edit's publication (as Godot's: it brings the
+// book up to the edit or its undo).
+fn state(core: &mut SimCore) -> [u64; 3] {
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
     [graph_hash(core), roadbed_digest(core), land_hash(core)]
 }
 
@@ -361,11 +374,18 @@ fn a_corners_game_saves_and_loads() {
     ] {
         let mut core = city(&[[(-100.0, 0.0), (0.0, 0.0)]], 1);
         build(&mut core, ends, RoadParking::NONE, label);
-        let loaded = saved_and_loaded(&mut core, label);
+        let mut loaded = saved_and_loaded(&mut core, label);
         assert_eq!(edgeless_nodes(&loaded), 0, "{label}");
+        // the loaded book's curbs are the running game's (`PARCEL-12` round p12-P1-5: the
+        // block store's state where the cells' curb frames stood)
+        for game in [&mut core, &mut loaded] {
+            game.adopt_pending_cell_lots();
+            game.finalize_network_render_products();
+            game.adopt_pending_cell_lots();
+        }
         assert_eq!(
-            loaded.zoning.cells.saved_road_alignments(),
-            core.zoning.cells.saved_road_alignments(),
+            loaded.parcels.store().state(),
+            core.parcels.store().state(),
             "{label}"
         );
         assert_same_network(&core, &loaded, label);

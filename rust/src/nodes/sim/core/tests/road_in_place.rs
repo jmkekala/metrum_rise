@@ -14,6 +14,7 @@ use crate::simulation::network::graph::{RoadMedian, SidewalkSides};
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::buildings::allocator::LandId;
+use godot::prelude::Vector2;
 
 // Four roads (round R8f's vegetation repro, on flat ground): a through road, a side road from
 // it, a later road ending 10 m short of the side road, and a fourth from the through road. The
@@ -590,18 +591,29 @@ fn a_lane_edit_survives_a_save_file() {
     assert_eq!(products(&mut loaded), products(&mut core));
 }
 
-// A one-cell house on a default residential parcel fronting `edge` near `(x, z)`, with the zone
-// index, sites and entrance cache current, as the `editing` tests build one. Returns the
-// building's index and its parcel's id.
+// A one-household house on a built parcel fronting `edge` at `(x, z)` (`PARCEL-12` round
+// p12-P1-5): one station's Street stroke of the low residential land use on the side holding the
+// point and the house on the free parcel holding it, built, with sites and entrances current
+// (`street_scene::built_house_at`). Returns the building's index and its built parcel's id. The
+// cell lot's body is `house_fronting_on_cell_lot` (round Z1 deletes it).
 pub(super) fn house_fronting(
     core: &mut SimCore,
     edge: usize,
     (x, z): (f32, f32),
 ) -> (usize, u64) {
+    let asset = register_one_household_house(core, "parcel_house", true);
+    crate::nodes::sim::core::street_scene::built_house_at(core, &asset, edge, Vector2::new(x, z))
+}
+
+// The one-cell, one-household test house as `test:{name}`, registered once; with `boxed` a 6 m x
+// 8 m structure box behind its door, without which no recipe makes its plot (rounds p12-P1-2 and
+// p12-P1-3).
+fn register_one_household_house(core: &mut SimCore, name: &str, boxed: bool) -> String {
     use crate::assets::AssetManifest;
-    if core.allocator.registry.get("test:house").is_none() {
-        let manifest: AssetManifest = serde_json::from_value(serde_json::json!({
-            "asset_id": "house", "display_name": "House",
+    let id = format!("test:{name}");
+    if core.allocator.registry.get(&id).is_none() {
+        let mut manifest: AssetManifest = serde_json::from_value(serde_json::json!({
+            "asset_id": name, "display_name": "House",
             "building": {
                 "placement_mode": "zoned_private", "zone_type": "residential", "density": "low",
                 "lot_width_cells": 1, "lot_depth_cells": 1,
@@ -612,10 +624,23 @@ pub(super) fn house_fronting(
         }))
         .unwrap();
         manifest.validate().unwrap();
-        core.allocator
-            .registry
-            .register("test", manifest, String::new());
+        if boxed {
+            manifest.mesh_parts[0].imported_bounds = Some([[-3.0, 0.0, -7.5], [3.0, 6.0, 0.5]]);
+        }
+        core.allocator.registry.register("test", manifest, String::new());
     }
+    id
+}
+
+// The cell lot's `house_fronting` (before round p12-P1-5): a one-cell house on a default
+// residential lot fronting `edge` near `(x, z)`, with the zone index, sites and entrance cache
+// current, as the `editing` tests build one. Returns the building's index and its lot's id.
+pub(super) fn house_fronting_on_cell_lot(
+    core: &mut SimCore,
+    edge: usize,
+    (x, z): (f32, f32),
+) -> (usize, u64) {
+    register_one_household_house(core, "house", false);
     let profile = core
         .zoning
         .profiles
@@ -882,13 +907,13 @@ fn a_sidewalk_under_a_door_is_refused_and_one_without_is_free() {
 #[test]
 fn undo_keeps_a_sidewalk_a_door_has_come_to() {
     let (mut core, _, side, _) = t_junction_with_side(test_core(), 1, 1);
-    let (probe, _) = house_fronting(&mut core, side, (12.0, 60.0));
+    let (probe, _) = house_fronting_on_cell_lot(&mut core, side, (12.0, 60.0));
     let (door, other) = door_side_and_other(&core, probe);
     assert!(core.bulldoze_building(probe));
     core.run_building_allocator_maintenance_internal();
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::new(50, other, true)), "");
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::DEFAULT), "");
-    let (house, _) = house_fronting(&mut core, side, (12.0, 72.0));
+    let (house, _) = house_fronting_on_cell_lot(&mut core, side, (12.0, 72.0));
     let depth = core.undo_stack.len();
     assert!(!core.undo_action_internal(), "the door keeps its sidewalk");
     assert_eq!(core.undo_stack.len(), depth, "the record stays");
@@ -1015,14 +1040,14 @@ fn zoning_off_in_place_removes_the_roads_parcels_and_buildings() {
     assert_eq!(verdict.cost_delta, 0.0, "zoning costs nothing");
     assert_eq!(edit(&mut core, side, (1, 1, None), off), "");
     assert!(core.region_graph.edge(side).no_building_spawn);
-    assert!(core.zoning.parcel_by_raw_id(side_parcel).is_none());
+    core.adopt_pending_cell_lots();
+    assert!(core.parcels.built().get(side_parcel).is_none(), "its built parcel released");
     assert_eq!(core.allocator.buildings.len(), 1);
-    assert_eq!(core.allocator.buildings[0].parcel_id, LandId::from_raw(west_parcel));
+    assert_eq!(core.allocator.buildings[0].parcel_id, LandId::built(west_parcel));
+    assert!(core.parcels.built().get(west_parcel).is_some());
     assert_eq!(
-        core.zoning
-            .parcel_by_raw_id(west_parcel)
-            .unwrap()
-            .occupied_building(),
+        (core.allocator.building_handles)
+            .resolve(core.allocator.parcel_buildings[&west_parcel]),
         Some(0)
     );
     assert_eq!(
@@ -1034,8 +1059,10 @@ fn zoning_off_in_place_removes_the_roads_parcels_and_buildings() {
 
     assert!(core.undo_action_internal());
     assert!(!core.region_graph.edge(side).no_building_spawn);
-    let restored = core.zoning.parcel_by_raw_id(side_parcel).expect("the parcel is back");
-    assert_eq!(restored.occupied_building(), None, "its building stays demolished");
+    let point = Vector2::new(12.0, 60.0);
+    let restored = crate::nodes::sim::core::street_scene::free_parcel_at(&mut core, point);
+    assert!(restored.is_some(), "the parcel is back, free");
+    assert!(core.parcels.built().get(side_parcel).is_none(), "its building stays demolished");
     assert_eq!(core.allocator.buildings.len(), 1);
 
     // Zoning back on (from the checkbox's state) demolishes nothing.

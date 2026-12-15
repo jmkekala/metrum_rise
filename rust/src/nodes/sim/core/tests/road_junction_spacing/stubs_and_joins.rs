@@ -8,7 +8,8 @@
 //! after a save and a load.
 
 use super::super::road_edit_order::{Stroke, committed_on};
-use super::super::road_pockets::buildings::{grow, register_houses};
+// On cells until the stub guard reads built parcels (`PARCEL-12` round p12-P1-5 stopped it).
+use super::super::road_pockets::buildings::{grow_on_cells as grow, register_houses};
 use super::*;
 use crate::simulation::network::road_edit::RoadFrontages;
 
