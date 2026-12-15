@@ -26421,3 +26421,16 @@ scratch finds for a 64 m tile until its end (`QueryScratch::hold_pad_walls`; a r
 surface, so nothing it reads changes between two blocks), pinned by
 `a_yard_finds_each_tiles_pad_walls_once` (328 finds over two tiles before, at most one a tile now).
 No save format step, no recorded value moved.
+
+**As built: round P52 (2026-12-15).** `PARCEL-52`: the 178 site changes came from the load, not from
+the commit. A building's front verges are derived, never saved. The load derived them
+(`recompute_derived_transforms`) on the loaded store's own asset registry, which is empty until the
+load hands the live one over, so every building was measured as one whose asset is missing: on its
+whole cells centred on it. That is a cell lot's front and not a generated plot's, whose lot is its
+recipe rectangle: 3,414 of the benchmark city's 10,108 loaded buildings held other verges than
+`SiteSource::front_gaps_of` gives on the same roads. A commit's `rederive_parcel_attachments` then
+found the right ones on roads that had not moved, in the 512 m chunks it reaches, and recorded two
+site changes a building; a later load brought the wrong ones back, so a loaded game differed from
+the running one. The load now measures with the live catalogue (`recompute_loaded_transforms`, as
+`rebuild_loaded_entrance_cache` does), pinned by `a_loaded_towns_front_verges_are_the_running_games`.
+No save format step; numbers in the roadmap row.
