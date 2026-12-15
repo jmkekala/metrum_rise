@@ -1190,7 +1190,10 @@ impl SimCore {
 
     /// Test driver of a planning slot's immediate actions without its pass: the permits as
     /// [`Self::prove_construction_permits_for_test`] proves them, then `plan`'s level changes
-    /// and despawns in the same epoch, as the hour's first slot runs them (`SIM-02-I`).
+    /// as the game runs them (`SIM-02-I`, `SIM-02-J`): proved and queued in the same epoch,
+    /// with the parcel book where no road job holds it, the epoch closed, and the whole
+    /// `level changes` queue served at once ([`Self::serve_level_change_queue`]). A plan with
+    /// despawns is not this driver's (the game clears through its `building removals` queue).
     /// Returns each queued spawn's proof in the epoch, read before the level changes run.
     #[cfg(test)]
     pub(crate) fn run_planning_slot_actions_for_test(
@@ -1199,6 +1202,12 @@ impl SimCore {
         day_index: u32,
         minute_of_day: u16,
     ) -> Vec<Option<crate::simulation::economy::demand::ProjectProof>> {
+        assert!(
+            [&plan.residential, &plan.commercial, &plan.industrial]
+                .iter()
+                .all(|plan| plan.despawns.is_empty()),
+            "the driver runs level changes only"
+        );
         self.publish_census_now_for_test(day_index, minute_of_day);
         self.demand.count_workforce_for_test(
             &self.allocator,
@@ -1215,26 +1224,28 @@ impl SimCore {
                     .project_proof_for_test(pending.action.parcel_id, &self.zoning)
             })
             .collect();
-        self.demand.execute_building_actions(
+        self.demand.queue_level_changes(
             plan,
+            absolute_slot(day_index, minute_of_day, 0),
             &mut self.allocator,
-            &mut self.zoning,
-            &mut self.agents,
+            &self.zoning,
             &mut self.households,
             &mut self.logistics,
-            &mut self.treasury.balance,
+            self.treasury.balance,
             &self.region_graph,
             &self.transit_network,
             &self.heightmap,
+            (!self.parcels.in_job()).then_some(&self.parcels),
             absolute_operational_minute(day_index, minute_of_day),
             &self.fiscal_policy,
         );
-        // The level changes closed the epoch before their despawns.
+        // The level changes closed the epoch; without any it closes here.
         self.demand.close_construction_epoch(
             &mut self.households,
             &self.allocator,
             &self.region_graph,
         );
+        self.serve_level_change_queue(usize::MAX, &mut ());
         proofs
     }
 

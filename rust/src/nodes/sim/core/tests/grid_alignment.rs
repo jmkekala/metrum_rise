@@ -151,10 +151,12 @@ const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db
      gl3s8=90cd03c27fd1c46a";
 // Recorded again for the city change of `ZONE-27` (each street of a band keeps its rows to the
 // middle: more lots built, so more sites and tiles, 5,788 to 5,824) with the stock's LOD0 bounds
-// (`SAVE-19`, which alone moved only the levels' digests).
-const CITY_30K: &str = "lists=86180d2ed7d8c482 patches=106 tiles=5824 gl0=338fb1e6d7b0fd1f \
-     gl1=bfe26c29766b5109 gl2=dbf43e3c9f45d8ba gl3s2=3ef2403d30dee329 gl3s4=4952dde22bb80d98 \
-     gl3s8=83a55a656c07ce92";
+// (`SAVE-19`, which alone moved only the levels' digests). Recorded again on the parcels' city
+// (`PARCEL-12` round p12-P1-7; the cells' city: lists=86180d2ed7d8c482 patches=106 tiles=5824,
+// 5,888 m): its wider grid gives 6,656 m, 140 patches and 7,832 tiles.
+const CITY_30K: &str = "lists=446b3674a64d6a34 patches=140 tiles=7832 gl0=1457a60fbe400031 \
+     gl1=1662a8ab6f315c9f gl2=c211eb5acce3f1fa gl3s2=24f0702cb6eaad72 gl3s4=a40d3fe25fc0ccfe \
+     gl3s8=2f45df89537e1218";
 
 #[test]
 fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {
@@ -178,8 +180,9 @@ fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
 // The 30k benchmark city's street grid (the floored grid, as `PopulatedCity::build(30_000)`
 // builds it on the frozen stock since `TOOLS-57` TP3; one block wider on the Kenney stock),
 // parking lots, districts and every lot built (no households admitted, no days run: the graded
-// products read roads and sites only), in its world rounded up to the 128 m step (5,888 m; 4,736 m
-// on the Kenney stock). Ignored for its build time (about 30 s in the test profile); round A3 runs
+// products read roads and sites only), in its world rounded up to the 128 m step (6,656 m on
+// parcels; 5,888 m on the cells). Ignored for its build time: 34 s in release on parcels; in the
+// test profile the parcels' city did not build within 30 minutes (round p12-P1-7); round A3 runs
 // it.
 #[test]
 #[ignore = "30k city build; run by grid alignment round A3"]
@@ -187,10 +190,10 @@ fn city_30k_tiles_lie_in_one_patch_and_keep_their_products() {
     use crate::nodes::sim::core::populated_city::{
         CityLand, crosses_for, side_m_for, zoned_city_with_crosses,
     };
-    // The record of round A3 is the cells' city's (`PARCEL-12` round F2 keeps it there).
-    let side_m = side_m_for(30_000, CityLand::Cells);
-    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m), CityLand::Cells);
-    assert_eq!(core.config.width_m, 5_888.0);
+    // The parcels' city since `PARCEL-12` round p12-P1-7 (round F2 kept the cells' record).
+    let side_m = side_m_for(30_000, CityLand::Parcels);
+    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m), CityLand::Parcels);
+    assert_eq!(core.config.width_m, 6_656.0);
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);

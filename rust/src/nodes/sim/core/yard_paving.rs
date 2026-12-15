@@ -25,11 +25,11 @@
 
 use super::SimCore;
 use crate::nodes::simulation_node::vegetation_api::border_of_plot;
-use crate::simulation::buildings::allocator::paving::YARD_READING_REACH_M;
+use crate::simulation::buildings::allocator::paving::{YARD_READING_REACH_M, YardCounts};
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::plot::GROUND_STRIP_MM;
 use crate::simulation::parcels::plot::border::{BorderStretch, STREET_INSET_MM, frontage_of};
-use crate::simulation::terrain::graded::GRADED_CHANGE_REACH_M;
+use crate::simulation::terrain::graded::{GRADED_CHANGE_REACH_M, TerrainQueryIndex};
 
 // How far a stretch may stand off a land's edge and still stand on it, millimetres: the land
 // uses' 5 mm seam with room for the lattice's rounding, the border's own (`plot/border.rs`).
@@ -139,16 +139,23 @@ impl SimCore {
     }
 
     /// Resolves every site's yard and installs it without recording a change: a load, whose
-    /// graded reset rebuilds every tile and the query index from the live sites afterwards
-    /// (`BuildingAllocator::resolve_site_yards` through the gather reference, the index not yet
-    /// the loaded world's); the notes the load's own indexing made are its own.
-    pub(crate) fn resolve_all_yards(&mut self) {
+    /// graded reset rebuilds every tile and the query index from the live sites afterwards; the
+    /// notes the load's own indexing made are its own. The core's query index is not yet the
+    /// loaded world's, so the resolve reads through one of its own, built here from the loaded
+    /// roads and the sites with their ramps and dropped after (`PARCEL-51`: the gather
+    /// reference prepared every reading alone, 37 million of them on the 30k city). A yard
+    /// moves no ground, so that index answers as the reset's will, and both as the gather
+    /// reference, bitwise. `O(the index's full rebuild + sites x resolve / workers)`.
+    pub(crate) fn resolve_all_yards(&mut self) -> YardCounts {
         let indices: Vec<usize> = (0..self.allocator.building_sites.len()).collect();
         let insets = self.yard_line_insets(&indices);
-        (self.allocator).resolve_site_yards(&indices, &insets, &self.heightmap, &self.transit_network.roadbed, None, false);
+        let mut index = TerrainQueryIndex::default();
+        index.rebuild_all(&self.transit_network.roadbed, &self.allocator);
+        let counts = (self.allocator).resolve_site_yards(&indices, &insets, &self.heightmap, &self.transit_network.roadbed, Some(&index), false);
         self.allocator.yard_pending.clear();
         self.allocator.yards_all_pending = false;
         self.allocator.yard_land_marks.clear();
+        counts
     }
 
     /// The sites whose yards differ from a fresh resolve with the lines' borders as they stand

@@ -485,6 +485,7 @@ impl DemandSystem {
 
     /// Test driver: proves the planning slot's permits for `queue`, in queue order, on the
     /// census `households` publishes, with the workforce counted now, and closes the epoch.
+    /// `parcels` is the land book `SimCore` passes (`None` for a town on zoning lots).
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn permits_for_test(
@@ -493,6 +494,7 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
         logistics: &mut ShipmentSystem,
@@ -501,7 +503,8 @@ impl DemandSystem {
         now: u64,
     ) -> Vec<Option<ConstructionPermit>> {
         let permits = self.open_permits_for_test(
-            queue, allocator, households, zoning, graph, network, logistics, policy, treasury, now,
+            queue, allocator, households, zoning, parcels, graph, network, logistics, policy,
+            treasury, now,
         );
         self.close_construction_epoch(households, allocator, graph);
         permits
@@ -516,6 +519,7 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         zoning: &ZoningSystem,
+        parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
         logistics: &mut ShipmentSystem,
@@ -526,7 +530,7 @@ impl DemandSystem {
         self.set_queued_construction_with_entrances(
             allocator,
             zoning,
-            None,
+            parcels,
             now,
             queue.iter().enumerate().map(|(index, &(zone, action))| {
                 (index as u64, now + 1 + index as u64, zone, action)
@@ -536,7 +540,7 @@ impl DemandSystem {
                     action.parcel_id,
                     &action.asset_id,
                     zoning,
-                    None,
+                    parcels,
                     graph,
                     &network.lane_system,
                 )
@@ -551,7 +555,7 @@ impl DemandSystem {
         );
         // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
         self.lend_construction_epoch(
-            allocator, households, zoning, None, graph, network, logistics, policy, treasury,
+            allocator, households, zoning, parcels, graph, network, logistics, policy, treasury,
             now,
         );
         queue

@@ -455,6 +455,69 @@ pub(crate) fn kind_lot(
         .map_err(|e| format!("lot: {e:?}"))
 }
 
+/// Zones the street side of `edge` holding `point` with `land_use` by one
+/// Street stroke through the game's line step (`SimCore::zone_stretch`): 12 m off the
+/// centreline as the towns' strokes, `length` metres long, centred on the point's foot on the
+/// centreline (the nearest of 257 samples), after the road tool's publication (which brings the
+/// book up to the roads). Panics when the step finds no street side. The road
+/// edit tests' setup (`PARCEL-12` round p12-P1-5).
+#[cfg(test)]
+pub(crate) fn zone_side_at(
+    core: &mut SimCore,
+    edge: usize,
+    point: Vector2,
+    length: f32,
+    land_use: LandUse,
+) {
+    use crate::simulation::parcels::frontage::LineValue;
+    // the game's per-frame publication brings the book up to the roads the test laid
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let graph = &core.region_graph;
+    let distance = |t| (BuildingAllocator::sample_pos_on_edge(graph, edge, t) - point).length();
+    let t = (0..=256)
+        .map(|i| i as f32 / 256.0)
+        .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+        .unwrap();
+    let foot = BuildingAllocator::sample_pos_on_edge(graph, edge, t);
+    let tangent = BuildingAllocator::sample_tangent_on_edge(graph, edge, t);
+    let mid = foot + (point - foot).normalized() * STROKE_OFF_M;
+    let mm = |p: Vector2| {
+        [
+            (f64::from(p.x) * 1000.0).round() as i64,
+            (f64::from(p.y) * 1000.0).round() as i64,
+        ]
+    };
+    let (from, to) = (mid - tangent * (0.5 * length), mid + tangent * (0.5 * length));
+    let written = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+    assert!(matches!(written, Some(Ok(_))), "the side's stroke: {written:?}");
+}
+
+/// `asset` (zoned, registered) built on a built parcel fronting `edge` at `point`: one station's
+/// Street stroke of its land use ([`zone_side_at`], [`station_width`] long) and the
+/// asset on the free parcel holding `point` ([`place_on_free_parcel`]). The building's index and
+/// its built parcel's id. Panics on a refusal or when the building fronts another road. The road
+/// edit tests' setup (`PARCEL-12` round p12-P1-5).
+#[cfg(test)]
+pub(crate) fn built_house_at(
+    core: &mut SimCore,
+    asset: &str,
+    edge: usize,
+    point: Vector2,
+) -> (usize, u64) {
+    use crate::simulation::buildings::allocator::LandKind;
+    let land_use = kind_land_use(core, asset).expect("a zoned asset");
+    zone_side_at(core, edge, point, station_width(core, asset), land_use);
+    let key = free_parcel_at(core, point).expect("a free parcel holds the point");
+    let index = place_on_free_parcel(core, asset, key).expect("the building on its parcel");
+    let building = &core.allocator.buildings[index];
+    assert_eq!(building.edge_idx, edge, "the parcel fronts the intended road");
+    let LandKind::Built(id) = building.parcel_id.kind() else {
+        panic!("a building on a built parcel");
+    };
+    (index, id)
+}
+
 /// The free parcel of a painted block that holds the world point `point` (metres), by its key
 /// (`PARCEL-08` round G3: the agent tools name an exact plot by a point in it). `O(k (log B +
 /// p v))` for the `k` painted blocks of the point's world cell, their `p` free parcels of `v`

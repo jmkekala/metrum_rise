@@ -27,11 +27,20 @@ fn roads(core: &SimCore) -> Vec<Option<Vec<Vector3>>> {
         .collect()
 }
 
-// The zoning cells and the buildings, bit for bit where they hold floats.
-fn land_hash(core: &SimCore) -> u64 {
+// The parcel book's land and the buildings, bit for bit where they hold floats: the block
+// store's curbs, loops and indices (`BlockStore::state`), the frontage lines, the zoned-land
+// raster and the built parcels (`PARCEL-12` round p12-P1-5, where the cells' curb frames stood).
+fn land_hash(core: &mut SimCore) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::hash::DefaultHasher::new();
-    format!("{:?}", core.zoning.cells.saved_road_alignments()).hash(&mut hasher);
+    core.adopt_pending_cell_lots();
+    let book = &core.parcels;
+    book.store().state().hash(&mut hasher);
+    book.lines().hash().hash(&mut hasher);
+    book.raster().hash().hash(&mut hasher);
+    for (id, record) in book.built().iter() {
+        (id, &record.polygon).hash(&mut hasher);
+    }
     for building in &core.allocator.buildings {
         (building.edge_idx, building.parcel_id).hash(&mut hasher);
         [
@@ -46,8 +55,11 @@ fn land_hash(core: &SimCore) -> u64 {
     hasher.finish()
 }
 
-// Graph, roadbed and land, bit for bit.
-fn state(core: &SimCore) -> [u64; 3] {
+// Graph, roadbed and land, bit for bit, after the edit's publication (as Godot's: it brings the
+// book up to the edit or its undo).
+fn state(core: &mut SimCore) -> [u64; 3] {
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
     [graph_hash(core), roadbed_digest(core), land_hash(core)]
 }
 
@@ -275,7 +287,9 @@ fn road_ends_of_differing_types_make_a_corner() {
 }
 
 // Guarded road ends keep round JS5a's arc into the road end: a house fronting the street's last
-// metres, and a walkway lying across the growth's way.
+// metres, and a walkway lying across the growth's way. The house stands on a built parcel
+// (`PARCEL-57`): its side is zoned from 24 m before the end, as in
+// `a_stub_with_a_house_is_not_removed` (the cells' 13.5 m stroke holds no house parcel).
 #[test]
 fn guarded_road_ends_keep_the_arc() {
     // A house on the street's north curb by its end.
@@ -290,13 +304,13 @@ fn guarded_road_ends_keep_the_arc() {
     let street = (0..core.region_graph.edge_count())
         .find(|&edge| !core.region_graph.edge(edge).deleted)
         .unwrap();
-    let houses = grow(&mut core, street, 1.0, [-14.0, -0.5]);
+    let houses = grow(&mut core, street, 1.0, [-24.0, -0.5]);
     assert!(!houses.is_empty(), "a house stands");
     let land = core.refresh_road_tool_land().expect("the land");
     let length_m = core.region_graph.edge(street).physical_length;
     assert!(land.fronted(&core.region_graph, street, [length_m - 10.0, length_m]));
-    // The live parcels answer the commit's guard (the view's published land answers a preview's
-    // alike, `a_stub_with_a_house_is_not_removed`).
+    // The live core's land answers the commit's guard (the view's published land answers a
+    // preview's alike, `a_stub_with_a_house_is_not_removed`).
     let road_end = node_near(&core, v(0.0, 0.0));
     let street_points = core.region_graph.edge(street).geometry.clone();
     let points = lay(&core, &[v(6.0, 86.0), v(6.0, 6.0)]);
@@ -361,11 +375,18 @@ fn a_corners_game_saves_and_loads() {
     ] {
         let mut core = city(&[[(-100.0, 0.0), (0.0, 0.0)]], 1);
         build(&mut core, ends, RoadParking::NONE, label);
-        let loaded = saved_and_loaded(&mut core, label);
+        let mut loaded = saved_and_loaded(&mut core, label);
         assert_eq!(edgeless_nodes(&loaded), 0, "{label}");
+        // the loaded book's curbs are the running game's (`PARCEL-12` round p12-P1-5: the
+        // block store's state where the cells' curb frames stood)
+        for game in [&mut core, &mut loaded] {
+            game.adopt_pending_cell_lots();
+            game.finalize_network_render_products();
+            game.adopt_pending_cell_lots();
+        }
         assert_eq!(
-            loaded.zoning.cells.saved_road_alignments(),
-            core.zoning.cells.saved_road_alignments(),
+            loaded.parcels.store().state(),
+            core.parcels.store().state(),
             "{label}"
         );
         assert_same_network(&core, &loaded, label);

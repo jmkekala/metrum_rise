@@ -414,29 +414,23 @@ mod tests {
 
     #[test]
     fn the_two_top_bits_decide_the_kind_and_the_raw_value_round_trips() {
-        let zoning = LandId::from(ParcelId::from_raw(41));
-        assert_eq!(zoning.kind(), LandKind::Zoning(ParcelId::from_raw(41)));
-        assert_eq!(zoning.zoning(), Some(ParcelId::from_raw(41)));
-        assert_eq!(zoning.zoning_lot(), ParcelId::from_raw(41));
+        // The kinds that stay after the cells go (`PARCEL-12`, round p12-P1-4): none, built and
+        // free. The zoning lot's kind and the `zoning` lookups go with the cells (round Z1).
         assert_eq!(LandId::NONE.kind(), LandKind::None);
         assert!(LandId::NONE.is_none() && LandId::default().is_none());
-        assert_eq!(LandId::NONE.zoning(), None);
-        assert_eq!(LandId::NONE.zoning_lot(), ParcelId::NONE);
         let built = LandId::built(7);
         assert_eq!(built.raw(), (1 << 62) + 7);
         assert_eq!(built.kind(), LandKind::Built(7));
-        assert_eq!(built.zoning(), None);
         let key = crate::simulation::parcels::book::free_parcel_key(9, &[[0, 0], [5, 0], [5, 5]]);
         let free = LandId::free(key);
         assert_eq!(free.kind(), LandKind::Free(key));
-        assert_eq!(free.zoning(), None);
-        for land in [zoning, LandId::NONE, built, free] {
+        for land in [LandId::NONE, built, free] {
             assert_eq!(LandId::from_raw(land.raw()), land);
             assert_eq!(u64::from(land), land.raw());
             assert_eq!(land.to_string(), land.raw().to_string());
         }
-        // Ordered by the raw value: zoning lots, then built parcels, then free parcels.
-        assert!(zoning < built && built < free);
+        // Ordered by the raw value: built parcels, then free parcels.
+        assert!(built < free);
     }
 
     // The unreachable branch of every zoning lookup is asserted, not defaulted silently.

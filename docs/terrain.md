@@ -25845,8 +25845,10 @@ than 1:3" (round TL, the walkways merge). Buildings follow their street (`TERRAI
 Roads follow on, the pad of a building whose front road follows (`edge_follows_ground`) is not
 reserved either, and at release each building fronting a moved road is re-seated by the
 placement height rule on the moved road and the new ground, its level pad (house and paved yard)
-as one piece; a building with no allowed height keeps its own and the stroke stands. With Roads
-follow off a building keeps the floor height it was placed at, and the label reads "Building and
+as one piece; a building with no allowed height keeps its own and the stroke stands. The release
+then resolves the ramps of every site near the moved roads' pieces, a kept house among them,
+through the road publication's own step, so none is stale before the next road publication
+(`TERRAIN-92`). With Roads follow off a building keeps the floor height it was placed at, and the label reads "Building and
 paved yard kept". The roads' undo record, the buildings' and the stroke's form one undo group,
 so Ctrl+Z restores all three exactly and Ctrl+Shift+Z moves the roads and buildings again.
 

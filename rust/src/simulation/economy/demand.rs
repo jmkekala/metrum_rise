@@ -17,7 +17,7 @@ mod spawn_need;
 mod supply;
 mod system;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod types;
 mod viability;
 mod workforce;

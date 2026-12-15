@@ -209,8 +209,9 @@ fn a_5_m_stub_is_removed_and_undo_restores_it() {
 // A 2 + 2 stroke from the south ending on a 1 + 1 street 12 m short of its dead end: its T needs
 // 13 m or more on the stub, so the stub goes, the dead end merged into a bend. With a house on the
 // street's north curb fronting that stub, the stub keeps its place; the end, 12 m from the dead
-// end, is too far to join it, so the stroke is refused, naming the road end. The road tool's
-// published land answers the guard as the live parcels do.
+// end, is too far to join it, so the stroke is refused, naming the road end. The house stands on
+// a built parcel (`PARCEL-57`): the road tool's published land answers the guard as the live
+// core's land does.
 #[test]
 fn a_stub_with_a_house_is_not_removed() {
     let commit_wide = |core: &mut SimCore, points: &[Vector3]| {
@@ -251,9 +252,7 @@ fn a_stub_with_a_house_is_not_removed() {
         };
         let land = core.refresh_road_tool_land().expect("the land");
         assert_eq!(
-            core.zoning
-                .parcels
-                .fronted(&core.region_graph, street, stub),
+            crate::nodes::sim::core::CoreLand::of(&core).fronted(&core.region_graph, street, stub),
             housed,
             "a house fronts the stub"
         );
@@ -262,6 +261,11 @@ fn a_stub_with_a_house_is_not_removed() {
             housed,
             "the view's land agrees"
         );
+        // The zoned side starts 24 m before the end: the stretch before 30 m fronts nothing.
+        let far = [0.0, length_m - 30.0];
+        let core_land = crate::nodes::sim::core::CoreLand::of(&core);
+        assert!(!core_land.fronted(&core.region_graph, street, far));
+        assert!(!land.fronted(&core.region_graph, street, far));
         let points = stroke(&core, [v(-12.0, -60.0), v(-12.0, 0.0)]);
         let outcome = commit_wide(&mut core, &points);
         if !housed {

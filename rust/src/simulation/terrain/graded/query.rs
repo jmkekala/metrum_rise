@@ -121,6 +121,8 @@ pub struct QueryScratch {
     pad_walls: [Option<(u64, TileKey)>; PAD_WALL_TILES],
     walled: [WalledSides; PAD_WALL_TILES],
     pad_wall_next: usize,
+    // Whether those moved points outlive a preparation ([`Self::hold_pad_walls`]).
+    pad_walls_held: bool,
     // The edge rule's candidate seams of one hidden point (`TERRAIN-79`).
     edge_candidates: Vec<u32>,
     // The last tile the query index was asked about, with the index's identity and generation
@@ -139,6 +141,29 @@ pub struct QueryScratch {
     // sites they added to the first pass's, and the full gathers.
     #[cfg(test)]
     pub(super) site_gathers: std::cell::Cell<[u32; 3]>,
+    // Test counter: the tiles whose moved pad points the scratch found itself (`PARCEL-52`).
+    #[cfg(test)]
+    pad_wall_finds: std::cell::Cell<u32>,
+}
+
+impl QueryScratch {
+    /// Keeps the moved pad points this scratch finds itself (`TERRAIN-83`: without a query
+    /// index, or while the roadbed or the sites hold changes the index has not followed) from
+    /// one preparation to the next, from this call until the next one, and forgets those kept
+    /// before: for a reader whose queries in between all read the same unchanged terrain, roads
+    /// and sites (a yard's resolve, which holds its surface while it reads its land block after
+    /// block, `PARCEL-52`). Without it every preparation finds its tiles' points again, as the
+    /// inputs may have changed between two queries. `O(1)`.
+    pub(crate) fn hold_pad_walls(&mut self) {
+        self.pad_walls = [None; PAD_WALL_TILES];
+        self.pad_walls_held = true;
+    }
+
+    /// How many tiles' moved pad points the scratch found itself (a test counter).
+    #[cfg(test)]
+    pub(crate) fn pad_wall_finds(&self) -> u32 {
+        self.pad_wall_finds.get()
+    }
 }
 
 #[cfg(test)]
@@ -589,13 +614,22 @@ impl GradedSurface<'_> {
         if let Some(walled) = indexed {
             return self.drawn_near(walled?, [x, z], scratch);
         }
-        let key = (u64::from(scratch.deltas.stamp), tile);
+        // A held scratch's points outlive the preparation ([`QueryScratch::hold_pad_walls`]):
+        // no stamp is `u64::MAX`.
+        let inputs = if scratch.pad_walls_held {
+            u64::MAX
+        } else {
+            u64::from(scratch.deltas.stamp)
+        };
+        let key = (inputs, tile);
         let slot = match scratch.pad_walls.iter().position(|kept| *kept == Some(key)) {
             Some(slot) => slot,
             None => {
                 let slot = scratch.pad_wall_next;
                 scratch.pad_wall_next = (slot + 1) % PAD_WALL_TILES;
                 let walled = &mut scratch.walled[slot];
+                #[cfg(test)]
+                scratch.pad_wall_finds.set(scratch.pad_wall_finds.get() + 1);
                 gl0_walled_marks(self.terrain, self.roadbed, self.sites, tile, walled);
                 scratch.pad_walls[slot] = Some(key);
                 slot
@@ -1642,6 +1676,12 @@ impl LatticeBlock {
     /// point `(i, j)` in: a reader keeping blocks apart passes it that block.
     pub(crate) fn origin_of(point: [i64; 2]) -> [i64; 2] {
         point.map(|index| index.div_euclid(BLOCK_CELLS) * BLOCK_CELLS)
+    }
+
+    /// Whether the block's reads go through the shared query index (else the gather
+    /// reference's, a preparation a point); `false` before the first read.
+    pub(crate) fn indexed(&self) -> bool {
+        self.origin.is_some() && self.indexed
     }
 
     /// Forgets what the block read: its next read prepares it again (another view's ground).

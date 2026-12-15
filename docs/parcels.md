@@ -9688,6 +9688,14 @@ kind that changes road land goes through the same take and the same removal:
 | A placement (an explicit building, a field, an extraction area) | The built parcels its lot or polygon covers, without journals (no undo); round R1b releases their parcels before the site is placed (tested: a parking lot over two houses on parcels) | As a stroke |
 | The no-build flag | Nothing (it changes no road land) | Those on the flagged side go with the editing path's maintenance as a lot's building does (round G3), their parcels released (tested); the others are attached again |
 
+**The road-end guard (`PARCEL-57`, round P57, 2026-12-15).** A building on a built parcel guards
+a road end as a lot's building does (`ROAD-118` round JS3): a stretch is fronted when an occupied
+lot's frontage meets it or a built parcel's polygon meets its frontage band (`FrontageBand`: the
+stretch's centreline pieces widened to each side's outermost profile band, the curb chain, plus
+`BUILT_PARCEL_CONTACT_INSET_M`). The commit reads the live core (`CoreLand`, the book's cell index),
+the preview the road tool's published land; per call `O(c log n + k v s)` for the band box's `c`
+world cells, the `k` built parcels found, their `v` vertices and the band's `s` pieces.
+
 **The removal and the undo record.** The commit removes the take's lot buildings in one batch as
 before (`demolish_for_road`, no journal), then each building on a built parcel as the bulldoze
 removes one, but for its entrance rebuild (`remove_building_journaled`: the bulldoze's capture,
@@ -21857,7 +21865,9 @@ its removal (the shared lines handed to the standing neighbours), then its borde
 layout, whose drive may stand elsewhere in the same rectangle. (4) A load: the hedges are saved as
 yard edits, as today; nothing is planned. (5) An asset reload: `repose_generated_plots` queues each
 standing house's removal and border, by ascending id. (6) An undo of a removal: the restored house
-lays its border; its shared lines stay with the neighbours that hold them. (7) A road edit: a road
+lays its border (its removal queued first, `PARCEL-53`: the undo's entrance rebuild may have
+queued its border already, and a border laid over its own record stands twice); its shared lines
+stay with the neighbours that hold them. (7) A road edit: a road
 that covers a built parcel takes its building (R1), whose hedge goes by path 2, so no row is left on
 land a road took; `rederive_parcel_attachments` lays the border again for every house whose
 attachment or front verges the edit moved, with its frontage read from the roads as they stand
@@ -26401,6 +26411,114 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
   warning in the touched files.
 
+**As built: round P46 (2026-12-15).** `PARCEL-46`: a surface publication now lifts the lanes its edit
+rebuilt as soon as its roadbed is installed, before a moved ramp publishes the site changes waiting
+with it and their doors' lists; an undo's publication lifted them only afterwards. The save ids' road
+edits are back on the parcels' city, which passed before the fix as well: the failure needs the city
+of the round's first sizing (cause and smallest case in the roadmap row).
+
+**As built: round T (2026-12-15).** Records (a) and (b) of 22.3, timed in one session; no code
+changed. One release `$TEST_BINARY` (SHA-256 `190c885ffb9734c8`, the merged tree of round p12-F2)
+on both cities, the land chosen by `METRUM_PERF_LAND`:
+`tools/timing_session.py --level L --merge --control $TEST_BINARY --branch $TEST_BINARY
+--control-land cells --branch-land parcels --artifacts $ARTIFACTS/timing-T`, one boot, 8 workers
+on the pinned performance cores, snapshots prepared before the timed phase (03:47 to 04:10). The
+first pass's 1x rows and K22 rows ran beside a reading task and were noisy (up to 12,763 preempted
+frames a row); they were timed again on a quiet machine (`--rerun`, 04:11 to 04:25) and the table
+reads the rerun. Fresh numbers; the two cities are different cities (22.3), so a difference is the
+fixture's, not the code's.
+
+| Row (30k) | (a) built by cells | (b) built by parcels | Limit |
+| --- | --- | --- | --- |
+| City: agents, households, buildings, places with a yard | 30,283; 17,165; 10,462; 41,834 | 30,034; 17,167; 10,108; 54,835 | |
+| Roads: nodes, edges, lanes | 643; 1,218; 51,778 | 790; 1,509; 64,492 | |
+| 32x mean, p99, p99.9 (two rows a side) | 3.92, 10.15, 15.21 ms | 3.49, 7.76, 9.51 ms | |
+| 32x worst unpreempted frame; frames over 8 ms a day | 15.39 and 16.19 ms; 41.5 | 9.86 and 9.75 ms; 18 | 8 ms: both miss |
+| 1x mean, p99, p99.9 | 1.67, 2.84, 4.80 ms | 1.18, 2.29, 3.29 ms | |
+| 1x worst unpreempted frame; frames over 8 ms a day | 13.95 and 13.72 ms; 24.5 | 7.15 and 7.32 ms; 0 | 8 ms: (a) misses, (b) meets |
+| 1x mean agent, snapshot, slot | 1.174, 0.408, 0.050 ms | 0.829, 0.276, 0.043 ms | |
+| Load of the snapshot (`load_s`) | 2.30 s | 89.8 s | reported, not a bar |
+| K22 road commit, samples 0, 1, 2 (`commit_ms`) | 12.1, 6.5, 5.5 ms | 28.4, 265.0, 5.2 ms | |
+| K22 stage `surface_roadbed_ms`, the same samples | 2.4, under 1, under 1 ms | 16.0, 257.9, under 1 ms | |
+| Economy contract | hour mean 2.0 ms (10k) and 13.4 ms (30k); fails two work-scaling checks | not run to its end | |
+
+- **`PERF-07` on (b).** Met at 1x (both rows: worst unpreempted 7.15 and 7.32 ms, p99.9 3.20 and
+  3.38 ms). Missed at 32x by the worst frame and p99.9 (9.86 and 9.34 ms; 9.75 and 9.69 ms)
+  against 8 ms: the miss of `PERF-38`, which (a) shows larger in the same session (15.39 and
+  15.10 ms; 16.19 and 15.33 ms). The lower means of (b) are not a gain of the parcel code: its
+  city employs fewer residents and leaves parcels free (`PARCEL-48`).
+- **Load, `PARCEL-51`.** The parcels' city loads in 89.8 s (six rows, 89.8 to 90.1) against 2.3 s,
+  and at 10k in about 33 s against 0.8 s; all workers are busy for the whole of it. A sample of
+  the load puts the time in the graded surface's queries (the seams and sites of a window
+  gathered and sorted for each). Attributed and fixed in round P51, below.
+- **Road commit, `PARCEL-52`.** K22's second commit takes 265 ms on (b) and its first 28 ms (two
+  runs within 2 %), all of the excess in the stage that installs the roadbed and publishes its
+  terrain changes; the third equals (a)'s. Attributed and fixed in round P52, below: the cause
+  was the load.
+- **Contract.** On (a) it fails as `PERF-42` records, on work-scaling counters only
+  (`buyer_sites_built` per buyer-site rebuild 1.50 at 10k to 2,278.71 at 30k; fiscal
+  `cch_searches` 3,572 to 17,088; each against 3.50x), with the hour means far inside their
+  limits. On (b) it did not finish: each phase loads the snapshot again and the 30k phases ran
+  past the runner's time limit, so the contract on the parcels' city waits for `PARCEL-51`.
+- **The published baselines.** From this round the 30k acceptance, K22 and the contract read the
+  parcels' city (b). The rows above are its first record; the load, K22 and contract rows are
+  defects to fix and are recorded again when `PARCEL-51` and `PARCEL-52` close, before rounds Z
+  compare against them.
+
+**Recorded again: the landing of rounds P46, P51 and P52 (2026-12-15).** Level L session, one boot
+(the same as round T's), quiet, 8 workers on the pinned cores:
+`tools/timing_session.py --level L --control $TEST_BINARY --branch $TEST_BINARY
+--control-land parcels --branch-land parcels --artifacts $ARTIFACTS/timing-L1` with two binaries: the
+control is round T's (its 1x, K22 and contract rows reused from round T after the calibration passed:
+-1.3 % mean, -4.2 % p99, -2.8 % p99.9), the branch the release `$TEST_BINARY` of the landed tree
+(SHA-256 `e23fa84a5cac1a6d`), snapshots generated by it before the timed phase. Fresh numbers.
+
+| Row (30k, built by parcels) | Round T's binary | The landed tree | Verdict |
+| --- | --- | --- | --- |
+| 32x mean, p99, p99.9 | 3.44, 7.52, 9.24 ms | 3.42, 7.57, 9.33 ms | level |
+| 32x worst unpreempted frame; frames over 8 ms a day | 9.52 and 9.54 ms; 18 | 9.49 and 9.64 ms; 17.5 | the `PERF-38` miss, unchanged |
+| 1x mean, p99, p99.9 | 1.19, 2.31, 3.20 ms | 1.15, 2.22, 3.06 ms | level to better |
+| 1x worst unpreempted frame; frames over 8 ms a day | 7.15 ms; 0 | 7.35 and 7.52 ms; 0 | `PERF-07` met |
+| 1x mean agent, snapshot, slot | 0.837, 0.278, 0.043 ms | 0.813, 0.268, 0.043 ms | level |
+| Load of the snapshot (`load_s`) | 89.8 s | 4.16 s | `PARCEL-51` |
+| K22 road commit, samples 0, 1, 2 (`commit_ms`) | 28.4, 265.0, 5.2 ms | 29.3, 8.0, 4.7 ms | `PARCEL-52`; the first sample is `PARCEL-55` |
+| K22 stage `surface_roadbed_ms` | 16.0, 257.9, under 1 ms | 18.4, 2.9, 0.8 ms | |
+| Economy contract | not run to its end | hour mean 0.9 ms (10k) and 2.6 ms (30k); one work-scaling check fails | |
+
+The contract now runs on the parcels' city. Its one failure is the counter the cells' city fails
+too (`PERF-41`, `PERF-42`): fiscal `cch_searches` 2,737 at 10k to 10,673 at 30k (3.90x against
+3.60x); `buyer_sites_built` per rebuild, which fails on the cells' city, passes here. These rows
+are the parcels' city's baseline for rounds Z. The loaded cities of round T's own rows held the
+front verges of `PARCEL-52`'s defect; the frame rows above read level across the fix.
+
+**As built: round P51 (2026-12-15).** `PARCEL-51`, `PARCEL-52`: the two costs measured on the benchmark
+city zoned on parcels, attributed by counts (numbers in the roadmap rows). The load: its resolve of
+every yard (`resolve_all_yards`) read each lattice point through the gather reference, a window
+preparation a point. It now builds a query index of the loaded roads and sites for the resolve and
+drops it after; the core's own index is rebuilt by the load's graded reset as before, from the sites
+with their yards. `YardCounts::unindexed` counts the readings a resolve makes without an index (none
+at a load or a publication), and `a_loads_yards_are_read_through_the_query_index` pins it at 0.
+The commit: the second sample publishes the 178 site changes the first sample's entrance stage
+recorded after its own publication (89 buildings whose front verges differ from the stored ones);
+that cause is open in `PARCEL-52`. One part is fixed: a yard's resolve keeps the walled marks its
+scratch finds for a 64 m tile until its end (`QueryScratch::hold_pad_walls`; a resolve holds its
+surface, so nothing it reads changes between two blocks), pinned by
+`a_yard_finds_each_tiles_pad_walls_once` (328 finds over two tiles before, at most one a tile now).
+No save format step, no recorded value moved.
+
+**As built: round P52 (2026-12-15).** `PARCEL-52`: the 178 site changes came from the load, not from
+the commit. A building's front verges are derived, never saved. The load derived them
+(`recompute_derived_transforms`) on the loaded store's own asset registry, which is empty until the
+load hands the live one over, so every building was measured as one whose asset is missing: on its
+whole cells centred on it. That is a cell lot's front and not a generated plot's, whose lot is its
+recipe rectangle: 3,414 of the benchmark city's 10,108 loaded buildings held other verges than
+`SiteSource::front_gaps_of` gives on the same roads. A commit's `rederive_parcel_attachments` then
+found the right ones on roads that had not moved, in the 512 m chunks it reaches, and recorded two
+site changes a building; a later load brought the wrong ones back, so a loaded game differed from
+the running one. The load now measures with the live catalogue (`recompute_loaded_transforms`, as
+`rebuild_loaded_entrance_cache` does), pinned by `a_loaded_towns_front_verges_are_the_running_games`.
+No save format step; numbers in the roadmap row.
+
 **As built: round p12-P1-1 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 50 site-terrain
 tests of `place_yard_at`.
 
@@ -26431,5 +26549,273 @@ tests of `place_yard_at`.
   hedge row after a load, a removal and an undo (1); a border module 0.25 m into the lawn (1).
   Rows `TERRAIN-92`, `TERRAIN-93`, `PARCEL-53` and `PARCEL-54`; `TERRAIN-94` for the review of
   the last rule's case.
+  After round P53 (below): the hedge test is on parcel setup (29 ported); the sloping-street
+  test waits on a rule, not on a defect (after the held Flatten one house stands 0.13 m under
+  its connection and one keeps its height by `TERRAIN-75`); three tests remain behind
+  `TERRAIN-92` and `TERRAIN-93`.
+  After round T92 (`TERRAIN-92` fixed): `ramps_stay_fresh_through_edits_and_loads` is on parcel
+  setup (30 ported; stations 0.3, 0.5, 0.7 of the street, recorded in
+  `$ARTIFACTS/t92/changed-values.tsv`). The brush test
+  (`a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release`) stays on the cell path
+  for another cause: its ramps are fresh after the release, but the drawn ground stands 4.02 cm
+  off a kept house's ramp, with or without a road publication. Two tests remain behind a
+  defect: that one and `TERRAIN-93`'s.
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
+
+**As built: round P53 (2026-12-15).** `PARCEL-53` and `PARCEL-54`, the two yard border defects of
+round p12-P1-1b; cases and numbers in the roadmap rows.
+
+- **A second hedge row after a load, a removal and an undo.** Two steps met. The load left the
+  house front verges its roads do not give (`PARCEL-52`); the undo's entrance rebuild derived
+  them again and queued the border again (its removal, then its border), and the undo queued the
+  border once more with no removal. A border laid over its own record joins its rows to the
+  corners already standing, so the rear row came at another pitch beside the first. `PARCEL-52`
+  took the first step away; the undo now queues the yard's removal before its yard
+  (`queue_border_again`, as a level change, a reload and a road edit do), which does nothing
+  where no record stands. `O(1)` more at an undo. Tests: the cell path's test moved onto parcel
+  setup with no assert changed, and `an_undo_lays_one_border_on_a_house_whose_front_verges_it_derives_again`.
+- **A border module 0.25 m into the lawn.** No module is: the plant is the garden's apple tree,
+  which roots 0.25 m deep as a tree does (`plant_sink`), and the tests' helper took it for a
+  hedge module. The helper reads the hedges' pins only; no game code changed. The sloping
+  street's test stays on the cell path by a rule (after the stroke a house stands 0.13 m under
+  its connection and one keeps its height, `TERRAIN-75`), no longer behind this defect.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed,
+  382 skipped; the site-terrain batch, 65 passed; clippy adds no warning in touched files. With
+  `PARCEL-52`'s load step taken back in the work tree the moved test counts 163 for 128.
+
+**As built: round p12-P1-2 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 31 demand
+planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs`,
+`tests/growth_order.rs`).
+
+- **The helper.** `parcel_run(graph, zone_type)` beside `zoning_run`, below `SimCore`: a
+  `ParcelBook::from_roads` over the test graph, one Street stroke of the zone's low land use
+  written through the book's `write_lines` (`zone_stretch_in`: the open curb nearest the
+  stroke, as `zone_stretch` finds it, between the points' places), and a `ZoningSystem` of
+  profiles only. Beside it `free_land`, `run_hourly_pass_on`, `set_queued_on` and, in
+  `alternatives.rs`, `two_parcels` and `plan(.., (zoning, Some(book)), ..)`. The test assets
+  get a 6 m x 8 m structure box, without which no recipe makes their plots and no parcel
+  offers them. The stroke covers the whole 50 m street side: its 30 m run cuts one parcel
+  where the cells cut two lots; industry, one parcel a side, has both sides zoned in
+  `two_parcels`. Values recorded again in `$ARTIFACTS/p12-p1-2/changed-values.tsv` (7 rows).
+- **Ported, 15** (14 port, 1 split): nine of `tests.rs`, six of `alternatives.rs`.
+- **Stopped, 5** (left on `zoning_run`): on the street's end parcel (0 to 21.8 m) the house
+  recipe makes no plot (`noplot`), so one home is planned for two: replacement homes 1 of 2,
+  homes for a queued or constructing factory 6 of 12 and 6 of at least 10 slots; the grocery's
+  candidates 1 of 2, and the barber not selected (0 of 1).
+- **Not ported, 11**, within the round's bound: the epoch drivers (`open_permits_for_test`,
+  `permits_for_test`, `execute_building_actions_for_test`) take no book, project owners are
+  read by the cell lot's storage index, and three tests occupy a lot; `growth_order`'s split
+  is about cell lot widths.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4392 run, 4392
+  passed, 382 skipped; clippy adds no warning in the touched files.
+
+**Round NP (2026-12-15): the five stopped tests met a rule, not a defect.** The refused parcel
+is 21,835 mm wide and lies beside the street's junction end; the tests' house holds six
+households, so its need (21.3 step 1) is 25,500 mm by 17,000 mm (2,000 + 6,000 + 15,500 +
+2,000 across: six places of 2,500 mm and 500 mm), and `rect_fit_room` passes 21,835 mm at
+most. No end margin or border rule takes part. The block's other parcel (28,165 mm) carries
+the house alone, so the pair is no group (10.2 condition 4) and the narrow parcel reads
+`noplot`. A longer street does not help: the strips' widths are hashed, and one zoned side
+offers one residential candidate at every length up to 180 m (the default shop: two from
+80 m). With both sides of the 50 m street zoned two parcels carry the house (28,165 mm and
+27,227 mm) and two the shop, as `two_parcels` has it for industry. `PARCEL-48` is the same
+comparison on the city's land (factories of 55.5 m and 65.2 m against parcels of 20 m to
+50 m). Left open as `PARCEL-56`: a parcel a neighbour's joined plot will take also reads
+`noplot` in the lot query.
+
+**As built: round p12-P1-2b (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 16 demand
+planner tests round P1-2 left. Ported 11 (one an ignored benchmark), left 2, stopped 3.
+
+- **Both sides.** `parcel_run_both_sides` zones both sides of the 50 m street, as round NP
+  found: the house takes two parcels (28,165 mm and 27,227 mm), the default shop two of three.
+  Four of the five `noplot` tests pass on it; the grocery's records count three free lots
+  where the cells made two. `two_parcels` reuses it for industry.
+- **Drivers and owners.** `open_permits_for_test` and `permits_for_test` take `parcels` as
+  `SimCore` opens the epoch. The test reads of a project's owner row follow
+  `SiteSupply::project_owner` (free land: its key's slot after the lots), through
+  `ProjectReservations::project_owner_for_test`. A placed building's land is its built
+  parcel; tests that occupied a lot place the building through the spawn placement.
+- **Stopped, 3; two ported by round p12-P1-2c.** `execute_building_actions_for_test` passes no
+  book to `apply_level_change_action`; its book form `execute_level_changes_on_book_for_test`
+  runs the changes as `SimCore` does (`queue_level_changes` in the lent epoch, then the queue's
+  permit check and `apply_level_change_action` with the book). The cyclic replacement passes on
+  it, its recipes under shipped profiles' ids (plots take their places from the shipped
+  catalog); the queued factory's homes pass with industry on a second street 150 m away.
+  Replacement prices stays on cells: its target profile is the test catalog's, its plot refused
+  (`Workers`). `failed_reproofs…` keeps 1 for 2: the join leaves the shops' side one parcel.
+- **Left, 2.** `benchmark_active_construction_queue` builds its own lots; `growth_order`'s split
+  is about cell lot widths. Values: `$ARTIFACTS/p12-p1-2/changed-values.tsv` (rows `2b`).
+
+**As built: round p12-P1-3 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 26 construction
+and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
+`core/tests/construction_throughput.rs`.
+
+- **The helpers.** `place_test_parcel_run` keeps its name and arguments: a Street stroke of the
+  zone's low land use through `SimCore::zone_stretch` on the test road's -z side (the book made
+  from the road first, as a load makes it); `place_test_parcel_run_at` takes the side's line.
+  `construction_execution_fixture` zones both sides (one side's strips give the six-household
+  test house, need 25.5 m across, one plot in 80 m) and names the free parcels that give the
+  asset a plot; `register_parcel_test_asset` gives the 6 m x 8 m box; `erase_test_free_parcel`
+  is a lot's removal. The old bodies stay as `*_cell_*` helpers until Z1.
+- **Ported, 20** (1 split): 10 of `tests.rs` and two ignored timing tests, the five lot-adoption
+  tests and their record on `CityLand::Parcels`, the throughput benchmark (compiled only), and
+  `BUILD-08`'s test (the structure grows wider than its built parcel). No asserted value
+  changed; the fixture's land in `$ARTIFACTS/p12-p1-3/changed-values.tsv`.
+- **Left on the cell fixture, 6.** Five need four homes or three factories; both sides of the
+  street give two of each (home parcels 21.7, 34.4, 23.9 m on one side and 23.3, 34.5, 22.2 m
+  on the other against the 25.5 m need; one 60 m industry parcel a side). One stopped: after
+  the allocator's bulldoze the built parcel is released only at the book's next adoption, so the
+  home placed again finds no free parcel (buildings 1 for 3); one adoption makes it pass.
+  *Round p12-P1-3b:* four ported. The bulldoze test adopts once after the removal (19.2); three
+  take a second road 160 m off (the aprons' 60.5 m do not meet), joined by a cross road 85 m
+  past the runs (at the first road's end a stroke took the cross road's curb), one plot a block
+  (19.21 step 1), the first road's first: four homes, four factories. Two stay on cells, stopped:
+  `queued_projects_start_only_at_their_permitted_doors…` (the four homes' seeds draw 34 adults,
+  not 29 or 30: three factory permits, not two) and `queued_buyers_and_supplier_replacement…`
+  (the supplier on its built parcel is not replaced; *ported by round LC, below: the test's
+  driver applied the change without the book*).
+- **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
+  nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
+  61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
+  skipped; clippy adds no warning in the touched files.
+
+**Round LC (2026-12-15): a business on a built parcel changes its level in the game.** The
+stopped `queued_buyers_and_supplier_replacement…` met a test driver, not a rule or a refusal of
+the game. On the two-road fixture the permit was granted (the built parcel's door is found from
+its building, with or without the book; carrier quote 6.84), and the change was refused in
+`level_change_target`: the test factory stands on a generated plot, `level_change_pose` needs
+the book, and `run_planning_slot_actions_for_test` applied through
+`execute_demand_building_actions`, which reads none (21.12, path 4). The game proves with
+`queue_level_changes` and applies from the `level changes` queue, both with the book; the
+driver now does the same, and the test passes on parcels (groceries on both sides of the
+fixture's cross road), the supplier `execution_factory_l2` at minute 7 with and without a
+reload. The cyclic replacement of round p12-P1-2c passes through the same permit for the same
+reason: its driver applies with the book.
+
+*`PARCEL-60`, fixed.* The permit's supply was made with no book (`LevelChangeGuard::prepare`).
+No door was lost by it, but the doors kept for free land (`PERF-38`, `SiteDoors`) follow the
+book's revision the caller reads, so each business level change proved in an hour dropped them
+all and the next hour's plans derived every free parcel's door again (the test: one kept door,
+none after the proof; one with the fix). By reading only (`demand_site_entrance`; the test's
+target has the standing asset's layout): a target whose layout differs had its door read at the
+standing pose, not at the target's in the saved rectangle. The guard now carries the book `queue_level_changes` is given: one `O(log n)` read
+of the saved rectangle for such a target, nothing per hour otherwise. The benchmark cities'
+stock has no level-2 shop or factory (`godot/tests/city_stock.txt`), and a home's change needs
+no supply, so no recorded day is expected to move; the envelope was not run. Logs:
+`$ARTIFACTS/lc/`.
+
+**As built: round p12-P1-5 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 39 road-edit
+tests of batch P1-5.
+
+- **Helpers.** `street_scene::zone_side_at` (a Street stroke 12 m off the centreline on the side
+  holding a point) and `built_house_at` (that stroke one station long, the asset on the free
+  parcel holding the point). `house_fronting` places a boxed one-household house through them
+  (cell body `house_fronting_on_cell_lot`); `grow` zones a side and fills it by `grow_full` (cell
+  body `grow_on_cells`). Roads laid by `add_road_internal` reach the book only at the road tool's
+  publication: helpers and land reads adopt, then call `finalize_network_render_products`.
+- **Ported, 25** (15 port, two the ignored stills' saves, compiled only; 10 split). A lot's
+  occupancy became the built parcel's take (the book's record, `parcel_buildings`); cell frames
+  became the block store's state (section 3); the orthogonal block its closed outline; the ring
+  an open curb and no island land; the tunnel no free parcel by bore, approach or deck. Values in
+  `$ARTIFACTS/p12-p1-5/changed-values.tsv` (4 rows).
+- **Duplicates for Z1, 2**: the two sidewalk-added takes of `road_in_place.rs` (no built parcel
+  stands on a side without a sidewalk; `a_type_change_that_widens_takes_the_built_parcels_it_covers`).
+- **Left, 8**: the two pocket grid tests of `road_pockets/cells.rs` (frames and phases have no
+  parcel form) and its ignored dump; `reasons_without_numbers_still_explain_themselves` (no
+  setup); `set_no_building_spawn_preserves_unrelated_rezone_grace` (a house on another use's lot);
+  the curb contract of `road_pockets/buildings.rs` (3: the lot front from the cells' depth stands
+  6.271 m out on a parcel, for the 5 m sidewalk edge).
+- **Stopped, 4.** A parcel house does not guard a road end (`a_stub_with_a_house_is_not_removed`,
+  `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
+  taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
+  add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
+  Round P57: the two guard tests ported (`PARCEL-57` done; the arc's side zoned from 24 m before
+  the end, 13.5 m holding no house parcel). The undo goes through because the newest record is
+  the house's zoning stroke, not the sidewalk edit (`PARCEL-58`, cause not the row's; on cells).
+  The unstaged add is reached only by tests and bare-land fixtures (`PARCEL-59` closed; to Z1).
+
+**As built: round p12-P1-4 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 32 allocator
+tests of batch P1-4.
+
+- **Helpers.** `parcel_book` (`parcel_run`'s first step), `zone_stretch_in`, `free_land` and
+  `run_hourly_pass_on` reachable from the allocator's tests; there `zone_both_sides` (a Street
+  stroke on both sides of a +x test street), `give_structure_box` (the 6 m x 8 m box) and
+  `spawn_on_free_parcel` (`execute_single_demand_spawn_action` with the book).
+- **Ported, 21** (11 port, 1 split, 9 records switched to `CityLand::Parcels`): the two tick
+  tests, the two hash-order tests (the hash's land is the free parcel's key the spawn named and
+  its generation, as growth's `spawn_selection_key`), the immigration town (the home on a built
+  parcel, completed), the sidewalk rule (`SlotUnavailable` as on the lot), the spawn plan, the
+  shop's startup budget, both curved-yards tests (one straight hedge down the line two strips
+  share on the bend, no doubled module; on a straight street a neighbour moves no module), and the
+  land kind test's none, built and free. Values in `$ARTIFACTS/p12-p1-4/changed-values.tsv`.
+- **Already on parcels, 1**: `the_scan_reads_painted_blocks_only_and_cuts_nothing` (its
+  `zoning()` is `LandUse`'s).
+- **Duplicates for Z1, 2**: the rezone-grace splits of `lifecycle.rs` (grace and removal:
+  `a_repaint_under_a_building_starts_the_grace_of_a_lot`; the next generation:
+  `a_parcel_cleared_and_built_again_draws_with_the_next_generation`).
+- **Left for Z1, 8**: the despawn, downgrade and upgrade test and the action lookup benchmark
+  (subject: `execute_demand_building_actions` itself); the rezone maintenance benchmark (a bare
+  allocator's maintenance reads no book, so a built parcel's grace stands); the stale attachment
+  repair (a built parcel's attachment comes from its pose, 18.2); `every_kind_builds…` and the
+  three lot-against-parcel records (their parcel rows run on parcels; the lot rows go).
+- **The 30k records on parcels** (one release process, pinned, under load): 782 painted blocks
+  (630 on cells); free parcels: houses 26,036 (4,406), shops 13,168 (1,682), industry 5,673
+  (2,097). The placement record's cell-lot tap line has no cell lot to read.
+
+**As built: round p12-P1-7 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 25 field,
+road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), left 5, stopped 1.
+
+- **Helpers.** `street_with_parcel_houses` (one Street stroke grown by `grow`), with
+  `t_with_parcel_houses`, `street_on_parcels`; `parcel_land_state` (`left_behind`, the built
+  records, edges, undo depth) for `land_state`; `assert_references_consistent_on_parcels`;
+  `fields.rs`'s `parcel_land` and `zoned_at` (a stroke's free parcel for an authored one).
+- **Ported.** The `ZONE-09/10/11` refusals on houses on built parcels; none duplicates round
+  R1b's stroke test (these: an undo, in-place edits, a bridge brought down, placements, staged
+  and failed-node reads). Fields' splits: the cell caches' asserts became `parcel_land` equal
+  across the refused undo; an authored parcel's feasibility has its twin in
+  `explicit_sites_fields_and_extraction_areas_are_taken_land`. The global pool's town zones by
+  Street strokes. Values: `$ARTIFACTS/p12-p1-7/changed-values.tsv` (5 rows).
+- **Left, 5.** `a_fields_release_follows_its_marks` (cell rows; Z1); the depth guide
+  (`zoning_depth_m` reads `CELL_DEPTH` rows; Z2); `cell_town_yards_record`; the graded-curve
+  commit (only the lot plan's test hook); the undo scaling record (waits on the stop).
+- **Stopped, 1.** `demolition_undo_rechecks_authored_parcels_inside_the_removed_field`: the
+  stroke's own undo record comes first; with it dropped the farm's undo runs (expected refused)
+  and its lot and field take the free parcel, inside the field and on the old lot alike.
+  Decided by the coordinator under the user's delegation, for review: no change to the undo. A
+  stroke always leaves a newer undo record and a house on that land refuses the undo by the
+  building count, so play cannot reach the case; the test's subject, land changed with no
+  history entry, goes with the cells (class Delete, round Z1).
+- **Records on parcels** (release, run lock, under load; cells or the round's own in brackets).
+  Grid alignment: 6,656 m, 140 patches, 7,832 tiles (5,888, 106, 5,824). Drawing: 144 chunks
+  (113), outline points 559,760 and 317,016 (446,025; 356,469). Vegetation: 782 blocks, plants
+  26,743 unpainted and 22,717 painted (7,264; 1,128, an older city).
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
+  skipped; clippy adds no warning in the touched files.
+
+**Landing of `PARCEL-57` and `PARCEL-60` (2026-12-15): timing and records.** One level L session
+(`python3 tools/timing_session.py --level L --control $CONTROL_TEST_BINARY --branch $TEST_BINARY
+--control-land parcels --branch-land parcels --artifacts $ARTIFACTS`; release test binaries, 8
+workers pinned to 8 cores, a quiet machine, one boot; `$CONTROL_TEST_BINARY` is round P51's
+landing, the parcels' baseline). All fresh but the control's K22 and contract rows, reused from the morning's
+session of the same boot after the drift calibration passed (+1.8 % mean).
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99 / p99.9 | 1.169 / 2.28 / 3.03 ms (fresh row) | 1.177 / 2.29 / 3.01 ms (two rows) | level (+0.7 % mean, tolerance 1.7 %); acceptance passes on all three rows |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.490 / 7.63 / 9.36 ms | 3.498 / 7.67 / 9.46 ms | level; acceptance fails on all four rows alike (longest frame 9.59 to 9.86 ms): `PERF-38` |
+| K22 commit, 30k | 7.99 ms | 7.97 ms | level |
+| Economy contract, hour mean 10k / 30k | 0.9 / 2.6 ms | 0.9 / 2.5 ms | level |
+
+- Against the control's 1x row reused from the morning the branch read +2.4 % on the mean (over
+  the tolerance); the control's row timed again in this session shows the drift was the
+  machine's.
+- The contract's verdict is "failed" on two lines that are not the landing's: the fiscal
+  `cch_searches` scaling (2,737 to 10,673), which fails on the control too (`PERF-41`,
+  `PERF-42`), and `perf_contract_queued_locality`, whose permit check passed no book once round
+  p12-P1-3 had moved its fixture to parcels (it passes on the control's binary and fails on
+  round p12-P1-3's). The check now reads the book; its row is read again at the next session.
+- The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
+  `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
+- The book's record owed by round p12-P1-3, quiet this time: `PARCEL-61`.

@@ -9,7 +9,6 @@ use crate::simulation::buildings::allocator::edging::{self, EdgeEnd, EdgeStretch
 use crate::simulation::network::graph::SidewalkWidths;
 use crate::simulation::network::road_types::RoadAttributes;
 use godot::prelude::Vector2;
-use crate::simulation::buildings::allocator::LandId;
 
 fn handle(c: &SimCore, index: usize) -> u64 {
     c.allocator.building_handles.handle(index).to_bits()
@@ -578,33 +577,18 @@ fn write_the_edge_still_save() {
             .unwrap()
     };
     let main_west = edge_near(&c, Vector2::new(-70.0, 0.0));
-    // A zoned asset on a parcel of its lot size whose centre is `at`, on the edge `edge`.
+    // A zoned asset on the free parcel holding `at` of a Street stroke of its land use on the
+    // side of `edge` holding `at`, one station's frontage long (`street_scene::zone_side_at`;
+    // the cells' authored parcel of its lot size before `PARCEL-12` round p12-P1-7).
     let zoned = |c: &mut SimCore, edge: usize, at: Vector2, asset: &str| -> Result<(), String> {
-        let building = c.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-        let (width, depth) = (
-            building.lot_width_cells as f32 * c.config.zone_cell_m,
-            building.lot_depth_cells as f32 * c.config.zone_cell_m,
-        );
-        let zone =
-            crate::simulation::buildings::allocator::zone_class_to_zone_type(building.zone_type.unwrap());
-        let profile = c.zoning.profiles.default_runtime_id_for_zone_type(zone).unwrap();
-        let parcel = c
-            .zoning
-            .place_or_rezone_parcel_at(at.x, at.y, profile, width, depth, &c.region_graph)
-            .map_err(|e| format!("parcel: {e:?}"))?;
-        let _ = edge;
-        let catalog = load_runtime_economy_catalog().unwrap();
-        c.allocator
-            .execute_demand_spawn_action(
-                &DemandSpawnAction { parcel_id: LandId::from(parcel), asset_id: asset.to_owned() },
-                &mut c.zoning,
-                &c.region_graph,
-                &c.transit_network.roadbed,
-                &c.heightmap,
-                &catalog,
-                c.demand.runtime_tuning(),
-            )
-            .map_err(|e| format!("spawn: {e:?}"))?;
+        use crate::nodes::sim::core::street_scene::{
+            free_parcel_at, kind_land_use, place_on_free_parcel, station_width, zone_side_at,
+        };
+        let land_use = kind_land_use(c, asset).ok_or("not a zoned asset")?;
+        let width = station_width(c, asset);
+        zone_side_at(c, edge, at, width, land_use);
+        let key = free_parcel_at(c, at).ok_or("no free parcel holds the point")?;
+        place_on_free_parcel(c, asset, key).map_err(|e| format!("spawn: {e}"))?;
         c.publish_pending_building_site_changes();
         Ok(())
     };

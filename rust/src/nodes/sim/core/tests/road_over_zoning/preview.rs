@@ -412,7 +412,7 @@ pub(super) fn write_parcel_town_fixture(
 #[test]
 #[ignore = "writes the Godot road demolition test's fixture"]
 fn record_road_demolition_fixture() {
-    use crate::nodes::sim::core::tests::road_pockets::buildings::{grow, register_frozen_houses};
+    use crate::nodes::sim::core::tests::road_pockets::buildings::{grow_on_cells as grow, register_frozen_houses};
     use crate::nodes::sim::core::tests::road_terrain_plan::commit_ready;
     let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")
         .expect("METRUM_ROAD_DEMOLITION_FIXTURE: path of the fixture save to write");

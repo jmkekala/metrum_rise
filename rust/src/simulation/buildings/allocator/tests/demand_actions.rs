@@ -174,7 +174,6 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
     let mut zoning = crate::simulation::zoning::ZoningSystem::new(&WorldConfig::default());
     let mut graph = RegionGraph::new();
     let mut network = crate::simulation::network::TransitNetwork::new();
-    let mut agents = AgentSystem::new();
     let mut logistics = ShipmentSystem::new();
     let mut households = HouseholdSystem::new();
 
@@ -188,15 +187,11 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
-    paint_zone_rect(
-        &mut zoning,
-        &graph,
-        -40.0,
-        -40.0,
-        80.0,
-        40.0,
-        ZoneType::Residential,
-    );
+    // Houses on both sides of the street's first 80 m, zoned on parcels (`PARCEL-12`, round
+    // p12-P1-4); the plan is made on the book and its spawns placed as the game places them.
+    give_structure_box(&mut allocator, &residential_asset);
+    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    zone_both_sides(&mut book, 0.0, 80.0, ZoneType::Residential);
 
     let mut demand = DemandSystem::new();
     network.rebuild_pathing_if_dirty(&mut graph);
@@ -217,7 +212,13 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         420,
     );
     for _ in 0..24 {
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 1_000.0);
+        crate::simulation::economy::demand::tests::run_hourly_pass_on(
+            &mut demand,
+            &allocator,
+            &mut households,
+            (&graph, &zoning, &book),
+            1_000.0,
+        );
         if !demand.building_actions.residential.spawns.is_empty() {
             break;
         }
@@ -227,21 +228,18 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         "funded jobs and legal zoning should produce a residential spawn across hourly demand credit"
     );
 
-    let terrain = compiled_flat_test_terrain(&mut network, &graph);
-    allocator.execute_demand_building_actions(
-        &demand.building_actions,
-        &mut zoning,
-        &mut agents,
-        &mut households,
-        &mut logistics,
-        &mut 0.0,
-        &graph,
-        &network,
-        &terrain,
-        demand.runtime_catalog(),
-        demand.runtime_tuning(),
-        &mut (),
-    );
+    for action in demand.building_actions.residential.spawns.clone() {
+        let _ = spawn_on_free_parcel(
+            &mut allocator,
+            &mut book,
+            &mut zoning,
+            &mut network,
+            &graph,
+            ZoneType::Residential,
+            action.parcel_id,
+            &action.asset_id,
+        );
+    }
 
     assert!(
         allocator
@@ -590,9 +588,7 @@ fn test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade() 
 
 #[test]
 fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
-    use crate::simulation::economy::demand::{
-        DemandBuildingActionPlan, DemandSpawnAction, DemandSystem,
-    };
+    use crate::simulation::economy::demand::DemandSystem;
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -601,9 +597,6 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
     let mut zoning = crate::simulation::zoning::ZoningSystem::new(&WorldConfig::default());
     let mut graph = RegionGraph::new();
     let mut network = crate::simulation::network::TransitNetwork::new();
-    let mut agents = AgentSystem::new();
-    let mut households = HouseholdSystem::new();
-    let mut logistics = ShipmentSystem::new();
 
     network.add_road(
         &mut graph,
@@ -614,57 +607,29 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
         &mut zoning,
         &mut allocator,
     );
-    paint_zone_rect(
-        &mut zoning,
-        &graph,
-        -40.0,
-        -40.0,
-        120.0,
-        40.0,
-        ZoneType::Commercial,
-    );
-    let parcel_id = zoning
-        .parcels()
-        .iter()
-        .find(|parcel| {
-            parcel.is_available()
-                && zoning
-                    .profiles
-                    .zone_type_for_runtime_id(parcel.zone_profile_runtime_id())
-                    == ZoneType::Commercial
-        })
-        .expect("commercial spawn parcel")
-        .id()
-        .raw();
-
-    let mut plan = DemandBuildingActionPlan::default();
-    plan.commercial.spawns.push(DemandSpawnAction {
-        parcel_id: LandId::from_raw(parcel_id),
-        asset_id: commercial_asset,
+    // Shops on both sides of the street, zoned on parcels (`PARCEL-12`, round p12-P1-4); the
+    // spawn placed as the game places a queued spawn, on the first free parcel that takes it.
+    give_structure_box(&mut allocator, &commercial_asset);
+    let mut book = crate::simulation::economy::demand::tests::parcel_book(&graph);
+    zone_both_sides(&mut book, 0.0, 120.0, ZoneType::Commercial);
+    let free = crate::simulation::economy::demand::tests::free_land(&book, ZoneType::Commercial);
+    let placed = free.into_iter().find_map(|land| {
+        spawn_on_free_parcel(
+            &mut allocator,
+            &mut book,
+            &mut zoning,
+            &mut network,
+            &graph,
+            ZoneType::Commercial,
+            land,
+            &commercial_asset,
+        )
+        .ok()
     });
 
     let demand = DemandSystem::new();
-    let terrain = compiled_flat_test_terrain(&mut network, &graph);
-    allocator.execute_demand_building_actions(
-        &plan,
-        &mut zoning,
-        &mut agents,
-        &mut households,
-        &mut logistics,
-        &mut 0.0,
-        &graph,
-        &network,
-        &terrain,
-        demand.runtime_catalog(),
-        demand.runtime_tuning(),
-        &mut (),
-    );
-
-    let building = allocator
-        .buildings
-        .iter()
-        .find(|building| building.parcel_id == LandId::from_raw(parcel_id))
-        .expect("commercial demand spawn should create a building");
+    let building = &allocator.buildings
+        [placed.expect("commercial demand spawn should create a building")];
     let profile = demand
         .runtime_catalog()
         .profile_by_runtime_id(building.economy_profile_runtime_id)

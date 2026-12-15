@@ -20,17 +20,18 @@ use godot::prelude::Vector3;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-// The zoned street grid of the cell tests (`road_marks.rs`): cross streets at x = -H, 0 and H,
-// banded rows, the middle row continuing west to the border as the trunk, every lot built.
+// The zoned street grid of the populated city on parcels (`PARCEL-12` round p12-P1-3; the cell
+// tests' grid of `road_marks.rs` before): cross streets at x = -H, 0 and H, banded rows, the
+// middle row continuing west to the border as the trunk, every free parcel built.
 const SIDE_M: f32 = 800.0;
 const H: f32 = SIDE_M * 0.5;
 
 fn row(row: usize) -> f32 {
-    row_z_for(SIDE_M, CityLand::Cells)[row]
+    row_z_for(SIDE_M, CityLand::Parcels)[row]
 }
 
 fn trunk_z() -> f32 {
-    let rows = row_z_for(SIDE_M, CityLand::Cells);
+    let rows = row_z_for(SIDE_M, CityLand::Parcels);
     rows[rows.len() / 2]
 }
 
@@ -184,7 +185,7 @@ fn edits() -> Vec<Edit> {
 }
 
 fn city() -> SimCore {
-    let mut core = zoned_city_on(SIDE_M, CityLand::Cells);
+    let mut core = zoned_city_on(SIDE_M, CityLand::Parcels);
     // The player's edits record undo.
     core.benchmark_mode = false;
     // The grid's own publication: the store from nothing.
@@ -539,7 +540,7 @@ fn parcel_book_record_on_the_benchmark_city() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
     let started = Instant::now();
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     eprintln!(
         "W1_CITY {{\"build_s\":{:.1}}}",
         started.elapsed().as_secs_f64()

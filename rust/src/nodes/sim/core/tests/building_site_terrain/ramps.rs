@@ -484,7 +484,7 @@ pub(super) fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
 #[test]
 fn ramps_stay_fresh_through_edits_and_loads() {
     let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
-    let placed = houses(&mut core, &[0.25, 0.5, 0.75], true);
+    let placed = houses(&mut core, &[0.3, 0.5, 0.7], false);
     assert_fresh(&core, "placement");
     let placed_bits = ramp_bits(&core);
     assert!(core.bulldoze_building(placed[1]), "removal");
