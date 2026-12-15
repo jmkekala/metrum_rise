@@ -2784,7 +2784,9 @@ fn queued_permit_check(
         crate::simulation::economy::demand::SpawnPermit::Granted(permits[index]),
         &core.allocator,
         &core.zoning,
-        None,
+        // The fixture's land is parcels (`PARCEL-12`, round p12-P1-3): the start reads the book,
+        // as the game's start does.
+        Some(&core.parcels),
         &core.region_graph,
         &core.transit_network,
     )

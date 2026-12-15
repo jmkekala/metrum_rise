@@ -255,8 +255,9 @@ fn bad_parcel_rows_are_refused() {
 }
 
 /// Bar S1-7, a record run by hand in release under the exclusive timing lock: the save and the
-/// load of the benchmark city (`PopulatedCity::build(30_000)`, its book made from its roads as a
-/// load makes it) as it is, then with every block zoned with houses by the block gesture's
+/// load of the benchmark city on parcels (`PopulatedCity::build_on(30_000, CityLand::Parcels)`,
+/// its book as the build left it, round p12-P1-6) as it is, then with every block zoned with
+/// houses by the block gesture's
 /// lines (round F2): the whole save and load,
 /// the parcel writer's part (into an in-memory database), the parcel tables' bytes, and the
 /// load's parcel part step by step (the tables read and checked, the store from nothing, the
@@ -278,11 +279,11 @@ fn parcel_save_record_on_the_benchmark_city() {
         v[v.len() / 2]
     };
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Cells).into_core();
+    // The city on parcels (`PARCEL-12` round p12-P1-6): its book holds the Street strokes'
+    // lines and the built parcels the fill placed, as the running game holds them.
+    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
-    core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
-    core.adopt_pending_cell_lots();
     let path = std::env::temp_dir().join(format!("metrum-parcel-record-{}.sqlite", std::process::id()));
     let fresh = |core: &SimCore| {
         let mut loaded = SimCore {

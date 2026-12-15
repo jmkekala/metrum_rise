@@ -26794,6 +26794,63 @@ road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), le
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
   skipped; clippy adds no warning in the touched files.
 
+**Landing of `PARCEL-57` and `PARCEL-60` (2026-12-15): timing and records.** One level L session
+(`python3 tools/timing_session.py --level L --control $CONTROL_TEST_BINARY --branch $TEST_BINARY
+--control-land parcels --branch-land parcels --artifacts $ARTIFACTS`; release test binaries, 8
+workers pinned to 8 cores, a quiet machine, one boot; `$CONTROL_TEST_BINARY` is round P51's
+landing, the parcels' baseline). All fresh but the control's K22 and contract rows, reused from the morning's
+session of the same boot after the drift calibration passed (+1.8 % mean).
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99 / p99.9 | 1.169 / 2.28 / 3.03 ms (fresh row) | 1.177 / 2.29 / 3.01 ms (two rows) | level (+0.7 % mean, tolerance 1.7 %); acceptance passes on all three rows |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.490 / 7.63 / 9.36 ms | 3.498 / 7.67 / 9.46 ms | level; acceptance fails on all four rows alike (longest frame 9.59 to 9.86 ms): `PERF-38` |
+| K22 commit, 30k | 7.99 ms | 7.97 ms | level |
+| Economy contract, hour mean 10k / 30k | 0.9 / 2.6 ms | 0.9 / 2.5 ms | level |
+
+- Against the control's 1x row reused from the morning the branch read +2.4 % on the mean (over
+  the tolerance); the control's row timed again in this session shows the drift was the
+  machine's.
+- The contract's verdict is "failed" on two lines that are not the landing's: the fiscal
+  `cch_searches` scaling (2,737 to 10,673), which fails on the control too (`PERF-41`,
+  `PERF-42`), and `perf_contract_queued_locality`, whose permit check passed no book once round
+  p12-P1-3 had moved its fixture to parcels (it passes on the control's binary and fails on
+  round p12-P1-3's). The check now reads the book; its row is read again at the next session.
+- The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
+  `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
+- The book's record owed by round p12-P1-3, quiet this time: `PARCEL-61`.
+
+**As built: round p12-P1-6 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 24 tests of batch
+P1-6 (benchmark city, scenario cases, saves). Ported 8 (1 split), already on parcels 9, left 3,
+stopped 3 (2 on their premise, 1 on decision 1).
+
+- **Ported.** The bands' parcel half (each side of a band holds its land use to its depth); the
+  construction site respawned on the free parcel its bulldoze released; the stale vacancy wait
+  reads `ParcelBook::is_current`; the authored hedge's key a built parcel's land; the stale-index
+  readers gain the parcel outlines' chunk and the zoning tool's hover; the authoritative save on a
+  built parcel and a free one (`sqlite_round_trip_preserves_authoritative_state`); the housing
+  probe by Street strokes (compiled, not run); the two 30k records. Values:
+  `$ARTIFACTS/p12-p1-6/changed-values.tsv`.
+- **Already on parcels, 9.** The runner's seven but the preview locality (land by
+  `METRUM_PERF_LAND`; cells named only in measured subjects: phase `lots`, the frame's cell chunks,
+  a diagnostic line), the save ids' road edits (round P46), the 100 ha farm, the site record's
+  parcel rows (its `cell_town` row goes at Z1).
+- **Left, 3.** The parking digest (`PARCEL-47`: on parcels one row house rejects six anchors); the
+  road grade test's frontage half (duplicate of `built_parcels_releases_counter_and_slots_round_trip`,
+  Z3); the legacy quarantine (class Delete at Z3: a bad built parcel refuses the load, 19.3, S1-4).
+- **Stopped, 3.** `benchmark_preview_locality`: its fixture is the cells' commit-locality city and
+  its rows print cells and lots; a port changes what they say (decision 1). The 100 ha mine: one
+  street houses 145 adults on parcels (56 on cells) against the break-even near 128. The scarce
+  labour test: 16 new industrial parcels (32 lots), 40 prospective workers against 64 jobs (65 of
+  128 on cells), but 102 workers supplied over 270 days against the bound of 64.
+- **Found.** The contract's `perf_contract_phase` plans and executes with no book: `PARCEL-62`.
+- **Records** (release, run lock, under load). Save: 744 zoned blocks, 9,740 built, 10,108
+  buildings; save 834 ms, writer 5.8 ms, file 153 MB (parcel tables 1.8 MB); load 4,688 ms, cut
+  375 ms (S1-7 on cells: 523 ms, 84 MB, 2,142 ms). The block fill writes nothing on a fully zoned
+  city. Kerb cuts: 16 of 7,337 driveways in a junction (cells: 255 of 22,037).
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
+  skipped; clippy adds no warning in the touched files.
+
 **As built: round p12-P1-8 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 8 site tests
 of batch P1-8. Ported 1, already on parcels 1, left for ZA 4, left with F3's hillside tests 1,
 stopped 1.
