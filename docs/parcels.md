@@ -26783,6 +26783,10 @@ road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), le
 - **Stopped, 1.** `demolition_undo_rechecks_authored_parcels_inside_the_removed_field`: the
   stroke's own undo record comes first; with it dropped the farm's undo runs (expected refused)
   and its lot and field take the free parcel, inside the field and on the old lot alike.
+  Decided by the coordinator under the user's delegation, for review: no change to the undo. A
+  stroke always leaves a newer undo record and a house on that land refuses the undo by the
+  building count, so play cannot reach the case; the test's subject, land changed with no
+  history entry, goes with the cells (class Delete, round Z1).
 - **Records on parcels** (release, run lock, under load; cells or the round's own in brackets).
   Grid alignment: 6,656 m, 140 patches, 7,832 tiles (5,888, 106, 5,824). Drawing: 144 chunks
   (113), outline points 559,760 and 317,016 (446,025; 356,469). Vegetation: 782 blocks, plants
