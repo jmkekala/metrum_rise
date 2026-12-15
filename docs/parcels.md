@@ -26793,3 +26793,29 @@ road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), le
   26,743 unpainted and 22,717 painted (7,264; 1,128, an older city).
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**Landing of `PARCEL-57` and `PARCEL-60` (2026-12-15): timing and records.** One level L session
+(`python3 tools/timing_session.py --level L --control $CONTROL_TEST_BINARY --branch $TEST_BINARY
+--control-land parcels --branch-land parcels --artifacts $ARTIFACTS`; release test binaries, 8
+workers pinned to 8 cores, a quiet machine, one boot; `$CONTROL_TEST_BINARY` is round P51's
+landing, the parcels' baseline). All fresh but the control's K22 and contract rows, reused from the morning's
+session of the same boot after the drift calibration passed (+1.8 % mean).
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99 / p99.9 | 1.169 / 2.28 / 3.03 ms (fresh row) | 1.177 / 2.29 / 3.01 ms (two rows) | level (+0.7 % mean, tolerance 1.7 %); acceptance passes on all three rows |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.490 / 7.63 / 9.36 ms | 3.498 / 7.67 / 9.46 ms | level; acceptance fails on all four rows alike (longest frame 9.59 to 9.86 ms): `PERF-38` |
+| K22 commit, 30k | 7.99 ms | 7.97 ms | level |
+| Economy contract, hour mean 10k / 30k | 0.9 / 2.6 ms | 0.9 / 2.5 ms | level |
+
+- Against the control's 1x row reused from the morning the branch read +2.4 % on the mean (over
+  the tolerance); the control's row timed again in this session shows the drift was the
+  machine's.
+- The contract's verdict is "failed" on two lines that are not the landing's: the fiscal
+  `cch_searches` scaling (2,737 to 10,673), which fails on the control too (`PERF-41`,
+  `PERF-42`), and `perf_contract_queued_locality`, whose permit check passed no book once round
+  p12-P1-3 had moved its fixture to parcels (it passes on the control's binary and fails on
+  round p12-P1-3's). The check now reads the book; its row is read again at the next session.
+- The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
+  `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
+- The book's record owed by round p12-P1-3, quiet this time: `PARCEL-61`.
