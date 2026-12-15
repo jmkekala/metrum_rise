@@ -26400,3 +26400,33 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   of `parcel`): 4388 run, 4388 passed, 382 skipped; `tools/test_game.py` 65 passed; the street
   scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
   warning in the touched files.
+
+**As built: round p12-P1-1 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 50 site-terrain
+tests of `place_yard_at`.
+
+- **The helper.** `place_yard_at(core, edge, side, t, asset)` keeps its name and arguments and
+  places through the street scene's station (`street_scene::place_kind_at`: `zone_station`, then
+  the free parcel or growth's joined plot); `t` becomes the station's plan distance from the
+  edge's middle. Its refusal is now the station's `String` (`Site(SiteSupportTieInInvalid)` for
+  the old `SiteSupportTieInInvalid`). The old body is `place_yard_on_cell_lot`, test-only, for
+  the delete test of `followed_street_save` and the tests left below; it goes in Z1. Helpers
+  that serve both paths take a `cells` flag (`kuopio_yard_core`, `houses`, `street`, `yards`,
+  `followed_street`).
+- **Ported, 24** (22 port, 2 split): passing on parcels, among them the 7 ignored (5 run once,
+  the two stills compiled only). One value recorded again (`$ARTIFACTS/p12-p1-1/changed-values.tsv`):
+  the four houses of `a_reseated_street_round_trips_through_a_save` 31 m apart (the station's
+  stroke), not 20 m. The split tests lost their asserts on the cell lots' fractions, corners,
+  count and places; the undo, redo and the buildings' count stay.
+- **Left on the cell path for ZA, 5** (authored yard content a recipe's site lacks, no explicit
+  test asset carries it): the hedge plan of `a_house_reaching_its_back_line_lays_every_planned_module`,
+  the yard planting and flower bed of `spawned_houses_plant_their_own_yards...` and
+  `a_flower_bed_grows_drifts...`, `yard_hedges_stand_on_the_graded_lawn_of_a_sloping_yard`,
+  and `yards::a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground`.
+- **Stopped, 21**, kept on the cell path until decided: they fail on parcels for reasons other
+  than a lot-shaped value (refusals `SetbackRampTooSteep`, `NoFit` of touching houses, no street
+  side; stale ramps after a "Roads follow" release; a pad sample off its support in the bake; a
+  pad height moved by a free-ground stroke; ramp departures past their bars; the site rows of a
+  station built at once). Not a defect claim: each is listed with its values for review.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4388 run, 4388 passed, 382
+  skipped; the batch's filter (64 tests) twice, 64 passed both times; the 5 ignored run once,
+  passed; clippy on all targets adds no warning in the touched files.

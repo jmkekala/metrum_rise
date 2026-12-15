@@ -14,21 +14,32 @@ use crate::simulation::parking::{Bay, PlaceSource};
 
 // One 20 m lot of the 160 m reference street, as an edge parameter.
 const LOT_T: f32 = 20.0 / (2.0 * road_edit_order::ARM_M);
+// One station of a lawn-yard house on parcels, as an edge parameter: its stroke's 31 m
+// (`street_scene::station_width`; round p12-P1-1, in place of `LOT_T`).
+const STATION_T: f32 = 31.0 / (2.0 * road_edit_order::ARM_M);
 
 // The reference street (one edge along x through the origin) on ground shaped by `shape`, with
 // lawn-yard houses (`register_lawn_yard`, or `asset` when given) on the `(side, t)` slots and
-// "Roads follow" on.
+// "Roads follow" on. The houses stand at their stations on parcels, or with `cells` on their
+// cell lots (the tests left on the cell path in round p12-P1-1, until round Z1).
 fn street(
     shape: impl Fn(&mut SimCore),
     slots: &[(f32, f32)],
     asset: Option<fn(&mut SimCore) -> String>,
+    cells: bool,
 ) -> (SimCore, Vec<usize>) {
     let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
     let mut core = road_edit_order::committed_with(512.0, &strokes, &[0], shape);
     let asset = asset.unwrap_or(register_lawn_yard)(&mut core);
     let houses = slots
         .iter()
-        .map(|&(side, t)| place_yard_at(&mut core, 0, side, t, &asset).expect("a house"))
+        .map(|&(side, t)| {
+            if cells {
+                place_yard_on_cell_lot(&mut core, 0, side, t, &asset).expect("a house")
+            } else {
+                place_yard_at(&mut core, 0, side, t, &asset).expect("a house")
+            }
+        })
         .collect();
     publish_yards(&mut core);
     core.rebuild_building_entrances_internal();
@@ -255,8 +266,9 @@ fn park_on_lot(core: &mut SimCore, building: usize) {
     core.parking.fill_test_fleet();
 }
 
-fn four_houses() -> Vec<(f32, f32)> {
-    (0..4).map(|i| (1.0, 0.5 + (i as f32 - 1.5) * LOT_T)).collect()
+// Four touching houses `lot_t` apart (`LOT_T` on cell lots, `STATION_T` on parcels).
+fn four_houses(lot_t: f32) -> Vec<(f32, f32)> {
+    (0..4).map(|i| (1.0, 0.5 + (i as f32 - 1.5) * lot_t)).collect()
 }
 
 // A held Flatten with "Roads follow" pressed on a house's front walk on the sloping street: the
@@ -266,7 +278,7 @@ fn four_houses() -> Vec<(f32, f32)> {
 // and sites bitwise, redo repeats them, and the yards' items are on a fresh solve throughout.
 #[test]
 fn a_held_flatten_with_roads_follow_reseats_the_houses_on_a_sloping_street() {
-    let (mut core, houses) = street(along, &four_houses(), None);
+    let (mut core, houses) = street(along, &four_houses(LOT_T), None, true);
     park_on_lot(&mut core, houses[1]);
     let at = front_walk(&core, houses[1]);
     let radius = 40.0;
@@ -341,7 +353,7 @@ fn a_held_flatten_with_roads_follow_reseats_the_houses_on_a_sloping_street() {
 // placement would put them there.
 #[test]
 fn uphill_and_downhill_lots_reseat_with_their_street() {
-    let (mut core, houses) = street(across, &[(-1.0, 0.5), (1.0, 0.5)], None);
+    let (mut core, houses) = street(across, &[(-1.0, 0.5), (1.0, 0.5)], None, true);
     let lots: Vec<f32> = houses
         .iter()
         .map(|&h| {
@@ -400,7 +412,7 @@ fn register_terrace(core: &mut SimCore) -> String {
 #[test]
 fn touching_houses_reseat_together_and_a_kept_neighbour_holds_the_rule() {
     let slots = [(1.0, 0.5 - 0.5 * LOT_T), (1.0, 0.5 + 0.5 * LOT_T)];
-    let (mut core, houses) = street(|_| {}, &slots, Some(register_terrace));
+    let (mut core, houses) = street(|_| {}, &slots, Some(register_terrace), true);
     let [a, b] = [houses[0], houses[1]];
     let cell = core.config.zone_cell_m;
     let pads = |core: &SimCore, i: usize| core.allocator.building_sites[i].footprint_world.clone();
@@ -447,7 +459,7 @@ fn touching_houses_reseat_together_and_a_kept_neighbour_holds_the_rule() {
 // far above the street, which "Roads follow" lifts a little.
 #[test]
 fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
-    let (mut core, houses) = street(along, &[(1.0, 0.5)], None);
+    let (mut core, houses) = street(along, &[(1.0, 0.5)], None, false);
     let house = houses[0];
     let old = support(&core, house);
     let site = core.allocator.building_sites[house].clone();
@@ -474,7 +486,7 @@ fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
 // off, and quarantined a lot that then overlapped its neighbour with its house.
 #[test]
 fn a_reseated_street_round_trips_through_a_save() {
-    let (mut core, houses) = street(along, &four_houses(), None);
+    let (mut core, houses) = street(along, &four_houses(STATION_T), None, false);
     let at = front_walk(&core, houses[1]);
     let heights: Vec<f32> = houses.iter().map(|&h| support(&core, h)).collect();
     assert!(hold(&mut core, TerrainBrushMode::Flatten, at, 40.0, 1.0, 1.0));
@@ -510,7 +522,7 @@ fn record_terrain_brush_street_fixture() {
     let path = std::env::var("METRUM_TERRAIN_BRUSH_FIXTURE")
         .expect("METRUM_TERRAIN_BRUSH_FIXTURE: path of the fixture save to write");
     let (mut core, houses) =
-        street(across, &[(-1.0, 0.5), (1.0, 0.5)], Some(register_frozen_houses));
+        street(across, &[(-1.0, 0.5), (1.0, 0.5)], Some(register_frozen_houses), false);
     for &house in &houses {
         core.complete_construction_site(house);
     }

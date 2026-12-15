@@ -41,11 +41,11 @@ fn junction_street() -> (SimCore, Vec<usize>) {
     let asset = register_lawn_yard(&mut core);
     let mut placed = Vec::new();
     for t in [0.36, 0.5, 0.64] {
-        placed.push(place_yard_at(&mut core, 0, -1.0, t, &asset).expect("a north house"));
+        placed.push(place_yard_on_cell_lot(&mut core, 0, -1.0, t, &asset).expect("a north house"));
     }
     for t in [0.2, 0.8] {
         for side in [1.0, -1.0] {
-            placed.push(place_yard_at(&mut core, 0, side, t, &asset).expect("a house"));
+            placed.push(place_yard_on_cell_lot(&mut core, 0, side, t, &asset).expect("a house"));
         }
     }
     core.prepare_site_queries();
@@ -214,7 +214,7 @@ fn a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release() {
     let across = Vector2::new(0.0, 1.0);
     let ends = [Vector2::new(-80.0, 5.0), Vector2::new(80.0, 5.0)];
     let mut core = street_on(|c| slope(c, across, 25.6), &ends);
-    let placed = houses(&mut core, &[0.35, 0.5, 0.65]);
+    let placed = houses(&mut core, &[0.35, 0.5, 0.65], true);
     core.publish_pending_building_site_changes();
     for &house in &placed {
         for p in ramp_points(&core, house) {
@@ -641,9 +641,9 @@ fn touching_houses_meet_at_their_shared_line_within_the_neighbour_rule() {
     let mut steep = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
     let asset = register_walled(&mut steep, &walled_house("terraced", None), walls);
     let first =
-        place_yard_at(&mut steep, 0, 1.0, 0.5 - 10.0 / length, &asset).expect("the first house");
+        place_yard_on_cell_lot(&mut steep, 0, 1.0, 0.5 - 10.0 / length, &asset).expect("the first house");
     let terrace =
-        place_yard_at(&mut steep, 0, 1.0, 0.5 + 10.0 / length, &asset).expect("the terrace");
+        place_yard_on_cell_lot(&mut steep, 0, 1.0, 0.5 + 10.0 / length, &asset).expect("the terrace");
     let step = (steep.allocator.building_sites[terrace].support_height_m
         - steep.allocator.building_sites[first].support_height_m)
         .abs();
@@ -652,8 +652,8 @@ fn touching_houses_meet_at_their_shared_line_within_the_neighbour_rule() {
     let asset = register_walled(&mut core, &walled_house("terraced", None), walls);
     let mut pairs = Vec::new();
     for side in [1.0, -1.0] {
-        let a = place_yard_at(&mut core, 0, side, 0.5 - 10.0 / length, &asset);
-        let b = place_yard_at(&mut core, 0, side, 0.5 + 10.0 / length, &asset);
+        let a = place_yard_on_cell_lot(&mut core, 0, side, 0.5 - 10.0 / length, &asset);
+        let b = place_yard_on_cell_lot(&mut core, 0, side, 0.5 + 10.0 / length, &asset);
         match (a, b) {
             (Ok(a), Ok(b)) => pairs.push((a, b)),
             other => panic!("touching houses on side {side}: {other:?}"),
@@ -762,7 +762,7 @@ fn a_ramp_only_change_selects_the_ramps_tiles_not_the_lot_behind() {
     let asset = register_lawn_yard(&mut core);
     let placed: Vec<usize> = [0.36, 0.5, 0.64]
         .into_iter()
-        .map(|t| place_yard_at(&mut core, 0, -1.0, t, &asset).expect("a north house"))
+        .map(|t| place_yard_on_cell_lot(&mut core, 0, -1.0, t, &asset).expect("a north house"))
         .collect();
     core.prepare_site_queries();
     core.publish_pending_building_site_changes();
@@ -994,7 +994,7 @@ fn a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound() {
         let mut placed = Vec::new();
         for t in [0.35, 0.65] {
             for side in [1.0, -1.0] {
-                placed.push(place_yard_at(&mut core, 0, side, t, &asset).expect("a house"));
+                placed.push(place_yard_on_cell_lot(&mut core, 0, side, t, &asset).expect("a house"));
             }
         }
         core.prepare_site_queries();

@@ -334,13 +334,20 @@ pub(super) fn compare_about(
     compared
 }
 
-// Houses on both sides of the street at `ts` of its first edge.
-pub(super) fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
+// Houses on both sides of the street at `ts` of its first edge: at their stations on parcels, or
+// with `cells` on their cell lots (the tests left on the cell path in round p12-P1-1, until
+// round Z1).
+pub(super) fn houses(core: &mut SimCore, ts: &[f32], cells: bool) -> Vec<usize> {
     let asset = register_lawn_yard(core);
     let mut placed = Vec::new();
     for &t in ts {
         for side in [1.0, -1.0] {
-            match place_yard_at(core, 0, side, t, &asset) {
+            let house = if cells {
+                place_yard_on_cell_lot(core, 0, side, t, &asset).map_err(|e| format!("{e:?}"))
+            } else {
+                place_yard_at(core, 0, side, t, &asset)
+            };
+            match house {
                 Ok(b) => placed.push(b),
                 Err(error) => panic!("house at t {t} side {side}: {error:?}"),
             }
@@ -361,7 +368,7 @@ fn case_at(
     ts: &[f32],
 ) -> RampReport {
     let mut core = street_on(shape, points);
-    let houses = houses(&mut core, ts);
+    let houses = houses(&mut core, ts, true);
     assert!(
         core.allocator
             .stale_site_ramps(&core.transit_network.roadbed)
@@ -477,7 +484,7 @@ pub(super) fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
 #[test]
 fn ramps_stay_fresh_through_edits_and_loads() {
     let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
-    let placed = houses(&mut core, &[0.25, 0.5, 0.75]);
+    let placed = houses(&mut core, &[0.25, 0.5, 0.75], true);
     assert_fresh(&core, "placement");
     let placed_bits = ramp_bits(&core);
     assert!(core.bulldoze_building(placed[1]), "removal");
@@ -637,7 +644,7 @@ pub(super) fn settled_poses(core: &mut SimCore, stage: &str) -> Vec<[u32; 12]> {
 fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
     use crate::simulation::parking::{Bay, PlaceSource};
     let mut core = street_on(|c| slope(c, Vector2::new(0.0, 1.0), 25.6), &straight(0.0));
-    let houses = houses(&mut core, &[0.35, 0.65]);
+    let houses = houses(&mut core, &[0.35, 0.65], true);
     core.publish_pending_building_site_changes();
     // A bay of each house on its ramp, between its first two rulings, with a car on it.
     for (n, &h) in houses.iter().enumerate() {
@@ -720,7 +727,7 @@ fn a_cut_beside_houses_answers_every_query_as_the_reference() {
     let asset = register_lawn_yard(&mut core);
     let place = |core: &mut SimCore, edge, side, ts: &[f32]| {
         for &t in ts {
-            place_yard_at(core, edge, side, t, &asset).expect("a house");
+            place_yard_on_cell_lot(core, edge, side, t, &asset).expect("a house");
         }
     };
     place(&mut core, 0, 1.0, &[0.3, 0.45, 0.6, 0.75]);
