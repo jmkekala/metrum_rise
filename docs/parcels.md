@@ -26663,13 +26663,38 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   (19.21 step 1), the first road's first: four homes, four factories. Two stay on cells, stopped:
   `queued_projects_start_only_at_their_permitted_doors…` (the four homes' seeds draw 34 adults,
   not 29 or 30: three factory permits, not two) and `queued_buyers_and_supplier_replacement…`
-  (the supplier on its built parcel is not replaced; read, not proved: its level change's supply
-  is made with no parcel book, so the built parcel's door is not found).
+  (the supplier on its built parcel is not replaced; *ported by round LC, below: the test's
+  driver applied the change without the book*).
 - **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
   nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**Round LC (2026-12-15): a business on a built parcel changes its level in the game.** The
+stopped `queued_buyers_and_supplier_replacement…` met a test driver, not a rule or a refusal of
+the game. On the two-road fixture the permit was granted (the built parcel's door is found from
+its building, with or without the book; carrier quote 6.84), and the change was refused in
+`level_change_target`: the test factory stands on a generated plot, `level_change_pose` needs
+the book, and `run_planning_slot_actions_for_test` applied through
+`execute_demand_building_actions`, which reads none (21.12, path 4). The game proves with
+`queue_level_changes` and applies from the `level changes` queue, both with the book; the
+driver now does the same, and the test passes on parcels (groceries on both sides of the
+fixture's cross road), the supplier `execution_factory_l2` at minute 7 with and without a
+reload. The cyclic replacement of round p12-P1-2c passes through the same permit for the same
+reason: its driver applies with the book.
+
+*`PARCEL-60`, fixed.* The permit's supply was made with no book (`LevelChangeGuard::prepare`).
+No door was lost by it, but the doors kept for free land (`PERF-38`, `SiteDoors`) follow the
+book's revision the caller reads, so each business level change proved in an hour dropped them
+all and the next hour's plans derived every free parcel's door again (the test: one kept door,
+none after the proof; one with the fix). By reading only (`demand_site_entrance`; the test's
+target has the standing asset's layout): a target whose layout differs had its door read at the
+standing pose, not at the target's in the saved rectangle. The guard now carries the book `queue_level_changes` is given: one `O(log n)` read
+of the saved rectangle for such a target, nothing per hour otherwise. The benchmark cities'
+stock has no level-2 shop or factory (`godot/tests/city_stock.txt`), and a home's change needs
+no supply, so no recorded day is expected to move; the envelope was not run. Logs:
+`$ARTIFACTS/lc/`.
 
 **As built: round p12-P1-5 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 39 road-edit
 tests of batch P1-5.

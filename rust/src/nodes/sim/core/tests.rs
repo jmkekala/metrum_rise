@@ -3494,9 +3494,28 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                     building: demand_building_action_key(&core.allocator.buildings[supplier]),
                     target_asset_id: target.clone(),
                 });
+                // A business plan's probe of the last grocery's free land keeps its door
+                // (`PERF-38`), as the hour's plans do before the actions slot.
+                core.demand.keep_free_land_door_for_test(
+                    shops[2].parcel_id,
+                    &shop,
+                    &core.allocator,
+                    &core.zoning,
+                    &core.parcels,
+                    &core.transit_network,
+                    &core.region_graph,
+                );
+                assert_eq!(core.demand.kept_free_land_doors_for_test(), 1);
                 proofs = core.run_planning_slot_actions_for_test(&plan, 1, minute);
                 assert_eq!(
                     core.allocator.buildings[supplier].asset_id, target,
+                    "reload={reload}"
+                );
+                // The replacement's proof reads the book as the hour's plans do, so the kept
+                // door stands; a proof without the book drops every free parcel's door.
+                assert_eq!(
+                    core.demand.kept_free_land_doors_for_test(),
+                    1,
                     "reload={reload}"
                 );
                 let first = proofs[0]

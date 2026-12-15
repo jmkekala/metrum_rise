@@ -103,6 +103,30 @@ impl SiteDoors {
 }
 
 impl crate::simulation::economy::demand::DemandSystem {
+    /// How many free parcels of the parcel system have a kept door now.
+    #[cfg(test)]
+    pub(crate) fn kept_free_land_doors_for_test(&self) -> usize {
+        self.construction_execution.reservations.doors.free_land.len()
+    }
+
+    /// Derives and keeps the door of `asset` on free land `parcel`, as a business plan's probe
+    /// of it does (`PERF-38`).
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn keep_free_land_door_for_test(
+        &mut self,
+        parcel: LandId,
+        asset: &str,
+        allocator: &BuildingAllocator,
+        zoning: &ZoningSystem,
+        parcels: &ParcelBook,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) {
+        let doors = &mut self.construction_execution.reservations.doors;
+        doors.door(parcel, asset, allocator, zoning, Some(parcels), network, graph);
+    }
+
     /// Derives at load the doors the first business plans would derive (`PERF-38`): every
     /// asset of a free commercial or industrial lot's profile, as its proofs probe them. The
     /// table is unsaved, so without this the first commercial plan after a load derives every

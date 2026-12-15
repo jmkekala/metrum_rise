@@ -61,6 +61,10 @@ struct LevelChangeGuard<'a> {
     graph: &'a RegionGraph,
     network: &'a TransitNetwork,
     policy: &'a CityFiscalPolicy,
+    // The parcel book, adopted, as the epoch's permits read it: a building on a generated plot
+    // has the target's door at the target's pose in its saved rectangle (`docs/parcels.md`
+    // 21.12), and the doors kept for free land follow the book's revision.
+    parcels: Option<&'a crate::simulation::parcels::book::ParcelBook>,
     minute: u16,
 }
 
@@ -133,7 +137,7 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
             &mut execution.reservations,
             allocator,
             zoning,
-            None,
+            self.parcels,
             self.network,
             self.graph,
             logistics,
@@ -267,6 +271,7 @@ impl DemandSystem {
             graph,
             network,
             policy,
+            parcels,
             minute: (now % 1440) as u16,
         };
         allocator.prove_demand_level_changes(
@@ -364,6 +369,8 @@ impl DemandSystem {
             graph,
             network,
             policy,
+            // The direct execution reads no book (`docs/parcels.md` 21.12).
+            parcels: None,
             minute: (now % 1440) as u16,
         };
         allocator.execute_demand_building_actions(
