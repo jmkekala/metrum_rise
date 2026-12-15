@@ -9688,6 +9688,14 @@ kind that changes road land goes through the same take and the same removal:
 | A placement (an explicit building, a field, an extraction area) | The built parcels its lot or polygon covers, without journals (no undo); round R1b releases their parcels before the site is placed (tested: a parking lot over two houses on parcels) | As a stroke |
 | The no-build flag | Nothing (it changes no road land) | Those on the flagged side go with the editing path's maintenance as a lot's building does (round G3), their parcels released (tested); the others are attached again |
 
+**The road-end guard (`PARCEL-57`, round P57, 2026-12-15).** A building on a built parcel guards
+a road end as a lot's building does (`ROAD-118` round JS3): a stretch is fronted when an occupied
+lot's frontage meets it or a built parcel's polygon meets its frontage band (`FrontageBand`: the
+stretch's centreline pieces widened to each side's outermost profile band, the curb chain, plus
+`BUILT_PARCEL_CONTACT_INSET_M`). The commit reads the live core (`CoreLand`, the book's cell index),
+the preview the road tool's published land; per call `O(c log n + k v s)` for the band box's `c`
+world cells, the `k` built parcels found, their `v` vertices and the band's `s` pieces.
+
 **The removal and the undo record.** The commit removes the take's lot buildings in one batch as
 before (`demolish_for_road`, no journal), then each building on a built parcel as the bulldoze
 removes one, but for its entrance rebuild (`remove_building_journaled`: the bulldoze's capture,
@@ -26688,3 +26696,7 @@ tests of batch P1-5.
   `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
   taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
   add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
+  Round P57: the two guard tests ported (`PARCEL-57` done; the arc's side zoned from 24 m before
+  the end, 13.5 m holding no house parcel). The undo goes through because the newest record is
+  the house's zoning stroke, not the sidewalk edit (`PARCEL-58`, cause not the row's; on cells).
+  The unstaged add is reached only by tests and bare-land fixtures (`PARCEL-59` closed; to Z1).
