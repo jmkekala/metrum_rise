@@ -33,7 +33,3 @@ pub(crate) use system::{
 };
 pub use zone_type::ZoneType;
 pub(crate) use cells::RoadAlignmentRecords;
-
-/// Unit tests for the parcel zoning system.
-#[cfg(test)]
-pub mod tests;

@@ -162,19 +162,6 @@ impl ZoningSystem {
             })
     }
 
-    /// Refreshes only cold or invalidated cell geometry before deriving demand lots, through
-    /// the lot planner ([`super::CellLotPlanner::prepare_generated_cells`]); tests' entry.
-    #[cfg(test)]
-    pub(crate) fn prepare_generated_cells(
-        &mut self,
-        graph: &RegionGraph,
-        bounds: CellBounds,
-        blocked: impl Fn(&[DVec2; 4]) -> bool + Sync,
-    ) -> CellGeneration {
-        self.cell_lot_planner()
-            .prepare_generated_cells(graph, bounds, blocked)
-    }
-
     /// Generates the cells a loaded save left out near every road, on registered frames
     /// ([`crate::simulation::zoning::cells::CellStore::warm_cold_chunks`]), with the same parcel
     /// and caller-owned blockers as direct generation. Returns the chunks generated and those

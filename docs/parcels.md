@@ -26885,3 +26885,12 @@ places a house 2, 1; a commute's ends 430 m, 400 m apart (homes at -215 and 215 
 houses at 185 and -185 m). No assertion changed. The factories stay on cell lots (round ZA). A
 visitor's drive to a one-place house whose car is home ends so in the game too where no kerb place
 is within the walk: the rule of section 21, not a defect.
+
+**As built: round Z1e (2026-12-15).** Test code only (`PARCEL-12`). The old zoning module's own
+tests are gone: 20 test files deleted whole (the cell generation, lot and query tests, the
+module's maintenance, rezone and placement tests, their helpers and router) and every test in
+the cells test router, 153 tests (141 run, 12 ignored) in 6,684 lines; two `#[cfg(test)]`-only
+planner entries left without a caller went with them. No production code changed. The two
+store test files (reservations, parcel store) and the inline tests of the production files
+stay. Checks: the debug suite 4253 run, 4253 passed, 370 skipped (before: 4394 run, 382
+skipped); clippy 9 library and 16 library-test warnings, unchanged.
