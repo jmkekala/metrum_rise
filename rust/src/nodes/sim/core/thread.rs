@@ -37,17 +37,6 @@ pub(crate) enum SimCommand {
         /// Camera eye the agents' draw distances measure from, absent as `camera` is.
         eye: Option<godot::prelude::Vector3>,
     },
-    /// Show or hide the zoning cell overlay; shown overlays regenerate edited chunks eagerly.
-    SetCellOverlayVisible(bool),
-    /// Prepare one visible cell chunk using current authority, including while paused.
-    PrepareCellChunk {
-        /// World-zero spatial chunk address.
-        chunk: (i32, i32),
-        /// Global terrain payload epoch, advanced by world replacement and loading.
-        world_generation: u64,
-        /// Releases the bridge's single outstanding request after completion or stale rejection.
-        completion: std::sync::mpsc::SyncSender<()>,
-    },
     /// Place a new road segment.  Executed in the sim thread so the main thread
     /// never blocks on the expensive lane-rebuild and zoning-obstruction passes.
     AddRoad {
@@ -155,7 +144,6 @@ pub(crate) fn run_sim_thread(
     // Coalesced controls survive wakes until the next tick or structural-edit snapshot.
     let mut pending_speed = None;
     let mut pending_camera_aabb = None;
-    let mut pending_cell_overlay_visible = None;
     let mut pending_weather = None;
     let mut pending_weather_automatic = None;
     let mut adoption_completion: Option<crate::simulation::core::pure_job::JobCompletion> = None;
@@ -197,10 +185,6 @@ pub(crate) fn run_sim_thread(
                     camera_aabb_commands += 1;
                     pending_camera_aabb = Some((bounds, camera, eye));
                 }
-                Ok(SimCommand::SetCellOverlayVisible(visible)) => {
-                    commands_processed += 1;
-                    pending_cell_overlay_visible = Some(visible);
-                }
                 Ok(SimCommand::SetWeather(scenario, duration_s)) => {
                     commands_processed += 1;
                     pending_weather = Some((scenario, duration_s));
@@ -209,23 +193,6 @@ pub(crate) fn run_sim_thread(
                 Ok(SimCommand::SetWeatherAutomatic(automatic)) => {
                     commands_processed += 1;
                     pending_weather_automatic = Some(automatic);
-                }
-                Ok(SimCommand::PrepareCellChunk {
-                    chunk,
-                    world_generation,
-                    completion,
-                }) => {
-                    commands_processed += 1;
-                    {
-                        let mut core = turnstile
-                            .take(&core)
-                            .expect("simulation core lock poisoned");
-                        record_crash_phase_for_core(&core, "cell chunk preparation");
-                        run_sim_phase("cell chunk preparation", || {
-                            core.prepare_requested_cell_chunk(chunk, world_generation);
-                        });
-                    }
-                    let _ = completion.try_send(());
                 }
                 Ok(command @ (SimCommand::Undo { .. } | SimCommand::RedoTerrain { .. })) => {
                     commands_processed += 1;
@@ -524,9 +491,6 @@ pub(crate) fn run_sim_thread(
                         z_max: camera_aabb.3,
                     },
                 );
-            }
-            if let Some(visible) = pending_cell_overlay_visible.take() {
-                core.cell_overlay_visible = visible;
             }
             if let Some((scenario, duration_s)) = pending_weather.take() {
                 core.weather.choose(scenario, duration_s);

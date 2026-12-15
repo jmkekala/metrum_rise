@@ -68,27 +68,6 @@ impl SimCore {
         })
     }
 
-    /// A quad's corners (a zoning cell or parcel) on the visible surface, `lift` metres above it:
-    /// one gather of the graded surface around the corners, then each corner's exact
-    /// [`Self::get_world_surface_height_internal`]. The site index must be ready.
-    pub(crate) fn graded_surface_corners(&self, corners: [Vector2; 4], lift: f32) -> [Vector3; 4] {
-        let centre = corners.iter().fold(Vector2::ZERO, |sum, &p| sum + p) * 0.25;
-        let reach = corners
-            .iter()
-            .map(|p| (p.x - centre.x).abs().max((p.y - centre.y).abs()))
-            .fold(0.0f32, f32::max);
-        self.with_graded_surface(|surface, scratch| {
-            let (x, z) = (f64::from(centre.x), f64::from(centre.y));
-            // The slack covers the f32 rounding of the reach; a corner outside the gather would
-            // still be answered exactly, by its own query.
-            surface.gather_near(x, z, f64::from(reach) + 0.01, scratch);
-            corners.map(|p| {
-                let height = surface.surface_height_near(f64::from(p.x), f64::from(p.y), scratch);
-                Vector3::new(p.x, height as f32 + lift, p.y)
-            })
-        })
-    }
-
     /// Raycasts against the terrain heightmap.
     pub fn intersect_terrain_internal(
         &self,
