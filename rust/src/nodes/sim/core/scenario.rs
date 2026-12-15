@@ -3,7 +3,7 @@
 //! Headless growth scenario for economy balancing (`ECON-12`).
 //!
 //! Builds a small zoned town through the player's own tools (road commits, border connection,
-//! cell paint) with the frozen test pack's assets (`TOOLS-57`), then runs it with
+//! the parcel system's Street strokes) with the frozen test pack's assets (`TOOLS-57`), then runs it with
 //! [`SimCore::step_frame`] at maximum speed. Agents move exactly as in the game, because a
 //! household is admitted only once its carrier reaches home.
 //!
@@ -66,6 +66,7 @@ mod yard_prop_cases;
 mod diagnostics;
 pub use diagnostics::{GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthReport};
 
+#[cfg(test)]
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -75,8 +76,11 @@ use super::state::SimCore;
 use crate::assets::ZoneClass;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+#[cfg(test)]
 use crate::simulation::zoning::ZoneType;
+#[cfg(test)]
 use crate::simulation::zoning::cells::CellSelectionShape;
+#[cfg(test)]
 use crate::simulation::zoning::profiles::ZoneDensity;
 
 const WORLD_SIZE_M: f32 = 2048.0;
@@ -84,11 +88,23 @@ const WORLD_SIZE_M: f32 = 2048.0;
 const BORDER_INSET_M: f32 = 1.0;
 const MAIN_STREET_END_X_M: f32 = 300.0;
 const CROSS_STREET_X_M: [f32; 3] = [-200.0, 0.0, 200.0];
+#[cfg(test)]
 const CROSS_STREET_HALF_LENGTH_M: f32 = 250.0;
+// The cross streets' half length in the town on parcels (`PARCEL-12` round p12-F1, decided by
+// the coordinator under the user's delegation, for review). A building takes more land on
+// parcels than on cells (the plot rule, `docs/parcels.md` 20.33) and a Street stroke zones 60 m
+// deep where the 70 m brush zoned both sides deep, so with the cells' 250 m the town settled at
+// about half the cells' town. The length is the rung of the fixed ladder 325, 400, 475, 550 m
+// (strokes 1.5, 2, 2.5 and 3 times the cells' 150 m) at which the town first settles at the
+// cells' town's size; nothing else of the town changes. The two tests whose premise is the
+// cells' town's scarce labour stay on cells (`docs/parcels.md` 22, round p12-F1). The cells'
+// town keeps 250 m.
+const PARCEL_CROSS_STREET_HALF_LENGTH_M: f32 = 400.0;
 // Covers every cell row (`CELL_DEPTH`, 60 m) on both sides of a two-lane street, so the frozen
 // pack's deep lots fit (the grocery's five rows, the pharmacy's and factories' four, `TOOLS-57`
 // TP2), without reaching the next street 200 m away.
 const ZONE_BRUSH_RADIUS_M: f64 = 70.0;
+#[cfg(test)]
 const ZONE_BRUSH: CellSelectionShape = CellSelectionShape::Brush {
     radius_m: ZONE_BRUSH_RADIUS_M,
 };
@@ -135,10 +151,26 @@ pub struct GrowthScenario {
 }
 
 impl GrowthScenario {
-    /// Builds a flat 2 km world with an `OWA` border road, a main street with three cross
-    /// streets, residential and industrial paint on the cross streets (the centre street's
-    /// north half at medium density) and commercial paint on the main street, six cell rows
-    /// deep. The clock starts at day 1, 07:30, at maximum speed.
+    /// Builds a flat 2 km world with an `OWA` border road and a main street with three cross
+    /// streets, zoned by the parcel system's Street strokes (`PARCEL-12` round p12-F1: round G2's
+    /// painted town, `docs/parcels.md` sections 19.21 and 22.3; round F2 of section 20: each
+    /// stroke a line step through the game's path from a point 12 m off the street's
+    /// centreline, inside the land): residential low on the west and centre cross streets'
+    /// south halves, residential medium on their north halves (the row houses' land),
+    /// industrial low on the east cross street, commercial low on the main street and
+    /// commercial medium (the city's cut) on the main street east of the east cross street. The
+    /// large land north of the main street between the west and centre streets holds two cuts
+    /// (houses and shops). No cell is painted, so growth reads parcels alone. The clock starts
+    /// at day 1, 07:30, at maximum speed.
+    ///
+    /// Round F3 of section 20: the west cross street's north half was residential low until
+    /// round F1b's 5 mm take-out seam (`docs/parcels.md` 20.3) moved the shops' and industry's
+    /// parcels beside the houses' claims by 3 mm. Their keys, which seed growth's choice of
+    /// asset, changed with them (a machinery factory at (225, -90.5) where a food factory stood
+    /// at (225, -95.5)), and the town settled at 19 households by day 9 with no row house
+    /// demanded, though the centre street's medium parcels and their joined plots for a row
+    /// house are the same polygons and keys as before (20.16). Medium land on the west street
+    /// gives the row houses their demand again.
     ///
     /// Panics if a scripted edit is rejected: the fixture no longer matches the tools it drives.
     pub fn starter_town() -> Self {
@@ -149,71 +181,32 @@ impl GrowthScenario {
         Self::starter_town_with_residential_streets(world_size_m, 2)
     }
 
-    // The starter town with residential paint on its first `residential_streets` cross streets
+    // The starter town with residential land on its first `residential_streets` cross streets
     // (west, then centre; at most 2): one street houses half the families in the same streets.
+    // The strokes go in one order (a side's, then the other's), which the town's hashes follow.
     fn starter_town_with_residential_streets(
         world_size_m: f32,
         residential_streets: usize,
     ) -> Self {
-        Self::starter_town_with_stock(world_size_m, residential_streets, install_town_assets)
-    }
-
-    /// The starter town on the frozen stock with its kiosk too, as `TOOLS-57` TP2's first town
-    /// registered it: 1 x 1 lots beside the 2 x 3 and larger ones (`ZONE-28`).
-    #[cfg(test)]
-    pub(crate) fn starter_town_with_kiosk() -> Self {
-        Self::starter_town_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
-    }
-
-    /// The starter town's roads, border and frozen stock with the parcel system's zoning in
-    /// place of cell paint (`PARCEL-08` round G2, `docs/parcels.md` sections 19.21 and 20; round
-    /// F2: frontage lines, each a line step through the game's path from a point 12 m off the
-    /// street's centreline, inside the land): along the cell paint's strokes, residential low on
-    /// the west cross street's south half and the centre street's south half, residential medium
-    /// on the north halves of both (the row houses' land), industrial low on the east cross
-    /// street and commercial low on the main street, and commercial medium (the city's cut) on
-    /// the main street east of the east cross street. The large land north of the main street
-    /// between the west and centre streets holds two cuts (houses and shops). No cell is painted,
-    /// so growth reads parcels alone.
-    ///
-    /// Round F3: the west cross street's north half was residential low until round F1b's 5 mm
-    /// take-out seam (`docs/parcels.md` 20.3) moved the shops' and industry's parcels beside the
-    /// houses' claims by 3 mm. Their keys, which seed growth's choice of asset, changed with
-    /// them (a machinery factory at (225, -90.5) where a food factory stood at (225, -95.5)),
-    /// and the town settled at 19 households by day 9 with no row house demanded, though the
-    /// centre street's medium parcels and their joined plots for a row house are the same
-    /// polygons and keys as before (20.16). Medium land on the west street gives the row houses
-    /// their demand again.
-    #[cfg(test)]
-    pub(crate) fn painted_town() -> Self {
         use crate::simulation::parcels::frontage::LineValue;
         use crate::simulation::parcels::land_use::LandUse;
-        let mut core = SimCore::new(WorldConfig::new(WORLD_SIZE_M, WORLD_SIZE_M, 40.0, 10.0));
-        core.precompute_road_mesh_data();
-        install_town_assets(&mut core);
-        let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
-        commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
-        for x in CROSS_STREET_X_M {
-            commit_road(
-                &mut core,
-                (x, -CROSS_STREET_HALF_LENGTH_M),
-                (x, CROSS_STREET_HALF_LENGTH_M),
-            );
-        }
-        let border_y = core.heightmap.sample_height_world(border_x, 0.0);
-        let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
-        assert!(border >= 0, "the trunk must end at the world edge");
-        core.set_border_connection_internal(border as i32);
-        let reach = CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
+        let mut core = town_streets(
+            world_size_m,
+            PARCEL_CROSS_STREET_HALF_LENGTH_M,
+            install_town_assets,
+        );
+        let reach = PARCEL_CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
         let clear = JUNCTION_CLEARANCE_M as f32;
         let [west, centre, east] = CROSS_STREET_X_M;
         let mut strokes = Vec::new();
         for off in [-12.0, 12.0] {
+            for x in [west, centre].into_iter().take(residential_streets) {
+                strokes.extend([
+                    (LandUse::ResidentialLow, (x + off, -reach), (x + off, -clear)),
+                    (LandUse::ResidentialMedium, (x + off, clear), (x + off, reach)),
+                ]);
+            }
             strokes.extend([
-                (LandUse::ResidentialLow, (west + off, -reach), (west + off, -clear)),
-                (LandUse::ResidentialMedium, (west + off, clear), (west + off, reach)),
-                (LandUse::ResidentialLow, (centre + off, -reach), (centre + off, -clear)),
-                (LandUse::ResidentialMedium, (centre + off, clear), (centre + off, reach)),
                 (LandUse::IndustrialLow, (east + off, -reach), (east + off, -clear)),
                 (LandUse::IndustrialLow, (east + off, clear), (east + off, reach)),
                 (LandUse::CommercialLow, (-170.0, off), (-30.0, off)),
@@ -234,30 +227,52 @@ impl GrowthScenario {
         }
     }
 
-    // The starter town with its stock registered by `stock`.
-    fn starter_town_with_stock(
+    /// The north end of the starter town's cross streets on parcels, z in metres: the tests that
+    /// work at a road end place their points from it.
+    #[cfg(test)]
+    pub(crate) const STREET_END_M: f32 = PARCEL_CROSS_STREET_HALF_LENGTH_M;
+
+    /// The starter town as built before round p12-F1: the same streets and stock zoned by cell
+    /// paint six rows deep. Only for the tests that name the old zoning itself (classes
+    /// "Delete", "Port" and "Coexistence" of `docs/parcels.md` 22.5); round Z1 deletes it with
+    /// them.
+    #[cfg(test)]
+    pub(crate) fn starter_town_on_cells() -> Self {
+        Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets)
+    }
+
+    /// [`Self::starter_town_on_cells`] in a world of `world_size_m` metres with residential paint
+    /// on its first `residential_streets` cross streets (west, then centre; at most 2), as the
+    /// starter town was built before round p12-F1. For the tests whose premise is the cells'
+    /// town's scarce labour; round P1 derives it again for parcels.
+    #[cfg(test)]
+    pub(crate) fn starter_town_on_cells_with_residential_streets(
+        world_size_m: f32,
+        residential_streets: usize,
+    ) -> Self {
+        Self::starter_town_on_cells_with_stock(
+            world_size_m,
+            residential_streets,
+            install_town_assets,
+        )
+    }
+
+    /// The starter town on cells with the frozen stock's kiosk too, as `TOOLS-57` TP2's first
+    /// town registered it: 1 x 1 lots beside the 2 x 3 and larger ones (`ZONE-28`).
+    #[cfg(test)]
+    pub(crate) fn starter_town_with_kiosk() -> Self {
+        Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
+    }
+
+    // The starter town on cells with residential paint on its first `residential_streets`
+    // cross streets and its stock registered by `stock`.
+    #[cfg(test)]
+    fn starter_town_on_cells_with_stock(
         world_size_m: f32,
         residential_streets: usize,
         stock: fn(&mut SimCore),
     ) -> Self {
-        let mut core = SimCore::new(WorldConfig::new(world_size_m, world_size_m, 40.0, 10.0));
-        core.precompute_road_mesh_data();
-        stock(&mut core);
-
-        let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
-        commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
-        for x in CROSS_STREET_X_M {
-            commit_road(
-                &mut core,
-                (x, -CROSS_STREET_HALF_LENGTH_M),
-                (x, CROSS_STREET_HALF_LENGTH_M),
-            );
-        }
-        let border_y = core.heightmap.sample_height_world(border_x, 0.0);
-        let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
-        assert!(border >= 0, "the trunk must end at the world edge");
-        core.set_border_connection_internal(border as i32);
-
+        let mut core = town_streets(world_size_m, CROSS_STREET_HALF_LENGTH_M, stock);
         let [residential_west, residential_center, industrial_east] =
             CROSS_STREET_X_M.map(f64::from);
         for x in [residential_west, residential_center]
@@ -298,7 +313,7 @@ impl GrowthScenario {
         }
     }
 
-    /// The starter town's streets and paint plus player-placed producers (`DEM-02-A`): a
+    /// The starter town's streets and zoning plus player-placed producers (`DEM-02-A`): a
     /// 4 ha grain farm, a 1 ha coal mine on a painted deposit and a coal power plant funded
     /// for two workers, west of the town on the main street. The city treasury pays every
     /// placement, as in a player's city; no households live there at the start.
@@ -541,6 +556,29 @@ pub(crate) fn fixture_repository() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
 }
 
+// The starter town's flat world of `world_size_m` metres with `stock` registered, its main
+// street joined to the border and its three cross streets of `half_length_m` each side of the
+// main street: the town before any zoning.
+fn town_streets(world_size_m: f32, half_length_m: f32, stock: fn(&mut SimCore)) -> SimCore {
+    let mut core = SimCore::new(WorldConfig::new(world_size_m, world_size_m, 40.0, 10.0));
+    core.precompute_road_mesh_data();
+    stock(&mut core);
+    let border_x = BORDER_INSET_M - core.heightmap.half_world_extents().0;
+    commit_road(&mut core, (border_x, 0.0), (MAIN_STREET_END_X_M, 0.0));
+    for x in CROSS_STREET_X_M {
+        commit_road(
+            &mut core,
+            (x, -half_length_m),
+            (x, half_length_m),
+        );
+    }
+    let border_y = core.heightmap.sample_height_world(border_x, 0.0);
+    let border = core.check_border_candidate_internal(Vector3::new(border_x, border_y, 0.0));
+    assert!(border >= 0, "the trunk must end at the world edge");
+    core.set_border_connection_internal(border as i32);
+    core
+}
+
 pub(super) fn commit_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32)) {
     let outcome = core.commit_road(
         RoadCommitRequest {
@@ -564,6 +602,7 @@ pub(super) fn commit_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f
     );
 }
 
+#[cfg(test)]
 fn paint_cross_street(core: &mut SimCore, x: f64, zone_type: ZoneType) {
     let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
     for (start, end) in [
@@ -579,6 +618,7 @@ fn paint_cross_street(core: &mut SimCore, x: f64, zone_type: ZoneType) {
     }
 }
 
+#[cfg(test)]
 pub(super) fn paint(
     core: &mut SimCore,
     zone_type: ZoneType,
@@ -589,6 +629,7 @@ pub(super) fn paint(
 }
 
 // [`paint`] at `density`.
+#[cfg(test)]
 fn paint_at_density(
     core: &mut SimCore,
     zone_type: ZoneType,

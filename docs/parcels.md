@@ -26010,6 +26010,8 @@ the 512 m chunk span and the zoning ring of the outlines.
 | Godot fixtures | A street with a house on a cell lot (the demolition tests); the reference scenes' cell lattice | Round R1b's parcel town (`write_parcel_town_fixture`); the reference scenes keep their roads and lose the lattice checks | None expected: cells change no terrain, so the eight graded traces must replay byte for byte |
 | Frozen stock, frozen pack, saved benchmark cities | | Not rebuilt: the stock and the pack's hash stay; the snapshots are prepared again under the new key (and once more at Z3's format step) | |
 
+**Amended by round p12-F1 (2026-12-15).** "The same roads" of the starter town's row no longer holds: the town on parcels has cross streets of 400 m half length where the cells' town has 250 m, decided by the coordinator under the user's delegation, for review (the round's "As built" block below).
+
 **Comparability.** Three records, never the first against the third:
 
 | Record | City | Binary | Says |
@@ -26278,3 +26280,61 @@ industrial and row-house land no asset of its use took; why is open.
   city. Rows from this round: `PARCEL-46` (the stale parking list after an undo), `PARCEL-47` (the
   anchors no car reaches) and `PARCEL-48` (the free parcels and the lower employment, to be read
   before round T times the parcels' city).
+
+**As built: round p12-F1 (2026-12-15).** Rust tests and fixtures only (`PARCEL-12`; resumed as
+p12-F1b after the first attempt stopped at a third of the cells' town).
+
+- **The towns.** `GrowthScenario::starter_town` is round G2's painted town: the cells' roads,
+  border and stock, zoned by Street strokes 12 m off each centreline (19.21); `painted_town` is
+  gone and its 16 callers call `starter_town`. Its cross streets are 400 m long each side of the
+  main street (`PARCEL_CROSS_STREET_HALF_LENGTH_M`; strokes 300 m), nothing else changed. The
+  producer town is the starter town with its producers. `starter_town_on_cells` (test-only, with
+  `starter_town_on_cells_with_residential_streets` and `starter_town_with_kiosk`) is the town as
+  built before this round, 250 m streets painted six cell rows deep; round Z1 deletes it.
+- **The street length** was decided by the coordinator under the user's delegation, for review:
+  the first rung of the fixed ladder 325, 400, 475, 550 m at which the town settles at the cells'
+  town's size. A building takes more land on parcels (the plot rule, 20.33) and a stroke zones
+  60 m deep where the 70 m brush zoned both sides, so at 250 m the town settled at half. Each rung
+  ran the towns' 189 tests and `rust/tests/growth_scenario.rs` (households/residents/jobs/factories
+  of the starter town on day 365, flat from day 9):
+
+  | Rung | Town | Failures other than pins |
+  | --- | --- | --- |
+  | 325 m | 41/75/73/9 | the bankrupt grocery's `residents > 100` (80); "an empty home"; three undos refused (`PARCEL-49`) |
+  | 400 m | 57/109/97/12 | the two scarce-labour bounds (below) |
+  | 475 m | 58/105/99/14 | the same two |
+  | 550 m | 79/149/127/15 | the same two; the undos refused again; housing overbuilt on day 4 in both growth tests |
+
+- **On the cells' helper, 11 tests.** Their subject is cells or cells beside parcels (the
+  "Coexistence" class): `a_town_with_corner_buildings_continues_identically_after_save_load`
+  (corner lots), `cells_and_paint_on_the_same_land_keep_their_buildings_apart`,
+  `a_town_of_cells_and_paint_saved_continues_as_the_running_game`, and through the mixed town
+  `a_repaint_under_a_building_starts_the_grace_of_a_lot`,
+  `a_pack_changed_under_a_saved_city_takes_its_buildings_through_the_missing_asset_path`,
+  `a_level_change_keeps_the_parcel_as_a_lot`,
+  `a_parcel_cleared_and_built_again_draws_with_the_next_generation`,
+  `the_days_cleanup_reads_the_paint_for_parcel_buildings_alone` (and the ignored
+  `a_pack_changed_under_a_saved_city_continues_alike_and_grows_again`). One more,
+  `bulldozing_a_road_buildings_front_removes_them_and_the_town_saves` (`busy_town_on_cells`):
+  it asserts the cells' rule that a road's undo brings back no building; on parcels a road's undo
+  brings its buildings back. The last two, decided by the coordinator under the user's
+  delegation, for review: `many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital`
+  and the mine of `hundred_hectare_start_runs_a_labor_intensive_mine_on_owner_capital` (a
+  one-street town); their premise is scarce labour in a town of the cells' size, and the first's
+  labour count reads cell candidates. Round P1 derives the premise again for parcels.
+- **Changed values by file** (the list with before and after: `$ARTIFACTS/p12-f1/changed-values.tsv`).
+  Pins recorded again for the 400 m town: `garden_cases.rs` 1, `garden_tier_cases.rs` 1,
+  `yard_prop_cases.rs` 2 (the hillside's stays); each test built twice gives the same values.
+  Positions: `road_end_tests.rs`, the drag's points now from the street end
+  (`GrowthScenario::STREET_END_M`). Setup: `balance_cases.rs`, the stale level-change test
+  applies the change with the parcels' environment the queue reads (it passed none).
+- **Settle numbers**, households/residents/employed/jobs/factories, treasury on days 365 and 730.
+  Starter town before (cells): 54/96/76/91/12, 995,479 and 1,539,479; after: 57/109/83/97/12,
+  969,446 and 1,502,303. Producer town before: 60/106/85/98/12, 757,571 on day 365; after:
+  63/118/92/104/12, 729,571.
+- **D3.** The site rows' oracle scan now sizes a site by the lot its site states, through the
+  publisher's own row functions (`construction_scan`); it sized it by the cell lot.
+- **Found:** `PARCEL-49`, the undo of a house's bulldoze refused at 325 m and 550 m.
+- **Checks** (fresh, final tree, with `parcel` merged): `cargo nextest run --lib` 4,382 passed, 381
+  skipped (ignored); `cargo nextest run --test growth_scenario` 4 of 4 passed; the three pin tests
+  passed again in a second run; `cargo clippy --all-targets` adds no warning in a touched file.

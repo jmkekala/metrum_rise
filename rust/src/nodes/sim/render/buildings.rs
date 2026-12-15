@@ -52,51 +52,10 @@ impl SimCore {
     }
 
     // Construction-site pad transforms of zone `zone_type_int`'s buildings under construction:
-    // the retired scan, kept verbatim as the published site rows' oracle (`RENDER-30`).
+    // the retired scan, kept as the published site rows' oracle (`RENDER-30`).
     #[cfg(test)]
-    pub(crate) fn get_construction_site_transforms_internal(
-        &self,
-        zone_type_int: u8,
-    ) -> Vec<f32> {
-        let target_zone = match zone_type_int {
-            1 => ZoneType::Residential,
-            2 => ZoneType::Commercial,
-            3 => ZoneType::Industrial,
-            _ => ZoneType::None,
-        };
-
-        if target_zone == ZoneType::None {
-            return Vec::new();
-        }
-
-        let mut buffer = Vec::new();
-
-        for b in &self.allocator.buildings {
-            if !b.is_under_construction() || b.zone_type != target_zone {
-                continue;
-            }
-
-            let ground_y = b.support_height_m;
-            let (right, front) = building_lot_basis(b);
-            let (lot_width, lot_depth) = building_lot_size_m(self.config.zone_cell_m, b);
-            let width = lot_width * SITE_INSET_SCALE;
-            let depth = lot_depth * SITE_INSET_SCALE;
-            let center_y = ground_y + SITE_PAD_HEIGHT_M * 0.5 + 0.015;
-
-            push_oriented_box_transform(
-                &mut buffer,
-                b.center_x,
-                b.center_y,
-                center_y,
-                right,
-                front,
-                width,
-                SITE_PAD_HEIGHT_M,
-                depth,
-            );
-        }
-
-        buffer
+    pub(crate) fn get_construction_site_transforms_internal(&self, zone_type_int: u8) -> Vec<f32> {
+        self.construction_scan(zone_type_int, construction_site_pad_rows)
     }
 
     // Raised foundation transforms, as above.
@@ -105,45 +64,7 @@ impl SimCore {
         &self,
         zone_type_int: u8,
     ) -> Vec<f32> {
-        let target_zone = match zone_type_int {
-            1 => ZoneType::Residential,
-            2 => ZoneType::Commercial,
-            3 => ZoneType::Industrial,
-            _ => ZoneType::None,
-        };
-
-        if target_zone == ZoneType::None {
-            return Vec::new();
-        }
-
-        let mut buffer = Vec::new();
-
-        for b in &self.allocator.buildings {
-            if !b.is_under_construction() || b.zone_type != target_zone {
-                continue;
-            }
-
-            let ground_y = b.support_height_m;
-            let (right, front) = building_lot_basis(b);
-            let (lot_width, lot_depth) = building_lot_size_m(self.config.zone_cell_m, b);
-            let width = lot_width * FOUNDATION_INSET_SCALE;
-            let depth = lot_depth * FOUNDATION_INSET_SCALE;
-            let center_y = ground_y + SITE_PAD_HEIGHT_M + FOUNDATION_PAD_HEIGHT_M * 0.5 + 0.025;
-
-            push_oriented_box_transform(
-                &mut buffer,
-                b.center_x,
-                b.center_y,
-                center_y,
-                right,
-                front,
-                width,
-                FOUNDATION_PAD_HEIGHT_M,
-                depth,
-            );
-        }
-
-        buffer
+        self.construction_scan(zone_type_int, construction_foundation_rows)
     }
 
     // Procedural scaffold bar transforms, as above.
@@ -152,44 +73,33 @@ impl SimCore {
         &self,
         zone_type_int: u8,
     ) -> Vec<f32> {
+        self.construction_scan(zone_type_int, construction_scaffold_rows)
+    }
+
+    // The scan behind the three oracles: every building of the zone under construction, in index
+    // order, its rows by `rows` on the lot its site states, as the publisher sizes it
+    // (`PARCEL-12` round p12-F1: the scan sized a site by the cell lot, `width_cells` x
+    // `depth_cells`, after the publisher took the building's lot rectangle in `PARCEL-13`).
+    // O(B) over the buildings.
+    #[cfg(test)]
+    fn construction_scan(
+        &self,
+        zone_type_int: u8,
+        rows: fn(&mut Vec<f32>, LotRect, &Building),
+    ) -> Vec<f32> {
         let target_zone = match zone_type_int {
             1 => ZoneType::Residential,
             2 => ZoneType::Commercial,
             3 => ZoneType::Industrial,
-            _ => ZoneType::None,
+            _ => return Vec::new(),
         };
-
-        if target_zone == ZoneType::None {
-            return Vec::new();
-        }
-
         let mut buffer = Vec::new();
-
         for b in &self.allocator.buildings {
-            if !b.is_under_construction() || b.zone_type != target_zone {
-                continue;
+            if b.is_under_construction() && b.zone_type == target_zone {
+                let lot = self.allocator.sites().lot_of(b, self.config.zone_cell_m);
+                rows(&mut buffer, lot, b);
             }
-
-            let ground_y = b.support_height_m;
-            let (right, front) = building_lot_basis(b);
-            let (lot_width, lot_depth) = building_lot_size_m(self.config.zone_cell_m, b);
-            let width = lot_width * 0.82;
-            let depth = lot_depth * 0.78;
-            let height = construction_scaffold_height_m(b);
-
-            push_scaffold_transforms(
-                &mut buffer,
-                b.center_x,
-                b.center_y,
-                ground_y,
-                right,
-                front,
-                width,
-                depth,
-                height,
-            );
         }
-
         buffer
     }
 
@@ -368,14 +278,6 @@ fn building_lot_basis(building: &Building) -> (Vector2, Vector2) {
     };
     let right = Vector2::new(front.y, -front.x);
     (right, front)
-}
-
-#[cfg(test)]
-fn building_lot_size_m(cell_size_m: f32, building: &Building) -> (f32, f32) {
-    (
-        building.width_cells as f32 * cell_size_m,
-        building.depth_cells as f32 * cell_size_m,
-    )
 }
 
 // The construction site's box on building `b`'s lot rectangle `lot` (`PARCEL-13` round P13b):

@@ -240,7 +240,7 @@ fn note_built(core: &SimCore, order: &mut Vec<u64>) {
 /// order in which the parcels were built is their ids' order.
 #[test]
 fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     // the food factory first: on generated plots growth's draw gives the town's industry to the
     // machinery factory alone, and the town stops growing (round P13g2)
     super::generated_industry_cases::with_food_factory(&mut town.core);
@@ -330,7 +330,7 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
 /// grown three days, saved, loaded and run on beside the running game.
 #[test]
 fn a_town_of_cells_and_paint_saved_continues_as_the_running_game() {
-    let mut town = GrowthScenario::starter_town();
+    let mut town = GrowthScenario::starter_town_on_cells();
     for x in [-212.0, -188.0] {
         for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
             let land = LineValue::Land(LandUse::ResidentialLow);
@@ -370,7 +370,7 @@ fn load_into_town(core: &SimCore, path: &Path) -> Result<SimCore, String> {
 /// dropped; nothing panics. Each case edits one table of the grown painted town's save.
 #[test]
 fn a_damaged_parcel_save_is_refused_or_quarantined() {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     run_hours(&mut town, 24 * 3, |_| {}, |_, _| {});
     let core = &mut town.core;
     let good = temp("damaged-good");

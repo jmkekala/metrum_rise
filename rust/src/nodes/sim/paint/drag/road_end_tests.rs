@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A drag round a road end on large land (`PARCEL-09` round F6, `docs/parcels.md` 20.6; round
-//! F4's rough edge 5) on the starter town: its east cross street ends at z = 250 without a cap
-//! of any block, and the run goes on from the street's west side round the road end to its east
+//! F4's rough edge 5) on the starter town: its east cross street ends at z = `END_Z` without a
+//! cap of any block, and the run goes on from the street's west side round the road end to its east
 //! side.
 
 use super::super::hover::Hover;
@@ -16,23 +16,25 @@ fn mm(x: f64, z: f64) -> Point {
 }
 
 const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
-// the starter town's east cross street runs along x = 200 from z = -250 to 250
-const END_Z_MM: i64 = 250_000;
+// the starter town's east cross street runs along x = 200 from z = -`END_Z` to `END_Z`; the
+// drag's points are placed from the end (250 m until round p12-F1 of `PARCEL-12`)
+const END_Z: f64 = GrowthScenario::STREET_END_M as f64;
+const END_Z_MM: i64 = (END_Z * 1000.0) as i64;
 
-/// F6-4 (b): a drag from the east street's west side at z = 200 to its east side at z = 200
-/// goes round the north road end: one run of two sides in two blocks, the hover's run the
+/// F6-4 (b): a drag from the east street's west side 50 m short of its end to its east side
+/// there goes round the north road end: one run of two sides in two blocks, the hover's run the
 /// press's at every point of the drag, one line written as one undo step, both sides zoned with
 /// shop parcels, and no parcel past the road end.
 #[test]
 fn a_drag_goes_round_a_road_end_on_large_land() {
-    let (mut core, _) = GrowthScenario::painted_town().into_core();
+    let (mut core, _) = GrowthScenario::starter_town().into_core();
     core.adopt_pending_cell_lots();
     let points = [
-        (190.0, 200.0),
-        (190.0, 245.0),
-        (200.0, 262.0),
-        (210.0, 245.0),
-        (210.0, 200.0),
+        (190.0, END_Z - 50.0),
+        (190.0, END_Z - 5.0),
+        (200.0, END_Z + 12.0),
+        (210.0, END_Z - 5.0),
+        (210.0, END_Z - 50.0),
     ];
     for &(x, z) in &points {
         let at = mm(x, z);
@@ -45,8 +47,8 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
         );
     }
     let mut drag = ZoningDrag::default();
-    let press =
-        ZoningDrag::press(&mut core, DragControl::Street, SHOPS, mm(190.0, 200.0)).expect("a run");
+    let start = mm(190.0, END_Z - 50.0);
+    let press = ZoningDrag::press(&mut core, DragControl::Street, SHOPS, start).expect("a run");
     let run = press.run.clone().expect("a Street press");
     eprintln!(
         "F6_ROAD_END run {} m, pieces {:?}",
@@ -68,13 +70,13 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     eprintln!("F6_ROAD_END stretch {length} mm, line {line:?}");
     assert!((95_000..=125_000).contains(&length), "{length}");
     let before: Vec<_> = core.parcels.lines().iter().cloned().collect();
-    let committed = drag.commit(&mut core, mm(210.0, 200.0));
+    let committed = drag.commit(&mut core, mm(210.0, END_Z - 50.0));
     assert_eq!(committed.written, 1, "{committed:?}");
     core.adopt_pending_cell_lots();
     // both sides zoned with shop parcels; nothing past the road end. Since round U2b
     // (`PARCEL-39`, 20.32) the zoned land is the book's block of open land: the blocks holding
     // the land beside each curb, one block when the zoning runs round the end
-    let mut blocks_seen: Vec<u64> = [(192.0, 225.0), (208.0, 225.0)]
+    let mut blocks_seen: Vec<u64> = [(192.0, END_Z - 25.0), (208.0, END_Z - 25.0)]
         .iter()
         .map(|&(x, z)| core.parcels.block_at(mm(x, z)).expect("a zoned block").0)
         .collect();

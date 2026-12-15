@@ -48,7 +48,7 @@ fn rows(core: &SimCore) -> Vec<usize> {
 // hours beside the running game (`continue_alike`); at the end the borders checked, an asset
 // reload (rebuild path 3) and every row house checked (`check_row`).
 fn run(observed: u32, after: u32) -> Run {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     town.core.replace_asset_registry(row_entries());
     with_food_factory(&mut town.core);
     run_hours(
