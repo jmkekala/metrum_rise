@@ -11424,6 +11424,26 @@ sample's republished chunks and graded tiles, and the neighbourhood's cell claim
 cells, parcels and buildings, compared by geometry because everything the commits create takes
 ids after the background's.
 
+Since `PARCEL-12` round D-LOC-1 (2026-12-16; [parcels.md](parcels.md) section 22) the
+neighbourhood is the populated city's 800 m grid on parcels (eight row streets, the trunk the
+middle one; 199 buildings, 191 built parcels, 79 free parcels in 16 painted blocks, 62 frontage
+lines), and every edit's place is named by a row street's index. `LOCALITY_SETUP` gives
+`built_parcels`, `free_parcels`, `painted_blocks` and `lines`; `LOCALITY_PRODUCTS` the
+neighbourhood's built parcels (`built_digest`: polygon, land use, generation and saved site),
+free parcels (`free_digest`), frontage lines (`lines_digest`) and buildings; each edit's row in
+`LOCALITY_DEMOLITION`, `LOCALITY_IN_PLACE` and `LOCALITY_PLACEMENTS` gives the parcel book's
+counts (`cuts`, `kept`, `dropped`, `pieces_read`, `closed_made`, `cells_marked`,
+`built_released`, `blocks_cut`), which are products too, and a demolition's also the book job's
+adoption (`job_ms`, `wait_ms`, `adopt_ms`, `in_place_ms`); `COMMIT_BREAKDOWN` adds
+`book_job_ms`, `book_adopt_ms`, `book_in_place_ms`. The cells' fields (`erased_cells`,
+`inherited_cells`, the lot plan's adoption split, `land_release_ms`, `take_lots`, `take_cells`)
+are gone; the hovers (`PREVIEW_LOCALITY`) show a take's built parcels (`built`: count and a
+hash of their points). The background on parcels is round D-LOC-2's: until it lands a tier above
+0 panics, so the five locality tests (with `benchmark_parking_locality`,
+`benchmark_preview_locality`, `benchmark_batch_locality` and
+`lot_edge_locality_as_the_background_grows`) run at `METRUM_LOCALITY_TIERS=0`; a test build runs
+them with its audits on and times nothing. The rows recorded above are the cells' builds'.
+
 ```bash
 METRUM_COMMIT_PREVIEW=1 RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
   taskset -c 0,2,4,6,8,10,12,14 "$TEST_BINARY" \

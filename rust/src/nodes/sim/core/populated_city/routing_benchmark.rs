@@ -1435,7 +1435,7 @@ pub(super) fn profile_commits(
             .transit_network
             .lane_system
             .lanes_off_surface(&core.region_graph, &core.transit_network.roadbed);
-        let record = serde_json::json!({
+        let mut record = serde_json::json!({
             "residents": residents, "sample": sample, "commit_ms": commit_ms,
             "publish_ms": publish_ms, "click_to_ack_ms": click_to_ack_ms,
             "published_chunks": published_chunks, "stages": stages,
@@ -1463,6 +1463,11 @@ pub(super) fn profile_commits(
             "lanes_off_surface": lanes_off_surface,
             "lots_digest": lots_digest, "generated_digest": format!("{generated:016x}"),
         });
+        // The parcel book's job and its adoption in that frame (`PARCEL-12` round D-LOC-1).
+        let book = first.lots.parcels;
+        record["book_job_ms"] = book.job_ms.into();
+        record["book_adopt_ms"] = book.adopt_ms.into();
+        record["book_in_place_ms"] = book.in_place_ms.into();
         eprintln!("COMMIT_BREAKDOWN {record}");
         prepare_graded_sites(core);
         let graded = graded_tiles(residents, sample, core, &before_roadbed);
