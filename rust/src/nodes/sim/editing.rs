@@ -3257,6 +3257,14 @@ impl SimCore {
             }
         };
         let (changed_chunks, restore) = roadbed.install(delta);
+        // The lanes the edit rebuilt stand on the roadbed just installed before anything below
+        // reads them (`PARK-14`, `PARK-16`): a moved ramp publishes the site changes waiting
+        // with it, whose doors' lists walk these lanes, and the entrances sample their kerbs on
+        // them; the mesh precompute after this finds them lifted. An undo's publication rebuilds
+        // no entrance here and lifted them only after it (`PARCEL-46`). O(the lanes rebuilt
+        // since the last lift); nothing when none waits.
+        self.transit_network
+            .sync_new_lane_heights(&self.region_graph);
         let road_terrain_patches = self.publish_roadbed_terrain_changes();
         // Generated trees keep clear of walkways and poles beside them, possibly from a
         // neighboring terrain patch; the canopy margin covers both setbacks.
@@ -3273,11 +3281,7 @@ impl SimCore {
 
         let entrances_start = road_debug.then(Instant::now);
         if rebuild_entrances {
-            // The edit's rebuilt lanes stand on the roadbed just published before the entrances
-            // sample their kerbs on them; the mesh precompute after this finds them lifted
-            // (`PARK-16`).
-            self.transit_network
-                .sync_new_lane_heights(&self.region_graph);
+            // On the lanes lifted above (`PARK-16`).
             self.rebuild_building_entrances_internal();
         }
         let entrances_ms = entrances_start

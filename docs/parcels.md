@@ -26278,3 +26278,9 @@ industrial and row-house land no asset of its use took; why is open.
   city. Rows from this round: `PARCEL-46` (the stale parking list after an undo), `PARCEL-47` (the
   anchors no car reaches) and `PARCEL-48` (the free parcels and the lower employment, to be read
   before round T times the parcels' city).
+
+**As built: round P46 (2026-12-15).** `PARCEL-46`: a surface publication now lifts the lanes its edit
+rebuilt as soon as its roadbed is installed, before a moved ramp publishes the site changes waiting
+with it and their doors' lists; an undo's publication lifted them only afterwards. The save ids' road
+edits are back on the parcels' city, which passed before the fix as well: the failure needs the city
+of the round's first sizing (cause and smallest case in the roadmap row).
