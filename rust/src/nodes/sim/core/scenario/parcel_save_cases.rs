@@ -11,7 +11,7 @@ use super::save_cases::{differing_tables, save, save_and_load};
 use super::*;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::parcels::book::tests::{fill, zone};
+use crate::simulation::parcels::book::tests::fill;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::land_use::LandUse;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -323,30 +323,6 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
     assert!(town.core.parcels.built().release_counts().count() >= releases.max(1));
     let mut loaded = saved_and_loaded(&mut town.core, "removed");
     continue_alike(&mut town.core, &mut loaded, 4, "removed", false);
-}
-
-/// Bar S1-1, a town where cells and paint are both used: the starter town's cells with its
-/// west street painted again with the parcel system's paint for houses (round G2's mixed town),
-/// grown three days, saved, loaded and run on beside the running game.
-#[test]
-fn a_town_of_cells_and_paint_saved_continues_as_the_running_game() {
-    let mut town = GrowthScenario::starter_town_on_cells();
-    for x in [-212.0, -188.0] {
-        for (from, to) in [((x, -180.0), (x, -30.0)), ((x, 30.0), (x, 180.0))] {
-            let land = LineValue::Land(LandUse::ResidentialLow);
-            assert!(zone(&mut town.core, land, from, to));
-        }
-    }
-    run_hours(&mut town, 24 * 3, |_| {}, |_, _| {});
-    let lands = |kind: fn(LandKind) -> bool| {
-        (town.core.allocator.buildings.iter())
-            .filter(|b| kind(b.parcel_id.kind()))
-            .count()
-    };
-    assert!(lands(|k| matches!(k, LandKind::Built(_))) > 0);
-    assert!(lands(|k| matches!(k, LandKind::Zoning(_))) > 0);
-    let mut loaded = saved_and_loaded(&mut town.core, "mixed");
-    continue_alike(&mut town.core, &mut loaded, 6, "mixed", true);
 }
 
 // Every building's front verges, bit for bit.

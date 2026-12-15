@@ -2,7 +2,6 @@
 
 //! Simulation snapshot persistence regressions.
 
-mod cell_zoning;
 
 use crate::simulation::parcels::{blocks::WorldFrame, book::ParcelBook};
 use super::*;

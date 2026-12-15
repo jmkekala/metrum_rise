@@ -16,12 +16,11 @@ use super::*;
 // The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
 pub(super) use crate::nodes::sim::core::street_scene::{kind_lot, kind_point, place_kind_at, plane};
 use crate::nodes::sim::core::street_scene::{
-    TEST_PACK, hillside_entries, register_entries, test_pack_manifest,
+    hillside_entries, register_entries,
 };
 use crate::simulation::buildings::allocator::resolve_ramps_unruled;
 use crate::simulation::parking::PlaceSource;
 use crate::simulation::terrain::graded::{Level, TileKey, WallFace, bake_tiles};
-use crate::simulation::zoning::profiles::ZoneDensity;
 use std::collections::HashMap;
 
 // A wall face at least this tall is reported.
@@ -39,23 +38,6 @@ pub(super) const CLIMBS: [f32; 5] = [0.0, 0.04, 0.08, 0.12, 0.25];
 // Registers every kind of the fixture, in its order; returns their qualified ids.
 pub(super) fn register_kinds(core: &mut SimCore) -> Vec<String> {
     register_entries(core, hillside_entries())
-}
-
-// The barber's corner variants (`ZONE-15`): its side street on either hand.
-fn register_corner_barbers(core: &mut SimCore) -> Vec<String> {
-    [crate::assets::CornerSide::Right, crate::assets::CornerSide::Left]
-        .into_iter()
-        .map(|hand| {
-            let mut manifest = test_pack_manifest("building.commercial.barber_1");
-            manifest.asset_id = format!("building.commercial.barber_1_corner_{hand:?}");
-            manifest.building.as_mut().unwrap().corner_side = Some(hand);
-            let id = manifest.qualified_id(TEST_PACK);
-            core.allocator
-                .registry
-                .register(TEST_PACK, manifest, String::new());
-            id
-        })
-        .collect()
 }
 
 // Places `asset` on side `side` of edge 0 at its middle: a zoned kind on a lot of its size and
@@ -261,101 +243,5 @@ fn every_kind_meets_its_street_within_one_in_two() {
             *climb <= steepest(asset),
             "{asset} climb {climb} across {across} side {side}"
         );
-    }
-}
-
-// The corner variants on a T across a slope: the main street level along x, the side street
-// climbing the slope from it, corner lots painted on both corners (`ZONE-15`).
-#[test]
-fn corner_variants_meet_both_streets_within_one_in_two() {
-    use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-    use crate::simulation::zoning::cells::CellSelectionShape;
-    for climb in CLIMBS {
-        let mut core = test_core();
-        core.benchmark_mode = false;
-        core.treasury.balance = 1.0e9;
-        core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
-            .expect("blank world");
-        plane(&mut core, Vector2::new(0.0, climb));
-        register_corner_barbers(&mut core);
-        for ends in [
-            [Vector2::new(-150.0, 0.0), Vector2::new(150.0, 0.0)],
-            [Vector2::new(0.0, -70.0), Vector2::new(0.0, 0.0)],
-        ] {
-            let points: Vec<_> = ends
-                .iter()
-                .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
-                .collect();
-            crate::nodes::sim::core::tests::graded_stage::commit(&mut core, &points, None);
-            core.adopt_pending_cell_lots();
-        }
-        let tiles = tiles_about([-40.0, -50.0, 40.0, 10.0]);
-        let mut before = walls(&mut core, &tiles);
-        let cell_m = f64::from(core.config.zone_cell_m);
-        let path = [
-            glam::DVec2::new(-60.0, -(5.0 + cell_m)),
-            glam::DVec2::new(60.0, -(5.0 + cell_m)),
-        ];
-        let brush = CellSelectionShape::Brush {
-            radius_m: 0.6 * cell_m,
-        };
-        let commercial = core
-            .zoning
-            .profiles
-            .runtime_id_for_zone_density(
-                crate::simulation::zoning::ZoneType::Commercial,
-                ZoneDensity::Low,
-            )
-            .unwrap();
-        let selection = core.preview_cell_selection_internal(brush, &path);
-        assert!(core.apply_cell_selection_internal(&selection, commercial));
-        core.prepare_cell_lots_internal();
-        let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
-            &core.zoning,
-            &core.region_graph,
-            core.demand.runtime_catalog(),
-            &[],
-            BuildingSiteEnvironment {
-                road_surface: &core.transit_network.roadbed,
-                terrain: &core.heightmap,
-                parcels: None,
-            },
-        );
-        let mut built = 0;
-        for candidate in &candidates.commercial {
-            let placed = core
-                .allocator
-                .execute_demand_spawn_action(
-                    &candidate.action,
-                    &mut core.zoning,
-                    &core.region_graph,
-                    &core.transit_network.roadbed,
-                    &core.heightmap,
-                    core.demand.runtime_catalog(),
-                    core.demand.runtime_tuning(),
-                )
-                .map_err(|e| format!("{e:?}"));
-            core.rebuild_building_entrances_internal();
-            core.prepare_site_queries();
-            core.publish_pending_building_site_changes();
-            if let Ok(idx) = placed {
-                core.complete_construction_site(idx);
-            }
-            let label = format!(
-                "corner, side street climbing {:.0} %, parcel {} {}",
-                climb * 100.0,
-                candidate.action.parcel_id,
-                candidate.action.asset_id
-            );
-            built += usize::from(judge(&mut core, &label, placed, &tiles, &mut before));
-        }
-        eprintln!(
-            "TERRAIN-82 corner, side street climbing {:.0} %: {built} built of {} candidates",
-            climb * 100.0,
-            candidates.commercial.len()
-        );
-        if climb == 0.0 {
-            assert!(built >= 2, "a corner barber on each corner of the flat T");
-        }
     }
 }

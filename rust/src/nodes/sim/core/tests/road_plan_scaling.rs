@@ -65,7 +65,6 @@ fn one_sided() -> crate::simulation::network::road_types::RoadAttributes {
 #[derive(Clone, Copy, PartialEq)]
 enum CellScenario {
     None,
-    Placement,
     Snapshot,
     Memory,
 }
@@ -375,36 +374,6 @@ fn populated_field_road_plan_scaling() {
 #[ignore = "unprofiled paved-site scaling measurement; run alone with --release --ignored --nocapture"]
 fn populated_paved_road_plan_scaling() {
     measure_populated_road_plan_scaling(true, false, false, CellScenario::None, Measured::Ground);
-}
-
-#[test]
-#[ignore = "unprofiled cached zoning feasibility scaling; run alone with --release --ignored --nocapture"]
-fn populated_zoning_feasibility_scaling() {
-    measure_populated_road_plan_scaling(true, true, false, CellScenario::None, Measured::Ground);
-}
-
-#[test]
-#[ignore = "matched populated cell-reservation planning locality; run without competing work"]
-fn populated_cell_road_plan_scaling() {
-    measure_populated_road_plan_scaling(
-        false,
-        false,
-        false,
-        CellScenario::Placement,
-        Measured::Ground,
-    );
-}
-
-#[test]
-#[ignore = "snapshot component diagnostic; run release alone without profiling"]
-fn populated_cell_snapshot_scaling() {
-    measure_populated_road_plan_scaling(
-        false,
-        false,
-        false,
-        CellScenario::Snapshot,
-        Measured::Ground,
-    );
 }
 
 fn measure_populated_road_plan_scaling(

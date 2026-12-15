@@ -56,96 +56,6 @@ fn load_saved_scenario(source: &str, mods: &str) -> GrowthScenario {
     }
 }
 
-// `ZONE-20`: a saved city's lots cut again from its paint, its zoned buildings removed first,
-// the counts reported (with `ZONE-21`'s buildings on a lot larger than their plot); with
-// METRUM_DIAG_DAYS it then grows that many days and with METRUM_DIAG_OUT saves the regrown city
-// for stills.
-#[test]
-#[ignore = "manual saved-city lot regrowth; requires METRUM_DIAG_SAVE and METRUM_DIAG_MODS"]
-fn regrow_saved_city_lots() {
-    let source = std::env::var("METRUM_DIAG_SAVE").expect("input save path");
-    let mods = std::env::var("METRUM_DIAG_MODS").expect("matching asset pack directory");
-    let days: u32 = std::env::var("METRUM_DIAG_DAYS")
-        .map_or(0, |days| days.parse().unwrap());
-    let mut scenario = load_saved_scenario(&source, &mods);
-    let core = &mut scenario.core;
-    let count = |core: &SimCore| {
-        let lots: Vec<_> = core
-            .zoning
-            .parcels()
-            .iter()
-            .filter_map(|parcel| parcel.cell_lot())
-            .collect();
-        let cells: usize = lots.iter().map(|lot| lot.cells().count()).sum();
-        let mut sizes: Vec<_> = lots
-            .iter()
-            .map(|lot| (lot.width(), lot.depth()))
-            .collect();
-        sizes.sort_unstable();
-        let built = core
-            .zoning
-            .parcels()
-            .iter()
-            .filter(|parcel| parcel.cell_lot().is_some() && !parcel.is_available())
-            .count();
-        // Doors whose kerb station lies within a car's length (5 m) of a junction mouth, the
-        // `ZONE-17` concern.
-        let near_mouth = core
-            .allocator
-            .entrances
-            .iter()
-            .filter(|entrance| {
-                let edge = core.region_graph.edge(entrance.edge_idx);
-                let s = entrance.entrance_s_m;
-                (edge.start_clip > 0.0 && s < edge.start_clip + 5.0)
-                    || (edge.end_clip > 0.0 && s > edge.physical_length - edge.end_clip - 5.0)
-            })
-            .count();
-        // Driveways whose kerb cut reaches into a junction, the `ZONE-19` concern.
-        let [driveways, in_junction, _] = core.junction_kerb_cuts();
-        // Buildings on a cell lot larger than their asset's plot, the `ZONE-21` concern.
-        let oversized = core
-            .allocator
-            .buildings
-            .iter()
-            .filter_map(|b| {
-                let lot = core.zoning.parcel_by_raw_id(b.parcel_id.raw())?.cell_lot()?;
-                Some((b, lot))
-            })
-            .filter(|(b, lot)| {
-                (usize::from(lot.width()), usize::from(lot.depth()))
-                    != (b.width_cells as usize, b.depth_cells as usize)
-            })
-            .count();
-        serde_json::json!({ "lots": lots.len(), "cells": cells, "built": built,
-            "oversized_lots": oversized,
-            "doors_near_mouth": near_mouth, "entrances": core.allocator.entrances.len(),
-            "driveways": driveways, "driveways_in_junction": in_junction,
-            "painted": core.zoning.cells.saved_cells().len(), "sizes": format!("{sizes:?}") })
-    };
-    eprintln!("REGROW_SAVED {}", count(core));
-    while let Some(last) = core.allocator.buildings.len().checked_sub(1) {
-        assert!(core.bulldoze_building(last));
-    }
-    core.prepare_cell_lots_internal();
-    // No size supports any lot: every empty lot retires; then the catalog's sizes cut the paint.
-    core.zoning.invalidate_cell_lot_assets();
-    core.zoning.cell_lot_sizes = Some(Vec::new());
-    core.prepare_cell_lots_internal();
-    assert!(core.zoning.parcels().iter().all(|p| p.cell_lot().is_none()));
-    core.zoning.invalidate_cell_lot_assets();
-    core.prepare_cell_lots_internal();
-    eprintln!("REGROW_CUT {}", count(core));
-    if days > 0 {
-        scenario.run_days(days);
-        scenario.core.rebuild_building_entrances_internal();
-        eprintln!("REGROW_GROWN {}", count(&scenario.core));
-    }
-    if let Ok(out) = std::env::var("METRUM_DIAG_OUT") {
-        scenario.core.save_game_internal(&out, None).unwrap();
-    }
-}
-
 #[test]
 #[ignore = "manual saved-city replay; requires METRUM_REPLAY_SAVE and METRUM_REPLAY_MODS"]
 fn replay_saved_city_without_impossible_turns() {
@@ -271,51 +181,6 @@ fn busy_city_continues_identically_after_save_load() {
             .any(|lane| lane.live_frontage_delay_s > 0.0)
     );
     assert_growth_continues_after_reload(source);
-}
-
-// A starter town whose registry also holds a right-hand corner variant of its small grocery
-// (`ZONE-15`): its door on the side street, otherwise the shipped asset. The cached lot sizes are
-// dropped so the corner size is proposed.
-fn corner_grocery_town() -> GrowthScenario {
-    let mut scenario = GrowthScenario::starter_town_on_cells();
-    let core = &mut scenario.core;
-    let entry = core
-        .allocator
-        .registry
-        .get("kuopio-test:building.commercial.grocery_store_1")
-        .expect("the fixture grocery");
-    let (mut manifest, dir) = (entry.manifest.clone(), entry.asset_dir.clone());
-    manifest.asset_id = "building.commercial.grocery_store_1_corner".into();
-    manifest.building.as_mut().unwrap().corner_side = Some(crate::assets::CornerSide::Right);
-    let door = manifest.anchors.iter_mut().find(|a| a.name == "main").unwrap();
-    door.street = Some(crate::assets::AnchorStreet::Side);
-    manifest.validate().unwrap();
-    core.allocator.registry.register("kuopio-test", manifest, dir);
-    core.zoning.cell_lot_sizes = None;
-    scenario
-}
-
-// Loaded equals continuous with corner buildings placed (`ZONE-15`): a growing town whose corner
-// lots took the corner grocery runs on alike after a save and load, frame by frame for 30 days.
-#[test]
-fn a_town_with_corner_buildings_continues_identically_after_save_load() {
-    let mut source = corner_grocery_town();
-    let corner = |scenario: &GrowthScenario| {
-        scenario
-            .core
-            .allocator
-            .buildings
-            .iter()
-            .filter(|b| b.asset_id.ends_with("_corner") && b.side_road.is_some())
-            .count()
-    };
-    while corner(&source) == 0 {
-        assert!(source.core.time.day_index < 20, "no corner grocery grew");
-        source.core.step_frame(FRAME_DT_S);
-    }
-    source.run_days(2);
-    assert!(corner(&source) > 0);
-    assert_growth_continues_after_reload_into(source, corner_grocery_town);
 }
 
 fn assert_growth_continues_after_reload(source: GrowthScenario) {
@@ -1955,19 +1820,6 @@ fn queued_business_permits_survive_edge_and_lane_renumbering_across_a_save() {
         town_with_a_queued_business_permit(),
         "renumbered-permits",
         |_| {},
-    );
-}
-
-// `ZONE-28`: the same on the starter town with the kiosk (`TOOLS-57` TP2's first town), whose
-// 1 x 1 lots stand beside the 2 x 3 and larger ones, so a commercial site that re-lots its
-// leftover cells cuts them by the generated cells it reads: the split and the bulldoze far west
-// must leave the cells near the town as a load generates them.
-#[test]
-fn queued_business_permits_survive_a_road_split_across_a_save_on_mixed_lot_sizes() {
-    permits_survive_a_road_split_across_a_save(
-        queued_business_permit_in(GrowthScenario::starter_town_with_kiosk()),
-        "mixed-lot-permits",
-        super::install_town_assets_with_kiosk,
     );
 }
 

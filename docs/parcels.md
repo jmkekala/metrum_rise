@@ -26974,3 +26974,12 @@ items elsewhere went with them. The 18 tests that stay (9 `Port` or `Split`, 6 u
 ignored fixture recorders) are untouched. No production code changed. Checks: the debug suite
 4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
 library-test warnings, unchanged.
+
+**As built: round Z1d (2026-12-15).** Test code only (`PARCEL-12`). The other tests of cells
+and lots are gone: 78 tests (68 `Delete`, 10 `Coexistence`; 65 run, 13 ignored) from the 31
+files the list names (it was briefed as 33), 8 files whole (the `zoning_buildability` tree and
+the save `cell_zoning` tests), and the helpers they left unused, among them four cell
+fixtures (`starter_town_with_kiosk`, `install_town_assets_with_kiosk`, `busy_town_on_cells`,
+`corner_grocery_town`). `#[cfg(test)]`-only items elsewhere went with them: the cell-chunk generation methods of
+`SimCore`, `drop_generated_cells`, `install_prevalidated_cell_lot`, `pop_dirty_cell_lot_region`,
+the `PAINT_READS` counter. Checks: debug suite 4072 run, all passed, 355 skipped (before 4137, 368); clippy 9 library and 16 library-test warnings, unchanged.

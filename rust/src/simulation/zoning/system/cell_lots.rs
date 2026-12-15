@@ -189,34 +189,6 @@ impl ZoningSystem {
         Ok(())
     }
 
-    /// Installs a derived lot after the caller has validated road access and external sites.
-    /// Paint, ownership, world bounds and parcel conflicts are rechecked here before any write.
-    /// The rectangle is always reconstructed from its grid, independently of road tangents.
-    /// Planned and installed at once ([`CellLotPlanner::claim_prevalidated_cell_lot`]); tests'
-    /// entry.
-    #[cfg(test)]
-    pub(crate) fn install_prevalidated_cell_lot(
-        &mut self,
-        lot: CellLot,
-        edge_idx: usize,
-        side: i8,
-        frontage_center_t: f32,
-        profile: u16,
-    ) -> Option<ParcelId> {
-        let mut planner = self.cell_lot_planner();
-        let id = planner.claim_prevalidated_cell_lot(
-            lot,
-            edge_idx,
-            side,
-            frontage_center_t,
-            profile,
-            Default::default(),
-        );
-        let plan = planner.finish();
-        self.install_cell_lot_plan(plan);
-        id
-    }
-
     /// Releases incompatible paint and queues road revalidation after the occupant is cleared;
     /// with `release`, a lot whose paint is intact is released too (`ZONE-22`).
     pub(super) fn release_empty_cell_lot(&mut self, id: ParcelId, release: bool) {

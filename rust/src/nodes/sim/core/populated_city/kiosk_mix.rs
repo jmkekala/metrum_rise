@@ -126,53 +126,6 @@ fn kiosk_mix() {
     }
 }
 
-// The smallest zoned lot: one row of commercial cells along a street holds one-cell lots, which
-// only the one-cell kiosk fits; each is built with its entrance on the street. The fill applies
-// the store size rule (`ECON-32`) for 90 residents, 90 kg of household supplies a day: no
-// grocery is filled (100 kg), so kiosks open while half a kiosk's volume (12.5 kg) is left,
-// four of them.
-#[test]
-#[ignore = "builds a street grid; run in a release test build"]
-fn one_cell_lots_take_kiosks() {
-    use crate::simulation::zoning::ZoneType;
-    use crate::simulation::zoning::cells::CellSelectionShape;
-    use glam::DVec2;
-    let (mut core, row_z, half_x) = super::street_grid(400.0, super::CityLand::Cells);
-    // Lanes 3.5 m and sidewalks 1.5 m: the first cell row's centres stand 10 m off the centre
-    // line; a 4 m brush there selects that row alone.
-    let (x0, x1, z) = (
-        f64::from(-half_x) + 60.0,
-        f64::from(-half_x) + 160.0,
-        f64::from(row_z[1]) + 10.0,
-    );
-    super::super::scenario::paint(
-        &mut core,
-        ZoneType::Commercial,
-        CellSelectionShape::Brush { radius_m: 4.0 },
-        &[DVec2::new(x0, z), DVec2::new(x1, z)],
-    );
-    super::fill_lots(&mut core, 90, super::CityLand::Cells);
-    let kiosk = core
-        .demand
-        .runtime_catalog()
-        .profile_for_id("grocery_kiosk")
-        .unwrap()
-        .runtime_id;
-    let kiosks: Vec<_> = core
-        .allocator
-        .buildings
-        .iter()
-        .filter(|building| building.economy_profile_runtime_id == kiosk)
-        .collect();
-    println!("{} kiosks on one-cell lots", kiosks.len());
-    assert_eq!(kiosks.len(), 4);
-    for building in kiosks {
-        assert_eq!((building.width_cells, building.depth_cells), (1, 1));
-        assert!(!building.broken && !building.economy_broken);
-        assert_ne!(building.edge_idx, usize::MAX, "a kiosk has its street access");
-    }
-}
-
 // The starter town grows from an empty main street through the demand planner, where the store
 // size rule decides (`ECON-32`): its daily store census.
 //
