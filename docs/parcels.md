@@ -26545,6 +26545,13 @@ tests of `place_yard_at`.
   test waits on a rule, not on a defect (after the held Flatten one house stands 0.13 m under
   its connection and one keeps its height by `TERRAIN-75`); three tests remain behind
   `TERRAIN-92` and `TERRAIN-93`.
+  After round T92 (`TERRAIN-92` fixed): `ramps_stay_fresh_through_edits_and_loads` is on parcel
+  setup (30 ported; stations 0.3, 0.5, 0.7 of the street, recorded in
+  `$ARTIFACTS/t92/changed-values.tsv`). The brush test
+  (`a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release`) stays on the cell path
+  for another cause: its ramps are fresh after the release, but the drawn ground stands 4.02 cm
+  off a kept house's ramp, with or without a road publication. Two tests remain behind a
+  defect: that one and `TERRAIN-93`'s.
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
 

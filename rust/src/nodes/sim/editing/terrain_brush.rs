@@ -871,6 +871,11 @@ impl SimCore {
     // group (`reseat_support_heights`); one with no allowed height keeps its own and the stroke
     // stands (D3). Their old heights go on the stroke's undo group. O(buildings fronting the
     // moved roads × one support solve) through the 512 m chunks, independent of the city.
+    // Then the ramps of every site near the moved roads' pieces resolve again (`TERRAIN-92`), a
+    // house that kept its height among them: its street moved under its ramps. The same step as
+    // the roadbed publication's (`resolve_site_ramps_near` over the pieces it will take), so
+    // that publication finds them fresh; O(sites within the ramp reach of the moved pieces ×
+    // one ramp resolve) through the 64 m site cells, following the roads the release moved.
     fn reseat_buildings_on_followed_roads(&mut self, edges: &HashSet<usize>) {
         if edges.is_empty() {
             return;
@@ -879,25 +884,33 @@ impl SimCore {
         let candidates =
             self.allocator
                 .buildings_fronting("re-seat", &self.region_graph, edges, edges, cell_m);
-        if candidates.is_empty() {
-            return;
-        }
-        let environment = crate::simulation::buildings::allocator::BuildingSiteEnvironment {
-            road_surface: &self.transit_network.roadbed,
-            terrain: &self.heightmap,
-            parcels: None,
+        let old = if candidates.is_empty() {
+            Vec::new()
+        } else {
+            let environment = crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+                road_surface: &self.transit_network.roadbed,
+                terrain: &self.heightmap,
+                parcels: None,
+            };
+            self.allocator.reseat_support_heights(
+                &candidates,
+                cell_m,
+                &self.region_graph,
+                environment,
+            )
         };
-        let old = self.allocator.reseat_support_heights(
-            &candidates,
-            cell_m,
-            &self.region_graph,
-            environment,
+        let roadbed = &self.transit_network.roadbed;
+        let ramps = self.allocator.resolve_site_ramps_near(
+            roadbed.pending_terrain_piece_bounds().iter().copied(),
+            roadbed,
         );
-        if old.is_empty() {
+        if old.is_empty() && ramps == 0 {
             return;
         }
         self.publish_pending_building_site_changes();
-        self.push_building_support_undo(old);
+        if !old.is_empty() {
+            self.push_building_support_undo(old);
+        }
     }
 
     // The buildings' old support heights as one undo record, by stable handle: the simulation

@@ -479,6 +479,29 @@ fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
     assert_pads_level(&mut core, &houses, "release");
 }
 
+// The release resolves the ramps of every site in front of the roads it moved, re-seated or
+// not (`TERRAIN-92`): the house above keeps its height, yet its street moved under its ramps,
+// which are a fresh resolve at once, before any roadbed publication.
+#[test]
+fn a_kept_house_has_fresh_ramps_after_a_roads_follow_release() {
+    let (mut core, houses) = street(along, &[(1.0, 0.5)], None, false);
+    let house = houses[0];
+    let (old, site) = (support(&core, house), core.allocator.building_sites[house].clone());
+    assert!(!site.ramps.is_empty(), "the house has ramps");
+    let centre = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
+    let behind = centre + Vector2::new(0.0, centre.y.signum()) * 69.0;
+    let street = street_bits(&core);
+    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 0.6667));
+    assert_ne!(street_bits(&core), street, "the street followed");
+    assert_eq!(support(&core, house).to_bits(), old.to_bits(), "not re-seated");
+    assert_eq!(
+        core.allocator
+            .stale_site_ramps(&core.transit_network.roadbed),
+        Vec::<usize>::new(),
+        "no ramp is stale after the release"
+    );
+}
+
 // A save after a re-seat loads to the same sites, twice (`TERRAIN-75`; the support height is
 // already saved, format 133): four touching houses on the followed street, every one of them
 // back at its support height and plan place, bit for bit. Before `SAVE-13` the first load
