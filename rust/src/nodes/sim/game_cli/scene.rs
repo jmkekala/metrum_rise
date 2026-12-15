@@ -3,7 +3,9 @@
 //! `scene SPEC --out DIR`: a scene spec built on the real placement path and saved. A `street`
 //! scene is a blank 512 m world on a plane (`world.climb` along x, `world.across` along z),
 //! street strokes following the ground, and lots placed beside a street by the hillside
-//! fixture's builders (`core::street_scene`); a `save` scene is a save loaded with its packs; a
+//! fixture's builders (`core::street_scene`: since `PARCEL-12` round p12-F3 a lot is a station,
+//! a Street stroke of the asset's land use across it and the asset on the free parcel that holds
+//! the station's point, named in the lot's row as `parcel`); a `save` scene is a save loaded with its packs; a
 //! `city` scene is a populated benchmark city or the starter town ([`super::city`]). Then the
 //! spec's `ops`, in order ([`super::stage`]: clearing lots, running hours, parking cars, setting
 //! walkers). Writes `NAME.sqlite` (saved at time 0, so the same spec gives the same bytes),
@@ -19,7 +21,7 @@ use super::stage::{Clock, Stage};
 use super::{Args, Outcome};
 use crate::simulation::buildings::allocator::Site;
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::street_scene::{add_street, blank_world, kind_frame, place_kind_at, plane};
+use crate::nodes::sim::core::street_scene::{add_street, blank_world, kind_frame, place_station, plane, station_width};
 use crate::simulation::terrain::graded::eased_steepest_grade;
 use godot::prelude::Vector2;
 use serde::Deserialize;
@@ -70,7 +72,8 @@ struct Street {
 }
 
 // One lot, or a row of lots side by side from `along` (each next lot's centre half its width
-// and `gap` past the last one's far side).
+// and `gap` past the last one's far side; a zoned asset's width is its station's stroke,
+// `street_scene::station_width`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LotSpec {
@@ -140,8 +143,26 @@ impl Built {
     }
 }
 
+// How a street scene places a lot's asset at its station: the key of the free parcel that held
+// it, and the building or the refusal (`street_scene::place_station`).
+type PlaceAt = fn(&mut SimCore, &str, usize, f32, f32, Option<f32>) -> (Option<u64>, Result<usize, String>);
+
 /// Builds `spec`, its relative paths against `base`, with `entries` registered.
 pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome<Built> {
+    build_with(spec, base, entries, place_station)
+}
+
+/// [`build`] with each lot on a cell lot (`street_scene::place_kind_on_cell_lot`): the scene
+/// tests of an authored site of a spawned asset, until rounds P1 and ZA.
+#[cfg(test)]
+pub(super) fn build_on_cell_lots(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome<Built> {
+    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
+    build_with(spec, base, entries, |core, asset, edge, along, side, out| {
+        (None, place_kind_on_cell_lot(core, asset, edge, along, side, out))
+    })
+}
+
+fn build_with(spec: &SceneSpec, base: &Path, entries: &[Entry], place: PlaceAt) -> Outcome<Built> {
     if let Some(save) = &spec.save {
         let path = resolve(base, save);
         let core = super::query::load_save(&path, entries)?;
@@ -181,12 +202,12 @@ pub(super) fn build(spec: &SceneSpec, base: &Path, entries: &[Entry]) -> Outcome
         let mut along = lot.along;
         for (k, asset) in assets.iter().enumerate() {
             if k > 0 {
-                along += 0.5 * (lot_size(&core, &assets[k - 1]).0 + lot_size(&core, asset).0) + lot.gap;
+                along += 0.5 * (station_width(&core, &assets[k - 1]) + station_width(&core, asset)) + lot.gap;
             }
             if lot.edge >= core.region_graph.edge_count() {
                 return Err(format!("lot on edge {}: the scene has {} edges", lot.edge, core.region_graph.edge_count()).into());
             }
-            let row = place_lot(&mut core, lots.len(), asset, lot.edge, along, lot.side, lot.out);
+            let row = place_lot(&mut core, lots.len(), asset, (lot.edge, along, lot.side, lot.out), place);
             lots.push(row);
         }
     }
@@ -209,10 +230,8 @@ fn place_lot(
     core: &mut SimCore,
     lot: usize,
     asset: &str,
-    edge: usize,
-    along: f32,
-    side: f32,
-    out: Option<f32>,
+    (edge, along, side, out): (usize, f32, f32, Option<f32>),
+    place: PlaceAt,
 ) -> Value {
     let (width, depth) = lot_size(core, asset);
     let (centre, outward) = kind_frame(core, asset, edge, along, side, out);
@@ -231,7 +250,11 @@ fn place_lot(
         "centre": [centre.x, centre.y], "front": [front.x, front.y], "facing": [facing.x, facing.y],
         "right": [right.x, right.y], "width": width, "depth": depth, "surfaces": surfaces,
         "drive_x": drive_x});
-    match place_kind_at(core, asset, edge, along, side, out) {
+    let (parcel, placed) = place(core, asset, edge, along, side, out);
+    if let Some(key) = parcel {
+        row["parcel"] = key.into();
+    }
+    match placed {
         Ok(idx) => {
             row["verdict"] = "built".into();
             row["building"] = idx.into();

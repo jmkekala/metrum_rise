@@ -120,7 +120,7 @@ fn the_doors_pack_grows_on_parcels() {
 /// deliveries at the kerb stop. So no asset of the new form is offered on parcels only.
 #[test]
 fn the_doors_pack_stands_on_cell_lots_without_a_site() {
-    use crate::nodes::sim::core::street_scene::{add_street, blank_world, place_kind_at, plane};
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world, place_kind_on_cell_lot, plane};
     for (asset, _) in GROWN {
         let id = format!("{DOORS_PACK}:{asset}");
         let mut core = blank_world(|core| plane(core, Vector2::ZERO));
@@ -139,7 +139,7 @@ fn the_doors_pack_stands_on_cell_lots_without_a_site() {
             0.5,
         );
         let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
-        let index = place_kind_at(&mut core, &id, 0, 0.0, side, None)
+        let index = place_kind_on_cell_lot(&mut core, &id, 0, 0.0, side, None)
             .unwrap_or_else(|why| panic!("{id}: {why}"));
         let site = core.allocator.site_of(index).unwrap();
         assert!(

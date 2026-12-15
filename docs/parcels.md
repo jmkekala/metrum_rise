@@ -26338,3 +26338,65 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
 - **Checks** (fresh, final tree, with `parcel` merged): `cargo nextest run --lib` 4,382 passed, 381
   skipped (ignored); `cargo nextest run --test growth_scenario` 4 of 4 passed; the three pin tests
   passed again in a second run; `cargo clippy --all-targets` adds no warning in a touched file.
+
+**As built: round p12-F3 (2026-12-15).** Street scenes and the agent tools on parcels (`PARCEL-12`).
+
+- **A scene's station.** `street_scene::place_kind_at` (through `place_station`) puts a zoned asset
+  at its station in three steps: its land use (`kind_land_use`: zone type and density); one
+  Street stroke of it through the game's line step (`zone_station`, `SimCore::zone_stretch`),
+  12 m off the centreline as the towns' strokes, centred on the station, as long as the asset's
+  need (`parcel_need`, growth's own) plus 1 m and never shorter than the profile's building
+  rectangle; then `place_on_free_parcel` on the free parcel that holds the station's point
+  (`free_parcel_at`), or, for a need wider than one parcel of the stroke (a row house's 40.8 m
+  cut in two parcels of 20.9 m), the joined plot growth gives over that parcel (`plot_holding`,
+  `place_on_free_land`): the station's parcel's own plot if it holds the station's parcel, else
+  the first other parcel of its block whose plot does, cost `O(p)` in the block's `p` parcels.
+  A scene builds what growth builds. The slack is there because the stroke's line lies on the curb: a
+  factory's 55.459 m need got 55.458 m of frontage, `NoFit`; the cell lot's width cut no parcel
+  for a 10 m kiosk (`too_small`). An explicit asset keeps its tool.
+  `metrum-game scene` names the station's free parcel in the lot's row (`parcel`); a `row`'s
+  lots are spaced by `station_width` (the stroke; an explicit asset's lot width). `place`
+  sweeps the same path. `place_on_free_parcel` is no longer test-only: the scene tool is its
+  only caller outside tests. Cost: one stroke and one placement a station.
+- **`query lots`.** A free parcel's `lot_verdict` is the one `free_parcel_refusal` gives it (the
+  same rows and first-refusal rule since round X1; the scene test asserts it parcel by parcel).
+  No case answered on cells lacks a parcel answer in the scenes. `free_lots` also adopts the
+  book, so the bulldozed buildings' land is free parcels again.
+- **Changed values** (`$ARTIFACTS/p12-f3/changed-values.tsv`): `hillside_kinds.rs` 3 (the
+  steepest street of the house, the barber and the pharmacy, 14, 15 and 11 % to every street
+  swept: their recipe's plot), `hillside_neighbours.rs` 9 (the neighbour rule's refused list 12
+  to 28: the 25 % street's houses and pharmacies, and one lot of each house, row house, house
+  row on the 12 % and 25 % streets now that the row house builds on its joined plot; the rows' station widths, the parcel
+  block's street spacing (twice A's built parcel's rear line, 131 m for the kiosks and barbers
+  where the lots gave 40 and 60 m) and B's station point), `game_cli/tests.rs` 0,
+  `tools/test_game.py` 0. Products of before and after are not comparable (22.3).
+- **Left on the cell path, for P1/ZA** (`place_kind_on_cell_lot` and `kind_lot`, test-only, or
+  `scene::build_on_cell_lots`): the authored site of a spawned asset: `door_walkers_walk_the_way_they_are_quoted`
+  (on a parcel the setback factory's way is 23.85 m, the test wants more than 30),
+  `walked_ways::an_asset_reload_under_a_walker_leaves_none_stuck`,
+  `yard_walks::an_asset_reload_under_a_yard_walker_leaves_none_stuck` (no yard way on the
+  recipe's site), `setback_ramps::setback_versions_build_on_the_hillside` (`place_and_measure`,
+  so `setback_cap_matrix` too; `rowhouse_1_setback3` refused on the flat),
+  `gate_turn::trucks_and_cars_turn_out_left_and_right_continuously` (the factories' yards and
+  gates); a test asset's lot: `a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup`
+  (its test assets are `AssetUnavailable` on a parcel); the lot-and-parcel comparisons of
+  `parcel_slot/{tests,industry_tests,row_tests,doors_tests}.rs` and
+  `hillside_neighbours::a_placement_re_solves_only_lots_whose_band_moved`.
+- **Left on the cell path, needs a decision** (`Land::CellLots`): on parcels the statement does
+  not hold. `back_to_back_blocks_build_on_four_percent_and_not_on_ten`: the barbers' block on
+  10 % builds [3, 3], the test says [3, 0]. `the_second_pad_shifts_within_its_street`: the
+  factory's B pad takes its street's height (3.840 of 3.840 m), no shift.
+  `indexed_near_wall_answers_follow_their_tiles_inputs`: the kiosks' block walls no pad side.
+- **Left out of the walls test's measured set (`TERRAIN-91`).** The house, row house, house row
+  on the 25 % street (across 0 and 10 %) at `GL1` and `GL2`: `bank_max_m` 2.77 mm against the
+  1 mm bar, one report a level and slope (four); terrain no wall covers above the pad at 2
+  points, at most 4.0 mm (`GL1`) and 9.9 mm (`GL2`). `GL0` and every other row stay measured.
+  The configuration did not exist on cells (the row house never built in that row), as
+  `TERRAIN-89`'s block was left out.
+- **Paths left for Z1.** `place_kind_on_cell_lot`, `kind_lot`, `build_on_cell_lots`,
+  `Land::CellLots`; `query lots`' cell-lot rows; `query summary`'s `lots` and `free_lots` (the
+  cell store); `town_box`'s cell parcels; `free_lots`' `prepare_cell_lots_internal`.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary, the final tree after the merge
+  of `parcel`): 4388 run, 4388 passed, 382 skipped; `tools/test_game.py` 65 passed; the street
+  scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
+  warning in the touched files.
