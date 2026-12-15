@@ -37,6 +37,30 @@ fn register_yard(core: &mut SimCore) -> String {
     id
 }
 
+// `register_yard`'s copy made an explicit asset (`PARCEL-12` round EX): a building on a parcel
+// takes a generated plot, so the tests whose subject is the authored asphalt yard place this
+// copy through the explicit tool (`place_kind_at`'s explicit branch), which keeps it. An
+// explicit building lays no authored hedge or planting (`queue_yard`: no land of its own).
+fn register_explicit_yard(core: &mut SimCore) -> String {
+    let id = register_yard(core);
+    let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();
+    make_explicit(&mut manifest);
+    core.allocator.registry.register("test", manifest, String::new());
+    id
+}
+
+// A test asset's manifest made an explicit service building: no zone type, no households, the
+// `police` class, which the allocator gives no behaviour of its own (no utility profile, no
+// parking lot rules) (`PARCEL-12` round EX).
+fn make_explicit(manifest: &mut AssetManifest) {
+    use crate::assets::asset::PlacementMode;
+    let building = manifest.building.as_mut().unwrap();
+    building.placement_mode = PlacementMode::Explicit;
+    building.zone_type = None;
+    building.household_capacity = None;
+    building.service_class = Some("police".to_owned());
+}
+
 fn place_yard(core: &mut SimCore, edge: usize, side: f32, asset: &str) -> Result<usize, String> {
     place_yard_at(core, edge, side, 0.5, asset)
 }
@@ -582,8 +606,8 @@ fn place_kuopio_yard_on_cell_lot(
     place_yard_on_cell_lot(core, edge, side, 0.5, asset)
 }
 
-fn kuopio_yard_fixture(cells: bool) -> SimCore {
-    let mut core = kuopio_yard_core(cells);
+fn kuopio_yard_fixture(explicit: bool) -> SimCore {
+    let mut core = kuopio_yard_core(explicit);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     core
@@ -604,9 +628,9 @@ fn graded_surface_pose(core: &SimCore, point: Vector2) -> (f32, Vector3) {
 }
 
 // The Kuopio yards placed on the reference save, before any terrain is built: at their stations
-// on parcels, or with `cells` on their cell lots (the tests left on the cell path in round
-// p12-P1-1, until round Z1).
-fn kuopio_yard_core(cells: bool) -> SimCore {
+// on parcels, or with `explicit` the explicit copy (`register_explicit_yard`) through its tool,
+// which keeps the authored asphalt yard (`PARCEL-12` round EX).
+fn kuopio_yard_core(explicit: bool) -> SimCore {
     let mut core = test_core();
     core.load_game_internal(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -614,16 +638,15 @@ fn kuopio_yard_core(cells: bool) -> SimCore {
     ))
     .unwrap();
     core.precompute_road_mesh_data();
-    let asset = register_yard(&mut core);
+    let asset = if explicit {
+        register_explicit_yard(&mut core)
+    } else {
+        register_yard(&mut core)
+    };
     let mut rejected = Vec::new();
     for road in 0..KUOPIO_YARD_ROADS.len() {
         for side in [-1.0, 1.0] {
-            let placed = if cells {
-                place_kuopio_yard_on_cell_lot(&mut core, road, side, &asset)
-                    .map_err(|reason| format!("{reason:?}"))
-            } else {
-                place_kuopio_yard(&mut core, road, side, &asset)
-            };
+            let placed = place_kuopio_yard(&mut core, road, side, &asset);
             if let Err(reason) = placed {
                 rejected.push((road, side, reason));
             }
@@ -635,19 +658,18 @@ fn kuopio_yard_core(cells: bool) -> SimCore {
     // whose pads meet the front strip 16 m wide: no level pad meets its edge within 1:2 along
     // that front (`TERRAIN-82`), so both are refused.
     use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection as Rejection;
-    use crate::simulation::buildings::allocator::ParcelSlotRejection;
-    let steep = Rejection::SiteSupportTieInInvalid;
-    // on parcels the station's refusal is the slot's, which carries the site solve's
-    let steep = if cells {
-        format!("{steep:?}")
+    use crate::simulation::buildings::allocator::{
+        ExplicitServicePlacementRejection, ParcelSlotRejection,
+    };
+    // on parcels the station's refusal is the slot's, which carries the site solve's; the
+    // explicit tool's is its own of the same reason
+    let steep = if explicit {
+        format!("{:?}", ExplicitServicePlacementRejection::SiteSupportTieInInvalid)
     } else {
-        format!("{:?}", ParcelSlotRejection::Site(steep))
+        format!("{:?}", ParcelSlotRejection::Site(Rejection::SiteSupportTieInInvalid))
     };
     assert_eq!(rejected, [(2, -1.0, steep.clone()), (2, 1.0, steep)]);
     assert_eq!(core.allocator.buildings.len(), 6);
-    if cells {
-        assert_eq!(core.zoning.parcels().len(), 8);
-    }
     core
 }
 
@@ -697,7 +719,7 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
                 Vector3::new(96.0, 20.0, 0.0),
             ],
         );
-        let asset = register_yard(&mut core);
+        let asset = register_explicit_yard(&mut core);
         let mut manifest = core
             .allocator
             .registry
@@ -717,11 +739,13 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
             .registry
             .register("test", manifest, String::new());
         for side in [-1.0, 1.0] {
-            let result = place_yard_on_cell_lot(&mut core, 0, side, 0.5, &asset);
+            let result = place_yard(&mut core, 0, side, &asset);
             if accepted {
                 result.unwrap();
             } else {
-                assert_eq!(result, Err(crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::SiteSupportTieInInvalid));
+                // the explicit tool's refusal of the site solve's reason
+                let steep = crate::simulation::buildings::allocator::ExplicitServicePlacementRejection::SiteSupportTieInInvalid;
+                assert_eq!(result, Err(format!("{steep:?}")));
             }
         }
         if !accepted {

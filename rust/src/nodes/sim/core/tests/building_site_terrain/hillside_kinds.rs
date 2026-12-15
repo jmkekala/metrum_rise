@@ -46,13 +46,6 @@ pub(super) fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<u
     place_kind_at(core, asset, 0, 0.0, side, None)
 }
 
-// [`place_kind`] on a cell lot (`place_kind_on_cell_lot`): the tests of an authored site of a
-// spawned asset (the setback versions' yards and drives), until rounds P1 and ZA (`PARCEL-12`
-// round p12-F3).
-pub(super) fn place_kind_on_cell(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
-    crate::nodes::sim::core::street_scene::place_kind_on_cell_lot(core, asset, 0, 0.0, side, None)
-}
-
 // The GL0 tiles about the box `[min_x, min_z, max_x, max_z]` grown by 16 m.
 pub(super) fn tiles_about(b: [f32; 4]) -> Vec<TileKey> {
     let (a, c) = (
