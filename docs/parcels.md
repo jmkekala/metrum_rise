@@ -27040,6 +27040,9 @@ fixtures (`starter_town_with_kiosk`, `install_town_assets_with_kiosk`, `busy_tow
 `SimCore`, `drop_generated_cells`, `install_prevalidated_cell_lot`, `pop_dirty_cell_lot_region`,
 the `PAINT_READS` counter. Checks: debug suite 4072 run, all passed, 355 skipped (before 4137, 368); clippy 9 library and 16 library-test warnings, unchanged.
 
+**As built: round M1 (2026-12-16).** Three tests moved off their cell lots, tests only: the two factories of `trucks_and_cars_turn_out_left_and_right_continuously` go through `place_kind_at`; `a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground` runs on `yards(false)` and compares the car on its own bay (`assert_standing` filters the published poses by the bay, as `a_ramp_only_change_keeps_parking_and_marks_the_ground` does); `the_tapped_book_equals_telling_everything` loses its lot house. `the_tap_tells_what_an_edit_touches_in_a_town_of_any_size` was left as it is: on a painted block the house count does not grow with the street, and a house on a built parcel is not taken land, so the tap's counts change; its background houses become explicit buildings in a later round.
+Checks: debug suite 4064 run, all passed (list count unchanged: no test added or removed); clippy 9 library and 16 library-test warnings, none in the touched files.
+
 **As built: round EX (2026-12-16).** Test code only (`PARCEL-12`). Eight of the twelve site tests
 whose subject is an authored site stand on explicit test assets: the test's own copy of the
 manifest loses its zone type and households and takes the `police` service class (no utility
