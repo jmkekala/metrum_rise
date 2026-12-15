@@ -233,11 +233,28 @@ impl ProjectReservations {
         parcel: LandId,
         zoning: &ZoningSystem,
     ) -> Option<FundedOperation> {
-        let index = zoning.parcels.storage_index(parcel.zoning_lot())?;
-        self.operations
-            .get(self.owner_base + index)
-            .copied()
-            .flatten()
+        let owner = self.project_owner_for_test(parcel, zoning)?;
+        self.operations.get(owner).copied().flatten()
+    }
+
+    /// The owner row of the project on `parcel`, as the epoch's `SiteSupply::project_owner`
+    /// numbers it: a zoning lot's by its storage index, free land of the parcel system by its
+    /// key's slot after the lots (round G2); `None` for land with no owner row.
+    #[cfg(test)]
+    pub(super) fn project_owner_for_test(
+        &self,
+        parcel: LandId,
+        zoning: &ZoningSystem,
+    ) -> Option<usize> {
+        use crate::simulation::buildings::allocator::LandKind;
+        match parcel.kind() {
+            LandKind::Free(key) => (self.parcel_owners.slot(key))
+                .map(|slot| self.free_land_base + slot),
+            LandKind::Zoning(_) => (parcel.zoning())
+                .and_then(|lot| zoning.parcels.storage_index(lot))
+                .map(|index| self.owner_base + index),
+            LandKind::Built(_) | LandKind::None => None,
+        }
     }
 
     /// Prepared project proof for exact reload comparisons: workers, financing headroom bits
@@ -252,7 +269,7 @@ impl ProjectReservations {
         tuning: &RuntimeEconomyTuning,
     ) -> Option<ProjectProof> {
         let operation = self.project_operation(parcel, zoning)?;
-        let owner = self.owner_base + zoning.parcels.storage_index(parcel.zoning_lot())?;
+        let owner = self.project_owner_for_test(parcel, zoning)?;
         let profile = catalog.profile_by_runtime_id(operation.profile)?;
         let mut sources = Vec::new();
         OperatingCosts::for_plan_with_input_quotes(
