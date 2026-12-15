@@ -27039,3 +27039,15 @@ fixtures (`starter_town_with_kiosk`, `install_town_assets_with_kiosk`, `busy_tow
 `corner_grocery_town`). `#[cfg(test)]`-only items elsewhere went with them: the cell-chunk generation methods of
 `SimCore`, `drop_generated_cells`, `install_prevalidated_cell_lot`, `pop_dirty_cell_lot_region`,
 the `PAINT_READS` counter. Checks: debug suite 4072 run, all passed, 355 skipped (before 4137, 368); clippy 9 library and 16 library-test warnings, unchanged.
+
+**As built: round EX (2026-12-16).** Test code only (`PARCEL-12`). Eight of the twelve site tests
+whose subject is an authored site stand on explicit test assets: the test's own copy of the
+manifest loses its zone type and households and takes the `police` service class (no utility
+profile, no parking lot rules), and `place_kind_at`'s explicit branch places it with its authored
+site. Ported: the four asphalt yard tests of `building_site_terrain` (`register_explicit_yard`,
+`kuopio_yard_fixture(true)`), the two walker reload tests and the two setback ramp tests
+(`register_explicit_setback_kinds`). Stopped: the four yard hedge and planting tests, because an
+explicit building lays no authored yard (`queue_yard` lays a yard only on land of its own); they
+stay on cell lots for a decision. Gone: `place_kind_on_cell`. Checks: debug suite 4064 run, all
+passed, 355 skipped (the same list as before); `setback_cap_matrix` run once with `--ignored`,
+passed (66 s); clippy 9 library and 16 library-test warnings, unchanged.

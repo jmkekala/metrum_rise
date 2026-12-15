@@ -9,8 +9,10 @@
 //! design), walks the way's length as quoted, continues tick for tick from a save made in the
 //! middle of the leg, and is never stuck when the asset is reloaded under it.
 
-use super::hillside_kinds::{hillside_street, place_kind, place_kind_on_cell};
-use super::setback_ramps::{polygon_distance, register_setback_kinds};
+use super::hillside_kinds::{hillside_street, place_kind};
+use super::setback_ramps::{
+    polygon_distance, register_explicit_setback_kinds, register_setback_kinds,
+};
 use super::*;
 use crate::nodes::sim::core::street_scene::{along_line, door_walker};
 use crate::simulation::economy::agents::{
@@ -33,13 +35,13 @@ fn kind_on(kind: &str, climb: f32, side: f32) -> (SimCore, usize) {
     (core, idx)
 }
 
-// [`kind_on`] on a cell lot: the setback factory's authored yard, until rounds P1 and ZA
-// (`PARCEL-12` round p12-F3).
-fn kind_on_cell(kind: &str, climb: f32, side: f32) -> (SimCore, usize) {
+// [`kind_on`] with the setback versions made explicit assets: the setback factory's authored
+// yard, which a generated plot does not keep (`PARCEL-12` round EX).
+fn kind_explicit(kind: &str, climb: f32, side: f32) -> (SimCore, usize) {
     let mut core = hillside_street(climb, 0.0);
-    let ids = register_setback_kinds(&mut core);
+    let ids = register_explicit_setback_kinds(&mut core);
     let asset = ids.iter().find(|id| id.ends_with(kind)).unwrap().clone();
-    let idx = place_kind_on_cell(&mut core, &asset, side).expect("the kind builds");
+    let idx = place_kind(&mut core, &asset, side).expect("the kind builds");
     (core, idx)
 }
 
@@ -202,7 +204,7 @@ fn a_save_in_the_middle_of_a_walk_continues_tick_for_tick() {
 #[test]
 fn an_asset_reload_under_a_walker_leaves_none_stuck() {
     for egress in [true, false] {
-        let (mut core, idx) = kind_on_cell(FACTORY, 0.0, 1.0);
+        let (mut core, idx) = kind_explicit(FACTORY, 0.0, 1.0);
         let id = door_walker(&mut core, idx, egress);
         for _ in 0..80 {
             tick(&mut core);
