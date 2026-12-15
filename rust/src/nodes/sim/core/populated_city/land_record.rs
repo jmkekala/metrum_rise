@@ -186,3 +186,67 @@ fn land_record() {
     std::fs::write(dir.join("record.txt"), &out).unwrap();
     assert!(count > 0);
 }
+
+// The city's shape for the tables of `docs/parcels.md` section 22 (`PARCEL-12` round F2): the
+// city of `METRUM_PERF_LAND` with `METRUM_SIM02_RESIDENTS` residents (default 10,000) as
+// `PopulatedCity::build` leaves it, on one `CITY_CENSUS` line: buildings by class, built and
+// free parcels (free by land use), the cells' lots, households, residents, jobs, agents, cars
+// and their parked share, the map's side and the build's phases. Asserts only that it built.
+#[test]
+#[ignore = "builds a benchmark city; run in release, a 30k city under the run lock"]
+fn city_census() {
+    use std::collections::BTreeMap;
+    let residents = std::env::var("METRUM_SIM02_RESIDENTS")
+        .map_or(10_000, |value| value.parse().expect("METRUM_SIM02_RESIDENTS"));
+    let land = super::CityLand::of_run();
+    let started = std::time::Instant::now();
+    let (city, times) = PopulatedCity::build_timed_on(residents, land);
+    let build_s = started.elapsed().as_secs_f64();
+    let core = &city.core;
+    let mut buildings: BTreeMap<String, u32> = BTreeMap::new();
+    for b in &core.allocator.buildings {
+        let class = if b.asset_id.ends_with("small_lot") {
+            "parking_lot".to_owned()
+        } else {
+            let density = core.zoning.profiles.density_for_runtime_id(b.zone_profile_runtime_id);
+            format!("{:?}_{}", b.zone_type, density.map_or("none", |d| d.as_str()))
+        };
+        *buildings.entry(class).or_default() += 1;
+    }
+    let mut free: BTreeMap<String, u32> = BTreeMap::new();
+    for (_, block) in core.parcels.painted_blocks() {
+        for land_use in block.cut.land_use.iter().take(block.free_parcels().len()) {
+            let land_use = land_use.map_or("none".to_owned(), |u| format!("{u:?}"));
+            *free.entry(land_use).or_default() += 1;
+        }
+    }
+    let (mut cars, mut parked) = (0, 0);
+    for id in 0..core.households.households.len() {
+        let car = (core.parking).household_car(core.households.handles.handle(id).to_bits());
+        if !car.is_none() {
+            cars += 1;
+            parked += u32::from(core.parking.vehicle_place(car).is_some());
+        }
+    }
+    let rejections = core.parking_rejection_lines();
+    let record = city.record();
+    let secs = |d: std::time::Duration| (d.as_secs_f64() * 10.0).round() / 10.0;
+    eprintln!(
+        "CITY_CENSUS {}",
+        serde_json::json!({
+            "land": land.name(), "residents_asked": residents, "side_m": core.config.width_m,
+            "buildings": core.allocator.buildings.len(), "by_class": buildings,
+            "built_parcels": core.parcels.built().len(),
+            "free_parcels": free.values().sum::<u32>(), "free_by_use": free,
+            "households": record.households, "residents": record.residents,
+            "employed": record.employed, "jobs": record.jobs,
+            "vacant_homes": record.vacant_homes, "agents": core.agents.len(),
+            "cars": cars, "parked_cars": parked, "parking_rejections": rejections.len(),
+            "first_rejections": rejections.iter().take(3).collect::<Vec<_>>(), "build_s": (build_s * 10.0).round() / 10.0,
+            "phases_s": {"street_grid": secs(times.street_grid), "zoning": secs(times.zoning),
+                "lots": secs(times.lots), "admission": secs(times.admission),
+                "warm_up": secs(times.warm_up)},
+        })
+    );
+    assert!(record.residents >= residents);
+}

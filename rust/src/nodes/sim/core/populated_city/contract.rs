@@ -57,7 +57,8 @@ fn perf_contract_prepare() {
     eprintln!(
         "PERF_PREPARE {}",
         serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision(),"generator":prepared.generator})
+            "key":snapshot::fixture_revision(),"generator":prepared.generator,
+            "land":super::CityLand::of_run().name()})
     );
 }
 
@@ -68,7 +69,8 @@ fn perf_contract_prepare() {
 fn perf_contract_key() {
     eprintln!(
         "PERF_KEY {}",
-        serde_json::json!({"key": snapshot::fixture_revision()})
+        serde_json::json!({"key": snapshot::fixture_revision(),
+            "land": super::CityLand::of_run().name()})
     );
 }
 
@@ -80,7 +82,8 @@ fn perf_contract_fiscal_prepare() {
     eprintln!(
         "PERF_FISCAL_PREPARE {}",
         serde_json::json!({"residents":residents(),"generation_s":prepared.generation.map(|value| value.as_secs_f64()),
-            "key":snapshot::fixture_revision(),"generator":prepared.generator})
+            "key":snapshot::fixture_revision(),"generator":prepared.generator,
+            "land":super::CityLand::of_run().name()})
     );
 }
 

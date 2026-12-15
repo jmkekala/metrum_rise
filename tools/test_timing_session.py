@@ -203,6 +203,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ts.shared_fixtures(self.session(("k", "k"), shas=("s", "s"))),
                          {"economy", "commit"})
         self.assertEqual(ts.shared_fixtures(self.session(("k", "k"), caches=("/c", "/b"))), set())
+        # PARCEL-12 F2: one build timing both cities shares neither.
+        both = dict(self.session(("k", "j"), shas=("s", "s")), land={"ctl": "cells", "br": "parcels"})
+        self.assertEqual(ts.shared_fixtures(both), set())
         self.assertIn("one key: the control generates or reuses it first",
                       ts.prepare_plan_lines(self.session(("k", "k")))[0])
         self.assertIn("two keys", ts.prepare_plan_lines(self.session(("k", "j")))[0])
@@ -438,6 +441,15 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(ts.snapshot_name("populated_city", 30000, None), "populated_city_30000.sqlite")
         self.assertEqual(ts.snapshot_name("populated_city", 30000, "0123456789abcdef0123"),
                          "populated_city_30000_0123456789abcdef.sqlite")
+        self.assertEqual(ts.snapshot_name("populated_city", 30000, "0123456789abcdef0123", "cells"),
+                         "populated_city_cells_30000_0123456789abcdef.sqlite")
+
+    def test_land_env(self):
+        # PARCEL-12 F2: a side's named land reaches its runs and its rows' keys; none, none.
+        session = {"workers": 8, "land": {"ctl": "cells", "br": None}}
+        self.assertEqual(ts.base_env(session, side="ctl")["METRUM_PERF_LAND"], "cells")
+        self.assertNotIn("METRUM_PERF_LAND", ts.base_env(session, {"side": "br", "kind": "perf07"}))
+        self.assertNotIn("METRUM_PERF_LAND", ts.base_env({"workers": 8}))
 
     def test_meta_and_sweep(self):
         with tempfile.TemporaryDirectory() as directory:

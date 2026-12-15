@@ -1784,7 +1784,16 @@ lock commands wrapped around the prepare and timed phases, and the named CPU set
 ./run.sh --timing --level R ... --bench NAME --perf07 none --bench-rounds 6   # benchmarks alone, 6 rounds a side
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun p07-3-br   # time one noisy row again
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun k22-1-ctl,contract-1-ctl   # L's skipped control rows
+./run.sh --timing --level L --control "$TEST_BINARY" --branch "$TEST_BINARY" \
+    --control-land cells --branch-land parcels ...   # both benchmark cities on one binary
 ```
+
+`--control-land` and `--branch-land` (`cells` or `parcels`, `PARCEL-12` round F2) set a side's
+`METRUM_PERF_LAND`, which test builds read to choose the benchmark city
+(`CityLand::of_run`; parcels when unset). The land is in the snapshots' key and names
+(`populated_city_<land>_<tier>_<key>.sqlite`) and in the rows' cache key, so two lands share
+nothing, not even one build's commit city
+([`parcels.md` 22.3](parcels.md#223-fixtures)).
 
 The session directory keeps today's layout: `p07-<n>-<side>/` with `perf07-<tier>-<speed>x.log`,
 `prepare-<tier>.log` and `report.json` (as `sim02_gate.py`'s), `bench-*`, `k22-*` and `contract-*`
@@ -1970,6 +1979,10 @@ place of the Kenney pack's 2 x 2 lots. The user's decision (2026-12-02): the Kuo
 new timing baseline; the step from the Kenney city is recorded here as a bridge, not judged as a
 regression, and an absolute limit it misses becomes a `PERF` row, not a block. Relative
 tolerances apply from now on with the Kuopio city as the control.
+
+*Since `PARCEL-12` round F2 the city is zoned on parcels by default (each band by Street strokes,
+rows spaced by the land use's depth; [`parcels.md` 22.3](parcels.md#223-fixtures)); the layout
+below is the cells' city's, kept as `CityLand::Cells` until round Z1.*
 
 **Layout.** Row streets bound bands of land zoned with the player's brush, each band as deep as
 its stock's deepest lot, in eleven-band repeats: three medium-density residential bands

@@ -15089,8 +15089,13 @@ lands its three refused factory lots (each rest one parcel, twice 605,000 mm2 sh
 trials exact): buildings 21 to 28, factories 4 to 6, households 21 to 28, jobs 43 to 55. The
 20.28 records (`LotTried`) on the user's town and the town with bends are unchanged count for
 count (trial refused 0, rest lost 0, land in no parcel after a release 0; the user's town's
-industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`); the benchmark
-city's record was not run (its roads file is not at hand). Tests: the slack at 9 mm exactly, and
+industry keeps its one other parcel moved at a whole-parcel landing, `PARCEL-30`). The benchmark
+city's record, run on 2026-12-15 once its roads file was made again (release, the cells' city's
+630 blocks, `LotTried`): houses 21,810 landings, shops 11,863, factories 3,177; on each, rest
+lost 0, rest in part 0 and land in no parcel after a single release 0; the trial refused 0 of the
+factories' 1,831 cuts and of the houses' 1,165, and 4 of the shops' 2,412 (4 before the rule,
+20.29 above); others moved 0 but the shops' 6, each at a whole-parcel landing on a rest's region as
+before (`PARCEL-30`). The city's cut is today's, so its counts are not those of the tables above. Tests: the slack at 9 mm exactly, and
 `a_factory_lot_beside_an_earlier_cut_stands_less_the_seam` (the worked examples' block, 160 x
 100 m, shops then industry: the trial stands, the rest one parcel 5 mm short along its 60.5 m cut
 line, every other parcel to the bit, the release gives the free cut back byte for byte); both
@@ -26207,6 +26212,72 @@ Shortest first; each with the recommendation and what the other choice costs.
   the same three differ in 254 to 738 pixels by at most 2/255. No difference beyond what two
   launches of one build give.
 - **Proposed.** `UI-19`: Escape leaves the Zoning palette shown (present before this round).
+
+**As built: round p12-F2 (2026-12-14).** The benchmark city on parcels beside the cells' one
+(`PARCEL-12`; fixture only, no production code).
+
+- **The band rule.** `PopulatedCity::build` keeps the street pattern, the district order, the
+  parking lots and the store rule. The parcel book is made from the bulk-laid roads as a load makes
+  it, before the lots stand. Each strip (both sides of every band's two row streets, and the outer
+  sides of the first and last rows) is zoned with the band's land use by Street strokes
+  (`SimCore::zone_stretch`, 12 m off the centre line): per row block two strokes from its middle out
+  past its ends, which take the whole street side between the cross streets. Rows are `2 x (5 m curb
+  + depth)` apart, the depth being the land use's cut in force: the strips' 40 m (houses, 90 m
+  bands) and the box split's 60 m reach (`REACH_MM`) (shops and industry, 130 m bands). `fill_lots`
+  adopts the book before each pass, collects growth's candidates with it (`parcels: Some`) and
+  places each spawn through it (`execute_single_demand_spawn_action` with the book), until a pass
+  places nothing. The side follows the tier through `residents_per_m2`: 1.5e-3 on cells, 1.1e-3 on
+  parcels (the wider house bands and the unbuilt remainders house less a square metre: the cells'
+  10k side housed 7,847 on parcels).
+- **Cost.** Zoning: two strokes per strip and row block, each one line step on its own block. Fill:
+  a pass is growth's scan, `O(F x N)` placements for `F` free parcels and `N` distinct needs;
+  placements are one by one through the book; nothing in a pass is quadratic in buildings. Measured
+  phases (release, counts only, not timing): zoning 1.4 s and 4.7 s, fill 19.1 s and 58.6 s at 10k
+  and 30k (3.1 times for 2.9 times the buildings); the cells' fill 3.6 s and 6.1 s.
+- **The fixture parameter.** `CityLand` (`Parcels`, the default; `Cells`): `build_on`,
+  `build_timed_on`, `zoned_city_on`, `zoned_city_with_crosses`, `street_grid`, `row_z_for` and
+  `side_m_for` take it. `CityLand::of_run` is the land of `build` and `build_timed`: test builds
+  read `METRUM_PERF_LAND` (`parcels` or `cells`), everything else is parcels.
+- **The snapshots.** `FIXTURE_ALGORITHM_REVISION` v16 hashes the land; each land is keyed by its own
+  recorded days (`tools/sim02_fingerprints.json` for parcels, `tools/sim02_fingerprints_cells.json`
+  for cells, the old file moved unchanged); names are `<fixture>_<land>_<tier>_<key>.sqlite`. The
+  prepare and key records carry `land`. The runner: `./run.sh --timing ... --control-land cells
+  --branch-land parcels` sets each side's `METRUM_PERF_LAND`; two lands share no snapshot.
+
+| City (fresh, release `city_census`) | 10k cells | 10k parcels | 30k cells | 30k parcels |
+| --- | --- | --- | --- | --- |
+| World side | 3,840 m | 4,736 m | 5,888 m | 7,040 m |
+| Buildings: houses / row houses / shops / factories / parking lots | 510 / 924 / 1,086 / 997 / 102 | 583 / 975 / 956 / 887 / 131 | 1,728 / 2,687 / 2,908 / 2,845 / 294 | 1,949 / 2,771 / 2,586 / 2,434 / 368 |
+| Built parcels / free parcels (industry, row houses' land) | 0 / 0 | 3,401 / 1,176 (651, 525) | 0 / 0 | 9,740 / 3,263 (1,758, 1,505) |
+| Residents / households / spare homes | 10,351 / 5,877 / 175 | 10,004 / 5,715 / 718 | 30,037 / 17,165 / 684 | 30,002 / 17,167 / 1,408 |
+| Employed / jobs | 8,063 / 13,876 | 6,661 / 11,787 | 23,395 / 39,088 | 18,549 / 31,910 |
+| Agents / cars (parked) | 10,413 / 4,574 (3,844) | 10,026 / 4,382 (3,614) | 30,283 / 13,252 (10,317) | 30,035 / 13,201 (11,393) |
+| Parking anchors rejected | 3 | 32 | 12 | 66 |
+| Build seconds (counts for orientation) | 19.9 | 28.9 | 47.9 | 100.7 |
+
+Residents are within 0.1 % of the tier (2,001 at 2k in the test profile). The free parcels are
+industrial and row-house land no asset of its use took; why is open.
+
+- **Recorded again.** `tools/sim02_fingerprints.json`: 56 days of 4 runs (baseline and fiscal_stress
+  at 10k and 30k) on parcels; the cells' 56 days move unchanged to
+  `tools/sim02_fingerprints_cells.json` (the cells' city still gives them: baseline 10k, 14 of 14).
+  No golden file reads the city. `commute_bounds` takes a 1,200 m city (800 m on parcels holds 105
+  homes, under its 100-plus bound with 84 jobs).
+- **Left on cells** (`CityLand::Cells`): tests that read cell lots or cell zoning (`lot_adoption`,
+  `road_marks`, `commit_locality`, `facing_streets`, `kiosk_mix`, the construction-site case of
+  `parking_supply`), the ignored 30k records of `grid_alignment` A3, `parcel_slot` (3),
+  `save/parcels`, `paint_mask` and the vegetation paint, kept as recorded; and two that meet defects
+  on parcels: the parking digest (anchors rejected, below) and the save ids' road edits (undoing a
+  class change in place leaves a door's parking list stale, `parking/candidates.rs` check).
+- **Found.** On parcels the house land has anchors no car reaches (32 at 10k, 66 at 30k; cells 3 and
+  12); a quarter of the parcels stay free; employment runs a fifth under the cells' city with the
+  same residents (fewer shops and factories). The economy runs (14 days, no envelope violation,
+  freight deliveries rise); built twice, and on 1, 3 and 8 workers, the city is equal.
+- **After the merge of `PARCEL-44` (rounds PA44b, PA44c) and `PARCEL-45`.** The four runs again on the
+  merged tree (release, 2026-12-15): 56 of 56 recorded days the same, so neither moves the parcels'
+  city. Rows from this round: `PARCEL-46` (the stale parking list after an undo), `PARCEL-47` (the
+  anchors no car reaches) and `PARCEL-48` (the free parcels and the lower employment, to be read
+  before round T times the parcels' city).
 
 **As built: round p12-F3 (2026-12-15).** Street scenes and the agent tools on parcels (`PARCEL-12`).
 
