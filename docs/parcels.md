@@ -26659,6 +26659,14 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   on the other against the 25.5 m need; one 60 m industry parcel a side). One stopped: after
   the allocator's bulldoze the built parcel is released only at the book's next adoption, so the
   home placed again finds no free parcel (buildings 1 for 3); one adoption makes it pass.
+  *Round p12-P1-3b:* four ported. The bulldoze test adopts once after the removal (19.2); three
+  take a second road 160 m off (the aprons' 60.5 m do not meet), joined by a cross road 85 m
+  past the runs (at the first road's end a stroke took the cross road's curb), one plot a block
+  (19.21 step 1), the first road's first: four homes, four factories. Two stay on cells, stopped:
+  `queued_projects_start_only_at_their_permitted_doors…` (the four homes' seeds draw 34 adults,
+  not 29 or 30: three factory permits, not two) and `queued_buyers_and_supplier_replacement…`
+  (the supplier on its built parcel is not replaced; read, not proved: its level change's supply
+  is made with no parcel book, so the built parcel's door is not found).
 - **The 30k record on parcels** (one unsessioned run, eight pinned workers): 720 blocks from
   nothing in 13.8 to 15.3 ms; an idle day calls nothing of the book; through a block the same
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
