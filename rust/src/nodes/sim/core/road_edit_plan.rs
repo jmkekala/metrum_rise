@@ -341,6 +341,142 @@ impl RoadLandSource for CoreLand<'_> {
     }
 }
 
+/// The frontage band of a stretch of a live road (`PARCEL-57`): the stretch's centreline pieces,
+/// each widened on either side to that side's outermost band edge (the roadbed profile's: the
+/// curb chain a built parcel's street edges lie on, `docs/parcels.md` 19.25) and
+/// [`BUILT_PARCEL_CONTACT_INSET_M`] beyond it. A built parcel fronts the stretch when its polygon
+/// meets the band: the built parcels' counterpart of a cell lot's frontage interval
+/// (`frontage_meets`).
+pub(crate) struct FrontageBand {
+    // Per piece: its start and unit direction in plan (x, z) and its length, world metres.
+    pieces: Vec<(DVec2, DVec2, f64)>,
+    // How far the band reaches from the centreline on the negative and the positive lateral side.
+    reach: [f64; 2],
+}
+
+impl FrontageBand {
+    /// The band of the stretch `stations_m` (physical metres from its start node, as the parcel
+    /// store's `road_span_chunks` reads them) of `edge`. `O(edge segments)`.
+    pub(crate) fn of(
+        edge: &crate::simulation::network::graph::Edge,
+        stations_m: [f32; 2],
+    ) -> Self {
+        let profile = crate::simulation::network::roadbed::RoadProfile::for_edge(edge);
+        let reach = |positive| {
+            f64::from(profile.side_half_widths_m(positive).1) + BUILT_PARCEL_CONTACT_INSET_M
+        };
+        let mut pieces = Vec::new();
+        let mut station = 0.0;
+        for points in edge.physical_geometry.windows(2) {
+            if station > stations_m[1] {
+                break;
+            }
+            let length = points[0].distance_to(points[1]);
+            let start_s = station;
+            station += length;
+            if length <= 1e-6 || station < stations_m[0] {
+                continue;
+            }
+            let at = |s: f32| {
+                let p = points[0].lerp(points[1], ((s - start_s) / length).clamp(0.0, 1.0));
+                DVec2::new(f64::from(p.x), f64::from(p.z))
+            };
+            let (a, b) = (at(stations_m[0]), at(stations_m[1]));
+            let along = b - a;
+            let length = along.length();
+            if length > 0.0 {
+                pieces.push((a, along / length, length));
+            }
+        }
+        Self {
+            pieces,
+            reach: [reach(false), reach(true)],
+        }
+    }
+
+    /// The world-millimetre box holding the band. `O(pieces)`.
+    pub(crate) fn box_mm(&self) -> [i64; 4] {
+        let pad = self.reach[0].max(self.reach[1]);
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for &(a, t, length) in &self.pieces {
+            for p in [a, a + t * length] {
+                b = [
+                    b[0].min(p.x - pad),
+                    b[1].min(p.y - pad),
+                    b[2].max(p.x + pad),
+                    b[3].max(p.y + pad),
+                ];
+            }
+        }
+        [
+            (b[0] * 1000.0).floor() as i64,
+            (b[1] * 1000.0).floor() as i64,
+            (b[2] * 1000.0).ceil() as i64,
+            (b[3] * 1000.0).ceil() as i64,
+        ]
+    }
+
+    /// Whether `polygon` (world millimetres) meets the band: one of its edges, clipped to a
+    /// piece's length, crosses the centreline or comes within its side's reach. `O(pieces x
+    /// vertices)`.
+    pub(crate) fn meets(&self, polygon: &[Point]) -> bool {
+        let metres = |p: &Point| DVec2::new(p[0] as f64, p[1] as f64) / 1000.0;
+        self.pieces.iter().any(|&(a, t, length)| {
+            let n = t.perp();
+            (0..polygon.len()).any(|i| {
+                let next = &polygon[(i + 1) % polygon.len()];
+                let (p, q) = (metres(&polygon[i]) - a, metres(next) - a);
+                let (up, uq, vp, vq) = (p.dot(t), q.dot(t), p.dot(n), q.dot(n));
+                // the part of the edge beside the piece: `up + s (uq - up)` in `[0, length]`
+                let (lo, hi) = if up == uq {
+                    if !(0.0..=length).contains(&up) {
+                        return false;
+                    }
+                    (0.0, 1.0)
+                } else {
+                    let (s0, s1) = (-up / (uq - up), (length - up) / (uq - up));
+                    (s0.min(s1).max(0.0), s0.max(s1).min(1.0))
+                };
+                if lo > hi {
+                    return false;
+                }
+                let (v0, v1) = (vp + lo * (vq - vp), vp + hi * (vq - vp));
+                v0 * v1 <= 0.0 || v0.abs().min(v1.abs()) <= self.reach[usize::from(v0 > 0.0)]
+            })
+        })
+    }
+}
+
+// The cell lots' answer (the parcel store's, `ROAD-118` round JS3), else the book's built parcels
+// whose polygons meet the stretch's frontage band (`PARCEL-57`): every built parcel holds its
+// building. The book is adopted, as every editor path adopts it first (`CoreLand`). `O(stretch
+// segments + parcels in the stretch's chunks)` for the lots, then `O(c log n + k v s)` for the
+// `c` world cells the band's box touches, the `k` built parcels found there, their `v` vertices
+// and the band's `s` pieces; refused poses and commits only.
+impl RoadFrontages for CoreLand<'_> {
+    fn fronted(&self, graph: &RegionGraph, edge_idx: usize, stations_m: [f32; 2]) -> bool {
+        if self.zoning.parcels.fronted(graph, edge_idx, stations_m) {
+            return true;
+        }
+        let built = self.book.built();
+        let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) else {
+            return false;
+        };
+        if built.is_empty() {
+            return false;
+        }
+        let band = FrontageBand::of(edge, stations_m);
+        let b = band.box_mm();
+        let mut ids = Vec::new();
+        built.in_box(self.book.world(), b, &mut ids);
+        ids.iter().any(|&id| {
+            built.get(id).is_some_and(|record| {
+                polygon_box_meets(&record.polygon, b) && band.meets(&record.polygon)
+            })
+        })
+    }
+}
+
 /// What a road edit's new pieces take of the land under them (`ZONE-09`; the in-place edits,
 /// `ZONE-10`): a plotted reservation refuses the edit; zoned land is taken, its lots removed with
 /// the buildings on them and the paint of its covered cells erased. Only land the edit newly
@@ -815,7 +951,7 @@ impl RoadEditPlan {
             &core.heightmap,
             &core.region_graph,
             &core.transit_network.roadbed,
-            &*core.zoning.parcels,
+            &CoreLand::of(core),
             request,
         )
     }
