@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Yards of rigid lots on a curved street: the verge their paving crosses to the road and the
-//! hedge two lots share across the wedge between them.
+//! Yards on a curved street: the verge a rigid lot's paving crosses to the road, and the hedge
+//! two neighbouring parcels share down the line between them.
 
 use super::*;
 use crate::simulation::buildings::allocator::geometry::{front_gap_at, lot_front_gaps};

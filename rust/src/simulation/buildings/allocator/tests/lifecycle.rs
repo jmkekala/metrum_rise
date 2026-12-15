@@ -360,7 +360,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
     zone_stretch_in(&mut book, [0, -20_000], [100_000, -20_000], ZoneType::Residential);
     let mut network = TransitNetwork::new();
     let free = free_land(&book, ZoneType::Residential);
-    let home = (free.iter()).position(|&land| {
+    let home = free.into_iter().any(|land| {
         spawn_on_free_parcel(
             &mut allocator,
             &mut book,
@@ -373,10 +373,11 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         )
         .is_ok()
     });
-    let home = home.expect("a free parcel takes the house");
+    assert!(home, "a free parcel takes the house");
     assert_eq!(allocator.buildings.len(), 1);
-    let other = (free.iter().enumerate())
-        .find_map(|(i, &land)| (i != home).then_some(land))
+    // the block cut again round the built parcel: its free parcels read again
+    let other = *free_land(&book, ZoneType::Residential)
+        .first()
         .expect("a second free parcel on the side");
     let action = DemandSpawnAction {
         parcel_id: other,
