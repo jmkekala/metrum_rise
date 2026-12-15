@@ -87,9 +87,9 @@ fn square_lock_captures_inside_its_angle_and_holds_to_the_release_angle() {
     assert_eq!(line.dir, DVec2::X.perp());
 }
 
-// Within the precedence: the held square guide takes the cursor after a node, an edge and the
-// zoning grid where it captured (GS2's `grid_rule`), and before any other guide line; a guide
-// crossing it near the cursor's foot on it makes a corner; Shift and guides off drop it.
+// Within the precedence: the held square guide takes the cursor after a node and an edge, and
+// before any other guide line; a guide crossing it near the cursor's foot on it makes a corner;
+// Shift and guides off drop it.
 #[test]
 fn square_lock_keeps_the_precedence() {
     let square = GuideLine {
@@ -131,14 +131,6 @@ fn square_lock_keeps_the_precedence() {
         resolve(&edge, &SnapOptions::default(), &[]).kind,
         SnapKind::Edge
     );
-    // The grid where it captured.
-    let mut grid = pose;
-    grid.grid = Some((pose.raw + d(0.5, 0.5), None));
-    let grid_on = SnapOptions {
-        grid: true,
-        ..SnapOptions::default()
-    };
-    assert_eq!(resolve(&grid, &grid_on, &[]).kind, SnapKind::Grid);
     // Shift and guide lines off.
     let mut free = pose;
     free.free = true;

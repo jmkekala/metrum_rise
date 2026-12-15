@@ -44,8 +44,7 @@ use super::height::handles::{
 };
 use super::height::{DraftSection, apply_grade_line, segment_draft};
 use super::guides::{
-    ZoningScratch, grid_curb_offset_m, push_alignment_guide, push_grid_curbs, push_near_guide,
-    push_zoning_guide, zoning_depth_m,
+    ZoningScratch, push_alignment_guide, push_near_guide, push_zoning_guide, zoning_depth_m,
 };
 use super::labels::{draft_hint, push_draft_labels, push_freeform_labels, push_hint};
 use super::measure::{EndRoad, RoadTypeSpec, illegal_radius_m, measure};
@@ -139,7 +138,7 @@ pub enum RoadToolEvent {
     Pointer {
         /// Where it points.
         pointer: Pointer,
-        /// Shift: frees the cursor of the angle lock, guide lines, grid and length step.
+        /// Shift: frees the cursor of the angle lock, guide lines and length step.
         shift: bool,
         /// Ctrl: a freeform handle drag breaks its node's joint (the handles move apart).
         ctrl: bool,
@@ -166,8 +165,6 @@ pub enum RoadToolOption {
     NetworkSnap(bool),
     /// Guide lines.
     GuideLines(bool),
-    /// The zoning grid.
-    ZoningGrid(bool),
     /// Angle lock step in degrees: 15, 30, 45 or 90; anything else turns it off.
     AngleStepDeg(Option<f64>),
     /// Length step in metres; zero, negative or `None` turns it off.
@@ -462,7 +459,6 @@ impl RoadToolSession {
                 self.sticky = None;
             }
             RoadToolOption::GuideLines(on) => self.snap.guides = on,
-            RoadToolOption::ZoningGrid(on) => self.snap.grid = on,
             RoadToolOption::AngleStepDeg(step) => {
                 self.snap.angle_step_deg = step.filter(|step| ANGLE_STEPS_DEG.contains(step));
             }
@@ -1202,16 +1198,6 @@ impl RoadToolSession {
                 };
                 (snap, direction)
             });
-        let grid = (constrained && self.snap.grid).then(|| {
-            let start = (self.placed_len > 0).then(|| xz_of(self.placed[0]));
-            let offset = grid_curb_offset_m(&self.spec);
-            let (point, on) = view
-                .zoning_grid
-                .snap_road_cursor_on(graph, raw_xz, start, offset);
-            // With a start the grid snaps along an axis through it: that axis is the line.
-            let dir = start.and_then(|start| (point - start).try_normalize());
-            (point, dir, on)
-        });
         if constrained && self.snap.guides {
             let first_axis = (self.steps() >= 2).then(|| {
                 let a = xz_of(self.placed[0]);
@@ -1254,8 +1240,6 @@ impl RoadToolSession {
             reference,
             free: self.shift,
             network,
-            grid: grid.map(|(point, dir, _)| (point, dir)),
-            grid_edge: grid.and_then(|(_, _, on)| on),
             square: square.map(|(_, line)| line),
         };
         let mut snapped = resolve(&input, &self.snap, &self.scratch.guides);
@@ -1548,7 +1532,7 @@ impl RoadToolSession {
             &mut frame.labels,
             &mut frame.gizmos,
         );
-        frame.zoning_depth_m = zoning_depth_m(&self.spec, view.zoning_grid.cell_m());
+        frame.zoning_depth_m = zoning_depth_m(&self.spec);
         if let Some(depth) = frame.zoning_depth_m {
             push_zoning_guide(
                 &mut frame.gizmos,
@@ -1736,16 +1720,9 @@ impl RoadToolSession {
     fn push_constraint_line(&mut self, cursor: Cursor) {
         let anchor = self.placed[self.placed_len - 1];
         let y = cursor.position.y;
-        if self.mode == DrawMode::Straight
-            && matches!(cursor.snapped.kind, SnapKind::Grid | SnapKind::AngleGrid)
-        {
-            // The grid snaps a stroke along an axis through its start (round V item 8).
-            let offset = grid_curb_offset_m(&self.spec);
-            push_grid_curbs(&mut self.frame.gizmos, self.placed[0], cursor.position, offset);
-        }
         if matches!(
             cursor.snapped.kind,
-            SnapKind::Angle | SnapKind::AngleEdge | SnapKind::AngleGuide | SnapKind::AngleGrid
+            SnapKind::Angle | SnapKind::AngleEdge | SnapKind::AngleGuide
         ) {
             let ray = GuideLine {
                 origin: xz_of(anchor),

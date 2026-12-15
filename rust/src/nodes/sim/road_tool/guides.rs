@@ -3,13 +3,14 @@
 //! The road tool's guide gizmos of round V (`ROAD-112`): the zoning-depth guide and the
 //! alignment guides as the player sees them.
 //!
-//! Zoning depth: a road that zones offers [`CELL_DEPTH`] rows of cells on each side, starting at
-//! its kerb line, half the carriageway plus the sidewalk from the centreline (`frontage_line.rs`
-//! `kerb_offset_m`), so the cells' outer edge lies [`zoning_depth_m`] from it. The guide is a
+//! Zoning depth: a road that zones offers the parcels' reach ([`REACH_MM`], 60 m; `PARCEL-12`
+//! round Z1b, in place of the old cells' six rows) on each side, starting at its kerb line, half
+//! the carriageway plus the sidewalk from the centreline, so the reach's outer edge lies
+//! [`zoning_depth_m`] from it. The guide is a
 //! circle of that radius around the stroke's start and end and the stroke offset by it on both
 //! sides (the guide kernel's exact offset; a side is left out where it is refused: a curve
 //! tighter than the depth, a freeform corner). A road drawn along the guide leaves blocks
-//! exactly six cells deep between the two roads. Item 9 splits it by each point's distance to
+//! exactly one reach deep between the two roads. Item 9 splits it by each point's distance to
 //! the stroke (its flattened polyline, within the flattening rule's 5 cm sag): the outside,
 //! where that distance is the depth (the envelope: side offsets and the circles' outer caps),
 //! and the inside, nearer than the depth (the circles' parts over the stroke, and any offset a
@@ -27,24 +28,16 @@
 //! corner between the draft and the road ([`Corner`]) and the angle chip sits at its middle.
 //! Round UI2: a corner whose chip reads 90 degrees shows the right-angle square in place of the
 //! arc, its outer corner where the arc's middle was and the chip just past it.
-//!
-//! Grid curbs (round V item 8): the zoning-grid snap (`RoadGridSnap`) puts the road's curbs,
-//! sidewalks included, on cell lines: [`grid_curb_offset_m`] from the centreline, of the same
-//! width the snap is given, so the snapped centreline moves with the road's width. While the
-//! snap holds the cursor the two curb lines are drawn along the stroke and on past its end, with
-//! a tick across each where it meets the grid line the end snapped to (the snap ends a road half
-//! a road past its last full cell line).
 
 use super::frame::{GizmoLineClass, Gizmos};
 use super::measure::{EndRoad, RoadTypeSpec};
-use super::pick::lane_width_m;
 use super::snap::GuideLine;
 use crate::simulation::network::graph::Edge;
 use crate::simulation::network::guide::{DVec2, GuidePath};
-use crate::simulation::zoning::cells::CELL_DEPTH;
+use crate::simulation::parcels::blocks::REACH_MM;
 use godot::prelude::Vector3;
 
-/// Metres an alignment guide, the angle ray and the grid curbs run on past the snapped point
+/// Metres an alignment guide and the angle ray run on past the snapped point
 /// (the user, 2026-11-18: 40 m, from 12, so a guide reads at building zoom).
 pub const GUIDE_PAST_M: f64 = 40.0;
 /// Degrees of a corner arc per chord (round UI1).
@@ -55,8 +48,6 @@ pub const ARC_STEP_DEG: f64 = 5.0;
 pub const SQUARE_SIDE_FRACTION: f64 = std::f64::consts::FRAC_1_SQRT_2;
 // Chords of a zoning-depth circle.
 const CIRCLE_CHORDS: usize = 64;
-// Half the length of a grid curb's tick, in metres.
-const TICK_HALF_M: f64 = 2.0;
 // A point nearer to the flattened stroke than the depth by more than this is inside: the
 // flattening rule's 5 cm sag and a centimetre, so an exact offset of a curve reads as the
 // outside.
@@ -85,52 +76,10 @@ pub struct ZoningScratch {
     boxes: Vec<(DVec2, DVec2)>,
 }
 
-/// The distance from the centreline to each curb the zoning-grid snap aligns for a road of
-/// `spec`, in metres: half the width the snap is given (`lane_width_m`, lanes times the lane
-/// width, at least 2 m) plus the sidewalk, as `RoadGridSnap::snap_road_cursor` reads it. `O(1)`.
-pub fn grid_curb_offset_m(spec: &RoadTypeSpec) -> f64 {
-    let width = if spec.fwd_lanes == 0 && spec.bkw_lanes == 0 {
-        spec.attributes.footpath_width_m
-    } else {
-        lane_width_m(i32::from(spec.fwd_lanes), i32::from(spec.bkw_lanes))
-    };
-    f64::from(width) * 0.5 + f64::from(spec.attributes.sidewalk_widths.widest_m())
-}
-
-/// Pushes the grid curbs of a straight leg from `start` to `end` at `offset` metres either side:
-/// each curb from the start to [`GUIDE_PAST_M`] past the end, and a tick across it (along the
-/// grid line) `offset` before the end, where the snap put the last cell line. `O(1)`.
-pub fn push_grid_curbs(gizmos: &mut Gizmos, start: Vector3, end: Vector3, offset: f64) {
-    let (a, b) = (xz(start), xz(end));
-    let Some(dir) = (b - a).try_normalize() else {
-        return;
-    };
-    let normal = dir.perp();
-    let line = b - dir * offset;
-    for side in [offset, -offset] {
-        let shift = normal * side;
-        gizmos.push_line(
-            GizmoLineClass::GridCurb,
-            [
-                at(a + shift, start.y),
-                at(b + dir * GUIDE_PAST_M + shift, end.y),
-            ],
-        );
-        let meet = line + shift;
-        gizmos.push_line(
-            GizmoLineClass::GridCurb,
-            [
-                at(meet - normal * TICK_HALF_M, end.y),
-                at(meet + normal * TICK_HALF_M, end.y),
-            ],
-        );
-    }
-}
-
-/// How far the zoning a road of `spec` generates reaches from its centreline, in metres, on
-/// cells of `cell_m`: the kerb offset plus [`CELL_DEPTH`] rows. `None` for a type that does not
-/// zone (zoning off, a walkway, no sidewalk on either side). `O(1)`.
-pub fn zoning_depth_m(spec: &RoadTypeSpec, cell_m: f64) -> Option<f64> {
+/// How far the zoning a road of `spec` generates reaches from its centreline, in metres: the
+/// kerb offset plus the parcels' reach ([`REACH_MM`]). `None` for a type that does not zone
+/// (zoning off, a walkway, no sidewalk on either side). `O(1)`.
+pub fn zoning_depth_m(spec: &RoadTypeSpec) -> Option<f64> {
     let car_road = spec.fwd_lanes + spec.bkw_lanes > 0;
     if !(spec.attributes.zoning && car_road && spec.attributes.sidewalks.any()) {
         return None;
@@ -139,7 +88,7 @@ pub fn zoning_depth_m(spec: &RoadTypeSpec, cell_m: f64) -> Option<f64> {
         Edge::cross_section_width_m(spec.fwd_lanes, spec.bkw_lanes, spec.median, spec.parking);
     // The symmetric guide reaches the wider of the two sidewalk sides.
     let kerb = f64::from(width) * 0.5 + f64::from(spec.attributes.sidewalk_widths.widest_m());
-    Some(kerb + CELL_DEPTH as f64 * cell_m)
+    Some(kerb + REACH_MM as f64 / 1000.0)
 }
 
 /// Pushes the zoning-depth guide of a draft along `path`, whose stroke request is `stroke`

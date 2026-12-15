@@ -2,30 +2,22 @@
 
 //! Round V (`ROAD-112`) tests: the label chips of each mode (values against their closed forms,
 //! no upkeep, bearing and design speed present), the freeform hint and Build / Cancel chips, the
-//! chip placement rule (deterministic, no overlap), the zoning-depth guide against the cells a
-//! straight road generates, and the alignment guide drawn from its source.
+//! chip placement rule (deterministic, no overlap), the zoning-depth guide's outside and inside,
+//! and the alignment guide drawn from its source.
 
 use super::{ack, click, ground_at, move_to, scripted_simple_curve, session, view};
 use crate::nodes::sim::road_tool::frame::{GizmoLineClass, RoadToolFrame};
-use crate::nodes::sim::road_tool::guides::{
-    GUIDE_PAST_M, grid_curb_offset_m, push_alignment_guide, push_grid_curbs, zoning_depth_m,
-};
+use crate::nodes::sim::road_tool::guides::{GUIDE_PAST_M, push_alignment_guide};
 use crate::nodes::sim::road_tool::labels::{
     HintStep, LabelKind, LabelTone, PreviewFacts, ToolLabel, apply_preview, middle_label,
     place_chips,
 };
 use crate::nodes::sim::road_tool::measure::{RoadTypeSpec, bearing_deg, design_speed_kmh};
-use crate::nodes::sim::road_tool::pick::lane_width_m;
 use crate::nodes::sim::road_tool::session::{
     Pointer, RoadToolAction, RoadToolEvent, RoadToolOption,
 };
 use crate::nodes::sim::road_tool::snap::GuideLine;
-use crate::simulation::core::config::WorldConfig;
-use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkSides};
 use crate::simulation::network::guide::DVec2;
-use crate::simulation::network::road_types::BUILTIN_ROAD_TYPES;
-use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
-use crate::simulation::zoning::cells::{CellBounds, CellStore};
 use godot::prelude::{Vector2, Vector3};
 
 fn scripted(x: f64, z: f64) -> Pointer {
@@ -337,132 +329,6 @@ fn chip_placement_is_deterministic_and_disjoint() {
                 let corner = *obstacle - Vector2::splat(9.0);
                 assert!(!overlap(first[i], sizes[i], corner, Vector2::splat(18.0)));
             }
-        }
-    }
-}
-
-// The zoning-depth guide's radius and outline offset equal the outer edge of the cells a
-// straight road of the type generates, to 1 mm: kerb plus six 10 m rows (65 m for the default
-// two-lane road).
-#[test]
-fn zoning_depth_matches_generated_cells() {
-    let spec = RoadTypeSpec::default();
-    let config = WorldConfig::default();
-    let cell_m = f64::from(config.zone_cell_m);
-    let depth = zoning_depth_m(&spec, cell_m).expect("the default road zones");
-    let (_graph, store) = zoned_straight_road(&spec, &config);
-    let bounds = CellBounds {
-        min: DVec2::splat(-300.0),
-        max: DVec2::splat(300.0),
-    };
-    let mut outer: f64 = 0.0;
-    store.visit_in_bounds(bounds, |key| {
-        let frame = store.frame(key.grid).expect("a cell's grid");
-        for corner in frame.corners(key.x, key.y) {
-            outer = outer.max(corner.y.abs());
-        }
-    });
-    assert!(outer > 0.0, "the road generates cells");
-    assert!(
-        (depth - outer).abs() < 1e-3,
-        "guide {depth} m, cells reach {outer} m"
-    );
-    // No guide for a type without zoning.
-    let mut plain = spec;
-    plain.attributes.zoning = false;
-    assert_eq!(zoning_depth_m(&plain, cell_m), None);
-}
-
-// A straight road of `spec` from (0, 0) to (120, 0) and the cells it generates: kerbs at
-// z = +-5 m for the default road, so cell lines at x = 10 k and z = 5 + 10 k.
-pub(super) fn zoned_straight_road(
-    spec: &RoadTypeSpec,
-    config: &WorldConfig,
-) -> (RegionGraph, CellStore) {
-    let mut graph = RegionGraph::new();
-    let a = graph.add_node(Vector3::new(0.0, 0.0, 0.0), NodeType::Junction);
-    let b = graph.add_node(Vector3::new(120.0, 0.0, 0.0), NodeType::Junction);
-    let points = vec![graph.node(a).pos, graph.node(b).pos];
-    let edge = graph.add_edge(Edge {
-        start_node: a,
-        end_node: b,
-        primary_type: TransitType::Road,
-        allowed_types: TransitFlags::CAR | TransitFlags::FOOT,
-        sidewalks: SidewalkSides::BOTH,
-        class: EdgeClass::Standard,
-        width: Edge::cross_section_width_m(
-            spec.fwd_lanes,
-            spec.bkw_lanes,
-            spec.median,
-            spec.parking,
-        ),
-        physical_length: 120.0,
-        geometry: points.clone(),
-        physical_geometry: points,
-        ..Default::default()
-    });
-    let mut store = CellStore::default();
-    let bounds = CellBounds {
-        min: DVec2::splat(-300.0),
-        max: DVec2::splat(300.0),
-    };
-    store.generate_in_bounds(&graph, config, bounds, |_| false);
-    store.refresh_road_alignments(&graph, config, [edge]);
-    (graph, store)
-}
-
-// Round V item 8: for every built-in type, the drawn curbs lie the snap's curb offset either
-// side of a grid-snapped stroke, the curb nearer the road on a cell line along it, and the end's
-// tick on the column line the snap ended the road half a road past.
-#[test]
-fn grid_curbs_match_the_snap_for_every_built_in_type() {
-    let config = WorldConfig::default();
-    let cell_m = f64::from(config.zone_cell_m);
-    let (graph, store) = zoned_straight_road(&RoadTypeSpec::default(), &config);
-    let snap = store.road_grid_snap(cell_m);
-    let on_line = |value: f64, base: f64| {
-        let cells = (value - base) / cell_m;
-        (cells - cells.round()).abs() < 1e-6
-    };
-    for builtin in BUILTIN_ROAD_TYPES {
-        let section = builtin.cross_section;
-        let spec = RoadTypeSpec {
-            fwd_lanes: section.fwd_lanes,
-            bkw_lanes: section.bkw_lanes,
-            ..RoadTypeSpec::default()
-        };
-        let width = f64::from(lane_width_m(
-            i32::from(spec.fwd_lanes),
-            i32::from(spec.bkw_lanes),
-        ));
-        let offset = grid_curb_offset_m(&spec);
-        assert_eq!(offset, width * 0.5 + 1.5, "{}", builtin.id);
-        let start = snap.snap_road_cursor(&graph, d(23.3, 47.1), None, width);
-        let end = snap.snap_road_cursor(&graph, d(83.7, 47.4), Some(start), width);
-        assert!(
-            (end.y - start.y).abs() < 1e-6,
-            "{}: the stroke runs along x",
-            builtin.id
-        );
-        // The curb nearer the road lies on a cell line (z = 5 + 10 k).
-        assert!(on_line(start.y - offset, 5.0), "{}: {start:?}", builtin.id);
-        let mut gizmos = crate::nodes::sim::road_tool::frame::Gizmos::default();
-        let world = |p: DVec2| Vector3::new(p.x as f32, 0.0, p.y as f32);
-        push_grid_curbs(&mut gizmos, world(start), world(end), offset);
-        // Two curbs and two ticks: each curb at the offset, each tick on the end's cell line.
-        assert_eq!(gizmos.line_classes, [GizmoLineClass::GridCurb; 4]);
-        for strip in [0, 2] {
-            let point = gizmos.line_points[gizmos.line_starts[strip] as usize];
-            let lateral = (f64::from(point.z) - start.y).abs();
-            assert!((lateral - offset).abs() < 1e-4, "{}: {lateral}", builtin.id);
-        }
-        for strip in [1, 3] {
-            let point = gizmos.line_points[gizmos.line_starts[strip] as usize];
-            assert!(
-                on_line(f64::from(point.x), 0.0),
-                "{}: tick at {point:?}",
-                builtin.id
-            );
         }
     }
 }
