@@ -334,13 +334,20 @@ pub(super) fn compare_about(
     compared
 }
 
-// Houses on both sides of the street at `ts` of its first edge.
-pub(super) fn houses(core: &mut SimCore, ts: &[f32]) -> Vec<usize> {
+// Houses on both sides of the street at `ts` of its first edge: at their stations on parcels, or
+// with `cells` on their cell lots (the tests left on the cell path in round p12-P1-1, until
+// round Z1).
+pub(super) fn houses(core: &mut SimCore, ts: &[f32], cells: bool) -> Vec<usize> {
     let asset = register_lawn_yard(core);
     let mut placed = Vec::new();
     for &t in ts {
         for side in [1.0, -1.0] {
-            match place_yard_at(core, 0, side, t, &asset) {
+            let house = if cells {
+                place_yard_on_cell_lot(core, 0, side, t, &asset).map_err(|e| format!("{e:?}"))
+            } else {
+                place_yard_at(core, 0, side, t, &asset)
+            };
+            match house {
                 Ok(b) => placed.push(b),
                 Err(error) => panic!("house at t {t} side {side}: {error:?}"),
             }
@@ -361,7 +368,7 @@ fn case_at(
     ts: &[f32],
 ) -> RampReport {
     let mut core = street_on(shape, points);
-    let houses = houses(&mut core, ts);
+    let houses = houses(&mut core, ts, true);
     assert!(
         core.allocator
             .stale_site_ramps(&core.transit_network.roadbed)
@@ -477,7 +484,7 @@ pub(super) fn ramp_bits(core: &SimCore) -> Vec<Vec<u32>> {
 #[test]
 fn ramps_stay_fresh_through_edits_and_loads() {
     let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
-    let placed = houses(&mut core, &[0.25, 0.5, 0.75]);
+    let placed = houses(&mut core, &[0.25, 0.5, 0.75], true);
     assert_fresh(&core, "placement");
     let placed_bits = ramp_bits(&core);
     assert!(core.bulldoze_building(placed[1]), "removal");
@@ -637,14 +644,16 @@ pub(super) fn settled_poses(core: &mut SimCore, stage: &str) -> Vec<[u32; 12]> {
 fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
     use crate::simulation::parking::{Bay, PlaceSource};
     let mut core = street_on(|c| slope(c, Vector2::new(0.0, 1.0), 25.6), &straight(0.0));
-    let houses = houses(&mut core, &[0.35, 0.65]);
+    let houses = houses(&mut core, &[0.35, 0.65], false);
     core.publish_pending_building_site_changes();
     // A bay of each house on its ramp, between its first two rulings, with a car on it.
+    let mut bays = Vec::new();
     for (n, &h) in houses.iter().enumerate() {
         let ramp = core.allocator.building_sites[h].ramps.iter().next().unwrap();
         let [a, b] = [ramp.rulings[0], ramp.rulings[1]];
         let at = (a.pad + a.road + b.pad + b.road) * 0.25;
         let y = core.get_world_surface_height_internal(at);
+        bays.push([at.x, at.y]);
         let building = core.allocator.building_handles.handle(h).to_bits();
         core.parking.add_place(
             PlaceSource::Building { building, anchor: 1_000 + n as u32 },
@@ -667,7 +676,21 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
     core.allocator.reindex_site_clients();
     core.record_graded_reset();
     assert_eq!(parking_products(&core, &houses), with_ramps, "parking reads no ramp");
-    let flat = settled_poses(&mut core, "without ramps");
+    // The poses of the cars on the test's bays, in the bays' order (`PARCEL-12` round p12-P1-1b:
+    // a house on a parcel has its recipe's places too, whose cars stand on its pad); every
+    // published pose is checked against a fresh solve (`settled_poses`).
+    let on_ramps = |core: &mut SimCore, stage: &str| -> Vec<[u32; 12]> {
+        settled_poses(core, stage);
+        let mut poses: Vec<([u32; 2], [u32; 12])> = (core.parking.published_poses().into_iter())
+            .filter(|(_, _, position, _, _)| bays.contains(&[position[0], position[2]]))
+            .map(|(_, _, position, _, pose)| {
+                ([position[0], position[2]].map(f32::to_bits), pose.map(f32::to_bits))
+            })
+            .collect();
+        poses.sort();
+        poses.into_iter().map(|(_, pose)| pose).collect()
+    };
+    let flat = on_ramps(&mut core, "without ramps");
     assert_eq!(flat.len(), houses.len(), "a car on each ramp");
     // The ramp-only change.
     core.allocator.ramps_all_pending = true;
@@ -684,7 +707,7 @@ fn a_ramp_only_change_keeps_parking_and_marks_the_ground() {
         assert!(paint.contains(handle), "the bay paint of {handle} is marked: {paint:?}");
         assert!(edges.contains(handle), "the lot edges of {handle} are marked: {edges:?}");
     }
-    let sloped = settled_poses(&mut core, "with ramps");
+    let sloped = on_ramps(&mut core, "with ramps");
     assert_eq!(sloped.len(), flat.len(), "no car left its bay");
     assert!(
         sloped.iter().zip(&flat).all(|(a, b)| a != b),
@@ -723,8 +746,10 @@ fn a_cut_beside_houses_answers_every_query_as_the_reference() {
             place_yard_at(core, edge, side, t, &asset).expect("a house");
         }
     };
-    place(&mut core, 0, 1.0, &[0.3, 0.45, 0.6, 0.75]);
-    place(&mut core, 0, -1.0, &[0.3, 0.6]);
+    // Stations 32 m apart (`PARCEL-12` round p12-P1-1b): a station's stroke is 31 m wide, where
+    // the cell lots stood 24 m apart at 0.3, 0.45, 0.6 and 0.75.
+    place(&mut core, 0, 1.0, &[0.2, 0.4, 0.6, 0.8]);
+    place(&mut core, 0, -1.0, &[0.2, 0.6]);
     let upper: Vec<Vector3> = [Vector2::new(-80.0, 56.0), Vector2::new(80.0, 56.0)]
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
@@ -736,8 +761,8 @@ fn a_cut_beside_houses_answers_every_query_as_the_reference() {
                 && BuildingAllocator::sample_pos_on_edge(&core.region_graph, e, 0.5).y > 40.0
         })
         .expect("the upper street");
-    place(&mut core, upper_edge, 1.0, &[0.45, 0.75]);
-    place(&mut core, upper_edge, -1.0, &[0.3, 0.45, 0.6, 0.75]);
+    place(&mut core, upper_edge, 1.0, &[0.4, 0.8]);
+    place(&mut core, upper_edge, -1.0, &[0.2, 0.4, 0.6, 0.8]);
     core.prepare_site_queries();
     core.publish_pending_building_site_changes();
     assert_fresh(&core, "the cut");
