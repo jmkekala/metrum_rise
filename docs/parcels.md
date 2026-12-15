@@ -26559,7 +26559,7 @@ tests of `place_yard_at`.
   (`a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release`) stays on the cell path
   for another cause: its ramps are fresh after the release, but the drawn ground stands 4.02 cm
   off a kept house's ramp, with or without a road publication. Two tests remain behind a
-  defect: that one and `TERRAIN-93`'s.
+  defect: that one and `TERRAIN-93`'s (the latter on parcel setup since its fix of 2026-12-15).
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
 
@@ -26917,6 +26917,28 @@ planner entries left without a caller went with them. No production code changed
 store test files (reservations, parcel store) and the inline tests of the production files
 stay. Checks: the debug suite 4253 run, 4253 passed, 370 skipped (before: 4394 run, 382
 skipped); clippy 9 library and 16 library-test warnings, unchanged.
+
+**Landing of `TERRAIN-93` (2026-12-15): timing and records.** One level R session with the K22
+and contract rows (`python3 tools/timing_session.py --level R --k22 --contract --control
+$CONTROL_TEST_BINARY --branch $TEST_BINARY --control-land parcels --branch-land parcels
+--artifacts $ARTIFACTS`; release test binaries, 8 workers pinned to 8 cores, a quiet machine, one
+boot; `$CONTROL_TEST_BINARY` is round P51's landing). All rows fresh; the timed phase took 3.6
+minutes.
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.487 / 7.71 / 9.23 ms | 3.437 / 7.49 / 9.04 ms | level (-1.4 % mean, tolerance 2.8 %; the first control row was noisy, tolerances doubled); acceptance fails on all four rows alike (longest frame 9.19 to 9.73 ms): `PERF-38` |
+| K22 commit, 30k | 8.41 ms | 8.45 ms | level |
+| Economy contract, hour mean 10k / 30k | 1.0 / 2.5 ms | 1.0 / 2.6 ms | level |
+
+- The contract's verdict is "failed" on the fiscal `cch_searches` scaling alone (2,737 to
+  10,673), as on the control (`PERF-41`, `PERF-42`).
+- `perf_contract_queued_locality` passes again on the branch (the row owed since the landing of
+  `PARCEL-57`): a warm permit check on parcels costs 3.2 µs with 16,384 background buildings and
+  3.1 µs with 131,072 (local); on cells 0.3 µs at both. The check reads the book now; ten times
+  the cells' figure, on a path that runs once for each queued project.
+- The behaviour bar: `tools/sim02_gate.py --identical --jobs 2 envelope`, then
+  `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
 
 **As built: round p12-P1-LO2 (2026-12-15).** Tests only (`PARCEL-12`, P1): the five tests round
 p12-P1-LO stopped on. **Ported, 3:** the curb tests of the road pockets' buildings grow on
