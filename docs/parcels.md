@@ -26617,7 +26617,7 @@ comparison on the city's land (factories of 55.5 m and 65.2 m against parcels of
 `noplot` in the lot query.
 
 **As built: round p12-P1-2b (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 16 demand
-planner tests round P1-2 left. Ported 12 (one an ignored benchmark), left 2, stopped 3.
+planner tests round P1-2 left. Ported 11 (one an ignored benchmark), left 2, stopped 3.
 
 - **Both sides.** `parcel_run_both_sides` zones both sides of the 50 m street, as round NP
   found: the house takes two parcels (28,165 mm and 27,227 mm), the default shop two of three.
@@ -26628,12 +26628,14 @@ planner tests round P1-2 left. Ported 12 (one an ignored benchmark), left 2, sto
   `SiteSupply::project_owner` (free land: its key's slot after the lots), through
   `ProjectReservations::project_owner_for_test`. A placed building's land is its built
   parcel; tests that occupied a lot place the building through the spawn placement.
-- **Stopped, 3.** The level changes of `execute_building_actions_for_test` run through
-  `execute_demand_building_actions`, which passes no book to `apply_level_change_action`
-  (`SimCore`'s queue passes it): replacement prices and the cyclic replacement wait for that
-  non-test change; the cyclic test's assets also get no plots (their test-catalog profiles are
-  not in the shipped catalog the plot recipe reads). The queued factory's home test has no
-  industrial land beside the two house parcels.
+- **Stopped, 3; two ported by round p12-P1-2c.** `execute_building_actions_for_test` passes no
+  book to `apply_level_change_action`; its book form `execute_level_changes_on_book_for_test`
+  runs the changes as `SimCore` does (`queue_level_changes` in the lent epoch, then the queue's
+  permit check and `apply_level_change_action` with the book). The cyclic replacement passes on
+  it, its recipes under shipped profiles' ids (plots take their places from the shipped
+  catalog); the queued factory's homes pass with industry on a second street 150 m away.
+  Replacement prices stays on cells: its target profile is the test catalog's, its plot refused
+  (`Workers`). `failed_reproofs…` keeps 1 for 2: the join leaves the shops' side one parcel.
 - **Left, 2.** `benchmark_active_construction_queue` builds its own lots; `growth_order`'s split
   is about cell lot widths. Values: `$ARTIFACTS/p12-p1-2/changed-values.tsv` (rows `2b`).
 
