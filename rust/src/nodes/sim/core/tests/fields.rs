@@ -4,9 +4,7 @@
 
 use super::*;
 use crate::assets::asset::BuildingFieldData;
-use crate::simulation::buildings::allocator::{
-    BuildingSiteEnvironment, ExplicitServicePlacementRejection,
-};
+use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use godot::prelude::Vector2;
 
 mod undo_scaling;
@@ -18,6 +16,36 @@ fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
         Vector2::new(x + width, z + depth),
         Vector2::new(x, z + depth),
     ]
+}
+
+// The parcel side of what a refused field undo must leave as it was (`PARCEL-12` round p12-P1-7,
+// the twin of the cell tool's dependencies): round G1b's whole-building comparison (buildings,
+// sites, entrances and the book's built parcels, taken land and free parcels), after the
+// publication that brings the book up to the fixture's road.
+fn parcel_land(core: &mut SimCore) -> String {
+    use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    format!("{:?}", left_behind(core))
+}
+
+// Zones the fixture's street (its one road) on the farm's side (+z) over `width` metres centred
+// at `x` with `land_use` (a Street stroke, `street_scene::zone_side_at`) and returns the key of
+// the free parcel holding `(x, 8)`: the parcel form of an authored parcel at `(x, 8)`
+// (`PARCEL-12` round p12-P1-7).
+fn zoned_at(
+    core: &mut SimCore,
+    x: f32,
+    width: f32,
+    land_use: crate::simulation::parcels::land_use::LandUse,
+) -> u64 {
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, zone_side_at};
+    let street = (0..core.region_graph.edge_count())
+        .find(|&edge| !core.region_graph.edge(edge).deleted)
+        .expect("the fixture's street");
+    let point = Vector2::new(x, 8.0);
+    zone_side_at(core, street, point, width, land_use);
+    free_parcel_at(core, point).expect("a free parcel at the stroke")
 }
 
 /// Shared occupied-world fixture for field lifecycle and city accounting regressions.
@@ -324,14 +352,17 @@ fn fields_reject_roads_building_sites_and_other_fields() {
             .unwrap_err()
             .contains("building site")
     );
-    let parcel = core
-        .zoning
-        .place_or_rezone_parcel_at(120.0, 8.0, 0, 20.0, 80.0, &core.region_graph)
-        .unwrap();
-    // An authored parcel is zoned land: the field's commit takes it (`ZONE-11`).
+    // On parcels (`PARCEL-12` round p12-P1-7): a Street stroke's free parcel in place of the
+    // authored parcel.
+    let parcel = zoned_at(
+        &mut core,
+        120.0,
+        20.0,
+        crate::simulation::parcels::land_use::LandUse::ResidentialLow,
+    );
+    // Zoned land: the field's commit takes it (`ZONE-11`).
     assert!(core.validate_field_polygon_internal(farm, &polygon).is_ok());
-    core.zoning
-        .remove_parcels_by_raw_ids(&HashSet::from([parcel.raw()]));
+    erase_test_free_parcel(&mut core, LandId::free(parcel));
     core.allocator
         .field_clearance_mut()
         .set(100, &rectangle(100.0, 100.0, 20.0, 20.0));
@@ -365,10 +396,6 @@ fn buildings_and_zoning_reject_a_reserved_field_even_after_cached_preview() {
             .preview
             .valid
     );
-    let geometry = core
-        .zoning
-        .preview_parcel_at(120.0, 8.0, 20.0, 20.0, &core.region_graph)
-        .unwrap();
     core.allocator
         .field_clearance_mut()
         .set(100, &rectangle(100.0, 7.0, 60.0, 80.0));
@@ -385,30 +412,9 @@ fn buildings_and_zoning_reject_a_reserved_field_even_after_cached_preview() {
         core.place_industry_building_internal(asset, 120.0, 8.0),
         Err(ExplicitServicePlacementRejection::FieldOverlap)
     );
-    for profile in [
-        0,
-        core.zoning
-            .profiles
-            .default_runtime_id_for_zone_type(ZoneType::Residential)
-            .unwrap(),
-    ] {
-        assert_eq!(
-            core.allocator
-                .zoning_site_feasibility(
-                    &geometry,
-                    profile,
-                    &core.zoning,
-                    &core.region_graph,
-                    BuildingSiteEnvironment {
-                        road_surface: &core.transit_network.roadbed,
-                        terrain: &core.heightmap,
-                        parcels: None,
-                    }
-                )
-                .unwrap_err(),
-            "field_overlap"
-        );
-    }
+    // Zoning's half (an authored parcel's feasibility refused by the field) went with the old
+    // parcel store (`PARCEL-12` round p12-P1-7); on parcels a field is taken land, no free
+    // parcel inside it (`explicit_sites_fields_and_extraction_areas_are_taken_land`).
 }
 
 // Painted cells with no derived lot are zoned land: an explicit building over them and a field
@@ -717,8 +723,6 @@ fn field_removal_and_undo_refresh_cached_cells_beyond_the_farm_footprint() {
 
 #[test]
 fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
-    use glam::DVec2;
-
     let (mut core, first, polygon) = farm_fixture();
     let moved_farm = core
         .place_industry_building_internal("test:field_test", 120.0, 8.0)
@@ -747,10 +751,7 @@ fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
     );
     core.resize_field_polygon_internal(first, center, &polygon, smaller.clone())
         .unwrap();
-    assert!(core.prepare_cell_chunk_internal((0, 0)));
-    assert!(core.zoning.cells.pick(DVec2::new(240.0, 42.0)).is_some());
-    let state = core.zoning.cells.chunk_state((0, 0));
-    let dependencies = core.cell_tool_dependencies();
+    let land = parcel_land(&mut core);
     assert!(!core.undo_action_internal());
     assert_eq!(core.allocator.buildings.len(), 1);
     assert_eq!(
@@ -760,8 +761,7 @@ fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
             .polygon_world,
         smaller
     );
-    assert_eq!(core.zoning.cells.chunk_state((0, 0)), state);
-    assert_eq!(core.cell_tool_dependencies(), dependencies);
+    assert_eq!(parcel_land(&mut core), land);
 }
 
 #[test]
@@ -858,13 +858,13 @@ fn demolition_undo_rechecks_another_fields_later_expansion() {
     );
     core.resize_field_polygon_internal(neighbor, center, &original_neighbor, expanded.clone())
         .unwrap();
-    let dependencies = core.cell_tool_dependencies();
+    let land = parcel_land(&mut core);
     assert!(
         !core.undo_action_internal(),
         "field restoration must recheck changed owners outside the undo's swap pair"
     );
     assert_eq!(core.allocator.buildings.len(), 2);
-    assert_eq!(core.cell_tool_dependencies(), dependencies);
+    assert_eq!(parcel_land(&mut core), land);
     assert!(core.agriculture.site_for_building(farm).is_none());
     assert_eq!(
         core.agriculture

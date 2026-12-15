@@ -26698,3 +26698,29 @@ tests of batch P1-5.
   `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
   taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
   add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
+
+**As built: round p12-P1-7 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 25 field,
+road-over-zoning and record tests of batch P1-7. Ported 19 (8 of them split), left 5, stopped 1.
+
+- **Helpers.** `street_with_parcel_houses` (one Street stroke grown by `grow`), with
+  `t_with_parcel_houses`, `street_on_parcels`; `parcel_land_state` (`left_behind`, the built
+  records, edges, undo depth) for `land_state`; `assert_references_consistent_on_parcels`;
+  `fields.rs`'s `parcel_land` and `zoned_at` (a stroke's free parcel for an authored one).
+- **Ported.** The `ZONE-09/10/11` refusals on houses on built parcels; none duplicates round
+  R1b's stroke test (these: an undo, in-place edits, a bridge brought down, placements, staged
+  and failed-node reads). Fields' splits: the cell caches' asserts became `parcel_land` equal
+  across the refused undo; an authored parcel's feasibility has its twin in
+  `explicit_sites_fields_and_extraction_areas_are_taken_land`. The global pool's town zones by
+  Street strokes. Values: `$ARTIFACTS/p12-p1-7/changed-values.tsv` (5 rows).
+- **Left, 5.** `a_fields_release_follows_its_marks` (cell rows; Z1); the depth guide
+  (`zoning_depth_m` reads `CELL_DEPTH` rows; Z2); `cell_town_yards_record`; the graded-curve
+  commit (only the lot plan's test hook); the undo scaling record (waits on the stop).
+- **Stopped, 1.** `demolition_undo_rechecks_authored_parcels_inside_the_removed_field`: the
+  stroke's own undo record comes first; with it dropped the farm's undo runs (expected refused)
+  and its lot and field take the free parcel, inside the field and on the old lot alike.
+- **Records on parcels** (release, run lock, under load; cells or the round's own in brackets).
+  Grid alignment: 6,656 m, 140 patches, 7,832 tiles (5,888, 106, 5,824). Drawing: 144 chunks
+  (113), outline points 559,760 and 317,016 (446,025; 356,469). Vegetation: 782 blocks, plants
+  26,743 unpainted and 22,717 painted (7,264; 1,128, an older city).
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
+  skipped; clippy adds no warning in the touched files.

@@ -16,7 +16,6 @@ use crate::simulation::economy::fiscal::POLICY_COMMERCIAL_PROPERTY_TAX;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::zoning::ZoneType;
-use crate::simulation::zoning::cells::CellSelectionShape;
 use crate::simulation::zoning::profiles::ZoneDensity;
 use glam::DVec2;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -128,15 +127,20 @@ fn committed(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32)) {
     assert!(outcome.committed, "{}", outcome.rejection);
 }
 
-fn painted(core: &mut SimCore, zone_type: ZoneType, path: &[DVec2]) {
-    let profile = core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone_type, ZoneDensity::Low)
-        .unwrap();
-    let preview =
-        core.preview_cell_selection_internal(CellSelectionShape::Brush { radius_m: 40.0 }, path);
-    assert!(core.apply_cell_selection_internal(&preview, profile));
+// Zones both sides of the street from `from` to `to` with the zone's low land use: one Street
+// stroke a side 12 m off the centreline through the paint's line step (`SimCore::zone_stretch`),
+// the parcel form of the cell brush this town used before `PARCEL-12` round p12-P1-7.
+fn zoned(core: &mut SimCore, zone_type: ZoneType, from: DVec2, to: DVec2) {
+    use crate::simulation::parcels::frontage::LineValue;
+    use crate::simulation::parcels::land_use::LandUse;
+    let land_use = LandUse::of_zoning(zone_type, ZoneDensity::Low).unwrap();
+    let along = (to - from).normalize();
+    let across = DVec2::new(-along.y, along.x) * 12.0;
+    let mm = |p: DVec2| [(p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64];
+    for side in [across, -across] {
+        let written = core.zone_stretch(mm(from + side), mm(to + side), LineValue::Land(land_use));
+        assert!(matches!(written, Some(Ok(_))), "{zone_type:?} beside the street: {written:?}");
+    }
 }
 
 fn new_core() -> SimCore {
@@ -144,7 +148,7 @@ fn new_core() -> SimCore {
 }
 
 // SimulationNode::init's sequence, then the player's first tools and a day of growth: road
-// commits, the border connection, cell paint, a funded service building and policy changes.
+// commits, the border connection, parcel paint, a funded service building and policy changes.
 fn starting_a_town(e: &mut Entries) -> SimCore {
     let mut core = new_core();
     e.run("init", || {
@@ -169,7 +173,10 @@ fn starting_a_town(e: &mut Entries) -> SimCore {
         core.finalize_network_render_products();
         core.fit_lanes_to_road_surface();
     });
-    e.run("cell paint", || {
+    e.run("parcel paint", || {
+        // the publication brings the book up to the roads
+        core.adopt_pending_cell_lots();
+        core.finalize_network_render_products();
         for (x, zone_type) in CROSS_STREETS_X_M.into_iter().zip([
             ZoneType::Residential,
             ZoneType::Residential,
@@ -177,17 +184,19 @@ fn starting_a_town(e: &mut Entries) -> SimCore {
         ]) {
             for (start, end) in [(-210.0, -30.0), (30.0, 210.0)] {
                 let x = f64::from(x);
-                painted(
+                zoned(
                     &mut core,
                     zone_type,
-                    &[DVec2::new(x, start), DVec2::new(x, end)],
+                    DVec2::new(x, start),
+                    DVec2::new(x, end),
                 );
             }
         }
-        painted(
+        zoned(
             &mut core,
             ZoneType::Commercial,
-            &[DVec2::new(30.0, 0.0), DVec2::new(170.0, 0.0)],
+            DVec2::new(30.0, 0.0),
+            DVec2::new(170.0, 0.0),
         );
     });
     e.run("service building and funding", || {
