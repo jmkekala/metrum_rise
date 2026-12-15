@@ -495,10 +495,13 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // (they were `0xf7bd_3a40_939b_cdf9` and `0x1f0f_cde1_ee22_4267`); the hillside's does not move.
 // Round P45 (`PARCEL-45`) recorded the painted town's again: the trial allows the take-out's seam,
 // so three factory lots refused before now land and the town grows otherwise (they were
-// `0x1cf3_1e50_4a12_a533` and `0x1c7a_f942_e0fe_f1b9`); the hillside's does not move.
+// `0x1cf3_1e50_4a12_a533` and `0x1c7a_f942_e0fe_f1b9`); the hillside's does not move. Round
+// p12-F1 (`PARCEL-12`) recorded the painted town's again: the starter town on parcels has cross
+// streets of 400 m half length, so it grows otherwise (they were `0x973b_e501_506d_822a` and
+// `0x8919_1aa7_2e0b_91b6`); the hillside's does not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
-    0x973b_e501_506d_822a,
-    0x8919_1aa7_2e0b_91b6,
+    0x39de_9ebb_8c95_1506,
+    0x8650_77d2_5ea0_fb0f,
     0xe072_8a15_349c_86d0,
 ];
 

@@ -94,11 +94,11 @@ const CROSS_STREET_HALF_LENGTH_M: f32 = 250.0;
 // the coordinator under the user's delegation, for review). A building takes more land on
 // parcels than on cells (the plot rule, `docs/parcels.md` 20.33) and a Street stroke zones 60 m
 // deep where the 70 m brush zoned both sides deep, so with the cells' 250 m the town settled at
-// about half the cells' town. The length is a rung of the fixed ladder 325, 400, 475, 550 m
-// (strokes 1.5, 2, 2.5 and 3 times the cells' 150 m); nothing else of the town changes. The
-// cells' town keeps 250 m. OPEN: no rung passed round p12-F1b's acceptance; 400 m, the first at
-// which the town settles at the cells' size, stands until the decision on the two tests that
-// need scarce labour.
+// about half the cells' town. The length is the rung of the fixed ladder 325, 400, 475, 550 m
+// (strokes 1.5, 2, 2.5 and 3 times the cells' 150 m) at which the town first settles at the
+// cells' town's size; nothing else of the town changes. The two tests whose premise is the
+// cells' town's scarce labour stay on cells (`docs/parcels.md` 22, round p12-F1). The cells'
+// town keeps 250 m.
 const PARCEL_CROSS_STREET_HALF_LENGTH_M: f32 = 400.0;
 // Covers every cell row (`CELL_DEPTH`, 60 m) on both sides of a two-lane street, so the frozen
 // pack's deep lots fit (the grocery's five rows, the pharmacy's and factories' four, `TOOLS-57`
@@ -238,38 +238,64 @@ impl GrowthScenario {
     /// them.
     #[cfg(test)]
     pub(crate) fn starter_town_on_cells() -> Self {
-        Self::starter_town_on_cells_with_stock(install_town_assets)
+        Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets)
+    }
+
+    /// [`Self::starter_town_on_cells`] in a world of `world_size_m` metres with residential paint
+    /// on its first `residential_streets` cross streets (west, then centre; at most 2), as the
+    /// starter town was built before round p12-F1. For the tests whose premise is the cells'
+    /// town's scarce labour; round P1 derives it again for parcels.
+    #[cfg(test)]
+    pub(crate) fn starter_town_on_cells_with_residential_streets(
+        world_size_m: f32,
+        residential_streets: usize,
+    ) -> Self {
+        Self::starter_town_on_cells_with_stock(
+            world_size_m,
+            residential_streets,
+            install_town_assets,
+        )
     }
 
     /// The starter town on cells with the frozen stock's kiosk too, as `TOOLS-57` TP2's first
     /// town registered it: 1 x 1 lots beside the 2 x 3 and larger ones (`ZONE-28`).
     #[cfg(test)]
     pub(crate) fn starter_town_with_kiosk() -> Self {
-        Self::starter_town_on_cells_with_stock(install_town_assets_with_kiosk)
+        Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets_with_kiosk)
     }
 
-    // The starter town on cells with its stock registered by `stock`.
+    // The starter town on cells with residential paint on its first `residential_streets`
+    // cross streets and its stock registered by `stock`.
     #[cfg(test)]
-    fn starter_town_on_cells_with_stock(stock: fn(&mut SimCore)) -> Self {
-        let mut core = town_streets(WORLD_SIZE_M, CROSS_STREET_HALF_LENGTH_M, stock);
+    fn starter_town_on_cells_with_stock(
+        world_size_m: f32,
+        residential_streets: usize,
+        stock: fn(&mut SimCore),
+    ) -> Self {
+        let mut core = town_streets(world_size_m, CROSS_STREET_HALF_LENGTH_M, stock);
         let [residential_west, residential_center, industrial_east] =
             CROSS_STREET_X_M.map(f64::from);
-        for x in [residential_west, residential_center] {
+        for x in [residential_west, residential_center]
+            .into_iter()
+            .take(residential_streets)
+        {
             paint_cross_street(&mut core, x, ZoneType::Residential);
         }
         // The centre street's north half at medium density, for the frozen pack's rowhouses
         // (`TOOLS-57` TP2).
-        let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
-        paint_at_density(
-            &mut core,
-            ZoneType::Residential,
-            ZoneDensity::Medium,
-            ZONE_BRUSH,
-            &[
-                DVec2::new(residential_center, JUNCTION_CLEARANCE_M),
-                DVec2::new(residential_center, reach),
-            ],
-        );
+        if residential_streets > 1 {
+            let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
+            paint_at_density(
+                &mut core,
+                ZoneType::Residential,
+                ZoneDensity::Medium,
+                ZONE_BRUSH,
+                &[
+                    DVec2::new(residential_center, JUNCTION_CLEARANCE_M),
+                    DVec2::new(residential_center, reach),
+                ],
+            );
+        }
         paint_cross_street(&mut core, industrial_east, ZoneType::Industrial);
         for (start, end) in [(-170.0, -30.0), (30.0, 170.0)] {
             paint(
