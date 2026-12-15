@@ -2319,6 +2319,30 @@ fn hundred_hectare_start_runs_a_labor_intensive_mine_on_owner_capital() {
     hundred_hectare_start(true);
 }
 
+// The adults the mine town's one residential street housed on day 91 on the cells' town
+// (round p12-P1-6's record): the premise's bound on parcels.
+const MINE_TOWN_CELLS_ADULTS: u32 = 56;
+
+// The mine town's residential land (`PARCEL-12` round p12-P1-LO): of the starter town's strokes
+// along the west street, the residential low ones on both sides (its south half). Day 91 on
+// parcels: both sides' low and medium strokes house 145 adults, both low strokes 37, one 17,
+// one of 150 m 8 (and no mine runs: 4 jobs).
+fn mine_homes() -> Vec<(f32, crate::simulation::parcels::land_use::LandUse, f32, f32)> {
+    [-12.0, 12.0]
+        .map(|off| GrowthScenario::starter_town_residential_side(off)[0])
+        .to_vec()
+}
+
+// The adults of the households housed in `core`'s homes.
+fn housed_adults(core: &SimCore) -> u32 {
+    (core.households.households.iter())
+        .filter(|household| {
+            crate::simulation::economy::households::household_is_housed(household, &core.allocator)
+        })
+        .map(|household| u32::from(household.adult_count))
+        .sum()
+}
+
 fn hundred_hectare_start(mine: bool) {
     // The mine's 500 jobs need far more labour than a starter town has, but the town's two
     // residential streets bring 113-132 working adults by their applicants' draw, and the mine
@@ -2326,17 +2350,25 @@ fn hundred_hectare_start(mine: bool) {
     // labour scarce in every draw (57-72 adults over 25 applicant seeds, round E4); the farm's
     // six jobs keep the whole town.
     let residential_streets = if mine { 1 } else { 2 };
-    // The mine on the starter town's cells (`PARCEL-12` round p12-F1): its premise is scarce
-    // labour in a town of the cells' size. Round p12-P1-6 read it again on the town on parcels
-    // under the same strokes: one residential street houses 145 adults on day 91 there (56 on
-    // cells), above the mine's break-even, so the premise does not hold and the mine stays here.
+    // The mine on the town on parcels: its premise is scarce labour in a town of the cells'
+    // size, which one street's every stroke exceeds there (145 adults on day 91, 56 on cells;
+    // round p12-P1-6), so its street is zoned by `mine_homes` (round p12-P1-LO).
     let mut scenario = if mine {
-        GrowthScenario::starter_town_on_cells_with_residential_streets(4096.0, residential_streets)
+        GrowthScenario::starter_town_with_west_strokes(4096.0, &mine_homes())
     } else {
         GrowthScenario::starter_town_with_residential_streets(4096.0, residential_streets)
     };
     place_producer(&mut scenario, mine, 100.0, -1900.0);
     let report = scenario.run_diagnosed_days(90);
+    if mine {
+        // the premise: the town's housed adults no more than the cells' town's and far under the
+        // jobs it offers
+        let (adults, jobs) = (housed_adults(&scenario.core), scenario.record().jobs);
+        assert!(
+            adults <= MINE_TOWN_CELLS_ADULTS && adults < jobs,
+            "the mine's labour is scarce: {adults} housed adults, {jobs} jobs"
+        );
+    }
     verify_accounting(&report);
     let profile = if mine {
         "coal_mine_basic"
