@@ -2441,6 +2441,16 @@ households, employed and deliveries; baseline 30k keeps its households, and its 
 and deliveries 328.3 (328.4) a 1k buildings a day, out of stock 27.0% (27.1%); the other runs'
 means are unchanged but fiscal stress 30k's net income in the sixth digit.
 
+### The city built by parcels (`PARCEL-12` round T)
+
+From 2026-12-15 on branch `parcel` the benchmark city is zoned by parcels
+(`METRUM_PERF_LAND=parcels`, the default; the city built by cells stays behind
+`METRUM_PERF_LAND=cells` until the old zoning is removed). Both were timed on one binary in one
+session; the rows, the `PERF-07` reading of the new city (met at 1x, the `PERF-38` miss at 32x)
+and its three open defects (the load, `PARCEL-51`; a road commit, `PARCEL-52`; the contract that
+waits for the load) are in
+[`parcels.md` 22, round T](parcels.md#22-removing-the-old-zoning-parcel-12).
+
 ## GPU compute
 
 Deferred (2026-10-15). The deciding facts were not render contention:
