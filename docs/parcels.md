@@ -26908,3 +26908,12 @@ is within the walk: the rule of section 21, not a defect.
   on the curb within 1e-3, but `front_gap_m` is 0.0009994507 m where 0 is asserted.
 - Cell test drivers left unused went (`execute_building_actions`, `zoning_run`, `two_lots`, the
   cell construction fixture, `house_fronting_on_cell_lot`). Values: `$ARTIFACTS/p12-p1-lo`.
+
+**As built: round Z1e (2026-12-15).** Test code only (`PARCEL-12`). The old zoning module's own
+tests are gone: 20 test files deleted whole (the cell generation, lot and query tests, the
+module's maintenance, rezone and placement tests, their helpers and router) and every test in
+the cells test router, 153 tests (141 run, 12 ignored) in 6,684 lines; two `#[cfg(test)]`-only
+planner entries left without a caller went with them. No production code changed. The two
+store test files (reservations, parcel store) and the inline tests of the production files
+stay. Checks: the debug suite 4253 run, 4253 passed, 370 skipped (before: 4394 run, 382
+skipped); clippy 9 library and 16 library-test warnings, unchanged.
