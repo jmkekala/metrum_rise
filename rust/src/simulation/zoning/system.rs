@@ -70,12 +70,6 @@ impl ZoningParcelRemovalUndo {
     pub(crate) fn is_empty(&self) -> bool {
         self.parcels.is_empty()
     }
-
-    /// The raw ids of the parcels the undo restores, in capture order.
-    #[cfg(test)]
-    pub(crate) fn parcel_ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.parcels.iter().map(|(_, parcel)| parcel.id().raw())
-    }
 }
 
 impl ZoningSystem {

@@ -163,13 +163,6 @@ impl RoadPreviewContext {
 }
 
 impl BatchPreview {
-    /// The view's roadbed with the done strokes' pieces installed: every stroke's once tier 2
-    /// accepted the batch.
-    #[cfg(test)]
-    pub(crate) fn roadbed(&self) -> &RoadbedSystem {
-        &self.roadbed
-    }
-
     // Whether a frame has tier-2 work: a stroke to plan, or an accepted batch's overlay.
     fn pending(&self) -> bool {
         self.verdict.is_none() || self.payload.is_some()
