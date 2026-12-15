@@ -26873,6 +26873,19 @@ stopped 1.
   parcels; both fixture commuters leave their houses (one bay each) walking (`MODE_WALK`, the
   sidewalk lane), so no car is drawn at its lane point. Left on the cell path.
 
+**As built: round GT (2026-12-15).** Test code only (`PARCEL-12`); it closes round p12-P1-8's stopped
+test: `trucks_and_cars_turn_out_left_and_right_continuously` has its houses on parcels. No step of
+the parcel path was missing and no defect was found. Each commuter's car stood in its house's place
+(`seed_fixture_car` placed both), and both departures recorded "walked: all parking near
+destination full" (2 of 2): a house's generated plot has one place a household (section 21) where
+the cell lot's authored site had two, the fixture sent each commuter to the other's home, whose one
+place its resident's car stood in, and the street has no kerb parking. The port gives each commuter
+an empty house beside the other's home to drive to. Changed values (cells, parcels): houses 2, 4;
+places a house 2, 1; a commute's ends 430 m, 400 m apart (homes at -215 and 215 m, the visited
+houses at 185 and -185 m). No assertion changed. The factories stay on cell lots (round ZA). A
+visitor's drive to a one-place house whose car is home ends so in the game too where no kerb place
+is within the walk: the rule of section 21, not a defect.
+
 **As built: round p12-P1-LO (2026-12-15).** Tests only (`PARCEL-12`, P1): ten decided leftovers.
 
 - **Ported, 5.** Replacement prices on `parcel_run` industry with a shipped id for the target
