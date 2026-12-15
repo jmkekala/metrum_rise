@@ -3,8 +3,11 @@
 //! Asset-independent parcel terrain checks using the shared grading solver and local cache.
 
 use super::*;
+use crate::simulation::buildings::allocator::site::zoning_support_footprint;
+// Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+#[cfg(test)]
 use crate::simulation::buildings::allocator::site::{
-    NEIGHBOUR_TOUCH_M, solve_building_site_support_height, zoning_support_footprint,
+    NEIGHBOUR_TOUCH_M, solve_building_site_support_height,
 };
 use crate::simulation::zoning::parcels::geometry_for_parcel;
 
@@ -34,6 +37,8 @@ impl ZoningSiteKey {
 }
 
 // The lot interior a key was made from.
+// Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+#[cfg(test)]
 fn footprint_of(key: &ZoningSiteKey) -> [Vector2; 4] {
     key.footprint
         .map(|p| Vector2::new(f32::from_bits(p[0]), f32::from_bits(p[1])))
@@ -43,10 +48,14 @@ fn footprint_of(key: &ZoningSiteKey) -> [Vector2; 4] {
 #[derive(Default)]
 pub(super) struct ZoningSiteCache {
     entries: Mutex<HashMap<ZoningSiteKey, CachedSite>>,
+    // Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+    #[cfg(test)]
     previews: Mutex<HashMap<ZoningSiteKey, CachedSite>>,
 }
 
 impl ZoningSiteCache {
+    // Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+    #[cfg(test)]
     fn poses(&self, parcel: u64) -> &Mutex<HashMap<ZoningSiteKey, CachedSite>> {
         if parcel == 0 {
             &self.previews
@@ -69,6 +78,8 @@ impl ZoningSiteCache {
     }
 }
 
+// Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+#[cfg(test)]
 impl BuildingAllocator {
     /// Checks the selected lot's level interior and grading strip identically for every profile.
     /// Assets are irrelevant to zoning; actual building growth still validates its own footprint.

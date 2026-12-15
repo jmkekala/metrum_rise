@@ -38,6 +38,8 @@ impl SimCore {
     }
 
     /// Executes queued derived work against current authority, discarding pre-reset requests.
+    // Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+    #[cfg(test)]
     pub(crate) fn prepare_requested_cell_chunk(
         &mut self,
         chunk: (i32, i32),

@@ -16,7 +16,6 @@ mod async_payload;
 mod global_pool;
 mod road_tool;
 mod shutdown;
-mod zoning;
 
 fn test_patch() -> TerrainPatchSnapshot {
     TerrainPatchSnapshot {

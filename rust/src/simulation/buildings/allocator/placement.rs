@@ -1326,6 +1326,8 @@ impl BuildingAllocator {
     }
 
     /// Checks reserved explicit-building lots, including land outside their flat support surfaces.
+    // Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
+    #[cfg(test)]
     pub(crate) fn parcel_geometry_overlaps_explicit_site(
         &self,
         geometry: &ParcelGeometry,
