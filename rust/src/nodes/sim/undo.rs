@@ -1738,9 +1738,13 @@ impl SimCore {
             self.mark_lot_edge_ground_near(ground, reach);
         }
         // The bulldoze took the yard's hedge with it; restoring the building lays it again,
-        // skipping whatever of it still stands.
+        // skipping whatever of it still stands. Its removal first, as every path that lays a
+        // yard again queues it (`PARCEL-53`): the entrance rebuild above has already queued the
+        // border of a house whose attachment or front verges it derived again, and a border
+        // laid over its own record plans its rows against its own corners, a second row at
+        // another pitch beside the first. With no record the removal does nothing.
         self.allocator
-            .queue_yard(building_idx, self.zoning.config.zone_cell_m);
+            .queue_border_again(building_idx, self.zoning.config.zone_cell_m);
         // The yards beside its land first (round YD3): a shop's paving that reached the line
         // while it was gone stops short of its hedge before the hedge is laid.
         self.publish_pending_yards();

@@ -1443,7 +1443,8 @@ fn graded_yard_vehicle_support_batch_benchmark() {
     }
 }
 
-// Hedge modules standing in the vegetation edit store.
+// Hedge modules standing in the vegetation edit store, and with them the bush pins after the
+// hedges': on a parcel the garden's plants (two on the yard road's first parcel).
 fn yard_hedge_count(core: &SimCore) -> usize {
     core.vegetation_edits
         .sorted_cells()
@@ -1478,9 +1479,11 @@ fn a_spawned_house_lays_its_yard_hedge_which_bulldozing_takes_and_undo_returns()
         .registry
         .register("test", manifest, String::new());
     assert_eq!(yard_hedge_count(&core), 0);
-    let building = place_kuopio_yard_on_cell_lot(&mut core, 0, -1.0, &asset).unwrap();
+    // On a parcel (`PARCEL-53`, round P53): the house's generated plot lays the border of its
+    // parcel, whatever its asset authors, and plants its garden.
+    let building = place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
     let laid = yard_hedge_count(&core);
-    // Most of a 20 m x 20 m lot's 80 m perimeter, less its gaps and anything the site rejects.
+    // Most of the parcel's border, less its gaps and anything the site rejects.
     assert!(laid > 40, "laid {laid}");
     // The record survives a save and load.
     let path = temp_save_path("yard_hedge");
@@ -1502,6 +1505,38 @@ fn a_spawned_house_lays_its_yard_hedge_which_bulldozing_takes_and_undo_returns()
         laid,
         "undo puts the house back with its hedge"
     );
+}
+
+// `PARCEL-53`: a house given back by an undo whose stored front verges are not those its roads
+// give (written here as a load before `PARCEL-52` left them) has its border queued by the
+// entrance rebuild's attachment rederive and by the undo itself. The undo queues its removal
+// first, so one border stands: laid over its own record it stood twice on the rear edge (163
+// modules for 128).
+#[test]
+fn an_undo_lays_one_border_on_a_house_whose_front_verges_it_derives_again() {
+    let mut core = test_core();
+    core.load_game_internal(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../benchmarks/fixtures/kuopio-terrain/kuopio-terrain-map.sqlite"
+    ))
+    .unwrap();
+    core.precompute_road_mesh_data();
+    let asset = register_yard(&mut core);
+    let building = place_kuopio_yard(&mut core, 0, -1.0, &asset).unwrap();
+    let laid = yard_hedge_count(&core);
+    assert!(laid > 40, "laid {laid}");
+    let verges = core.allocator.buildings[building].front_gap_m;
+    core.allocator.buildings[building].front_gap_m = verges.map(|gap| gap + 1.25);
+    assert!(core.bulldoze_building(building));
+    assert_eq!(yard_hedge_count(&core), 0);
+    assert!(core.undo_action_internal());
+    // the building returns to its old dense slot
+    assert_eq!(
+        core.allocator.buildings[building].front_gap_m.map(f32::to_bits),
+        verges.map(f32::to_bits),
+        "the undo derived the verges again"
+    );
+    assert_eq!(yard_hedge_count(&core), laid, "one border, as laid");
 }
 
 #[test]
