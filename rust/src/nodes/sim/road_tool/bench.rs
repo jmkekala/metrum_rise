@@ -41,7 +41,7 @@ pub struct RoadToolBench {
 impl RoadToolBench {
     /// Builds the neighbourhood and `background` (in the locality tiers' units: one street per
     /// ten) and starts a straight stroke at the junction with every snap on (network, guide
-    /// lines, zoning grid, a 15 degree angle lock and a 4 m length step), the worst case per move.
+    /// lines, a 15 degree angle lock and a 4 m length step), the worst case per move.
     pub fn build(background: usize) -> Self {
         let view = neighbourhood_view(true, background, WORLD_M);
         let edges = view.region_graph.edge_count();
@@ -52,7 +52,6 @@ impl RoadToolBench {
             edges,
         };
         for option in [
-            RoadToolOption::ZoningGrid(true),
             RoadToolOption::AngleStepDeg(Some(15.0)),
             RoadToolOption::LengthStepM(Some(4.0)),
         ] {

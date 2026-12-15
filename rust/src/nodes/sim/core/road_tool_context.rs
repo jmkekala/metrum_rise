@@ -168,10 +168,6 @@ impl SimCore {
                 let terrain_changed = previous.terrain_key != terrain_key;
                 let water_changed = previous.water_key != water_key;
                 let copy_graph = copy_graph || (offered.is_none() && graph_changed);
-                let zoning_grid = self
-                    .zoning
-                    .cells
-                    .road_grid_snap(f64::from(self.config.zone_cell_m));
                 let (graph, roadbed) = (&self.region_graph, &self.transit_network.roadbed);
                 let shared = || {
                     let replica = if graph_changed {
@@ -216,7 +212,6 @@ impl SimCore {
                 #[cfg(all(test, debug_assertions))]
                 assert_eq!(cells.state_digest(), self.zoning.cells.state_digest());
                 let view = RoadToolQuerySnapshot {
-                    zoning_grid,
                     terrain,
                     region_graph,
                     roadbed,

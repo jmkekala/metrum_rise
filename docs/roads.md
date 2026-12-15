@@ -12970,7 +12970,8 @@ since round D).
   it) and the commit's request id (0 when the preview refused it: the bridge logs the tool's
   refusal and the stroke stays editable; after the core refused a commit, the unchanged stroke
   on the same context stays refused as `road_commit_rejected`, today's rule). `road_tool_set_option(name, value)`: `lanes`, the
-  snapping toggles and steps (`network_snap`, `guide_lines`, `zoning_grid`; `angle_step_deg`
+  snapping toggles and steps (`network_snap`, `guide_lines`; `zoning_grid` until `PARCEL-12`
+  round Z1b; `angle_step_deg`
   15, 30, 45 or 90 and `length_step_m`, any other step, 0 included, off), `continuous`, `altitude_offset_m` (PageUp/PageDown until round I, which replaced it with `straight_grade` and the height handles);
   the median, parking and attributes stay with `set_road_tool_median` / `_parking` /
   `_attributes`, which now also set the session's road type, so the session's requests and HUD
@@ -13003,7 +13004,7 @@ since round D).
   (lines, labels, HUD wording) is the next round's restyle; round N draws with round D's code.
 - **Snapping precedence** (round B, `road_tool/snap.rs`, pure `resolve` over one pose's
   candidates): a network **node** wins outright (an angle lock that was on is reported broken);
-  else the **zoning grid** where it captured the cursor (below); else the direction constraint
+  else the direction constraint
   `D` (the angle lock: the step multiple of the reference nearest the cursor, as a ray from the
   last placed point; the reference is the stroke's start tangent, the last placed leg, else world
   east) and the line constraint `L` (a network **edge** in reach, its centreline's local segment;
@@ -13016,41 +13017,16 @@ since round D).
   its start, or the road's own axis, when the leg's direction is within 8 degrees of it
   (`SQUARE_CAPTURE_DEG`), and keeps it until the direction is more than 12 degrees off
   (`SQUARE_RELEASE_DEG`, hysteresis kept by the session across poses); it is a guide line (off
-  with the Guides checkbox and under Shift), after a node, the grid where it captured and an edge,
+  with the Guides checkbox and under Shift), after a node and an edge,
   before any other guide line, and a guide crossing it within 4 m of the cursor's foot on it makes
   a corner. Before, the anchor's perpendicular was an ordinary guide line, which took the cursor
-  only within 2 m of it: 2.3 degrees at 50 m. The **zoning grid** has one rule (rounds GS and
-  GS2, `snap.rs` `grid_rule`, inside `resolve`): the grid's math is `RoadGridSnap::snap_road_cursor_on`
-  (the stroke's start is its first placed point, whatever it is on), and it takes a pose only
-  where that moved the cursor ("captured": a first point on an aligned road's lattice or
-  centreline, a stroke's end within 5 degrees and half a cell of an axis through its start);
-  elsewhere the pose is the grid-off one. Where it captured:
-
-  | Pose (grid on, no Shift) | Result |
-  | --- | --- |
-  | A node in reach | the node (`node`), as with the grid off |
-  | An edge in reach, no lock: a first point on the road the grid aligns to | the grid's point on its centreline (`grid_edge`) |
-  | An edge in reach, no lock: a stroke's end | where the start's grid axis crosses the centreline within 5 m (`grid_edge`), else the edge |
-  | An edge in reach, the lock on | the lock's edge rules (`angle_edge` / `edge`) |
-  | Open ground, no lock | the grid's point (`grid`), before any guide line |
-  | Open ground, the lock on | the grid's point where the lock's ray runs along the grid axis through the start, else their meeting ahead of the anchor (`angle_grid`), else the lock's rules |
-  | Not captured (other angles, no aligned road near a first point) | as with the grid off (`free`, `guide`, `angle`, ...) |
-  | Shift held | as with the grid off and Shift |
-
-  So the start does not matter: a stroke started in a cell, on a road (`grid_edge`), on a node
-  or chained on gets the same end for the same cursor (`grid_rule_over_every_start_and_drag`).
-  Before round GS2 the grid came after guide lines, and a start on a road, node or chain brings
-  guides along and across that road through the start (the grid's own axes), so their unrounded
-  projection took the end within 2 m of the axis: within 5 degrees that is every end nearer
-  than 23 m and part of the farther ones, which read as "snaps now and then"
-  (`grid_snap_from_a_road_start_matches_a_cell_start`, 132 of 150 swept poses before, 0 after);
-  and the lock's ray along the grid's axis never met it, so a locked stroke never took cells.
-  A node still wins; grid off, the frames are `dev` `73173102`'s bit for bit
-  (`grid_off_frames_are_unchanged`). `O(1)` more a pose, no allocation. Map-edge snap (25 m) and self snap
+  only within 2 m of it: 2.3 degrees at 50 m. The **zoning grid**'s rule (rounds GS and GS2,
+  between a node and the other constraints) went with the old zoning cells in `PARCEL-12` round
+  Z1b. Map-edge snap (25 m) and self snap
   (2.5 m to a placed point) only when nothing above took the cursor. The **length step** last
   rounds the distance from the anchor of a free or angle result, and of a guide result along the
-  guide from the anchor's foot; a node, edge, intersection or grid point keeps its place. Shift
-  frees the cursor of the lock, guides, grid and length step; network snaps stay. Ties: the
+  guide from the anchor's foot; a node, edge or intersection keeps its place. Shift
+  frees the cursor of the lock, guides and length step; network snaps stay. Ties: the
   candidate first in the fixed order (edges ascending by id); an angle exactly between two steps
   rounds half away from zero. **Guide lines** (within a fixed 64 m of the cursor, from the edge
   R-tree): at the anchor the line along the reference and its perpendicular; the stroke's own
@@ -13058,7 +13034,7 @@ since round D).
   and, at a dead end, the edge's extension. The network snap is today's acquisition (node grid,
   edge R-tree, node priority, `ROAD-99` levels, retained target released at 8 m) with a reused
   candidate buffer, bitwise equal to `get_closest_network_snap_at_hit` (tested). Defaults (U2):
-  network and guides on, grid, lock and length step off; steps 15 / 30 / 45 / 90. Fixed
+  network and guides on, lock and length step off; steps 15 / 30 / 45 / 90. Fixed
   world-metre tolerances, `O(log E + K * segments)` per pointer move, no allocation after
   warm-up.
 - **Session** (round B, `nodes/sim/road_tool/`, not wired until round C): `RoadToolSession`
@@ -13139,8 +13115,8 @@ around the origin with a dead-end spur and a free diagonal street (147 edges), i
 world, plus `background / 10` straight 480 m streets from x = 800 m (beyond every fixed radius
 the trail queries), built with the bulk road path and read through the road tool's published
 view; a trail of 512 camera rays circling the origin at 40-260 m. A straight stroke is started at
-the origin junction with every snap on (network, guides, zoning grid, a 15 degree lock, a 4 m
-length step). **Control:** today's `get_road_tool_cursor_pos` logic (`pick::road_tool_cursor`,
+the origin junction with every snap on (network, guides, a 15 degree lock, a 4 m
+length step; the zoning grid too until `PARCEL-12` round Z1b). **Control:** today's `get_road_tool_cursor_pos` logic (`pick::road_tool_cursor`,
 the bridge method copied operation for operation without the dictionary) for the same rays,
 placing a straight end from the junction with the 45 degree magnet; the bridge method itself
 cannot run outside Godot. The first fixture's seven-road neighbourhood made the empty tier
@@ -18658,18 +18634,17 @@ chips) and what Rust's answer to a sent stroke says (round R2-1). It keeps no st
   at its acknowledgement, the bridge's border check on the stroke's ends, and ends the chain).
   A refused commit keeps the stroke editable.
 - **Snapping** is the session's (the precedence under "Snapping precedence" above: network
-  node, then the zoning grid where it captured, then edge or guide line, map edge and self snap),
-  in every mode. With the zoning grid on, a cursor over an existing road stays on its centreline
-  and steps along it to the grid's positions, where a branch's curb lands on a cell line (round
-  GS), and a stroke's end takes whole cells the same from any start (round GS2). The
-  options panel (round E) has a **Snapping** row of three checkboxes, **Roads** (the network
-  snap: junctions, ends and centrelines), **Guides** (guide lines, the square lock and the faint
-  guides near the cursor, round UI1) and **Zoning grid**, and a **Steps**
+  node, then edge or guide line, map edge and self snap), in every mode; the zoning grid snap
+  (rounds GS and GS2) went in `PARCEL-12` round Z1b. The
+  options panel (round E) has a **Snapping** row of two checkboxes, **Roads** (the network
+  snap: junctions, ends and centrelines) and **Guides** (guide lines, the square lock and the
+  faint guides near the cursor, round UI1; the **Zoning grid** box went in round p12-X2), and a
+  **Steps**
   row with the **Angle** lock (Free, 15°, 30°, 45°, 90°) and a **Length** step (a checkbox and
   metres, 1-100 in 0.5 m steps, 10 m, the zoning cell, at first). Defaults are U2's: roads and
-  guide lines on, grid, angle lock and length step off. Each goes to the session under its
+  guide lines on, angle lock and length step off. Each goes to the session under its
   option name and is re-sent whenever the tool is switched on. Shift frees the cursor of the
-  lock, guides, grid and length step while held; the network snap stays (B5). The soft 45°
+  lock, guides and length step while held; the network snap stays (B5). The soft 45°
   magnet is gone.
 - **Gizmos** (`road_tool_gizmos.gd`, round V's look; one reused mesh, drawn over the terrain and
   the roads with no depth test, so the path stays visible where the lagging preview terrain's
@@ -18735,16 +18710,18 @@ chips) and what Rust's answer to a sent stroke says (round R2-1). It keeps no st
   It goes at a cancel and, after a commit, in the frame the commit's hold releases its preview;
   never on committed roads. A batch draft's hue follows the ghost's strokes.
 - **Zoning-depth guide** (round V): for a type that zones, a circle around the stroke's start and
-  end and the stroke offset to either side, all at the depth its cells reach: the kerb (half the
-  carriageway width plus the sidewalk) plus six 10 m rows (65 m for the two-lane road). A road
-  drawn along it leaves blocks exactly six cells deep. Curves follow the exact offset; a side
+  end and the stroke offset to either side, all at the depth its zoning reaches: the kerb (half
+  the carriageway width plus the sidewalk) plus the parcels' reach (`parcels::blocks::REACH_MM`,
+  60 m, since `PARCEL-12` round Z1b; before, the old cells' six 10 m rows, the same 60 m at the
+  default cell size): 65 m for the two-lane road. A road drawn along it leaves blocks exactly one
+  reach deep. Curves follow the exact offset; a side
   whose offset the kernel refuses (a curve tighter than the depth, a freeform corner) is left out.
   Rust splits it by distance to the stroke (item 9): the outside, every point the depth from the
   stroke (the side offsets and the circles' outer caps: a stadium for a straight), and the
   inside, nearer than the depth (the circles' halves over the stroke); a cap is also bounded by
   the line across its end tangent, since the distance changes only quadratically near it.
-- **Grid curbs** (round V): while the zoning-grid snap holds a straight stroke's cursor, the road's
-  two curbs (half the snap's width, lanes times 3.5 m and at least 2 m, plus the sidewalk) are drawn
+- **Grid curbs** (round V, gone with the zoning grid snap in `PARCEL-12` round Z1b): while the
+  zoning-grid snap held a straight stroke's cursor, the road's two curbs (half the snap's width, lanes times 3.5 m and at least 2 m, plus the sidewalk) were drawn
   along it and on past the end, each with a tick on the cell line the snap ended the road half a
   road past, so the player sees why the snapped point moves with the road's width.
 - **HUD** (`road_tool_hud.gd`, round V): label chips on the geometry, each a dark rounded panel

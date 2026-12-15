@@ -1472,13 +1472,6 @@ pub(super) fn profile_commits(
         let roadbed_clone_ms =
             time(&mut || drop(black_box(core.transit_network.roadbed.clone())));
         let water_clone_ms = time(&mut || drop(black_box(core.watermap.clone())));
-        let zoning_snap_ms = time(&mut || {
-            drop(black_box(
-                core.zoning
-                    .cells
-                    .road_grid_snap(f64::from(core.config.zone_cell_m)),
-            ))
-        });
         let cch_build_ms = time(&mut || drop(black_box(CchGraph::build(&core.region_graph))));
         // The local publication left no lane off its surface: a full sync would move none.
         let lanes_off_surface = core
@@ -1509,7 +1502,7 @@ pub(super) fn profile_commits(
             "terrain_clone_ms": terrain_clone_ms, "graph_clone_ms": graph_clone_ms,
             "graph_drop_ms": graph_drop_ms,
             "roadbed_clone_ms": roadbed_clone_ms, "water_clone_ms": water_clone_ms,
-            "zoning_snap_ms": zoning_snap_ms, "cch_build_ms": cch_build_ms,
+            "cch_build_ms": cch_build_ms,
             "lanes_off_surface": lanes_off_surface,
             "lots_digest": lots_digest, "generated_digest": format!("{generated:016x}"),
         });

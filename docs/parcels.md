@@ -26974,3 +26974,16 @@ items elsewhere went with them. The 18 tests that stay (9 `Port` or `Split`, 6 u
 ignored fixture recorders) are untouched. No production code changed. Checks: the debug suite
 4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
 library-test warnings, unchanged.
+
+**As built: round Z1b (2026-12-15).** Production and test code (`PARCEL-12`). The road tool's
+cell grid snap is gone: `zoning/cells/snapping.rs` (`RoadGridSnap`), `grid_rule` and its snap
+kinds (`grid`, `angle_grid`, `grid_edge`), the option (`RoadToolOption::ZoningGrid`, bridge flag
+code 2, the intent's `zoning_grid`; Godot sent none since p12-X2, no script changed), the view's
+grid field, the grid curbs (`push_grid_curbs`, `grid_curb_offset_m`, `lane_width_m`) and the
+commit breakdown's `zoning_snap_ms`. The depth guide reads kerb plus `REACH_MM` (60 m) in place
+of six cell rows (60 m at 10 m cells): 65 m for the two-lane road before and after. 8 tests went
+(`grid_snap.rs`, 2 `Delete` tests of `labels.rs`, one grid-only precedence test), 4 lost grid
+rows; 1,152 lines out, 44 in; nothing became test-only. `GizmoLineClass::GridCurb`, its look and
+the Godot palette row stay, drawn by nothing (removal renumbers the looks). Checks: debug suite
+4129 run, 4129 passed, 368 skipped (before 4137 to run; the 8 gone, none ignored); clippy 9 and
+16, unchanged; rustdoc no missing docs.

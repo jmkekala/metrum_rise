@@ -25,7 +25,6 @@ use godot::prelude::Vector3;
 use std::sync::OnceLock;
 
 mod continuous_chain;
-mod grid_snap;
 mod ground_marks;
 mod heights;
 mod labels;
@@ -50,8 +49,6 @@ fn input(raw: DVec2) -> SnapInput {
         reference: None,
         free: false,
         network: None,
-        grid: None,
-        grid_edge: None,
         square: None,
     }
 }
@@ -142,21 +139,6 @@ fn precedence_row_3_angle_and_guide() {
     assert!(close(far.xz, d(31.5, 0.0)));
 }
 
-// Row 3 with the zoning grid: the grid's axis through the anchor meets the ray only at the
-// anchor; off its direction the angle wins over the grid line, along it they agree.
-#[test]
-fn precedence_row_3_angle_wins_over_grid() {
-    let mut pose = input(d(40.0, 3.0));
-    pose.grid = Some((d(40.0, 10.0), Some(d(4.0, 1.0).normalize())));
-    let options = SnapOptions {
-        grid: true,
-        ..locked(15.0)
-    };
-    let snapped = resolve(&pose, &options, &[]);
-    assert_eq!(snapped.kind, SnapKind::Angle);
-    assert!(close(snapped.xz, d(40.0, 0.0)));
-}
-
 // Row 4: two guide lines in reach and no lock: their corner.
 #[test]
 fn precedence_row_4_guide_corner() {
@@ -175,7 +157,7 @@ fn precedence_row_4_guide_corner() {
     assert!(close(snapped.xz, d(35.0, 20.0)));
 }
 
-// Row 5: one constraint alone projects: a guide, the angle ray, an edge, the grid's point.
+// Row 5: one constraint alone projects: a guide, the angle ray, an edge.
 #[test]
 fn precedence_row_5_single_constraints() {
     let guide = [GuideLine {
@@ -196,42 +178,21 @@ fn precedence_row_5_single_constraints() {
         resolve(&pose, &SnapOptions::default(), &[]).kind,
         SnapKind::Edge
     );
-
-    let mut pose = input(d(41.0, 9.0));
-    pose.grid = Some((d(40.0, 8.0), None));
-    let grid = SnapOptions {
-        grid: true,
-        ..SnapOptions::default()
-    };
-    let snapped = resolve(&pose, &grid, &[]);
-    assert_eq!(snapped.kind, SnapKind::Grid);
-    assert!(close(snapped.xz, d(40.0, 8.0)));
-    // Off, the grid is no constraint.
-    assert_eq!(
-        resolve(&pose, &SnapOptions::default(), &[]).kind,
-        SnapKind::Free
-    );
 }
 
-// Row 2's order: an edge in reach before the grid where it captured the cursor (round GS2),
-// the grid before a guide; a grid that left the cursor where it was is no constraint.
+// Row 2's order: an edge in reach before a guide (the zoning grid between them went in
+// `PARCEL-12` round Z1b).
 #[test]
 fn precedence_row_2_line_order() {
     let guide = [GuideLine {
         origin: d(0.0, 10.0),
         dir: DVec2::X,
     }];
-    let options = SnapOptions {
-        grid: true,
-        ..SnapOptions::default()
-    };
+    let options = SnapOptions::default();
     let mut pose = input(d(20.0, 10.5));
     pose.network = Some(edge_snap(d(20.0, 11.0), DVec2::X));
-    pose.grid = Some((d(24.0, 12.0), None));
     assert_eq!(resolve(&pose, &options, &guide).kind, SnapKind::Edge);
     pose.network = None;
-    assert_eq!(resolve(&pose, &options, &guide).kind, SnapKind::Grid);
-    pose.grid = Some((pose.raw, None));
     assert_eq!(resolve(&pose, &options, &guide).kind, SnapKind::Guide);
     assert_eq!(resolve(&pose, &options, &[]).kind, SnapKind::Free);
 }
@@ -279,7 +240,7 @@ fn precedence_row_6_length_step() {
     }
 }
 
-// Shift frees the cursor of the angle lock, guide lines and grid; network snaps stay.
+// Shift frees the cursor of the angle lock and guide lines; network snaps stay.
 #[test]
 fn shift_frees_all_but_the_network() {
     let guide = [GuideLine {
@@ -1038,9 +999,8 @@ fn continuous_simple_curve_holds_the_control_on_the_tangent() {
 
 // Round E: each snapping toggle, as the options row sends it, removes its constraint on the next
 // pose and puts it back when switched on again. Network snap: an edge mid-span. Guide lines: the
-// spur's dead-end extension, 1 m off it. Zoning grid: a stroke 0.7 m off its start's east axis on
-// open ground (no road in reach: the grid's cardinal steps). Angle lock: a stroke 6.8 degrees off
-// east from its start (`0` = free, as the UI sends).
+// spur's dead-end extension, 1 m off it. Angle lock: a stroke 6.8 degrees off east from its start
+// (`0` = free, as the UI sends).
 // Length step: a free end 52.5 m from the start (`0` = off). Off, the cursor is the raw pick.
 #[test]
 fn each_snapping_toggle_off_removes_its_constraint() {
@@ -1066,8 +1026,7 @@ fn each_snapping_toggle_off_removes_its_constraint() {
     let (edge, open) = (ray(150.4, 1.0), ray(-247.3, 251.9));
     let guide = ray(-18.8 + 0.707, 221.2 - 0.707);
     let (aim, far) = (ray(-197.3, 257.9), ray(-207.6, 289.0));
-    let near_east = ray(-197.3, 252.6);
-    let cases: [(RoadToolOption, RoadToolOption, Option<Pointer>, Pointer, SnapKind); 5] = [
+    let cases: [(RoadToolOption, RoadToolOption, Option<Pointer>, Pointer, SnapKind); 4] = [
         (
             RoadToolOption::NetworkSnap(true),
             RoadToolOption::NetworkSnap(false),
@@ -1081,13 +1040,6 @@ fn each_snapping_toggle_off_removes_its_constraint() {
             Some(ray(-250.0, 150.0)),
             guide,
             SnapKind::Guide,
-        ),
-        (
-            RoadToolOption::ZoningGrid(true),
-            RoadToolOption::ZoningGrid(false),
-            Some(open),
-            near_east,
-            SnapKind::Grid,
         ),
         (
             RoadToolOption::AngleStepDeg(Some(15.0)),
@@ -1105,12 +1057,7 @@ fn each_snapping_toggle_off_removes_its_constraint() {
         ),
     ];
     for (on, off, start, at, kind) in cases {
-        // The grid's row turns the guides off: on, the grid takes this cursor before the start's
-        // own east-west guide (round GS2), but switched off that guide would take it.
-        let base = match on {
-            RoadToolOption::ZoningGrid(_) => RoadToolOption::GuideLines(false),
-            _ => RoadToolOption::GuideLines(true),
-        };
+        let base = RoadToolOption::GuideLines(true);
         let pose = |options: &[RoadToolOption], start, at| {
             let mut all = vec![base];
             all.extend_from_slice(options);

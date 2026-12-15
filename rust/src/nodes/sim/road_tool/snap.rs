@@ -4,9 +4,6 @@
 //!
 //! A cursor has two degrees of freedom and each constraint removes one or two. [`resolve`] is the
 //! precedence as one rule, a pure function of the candidates: a network node wins outright; else
-//! the zoning grid where it captured the cursor (one rule, `grid_rule`, rounds GS and GS2: with
-//! no `D` an edge in reach combines with it as [`SnapKind::GridEdge`], across the road its
-//! centreline, along it the grid's position; else the grid's point, before any guide line); else
 //! the angle lock `D` and the line `L` (a network edge in reach, else the square guide the
 //! session's lock holds ([`square_lock`], round UI1), else the nearest guide line within
 //! [`GUIDE_REACH_M`]) meet at their intersection when it lies within `L`'s reach of the
@@ -56,12 +53,9 @@ pub const GUIDE_RADIUS_M: f64 = 64.0;
 const EDGE_REACH_M: f64 = super::pick::NETWORK_SNAP_REACH_M as f64;
 // Lines closer to parallel than this (sine of their angle) have no intersection.
 const PARALLEL_SIN: f64 = 1e-9;
-// The grid's point lies on the angle lock's ray within this many metres: their directions agree
-// to the `f32` precision of the stored start and road geometry.
-const GRID_ON_RAY_M: f64 = 1e-3;
 
 /// The snapping toggles and steps (plan 2.3; the bridge's typed setters). Defaults per U2: network
-/// snap on, guide lines on, zoning grid off, angle lock off, no length step.
+/// snap on, guide lines on, angle lock off, no length step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapOptions {
     /// Snap to network nodes and edges.
@@ -69,8 +63,6 @@ pub struct SnapOptions {
     /// Guide lines: extensions of dead ends, perpendiculars at nodes and the anchor, the stroke's
     /// own first axis.
     pub guides: bool,
-    /// The zoning grid (`RoadGridSnap`).
-    pub grid: bool,
     /// Angle lock step in degrees (15, 30, 45 or 90), `None` for off.
     pub angle_step_deg: Option<f64>,
     /// Length step in metres, `None` for off.
@@ -82,7 +74,6 @@ impl Default for SnapOptions {
         Self {
             network: true,
             guides: true,
-            grid: false,
             angle_step_deg: None,
             length_step_m: None,
         }
@@ -102,20 +93,12 @@ pub enum SnapKind {
     Guide,
     /// The corner of two guide lines.
     GuideCorner,
-    /// The zoning grid.
-    Grid,
     /// The angle lock's ray.
     Angle,
     /// The angle lock's ray where it meets a network edge.
     AngleEdge,
     /// The angle lock's ray where it meets a guide line.
     AngleGuide,
-    /// The angle lock's ray where it meets a zoning grid line.
-    AngleGrid,
-    /// A network edge's centreline at the zoning grid's position along it: the grid's own point
-    /// for a first point on the road it aligns to, else the grid's axis through the stroke's
-    /// start where it crosses the centreline.
-    GridEdge,
     /// The map edge.
     Border,
     /// The stroke's own start or control point.
@@ -168,15 +151,10 @@ pub struct SnapInput {
     pub anchor: Option<DVec2>,
     /// The angle lock's reference: the start tangent, else world east.
     pub reference: Option<DVec2>,
-    /// Shift held: the angle lock, guide lines, grid and length step are off for this pose.
+    /// Shift held: the angle lock, guide lines and length step are off for this pose.
     pub free: bool,
     /// The network snap (node or edge) in reach, with the edge's local direction.
     pub(crate) network: Option<(NetworkSnap, Option<DVec2>)>,
-    /// The zoning grid's snapped point and, when the grid gives a line through the anchor, its
-    /// direction.
-    pub grid: Option<(DVec2, Option<DVec2>)>,
-    /// The edge whose centreline holds the grid's point (`RoadGridSnap::snap_road_cursor_on`).
-    pub grid_edge: Option<usize>,
     /// The square guide the session's lock holds ([`square_lock`]): it takes the cursor as the
     /// line `L` after an edge, before any other guide line.
     pub square: Option<GuideLine>,
@@ -232,7 +210,7 @@ pub fn resolve(input: &SnapInput, options: &SnapOptions, guides: &[GuideLine]) -
             ..Snapped::at(xz_of(snap.position), SnapKind::Node)
         };
     }
-    // 2. The direction constraint; the zoning grid where it takes the pose (its one rule).
+    // 2. The direction constraint.
     let direction = lock.and_then(|step| angle_ray(input, step));
     let edge = input.network.and_then(|(snap, dir)| {
         Some((
@@ -243,9 +221,6 @@ pub fn resolve(input: &SnapInput, options: &SnapOptions, guides: &[GuideLine]) -
             },
         ))
     });
-    if let Some(snapped) = grid_rule(input, options, direction, edge) {
-        return snapped;
-    }
     // The line constraint: the held square guide stands first, with the nearest guide crossing
     // it beside it (their corner is taken near the cursor's foot on the square guide).
     let guided = constrained && options.guides;
@@ -300,7 +275,7 @@ pub fn resolve(input: &SnapInput, options: &SnapOptions, guides: &[GuideLine]) -
 }
 
 /// Rule 6: rounds the distance from `anchor` along the direction left free, for a free, angle or
-/// guide result; a node, edge, intersection, grid, border or self point is kept. A guide line
+/// guide result; a node, edge, intersection, border or self point is kept. A guide line
 /// rounds along itself from the anchor's foot on it. Steps of zero length are taken as one step
 /// (the cursor never collapses onto the anchor). `O(1)`.
 pub fn apply_length_step(
@@ -465,66 +440,6 @@ pub fn square_lock(
         SquareAxis::Along
     };
     (across.min(along) <= SQUARE_CAPTURE_DEG).then(|| (axis, line(axis)))
-}
-
-// The zoning grid's one rule (rounds GS, GS2), after a node (which wins outright) and before
-// guide lines; `None` leaves the pose to the other constraints, as with the grid off. The grid
-// takes a pose only where it moved the cursor ("captured": a first point near an aligned road or
-// on a road's lattice, a stroke's end near an axis through its start); outside that the cursor
-// draws freely. Where it captured:
-// - a network edge in reach and no angle lock: the edge's centreline at the grid's position, the
-//   grid's own point on the road it aligns to (a first point), else where the start's grid axis
-//   crosses the centreline within the edge's reach ([`SnapKind::GridEdge`]); otherwise the edge;
-// - an edge and the angle lock: the lock's edge rules;
-// - no edge, no lock: the grid's point ([`SnapKind::Grid`]), before any guide line, so a stroke's
-//   end takes whole cells whatever guides its start brings (a start on a road or node carries
-//   guides along and across that road: the grid's own axes);
-// - no edge, the lock: the grid's point where the lock's ray holds it (the ray along the grid's
-//   axis through the start), else the ray's meeting with that axis ahead of the anchor
-//   ([`SnapKind::AngleGrid`]); otherwise the lock's rules.
-// `O(1)`.
-fn grid_rule(
-    input: &SnapInput,
-    options: &SnapOptions,
-    direction: Option<GuideLine>,
-    edge: Option<(NetworkSnap, GuideLine)>,
-) -> Option<Snapped> {
-    let (point, axis) = input.grid.filter(|_| !input.free && options.grid)?;
-    if point == input.raw {
-        return None;
-    }
-    match (edge, direction) {
-        (Some((snap, edge)), None) => {
-            let NetworkSnapTarget::Edge(id) = snap.target else {
-                return None;
-            };
-            let xz = if input.grid_edge == Some(id) {
-                point
-            } else {
-                let axis = GuideLine {
-                    origin: point,
-                    dir: axis?,
-                };
-                axis.meet(&edge)
-                    .filter(|meet| meet.distance(input.raw) <= EDGE_REACH_M)?
-            };
-            Some(Snapped {
-                target: Some(snap.target),
-                ..Snapped::at(xz, SnapKind::GridEdge)
-            })
-        }
-        (Some(_), Some(_)) => None,
-        (None, None) => Some(Snapped::at(point, SnapKind::Grid)),
-        (None, Some(ray)) => {
-            let ahead = |at: DVec2| (at - ray.origin).dot(ray.dir) > 0.0;
-            let held = (ray.distance(point) <= GRID_ON_RAY_M && ahead(point)).then_some(point);
-            held.or_else(|| {
-                axis.and_then(|dir| ray.meet(&GuideLine { origin: point, dir }))
-                    .filter(|&at| ahead(at))
-            })
-            .map(|at| Snapped::at(at, SnapKind::AngleGrid))
-        }
-    }
 }
 
 fn edge_snap(snap: NetworkSnap) -> Snapped {

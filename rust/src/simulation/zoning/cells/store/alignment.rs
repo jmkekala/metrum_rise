@@ -245,11 +245,6 @@ impl CellStore {
 }
 
 impl<M: CellMaps> CellStore<M> {
-    /// Shares immutable road grid authority in O(1); edits copy only affected map paths.
-    pub(crate) fn road_grid_snap(&self, cell_m: f64) -> super::super::snapping::RoadGridSnap {
-        super::super::snapping::RoadGridSnap::new(self.road_alignments.clone(), cell_m)
-    }
-
     /// Every road's curb frames as they stand (`ROAD-118` round JS5c): a road edit's undo record
     /// keeps them. `O(1)`, shared with this store.
     pub(crate) fn road_alignment_records(&self) -> RoadAlignmentRecords {
