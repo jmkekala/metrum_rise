@@ -26602,6 +26602,41 @@ planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4392 run, 4392
   passed, 382 skipped; clippy adds no warning in the touched files.
 
+**Round NP (2026-12-15): the five stopped tests met a rule, not a defect.** The refused parcel
+is 21,835 mm wide and lies beside the street's junction end; the tests' house holds six
+households, so its need (21.3 step 1) is 25,500 mm by 17,000 mm (2,000 + 6,000 + 15,500 +
+2,000 across: six places of 2,500 mm and 500 mm), and `rect_fit_room` passes 21,835 mm at
+most. No end margin or border rule takes part. The block's other parcel (28,165 mm) carries
+the house alone, so the pair is no group (10.2 condition 4) and the narrow parcel reads
+`noplot`. A longer street does not help: the strips' widths are hashed, and one zoned side
+offers one residential candidate at every length up to 180 m (the default shop: two from
+80 m). With both sides of the 50 m street zoned two parcels carry the house (28,165 mm and
+27,227 mm) and two the shop, as `two_parcels` has it for industry. `PARCEL-48` is the same
+comparison on the city's land (factories of 55.5 m and 65.2 m against parcels of 20 m to
+50 m). Left open as `PARCEL-56`: a parcel a neighbour's joined plot will take also reads
+`noplot` in the lot query.
+
+**As built: round p12-P1-2b (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 16 demand
+planner tests round P1-2 left. Ported 12 (one an ignored benchmark), left 2, stopped 3.
+
+- **Both sides.** `parcel_run_both_sides` zones both sides of the 50 m street, as round NP
+  found: the house takes two parcels (28,165 mm and 27,227 mm), the default shop two of three.
+  Four of the five `noplot` tests pass on it; the grocery's records count three free lots
+  where the cells made two. `two_parcels` reuses it for industry.
+- **Drivers and owners.** `open_permits_for_test` and `permits_for_test` take `parcels` as
+  `SimCore` opens the epoch. The test reads of a project's owner row follow
+  `SiteSupply::project_owner` (free land: its key's slot after the lots), through
+  `ProjectReservations::project_owner_for_test`. A placed building's land is its built
+  parcel; tests that occupied a lot place the building through the spawn placement.
+- **Stopped, 3.** The level changes of `execute_building_actions_for_test` run through
+  `execute_demand_building_actions`, which passes no book to `apply_level_change_action`
+  (`SimCore`'s queue passes it): replacement prices and the cyclic replacement wait for that
+  non-test change; the cyclic test's assets also get no plots (their test-catalog profiles are
+  not in the shipped catalog the plot recipe reads). The queued factory's home test has no
+  industrial land beside the two house parcels.
+- **Left, 2.** `benchmark_active_construction_queue` builds its own lots; `growth_order`'s split
+  is about cell lot widths. Values: `$ARTIFACTS/p12-p1-2/changed-values.tsv` (rows `2b`).
+
 **As built: round p12-P1-3 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 26 construction
 and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
 `core/tests/construction_throughput.rs`.
@@ -26635,3 +26670,29 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**As built: round p12-P1-5 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 39 road-edit
+tests of batch P1-5.
+
+- **Helpers.** `street_scene::zone_side_at` (a Street stroke 12 m off the centreline on the side
+  holding a point) and `built_house_at` (that stroke one station long, the asset on the free
+  parcel holding the point). `house_fronting` places a boxed one-household house through them
+  (cell body `house_fronting_on_cell_lot`); `grow` zones a side and fills it by `grow_full` (cell
+  body `grow_on_cells`). Roads laid by `add_road_internal` reach the book only at the road tool's
+  publication: helpers and land reads adopt, then call `finalize_network_render_products`.
+- **Ported, 25** (15 port, two the ignored stills' saves, compiled only; 10 split). A lot's
+  occupancy became the built parcel's take (the book's record, `parcel_buildings`); cell frames
+  became the block store's state (section 3); the orthogonal block its closed outline; the ring
+  an open curb and no island land; the tunnel no free parcel by bore, approach or deck. Values in
+  `$ARTIFACTS/p12-p1-5/changed-values.tsv` (4 rows).
+- **Duplicates for Z1, 2**: the two sidewalk-added takes of `road_in_place.rs` (no built parcel
+  stands on a side without a sidewalk; `a_type_change_that_widens_takes_the_built_parcels_it_covers`).
+- **Left, 8**: the two pocket grid tests of `road_pockets/cells.rs` (frames and phases have no
+  parcel form) and its ignored dump; `reasons_without_numbers_still_explain_themselves` (no
+  setup); `set_no_building_spawn_preserves_unrelated_rezone_grace` (a house on another use's lot);
+  the curb contract of `road_pockets/buildings.rs` (3: the lot front from the cells' depth stands
+  6.271 m out on a parcel, for the 5 m sidewalk edge).
+- **Stopped, 4.** A parcel house does not guard a road end (`a_stub_with_a_house_is_not_removed`,
+  `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
+  taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
+  add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).

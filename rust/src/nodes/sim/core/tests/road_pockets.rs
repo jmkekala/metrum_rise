@@ -1050,25 +1050,31 @@ fn a_removed_pockets_transition_is_a_hole_live_and_loaded() {
 #[test]
 fn the_pocket_corridor_is_asymmetric() {
     for (z, taken) in [(10.5, true), (-10.5, false)] {
-        let (mut core, node) = crossing(true);
-        let (west, end) = arm_end(&core, node, Vector3::new(-150.0, 0.0, 0.0));
-        let residential = core
-            .zoning
-            .profiles
-            .default_runtime_id_for_zone_type(ZoneType::Residential)
-            .unwrap();
-        let parcel = core
-            .zoning
-            .place_or_rezone_default_parcel_at(-40.0, z, residential, &core.region_graph)
-            .expect("a parcel fronting the west arm")
-            .raw();
-        assert_eq!(
-            pocket_edit(&mut core, request(west, end, (false, true), 60.0)),
-            "",
-            "parcel at z {z}"
-        );
-        assert_eq!(core.zoning.parcel_by_raw_id(parcel).is_none(), taken, "parcel at z {z}");
+        assert_pocket_take((false, true), z, taken);
     }
+}
+
+// A house on a built parcel fronting the 1+1 crossing's west arm at `(-40, z)`, then a 60 m
+// pocket of `roles` on the arm: it takes the built parcel and demolishes its house when `taken`
+// (19.25 of `docs/parcels.md`), else keeps both (`PARCEL-12` round p12-P1-5: the twin of the
+// lot's take).
+fn assert_pocket_take(roles: (bool, bool), z: f32, taken: bool) {
+    let (mut core, node) = crossing(true);
+    let (west, end) = arm_end(&core, node, Vector3::new(-150.0, 0.0, 0.0));
+    let (_, parcel) = house_fronting(&mut core, west, (-40.0, z));
+    let buildings = core.allocator.buildings.len();
+    assert_eq!(
+        pocket_edit(&mut core, request(west, end, roles, 60.0)),
+        "",
+        "parcel at z {z}"
+    );
+    core.adopt_pending_cell_lots();
+    assert_eq!(core.parcels.built().get(parcel).is_none(), taken, "parcel at z {z}");
+    assert_eq!(
+        core.allocator.buildings.len(),
+        buildings - usize::from(taken),
+        "its house at z {z}"
+    );
 }
 
 // Round R5c1: a left pocket on the undivided 1+1 crossing's west arm through the edit, at both
@@ -1162,24 +1168,7 @@ fn a_left_pocket_on_an_undivided_road_widens_its_oncoming_side_through_the_edit(
         assert!((restored.body_m - 90.0).abs() < 1e-3);
     }
     for (z, taken) in [(-10.5, true), (10.5, false)] {
-        let (mut core, node) = crossing(true);
-        let (west, end) = arm_end(&core, node, Vector3::new(-150.0, 0.0, 0.0));
-        let residential = core
-            .zoning
-            .profiles
-            .default_runtime_id_for_zone_type(ZoneType::Residential)
-            .unwrap();
-        let parcel = core
-            .zoning
-            .place_or_rezone_default_parcel_at(-40.0, z, residential, &core.region_graph)
-            .expect("a parcel fronting the west arm")
-            .raw();
-        assert_eq!(
-            pocket_edit(&mut core, request(west, end, (true, false), 60.0)),
-            "",
-            "parcel at z {z}"
-        );
-        assert_eq!(core.zoning.parcel_by_raw_id(parcel).is_none(), taken, "parcel at z {z}");
+        assert_pocket_take((true, false), z, taken);
     }
     let (mut core, node) = crossing(true);
     let (west, end) = arm_end(&core, node, Vector3::new(-150.0, 0.0, 0.0));
