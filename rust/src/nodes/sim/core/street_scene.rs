@@ -238,9 +238,22 @@ fn plot_holding(core: &SimCore, asset: &str, land_use: LandUse, key: u64) -> Opt
     block.keys.iter().copied().find(|&k| k != key && takes(k))
 }
 
+// A test asset's manifest made an explicit service building: no zone type, no households, the
+// `police` class, which the allocator gives no behaviour of its own (no utility profile, no
+// parking lot rules) (`PARCEL-12` round EX).
+#[cfg(test)]
+pub(crate) fn make_explicit(manifest: &mut AssetManifest) {
+    use crate::assets::asset::PlacementMode;
+    let building = manifest.building.as_mut().unwrap();
+    building.placement_mode = PlacementMode::Explicit;
+    building.zone_type = None;
+    building.household_capacity = None;
+    building.service_class = Some("police".to_owned());
+}
+
 // An explicit kind at `point` through its tool (a service building, else an industry one),
 // built at once.
-fn place_explicit(core: &mut SimCore, asset: &str, point: Vector2) -> Result<usize, String> {
+pub(crate) fn place_explicit(core: &mut SimCore, asset: &str, point: Vector2) -> Result<usize, String> {
     use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection as R;
     let placed = match core.place_service_building_internal(asset, point.x, point.y) {
         Err(R::NotServiceBuilding) => core.place_industry_building_internal(asset, point.x, point.y),

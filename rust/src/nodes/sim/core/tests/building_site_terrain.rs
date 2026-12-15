@@ -3,6 +3,7 @@
 //! Zoned yard coverage on sloping roads, using production placement and terrain compilation.
 
 use super::*;
+use crate::nodes::sim::core::street_scene::make_explicit;
 use crate::simulation::terrain::graded::{
     GradedSurface, GroundClass, QueryScratch, TerrainQueryIndex,
 };
@@ -47,18 +48,6 @@ fn register_explicit_yard(core: &mut SimCore) -> String {
     make_explicit(&mut manifest);
     core.allocator.registry.register("test", manifest, String::new());
     id
-}
-
-// A test asset's manifest made an explicit service building: no zone type, no households, the
-// `police` class, which the allocator gives no behaviour of its own (no utility profile, no
-// parking lot rules) (`PARCEL-12` round EX).
-fn make_explicit(manifest: &mut AssetManifest) {
-    use crate::assets::asset::PlacementMode;
-    let building = manifest.building.as_mut().unwrap();
-    building.placement_mode = PlacementMode::Explicit;
-    building.zone_type = None;
-    building.household_capacity = None;
-    building.service_class = Some("police".to_owned());
 }
 
 fn place_yard(core: &mut SimCore, edge: usize, side: f32, asset: &str) -> Result<usize, String> {

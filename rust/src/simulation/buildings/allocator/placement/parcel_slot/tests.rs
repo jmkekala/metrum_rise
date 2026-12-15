@@ -1151,32 +1151,6 @@ fn parcel_placement_record_on_the_benchmark_city() {
 // ---------------------------------------------------------------------------------------------
 // The tap tells what an edit touches (round G1c, finding 3).
 
-// Places `asset` on a zoning lot made at `(x, z)`, as today's growth places it.
-fn spawn_on_lot(core: &mut SimCore, asset: &str, x: f32, z: f32) -> Result<usize, String> {
-    use crate::simulation::economy::demand::DemandSpawnAction;
-    use crate::simulation::zoning::{ZoneDensity, ZoneType};
-    let profile = (core.zoning.profiles)
-        .runtime_id_for_zone_density(ZoneType::Residential, ZoneDensity::Low)
-        .unwrap();
-    let lot = (core.zoning)
-        .place_or_rezone_default_parcel_at(x, z, profile, &core.region_graph)
-        .map_err(|e| format!("{e:?}"))?;
-    let placed = core.allocator.execute_demand_spawn_action(
-        &DemandSpawnAction {
-            parcel_id: lot.into(),
-            asset_id: asset.into(),
-        },
-        &mut core.zoning,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        core.demand.runtime_catalog(),
-        core.demand.runtime_tuning(),
-    );
-    core.publish_pending_building_site_changes();
-    placed.map_err(|e| format!("{e:?}"))
-}
-
 // A square of `side` metres north of `back` (its south-west corner at `x`): a field polygon.
 fn square(x: f32, back: f32, side: f32) -> Vec<godot::prelude::Vector2> {
     use godot::prelude::Vector2;
@@ -1199,7 +1173,7 @@ fn back_of(core: &SimCore, index: usize) -> f32 {
 }
 
 // A flat world, one street along x of `length` metres, an explicit farm north of its middle with
-// a field of 4 ha behind it, and houses on zoning lots every 25 m along its south side; nothing
+// a field of 4 ha behind it, and explicit houses (a test copy made explicit, `PARCEL-12` round M1b) every 25 m along its south side; nothing
 // painted. The core, the farm and the houses, adopted.
 fn tap_town(length: f32) -> (SimCore, usize, Vec<usize>) {
     use crate::nodes::sim::core::street_scene::{add_street, blank_world};
@@ -1218,10 +1192,17 @@ fn tap_town(length: f32) -> (SimCore, usize, Vec<usize>) {
         .unwrap_or_else(|e| panic!("{farm}: {e:?}"));
     let back = back_of(&core, farm);
     (core.commit_field_polygon_internal(farm, square(-100.0, back, 200.0))).expect("a field");
+    let mut manifest = core.allocator.registry.get(HOUSE_LEFT).unwrap().manifest.clone();
+    crate::nodes::sim::core::street_scene::make_explicit(&mut manifest);
+    core.allocator.registry.register("kuopio-test", manifest, String::new());
     let mut houses = Vec::new();
     let mut x = -half + 15.0;
     while x <= half - 15.0 {
-        houses.push(spawn_on_lot(&mut core, HOUSE_LEFT, x, -15.0).expect("a house on a lot"));
+        let at = Vector2::new(x, -15.0);
+        houses.push(
+            crate::nodes::sim::core::street_scene::place_explicit(&mut core, HOUSE_LEFT, at)
+                .expect("an explicit house"),
+        );
         x += 25.0;
     }
     core.adopt_pending_cell_lots();
