@@ -26917,3 +26917,16 @@ planner entries left without a caller went with them. No production code changed
 store test files (reservations, parcel store) and the inline tests of the production files
 stay. Checks: the debug suite 4253 run, 4253 passed, 370 skipped (before: 4394 run, 382
 skipped); clippy 9 library and 16 library-test warnings, unchanged.
+
+**As built: round p12-P1-LO2 (2026-12-15).** Tests only (`PARCEL-12`, P1): the five tests round
+p12-P1-LO stopped on. **Ported, 3:** the curb tests of the road pockets' buildings grow on
+parcels (Street strokes); the curb helper reads the land's front from the book (the built
+parcel's street edge, `frontage_of`) and holds the front gaps within the 1 mm lattice
+([3.3](#33-the-lattice-and-the-curb-as-sampled)) plus the file's 1e-4 float slack (measured
+0.0009994507 m; was exactly 0). **Stopped, 2:** the scarce labour test on parcels (the cells'
+test kept): 3 industrial streets give 24 parcels (96 jobs), 4 give 32 (128), 40 prospective
+workers each, but 142 and 169 workers supplied over the run; each street adds 32 jobs and
+about 27 workers, and the 2,048 m world holds no fifth street at the 160 m step.
+`benchmark_active_construction_queue` (kept): queueing reads the land behind a free key
+(`free_land_available`, a book lookup), so a synthetic key is skipped as stale.
+Values: `$ARTIFACTS/p12-p1-lo2`.
