@@ -52,8 +52,6 @@ pub(crate) use placement::ScanCounts;
 pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 #[cfg(test)]
 pub(crate) use parcel_land::PAINT_READS;
-#[cfg(test)]
-pub(crate) use lifecycle::DemandBuildingActionExecution;
 pub(crate) use lifecycle::{
     BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
 };

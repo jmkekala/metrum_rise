@@ -4,11 +4,7 @@
 
 use super::super::supply::ProjectSupply;
 use super::*;
-#[cfg(test)]
-use crate::simulation::buildings::allocator::DemandBuildingActionExecution;
 use crate::simulation::core::handles::Handle;
-#[cfg(test)]
-use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandLevelChangeAction};
 use crate::simulation::economy::households::output_area_scale_for_building;
 use crate::simulation::terrain::TerrainSystem;
@@ -332,98 +328,11 @@ impl DemandSystem {
         Ok(building_idx)
     }
 
-    /// Test driver: applies `plan`'s level changes and despawns at once, as the actions slot
-    /// did before the `level changes` and `building removals` queues (`SIM-02-J`). Business
-    /// level changes are proved in the planning slot's construction epoch
-    /// ([`Self::open_construction_epoch`]), which every level change shares and which closes
-    /// before the despawns. Failed placement consumes no claims. A business level change
-    /// without an open epoch is rejected.
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn execute_building_actions(
-        &mut self,
-        plan: &DemandBuildingActionPlan,
-        allocator: &mut BuildingAllocator,
-        zoning: &mut ZoningSystem,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury: &mut f64,
-        graph: &RegionGraph,
-        network: &TransitNetwork,
-        terrain: &TerrainSystem,
-        now: u64,
-        policy: &CityFiscalPolicy,
-    ) -> DemandBuildingActionExecution {
-        let catalog = Arc::clone(&self.runtime_catalog);
-        let tuning = Arc::clone(&self.runtime_tuning);
-        debug_assert!(
-            self.construction_execution.open
-                || [&plan.commercial, &plan.industrial]
-                    .iter()
-                    .all(|plan| plan.downgrades.is_empty() && plan.upgrades.is_empty()),
-            "business level changes are proved in the planning slot's construction epoch"
-        );
-        let mut guard = LevelChangeGuard {
-            demand: self,
-            graph,
-            network,
-            policy,
-            // The direct execution reads no book (`docs/parcels.md` 21.12).
-            parcels: None,
-            minute: (now % 1440) as u16,
-        };
-        allocator.execute_demand_building_actions(
-            plan, zoning, agents, households, logistics, treasury, graph, network, terrain,
-            &catalog, &tuning, &mut guard,
-        )
-    }
-
-    /// Test driver of a planning slot's immediate actions on the census `households`
-    /// publishes: counts the workforce, opens the construction epoch and runs `plan` in it, as
-    /// the hour's first slot does after its permits (`SIM-02-I`).
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn execute_building_actions_for_test(
-        &mut self,
-        plan: &DemandBuildingActionPlan,
-        allocator: &mut BuildingAllocator,
-        zoning: &mut ZoningSystem,
-        agents: &mut AgentSystem,
-        households: &mut HouseholdSystem,
-        logistics: &mut ShipmentSystem,
-        treasury: &mut f64,
-        graph: &RegionGraph,
-        network: &TransitNetwork,
-        terrain: &TerrainSystem,
-        now: u64,
-        policy: &CityFiscalPolicy,
-    ) -> DemandBuildingActionExecution {
-        self.workforce_view.count_live(
-            allocator,
-            households,
-            &self.runtime_catalog,
-            &self.runtime_tuning,
-            policy.income_tax_rate,
-        );
-        // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
-        self.lend_construction_epoch(
-            allocator, households, zoning, None, graph, network, logistics, policy, *treasury,
-            now,
-        );
-        let execution = self.execute_building_actions(
-            plan, allocator, zoning, agents, households, logistics, treasury, graph, network,
-            terrain, now, policy,
-        );
-        self.close_construction_epoch(households, allocator, graph);
-        execution
-    }
-
-    /// The book form of [`Self::execute_building_actions_for_test`] (`PARCEL-12`, round
-    /// p12-P1-2c): `plan`'s level changes as `SimCore` runs them on parcels, with the book
-    /// `parcels` where the game passes it. The workforce is counted and the construction epoch
-    /// lent as the cell form does; [`Self::queue_level_changes`] proves and queues the changes
-    /// in it and the epoch closes, as the hour's first slot runs them. Then the whole
+    /// Test driver (`PARCEL-12`, round p12-P1-2c; the cells' form went in round p12-P1-LO):
+    /// `plan`'s level changes as `SimCore` runs them on parcels, with the book `parcels` where
+    /// the game passes it. The workforce is counted and the construction epoch lent;
+    /// [`Self::queue_level_changes`] proves and queues the changes in it and the epoch closes,
+    /// as the hour's first slot runs them. Then the whole
     /// `level changes` queue is served at once, oldest first, as
     /// `SimCore::serve_level_change_queue` serves it a change a minute:
     /// [`Self::check_level_change_permit`], `BuildingAllocator::apply_level_change_action`, and

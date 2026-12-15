@@ -533,7 +533,16 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
     };
     use crate::simulation::economy::operation::InputRequirement;
     use crate::simulation::network::TransitNetwork;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    // A factory's plot takes its places from its profile in the shipped catalog (round
+    // p12-P1-2c): the replacement recipe goes by a shipped processor's id, whose shipped recipe
+    // stays in this test's catalog under another id. Its shipped places (4) are fewer than the
+    // old factory's (10), so the target's layout stands in the old factory's plot.
+    const REPLACEMENT: &str = "machinery_factory_basic";
+    let authored = include_str!("../../../../../../economy/profiles.toml").replace(
+        &format!("id = \"{REPLACEMENT}\""),
+        &format!("id = \"{REPLACEMENT}_shipped\""),
+    );
+    let authored = authored.as_str();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -589,7 +598,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         let changed_recipe = output.is_some();
         let household_output = output == Some("household_supplies");
         let mut recipe = authored[start..end]
-            .replace("food_processor_basic", "replacement_food")
+            .replace("food_processor_basic", REPLACEMENT)
             .replace(
                 "unit_price_currency = 12.0",
                 &format!("unit_price_currency = {price:.1}"),
@@ -635,7 +644,17 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         let mut network = TransitNetwork::new();
         network.lane_system.rebuild(&mut graph);
         network.rebuild_cch_and_check(&graph);
-        let mut zoning = two_lots(&graph, ZoneType::Industrial);
+        // The factory's land: the street's -Z side industrial (one parcel); the queued grocery's,
+        // the +Z side by a commercial Street stroke (round p12-P1-LO).
+        let (mut zoning, mut parcels) = parcel_run(&graph, ZoneType::Industrial);
+        if queued {
+            zone_stretch_in(
+                &mut parcels,
+                [0, 20_000],
+                [50_000, 20_000],
+                ZoneType::Commercial,
+            );
+        }
         let terrain = TerrainSystem::new(4, 4);
         let mut surface = RoadbedSystem::new(512.0);
         surface.compile_dirty(&graph);
@@ -654,17 +673,17 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             ZoneType::Industrial,
             Some("joint_food"),
             2,
-            Some("replacement_food"),
+            Some(REPLACEMENT),
         );
         let action = DemandSpawnAction {
-            parcel_id: LandId::from(zoning.parcels()[0].id()),
+            parcel_id: free_land(&parcels, ZoneType::Industrial)[0],
             asset_id: old,
         };
         let placed = allocator.execute_single_demand_spawn_action(
             ZoneType::Industrial,
             &action,
             None,
-            None,
+            Some(&mut parcels),
             &mut zoning,
             &graph,
             &network.lane_system,
@@ -695,7 +714,9 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             }
             let mut site = building(zone, 0.0, 0, workers, asset);
             site.center_x = 35.0 + index as f32 * 5.0;
-            site.center_y = if index == 1 { -20.0 } else { 20.0 };
+            // across the street from the factory: its plot on the -Z parcel covers x 40 m
+            // (round p12-P1-LO; on the cells' lot 0 the grocery stood at -20 m beside it)
+            site.center_y = 20.0;
             site.frontage_t = site.center_x / 50.0;
             site.operating_budget = 100_000.0;
             if index == 1 {
@@ -740,7 +761,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if extra_buyer {
             let mut buyer = allocator.buildings[1].clone();
             buyer.center_x = 15.0;
-            buyer.center_y = -25.0;
+            buyer.center_y = 25.0;
             buyer.frontage_t = 0.3;
             allocator.buildings.push(buyer);
         }
@@ -798,21 +819,18 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         let mut demand = DemandSystem::new();
         demand.runtime_catalog = std::sync::Arc::new(catalog.clone());
         demand.runtime_tuning = std::sync::Arc::new(tuning.clone());
+        // The queued grocery's land: the first free commercial parcel (`LandId::NONE` where none
+        // is zoned; only the queued variant reads it).
         let queued_action = DemandSpawnAction {
-            parcel_id: LandId::from(zoning.parcels()[1].id()),
+            parcel_id: (free_land(&parcels, ZoneType::Commercial).first().copied())
+                .unwrap_or(LandId::NONE),
             asset_id: shop_asset,
         };
-        let buyer = if queued {
-            let parcel = zoning.parcels()[1].id();
-            let zone = zoning
-                .profiles
-                .default_runtime_id_for_zone_type(ZoneType::Commercial)
-                .unwrap();
-            zoning.parcels.set_zone_profile_runtime_id(parcel, zone);
+        if queued {
             demand.set_queued_construction_with_entrances(
                 &allocator,
                 &zoning,
-                None,
+                Some(&parcels),
                 420,
                 [(0, 421, ZoneType::Commercial, &queued_action)],
                 |action| {
@@ -820,17 +838,14 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                         action.parcel_id,
                         &action.asset_id,
                         &zoning,
-                        None,
+                        Some(&parcels),
                         &graph,
                         &network.lane_system,
                     )
                 },
             );
             assert!(demand.queued_construction[0].entrance.is_some());
-            allocator.buildings.len() + zoning.parcels.storage_index(parcel).unwrap()
-        } else {
-            1
-        };
+        }
         let mut projected = RecurringSupply::default();
         projected.copy_reservations_from(&funding.input_supply, &allocator, &catalog, &graph);
         let mut reservations = ProjectReservations::default();
@@ -842,7 +857,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut reservations,
                 &allocator,
                 &zoning,
-                None,
+                Some(&parcels),
                 &network,
                 &graph,
                 &mut logistics,
@@ -901,6 +916,12 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 "outside buyers cannot fund the abandoned supplier"
             );
         }
+        // The queued grocery's owner row, as the epoch numbers free land of the parcel system.
+        let buyer = if queued {
+            (reservations.project_owner_for_test(queued_action.parcel_id, &zoning)).unwrap()
+        } else {
+            1
+        };
         let before = reservations.business.financing(buyer);
         let original = reservations.business.sales(0, food, 200.0);
         let outside = reservations.operations[buyer].unwrap().prices.carrier_quote;
@@ -981,7 +1002,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 .customers
                 .assert_same_accounts_for_test(&customers_before);
         };
-        let profile = catalog.profile_for_id("replacement_food").unwrap();
+        let profile = catalog.profile_for_id(REPLACEMENT).unwrap();
         let market = OutputAbsorptionContext::empty(catalog.resource_count());
         let mut accepted_finance = None;
         for attempt in 0..5 {
@@ -1002,7 +1023,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut reservations,
                 &allocator,
                 &zoning,
-                None,
+                Some(&parcels),
                 &network,
                 &graph,
                 &mut logistics,
@@ -1012,7 +1033,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 420,
                 policy.household_vat_rate,
             );
-            let carrier = supply.begin_replacement(0, action.parcel_id, &target);
+            let carrier = supply.begin_replacement(0, allocator.buildings[0].parcel_id, &target);
             let prices = supply.prices(&catalog, ZoneType::Industrial, 2, &policy, carrier);
             if changed_inputs {
                 let costs = crate::simulation::economy::operation::OperatingCosts::for_plan(
@@ -1114,7 +1135,6 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         let mut households = HouseholdSystem::new();
         households.households.push(family);
         households.job_funding = funding;
-        let mut agents = crate::simulation::economy::agents::AgentSystem::new();
         let mut plan = crate::simulation::economy::demand::DemandBuildingActionPlan::default();
         plan.industrial.upgrades.push(
             crate::simulation::economy::demand::DemandLevelChangeAction {
@@ -1141,17 +1161,19 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 lane.frontage_delay_penalty_s = delay;
             }
             network.frontage_delay_revision += 1;
-            demand.execute_building_actions_for_test(
+            demand.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut allocator,
-                &mut zoning,
-                &mut agents,
+                &zoning,
                 &mut households,
                 &mut logistics,
-                &mut 0.0,
-                &graph,
-                &network,
-                if delay > 0.0 { &terrain } else { &blocked },
+                0.0,
+                (
+                    &graph,
+                    &network,
+                    if delay > 0.0 { &terrain } else { &blocked },
+                ),
+                &parcels,
                 420,
                 &policy,
             );
@@ -1169,33 +1191,29 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             );
         }
         for _ in 0..3 {
-            demand.execute_building_actions_for_test(
+            demand.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut allocator,
-                &mut zoning,
-                &mut agents,
+                &zoning,
                 &mut households,
                 &mut logistics,
-                &mut 0.0,
-                &graph,
-                &network,
-                &blocked,
+                0.0,
+                (&graph, &network, &blocked),
+                &parcels,
                 420,
                 &policy,
             );
             assert_eq!(allocator.buildings[0].asset_id, action.asset_id);
         }
-        demand.execute_building_actions_for_test(
+        demand.execute_level_changes_on_book_for_test(
             &plan,
             &mut allocator,
-            &mut zoning,
-            &mut agents,
+            &zoning,
             &mut households,
             &mut logistics,
-            &mut 0.0,
-            &graph,
-            &network,
-            &terrain,
+            0.0,
+            (&graph, &network, &terrain),
+            &parcels,
             420,
             &policy,
         );
@@ -1230,7 +1248,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &allocator,
                 &mut households,
                 &zoning,
-                None,
+                Some(&parcels),
                 &graph,
                 &network,
                 &mut logistics,
@@ -1247,7 +1265,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 ZoneType::Commercial,
                 &queued_action,
                 None,
-                None,
+                Some(&mut parcels),
                 &mut zoning,
                 &graph,
                 &network.lane_system,
@@ -3223,12 +3241,6 @@ fn housing_selection_uses_actual_capacity_and_leaves_other_offers_for_workplaces
             );
         }
     }
-}
-
-fn two_lots(graph: &RegionGraph, zone: ZoneType) -> ZoningSystem {
-    let zoning = zoning_run(graph, zone);
-    assert_eq!(zoning.parcels().len(), 2);
-    zoning
 }
 
 // `two_lots` on parcels (round p12-P1-2): `parcel_run`'s two free parcels; industry, which

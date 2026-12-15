@@ -3683,9 +3683,14 @@ mod tests {
     #[test]
     fn set_no_building_spawn_preserves_unrelated_rezone_grace() {
         use crate::assets::AssetManifest;
+        use crate::nodes::sim::core::street_scene::built_house_at;
+        use crate::simulation::parcels::book::tests::rezone_built;
+        use crate::simulation::parcels::frontage::LineValue;
+        use crate::simulation::parcels::land_use::LandUse;
+        use godot::prelude::Vector2;
 
         let mut core = test_core();
-        let manifest: AssetManifest = serde_json::from_value(serde_json::json!({
+        let mut manifest: AssetManifest = serde_json::from_value(serde_json::json!({
             "asset_id": "house", "display_name": "House",
             "building": {
                 "placement_mode": "zoned_private", "zone_type": "residential", "density": "low",
@@ -3696,63 +3701,68 @@ mod tests {
             "anchors": [{"type": "entrance", "name": "main", "position": [0.0, 0.0, 0.5], "forward": [0.0, 0.0, 1.0]}]
         })).unwrap();
         manifest.validate().unwrap();
+        // a 6 m x 8 m structure box behind its door, without which no recipe makes its plot
+        // (`PARCEL-12` rounds p12-P1-2 and p12-P1-3)
+        manifest.mesh_parts[0].imported_bounds = Some([[-3.0, 0.0, -7.5], [3.0, 6.0, 0.5]]);
         core.allocator
             .registry
             .register("test", manifest, String::new());
-        let mut parcel_ids = Vec::new();
-        for (idx, (z, zone)) in [(0.0, ZoneType::Residential), (200.0, ZoneType::Commercial)]
-            .into_iter()
-            .enumerate()
-        {
+        // A house on a built parcel by each of two roads (`PARCEL-12` round p12-P1-LO): one
+        // station's Street stroke and the house on its free parcel.
+        let mut edges = Vec::new();
+        for z in [0.0, 200.0] {
             let start = core
                 .region_graph
                 .add_node(Vector3::new(-60.0, 0.0, z), NodeType::Junction);
             let end = core
                 .region_graph
                 .add_node(Vector3::new(60.0, 0.0, z), NodeType::Junction);
-            let edge = add_test_road_edge(&mut core.region_graph, start, end);
-            let profile = core
-                .zoning
-                .profiles
-                .default_runtime_id_for_zone_type(zone)
-                .unwrap();
-            let id = core
-                .zoning
-                .place_or_rezone_default_parcel_at(0.0, z - 20.0, profile, &core.region_graph)
-                .unwrap();
-            let parcel = core.zoning.parcel_by_raw_id(id.raw()).unwrap();
-            let center = parcel.front_center() + parcel.normal() * (core.config.zone_cell_m * 0.5);
-            let mut building = test_building("test:house", center.x, 0.0);
-            building.center_y = center.y;
-            building.width_cells = 1;
-            building.depth_cells = 1;
-            building.edge_idx = edge;
-            building.parcel_id = LandId::from(id);
-            building.zone_profile_runtime_id = profile;
-            building.frontage_t = parcel.frontage_center_t();
-            building.facing_dir = -parcel.normal();
-            building.side = parcel.side();
-            building.side_offset =
-                core.region_graph.edge(edge).width * 0.5 + crate::config::SIDEWALK_WIDTH;
-            core.allocator.buildings.push(building);
-            assert!(core.zoning.occupy_parcel(id.raw(), idx));
-            parcel_ids.push(id.raw());
+            edges.push((add_test_road_edge(&mut core.region_graph, start, end), z));
         }
-        core.allocator
-            .rebuild_building_site_clients(core.config.zone_cell_m);
-        core.allocator.rebuild_zone_index();
+        // the roads laid below the road tool: lanes, roadbed and the book made from them, as
+        // a load makes it
+        core.transit_network
+            .lane_system
+            .rebuild(&mut core.region_graph);
+        core.transit_network
+            .roadbed
+            .compile_dirty(&core.region_graph);
+        core.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
+            crate::simulation::parcels::blocks::WorldFrame::of_world(&core.config),
+            &core.region_graph,
+            &core.transit_network.roadbed,
+        );
+        let mut built_ids = Vec::new();
+        for (edge, z) in edges {
+            let (_, id) = built_house_at(&mut core, "test:house", edge, Vector2::new(0.0, z - 20.0));
+            built_ids.push(id);
+        }
+        // The second house on another use's land: its parcel painted for shops, which starts its
+        // grace at its daily phase (19.24, `a_repaint_under_a_building_starts_the_grace_of_a_lot`).
+        assert!(rezone_built(&mut core, built_ids[1], LineValue::Land(LandUse::CommercialLow)) > 0);
+        assert!(!core.allocator.compatibility_expired(
+            1,
+            1,
+            &core.zoning,
+            &core.region_graph,
+            Some(&core.parcels)
+        ));
+        let building = &core.allocator.buildings[1];
+        assert_eq!(
+            (building.pending_redevelopment, building.rezone_grace_days_remaining),
+            (true, 3)
+        );
 
         core.set_no_building_spawn_internal(0, true);
+        core.adopt_pending_cell_lots();
 
         assert!(core.region_graph.edge(0).no_building_spawn);
-        assert!(core.zoning.parcel_by_raw_id(parcel_ids[0]).is_none());
+        assert!(core.parcels.built().get(built_ids[0]).is_none());
         assert_eq!(core.allocator.buildings.len(), 1);
-        assert_eq!(core.allocator.buildings[0].parcel_id, LandId::from_raw(parcel_ids[1]));
+        assert_eq!(core.allocator.buildings[0].parcel_id, LandId::built(built_ids[1]));
         assert_eq!(
-            core.zoning
-                .parcel_by_raw_id(parcel_ids[1])
-                .unwrap()
-                .occupied_building(),
+            (core.allocator.parcel_buildings.get(&built_ids[1]))
+                .and_then(|&handle| core.allocator.building_handles.resolve(handle)),
             Some(0)
         );
         for _ in 0..3 {
@@ -3773,6 +3783,15 @@ mod tests {
             &mut core.transit_network,
             &mut core.region_graph,
         );
+        // A day of grace passes at the building's daily phase, which reads the book (the
+        // editing paths' maintenance holds none and leaves the grace as it stands).
+        assert!(!core.allocator.compatibility_expired(
+            0,
+            1,
+            &core.zoning,
+            &core.region_graph,
+            Some(&core.parcels)
+        ));
         assert_eq!(core.allocator.buildings[0].rezone_grace_days_remaining, 2);
     }
 

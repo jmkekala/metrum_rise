@@ -594,8 +594,8 @@ fn a_lane_edit_survives_a_save_file() {
 // A one-household house on a built parcel fronting `edge` at `(x, z)` (`PARCEL-12` round
 // p12-P1-5): one station's Street stroke of the low residential land use on the side holding the
 // point and the house on the free parcel holding it, built, with sites and entrances current
-// (`street_scene::built_house_at`). Returns the building's index and its built parcel's id. The
-// cell lot's body is `house_fronting_on_cell_lot` (round Z1 deletes it).
+// (`street_scene::built_house_at`). Returns the building's index and its built parcel's id. Its
+// cell lot's body went with its last test (round p12-P1-LO).
 pub(super) fn house_fronting(
     core: &mut SimCore,
     edge: usize,
@@ -630,54 +630,6 @@ fn register_one_household_house(core: &mut SimCore, name: &str, boxed: bool) -> 
         core.allocator.registry.register("test", manifest, String::new());
     }
     id
-}
-
-// The cell lot's `house_fronting` (before round p12-P1-5): a one-cell house on a default
-// residential lot fronting `edge` near `(x, z)`, with the zone index, sites and entrance cache
-// current, as the `editing` tests build one. Returns the building's index and its lot's id.
-pub(super) fn house_fronting_on_cell_lot(
-    core: &mut SimCore,
-    edge: usize,
-    (x, z): (f32, f32),
-) -> (usize, u64) {
-    register_one_household_house(core, "house", false);
-    let profile = core
-        .zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    let id = core
-        .zoning
-        .place_or_rezone_default_parcel_at(x, z, profile, &core.region_graph)
-        .unwrap();
-    let parcel = core.zoning.parcel_by_raw_id(id.raw()).unwrap();
-    assert_eq!(parcel.edge_idx(), edge, "the parcel fronts the intended road");
-    let center = parcel.front_center() + parcel.normal() * (core.config.zone_cell_m * 0.5);
-    let mut building = crate::simulation::buildings::allocator::indexed_test_building(
-        "test:house".to_owned(),
-        ZoneType::Residential,
-        0,
-    );
-    building.center_x = center.x;
-    building.center_y = center.y;
-    building.width_cells = 1;
-    building.depth_cells = 1;
-    building.edge_idx = edge;
-    building.parcel_id = LandId::from(id);
-    building.zone_profile_runtime_id = profile;
-    building.frontage_t = parcel.frontage_center_t();
-    building.facing_dir = -parcel.normal();
-    building.side = parcel.side();
-    building.side_offset = core.region_graph.edge(edge).width * 0.5 + crate::config::SIDEWALK_WIDTH;
-    let index = core.allocator.buildings.len();
-    core.allocator.buildings.push(building);
-    assert!(core.zoning.occupy_parcel(id.raw(), index));
-    core.allocator
-        .rebuild_building_site_clients(core.config.zone_cell_m);
-    core.allocator.rebuild_zone_index();
-    core.allocator
-        .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
-    (index, id.raw())
 }
 
 // The side road's lanes of `kind`.
@@ -906,14 +858,24 @@ fn a_sidewalk_under_a_door_is_refused_and_one_without_is_free() {
 // would take the sidewalk back is refused while the door stands, and goes through after it.
 #[test]
 fn undo_keeps_a_sidewalk_a_door_has_come_to() {
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_parcel};
     let (mut core, _, side, _) = t_junction_with_side(test_core(), 1, 1);
-    let (probe, _) = house_fronting_on_cell_lot(&mut core, side, (12.0, 60.0));
+    // In play's order (`PARCEL-12` round p12-P1-LO; `PARCEL-58`): the Street stroke first (the
+    // probe's), then the sidewalk edits, then the house on the free parcel through the
+    // allocator, which writes no undo record. The sidewalk edit is the newest record.
+    let (probe, _) = house_fronting(&mut core, side, (12.0, 60.0));
+    let asset = core.allocator.buildings[probe].asset_id.clone();
     let (door, other) = door_side_and_other(&core, probe);
     assert!(core.bulldoze_building(probe));
     core.run_building_allocator_maintenance_internal();
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::new(50, other, true)), "");
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::DEFAULT), "");
-    let (house, _) = house_fronting_on_cell_lot(&mut core, side, (12.0, 72.0));
+    // the frame's publication of the edits, as play has it before growth places
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let key = free_parcel_at(&mut core, Vector2::new(12.0, 60.0)).expect("the stroke's free parcel");
+    let house = place_on_free_parcel(&mut core, &asset, key).expect("the house on its parcel");
+    assert_eq!(door_side_and_other(&core, house).0, door, "the house's door is on the probe's side");
     let depth = core.undo_stack.len();
     assert!(!core.undo_action_internal(), "the door keeps its sidewalk");
     assert_eq!(core.undo_stack.len(), depth, "the record stays");
