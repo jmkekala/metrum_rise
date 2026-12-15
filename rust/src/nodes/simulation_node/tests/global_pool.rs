@@ -422,7 +422,6 @@ fn running_the_node_threads(e: &mut Entries, core: SimCore) {
     let query = Arc::new(RoadToolShared::new(
         road_tool_snapshot_from_core(&core).unwrap(),
     ));
-    let generation = core.terrain_payload_global_generation;
     let snapshot = Arc::new(RwLock::new(RenderSnapshot::default()));
     let core = Arc::new(Mutex::new(core));
     let (commands, command_rx) = std::sync::mpsc::channel();
@@ -445,7 +444,6 @@ fn running_the_node_threads(e: &mut Entries, core: SimCore) {
         Vector3::new(-300.0, 0.0, 150.0),
         Vector3::new(-300.0, 0.0, 400.0),
     ];
-    let (cell_done, cell_done_rx) = std::sync::mpsc::sync_channel(1);
     let (road_done, road_done_rx) = std::sync::mpsc::sync_channel::<RoadCommitAck>(1);
     for command in [
         SimCommand::SetSpeed(32.0),
@@ -453,12 +451,6 @@ fn running_the_node_threads(e: &mut Entries, core: SimCore) {
             bounds: (-1_000.0, 1_000.0, -1_000.0, 1_000.0),
             camera: Some(Vector2::ZERO),
             eye: None,
-        },
-        SimCommand::SetCellOverlayVisible(true),
-        SimCommand::PrepareCellChunk {
-            chunk: (0, 0),
-            world_generation: generation,
-            completion: cell_done,
         },
         SimCommand::AddRoad {
             points,
@@ -481,7 +473,6 @@ fn running_the_node_threads(e: &mut Entries, core: SimCore) {
         commands.send(command).unwrap();
     }
     e.run("simulation thread commands", || {
-        cell_done_rx.recv_timeout(WAIT).unwrap();
         let road = road_done_rx.recv_timeout(WAIT).unwrap();
         assert!(road.committed, "{}: {}", road.reason, road.detail);
     });

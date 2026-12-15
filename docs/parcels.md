@@ -26953,6 +26953,28 @@ about 27 workers, and the 2,048 m world holds no fifth street at the 160 m step.
 (`free_land_available`, a book lookup), so a synthetic key is skipped as stale.
 Values: `$ARTIFACTS/p12-p1-lo2`.
 
+**As built: round Z1a (2026-12-15).** Production and test code (`PARCEL-12`). The 23 bridge
+functions of the old zoning tools are gone (6 of `cell_zoning_api.rs`, 17 of `zoning_api.rs`),
+with 3 whole files (`variant_export/zoning.rs`, `simulation_node/tests/zoning.rs`, the zoning mask),
+the cell overlay's request path (two sim-thread commands and their arms, the bridge's chunk job)
+and the Godot junction test's rectangle-tool checks: 2,176 lines out, 23 in, 15 tests (13 run, 2
+ignored). Against the plan's table, `zoning/system/preview.rs` and its road fill, the `road_edge_at`
+chain and four items of `nodes/sim/zoning.rs` stay: street scenes, the cells' fixtures and the cell
+overlay's frame path still read them (layers Z1f to Z1h). Beyond the table the chase took
+`graded_surface_corners` and the cell store's `chunk_state` (with 6 Delete tests); made test-only
+(`#[cfg(test)]`, go with their tests in Z1d/Z1h): `zoning_site_feasibility` and its cache arm,
+`parcel_geometry_overlaps_explicit_site`, `NEIGHBOUR_TOUCH_M`, `prepare_requested_cell_chunk`.
+Checks: debug suite 4240 run, 4240 passed, 368 skipped (before 4253, 370); clippy 9 and 16, unchanged.
+
+**As built: round Z1c (2026-12-15).** Test code only (`PARCEL-12`). The tests of roads over
+cells and lots are gone: 104 tests (none ignored) from 14 files in `road_over_zoning`, 6
+files whole (`batch_preview`, `corner_lots/freight_gates`, `dissolve`, `plots`, `relay`,
+`released`), and the helpers they left unused: 6,366 lines in all. Five `#[cfg(test)]`-only
+items elsewhere went with them. The 18 tests that stay (9 `Port` or `Split`, 6 unlisted, 3
+ignored fixture recorders) are untouched. No production code changed. Checks: the debug suite
+4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
+library-test warnings, unchanged.
+
 **As built: round p12-P1-LO3 (2026-12-15).** Tests only (`PARCEL-12`, P1): the scarce labour
 test runs on parcels. Its premise (scarce labour) is set by the town's residential land, as the
 cells' test set it by its land: the town keeps the mine town's homes (the low strokes of the

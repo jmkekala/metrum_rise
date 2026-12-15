@@ -25,8 +25,6 @@ use std::time::Instant;
 
 mod preview;
 
-#[cfg(test)]
-pub(crate) use preview::{BATCH_MAX_LENGTH_M, BATCH_MAX_STROKES};
 pub(crate) use preview::{
     BATCH_TOO_LARGE_REASON, BatchPreview, BatchPreviewProducts, BatchVerdict, polyline_length_m,
 };
@@ -180,17 +178,6 @@ impl SimCore {
         edit_metrics: RoadEditMetrics,
     ) -> RoadBatchOutcome {
         self.commit_road_batch_with(request, road_total, edit_metrics, true)
-    }
-
-    /// [`Self::commit_road_batch`] with every stroke's core planning and compiling afresh
-    /// instead of installing its dry run's products: the reference the reuse must equal
-    /// bitwise (`ROAD-112` round F2).
-    #[cfg(test)]
-    pub(crate) fn commit_road_batch_without_reuse(
-        &mut self,
-        request: RoadBatchRequest,
-    ) -> RoadBatchOutcome {
-        self.commit_road_batch_with(request, Instant::now(), Default::default(), false)
     }
 
     // `reuse`: the cores install their dry run's plan, pieces and plotted verdict while the
