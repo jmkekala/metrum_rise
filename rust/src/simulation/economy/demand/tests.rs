@@ -467,6 +467,31 @@ fn graph_with_connected_border() -> RegionGraph {
     graph
 }
 
+// `graph_with_connected_border` with a second 50 m street parallel to the first,
+// `spacing_m` along +z, joined to the first's junction end by a street of that length (round
+// p12-P1-2c): the same street, as straight runs between new junctions. The join changes the
+// first street's sides at that end (a commercial stroke on either side cuts one parcel, not two).
+fn graph_with_second_street(spacing_m: f32) -> RegionGraph {
+    let mut graph = graph_with_connected_border();
+    let street = graph.edge(0).clone();
+    let junction = street.end_node;
+    let corner = graph.add_node(Vector3::new(50.0, 0.0, spacing_m), NodeType::Junction);
+    let end = graph.add_node(Vector3::new(0.0, 0.0, spacing_m), NodeType::Junction);
+    for (start_node, end_node, length) in [(junction, corner, spacing_m), (corner, end, 50.0)] {
+        let line = vec![graph.node(start_node).pos, graph.node(end_node).pos];
+        graph.add_edge(Edge {
+            start_node,
+            end_node,
+            base_cost: length,
+            physical_length: length,
+            geometry: line.clone(),
+            physical_geometry: line,
+            ..street.clone()
+        });
+    }
+    graph
+}
+
 // Runs the employment census on `graph` and copies its funded jobs and activity onto the
 // buildings, as the hour's publication does before planning reads them (`SIM-02-I`).
 fn publish_census(
@@ -636,10 +661,6 @@ fn set_queued_on<'a>(
         (queued.into_iter().enumerate()).map(|(id, (due, zone, action))| (id as u64, due, zone, action)),
         |_| None,
     );
-}
-
-fn residential_zoning_run(graph: &RegionGraph) -> ZoningSystem {
-    zoning_run(graph, ZoneType::Residential)
 }
 
 fn vacant_admission_snapshot() -> DailyDemandSnapshot {
@@ -1392,44 +1413,28 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     register_test_asset(&mut allocator, "queued_homes", ZoneType::Residential);
     let factory = register_test_asset(&mut allocator, "queued_factory", ZoneType::Industrial);
     let mut households = HouseholdSystem::new();
-    let mut graph = graph_with_connected_border();
+    // The houses take both sides of the first street; the factory the far side of a second
+    // street 150 m away, more than two aprons (2 x 60.5 m), so the blocks never meet.
+    let mut graph = graph_with_second_street(150.0);
     let mut network = crate::simulation::network::TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let mut zoning = residential_zoning_run(&graph);
-    let industrial_profile = zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Industrial)
-        .unwrap();
-    zoning
-        .place_parcel_run_at(
-            10.0,
-            20.0,
-            40.0,
-            20.0,
-            industrial_profile,
-            20.0,
-            30.0,
-            0.0,
-            &graph,
-        )
-        .unwrap();
+    let (zoning, mut book) = parcel_run_both_sides(&graph, ZoneType::Residential);
+    zone_stretch_in(
+        &mut book,
+        [0, 170_000],
+        [50_000, 170_000],
+        ZoneType::Industrial,
+    );
     let action = DemandSpawnAction {
-        parcel_id: zoning
-            .parcels
-            .parcels()
-            .iter()
-            .find(|parcel| parcel.zone_profile_runtime_id() == industrial_profile)
-            .unwrap()
-            .id()
-            .into(),
+        parcel_id: free_land(&book, ZoneType::Industrial)[0],
         asset_id: factory,
     };
     let mut demand = DemandSystem::new();
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
-        None,
+        Some(&book),
         0,
         [
             (0, 61, ZoneType::Industrial, &action),
@@ -1440,7 +1445,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
-                None,
+                Some(&book),
                 &graph,
                 &network.lane_system,
             )
@@ -1453,7 +1458,13 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     );
     // Started at 01:01, twelve hours of construction complete at 13:01: ready by 14:00.
     assert_eq!(demand.queued_construction[0].completion_hour, 14);
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+    run_hourly_pass_on(
+        &mut demand,
+        &allocator,
+        &mut households,
+        (&graph, &zoning, &book),
+        100_000.0,
+    );
     let slots: u32 = demand
         .building_actions
         .residential
@@ -1474,7 +1485,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     demand.set_queued_construction_with_entrances(
         &allocator,
         &zoning,
-        None,
+        Some(&book),
         0,
         [(0, 61, ZoneType::Industrial, &action)]
             .into_iter()
@@ -1491,13 +1502,19 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
                 action.parcel_id,
                 &action.asset_id,
                 &zoning,
-                None,
+                Some(&book),
                 &graph,
                 &network.lane_system,
             )
         },
     );
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+    run_hourly_pass_on(
+        &mut demand,
+        &allocator,
+        &mut households,
+        (&graph, &zoning, &book),
+        100_000.0,
+    );
     assert!(demand.building_actions.residential.spawns.is_empty());
 }
 

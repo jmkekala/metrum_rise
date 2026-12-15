@@ -1309,15 +1309,30 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
     // Imported feed balances B's exports. Neither full recipe can finance imported cycle
     // inputs; the accepted live book must prove the two local purchases together.
     let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 10\nimport_unit_price_currency = 0.01\n";
+    // A factory's plot takes its places from its profile in the shipped catalog (round
+    // p12-P1-2c): the cycle's three recipes go by shipped profiles' ids, and those shipped
+    // recipes stay in this test's catalog under other ids. Old and target have equal shipped
+    // places, so the target's layout stands in the old factory's plot.
+    const CYCLE_IDS: [(&str, &str); 3] = [
+        ("cycle_a_target", "wastewater_treatment_basic"),
+        ("cycle_a", "water_plant_basic"),
+        ("cycle_b", "machinery_factory_basic"),
+    ];
+    let shipped = |id: &str| CYCLE_IDS.iter().find(|(name, _)| *name == id).unwrap().1;
+    let kept = CYCLE_IDS.iter().fold(authored.to_owned(), |text, (_, id)| {
+        text.replace(&format!("id = \"{id}\""), &format!("id = \"{id}_shipped\""))
+    });
     for reverse in [false, true] {
         for (price, accepted) in [(12.5, true), (14.0, false)] {
             let target_recipe = a.replace("cycle_a", "cycle_a_target").replace(
                 "unit_price_currency = 12.0",
                 &format!("unit_price_currency = {price:.1}"),
             );
-            let catalog =
-                compile_test_catalog(&format!("{authored}\n{feed}\n{a}\n{b}\n{target_recipe}"))
-                    .unwrap();
+            let recipes = CYCLE_IDS.iter().fold(
+                format!("{feed}\n{a}\n{b}\n{target_recipe}"),
+                |text, (name, id)| text.replace(&format!("\"{name}\""), &format!("\"{id}\"")),
+            );
+            let catalog = compile_test_catalog(&format!("{kept}\n{recipes}")).unwrap();
             let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
             tuning.owa_import_price_multiplier = 10.0;
             tuning.owa_export_price_multiplier = 1.0;
@@ -1326,7 +1341,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
             let mut network = TransitNetwork::new();
             network.lane_system.rebuild(&mut graph);
             network.rebuild_cch_and_check(&graph);
-            let mut zoning = two_lots(&graph, ZoneType::Industrial);
+            let (mut zoning, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
             let terrain = TerrainSystem::new(4, 4);
             network.roadbed.compile_dirty(&graph);
             let mut allocator = BuildingAllocator::new();
@@ -1336,7 +1351,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 ZoneType::Industrial,
                 Some("cycle_family"),
                 1,
-                Some("cycle_a"),
+                Some(shipped("cycle_a")),
             );
             let target = register_family_asset_with_economy_profile(
                 &mut allocator,
@@ -1344,7 +1359,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 ZoneType::Industrial,
                 Some("cycle_family"),
                 2,
-                Some("cycle_a_target"),
+                Some(shipped("cycle_a_target")),
             );
             let other = register_family_asset_with_economy_profile(
                 &mut allocator,
@@ -1352,15 +1367,14 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 ZoneType::Industrial,
                 None,
                 1,
-                Some("cycle_b"),
+                Some(shipped("cycle_b")),
             );
             let owner = usize::from(reverse);
-            let actions: Vec<_> = zoning
-                .parcels()
-                .iter()
+            let actions: Vec<_> = free_land(&parcels, ZoneType::Industrial)
+                .into_iter()
                 .enumerate()
-                .map(|(index, parcel)| DemandSpawnAction {
-                    parcel_id: LandId::from(parcel.id()),
+                .map(|(index, parcel_id)| DemandSpawnAction {
+                    parcel_id,
                     asset_id: if index == owner {
                         old.clone()
                     } else {
@@ -1373,7 +1387,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     ZoneType::Industrial,
                     action,
                     None,
-                    None,
+                    Some(&mut parcels),
                     &mut zoning,
                     &graph,
                     &network.lane_system,
@@ -1388,6 +1402,9 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 building.worker_count = 1;
                 building.operating_budget = 1_000_000.0;
             }
+            // The fields set above change the vacancies the spawns indexed; the level change
+            // queue keeps a current index (round p12-P1-2c).
+            allocator.rebuild_zone_index();
             let mut logistics = ShipmentSystem::new();
             let mut funding = crate::simulation::economy::hiring::JobFunding::default();
             funding.refresh(
@@ -1468,7 +1485,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
             let mut borders = Vec::new();
             collect_connected_border_nodes(&graph, &mut borders);
             let market = OutputAbsorptionContext::empty(catalog.resource_count());
-            let profile = catalog.profile_for_id("cycle_a_target").unwrap();
+            let profile = catalog.profile_for_id(shipped("cycle_a_target")).unwrap();
             let target_prices = OperationPrices {
                 property_tax: crate::simulation::economy::fiscal::daily_property_tax(
                     ZoneType::Industrial,
@@ -1497,7 +1514,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 "both candidate prices must finance the replacement itself"
             );
             let buyer = 1 - owner;
-            let buyer_profile = catalog.profile_for_id("cycle_b").unwrap();
+            let buyer_profile = catalog.profile_for_id(shipped("cycle_b")).unwrap();
             let local_carrier = f32::from_bits(
                 receipts
                     .iter()
@@ -1530,7 +1547,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     &mut reservations,
                     &allocator,
                     &zoning,
-                    None,
+                    Some(&parcels),
                     &network,
                     &graph,
                     &mut logistics,
@@ -1540,7 +1557,11 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     420,
                     policy.household_vat_rate,
                 );
-                let carrier = supply.begin_replacement(owner, actions[owner].parcel_id, &target);
+                let carrier = supply.begin_replacement(
+                    owner,
+                    allocator.buildings[owner].parcel_id,
+                    &target,
+                );
                 let prices = supply.prices(&catalog, ZoneType::Industrial, 2, &policy, carrier);
                 assert_eq!(
                     replacement_market_covers_operation(
@@ -1589,7 +1610,6 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 .iter()
                 .map(|building| building.operating_budget.to_bits())
                 .collect();
-            let mut agents = crate::simulation::economy::agents::AgentSystem::new();
             // The gameplay executor proves the replacement in a construction epoch on the census
             // the town publishes; the next census sees what it placed (`SIM-02-I`).
             let census = |allocator: &BuildingAllocator, logistics: &mut ShipmentSystem| {
@@ -1632,20 +1652,18 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 )
             };
             // Persisted inputs as a save would hold them before either execution attempt.
-            let mut cold = (allocator.clone(), zoning.clone(), logistics.clone());
+            let mut cold = (allocator.clone(), logistics.clone());
             for ground in [&blocked, &terrain] {
                 let mut households = census(&allocator, &mut logistics);
-                demand.execute_building_actions_for_test(
+                demand.execute_level_changes_on_book_for_test(
                     &plan,
                     &mut allocator,
-                    &mut zoning,
-                    &mut agents,
+                    &zoning,
                     &mut households,
                     &mut logistics,
-                    &mut 0.0,
-                    &graph,
-                    &network,
-                    ground,
+                    0.0,
+                    (&graph, &network, ground),
+                    &parcels,
                     420,
                     &policy,
                 );
@@ -1680,23 +1698,22 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
             let mut reloaded = DemandSystem::new();
             reloaded.runtime_catalog = demand.runtime_catalog.clone();
             reloaded.runtime_tuning = demand.runtime_tuning.clone();
-            let mut cold_households = census(&cold.0, &mut cold.2);
-            reloaded.execute_building_actions_for_test(
+            // The book is the saved one: the level changes only read it.
+            let mut cold_households = census(&cold.0, &mut cold.1);
+            reloaded.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut cold.0,
-                &mut cold.1,
-                &mut crate::simulation::economy::agents::AgentSystem::new(),
+                &zoning,
                 &mut cold_households,
-                &mut cold.2,
-                &mut 0.0,
-                &graph,
-                &network,
-                &terrain,
+                &mut cold.1,
+                0.0,
+                (&graph, &network, &terrain),
+                &parcels,
                 420,
                 &policy,
             );
             assert_eq!(
-                books(&census(&cold.0, &mut cold.2), &cold.0),
+                books(&census(&cold.0, &mut cold.1), &cold.0),
                 books(&census(&allocator, &mut logistics), &allocator),
                 "cold cyclic replacement must match warm execution, price={price}, reverse={reverse}"
             );
