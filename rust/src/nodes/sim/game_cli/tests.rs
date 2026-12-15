@@ -299,9 +299,7 @@ fn door_walkers_walk_the_way_they_are_quoted() {
     let mut spec = SceneSpec::parse(WALKERS).unwrap();
     let walk = spec.ops.pop().unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
-    // the setback factory's authored yard: on a cell lot until rounds P1 and ZA (`PARCEL-12`
-    // round p12-F3; on a parcel its recipe's site gives a 23.85 m way)
-    let mut built = scene::build_on_cell_lots(&spec, &dir, &entries).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
     let placed = &built.stage[0];
     assert_eq!(placed["agents"], json!([0, 1]), "{placed}");
     let (rows, summary) = query::run(&mut built.core, &built.clock, "agents", false, None).unwrap();
@@ -310,7 +308,8 @@ fn door_walkers_walk_the_way_they_are_quoted() {
     let (trips, _) = query::run(&mut built.core, &built.clock, "trips", false, None).unwrap();
     assert_eq!(trips.len(), 2);
     let quoted = trips[0]["quote"]["door_m"].as_f64().unwrap();
-    assert!(quoted > 30.0, "the setback factory's way: {quoted}");
+    // on its parcel the recipe's plot gives the way 23.85 m (40 m down the cell lot's truck drive)
+    assert!(quoted > 20.0, "the setback factory's way: {quoted}");
     let mut report = Vec::new();
     stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
         .apply(std::slice::from_ref(&walk))

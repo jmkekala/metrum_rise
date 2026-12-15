@@ -26850,3 +26850,25 @@ stopped 3 (2 on their premise, 1 on decision 1).
   city. Kerb cuts: 16 of 7,337 driveways in a junction (cells: 255 of 22,037).
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4394 run, 4394 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**As built: round p12-P1-8 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 8 site tests
+of batch P1-8. Ported 1, already on parcels 1, left for ZA 4, left with F3's hillside tests 1,
+stopped 1.
+
+- **Ported.** `door_walkers_walk_the_way_they_are_quoted` on `scene::build` (the cells' scene
+  builder went with it): the recipe's plot gives the setback factory a 23.85 m door way, walked
+  as quoted; its lower bound 30 m became 20 m (`$ARTIFACTS/p12-p1-8/changed-values.tsv`).
+  `hillside_walls_draw_an_exact_edge` already built its rows and blocks on parcels (round p12-F3).
+- **Left for ZA, 4** (authored site of a spawned asset). The two reload tests of `walked_ways.rs`
+  and `yard_walks.rs`: the recipe makes the plot from the building, not from `site_surfaces`, so
+  a reload without the authored paving leaves the plot's way (23.85 m) and yard places standing;
+  no manifest edit takes the way from under the walker. `setback_versions_build_on_the_hillside`
+  and the ignored `setback_cap_matrix` (its helper): on parcels the 3, 5 and 10 m versions take
+  one plot (a 6.0 m drive, a 4.5 m walk, 4 bays, not round L2's 6), so no version's own setback
+  is measured. The same class as round p12-P1-1's nine, with these missing products.
+- **Left with F3's hillside tests.** `a_moved_band_re_solves_its_lot_as_a_fresh_solve`: on
+  parcels A's parcel reaches 65.5 m, street B lies at 131 m and B's barber stays offered beside
+  A's (pads about 66 m apart), the premise of `back_to_back_blocks_build_on_four_percent_and_not_on_ten`.
+- **Stopped, 1.** `trucks_and_cars_turn_out_left_and_right_continuously`: the trucks pass on
+  parcels; both fixture commuters leave their houses (one bay each) walking (`MODE_WALK`, the
+  sidewalk lane), so no car is drawn at its lane point. Left on the cell path.
