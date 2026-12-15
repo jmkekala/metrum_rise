@@ -59,6 +59,56 @@ fn place_yard_at(
     crate::nodes::sim::core::street_scene::place_kind_at(core, asset, edge, along_m, side, None)
 }
 
+// `place_yard_at`'s station with the building left a construction site, as growth leaves one
+// between its placement and its completion (`PARCEL-12` round p12-P1-1b; the scene's station
+// builds at once): the station's Street stroke (`zone_station`) where no free parcel holds the
+// station's point yet, then growth's own execution on that parcel (`execute_parcel_spawn`), its
+// site change published. The building, or the refusal.
+fn place_yard_site_at(
+    core: &mut SimCore,
+    edge: usize,
+    side: f32,
+    t: f32,
+    asset: &str,
+) -> Result<usize, String> {
+    use crate::nodes::sim::core::street_scene::{
+        free_parcel_at, kind_land_use, kind_point, zone_station,
+    };
+    let at = |t| BuildingAllocator::sample_pos_on_edge(&core.region_graph, edge, t);
+    let along_m = (at(t) - at(0.5)).dot((at(1.0) - at(0.0)).normalized());
+    let point = kind_point(core, asset, edge, along_m, side, None);
+    if free_parcel_at(core, point).is_none() {
+        let land_use = kind_land_use(core, asset).expect("a zoned asset");
+        zone_station(core, asset, land_use, edge, along_m, side)?;
+    }
+    let key = free_parcel_at(core, point).ok_or("no free parcel holds the station")?;
+    let action = DemandSpawnAction {
+        parcel_id: LandId::free(key),
+        asset_id: asset.to_owned(),
+    };
+    let building = core
+        .allocator
+        .execute_parcel_spawn(
+            &mut core.parcels,
+            &action,
+            Some(key),
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        !core.allocator.building_site_dirty_bounds.is_empty(),
+        "zoned placement must publish its own site change, just like explicit placement"
+    );
+    core.publish_pending_building_site_changes();
+    core.adopt_pending_cell_lots();
+    Ok(building)
+}
+
 // The cell-lot body of `place_yard_at` before round p12-P1-1: the asset's own lot rectangle by
 // the old parcel tool. Kept for the one test of class delete that calls it
 // (`followed_street_save::side_by_side_lots_survive_a_save_after_their_street_followed_the_ground`)
@@ -133,16 +183,29 @@ fn gameplay_terrain_keeps_building_pad_height_when_free_ground_moves() {
     let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
     let mut core = road_edit_order::committed(&strokes, &[0], true);
     let asset = register_yard(&mut core);
-    let building = place_yard_on_cell_lot(&mut core, 0, 1.0, 0.5, &asset).expect("terrain protection fixture");
+    let building = place_yard_at(&mut core, 0, 1.0, 0.5, &asset).expect("terrain protection fixture");
     core.prepare_site_queries();
     let site = &core.allocator.building_sites[building];
     let pad =
         site.footprint_world.iter().copied().sum::<Vector2>() / site.footprint_world.len() as f32;
     let original_pad = site.support_height_m.to_bits();
     let surface = core.get_world_surface_height_internal(pad).to_bits();
-    let source = core.get_height_at_internal(pad).to_bits();
     let terrain = core.heightmap.clone_source_dense();
     assert_ne!(core.game_terrain_brush_status(pad, 100.0, false) & 2, 0);
+    // A base sample the pad holds (`PARCEL-12` round p12-P1-1b): on a parcel the recipe's pad is
+    // the house's own and does not hold the four 8 m samples round its centre, as the cell lot's
+    // pad (the house and its asphalt yard) did; the source is read at a sample it holds.
+    let mask = &core.terrain_brush_protection;
+    let held = (0..mask.samples.len())
+        .map(|k| {
+            let x = (mask.origin[0] + (k % mask.side) as i32) as usize;
+            let z = (mask.origin[1] + (k / mask.side) as i32) as usize;
+            let (wx, wz) = core.heightmap.grid_to_world_coords(x, z);
+            Vector2::new(wx, wz)
+        })
+        .find(|&p| core.allocator.building_sites[building].contains_point(p))
+        .expect("a base sample in the pad");
+    let source = core.get_height_at_internal(held).to_bits();
     core.begin_game_terrain_stroke(
         TerrainBrushMode::Raise,
         pad,
@@ -159,7 +222,7 @@ fn gameplay_terrain_keeps_building_pad_height_when_free_ground_moves() {
             .to_bits(),
         original_pad
     );
-    assert_eq!(core.get_height_at_internal(pad).to_bits(), source);
+    assert_eq!(core.get_height_at_internal(held).to_bits(), source);
     assert_eq!(
         core.get_world_surface_height_internal(pad).to_bits(),
         surface
@@ -369,21 +432,21 @@ fn published_frame_queries_follow_every_kind_of_edit() {
 
     let asset = register_yard(&mut core);
     let rows = core.frame_queries().site_rows.clone();
-    let first = place_yard_on_cell_lot(&mut core, 0, 1.0, 0.25, &asset).expect("first site placement");
+    let first = place_yard_site_at(&mut core, 0, 1.0, 0.25, &asset).expect("first site placement");
     assert_frame_queries_current(&mut core, "site");
     // The residential site's three buffers take the new generation; the other six keep theirs.
     let placed = core.frame_queries().site_rows.clone();
     for (i, (before, after)) in rows.buffers.iter().zip(&placed.buffers).enumerate() {
         assert_eq!(after.generation != before.generation, i < 3, "site rows buffer {i}");
     }
-    place_yard_on_cell_lot(&mut core, 0, -1.0, 0.75, &asset).expect("second site placement");
+    place_yard_site_at(&mut core, 0, -1.0, 0.75, &asset).expect("second site placement");
     // Another rebuild (the road tool's, a payload drain's) takes the noted patches first.
     core.refresh_road_terrain_inputs();
     assert_frame_queries_current(&mut core, "second site");
     assert!(core.bulldoze_building(first));
     assert_frame_queries_current(&mut core, "site swap-remove");
     // A site's removal undone: the site returns with a new handle through the pending list.
-    let third = place_yard_on_cell_lot(&mut core, 0, 1.0, 0.25, &asset).expect("third site placement");
+    let third = place_yard_site_at(&mut core, 0, 1.0, 0.25, &asset).expect("third site placement");
     assert_frame_queries_current(&mut core, "third site");
     assert!(core.bulldoze_building(third));
     assert_frame_queries_current(&mut core, "third site removal");
@@ -407,7 +470,7 @@ fn published_frame_queries_follow_every_kind_of_edit() {
     core.align_events_to_clock();
     core.refresh_frame_queries();
     // The roster refills at the next moved building revision, here a placement.
-    place_yard_on_cell_lot(&mut core, 0, -1.0, 0.25, &asset).expect("site after the clock step");
+    place_yard_site_at(&mut core, 0, -1.0, 0.25, &asset).expect("site after the clock step");
     assert_frame_queries_current(&mut core, "clock set directly");
     assert_eq!(core.site_rows.full_passes(), passes + 1, "the clock step refills the roster");
 

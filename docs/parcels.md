@@ -26412,21 +26412,22 @@ tests of `place_yard_at`.
   the delete test of `followed_street_save` and the tests left below; it goes in Z1. Helpers
   that serve both paths take a `cells` flag (`kuopio_yard_core`, `houses`, `street`, `yards`,
   `followed_street`).
-- **Ported, 24** (22 port, 2 split): passing on parcels, among them the 7 ignored (5 run once,
-  the two stills compiled only). One value recorded again (`$ARTIFACTS/p12-p1-1/changed-values.tsv`):
-  the four houses of `a_reseated_street_round_trips_through_a_save` 31 m apart (the station's
-  stroke), not 20 m. The split tests lost their asserts on the cell lots' fractions, corners,
-  count and places; the undo, redo and the buildings' count stay.
-- **Left on the cell path for ZA, 5** (authored yard content a recipe's site lacks, no explicit
-  test asset carries it): the hedge plan of `a_house_reaching_its_back_line_lays_every_planned_module`,
-  the yard planting and flower bed of `spawned_houses_plant_their_own_yards...` and
-  `a_flower_bed_grows_drifts...`, `yard_hedges_stand_on_the_graded_lawn_of_a_sloping_yard`,
-  and `yards::a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground`.
-- **Stopped, 21**, kept on the cell path until decided: they fail on parcels for reasons other
-  than a lot-shaped value (refusals `SetbackRampTooSteep`, `NoFit` of touching houses, no street
-  side; stale ramps after a "Roads follow" release; a pad sample off its support in the bake; a
-  pad height moved by a free-ground stroke; ramp departures past their bars; the site rows of a
-  station built at once). Not a defect claim: each is listed with its values for review.
-- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4388 run, 4388 passed, 382
-  skipped; the batch's filter (64 tests) twice, 64 passed both times; the 5 ignored run once,
-  passed; clippy on all targets adds no warning in the touched files.
+- **Ported, 28** (26 port, 2 split): passing on parcels, among them the 7 ignored (5 run once,
+  the two stills compiled only). Round p12-P1-1b ported 4 of the 21 first stopped: the source
+  height read at a base sample the pad holds, a construction site through
+  `execute_parcel_spawn`, the cars on the test's own bays, stations 32 m apart. Values recorded
+  again in `$ARTIFACTS/p12-p1-1/changed-values.tsv` (5 rows; the largest, houses 31 or 32 m
+  apart, not 20 or 24 m). The split tests lost their asserts on the cell lots' fractions,
+  corners, count and places; the undo, redo and the buildings' count stay.
+- **Left on the cell path for ZA, 9** (authored yard content a recipe's site lacks): the five
+  of round p12-P1-1 (hedge plans, yard planting, a flower bed) and four on the asphalt yard of
+  `site.surfaces[0]` (a recipe's first surface is its drive, on its setback ramp).
+- **Left on the cell path by a rule, 8**: the setback ramp's 12 % cap refuses the six-household
+  test house on an 8 % street (3; 21.15 to 21.18); pads on neighbouring plots stand 4 m apart
+  (2; 21.3's side gap); a setback ramp is eased, not a straight line (2; `BUILD-05`); a house
+  with no allowed height keeps its own after "Roads follow" (1; `TERRAIN-75`).
+- **Left on the cell path behind a defect, 5**, none fixed here: ramps stale after a "Roads
+  follow" release (2); a setback ramp over its pad's corner on a skewed street (1); a second
+  hedge row after a load, a removal and an undo (1); a border module 0.25 m into the lawn (1).
+- **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
+  passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
