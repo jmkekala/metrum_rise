@@ -26974,3 +26974,12 @@ items elsewhere went with them. The 18 tests that stay (9 `Port` or `Split`, 6 u
 ignored fixture recorders) are untouched. No production code changed. Checks: the debug suite
 4150 run, 4150 passed, 370 skipped (before: 4254 run, 370 skipped); clippy 9 library and 16
 library-test warnings, unchanged.
+
+**As built: round p12-P1-LO3 (2026-12-15).** Tests only (`PARCEL-12`, P1): the scarce labour
+test runs on parcels. Its premise (scarce labour) is set by the town's residential land, as the
+cells' test set it by its land: the town keeps the mine town's homes (the low strokes of the
+west street's both sides), and the expansion is the cells' test's on parcels with three
+industrial streets (24 new parcels, 96 jobs). Day 30: 45 residents, 34 employed; labour bound 10;
+11 workers supplied over the run; 2 entrants. One side's low stroke alone failed the town's own
+premise (19 residents on day 30, the test asks more than 20). No assertion changed. Values:
+`$ARTIFACTS/p12-p1-lo3`.
