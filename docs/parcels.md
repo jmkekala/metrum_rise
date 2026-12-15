@@ -26872,3 +26872,26 @@ stopped 1.
 - **Stopped, 1.** `trucks_and_cars_turn_out_left_and_right_continuously`: the trucks pass on
   parcels; both fixture commuters leave their houses (one bay each) walking (`MODE_WALK`, the
   sidewalk lane), so no car is drawn at its lane point. Left on the cell path.
+
+**As built: round p12-P1-LO (2026-12-15).** Tests only (`PARCEL-12`, P1): ten decided leftovers.
+
+- **Ported, 5.** Replacement prices on `parcel_run` industry with a shipped id for the target
+  (`machinery_factory_basic`, its shipped recipe renamed in the test catalog; 4 places under the
+  old factory's 10), the queued grocery on a commercial stroke across the street, the book's
+  level change driver; the hand-placed grocery and buyer moved across the street (the factory's
+  plot covered them and the change's flat-support check refused it). Queued doors on the two-road
+  fixture: permits = min(3, adults / crew), adults by `applicant_workers` (the arithmetic of
+  `place_workers` over `applicant_places_and_members`), crew by
+  `worker_capacity_for_asset_with_catalog`: 3, not 2; firms by their applicant seed (the free
+  key). The sidewalk undo in play's order is refused, as on cells (`PARCEL-58` not reproduced).
+  The rezone grace: a house's parcel repainted for shops, its grace started and counted down by
+  the daily phase's check with the book (editing maintenance holds none). The mine town zones
+  only the west street's low strokes, both sides (37 adults on day 91, cells 56; asserted).
+- **Stopped, 5.** `benchmark_active_construction_queue`: the queue keeps one entry per land
+  (`dedup_by_key`), up to 65,536 distinct lands; both fixtures offer 2 to 4 a use. The scarce
+  labour test: workers supplied over the run 87 (both sides 40 m), 94 (one side 40 m), 101
+  (one side 80 m), 102 (both sides 80 m, P1-6) against 64; the town's own free land supplies
+  most, so no extension length gives the premise. The three curb tests: the land's front lies
+  on the curb within 1e-3, but `front_gap_m` is 0.0009994507 m where 0 is asserted.
+- Cell test drivers left unused went (`execute_building_actions`, `zoning_run`, `two_lots`, the
+  cell construction fixture, `house_fronting_on_cell_lot`). Values: `$ARTIFACTS/p12-p1-lo`.

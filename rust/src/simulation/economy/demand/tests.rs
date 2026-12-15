@@ -530,18 +530,6 @@ fn empty_zoning() -> ZoningSystem {
     ZoningSystem::new(&WorldConfig::default())
 }
 
-fn zoning_run(graph: &RegionGraph, zone_type: ZoneType) -> ZoningSystem {
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
-    let profile = zoning
-        .profiles
-        .default_runtime_id_for_zone_type(zone_type)
-        .expect("zoning profile");
-    zoning
-        .place_parcel_run_at(10.0, -20.0, 40.0, -20.0, profile, 20.0, 30.0, 0.0, graph)
-        .expect("zoning run");
-    zoning
-}
-
 // The parcels' twin of `zoning_run` (`PARCEL-12`, round p12-P1-2), below `SimCore`: a parcel
 // book over `graph` with one Street stroke of `zone_type` (its low density) along the side
 // `zoning_run` zones, the whole 50 m street (its 30 m run cuts one parcel where the cells made
