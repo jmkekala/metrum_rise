@@ -26541,6 +26541,10 @@ tests of `place_yard_at`.
   hedge row after a load, a removal and an undo (1); a border module 0.25 m into the lawn (1).
   Rows `TERRAIN-92`, `TERRAIN-93`, `PARCEL-53` and `PARCEL-54`; `TERRAIN-94` for the review of
   the last rule's case.
+  After round P53 (below): the hedge test is on parcel setup (29 ported); the sloping-street
+  test waits on a rule, not on a defect (after the held Flatten one house stands 0.13 m under
+  its connection and one keeps its height by `TERRAIN-75`); three tests remain behind
+  `TERRAIN-92` and `TERRAIN-93`.
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
 
