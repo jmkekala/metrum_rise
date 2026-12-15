@@ -26559,7 +26559,7 @@ tests of `place_yard_at`.
   (`a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release`) stays on the cell path
   for another cause: its ramps are fresh after the release, but the drawn ground stands 4.02 cm
   off a kept house's ramp, with or without a road publication. Two tests remain behind a
-  defect: that one and `TERRAIN-93`'s.
+  defect: that one and `TERRAIN-93`'s (the latter on parcel setup since its fix of 2026-12-15).
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
 
