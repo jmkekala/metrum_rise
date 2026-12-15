@@ -26541,3 +26541,29 @@ tests of `place_yard_at`.
   the last rule's case.
 - **Checks (fresh, round p12-P1-1b).** `cargo nextest run` (debug, every binary): 4388 run, 4388
   passed, 382 skipped; the batch's filter, 64 passed; clippy adds no warning in touched files.
+
+**As built: round p12-P1-2 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 31 demand
+planner tests of `zoning_run` (`economy/demand/tests.rs`, `tests/alternatives.rs`,
+`tests/growth_order.rs`).
+
+- **The helper.** `parcel_run(graph, zone_type)` beside `zoning_run`, below `SimCore`: a
+  `ParcelBook::from_roads` over the test graph, one Street stroke of the zone's low land use
+  written through the book's `write_lines` (`zone_stretch_in`: the open curb nearest the
+  stroke, as `zone_stretch` finds it, between the points' places), and a `ZoningSystem` of
+  profiles only. Beside it `free_land`, `run_hourly_pass_on`, `set_queued_on` and, in
+  `alternatives.rs`, `two_parcels` and `plan(.., (zoning, Some(book)), ..)`. The test assets
+  get a 6 m x 8 m structure box, without which no recipe makes their plots and no parcel
+  offers them. The stroke covers the whole 50 m street side: its 30 m run cuts one parcel
+  where the cells cut two lots; industry, one parcel a side, has both sides zoned in
+  `two_parcels`. Values recorded again in `$ARTIFACTS/p12-p1-2/changed-values.tsv` (7 rows).
+- **Ported, 15** (14 port, 1 split): nine of `tests.rs`, six of `alternatives.rs`.
+- **Stopped, 5** (left on `zoning_run`): on the street's end parcel (0 to 21.8 m) the house
+  recipe makes no plot (`noplot`), so one home is planned for two: replacement homes 1 of 2,
+  homes for a queued or constructing factory 6 of 12 and 6 of at least 10 slots; the grocery's
+  candidates 1 of 2, and the barber not selected (0 of 1).
+- **Not ported, 11**, within the round's bound: the epoch drivers (`open_permits_for_test`,
+  `permits_for_test`, `execute_building_actions_for_test`) take no book, project owners are
+  read by the cell lot's storage index, and three tests occupy a lot; `growth_order`'s split
+  is about cell lot widths.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary): 4392 run, 4392
+  passed, 382 skipped; clippy adds no warning in the touched files.
