@@ -3,7 +3,8 @@
 //! `place --asset DIR|ID`: one asset swept over street grades. Each cell is a fresh hillside
 //! street (the `TERRAIN-82` fixture's: 160 m along x on a plane climbing `climb` along it and
 //! `across` across it) with the asset placed on one side at its middle on the real placement
-//! path: its verdict, refusal, pad height and each setback ramp's fall and steepest grade. The
+//! path (a zoned asset on the free parcel its station's stroke gives, `PARCEL-12` round p12-F3):
+//! its verdict, refusal, pad height and each setback ramp's fall and steepest grade. The
 //! summary gives the steepest street it builds on on every side and cross slope swept, with no
 //! refusal on any gentler street, and the first refusal. Cells are independent and run in
 //! parallel; the answer is the same at any worker count.

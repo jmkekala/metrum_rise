@@ -160,7 +160,7 @@ fn vegetation_patch_record_on_the_benchmark_city() {
 fn cell_town_yards_record() {
     use crate::assets::asset::{LotEdge, YardHedge, YardHedgeKind, YardPlantKind, YardPlanting};
     use crate::nodes::sim::core::GrowthScenario;
-    let (mut core, _) = GrowthScenario::starter_town().into_core();
+    let (mut core, _) = GrowthScenario::starter_town_on_cells().into_core();
     let registry = &mut core.allocator.registry;
     let houses: Vec<String> = (registry.qualified_ids())
         .filter(|id| id.contains("building.residential.house"))

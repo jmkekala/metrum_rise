@@ -98,7 +98,7 @@ fn factories(core: &SimCore) -> Vec<usize> {
 // at the end the borders checked, an asset reload (rebuild path 3) and every factory on a
 // generated plot checked.
 fn run(observed: u32, after: u32) -> Run {
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     // the frozen pack's stock with its kiosk (`ZONE-28`), as the parcel tests register it
     let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));

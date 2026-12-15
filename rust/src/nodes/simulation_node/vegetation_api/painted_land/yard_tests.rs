@@ -656,7 +656,7 @@ fn a_save_and_a_load_give_the_same_yards_and_continue_alike() {
 #[test]
 fn a_painted_town_grows_with_yards() {
     use crate::nodes::sim::core::GrowthScenario;
-    let (mut core, _) = GrowthScenario::painted_town().into_core();
+    let (mut core, _) = GrowthScenario::starter_town().into_core();
     let registry = &mut core.allocator.registry;
     let houses: Vec<String> = (registry.qualified_ids())
         .filter(|id| id.contains("building.residential."))

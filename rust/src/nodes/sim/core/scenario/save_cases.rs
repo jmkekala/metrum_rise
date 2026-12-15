@@ -379,7 +379,9 @@ fn undoing_a_border_connection_settles_its_freight_and_the_town_saves() {
 // the town saves at once, after a few frames and after an undo, and every save loads. The undo
 // brings the road back but not the buildings (a road undo returns paint, never buildings,
 // `ZONE-09`). Before, the buildings kept the removed edge until their daily phase and a save
-// in between failed with "bld edge missing".
+// in between failed with "bld edge missing". On the starter town's cells (`PARCEL-12` round
+// p12-F1): the undo that returns no building is the cells' rule; on parcels a road undo returns
+// the buildings its take removed.
 #[test]
 fn bulldozing_a_road_buildings_front_removes_them_and_the_town_saves() {
     use super::super::frame::FRAME_DT_S;
@@ -390,7 +392,7 @@ fn bulldozing_a_road_buildings_front_removes_them_and_the_town_saves() {
             std::process::id()
         ))
     };
-    let mut town = busy_town();
+    let mut town = super::census_cases::busy_town_on_cells();
     let core = &mut town.core;
     // The road most buildings front, the lowest id on a tie.
     let fronting = |core: &SimCore, edge: usize| {
@@ -437,7 +439,7 @@ fn bulldozing_a_road_buildings_front_removes_them_and_the_town_saves() {
 
     // The town saves at once and a few frames on; each save loads with the same buildings.
     let loads = |core: &SimCore, saved: &Path| {
-        let mut loaded = GrowthScenario::starter_town();
+        let mut loaded = GrowthScenario::starter_town_on_cells();
         loaded
             .core
             .load_game_internal(saved.to_str().unwrap())

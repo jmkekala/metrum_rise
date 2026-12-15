@@ -150,7 +150,7 @@ struct Run {
 // street that climbs.
 fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
     use crate::simulation::parcels::plot::Walk;
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     // the frozen pack's stock with its kiosk (`ZONE-28`), as the parcel tests register it
     let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
@@ -294,7 +294,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
 /// shop whose gate would fall in a junction mouth refused that land, every other gate clear).
 #[test]
 fn the_painted_towns_docked_shops_keep_their_gates_out_of_junction_mouths() {
-    let town = GrowthScenario::painted_town();
+    let town = GrowthScenario::starter_town();
     let tally = crate::simulation::buildings::allocator::junction_tally(&town.core);
     eprintln!("P13E2 junction (asset, poses, refused at the junction, placed): town {tally:?}");
     assert!(tally.iter().all(|&(_, poses, _, _)| poses > 0));
@@ -351,7 +351,7 @@ fn a_painted_town_keeps_its_shops_on_generated_plots_and_supplies_them() {
 #[test]
 fn the_border_closes_its_corners_at_a_short_back_edge() {
     use crate::simulation::parcels::plot::Walk;
-    let mut town = GrowthScenario::painted_town();
+    let mut town = GrowthScenario::starter_town();
     let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
         .unwrap_or_else(|error| panic!("{error}"));
     town.core.replace_asset_registry(entries);

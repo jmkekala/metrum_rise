@@ -163,6 +163,20 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     let (lots_free, summary) = query::run(&mut core, &Default::default(), "lots", true, None).unwrap();
     assert!(summary["free_lots"].as_u64() >= Some(3), "{summary}");
     assert!(lots_free.iter().all(|r| r["support_bits"].is_u64()));
+    // `PARCEL-12` round p12-F3: the scene's land is free parcels, and each one's lot verdict is
+    // the one `free_parcel_refusal` gives it (round X1)
+    let env = crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: Some(&core.parcels),
+    };
+    for row in &lots_free {
+        let key = row["lot"].as_u64().unwrap();
+        let land_use = core.parcels.free_parcel(key).and_then(|p| p.land_use).expect("a zoned free parcel");
+        let refusal = core.allocator.free_parcel_refusal(key, land_use, &core.zoning, &core.region_graph,
+            core.demand.runtime_catalog(), env);
+        assert_eq!(row["lot_verdict"], refusal.unwrap_or_else(|| "ok".into()).as_str(), "{row}");
+    }
 }
 
 #[test]
@@ -285,7 +299,9 @@ fn door_walkers_walk_the_way_they_are_quoted() {
     let mut spec = SceneSpec::parse(WALKERS).unwrap();
     let walk = spec.ops.pop().unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
-    let mut built = build(&spec, &dir, &entries).unwrap();
+    // the setback factory's authored yard: on a cell lot until rounds P1 and ZA (`PARCEL-12`
+    // round p12-F3; on a parcel its recipe's site gives a 23.85 m way)
+    let mut built = scene::build_on_cell_lots(&spec, &dir, &entries).unwrap();
     let placed = &built.stage[0];
     assert_eq!(placed["agents"], json!([0, 1]), "{placed}");
     let (rows, summary) = query::run(&mut built.core, &built.clock, "agents", false, None).unwrap();

@@ -3312,7 +3312,9 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
 // freeing its lot. A building whose asset's lot is unchanged loads whole and stays.
 #[test]
 fn a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup() {
-    use super::street_scene::{add_street, blank_world, place_kind_at};
+    // on cell lots until round P1: the test assets take no parcel (`AssetUnavailable` there,
+    // `PARCEL-12` round p12-F3)
+    use super::street_scene::{add_street, blank_world, place_kind_on_cell_lot};
     use crate::simulation::core::scheduler::SLOTS_PER_DAY;
     use godot::prelude::Vector2;
 
@@ -3328,7 +3330,7 @@ fn a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup()
     let grown = register_test_asset(&mut core.allocator, "lot_grows", ZoneType::Residential);
     let kept = register_test_asset(&mut core.allocator, "lot_kept", ZoneType::Residential);
     for (asset, along_m) in [(&grown, -40.0), (&kept, 40.0)] {
-        place_kind_at(&mut core, asset, street, along_m, -1.0, None).expect("a built lot");
+        place_kind_on_cell_lot(&mut core, asset, street, along_m, -1.0, None).expect("a built lot");
     }
     let at = |core: &SimCore, asset: &str| {
         core.allocator

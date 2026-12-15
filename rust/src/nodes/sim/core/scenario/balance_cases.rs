@@ -277,7 +277,7 @@ fn busy_city_continues_identically_after_save_load() {
 // (`ZONE-15`): its door on the side street, otherwise the shipped asset. The cached lot sizes are
 // dropped so the corner size is proposed.
 fn corner_grocery_town() -> GrowthScenario {
-    let mut scenario = GrowthScenario::starter_town();
+    let mut scenario = GrowthScenario::starter_town_on_cells();
     let core = &mut scenario.core;
     let entry = core
         .allocator
@@ -437,13 +437,16 @@ fn assert_same_queued_spawns(source: &GrowthScenario, loaded: &GrowthScenario) {
     }
 }
 
+// On the starter town's cells (`PARCEL-12` round p12-F1): its premise is scarce labour in a
+// town of the cells' size and its labour count reads cell candidates; round P1 derives the
+// premise again for parcels.
 #[test]
 fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::agents::age_group_can_work;
     use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 
-    let mut scenario = GrowthScenario::starter_town();
+    let mut scenario = GrowthScenario::starter_town_on_cells();
     // The starter town stops changing after its 10th day but for cash; 30 days leave margin.
     scenario.run_days(30);
     let before = scenario.record();
@@ -1563,7 +1566,9 @@ fn a_stale_level_change_permit_is_rejected() {
                 BuildingSiteEnvironment {
                     road_surface: &core.transit_network.roadbed,
                     terrain: &core.heightmap,
-                    parcels: None,
+                    // as the queue reads it: a house on a generated plot reads its saved
+                    // rectangle (round P13c; `parcels: None` until round p12-F1 of `PARCEL-12`)
+                    parcels: (!core.parcels.in_job()).then_some(&core.parcels),
                 },
             )
             .is_some()
@@ -2318,8 +2323,13 @@ fn hundred_hectare_start(mine: bool) {
     // labour scarce in every draw (57-72 adults over 25 applicant seeds, round E4); the farm's
     // six jobs keep the whole town.
     let residential_streets = if mine { 1 } else { 2 };
-    let mut scenario =
-        GrowthScenario::starter_town_with_residential_streets(4096.0, residential_streets);
+    // The mine on the starter town's cells (`PARCEL-12` round p12-F1): its premise is scarce
+    // labour in a town of the cells' size; round P1 derives it again for parcels.
+    let mut scenario = if mine {
+        GrowthScenario::starter_town_on_cells_with_residential_streets(4096.0, residential_streets)
+    } else {
+        GrowthScenario::starter_town_with_residential_streets(4096.0, residential_streets)
+    };
     place_producer(&mut scenario, mine, 100.0, -1900.0);
     let report = scenario.run_diagnosed_days(90);
     verify_accounting(&report);

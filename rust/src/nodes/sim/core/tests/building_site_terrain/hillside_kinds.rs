@@ -64,6 +64,13 @@ pub(super) fn place_kind(core: &mut SimCore, asset: &str, side: f32) -> Result<u
     place_kind_at(core, asset, 0, 0.0, side, None)
 }
 
+// [`place_kind`] on a cell lot (`place_kind_on_cell_lot`): the tests of an authored site of a
+// spawned asset (the setback versions' yards and drives), until rounds P1 and ZA (`PARCEL-12`
+// round p12-F3).
+pub(super) fn place_kind_on_cell(core: &mut SimCore, asset: &str, side: f32) -> Result<usize, String> {
+    crate::nodes::sim::core::street_scene::place_kind_on_cell_lot(core, asset, 0, 0.0, side, None)
+}
+
 // The GL0 tiles about the box `[min_x, min_z, max_x, max_z]` grown by 16 m.
 pub(super) fn tiles_about(b: [f32; 4]) -> Vec<TileKey> {
     let (a, c) = (
@@ -234,13 +241,16 @@ fn every_kind_meets_its_street_within_one_in_two() {
     // the flat. The `BUILD-07` setback kinds reach as far as their drives' 12 % cap allows
     // (`metrum-game place`): the house's 4 m drive 14 %, the barber's 3 m one 15 %, the
     // pharmacy's 4 m one 11 %, the grocery's 10 m one 18 %, the 90 m power plant's one 10 m
-    // drive 8 % (A3); the coal mine's two drives 23 m apart 5 %.
+    // drive 8 % (A3); the coal mine's two drives 23 m apart 5 %. Since `PARCEL-12` round p12-F3
+    // the zoned kinds stand on the free parcel of their station's stroke: the house, the barber
+    // and the pharmacy on their recipe's generated plot, which builds on every street swept (on
+    // cell lots, with their authored drives: 14, 15 and 11 %).
     let steepest = |asset: &str| match asset.rsplit(':').next().unwrap() {
         "building.commercial.kiosk_1" => 0.25,
         "building.commercial.grocery_store_1" => 0.18,
-        "building.commercial.barber_1" => 0.15,
-        "building.residential.house_1" => 0.14,
-        "building.commercial.pharmacy_1" => 0.11,
+        "building.commercial.barber_1" => 0.25,
+        "building.residential.house_1" => 0.25,
+        "building.commercial.pharmacy_1" => 0.25,
         "building.power.power_plant_1" => 0.08,
         "building.agricultural.grain_farm_1" => 0.0,
         _ => 0.04,

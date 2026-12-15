@@ -15,7 +15,16 @@ use crate::simulation::economy::hiring::{
 
 // A town busy with homes, businesses and freight on the road.
 pub(super) fn busy_town() -> GrowthScenario {
-    let mut scenario = GrowthScenario::starter_town();
+    busy(GrowthScenario::starter_town())
+}
+
+// [`busy_town`] on the starter town's cells, for a test whose subject is a cell rule.
+pub(super) fn busy_town_on_cells() -> GrowthScenario {
+    busy(GrowthScenario::starter_town_on_cells())
+}
+
+// `scenario` run until it is busy with homes, businesses and freight on the road.
+fn busy(mut scenario: GrowthScenario) -> GrowthScenario {
     scenario.run_days(8);
     let in_transit = |core: &SimCore| {
         core.logistics
