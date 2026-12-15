@@ -212,8 +212,8 @@ type Reader = fn(&mut SimCore, DVec2);
 // the vacancy lists (a desertion swap-removed a home out of building order): the zone and
 // vacancy lists, their positions, the admission order and the stale flag stay for the index's
 // next reader, and the site queries are ready. The cell overlay's chunk (the simulation
-// thread's request and its stale chunks) and a cell gesture's preview are asked here; the
-// other readers through `ask_godot_queries`.
+// thread's request and its stale chunks), a cell gesture's preview, the parcel outlines' chunk
+// and the zoning tool's hover are asked here; the other readers through `ask_godot_queries`.
 #[test]
 fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
     let mut town = GrowthScenario::starter_town();
@@ -236,7 +236,7 @@ fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
     );
     let at = DVec2::new(-200.0, 60.0);
     core.cell_overlay_visible = true;
-    let readers: [(&str, Reader); 4] = [
+    let readers: [(&str, Reader); 6] = [
         ("Godot's queries", |core, _| ask_godot_queries(core)),
         ("the overlay's requested chunk", |core, _| {
             let generation = core.terrain_payload_global_generation;
@@ -247,6 +247,24 @@ fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
         }),
         ("a cell gesture's preview", |core, at| {
             core.preview_cell_selection_internal(ZONE_BRUSH, &[at, at + DVec2::new(0.0, 40.0)]);
+        }),
+        // The parcels' readers (`PARCEL-12` round p12-P1-6), as the bridge asks them: the parcel
+        // outlines' chunk and the zoning tool's hover with its status and preview.
+        ("the parcel outlines' chunk", |core, _| {
+            assert!(!core.parcels.in_job());
+            crate::nodes::sim::render::paint_mask::OutlinePlan::of(&core.parcels, [0, 0]);
+        }),
+        ("the zoning tool's hover", |core, at| {
+            use crate::nodes::sim::paint::{DragControl, Hover, ask_preview};
+            use crate::simulation::parcels::frontage::LineValue;
+            use crate::simulation::parcels::land_use::LandUse;
+            let value = LineValue::Land(LandUse::ResidentialLow);
+            let at = [(at.x * 1000.0) as i64, (at.y * 1000.0) as i64];
+            for control in [DragControl::Street, DragControl::Block] {
+                let hover = Hover::at(&core.parcels, control, value, at);
+                hover.status(core, control);
+                ask_preview(&hover, value, &core.parcels, None);
+            }
         }),
     ];
     for (reader, ask) in readers {
