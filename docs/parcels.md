@@ -26627,3 +26627,29 @@ and lot-adoption tests of `core/tests.rs`, `core/lot_adoption/tests.rs` and
   61 pieces and 10 closed blocks, job 7.9 ms median (1.13 on cells); out 4 cells, 0 keys, 8.7 ms.
 - **Checks (fresh).** `cargo nextest run` (debug, every binary): 4393 run, 4393 passed, 382
   skipped; clippy adds no warning in the touched files.
+
+**As built: round p12-P1-5 (2026-12-15).** Tests only (`PARCEL-12`, row P1): the 39 road-edit
+tests of batch P1-5.
+
+- **Helpers.** `street_scene::zone_side_at` (a Street stroke 12 m off the centreline on the side
+  holding a point) and `built_house_at` (that stroke one station long, the asset on the free
+  parcel holding the point). `house_fronting` places a boxed one-household house through them
+  (cell body `house_fronting_on_cell_lot`); `grow` zones a side and fills it by `grow_full` (cell
+  body `grow_on_cells`). Roads laid by `add_road_internal` reach the book only at the road tool's
+  publication: helpers and land reads adopt, then call `finalize_network_render_products`.
+- **Ported, 25** (15 port, two the ignored stills' saves, compiled only; 10 split). A lot's
+  occupancy became the built parcel's take (the book's record, `parcel_buildings`); cell frames
+  became the block store's state (section 3); the orthogonal block its closed outline; the ring
+  an open curb and no island land; the tunnel no free parcel by bore, approach or deck. Values in
+  `$ARTIFACTS/p12-p1-5/changed-values.tsv` (4 rows).
+- **Duplicates for Z1, 2**: the two sidewalk-added takes of `road_in_place.rs` (no built parcel
+  stands on a side without a sidewalk; `a_type_change_that_widens_takes_the_built_parcels_it_covers`).
+- **Left, 8**: the two pocket grid tests of `road_pockets/cells.rs` (frames and phases have no
+  parcel form) and its ignored dump; `reasons_without_numbers_still_explain_themselves` (no
+  setup); `set_no_building_spawn_preserves_unrelated_rezone_grace` (a house on another use's lot);
+  the curb contract of `road_pockets/buildings.rs` (3: the lot front from the cells' depth stands
+  6.271 m out on a parcel, for the 5 m sidewalk edge).
+- **Stopped, 4.** A parcel house does not guard a road end (`a_stub_with_a_house_is_not_removed`,
+  `guarded_road_ends_keep_the_arc`: `RoadToolLand::fronted` reads cell lots only); the undo
+  taking a door's sidewalk goes through (`undo_keeps_a_sidewalk_a_door_has_come_to`); an unstaged
+  add over a built parcel commits (`new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it`).
