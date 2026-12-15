@@ -628,7 +628,16 @@ fn thin_linear(run: &[FrameRuling], kept: &mut Vec<FrameRuling>) {
     kept.push(run[run.len() - 1]);
 }
 
-// The pad's front edge on the line `s` across: the largest depth of the hull's sides there.
+// The pad's front edge on the line `s` across: the largest depth of the hull's sides there. A
+// side along the facing direction is no front edge: it counts by its end nearer the street,
+// where the front edge ends. Such a side is one whose ends are one position across, and the
+// hull's corners are the frame's coordinates of `f32` world points, so two corners of a side the
+// asset draws along its facing differ across by their rounding on any street off the axes
+// (`TERRAIN-93`: the pad's extreme across was then the side's far corner, and a setback ramp's
+// shoulder ruling, clamped to that extent, left from it, across the pad). One position across
+// is what the breakpoints already hold it to be: within [`BREAK_MERGE_M`], under which
+// `span_rulings` lays one ruling for both corners. Equal coordinates, as on the axes, read as
+// before. `O(hull sides)`, unchanged.
 fn pad_edge(hull: &[[f64; 2]], s: f64) -> Option<f64> {
     let n = hull.len();
     let mut best: Option<f64> = None;
@@ -637,7 +646,7 @@ fn pad_edge(hull: &[[f64; 2]], s: f64) -> Option<f64> {
         if s < a[0].min(b[0]) || s > a[0].max(b[0]) {
             continue;
         }
-        let t = if a[0] == b[0] {
+        let t = if (a[0] - b[0]).abs() < BREAK_MERGE_M {
             a[1].max(b[1])
         } else {
             a[1] + (b[1] - a[1]) * ((s - a[0]) / (b[0] - a[0]))

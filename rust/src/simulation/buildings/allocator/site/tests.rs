@@ -944,3 +944,87 @@ fn a_kerb_runs_to_the_wall_not_to_the_eave_line() {
     assert!((1.9..2.3).contains(&boxed), "{boxed}");
     assert!((5.9..6.3).contains(&walled), "{walled}");
 }
+
+// `TERRAIN-93`: one site facing `facing` with its lot centred at `centre`, in the lot's frame
+// (across, towards the street): a 20 m by 20 m lot, a level pad across -8..8 from the back to
+// 4 m, two setback drives 3 m wide from the pad's front edge to the lot's front line, each
+// along one side of the pad (so its outer shoulder is cut at the pad's extent), and a level
+// street 17 m in front of the centre. The corners are `f32` sums as placement makes them.
+fn setback_site_facing(facing: Vector2, centre: Vector2) -> (BuildingSiteClient, RoadbedSystem) {
+    let across = Vector2::new(-facing.y, facing.x);
+    let at = |s: f32, t: f32| centre + across * s + facing * t;
+    let rect = |s0: f32, s1: f32, t0: f32, t1: f32| [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)];
+    let drive = |s0: f32, s1: f32| BuildingSiteSurfaceClient {
+        material: SiteSurfaceMaterial::Asphalt,
+        setback: true,
+        name: "drive".to_owned(),
+        vertices_world: rect(s0, s1, 4.0, 9.9).to_vec(),
+    };
+    let mut graph = RegionGraph::new();
+    let ends = [at(-60.0, 17.0), at(60.0, 17.0)].map(|p| Vector3::new(p.x, 1.0, p.y));
+    let nodes = ends.map(|p| graph.add_node(p, crate::simulation::network::types::NodeType::Junction));
+    graph.add_edge(road_test_edge(
+        nodes[0],
+        nodes[1],
+        ends.to_vec(),
+        10.0,
+        crate::simulation::network::types::EdgeClass::Standard,
+    ));
+    let mut roadbed = RoadbedSystem::new(RegionGraph::CHUNK_SIZE);
+    roadbed.compile_dirty(&graph);
+    let mut site = BuildingSiteClient {
+        front_dir: facing,
+        footprint_world: rect(-8.0, 8.0, -8.0, 4.0).to_vec(),
+        lot_footprint_world: rect(-10.0, 10.0, -10.0, 10.0),
+        support_height_m: 1.0,
+        surfaces: vec![drive(-8.0, -5.0), drive(5.0, 8.0)],
+        ..square_site_with_surface()
+    };
+    site.ramps = super::resolve_ramps(&site, &roadbed);
+    (site, roadbed)
+}
+
+// `TERRAIN-93`: on a street off the axes a setback ramp leaves the pad's front edge, like on
+// the axes: every ruling's pad end lies on the drive's own stretch of the front edge (the
+// paving and its shoulders, within the pad's extent), and no point inside the pad lies in a
+// ramp. The pad's side runs along the facing only within the rounding of its `f32` corners, so
+// the far corner of a side can be the pad's extreme across.
+#[test]
+fn a_setback_ramp_leaves_the_pads_front_edge_on_a_skewed_street() {
+    let kuopio = Vector2::new(-0.998_318_5, -0.057_967_503);
+    let turned = |degrees: f32| Vector2::from_angle(degrees.to_radians());
+    let facings = [kuopio, -kuopio]
+        .into_iter()
+        .chain([0.0, 90.0, 180.0, 270.0, 3.0, 5.0, 17.0, 45.0, 135.0, 225.0, 315.0, 61.0].map(turned));
+    for facing in facings {
+        for centre in [Vector2::new(80.37, -983.11), Vector2::new(-412.6, 655.9)] {
+            let (site, _) = setback_site_facing(facing, centre);
+            let across = Vector2::new(-facing.y, facing.x);
+            let eased: Vec<_> = site.ramps.iter().filter(|ramp| ramp.eased).collect();
+            assert_eq!(eased.len(), 2, "facing {facing:?}: a ramp a drive");
+            for (ramp, stretch) in eased.iter().zip([[-8.0, -4.25], [4.25, 8.0]]) {
+                for ruling in ramp.rulings {
+                    let (s, t) = ((ruling.pad - centre).dot(across), (ruling.pad - centre).dot(facing));
+                    assert!(
+                        (t - 4.0).abs() <= 0.001 && s >= stretch[0] - 0.001 && s <= stretch[1] + 0.001,
+                        "facing {facing:?} centre {centre:?}: a ruling's pad end at {s} across, \
+                         {t} deep, off the front edge (4 deep) over {stretch:?}"
+                    );
+                }
+            }
+            // A quarter metre lattice over the pad, 2 cm inside its sides.
+            for i in 0..=64 {
+                for j in 0..=48 {
+                    let (s, t) = (i as f32 * 0.25 - 8.0, j as f32 * 0.25 - 8.0);
+                    let p = centre + across * s.clamp(-7.98, 7.98) + facing * t.clamp(-7.98, 3.98);
+                    assert!(site.contains_point(p), "facing {facing:?}: pad point {p:?}");
+                    assert!(
+                        !site.ramp_holds(p),
+                        "facing {facing:?} centre {centre:?}: the pad point {s} across, {t} deep \
+                         lies in a ramp"
+                    );
+                }
+            }
+        }
+    }
+}

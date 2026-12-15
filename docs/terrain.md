@@ -4857,6 +4857,27 @@ km.
   segments over each ease and one between (within 3 mm of the profile at 15 % on a 2 m ease), so the lawn
   beside grades out of its edge and the walls see the edge's true height. `O(1)` more a ramp
   sample and 16 more seams an eased ramp; no straight ramp's arithmetic changes.
+  **The pad's front edge on a skewed street** (`TERRAIN-93`, 2026-12-15; option A, the user's
+  choice). `pad_edge` reads the pad's front edge on a line across as the largest depth of the
+  hull's sides there. A side along the facing is no front edge and counts by its end nearer the
+  street; such a side is now one whose ends lie within `BREAK_MERGE_M` (1 cm, the breakpoints'
+  own merge) across, where it was one with exactly equal coordinates. The corners are `f32`
+  world points, so off the axes a side's two corners differed by their rounding, the pad's
+  extreme across was the side's far corner, and a setback ramp's shoulder ruling, clamped to that
+  extent, left from the back of the pad: on the Kuopio yard fixture 82 and 80 pad lattice points
+  of two sites lay inside their own ramp and the bake read a pad sample 0.49 m low. After: 0 and
+  0. The rule is one for every ramp, so beside the defect's case, by a bitwise comparison of
+  every distinct ramp of the 108 site and setback tests: six strip ramps on streets along the
+  axes end at the pad's front corner where their end ruling left 1.55 m inside the pad (five
+  rulings become four; the same defect on a near-vertical side), six strip ramps on skewed
+  streets move one end by 5 cm, and two fixture houses whose drive runs flush with the pad's
+  side take another site form: their end ruling read 15 m long where it is 5.74 m, so the 12 %
+  cap is now read on the true ruling (about 18 % for the form with a separate walk, which no
+  longer fits). Every eased ramp on the axes is bitwise equal. Tests:
+  `a_setback_ramp_leaves_the_pads_front_edge_on_a_skewed_street` (14 facings, two centres) and
+  `kuopio_yards_bake_as_pads_with_the_partition_materials`, now on parcel setup. A standing
+  building keeps its pad height while its ramps resolve again at load, so such a drive can sit
+  over the cap in an older city: `TERRAIN-96`. `O(hull sides)`, unchanged.
 - **Neighbouring pads within 1:2 plus a 2 m wall** (`TERRAIN-83`, decided 2026-11-30, E2 to E4
   (a); the placement contract in [`earthworks.md`](earthworks.md#4-multiple-driveways-and-neighbor-sites-are-validation-inputs)).
   Beside the road rule, the same cone between two pads with an allowance: two pads of different
