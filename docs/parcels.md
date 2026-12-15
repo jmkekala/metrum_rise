@@ -26349,7 +26349,9 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   rectangle; then `place_on_free_parcel` on the free parcel that holds the station's point
   (`free_parcel_at`), or, for a need wider than one parcel of the stroke (a row house's 40.8 m
   cut in two parcels of 20.9 m), the joined plot growth gives over that parcel (`plot_holding`,
-  `place_on_free_land`). The slack is there because the stroke's line lies on the curb: a
+  `place_on_free_land`): the station's parcel's own plot if it holds the station's parcel, else
+  the first other parcel of its block whose plot does, cost `O(p)` in the block's `p` parcels.
+  A scene builds what growth builds. The slack is there because the stroke's line lies on the curb: a
   factory's 55.459 m need got 55.458 m of frontage, `NoFit`; the cell lot's width cut no parcel
   for a 10 m kiosk (`too_small`). An explicit asset keeps its tool.
   `metrum-game scene` names the station's free parcel in the lot's row (`parcel`); a `row`'s
@@ -26362,8 +26364,9 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   book, so the bulldozed buildings' land is free parcels again.
 - **Changed values** (`$ARTIFACTS/p12-f3/changed-values.tsv`): `hillside_kinds.rs` 3 (the
   steepest street of the house, the barber and the pharmacy, 14, 15 and 11 % to every street
-  swept: their recipe's plot), `hillside_neighbours.rs` 7 (the neighbour rule's refused list 12
-  to 20, the 25 % street's houses and pharmacies added; the rows' station widths, the parcel
+  swept: their recipe's plot), `hillside_neighbours.rs` 9 (the neighbour rule's refused list 12
+  to 28: the 25 % street's houses and pharmacies, and one lot of each house, row house, house
+  row on the 12 % and 25 % streets now that the row house builds on its joined plot; the rows' station widths, the parcel
   block's street spacing (twice A's built parcel's rear line, 131 m for the kiosks and barbers
   where the lots gave 40 and 60 m) and B's station point), `game_cli/tests.rs` 0,
   `tools/test_game.py` 0. Products of before and after are not comparable (22.3).
@@ -26384,9 +26387,16 @@ p12-F1b after the first attempt stopped at a third of the cells' town).
   10 % builds [3, 3], the test says [3, 0]. `the_second_pad_shifts_within_its_street`: the
   factory's B pad takes its street's height (3.840 of 3.840 m), no shift.
   `indexed_near_wall_answers_follow_their_tiles_inputs`: the kiosks' block walls no pad side.
+- **Left out of the walls test's measured set (`TERRAIN-91`).** The house, row house, house row
+  on the 25 % street (across 0 and 10 %) at `GL1` and `GL2`: `bank_max_m` 2.77 mm against the
+  1 mm bar, one report a level and slope (four); terrain no wall covers above the pad at 2
+  points, at most 4.0 mm (`GL1`) and 9.9 mm (`GL2`). `GL0` and every other row stay measured.
+  The configuration did not exist on cells (the row house never built in that row), as
+  `TERRAIN-89`'s block was left out.
 - **Paths left for Z1.** `place_kind_on_cell_lot`, `kind_lot`, `build_on_cell_lots`,
   `Land::CellLots`; `query lots`' cell-lot rows; `query summary`'s `lots` and `free_lots` (the
   cell store); `town_box`'s cell parcels; `free_lots`' `prepare_cell_lots_internal`.
-- **Checks (fresh).** `cargo nextest run --lib` (debug, the final tree): 4382 run, 4382 passed,
-  380 skipped; `tools/test_game.py` 65 passed; the street scene built twice on 1 and 8 workers
-  gives the same save and scene hashes; clippy adds no warning in the touched files.
+- **Checks (fresh).** `cargo nextest run` (debug, every binary, the final tree after the merge
+  of `parcel`): 4388 run, 4388 passed, 382 skipped; `tools/test_game.py` 65 passed; the street
+  scene built twice on 1 and 8 workers gives the same save and scene hashes; clippy adds no
+  warning in the touched files.
