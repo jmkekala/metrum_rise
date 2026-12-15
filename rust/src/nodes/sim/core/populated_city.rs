@@ -530,12 +530,12 @@ pub(super) fn zoned_city_with_crosses(side_m: f32, crosses: usize, land: CityLan
     core
 }
 
-// The cells' [`zoned_city`] in a square world `world_m` wide instead of the grid's own margin,
-// its trunk continuing to that world's west edge (`ROAD-68-G` part 8, the commit locality
-// fixture, whose commits measure the cells' lot plan).
+// [`zoned_city`] in a square world `world_m` wide instead of the grid's own margin, its trunk
+// continuing to that world's west edge (`ROAD-68-G` part 8, the commit locality fixture; on
+// parcels since `PARCEL-12` round D-LOC-1).
 #[cfg(test)]
 fn zoned_city_in_world(side_m: f32, world_m: f32) -> SimCore {
-    let land = CityLand::Cells;
+    let land = CityLand::Parcels;
     let (mut core, row_z, half_x) =
         street_grid_in_world(side_m, crosses_for(side_m), Some(world_m), land);
     add_parking_lots(&mut core, &row_z, half_x);

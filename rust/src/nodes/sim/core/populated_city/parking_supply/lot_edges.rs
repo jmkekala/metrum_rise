@@ -164,7 +164,7 @@ fn read_everywhere(core: &SimCore, id: u64, stretches: &[edging::EdgeStretch]) -
 #[test]
 #[ignore = "RENDER-83 lot edge locality; builds each tier's neighbourhood and background, release"]
 fn lot_edge_locality_as_the_background_grows() {
-    super::super::contract::timing_mode();
+    super::super::commit_locality::locality_mode();
     let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
         .map(|value| {
             value
@@ -255,7 +255,8 @@ fn lot_edge_locality_as_the_background_grows() {
             serde_json::json!({"background": background, "buildings": core.allocator.buildings.len(),
                 "marked": marked.len(), "removed": gone, "build_ms": build_ms,
                 "demolish_ms": publish_ms, "reach_ms": reach_ms, "reaches": reaches,
-                "victim": victim_centre})
+                "victim": victim_centre,
+                "products_digest": format!("{:016x}", crate::debug::work::debug_hash(&products))})
         );
         let products = (victim_centre, gone, products);
         match &reference {

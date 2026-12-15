@@ -27054,3 +27054,18 @@ explicit building lays no authored yard (`queue_yard` lays a yard only on land o
 stay on cell lots for a decision. Gone: `place_kind_on_cell`. Checks: debug suite 4064 run, all
 passed, 355 skipped (the same list as before); `setback_cap_matrix` run once with `--ignored`,
 passed (66 s); clippy 9 library and 16 library-test warnings, unchanged.
+
+**As built: round D-LOC-1 (2026-12-16).** Test and benchmark code only (`PARCEL-12`). The five locality tests
+(`benchmark_commit_locality`, `benchmark_parking_locality`, `benchmark_preview_locality`, `benchmark_batch_locality`,
+`lot_edge_locality_as_the_background_grows`) stand on the populated city's 800 m grid on parcels (`zoned_city_in_world`):
+199 buildings, 191 built parcels, 79 free parcels in 16 painted blocks, 62 lines, as the design counted. Every edit's
+place is a row street's index (`rows()`); the strokes cut row houses, industry and shops, the field is an L.
+Rows at tier 0 (demolished; book's cuts): strokes 3, 2, 3 (5, 4, 5; released 3, 2, 3, pieces read 40, 31, 37);
+widening 14 (16), narrowing 0 (2), pocket 1 (2), its removal 0 (1), ring 3 (7); lot on free land 0, lot, farm, mine 2
+each (one block cut each), field 0 then 2, area 3; the neighbourhood ends with 166 buildings, 154 built and 133 free
+parcels. `book_work` gives each edit's counts (products) and a demolition's job adoption; the hovers show built
+parcels by count and points. Gone with the cells: `add_background`'s streets, rectangle parcels and lot plan (a tier
+above 0 panics naming D-LOC-2; name, signature and callers kept), the reads of cells, undo cells, old parcels and
+`land_release_ms`, and `CellStore::digests_by`. The test build runs the five without the timing mode
+(`locality_mode`), audits on. Left for D-LOC-2: the background on parcels (`roads.md` "Commit locality").
+Checks: each of the five run twice at tier 0 in the test build, products and counts equal; the commit benchmark's undo check counts its record by group (the grid's strokes fill the undo history); debug suite 4064 run, all passed, 355 skipped (list unchanged); clippy 9 library and 16 library-test warnings, unchanged.

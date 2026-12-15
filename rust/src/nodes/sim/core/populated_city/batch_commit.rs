@@ -263,7 +263,7 @@ fn benchmark_populated_batch_commit() {
 #[test]
 #[ignore = "release ROAD-112 round F batch locality; builds each tier's neighbourhood and background outside timing"]
 fn benchmark_batch_locality() {
-    super::contract::timing_mode();
+    super::commit_locality::locality_mode();
     let tiers: Vec<usize> = std::env::var("METRUM_LOCALITY_TIERS")
         .map(|value| {
             value
