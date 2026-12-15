@@ -801,6 +801,13 @@ impl RoadbedSystem {
         !self.changed_bounds.is_empty()
     }
 
+    /// The old and new pieces' bounds that [`Self::take_terrain_changes`] would take now, left
+    /// in place for it (`TERRAIN-92`: a "Roads follow" release resolves the ramps near them
+    /// before the next publication). `O(1)`.
+    pub fn pending_terrain_piece_bounds(&self) -> &[[f64; 4]] {
+        &self.changed_bounds
+    }
+
     /// What differs for the terrain between `earlier` and this roadbed (`TERRAIN-12`, T60 (a)):
     /// [`Self::take_terrain_changes`]'s accounting over the pieces of `owners` (sorted, unique)
     /// that are not the same published piece on both sides, written into `out`. Two snapshots of
