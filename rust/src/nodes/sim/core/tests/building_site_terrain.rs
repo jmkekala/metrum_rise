@@ -773,7 +773,7 @@ fn large_paved_yards_remain_flat_over_hills_and_depressions() {
 // near the yards takes the material class the legacy paving partition gives it.
 #[test]
 fn kuopio_yards_bake_as_pads_with_the_partition_materials() {
-    let mut core = kuopio_yard_core(true);
+    let mut core = kuopio_yard_core(false);
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
     use crate::simulation::terrain::graded::site_tests::assert_allocator_sites_bake;
