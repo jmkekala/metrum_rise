@@ -3196,6 +3196,12 @@ order (`PARK-16`):
   it rebuilds the dirty entrance cache, and the lists wait for a publication.
 - A border connection rebuilds every lane: it lifts them and rebuilds the entrance cache (the
   rebuild renumbered every lane) before it publishes the lists (`ROAD-122` makes both local).
+- Every surface publication lifts the lanes its edit rebuilt right after it installs the roadbed
+  and before it publishes its terrain changes, whether or not it rebuilds entrances
+  (`PARCEL-46`): a ramp the publication moves publishes the site changes waiting with it, and
+  their doors' lists walk those lanes. Before, a publication that rebuilds no entrance (an
+  undo's) lifted them only afterwards, and a site left waiting by a class change on a built
+  parcel was listed on lanes at their build heights.
 
 | Operation | Bound / retained storage |
 | --- | --- |
