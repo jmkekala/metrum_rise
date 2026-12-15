@@ -27030,3 +27030,12 @@ session, release binaries, 8 workers pinned to 8 cores, one boot, no other work 
   `cch_searches` scaling alone (2,737 to 10,673), as before (`PERF-41`, `PERF-42`).
 - **The behaviour bar** (covers rounds Z1a and Z1b): `tools/sim02_gate.py --identical --jobs 2
   envelope`, then `tools/game.py digest sim02 recorded`: 56 days, 56 same, 0 moved.
+
+**As built: round Z1d (2026-12-15).** Test code only (`PARCEL-12`). The other tests of cells
+and lots are gone: 78 tests (68 `Delete`, 10 `Coexistence`; 65 run, 13 ignored) from the 31
+files the list names (it was briefed as 33), 8 files whole (the `zoning_buildability` tree and
+the save `cell_zoning` tests), and the helpers they left unused, among them four cell
+fixtures (`starter_town_with_kiosk`, `install_town_assets_with_kiosk`, `busy_town_on_cells`,
+`corner_grocery_town`). `#[cfg(test)]`-only items elsewhere went with them: the cell-chunk generation methods of
+`SimCore`, `drop_generated_cells`, `install_prevalidated_cell_lot`, `pop_dirty_cell_lot_region`,
+the `PAINT_READS` counter. Checks: debug suite 4072 run, all passed, 355 skipped (before 4137, 368); clippy 9 library and 16 library-test warnings, unchanged.

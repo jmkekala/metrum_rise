@@ -384,13 +384,6 @@ impl std::fmt::Display for LandId {
     }
 }
 
-// Test builds count [`painted_land_use`]'s reads on the calling thread (the simulation's), for
-// the bound of the day's cleanup (`docs/parcels.md` section 19.24, bar G3-8).
-#[cfg(test)]
-thread_local! {
-    pub(crate) static PAINT_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
 /// The zoned land use at the centre of the building rectangle `site` makes for `need`: the
 /// zoned-land raster's texel there, which holds its parcel's land use (`docs/parcels.md` 20.5
 /// and 20.8), so a built parcel's building is judged by the zoning of its parcel. `None` for
@@ -401,8 +394,6 @@ pub(crate) fn painted_land_use(
     site: &SavedSite,
     need: &PlotNeed,
 ) -> Option<LandUse> {
-    #[cfg(test)]
-    PAINT_READS.with(|reads| reads.set(reads.get() + 1));
     let raster = book.raster();
     let (num, den) = site.rect(need).centre();
     raster.get(raster.texel_at_fraction(num, den, site.block_origin)?)

@@ -651,49 +651,6 @@ fn profile_control(command: &str) {
 }
 
 #[test]
-#[ignore = "release populated cell-generation attribution; fixed local envelope"]
-fn benchmark_populated_cell_preparation() {
-    use crate::simulation::zoning::cells::CellBounds;
-    use glam::DVec2;
-
-    let residents = std::env::var("METRUM_CCH_BENCH_RESIDENTS")
-        .map(|value| value.parse().unwrap())
-        .unwrap_or(10_000);
-    let repeats = std::env::var("METRUM_ECON_BENCH_REPEATS")
-        .map(|value| value.parse().unwrap())
-        .unwrap_or(44);
-    let mut city = PopulatedCity::build(residents);
-    // An interior point queues exactly the same 512 m neighborhood as a local removal.
-    let bounds = CellBounds {
-        min: DVec2::new(100.0, -400.0),
-        max: DVec2::new(120.0, -380.0),
-    };
-    city.core.zoning.mark_cell_lots_dirty(bounds);
-    black_box(city.core.prepare_cell_lots_internal());
-    let cells = city.core.zoning.cells.saved_cells();
-    let parcels = city.core.zoning.parcels.parcels().len();
-    let mut samples = Vec::with_capacity(repeats);
-    profile_control("enable");
-    for _ in 0..repeats {
-        city.core.zoning.mark_cell_lots_dirty(bounds);
-        let start = Instant::now();
-        let report = city.core.prepare_cell_lots_internal();
-        samples.push(start.elapsed().as_secs_f64() * 1000.0);
-        assert!(
-            report.created.is_empty() && report.retired.is_empty() && report.reattached.is_empty()
-        );
-    }
-    profile_control("disable");
-    assert_eq!(cells, city.core.zoning.cells.saved_cells());
-    assert_eq!(parcels, city.core.zoning.parcels.parcels().len());
-    eprintln!(
-        "CELL_PREPARATION_BENCH {}",
-        serde_json::json!({
-        "residents":residents,"samples_ms":samples,"unchanged_products":true})
-    );
-}
-
-#[test]
 #[ignore = "release populated funding attribution; fixture and frames excluded"]
 fn benchmark_populated_funding_preparation() {
     use crate::simulation::economy::definitions::{

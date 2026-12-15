@@ -39,7 +39,6 @@ mod strand_dump;
 mod stranded_fixture;
 mod terrain_edit_bounds;
 mod routing_adoption;
-mod zoning_buildability;
 
 use super::{
     CityTreasury, DailyBudgetLedgerEntry, RenderSnapshot, RoadPreviewRequest, SimCore,

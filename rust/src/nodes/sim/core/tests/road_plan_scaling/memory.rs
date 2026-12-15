@@ -3,21 +3,9 @@
 //! Operation-isolated heap phases for the populated cell fixture; setup is outside markers.
 
 use super::*;
-use crate::simulation::zoning::cells::{CellKey, CellSelectionShape, CellStore, GridFrame};
+use crate::simulation::zoning::cells::{CellKey, CellSelectionShape};
 use glam::DVec2;
 use std::hint::black_box;
-
-#[test]
-#[ignore = "heap trace acceptance; run through benchmarks/zoning_memory.py"]
-fn populated_cell_memory() {
-    measure_populated_road_plan_scaling(
-        false,
-        false,
-        false,
-        CellScenario::Memory,
-        Measured::Ground,
-    );
-}
 
 // glibc memusage records requested live heap after each successful heap event. A unique
 // allocation/free pair bounds each phase without a custom allocator, FFI or timestamp guesses.
@@ -164,51 +152,4 @@ pub(super) fn measure(
     assert_eq!(core.zoning.cells.profile(key), Some(0));
     core.prepare_cell_lots_internal();
     products
-}
-
-#[test]
-#[ignore = "large local fill heap trace; run through benchmarks/zoning_memory.py"]
-fn large_cell_fill_memory() {
-    let mut ordinal = 0;
-    calibrate(&mut ordinal);
-    for columns in [128, 512, 1900] {
-        // A six-deep painted frontage up to 19 km long; this measures store traversal,
-        // independently of native cold-chunk generation and Godot bridge buffer conversion.
-        let count = columns as usize * 6;
-        let (cells, grid) = phase(
-            &mut ordinal,
-            "painted_store",
-            count,
-            1,
-            256 * 1024 + 128 * count,
-            false,
-            || {
-                let mut cells = CellStore::default();
-                let grid =
-                    cells.register_frame(GridFrame::new(DVec2::ZERO, DVec2::X, 10.0).unwrap());
-                for x in 0..columns {
-                    for y in 0..6 {
-                        assert!(cells.restore_saved_cell(CellKey { grid, x, y }, 1));
-                    }
-                }
-                (cells, grid)
-            },
-        );
-        let selected = phase(
-            &mut ordinal,
-            "large_fill",
-            count,
-            1,
-            256 * 1024 + 128 * count,
-            false,
-            || cells.select(CellSelectionShape::Fill, &[DVec2::splat(5.0)]),
-        );
-        assert_eq!(selected.cells.len(), count);
-        assert!(
-            selected
-                .cells
-                .iter()
-                .all(|key| key.grid == grid && key.y < 6)
-        );
-    }
 }

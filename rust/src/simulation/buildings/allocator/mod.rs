@@ -50,8 +50,6 @@ pub(crate) use placement::{check_generated_plot, junction_tally, street_line_of}
 pub(crate) use placement::ScanCounts;
 #[cfg(test)]
 pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
-#[cfg(test)]
-pub(crate) use parcel_land::PAINT_READS;
 pub(crate) use lifecycle::{
     BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
 };

@@ -198,22 +198,3 @@ fn growth_starts_elsewhere_when_every_touching_lot_is_refused() {
     let homes = select_residential_spawns(&allocator, candidates, 1, &mut optional);
     assert_eq!(columns(&zoning, &homes), [0]);
 }
-
-// Rule G's third case: the pass builds more than the touching lots. The key is read once at the
-// pass's start, so after the two lots beside the building the rest follow the old order (lot id,
-// from the run's low end), not the lot beside a home chosen earlier in the same pass.
-#[test]
-fn a_pass_building_more_than_the_touching_lots_continues_in_lot_order() {
-    let (graph, mut zoning, profile) = painted_side();
-    cut(&graph, &mut zoning, profile, &[2], None);
-    assert_eq!(zoning.parcels().len(), 6);
-    occupy_at(&mut zoning, 8);
-    let mut allocator = BuildingAllocator::new();
-    register_test_asset(&mut allocator, "home", ZoneType::Residential);
-    let candidates = spawn_candidates(&allocator, &graph, &zoning);
-    let mut optional = Vec::new();
-    // Three six-household homes for 13 households.
-    let homes = select_residential_spawns(&allocator, candidates, 13, &mut optional);
-    assert_eq!(columns(&zoning, &homes), [6, 10, 0]);
-    assert_eq!(columns(&zoning, &optional), [2, 4]);
-}

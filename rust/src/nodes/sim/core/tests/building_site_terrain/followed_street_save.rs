@@ -33,50 +33,6 @@ fn t_at(core: &SimCore, x: f32) -> f32 {
     (x - a) / (b - a)
 }
 
-// Every parcel's id, attachment and corners, and every building's parcel and site, bit for bit.
-type Lots = (Vec<(u64, u32, Vec<u32>)>, Vec<(u64, Vec<u32>, Vec<u32>)>);
-
-fn lots(core: &SimCore) -> Lots {
-    let parcels = core
-        .zoning
-        .parcels()
-        .iter()
-        .map(|parcel| {
-            let corners = parcel
-                .corners()
-                .into_iter()
-                .flat_map(|c| [c.x, c.y])
-                .map(f32::to_bits);
-            (
-                parcel.id().raw(),
-                parcel.frontage_center_t().to_bits(),
-                corners.collect(),
-            )
-        })
-        .collect();
-    let bits = |points: &[Vector2]| -> Vec<u32> {
-        points
-            .iter()
-            .flat_map(|p| [p.x, p.y])
-            .map(f32::to_bits)
-            .collect()
-    };
-    let buildings = core
-        .allocator
-        .buildings
-        .iter()
-        .zip(&core.allocator.building_sites)
-        .map(|(building, site)| {
-            (
-                building.parcel_id.raw(),
-                bits(&site.footprint_world),
-                bits(&site.lot_footprint_world),
-            )
-        })
-        .collect();
-    (parcels, buildings)
-}
-
 // Five lots side by side, 20 m frontages touching, on a street up the 2.5 % slope: houses at
 // both ends, the middle three empty. A Raise with "Roads follow" on the street in front of the
 // empty lots moves its profile between the third and fourth lots (a house's pad keeps the
@@ -154,35 +110,6 @@ fn followed_street(cells: bool) -> (SimCore, Vec<(u64, f32)>) {
         "the street's 3D length changed"
     );
     (core, before)
-}
-
-fn round_trip(core: &mut SimCore, path: &std::path::Path) {
-    core.save_game_settled(path.to_str().unwrap(), None)
-        .unwrap();
-    core.load_game_internal(path.to_str().unwrap()).unwrap();
-    core.prepare_site_queries();
-}
-
-// A save after the stroke loads every parcel and building at its saved place, bit for bit,
-// and so does a second one. Before the fix the load rebuilt each parcel from its fraction of
-// the street's new 3D length: the lots moved by millimetres to centimetres, the two beside the
-// raised stretch overlapped, and the later one was quarantined (with its house, where a house
-// stood on it: with `TERRAIN-75`'s free pads the stretch can run in front of houses).
-#[test]
-fn side_by_side_lots_survive_a_save_after_their_street_followed_the_ground() {
-    let (mut core, _) = followed_street(true);
-    let live = lots(&core);
-    let path = temp_save_path("followed_street_lots");
-    let again = temp_save_path("followed_street_lots_again");
-    round_trip(&mut core, &path);
-    let loaded = lots(&core);
-    assert_eq!(loaded.0.len(), 5, "every parcel loads");
-    assert_eq!(loaded.1.len(), 2, "every building loads");
-    assert_eq!(loaded, live, "parcels and buildings load where they stood");
-    round_trip(&mut core, &again);
-    assert_eq!(lots(&core), live, "a second save and load changes nothing");
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(&again);
 }
 
 // The stroke's undo restores the parcels and buildings bit for bit, and its redo re-expresses

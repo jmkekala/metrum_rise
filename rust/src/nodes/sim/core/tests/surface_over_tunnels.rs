@@ -107,49 +107,6 @@ fn trench_core(west_road: bool) -> SimCore {
     core
 }
 
-// `ROAD-61` round R8h (the user's rule, 2026-11-01): a tunnel's entry is the exception to
-// frontage. No zoning cell lines the approach's trench, and painting there finds no cell; the
-// grounded road it continues keeps its cells. Before, the approach was an ordinary standard
-// road and the generator lined its trench walls with cells on both sides.
-#[test]
-fn no_zoning_cells_line_a_tunnel_approach() {
-    use crate::simulation::zoning::cells::CellSelectionShape;
-    use glam::DVec2;
-    let mut core = trench_core(true);
-    core.preview_cell_selection_internal(
-        CellSelectionShape::Brush { radius_m: 200.0 },
-        &[DVec2::ZERO],
-    );
-    let cells = &core.zoning.cells;
-    let along = |x0: f64, x1: f64| {
-        let mut found = 0;
-        let mut x = x0;
-        while x <= x1 {
-            for z in [-25.0, -15.0, -9.0, 9.0, 15.0, 25.0] {
-                found += usize::from(cells.pick(DVec2::new(x, z)).is_some());
-            }
-            x += 4.0;
-        }
-        found
-    };
-    assert_eq!(along(-96.0, -80.0), 0, "cells along the approach's trench");
-    assert!(
-        along(-121.0, -106.0) > 10,
-        "the continued road keeps its cells"
-    );
-    let selection = core.zoning.cells.select(
-        CellSelectionShape::Brush { radius_m: 12.0 },
-        &[DVec2::new(-88.0, 15.0)],
-    );
-    let painted =
-        !selection.cells.is_empty() && core.zoning.paint_cells(&selection, 1, |_| false).is_some();
-    assert!(
-        !painted,
-        "{} cells painted beside the trench",
-        selection.cells.len()
-    );
-}
-
 // A building placed beside a tunnel's approach finds no road to front: the trench is no
 // frontage (before, the farm attached to the approach's trench wall).
 #[test]

@@ -514,47 +514,6 @@ fn a_field_in_a_junction_corner_refuses_the_road() {
     assert_reservation_refuses(&mut core, &side, "field_overlap");
 }
 
-// Painted cells keep a ready plan ready (`ZONE-09`): the commit erases the paint of the cells its
-// pieces cover, and undo paints them again.
-#[test]
-fn painted_cells_keep_a_ready_road_plan_and_the_stroke_erases_them() {
-    use crate::simulation::zoning::cells::{CellBounds, CellSelectionShape};
-    use glam::DVec2;
-    let mut core = test_core();
-    core.benchmark_mode = false;
-    commit_ready(
-        &mut core,
-        vec![Vector3::new(-60.0, 0.0, 0.0), Vector3::new(60.0, 0.0, 0.0)],
-    );
-    let points = vec![Vector3::new(0.0, 0.0, -48.0), Vector3::ZERO];
-    let plan = prepare_with_lanes(&mut core, points.clone(), 1, 1);
-    assert_eq!(plan.status(&core), "ready");
-    core.zoning.generate_cells(
-        &core.region_graph,
-        CellBounds {
-            min: DVec2::splat(-100.0),
-            max: DVec2::splat(100.0),
-        },
-        |_| false,
-    );
-    let point = DVec2::new(0.0, -25.0);
-    let selection = core.zoning.cells.select(CellSelectionShape::Cell, &[point]);
-    assert!(!selection.cells.is_empty());
-    let painted = core.zoning.paint_cells(&selection, 1, |_| false).unwrap().paint;
-    assert_eq!(plan.status(&core), "ready");
-    assert_eq!(commit_stroke(&mut core, &points), "");
-    for &(key, _) in &painted.previous {
-        assert!(
-            core.zoning.cells.profile(key).is_none_or(|profile| profile == 0),
-            "{key:?} is erased"
-        );
-    }
-    assert!(core.undo_action_internal());
-    for &(key, _) in &painted.previous {
-        assert_eq!(core.zoning.cells.profile(key), Some(1), "{key:?} is painted again");
-    }
-}
-
 #[test]
 fn structural_road_plans_adopt_with_and_without_terrain_cutouts() {
     for height in [-3.0, 10.0] {

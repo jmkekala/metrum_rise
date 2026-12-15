@@ -355,25 +355,6 @@ impl<M: CellMaps> CellStore<M> {
         )
     }
 
-    /// Test-only: leaves only paint and lot claims, every other cell and every frontage
-    /// dropped and every chunk to generate again, as a load restores the store (`ZONE-28`).
-    #[cfg(test)]
-    pub(crate) fn drop_generated_cells(&mut self) {
-        let mut keys = Vec::new();
-        for (&key, block) in self.blocks.iter() {
-            keys.extend(
-                (0..BLOCK_CELLS)
-                    .filter(|&offset| block.valid & (1 << offset) != 0)
-                    .map(|offset| key.cell(offset)),
-            );
-        }
-        for key in keys {
-            self.set_frontages(key, Vec::new());
-            self.remove_unreserved(key);
-        }
-        self.invalidate_all_generated_cells();
-    }
-
     /// Test-only [`Self::digests`] of the cells whose centre `keep` accepts, with each grid
     /// named by its frame and each lot id and frontage road by `lot` and `road`, so stores whose
     /// ids differ compare by what their ids name (`ROAD-68-G` part 8, the commit locality

@@ -289,15 +289,6 @@ impl ZoningSystem {
             .collect()
     }
 
-    /// Takes the next region of the `cell lots` queue (`SIM-02-H`): the oldest queued chunk,
-    /// chunks marked together in coordinate order, then chunks awaiting a catalog refresh.
-    /// Without reservations nothing needs lots and the queue empties. O(1) amortized and
-    /// allocation-free once its buffers have grown.
-    #[cfg(test)]
-    pub(crate) fn pop_dirty_cell_lot_region(&mut self) -> Option<CellBounds> {
-        self.cell_lot_queue.pop_region(&self.cells)
-    }
-
     /// Pending chunks as saved: queued ones in service order (`true`), then the ones marked
     /// since the last service in coordinate order (`false`). Catalog refreshes are not saved.
     pub(crate) fn saved_cell_lot_queue(&self) -> Vec<((i32, i32), bool)> {
