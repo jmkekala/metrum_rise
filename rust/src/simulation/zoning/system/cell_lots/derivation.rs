@@ -170,37 +170,6 @@ impl ZoningSystem {
         planned.report
     }
 
-    /// Plans, as the commit does, generation of `bounds`' invalid cells and then lot derivation
-    /// on `cells`, the live store or a copy of it of either kind, with a scratch queue and the
-    /// live parcel store, without blockers; returns the report and the uninstalled plan's
-    /// parcel changes. Tests' entry for the planner on the view's persistent copy.
-    #[cfg(test)]
-    pub(crate) fn plan_cell_lots_on<M: CellMaps>(
-        &self,
-        cells: &mut CellStore<M>,
-        graph: &RegionGraph,
-        bounds: CellBounds,
-        sizes: &[CellLotSize],
-    ) -> (CellLotGeneration, Vec<PlannedParcelChange>) {
-        let mut queue = CellLotQueue::default();
-        let mut planner = CellLotPlanner {
-            config: &self.config,
-            profiles: &self.profiles,
-            cells,
-            queue: &mut queue,
-            parcels: PlannedParcels::new(&self.parcels),
-            overlay_bumps: 0,
-            inheritance: None,
-        };
-        planner.prepare_generated_cells(
-            graph,
-            bounds.expanded(f64::from(MAX_PARCEL_FRONTAGE_M)),
-            |_| false,
-        );
-        let report = planner.derive_cell_lots(graph, bounds, sizes, |_, _| false);
-        (report, planner.finish().changes)
-    }
-
     /// Derives new disjoint lots around a changed painted area using compatible asset sizes,
     /// planned and installed at once ([`CellLotPlanner::derive_cell_lots`]); tests' entry.
     #[cfg(test)]

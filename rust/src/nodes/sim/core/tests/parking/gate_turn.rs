@@ -332,9 +332,9 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
 
 // `PARK-41`: on a street of the hillside kinds, a truck each way between two machinery
 // factories out of its yard's dock, a third, the dock taken, out of the first one's kerb stop,
-// and a resident's car each way between two houses. Of each pair one turns out left, across the
-// near lane to the far one (`PARK-32`), and the other right; the truck from the kerb stop turns
-// left. Each is drawn continuously from its way out onto its lane: consecutive snapshots near
+// and a resident's car each way from two houses on parcels. Of each pair one turns out left,
+// across the near lane to the far one (`PARK-32`), and the other right; the truck from the kerb
+// stop turns left. Each is drawn continuously from its way out onto its lane: consecutive snapshots near
 // its lane point never jump in position or heading. On `dev` the trucks turning left flipped to
 // the right-hand arc as they joined the lane, their trips no longer knowing the yard or the door
 // they left.
@@ -342,7 +342,7 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
 fn trucks_and_cars_turn_out_left_and_right_continuously() {
     use crate::nodes::sim::core::street_scene::{
         add_street, blank_world, dispatch_truck, hillside_entries, hillside_setback_entries,
-        place_kind_on_cell_lot, register_entries,
+        place_kind_at, place_kind_on_cell_lot, register_entries,
     };
     use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
     use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;
@@ -358,8 +358,13 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
         place_kind_on_cell_lot(&mut c, asset, 0, along, side, None).unwrap()
     };
     let yards = [place(&factory, 1.0, -80.0), place(&factory, 1.0, 80.0)];
-    // Far enough apart for the commute to drive.
-    let homes = [place(&house, -1.0, -215.0), place(&house, -1.0, 215.0)];
+    // The houses on parcels (`PARCEL-12` round GT). A house's generated plot has one place a
+    // household (`docs/parcels.md` section 21), which its resident's car stands in, so each
+    // commuter drives to an empty house beside the other's home: a drive needs a free place at
+    // its end. Far enough apart for the commute to drive.
+    let mut house_at = |along: f32| place_kind_at(&mut c, &house, 0, along, -1.0, None).unwrap();
+    let homes = [house_at(-215.0), house_at(215.0)];
+    let visited = [house_at(185.0), house_at(-185.0)];
     let mut vehicles = Vec::new();
     for (from, to) in [(0, 1), (1, 0), (0, 1)] {
         vehicles.push(dispatch_truck(&mut c, yards[from], yards[to]).unwrap());
@@ -369,8 +374,8 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
         .map(|&i| !c.agents.parking_trip[i].source.is_none())
         .collect();
     assert_eq!(docked, [true, true, false], "out of the docks, then a kerb stop");
-    for (from, to) in [(0, 1), (1, 0)] {
-        let agent = c.debug_add_parking_commuter(homes[from], homes[to]).unwrap();
+    for (home, visited) in homes.into_iter().zip(visited) {
+        let agent = c.debug_add_parking_commuter(home, visited).unwrap();
         c.agents.release_departure(agent);
         vehicles.push(agent);
     }

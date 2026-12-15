@@ -232,6 +232,70 @@ impl GrowthScenario {
     #[cfg(test)]
     pub(crate) const STREET_END_M: f32 = PARCEL_CROSS_STREET_HALF_LENGTH_M;
 
+    /// [`Self::starter_town_with_residential_streets`] with one residential street, the west
+    /// one, whose residential land is the Street strokes `west` alone: each the side's offset
+    /// from the street's centreline (-12 or 12 m), its land use and the z it runs from and to.
+    /// Every other stroke, and the order of the strokes (a side's, then the other's), is the
+    /// starter town's. For the tests whose premise is a town of scarce labour, which choose the
+    /// residential strokes' length and side only (`PARCEL-12` round p12-P1-LO).
+    #[cfg(test)]
+    pub(crate) fn starter_town_with_west_strokes(
+        world_size_m: f32,
+        west: &[(f32, crate::simulation::parcels::land_use::LandUse, f32, f32)],
+    ) -> Self {
+        use crate::simulation::parcels::frontage::LineValue;
+        use crate::simulation::parcels::land_use::LandUse;
+        let mut core = town_streets(
+            world_size_m,
+            PARCEL_CROSS_STREET_HALF_LENGTH_M,
+            install_town_assets,
+        );
+        let reach = PARCEL_CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
+        let clear = JUNCTION_CLEARANCE_M as f32;
+        let [west_x, _, east] = CROSS_STREET_X_M;
+        let mut strokes = Vec::new();
+        for off in [-12.0, 12.0] {
+            strokes.extend(
+                (west.iter().filter(|stroke| stroke.0 == off))
+                    .map(|&(_, land_use, from, to)| (land_use, (west_x + off, from), (west_x + off, to))),
+            );
+            strokes.extend([
+                (LandUse::IndustrialLow, (east + off, -reach), (east + off, -clear)),
+                (LandUse::IndustrialLow, (east + off, clear), (east + off, reach)),
+                (LandUse::CommercialLow, (-170.0, off), (-30.0, off)),
+                (LandUse::CommercialLow, (30.0, off), (170.0, off)),
+                (LandUse::CommercialMedium, (230.0, off), (290.0, off)),
+            ]);
+        }
+        for (land_use, from, to) in strokes {
+            let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
+            let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+            assert!(matches!(done, Some(Ok(1))), "{land_use:?} {from:?}: {done:?}");
+        }
+        core.adopt_pending_cell_lots();
+        core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
+        Self {
+            core,
+            departures: 0,
+        }
+    }
+
+    /// The starter town's residential strokes along one side (`-12` or `12` m) of a cross street,
+    /// as [`Self::starter_town_with_west_strokes`] takes them: residential low on its south half,
+    /// medium on its north half, each from the junction's clearance to the street's reach.
+    #[cfg(test)]
+    pub(crate) fn starter_town_residential_side(
+        off: f32,
+    ) -> [(f32, crate::simulation::parcels::land_use::LandUse, f32, f32); 2] {
+        use crate::simulation::parcels::land_use::LandUse;
+        let reach = PARCEL_CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
+        let clear = JUNCTION_CLEARANCE_M as f32;
+        [
+            (off, LandUse::ResidentialLow, -reach, -clear),
+            (off, LandUse::ResidentialMedium, clear, reach),
+        ]
+    }
+
     /// The starter town as built before round p12-F1: the same streets and stock zoned by cell
     /// paint six rows deep. Only for the tests that name the old zoning itself (classes
     /// "Delete", "Port" and "Coexistence" of `docs/parcels.md` 22.5); round Z1 deletes it with
@@ -239,22 +303,6 @@ impl GrowthScenario {
     #[cfg(test)]
     pub(crate) fn starter_town_on_cells() -> Self {
         Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets)
-    }
-
-    /// [`Self::starter_town_on_cells`] in a world of `world_size_m` metres with residential paint
-    /// on its first `residential_streets` cross streets (west, then centre; at most 2), as the
-    /// starter town was built before round p12-F1. For the tests whose premise is the cells'
-    /// town's scarce labour; round P1 derives it again for parcels.
-    #[cfg(test)]
-    pub(crate) fn starter_town_on_cells_with_residential_streets(
-        world_size_m: f32,
-        residential_streets: usize,
-    ) -> Self {
-        Self::starter_town_on_cells_with_stock(
-            world_size_m,
-            residential_streets,
-            install_town_assets,
-        )
     }
 
     /// The starter town on cells with the frozen stock's kiosk too, as `TOOLS-57` TP2's first
