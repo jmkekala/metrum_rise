@@ -20,7 +20,7 @@ pub(crate) use geometry::{
     road_contact_interior,
 };
 pub(crate) use lots::{CellFrontage, CellLot};
-pub(crate) use selection::{CellEdit, CellSelection, CellSelectionShape};
+pub(crate) use selection::{CellEdit, CellSelection};
 pub(crate) use sources::CellCurveSource;
 pub(crate) use store::{
     CellMaps, CellStore, LiveMaps, RoadAlignmentRecords, RoadCellAlignment, SharedMaps,

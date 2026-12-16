@@ -709,6 +709,10 @@ impl BuildingAllocator {
         building_idx
     }
 
+    // Test only since round Z1g-cut (`PARCEL-12`): the game spawns through the parcel book, and
+    // two tests still seed a building on a rectangle lot through this path (`house_on_lot`, the
+    // seeded-spawn refusal of `growth_tests.rs`); it goes with their port.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn execute_demand_spawn_action(
         &mut self,

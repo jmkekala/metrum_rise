@@ -97,6 +97,8 @@ fn the_benchmark_citys_blocks_from_nothing() {
             defect.cause, defect.at, defect.owners
         );
     }
+    // round P74-B1: the holes of the overlay's rounding dropped over the ten runs
+    eprintln!("P74_HOLES_DROPPED {:?}", super::super::holes_dropped());
     assert_eq!(failing, 0);
     assert_eq!(overlapping, 0);
 

@@ -813,6 +813,8 @@ fn record_book(out: &Path, name: &str, book: &mut ParcelBook, step: usize) {
     window_probe(name, book, step);
     u2c_probe(name, book);
     u4_kept(out, name, book);
+    // round P74-B1: the holes of the overlay's rounding dropped so far in this process
+    eprintln!("P74_HOLES_DROPPED {name} {:?}", crate::simulation::parcels::blocks::holes_dropped());
 }
 
 #[test]
@@ -840,6 +842,7 @@ fn zoned_blocks_record() {
         window_probe(name, &core.parcels, 1);
         u2c_probe(name, &core.parcels);
         u4_kept(&out, name, &mut core.parcels);
+        eprintln!("P74_HOLES_DROPPED {name} {:?}", crate::simulation::parcels::blocks::holes_dropped());
     }
     // the grid town of the book's tests, zoned whole with houses
     let mut core = crate::simulation::parcels::book::tests::grid_city();

@@ -1784,15 +1784,12 @@ lock commands wrapped around the prepare and timed phases, and the named CPU set
 ./run.sh --timing --level R ... --bench NAME --perf07 none --bench-rounds 6   # benchmarks alone, 6 rounds a side
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun p07-3-br   # time one noisy row again
 ./run.sh --timing --artifacts "$ARTIFACTS" --rerun k22-1-ctl,contract-1-ctl   # L's skipped control rows
-./run.sh --timing --level L --control "$TEST_BINARY" --branch "$TEST_BINARY" \
-    --control-land cells --branch-land parcels ...   # both benchmark cities on one binary
 ```
 
-`--control-land` and `--branch-land` (`cells` or `parcels`, `PARCEL-12` round F2) set a side's
-`METRUM_PERF_LAND`, which test builds read to choose the benchmark city
-(`CityLand::of_run`; parcels when unset). The land is in the snapshots' key and names
-(`populated_city_<land>_<tier>_<key>.sqlite`) and in the rows' cache key, so two lands share
-nothing, not even one build's commit city
+The benchmark city is the parcels' city only; the land switch (`--control-land`,
+`--branch-land`, `METRUM_PERF_LAND`) is gone (`PARCEL-12` round Z1f). The land's name,
+`parcels`, stays in the snapshots' key and names (`populated_city_<land>_<tier>_<key>.sqlite`)
+and in the reports, as older control binaries report it
 ([`parcels.md` 22.3](parcels.md#223-fixtures)).
 
 The session directory keeps today's layout: `p07-<n>-<side>/` with `perf07-<tier>-<speed>x.log`,
@@ -1980,9 +1977,10 @@ new timing baseline; the step from the Kenney city is recorded here as a bridge,
 regression, and an absolute limit it misses becomes a `PERF` row, not a block. Relative
 tolerances apply from now on with the Kuopio city as the control.
 
-*Since `PARCEL-12` round F2 the city is zoned on parcels by default (each band by Street strokes,
-rows spaced by the land use's depth; [`parcels.md` 22.3](parcels.md#223-fixtures)); the layout
-below is the cells' city's, kept as `CityLand::Cells` until round Z1.*
+*Since `PARCEL-12` round F2 the city is zoned on parcels (each band by Street strokes, rows
+spaced by the land use's depth; [`parcels.md` 22.3](parcels.md#223-fixtures)); the cells' city
+and its land switch are gone (round Z1f), so the layout below is the old cells' city's, kept as
+a record.*
 
 **Layout.** Row streets bound bands of land zoned with the player's brush, each band as deep as
 its stock's deepest lot, in eleven-band repeats: three medium-density residential bands
@@ -2443,10 +2441,8 @@ means are unchanged but fiscal stress 30k's net income in the sixth digit.
 
 ### The city built by parcels (`PARCEL-12` round T)
 
-From 2026-12-15 on branch `parcel` the benchmark city is zoned by parcels
-(`METRUM_PERF_LAND=parcels`, the default; the city built by cells stays behind
-`METRUM_PERF_LAND=cells` until the old zoning is removed). Both were timed on one binary in one
-session; the rows, the `PERF-07` reading of the new city (met at 1x, the `PERF-38` miss at 32x)
+From 2026-12-15 on branch `parcel` the benchmark city is zoned by parcels; the land switch is
+gone (`PARCEL-12` round Z1f). Both cities were timed on one binary in one session (round T); the rows, the `PERF-07` reading of the new city (met at 1x, the `PERF-38` miss at 32x)
 and its three open defects (the load, `PARCEL-51`; a road commit, `PARCEL-52`; the contract that
 waits for the load) are in
 [`parcels.md` 22, round T](parcels.md#22-removing-the-old-zoning-parcel-12).

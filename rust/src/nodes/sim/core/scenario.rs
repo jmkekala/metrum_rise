@@ -78,10 +78,6 @@ use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
 #[cfg(test)]
 use crate::simulation::zoning::ZoneType;
-#[cfg(test)]
-use crate::simulation::zoning::cells::CellSelectionShape;
-#[cfg(test)]
-use crate::simulation::zoning::profiles::ZoneDensity;
 
 const WORLD_SIZE_M: f32 = 2048.0;
 // The trunk starts this far inside the terrain edge, within `BORDER_DETECTION_THRESHOLD`.
@@ -104,10 +100,6 @@ const PARCEL_CROSS_STREET_HALF_LENGTH_M: f32 = 400.0;
 // pack's deep lots fit (the grocery's five rows, the pharmacy's and factories' four, `TOOLS-57`
 // TP2), without reaching the next street 200 m away.
 const ZONE_BRUSH_RADIUS_M: f64 = 70.0;
-#[cfg(test)]
-const ZONE_BRUSH: CellSelectionShape = CellSelectionShape::Brush {
-    radius_m: ZONE_BRUSH_RADIUS_M,
-};
 // Keeps paint clear of junction corners, where frontage cells do not form.
 const JUNCTION_CLEARANCE_M: f64 = 30.0;
 const COAL_POWER_PLANT: &str = "kuopio-test:building.power.power_plant_1";
@@ -294,64 +286,6 @@ impl GrowthScenario {
             (off, LandUse::ResidentialLow, -reach, -clear),
             (off, LandUse::ResidentialMedium, clear, reach),
         ]
-    }
-
-    /// The starter town as built before round p12-F1: the same streets and stock zoned by cell
-    /// paint six rows deep. Only for the tests that name the old zoning itself (classes
-    /// "Delete", "Port" and "Coexistence" of `docs/parcels.md` 22.5); round Z1 deletes it with
-    /// them.
-    #[cfg(test)]
-    pub(crate) fn starter_town_on_cells() -> Self {
-        Self::starter_town_on_cells_with_stock(WORLD_SIZE_M, 2, install_town_assets)
-    }
-
-    // The starter town on cells with residential paint on its first `residential_streets`
-    // cross streets and its stock registered by `stock`.
-    #[cfg(test)]
-    fn starter_town_on_cells_with_stock(
-        world_size_m: f32,
-        residential_streets: usize,
-        stock: fn(&mut SimCore),
-    ) -> Self {
-        let mut core = town_streets(world_size_m, CROSS_STREET_HALF_LENGTH_M, stock);
-        let [residential_west, residential_center, industrial_east] =
-            CROSS_STREET_X_M.map(f64::from);
-        for x in [residential_west, residential_center]
-            .into_iter()
-            .take(residential_streets)
-        {
-            paint_cross_street(&mut core, x, ZoneType::Residential);
-        }
-        // The centre street's north half at medium density, for the frozen pack's rowhouses
-        // (`TOOLS-57` TP2).
-        if residential_streets > 1 {
-            let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
-            paint_at_density(
-                &mut core,
-                ZoneType::Residential,
-                ZoneDensity::Medium,
-                ZONE_BRUSH,
-                &[
-                    DVec2::new(residential_center, JUNCTION_CLEARANCE_M),
-                    DVec2::new(residential_center, reach),
-                ],
-            );
-        }
-        paint_cross_street(&mut core, industrial_east, ZoneType::Industrial);
-        for (start, end) in [(-170.0, -30.0), (30.0, 170.0)] {
-            paint(
-                &mut core,
-                ZoneType::Commercial,
-                ZONE_BRUSH,
-                &[DVec2::new(start, 0.0), DVec2::new(end, 0.0)],
-            );
-        }
-
-        core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
-        Self {
-            core,
-            departures: 0,
-        }
     }
 
     /// The starter town's streets and zoning plus player-placed producers (`DEM-02-A`): a
@@ -635,49 +569,3 @@ pub(super) fn commit_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f
     );
 }
 
-#[cfg(test)]
-fn paint_cross_street(core: &mut SimCore, x: f64, zone_type: ZoneType) {
-    let reach = f64::from(CROSS_STREET_HALF_LENGTH_M) - ZONE_BRUSH_RADIUS_M;
-    for (start, end) in [
-        (-reach, -JUNCTION_CLEARANCE_M),
-        (JUNCTION_CLEARANCE_M, reach),
-    ] {
-        paint(
-            core,
-            zone_type,
-            ZONE_BRUSH,
-            &[DVec2::new(x, start), DVec2::new(x, end)],
-        );
-    }
-}
-
-#[cfg(test)]
-pub(super) fn paint(
-    core: &mut SimCore,
-    zone_type: ZoneType,
-    shape: CellSelectionShape,
-    path: &[DVec2],
-) {
-    paint_at_density(core, zone_type, ZoneDensity::Low, shape, path);
-}
-
-// [`paint`] at `density`.
-#[cfg(test)]
-fn paint_at_density(
-    core: &mut SimCore,
-    zone_type: ZoneType,
-    density: ZoneDensity,
-    shape: CellSelectionShape,
-    path: &[DVec2],
-) {
-    let profile = core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone_type, density)
-        .expect("baseline zoning profile");
-    let preview = core.preview_cell_selection_internal(shape, path);
-    assert!(
-        core.apply_cell_selection_internal(&preview, profile),
-        "{zone_type:?} paint along {path:?} selected no paintable cells"
-    );
-}

@@ -39,6 +39,7 @@ use super::curb::cells_of;
 use super::large::{Cell, LARGE_REACH_MM};
 use super::loops::bounds_of;
 use super::{BlockStore, Defect, RoadBlock};
+pub(super) use land::COVER_TOLERANCE_MM;
 use land::Reads;
 use std::collections::{BTreeMap, BTreeSet};
 

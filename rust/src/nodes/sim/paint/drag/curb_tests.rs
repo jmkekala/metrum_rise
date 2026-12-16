@@ -200,7 +200,7 @@ fn the_curb_read_follows_the_pointer_and_the_side_not_the_background() {
 
 // The book as a save keeps it and loads it again: the lines, the built parcels and their
 // release counts, cut on load.
-fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeBlock>) {
+pub(super) fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeBlock>) {
     let book = &core.parcels;
     let built = (book.built().iter())
         .map(|(id, record)| SavedBuilt {
@@ -227,7 +227,7 @@ fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeB
 }
 
 // The book's entries, closed and open, by key.
-fn entries(book: &ParcelBook) -> std::collections::BTreeMap<u64, FreeBlock> {
+pub(super) fn entries(book: &ParcelBook) -> std::collections::BTreeMap<u64, FreeBlock> {
     book.painted_blocks()
         .map(|(key, entry)| (key, entry.clone()))
         .collect()
@@ -271,4 +271,35 @@ fn the_tools_gestures_on_open_land_give_one_book_on_any_workers_and_after_a_load
     assert!(one.0 == eight.0, "the same lines on one worker and eight");
     assert!(one.1 == eight.1, "the same book on one worker and eight");
     assert!(one.1 == one.2, "saved and loaded");
+}
+
+/// PT-B1 test 1 (`PARCEL-72`, defect D2): on a street standing alone `OpenSide::piece_of(k)` is the
+/// street side holding edge `k`, road end to road end and in that order, whichever edge `k` of the
+/// side it is (the walk's seed, where the ring begins, parts nothing), and no piece is a ring.
+#[test]
+fn a_piece_of_a_lone_streets_ring_is_the_side_from_any_edge() {
+    use super::road_end_tests::{Lone, side_at};
+    let mut rings = 0;
+    for street in Lone::ALL {
+        let core = street.world();
+        for off in [6.0, -6.0] {
+            // the side found from each of its edges is the ring read from that edge
+            let (first, _) = side_at(&core, street.pointer(street.len() / 2.0, off));
+            for edge in &first.edges {
+                let at = [(edge[0][0] + edge[1][0]) / 2, (edge[0][1] + edge[1][1]) / 2];
+                let (side, _) = side_at(&core, at);
+                rings += usize::from(side.ring);
+                let whole = side.clone().canonical();
+                let ranges = whole.pieces();
+                for k in 0..side.edges.len() {
+                    let at = whole.edges.iter().position(|e| *e == side.edges[k]).expect("edge");
+                    let range = ranges.iter().find(|r| r.contains(&at)).expect("a piece").clone();
+                    let piece = side.piece_of(k);
+                    assert_eq!(piece.edges, whole.edges[range], "the piece from edge {k}");
+                    assert!(!piece.ring && piece.breaks.is_empty(), "no piece is a ring");
+                }
+            }
+        }
+    }
+    assert!(rings > 0, "the bent streets' sides are rings");
 }

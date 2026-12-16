@@ -4,13 +4,13 @@
 //! every node lets every arriving sidewalk reach every leaving one, its four corner bends
 //! included, so walk forecasts quote per node context.
 
-use super::{CityLand, street_grid};
+use super::street_grid;
 use crate::simulation::economy::agents::tick::TripQueryScratch;
 use crate::simulation::network::types::TransitType;
 
 #[test]
 fn street_grid_walking_proof_holds_at_its_corner_bends() {
-    let (core, row_z, half_x) = street_grid(400.0, CityLand::Parcels);
+    let (core, row_z, half_x) = street_grid(400.0);
     let half_z = row_z[row_z.len() - 1];
     let graph = &core.region_graph;
     // Its only degree-two nodes are the four corner bends of the 400 m grid.

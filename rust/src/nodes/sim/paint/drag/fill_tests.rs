@@ -321,3 +321,42 @@ fn two_land_uses_are_not_rewritten_by_a_third() {
     }
     check(&mut core, "a third land use");
 }
+
+/// PT-B1 test 5 (`PARCEL-72`, defect D2): a Block click on a street standing alone zones the
+/// street side under the pointer between its road ends: one open line (its first point is not
+/// its last) all on that side's curb, the same line from a click at any place of the side, the
+/// hover's lines the press's and the release's.
+#[test]
+fn a_block_click_on_a_lone_street_zones_the_side_between_its_road_ends() {
+    use super::road_end_tests::Lone;
+    for street in Lone::ALL {
+        for side in [1.0, -1.0] {
+            let mut first: Option<Vec<Point>> = None;
+            for share in [0.17, 0.5, 0.83] {
+                let mut core = street.world();
+                let at = street.pointer(street.len() * share, side * 8.0);
+                let case = format!("{} m, side {side}, click at {share}", street.len());
+                let hover = Hover::at(&core.parcels, DragControl::Block, SHOPS, at);
+                let mut drag = ZoningDrag::default();
+                drag.begin(ZoningDrag::press(&mut core, DragControl::Block, SHOPS, at).expect("a press"));
+                let lines: Vec<Vec<Point>> = drag.lines().iter().map(|(_, l)| l.clone()).collect();
+                assert_eq!(hover.block.as_ref(), Some(&lines), "hover is press: {case}");
+                drag.commit(&mut core, at);
+                core.adopt_pending_cell_lots();
+                let book: Vec<Vec<Point>> = core.parcels.lines().iter().map(|l| l.points.clone()).collect();
+                assert_eq!(book, lines, "press is release: {case}");
+                assert_eq!(book.len(), 1, "one line: {case}");
+                let line = &book[0];
+                assert_ne!(line.first(), line.last(), "an open line: {case}");
+                for p in line {
+                    let off = street.offset(*p) * side;
+                    assert!((4.3..5.7).contains(&off), "{p:?} is {off} m off the centreline: {case}");
+                }
+                match &first {
+                    None => first = Some(line.clone()),
+                    Some(f) => assert_eq!(f, line, "the same line from every place: {case}"),
+                }
+            }
+        }
+    }
+}

@@ -10,8 +10,7 @@ use super::super::{cache_dir, residents, snapshot, timing_mode};
 use super::{detach_plans, in_play};
 use super::waits::wait_cycles;
 use crate::nodes::sim::core::populated_city::{
-    CityLand, PopulatedCity, crosses_for, fill_lots, side_m_for, street_grid_with_crosses,
-    zone_districts,
+    PopulatedCity, crosses_for, fill_lots, side_m_for, street_grid_with_crosses, stroke_districts,
 };
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
@@ -283,13 +282,12 @@ fn traffic14_ring_formation() {
         .unwrap_or(12);
     // As `PopulatedCity::build_timed`, but stepping the warm-up frames here so the watch sees
     // every one; then on to the snapshot boundary as `warm_to_snapshot_boundary` does.
-    let land = CityLand::of_run();
-    let side_m = side_m_for(residents, land);
+    let side_m = side_m_for(residents);
     let floored = crosses_for(side_m);
     for crosses in [floored, floored + 1] {
-        let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses, land);
-        zone_districts(&mut core, &row_z, half_x, land);
-        fill_lots(&mut core, residents, land);
+        let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses);
+        stroke_districts(&mut core, &row_z, half_x);
+        fill_lots(&mut core, residents);
         core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
         let mut city = PopulatedCity {
             core,

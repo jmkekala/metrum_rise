@@ -412,7 +412,19 @@ impl Run {
     /// crosses the road's end from one side's curb to the other's. The line a drag writes.
     /// `O(e)`.
     pub(crate) fn stretch(&self, lo: i64, hi: i64) -> Vec<Point> {
-        let mut points = vec![self.point_at(lo)];
+        // a stretch whose low place is the first place of an edge that does not join the edge
+        // before it (a side's first edge, across a road end) starts at that edge's start: the
+        // place is also the last place of the edge before it, the other side's across the cap
+        let parted = |k: usize| {
+            k > 0 && {
+                let (last, edge) = (self.edges[k - 1], self.edges[k]);
+                (last.b[0] - edge.a[0]).abs() > JOIN_MM || (last.b[1] - edge.a[1]).abs() > JOIN_MM
+            }
+        };
+        let first = (self.edges.iter().position(|e| e.from == lo))
+            .filter(|&k| parted(k))
+            .map_or_else(|| self.point_at(lo), |k| self.edges[k].a);
+        let mut points = vec![first];
         for (k, edge) in self.edges.iter().enumerate() {
             if edge.from > lo && edge.from < hi {
                 if let Some(last) = k.checked_sub(1).map(|j| self.edges[j])
@@ -719,8 +731,9 @@ impl BlockPick<'_> {
 
 // A ring of open land's curb (`OpenSide::ring`) begins half its length past its edge `k`, the
 // edge a press or pointer took: a drag from the press runs up to half the ring either way, so no
-// place of the ring (a cell line, the curb's own first edge) stops it. Any other side as it is.
-// `O(e)`.
+// place of the ring (a cell line, the curb's own first edge) stops it. On a ring with road ends
+// (a street standing alone) the half ring is measured from the middle of the pressed street
+// side, so the run never starts inside it. Any other side as it is. `O(e)`.
 fn round_from(side: OpenSide, k: usize) -> OpenSide {
     if !side.ring || side.edges.len() < 2 {
         return side;
@@ -728,8 +741,26 @@ fn round_from(side: OpenSide, k: usize) -> OpenSide {
     let n = side.edges.len();
     let length = |e: &[Point; 2]| round_len(len2(sub(e[1], e[0])));
     let half = side.edges.iter().map(length).sum::<i64>() / 2;
-    let (mut start, mut along) = ((k + 1) % n, length(&side.edges[k]));
-    while along < half && start != k {
+    // On a ring with road ends the run begins half the ring past the middle of the pressed
+    // street side (the piece between road ends holding edge `k`, read round the ring's start):
+    // that is `p / 2 + half >= p` past the side's start for a side of length `p <= 2 half`, so
+    // the side is never parted at the run's start. A ring with none keeps the half ring from `k`.
+    let (from, reach) = if side.breaks.is_empty() {
+        (k, half)
+    } else {
+        let (first, next) = side.piece_round(k);
+        let (mut piece, mut j) = (0, first);
+        loop {
+            piece += length(&side.edges[j]);
+            j = (j + 1) % n;
+            if j == next {
+                break;
+            }
+        }
+        (first, half + piece / 2)
+    };
+    let (mut start, mut along) = ((from + 1) % n, length(&side.edges[from]));
+    while along < reach && start != from {
         along += length(&side.edges[start]);
         start = (start + 1) % n;
     }
@@ -737,9 +768,15 @@ fn round_from(side: OpenSide, k: usize) -> OpenSide {
     let mut streets = side.streets.clone();
     edges.rotate_left(start);
     streets.rotate_left(start);
+    let mut breaks: Vec<usize> = (side.breaks.iter())
+        .map(|&b| (b + n - start) % n)
+        .filter(|&b| b != 0)
+        .collect();
+    breaks.sort_unstable();
     OpenSide {
         edges,
         streets,
+        breaks,
         ..side
     }
 }

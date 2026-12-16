@@ -1028,6 +1028,10 @@ pieces `O(n^2)`; each cut takes its hole out, or leaves it whole in a piece that
 cannot cut again, so land with `h` holes is cut at most `3 h` times. Since round S1 (fix E) a
 hole of a closed block's land out of reach that is thinner than the cut's building depth is
 no hole: it is land of the root ([3.10](#310-deep-blocks-under-the-box-split)) and is not cut.
+Since round P74-B1 (`PARCEL-74`, `large::Part::read`, for large and zoned land alike) a hole no
+wider on average than the cover tolerance (twice its area at most 2 mm times its perimeter), or
+one the rear sag thins to fewer than three points or to no area, is the overlay's rounding, not
+a hole: the part is read without it.
 
 **Built parcels (round F1b, `holes::cut_holes_keeping`).** A root of the reach rule
 ([3.10](#310-deep-blocks-under-the-box-split)) may hold built parcels, and no cut may run
@@ -11010,7 +11014,10 @@ again, or ends them when the place is refused.
 *As built (U3, 20.32 "As built: round U3"):* **on open land the tool reads the curb, not blocks.**
 The press's run there is the store's curb side, followed across cell lines and round road ends
 (the F3 and F6 passages above hold for closed blocks only); a ring's run starts half the ring past
-the press's edge. The Block click on open land zones the street side within 60.5 m of the
+the press's edge, and (round PT-B1, `PARCEL-72`) on a ring with road ends (a street standing
+alone) half the ring past the middle of the pressed street side, so the run never starts inside
+that side; on a ring with no road end the half ring from the press's edge stays the rule (a drag
+there runs at most half the ring either way). The Block click on open land zones the street side within 60.5 m of the
 pointer from node to node (F7's rule on that side); in a closed block it is F7's as before.
 
 ### 20.7 Keep empty; parks dropped
@@ -16774,7 +16781,9 @@ entry meeting the place.
 *The Block click on open land* (decision 6). The street side under the pointer from node to node
 (a junction's curb return or a road end), across every cell line on it: hover equals click,
 preview equals commit (the press takes the hover's cut over as F8 built it), one undo step. A
-closed block is as before.
+closed block is as before. Round PT-B1 (`PARCEL-72`): on a street standing alone the piece is the
+street side between its two road ends, read round the ring's start (the walk's first edge, where
+the ring begins, parts nothing), whichever edge was clicked, and never a ring.
 
 *Readers of the store's blocks of large land left for U4* (a search of `nodes/` and `parcels/`
 for `blocks_in_chunk`, `store().block`, `road_blocks` and `BlockLand`; none on a tool path that
@@ -27202,3 +27211,48 @@ the release test binary of the landing tree unless said otherwise, 8 workers on 
   rule's code costs nothing on the longest frame; the city it builds has a heavier slot event at
   minute 5 of one hour, which is `PERF-38`'s class (slot work at minutes 4 and 5 of the hours).
   The miss is recorded there with its numbers; the bar is not relaxed.
+
+**As built: round PT-B1 (2026-12-16).** The zoning tool on a street standing alone, three defects of `PARCEL-72` (code in `paint/run.rs` and `blocks/open_curb.rs`).
+- D1: `round_from` on a ring with road ends starts the run half the ring past the middle of the pressed street side (`OpenSide::piece_round` gives the piece), and turns `breaks` with the edges; a ring with no road end is bit for bit as before (the grid town's outer curb: a hash over its run from every edge, taken before the change).
+- D2: `OpenSide::piece_of` on a ring with road ends gives the piece read round the ring's start, never a ring, so a Block click zones the whole side between its road ends.
+- D3: `Run::stretch` starts at the later edge's start when its low place is the first place of an edge that does not join the edge before it, so a drag pressed at or past a side's end no longer begins at the other side's corner.
+- Where D3 can act (round PT's follow-up, 2026-12-16): only at a road end's cap. Two edges next to each other in a run fail to join (more than `JOIN_MM` apart on an axis) nowhere else: a side's own edges share their vertices, a closed run goes on across a cut only into a side that begins within `JOIN_MM` on both axes (`continuing`, the same test), open land's seams at cell lines are 2 mm, and every run stops at a curb return. A town with no road end is therefore bit for bit as before: `a_town_with_no_road_end_keeps_its_runs_stretches_and_block_lines` hashes, on the grid town's outer curb, its south-west block and its middle block, the run of 180 presses (at, before and past every corner and at mid-side, 2 m off the curb on the street), 3,060 stretches dragged from them (both ways along the side and round the corners) and each press's Block click lines; the hash was recorded on the code before round PT-B1. `a_drag_pressed_on_the_street_beside_a_closed_block_measures_from_the_press` is the Godot palette test's drag in Rust (20, 40 and 60 m, the same before and after). That Godot test's "the drag measures its stretch: 40.0 m" is its own race, seen in a gate before this round too: while the sim thread holds the core the tool asks a move again on its next frame (`paint_tool.gd`, `_move`) and the test read the stretch one frame after the move; its drag helper now waits until the tool has taken the move.
+- Tests: `a_ring_with_no_road_end_keeps_its_run_from_every_edge`, `a_lone_streets_run_never_starts_inside_the_pressed_side`, `a_stretch_from_a_road_end_starts_on_its_own_side`, `a_drag_along_one_side_of_a_lone_street_zones_that_side`, `a_piece_of_a_lone_streets_ring_is_the_side_from_any_edge`, `a_block_click_on_a_lone_street_zones_the_side_between_its_road_ends`. Cost: a press and a pointer move stay `O(e)` for the side's edges; no new state.
+
+**As built: round P74-B1 (2026-12-16).** `PARCEL-74` fix (i): a hole of the overlay's rounding is no hole (section 3.6), in `blocks/large.rs` `Part::read`, the one reader of large and zoned land's parts (callers: large land's cell job `cell_blocks`, and the zoned maker's `whole` and `fall_back` on the zoning gesture's and the road edit's window). A hole whose twice area is at most `COVER_TOLERANCE_MM` (2 mm) times its perimeter (edge lengths rounded to the millimetre; integers only, so the same on every platform) is not read; one the rear sag and the needle drop thin to fewer than three points or to no area is dropped. `O(n_h)` per hole, no allocation added; no save format step.
+- Round P74's family, the inner side of curves between two cross streets zoned by one Block click, each now one block, no defect, one entry; free parcels by radius 40 to 120 m (turns 90, 135, 172 degrees): 40 m 0, 0, 0; 50 m 1, 1, 2; 60 m 2, 2, 4; 70 m 2, 3, 5; 80 m 2, 4, 5; 90 m 3, 5, 6; 100 m 3, 6, 7; 110 m 4, 6, 8; 120 m 6, 8, 9. Before, 60 m at 90 and 110 m at 90 and 90 m at 172 were parted in two, 60 and 70 m at 172 had no block.
+- Holes dropped (a test build's report-only count, printed by the records as `P74_HOLES_DROPPED`): 0 on the grid town, the Kuopio reference save and the benchmark city (`zoned_blocks_record`), 0 over the city's ten makings from nothing (`the_benchmark_citys_blocks_from_nothing`) and 0 in `parcel_book_record_on_the_benchmark_city`; in the debug library suite only the four new tests drop one, and no hole anywhere is thinned to nothing. So no recorded block, key or fingerprint moves: with no hole dropped `Part::read` gives what it gave before.
+- Tests: `a_hole_of_the_overlays_rounding_is_no_hole`, `a_curves_inner_side_zoned_node_to_node_is_one_block`, `inner_sides_of_curves_give_one_block_each`, `a_zoned_inner_side_is_the_same_after_a_load`. Owed (round B2): a line step that makes a defect is refused at the gesture.
+
+**As built: round Z1f-last (2026-12-16).** `PARCEL-12`, fixture and timing tool only. `CityLand` is gone with `METRUM_PERF_LAND`, `paint_districts` and every cells arm of the benchmark city; the pairs made for the land (`build_on`, `build_timed_on`, `zoned_city_on`) are merged into `build`, `build_timed` and `zoned_city`, and `row_z_for`, `street_grid`, `side_m_for` and `fill_lots` lose their land parameter. `pub(crate) const LAND_NAME: &str = "parcels"` keeps the name in snapshot file names, the fixture key (same input bytes, same place in the hash) and every report's `"land"` field, as older control binaries report it. `RECORDED_SIM02_CELLS` and `tools/sim02_fingerprints_cells.json` are deleted. `the_fixtures_bands_split_their_land_between_facing_streets` keeps its parcel half. `starter_town_on_cells` and its helpers (`paint_cross_street`, `paint_at_density`, `paint`) and `ZONE_BRUSH` are deleted with the `cell_town` line of `site_source_products`. `tools/timing_session.py` loses `--control-land`, `--branch-land` and the session's `land` entry (`snapshot_name` and the reads of a build's reported land stay). `docs/simulation.md` says the land switch is gone.
+Left for Z1g: the game methods that lost their last caller with the cells' benchmark city and now warn as dead code (7 new library warnings, 16 against 9): the cell paint tool (`preview_cell_selection_internal`, `apply_cell_selection_internal`, `cell_tool_dependencies`, `CellToolPreview`, `CellZoningEdit`, `push_cell_zoning_undo`, `CellSelectionShape`, `select`, `select_fill`, `select_generated`, `fill_cells`, `pick`, `select_road_cells`, `paint_cells`, `cell_external_revision`, `contains`, `convex_contains`, `segment_intersects_cell`) and the cell lots' spawn path (`execute_demand_building_actions`, `execute_demand_spawn_action`).
+
+**As built: round Z1g-cut (2026-12-16).** `PARCEL-12`, compiler-driven. Deleted by file: `nodes/sim/zoning.rs` (`CellToolPreview`, `cell_tool_dependencies`, `preview_cell_selection_internal`, `apply_cell_selection_internal`, `restore_cell_gesture_internal`); `nodes/sim/undo.rs` (`push_cell_zoning_undo`, the `CellsTaken` refusal, the gesture's arm of `undo_in_pool` and of the restore `match`) and `nodes/sim/core/snapshot.rs` (`SimulationRuntimeSnapshot::CellZoningEdit`); `zoning/cells/selection.rs` (`CellSelectionShape`, `CellStore::select`, `select_fill`, `undo_paint`, `fill_cells`), `cells/queries.rs` (`select_generated`), `cells/store.rs` (`pick`), `cells/geometry.rs` (`FrameGeometry::contains`, `convex_contains`, `segment_intersects_cell`); `zoning/system/cell_editing.rs` (`CellZoningEdit`, `LotChange`, `select_road_cells`, `paint_cells`, `restore_cell_gesture`, `reconcile_cell_lot_paint`, `undo_cell_paint`) and `cell_lots/dirty.rs` (`cell_external_revision`, the method); `allocator/lifecycle.rs` (`execute_demand_building_actions`). Tests deleted (2): `test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade` and the ignored `benchmark_demand_action_lookup` (both called the deleted function); helper `paint_zone_rect` went with its last caller. Left for Z1h: `execute_demand_spawn_action` (its two remaining callers use it as setup: `house_on_lot` in `parcel_road_cases.rs` and the seeded-spawn refusal in `growth_tests.rs`), and the field `ZoningSystem::cell_external_revision`, which is now only written. Checks: library build 1 warning (that function); clippy 10 library and 16 library-test warnings; `cargo nextest run` 4060 run, all passed.
+
+**Landing of rounds PT-B1, P74-B1, Z1f-last and Z1g-cut (2026-12-16): one gate, one digest, one
+timing session.** The four rounds were integrated on one tree; all runs fresh on its release test
+binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 443 s; the digest against the
+  record reads 56 days, 56 the same. The four rounds move no simulated day. The fixture's key
+  moves with its sources (round Z1f-last edits them), so each side timed its own snapshot.
+- **Level F with the K22 row** (`python3 tools/timing_session.py --level F --k22 --control
+  $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`; calibration passed, +0.1 %
+  mean on the 32x row):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.509 / 7.724 / 9.71 ms | 3.526 / 7.686 / 9.471 ms | level |
+| 30k 32x longest unpreempted frame | 10.97 ms | 10.91 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean, first read (control reused from the afternoon's session) | 1.18 ms | 1.207 ms | +2.3 % against a tolerance of 2.0 %: worse |
+| 30k 1x mean / p99 / p99.9 (C B B C, a second session, both sides fresh) | 1.204 / 2.328 / 2.971 ms | 1.189 / 2.312 / 3.017 ms | level (-1.3 % mean) |
+| 30k 1x longest unpreempted frame (C B B C) | 9.31 and 9.37 ms | 9.31 and 8.84 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.62 ms | 8.69 ms | level |
+
+- **The first 1x read.** The control's 1x row was reused from a session two and a half hours
+  earlier and the branch was read once; the fresh control of the second session reads 1.200 and
+  1.208 ms where the reused row reads 1.18 ms, so the 2.3 % was the machine between the two
+  sessions, not the branch. No round here touches a per-frame path: the zoning tool's run and the
+  block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
+  and dead code.

@@ -916,31 +916,6 @@ impl<M: CellMaps> CellStore<M> {
         }
     }
 
-    /// Picks exact footprints and breaks shared-edge ties by stable address.
-    pub(crate) fn pick(&self, point: DVec2) -> Option<CellKey> {
-        if !super::geometry::valid_point(point) {
-            return None;
-        }
-        let point = super::geometry::canonical_point(point);
-        let mut picked = None;
-        self.visit_in_bounds(
-            CellBounds {
-                min: point,
-                max: point,
-            },
-            |key| {
-                if self
-                    .frame(key.grid)
-                    .is_some_and(|frame| frame.contains(key.x, key.y, point))
-                    && picked.is_none_or(|previous| key < previous)
-                {
-                    picked = Some(key);
-                }
-            },
-        );
-        picked
-    }
-
     /// Queries only paint/lot reservations; generated empty cells deliberately do not block land.
     pub(crate) fn overlaps_reserved(&self, polygon: &[DVec2]) -> bool {
         self.overlaps_reserved_except(polygon, |_| false)
