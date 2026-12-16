@@ -29,7 +29,6 @@ const RoutePanel = preload("res://scripts/editors/asset_editor/route_panel.gd")
 const TaskPanels = preload("res://scripts/editors/asset_editor/task_panels.gd")
 const SiteMovePanel = preload("res://scripts/editors/asset_editor/site_move_panel.gd")
 const DoorBayPanel = preload("res://scripts/editors/asset_editor/door_bay_panel.gd")
-const StreetPanel = preload("res://scripts/editors/asset_editor/street_panel.gd")
 const SurfacePanel = preload("res://scripts/editors/asset_editor/surface_panel.gd")
 const ParcelPage = preload("res://scripts/editors/asset_editor/parcel_page.gd")
 
@@ -75,7 +74,6 @@ var _passages := PassagePanel.new()
 var _routes := RoutePanel.new()
 var _site_move := SiteMovePanel.new()
 var _door_bays := DoorBayPanel.new()
-var _streets := StreetPanel.new()
 var _surface_vertices := SurfacePanel.new()
 var _parcel_page := ParcelPage.new()
 
@@ -1122,7 +1120,7 @@ func _update_site_anchor_controls() -> void:
 	_view._site_anchor_length_spin.value = _anchor_number(anchor, "length_m", 0.0) if has_length else 0.0
 	_view._site_anchor_name_edit.editable = has_anchor and not is_entrance
 	_view._site_anchor_vehicle_class_btn.disabled = not has_size
-	# A Driveway slides along its street's edge only (`ZONE-15`: the front or a corner's side).
+	# A Driveway slides along its street's edge only (`ZONE-15`: the front).
 	var street_outward := -_driveway_anchor_forward(anchor) if is_driveway else Vector3.ZERO
 	_view._site_anchor_x_spin.editable = has_anchor and not (absf(street_outward.x) > 0.5)
 	_view._site_anchor_y_spin.editable = has_anchor
@@ -1134,7 +1132,6 @@ func _update_site_anchor_controls() -> void:
 	_updating_site_anchor_controls = false
 	_routes.refresh()
 	_door_bays.refresh()
-	_streets.refresh()
 	if _session != null:
 		_session.selection_changed()
 
@@ -1211,9 +1208,7 @@ func _lot_check_params() -> Dictionary:
 	return {"anchors": _site_anchors_data, "site_surfaces": _site_surfaces_data,
 		"mesh_parts": _session._adapter.geometry()["mesh_parts"],
 		"frontage_forward": [_frontage_fwd.x, _frontage_fwd.y, _frontage_fwd.z],
-		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0],
-		# A corner asset's side street (`ZONE-15`): the lot check assumes it beyond that edge.
-		"corner_side": _session.params.get("corner_side")}
+		"lot_half_extents": [float(_view._width_spin.value) * 5.0, float(_view._depth_spin.value) * 5.0]}
 
 # Shows each rejected spot's reason in the access list and, wrapped, above the selected spot's
 # properties, so a rejection never relies on the viewport labels alone.
@@ -1576,8 +1571,7 @@ func _frontage_edge_outward() -> Vector3:
 		flat = Vector3.FORWARD
 	return _snap_xz_to_cardinal(flat.normalized())
 
-## The inward heading of the street edge Driveway `anchor` lies on: the frontage's, or a corner
-## asset's side street's when it faces in from that edge (Rust's rule, `ZONE-15`). A new
+## The inward heading of the street edge Driveway `anchor` lies on: the frontage's. A new
 ## Driveway (`anchor` empty) faces in from the frontage.
 func _driveway_anchor_forward(anchor: Dictionary = {}) -> Vector3:
 	if anchor.is_empty():
@@ -1615,21 +1609,18 @@ func _clamp_site_anchor_position_to_lot(anchor: Dictionary, pos: Vector3) -> Vec
 	var point: Vector2 = _session.policy.clamp_lot_translation(bounds, _lot_half_extents(), Vector2(pos.x, pos.z))
 	return Vector3(point.x, pos.y, point.y)
 
-# The edge rule lives in Rust (`ZONE-15`): the edge of the Driveway's own street.
+# The edge rule lives in Rust (`ZONE-15`): the edge of the front street.
 func _clamp_driveway_anchor_position_to_frontage(anchor: Dictionary, pos: Vector3) -> Vector3:
 	var clamped: Vector2 = _place_driveway(anchor, pos)["position"]
 	return Vector3(clamped.x, pos.y, clamped.y)
 
 func _place_driveway(anchor: Dictionary, pos: Vector3) -> Dictionary:
 	var outward := _frontage_edge_outward()
-	var forward := _anchor_forward(anchor)
 	return _session.policy.place_driveway(
 		Vector2(float(_view._width_spin.value), float(_view._depth_spin.value)) * 5.0,
 		Vector2(outward.x, outward.z),
-		str(_session.params.get("corner_side")) if _session.params.get("corner_side") is String else "",
 		maxf(0.1, _anchor_number(anchor, "width_m", SITE_ANCHOR_DRAG_RADIUS_M)),
-		Vector2(pos.x, pos.z),
-		Vector2(forward.x, forward.z)
+		Vector2(pos.x, pos.z)
 	)
 
 func _site_anchor_footprint_offsets(anchor: Dictionary) -> Array:

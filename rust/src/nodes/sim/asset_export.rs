@@ -69,11 +69,9 @@ pub struct AnchorParams {
     /// manifest's validation refuses any other value.
     #[serde(default)]
     pub stand: Option<String>,
-    /// The street a corner asset's main entrance opens onto, `"front"` or `"side"`
-    /// (`ZONE-15`); written only when authored. The manifest's validation refuses it on any
-    /// other anchor and `"side"` without the building's `corner_side`.
+    /// Retired (`PARCEL-12`): accepted when a document still holds it, never written.
     #[serde(default)]
-    pub street: Option<String>,
+    pub street: Option<serde_json::Value>,
 }
 
 /// Visual yard surface entry sent from the building importer form.
@@ -194,12 +192,16 @@ pub struct ExportParams {
     /// Asset-local direction of the road-facing frontage.
     #[serde(default = "default_frontage_forward")]
     pub frontage_forward: [f32; 3],
-    /// Minimum accepted zoned width for this building.
-    #[serde(default, deserialize_with = "optional_whole_number")]
-    pub min_zone_width_cells: Option<u16>,
-    /// Minimum accepted zoned depth for this building.
-    #[serde(default, deserialize_with = "optional_whole_number")]
-    pub min_zone_depth_cells: Option<u16>,
+    /// Retired (`PARCEL-12`): a document or draft that still holds the key is accepted and the
+    /// export never writes it.
+    #[serde(default)]
+    pub min_zone_width_cells: Option<serde_json::Value>,
+    /// Retired like `min_zone_width_cells`.
+    #[serde(default)]
+    pub min_zone_depth_cells: Option<serde_json::Value>,
+    /// Retired like `min_zone_width_cells`.
+    #[serde(default)]
+    pub corner_side: Option<serde_json::Value>,
     /// Development level (1 = lowest density / newest; higher = denser / upgraded).
     #[serde(default = "default_level", deserialize_with = "whole_number")]
     pub level: u8,
@@ -238,10 +240,6 @@ pub struct ExportParams {
     /// absent.
     #[serde(default)]
     pub yard_hedge_edges: Option<Vec<String>>,
-    /// The lot side fronting a corner asset's side street, `"right"` or `"left"` (`ZONE-15`);
-    /// absent (or empty) for an ordinary asset, which then exports as before.
-    #[serde(default)]
-    pub corner_side: Option<String>,
 
     /// Building mesh parts. Each part owns its own LOD entries.
     #[serde(default)]
@@ -354,16 +352,7 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             out.push_str(&format!("lot_depth_cells = {}\n", p.lot_depth_cells));
             let [fx, fy, fz] = p.frontage_forward;
             out.push_str(&format!("frontage_forward = [{fx}, {fy}, {fz}]\n"));
-            if let Some(min_width) = p.min_zone_width_cells {
-                out.push_str(&format!("min_zone_width_cells = {min_width}\n"));
-            }
-            if let Some(min_depth) = p.min_zone_depth_cells {
-                out.push_str(&format!("min_zone_depth_cells = {min_depth}\n"));
-            }
             out.push_str(&format!("level = {}\n", p.level));
-            if let Some(hand) = non_empty_optional_string(&p.corner_side) {
-                out.push_str(&format!("corner_side = {}\n", toml_string(hand)));
-            }
             // Export authored values, not effective runtime defaults. Hidden/dormant
             // fields may only be cleared by an explicit, confirmed editor command.
             if let Some(h) = p.household_capacity {
@@ -511,9 +500,6 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             && !stand.trim().is_empty()
         {
             out.push_str(&format!("stand = {}\n", toml_string(stand.trim())));
-        }
-        if let Some(street) = non_empty_optional_string(&anchor.street) {
-            out.push_str(&format!("street = {}\n", toml_string(street)));
         }
     }
 
@@ -786,9 +772,6 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
     if params.lot_width_cells == 0 || params.lot_depth_cells == 0 {
         return Err("lot_width_cells and lot_depth_cells must be > 0".to_owned());
     }
-    if params.min_zone_width_cells == Some(0) || params.min_zone_depth_cells == Some(0) {
-        return Err("min_zone_width_cells and min_zone_depth_cells must be > 0".to_owned());
-    }
     if params.mesh_parts.is_empty() {
         return Err("building exports require at least one mesh part".to_owned());
     }
@@ -1034,10 +1017,6 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
             if a.backs_in() {
                 entry["stand"] = serde_json::json!("tail_in");
             }
-            // Only an entrance naming its street carries the key (`ZONE-15`).
-            if let Some(street) = a.street {
-                entry["street"] = serde_json::json!(street.name());
-            }
             entry
         }).collect::<Vec<_>>(),
         "site_surfaces": m.site_surfaces.iter().map(|s| {
@@ -1061,10 +1040,6 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
 
     if let Some(b) = &m.building {
         obj["window_brightness"] = serde_json::json!(b.window_brightness);
-        // Only a corner asset carries the key (`ZONE-15`), so other documents stay as they were.
-        if let Some(hand) = b.corner_side {
-            obj["corner_side"] = serde_json::json!(hand.name());
-        }
         obj["appearance"] = serde_json::json!(b.appearance);
         obj["placement_mode"] = serde_json::json!(match b.placement_mode {
             PlacementMode::ZonedPrivate => "zoned_private",
@@ -1081,8 +1056,6 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         obj["lot_width_cells"] = serde_json::json!(b.lot_width_cells);
         obj["lot_depth_cells"] = serde_json::json!(b.lot_depth_cells);
         obj["frontage_forward"] = serde_json::json!(m.building_frontage_forward());
-        obj["min_zone_width_cells"] = serde_json::json!(b.min_zone_width_cells);
-        obj["min_zone_depth_cells"] = serde_json::json!(b.min_zone_depth_cells);
         obj["level"] = serde_json::json!(b.level);
         obj["household_capacity"] = serde_json::json!(b.household_capacity);
         obj["flat_size_m2"] = serde_json::json!(b.flat_size_m2);
@@ -1539,60 +1512,49 @@ mod tests {
         assert!(exit.contains("leaves it forward the way it came in"), "{exit}");
     }
 
-    // `ZONE-15`: a corner asset's `corner_side` and its main entrance's `street` go to the TOML,
-    // come back in the editor's load JSON and export byte for byte the same; an ordinary asset's
-    // JSON carries neither key, so it opens and publishes as before.
+    // `PARCEL-12` decisions 3 and 6: a manifest that still declares the retired keys
+    // (`corner_side`, `min_zone_*_cells`, an entrance's `street`) loads, opens in the editor
+    // without them, and its export does not write them.
     #[test]
-    fn round_trip_keeps_a_corner_assets_hand_and_door_street() {
-        let mut data: serde_json::Value =
-            serde_json::from_str(&minimal_building_json("building.residential.corner")).unwrap();
-        data["corner_side"] = "right".into();
-        data["frontage_forward"] = serde_json::json!([0.0, 0.0, 1.0]);
-        data["anchors"][0]["street"] = "side".into();
-        data["anchors"].as_array_mut().unwrap().push(serde_json::json!({
-            "anchor_type": "driveway", "name": "side", "position": [10.0, 0.0, 5.0],
-            "forward": [-1.0, 0.0, 0.0], "width_m": 3.0, "vehicle_class": "car"}));
-        let params: ExportParams = serde_json::from_value(data.clone()).unwrap();
-        let (toml, _) = validated_tomls(&params).unwrap();
-        assert!(toml.contains("level = 1\ncorner_side = \"right\"\n"), "{toml}");
-        assert!(toml.contains("forward = [0, 0, 1]\nstreet = \"side\"\n"), "{toml}");
-        let mut registry = crate::assets::registry::AssetRegistry::new();
-        registry.register("test-pack", AssetManifest::from_str(&toml).unwrap(), String::new());
-        let loaded: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
-            &registry,
-            "test-pack:building.residential.corner",
-        ))
-        .unwrap();
-        assert_eq!(loaded["corner_side"], "right");
-        assert_eq!(loaded["anchors"][0]["street"], "side");
-        assert!(loaded["anchors"][1].get("street").is_none());
-        let mut again = data.clone();
-        again["corner_side"] = loaded["corner_side"].clone();
-        again["anchors"] = loaded["anchors"].clone();
-        let again: ExportParams = serde_json::from_value(again).unwrap();
-        assert_eq!(validated_tomls(&again).unwrap().0, toml);
-        // An ordinary asset: no key either way.
+    fn an_old_manifest_opens_and_exports_without_the_retired_keys() {
         let plain: ExportParams =
-            serde_json::from_str(&minimal_building_json("building.residential.plain")).unwrap();
-        let (plain_toml, _) = validated_tomls(&plain).unwrap();
-        assert!(!plain_toml.contains("corner_side") && !plain_toml.contains("street ="));
+            serde_json::from_str(&minimal_building_json("building.residential.old")).unwrap();
+        let (toml, _) = validated_tomls(&plain).unwrap();
+        let old = toml
+            .replace(
+                "level = 1\n",
+                "level = 1\ncorner_side = \"right\"\nmin_zone_width_cells = 2\nmin_zone_depth_cells = 3\n",
+            )
+            .replace("\nforward = [0, 0, 1]\n", "\nforward = [0, 0, 1]\nstreet = \"side\"\n");
+        assert!(old.contains("corner_side") && old.contains("street ="), "{old}");
         let mut registry = crate::assets::registry::AssetRegistry::new();
-        registry.register("test-pack", AssetManifest::from_str(&plain_toml).unwrap(), String::new());
+        registry.register("test-pack", AssetManifest::from_str(&old).unwrap(), String::new());
         let opened: serde_json::Value = serde_json::from_str(&get_asset_manifest_json_internal(
             &registry,
-            "test-pack:building.residential.plain",
+            "test-pack:building.residential.old",
         ))
         .unwrap();
-        assert!(opened.get("corner_side").is_none() && opened["anchors"][0].get("street").is_none());
-        // The side street needs the hand; the door's street is refused on another anchor.
-        let issue = |edit: &dyn Fn(&mut serde_json::Value)| {
-            let mut data = data.clone();
-            edit(&mut data);
-            validate_asset_params_internal(&data.to_string())
-        };
-        assert!(issue(&|d| d["corner_side"] = serde_json::Value::Null).contains("needs the building's corner_side"));
-        assert!(issue(&|d| d["corner_side"] = "up".into()).contains("unknown variant `up`"));
-        assert!(issue(&|d| d["anchors"][1]["street"] = "side".into()).contains("only the main entrance carries"));
+        assert!(opened.get("corner_side").is_none() && opened.get("min_zone_width_cells").is_none());
+        assert!(opened["anchors"][0].get("street").is_none());
+        let mut again: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.old")).unwrap();
+        again["anchors"] = opened["anchors"].clone();
+        let again: ExportParams = serde_json::from_value(again).unwrap();
+        let exported = validated_tomls(&again).unwrap().0;
+        assert!(
+            !exported.contains("corner_side")
+                && !exported.contains("min_zone_")
+                && !exported.contains("street ="),
+            "{exported}"
+        );
+        // A document or draft that still holds the keys is accepted and exports without them.
+        let mut held: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.old")).unwrap();
+        held["corner_side"] = "right".into();
+        held["min_zone_width_cells"] = serde_json::Value::Null;
+        held["anchors"][0]["street"] = "side".into();
+        let held: ExportParams = serde_json::from_value(held).unwrap();
+        assert_eq!(validated_tomls(&held).unwrap().0, toml);
     }
 
     // `PARK-26`: a parking spot's own route goes to the TOML as `route_in`, comes back in the
@@ -1647,7 +1609,6 @@ mod tests {
             }]}]
         });
         data["flat_size_m2"] = serde_json::json!(60.125);
-        data["min_zone_width_cells"] = serde_json::json!(2);
         data["mesh_parts"][0]["pivot_offset"] = serde_json::json!([0.00001, 0.0, 0.0]);
         let params: ExportParams = serde_json::from_value(data).unwrap();
         let (toml, _) = validated_tomls(&params).unwrap();
@@ -1660,10 +1621,6 @@ mod tests {
         assert_eq!(
             manifest.building.as_ref().unwrap().flat_size_m2,
             Some(60.125)
-        );
-        assert_eq!(
-            manifest.building.as_ref().unwrap().min_zone_width_cells,
-            Some(2)
         );
         assert_eq!(
             manifest.mesh_parts[0].pivot_offset,

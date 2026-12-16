@@ -65,16 +65,11 @@ pub(super) fn draw(asset: &Asset, report: &Value, scale: f64, solids: bool) -> (
     let lot_check = asset.lot_params();
     let payload = crate::simulation::parking::validation::editor_lot_payload(&lot_check, &asset.part_bounds);
 
-    // The assumed streets: beyond the frontage edge, and a corner asset's side edge.
+    // The assumed street: beyond the frontage edge.
     let f = &params["frontage_forward"];
     let outward = [f[0].as_f64().unwrap_or(0.0), f[2].as_f64().unwrap_or(1.0)];
-    let mut streets = vec![outward];
-    match params["corner_side"].as_str() {
-        Some("right") => streets.push([outward[1], -outward[0]]),
-        Some("left") => streets.push([-outward[1], outward[0]]),
-        _ => {}
-    }
-    for axis in streets {
+    {
+        let axis = outward;
         let edge = axis[0].abs() * hx + axis[1].abs() * hz;
         let along = [-axis[1], axis[0]];
         let half = along[0].abs() * (hx + reach) + along[1].abs() * (hz + reach);
