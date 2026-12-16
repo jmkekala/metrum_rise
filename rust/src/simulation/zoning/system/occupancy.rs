@@ -6,26 +6,6 @@ use super::ZoningSystem;
 use crate::simulation::zoning::ParcelId;
 
 impl ZoningSystem {
-    /// Claims one parcel for a building index.
-    pub fn occupy_parcel(&mut self, parcel_id: u64, building_idx: usize) -> bool {
-        if let Some(parcel) = self.parcels.get(ParcelId::from_raw(parcel_id))
-            && let Some(lot) = parcel.cell_lot()
-            && (self.cells.lot_profile(lot) != Some(parcel.zone_profile_runtime_id())
-                || !lot
-                    .cells()
-                    .all(|key| self.cells.lot(key) == Some(parcel_id)))
-        {
-            return false;
-        }
-        let changed = self
-            .parcels
-            .set_occupied_building(ParcelId::from_raw(parcel_id), building_idx);
-        if changed {
-            self.record_parcel_occupancy_change(parcel_id);
-        }
-        changed
-    }
-
     /// Clears a parcel building claim. A cell lot stays a lot while its paint is intact: for a
     /// road edit, which takes or retires the land itself (`ZONE-09`..`ZONE-11`).
     pub fn clear_parcel_occupancy(&mut self, parcel_id: u64) -> bool {
@@ -49,7 +29,7 @@ impl ZoningSystem {
             .clear_occupied_building(ParcelId::from_raw(parcel_id));
         if changed {
             self.release_empty_cell_lot(ParcelId::from_raw(parcel_id), release);
-            self.record_parcel_occupancy_change(parcel_id);
+            self.bump_overlay_occupancy_revision();
         }
         changed
     }
@@ -69,7 +49,7 @@ impl ZoningSystem {
             .parcels
             .set_occupied_building(ParcelId::from_raw(parcel_id), building_idx);
         if changed {
-            self.record_parcel_occupancy_change(parcel_id);
+            self.bump_overlay_occupancy_revision();
         }
         changed
     }
@@ -81,7 +61,7 @@ impl ZoningSystem {
             .parcels
             .remap_occupied_building(ParcelId::from_raw(parcel_id), old_idx, new_idx)
         {
-            self.record_parcel_occupancy_change(parcel_id);
+            self.bump_overlay_occupancy_revision();
         }
     }
 

@@ -73,20 +73,13 @@ use godot::prelude::Vector2;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
-/// Whether the land `land` is free for a planned or queued spawn: a zoning lot that is
-/// available, or a free parcel key the book holds once (section 19.5). A built parcel, no land,
-/// or a free key without a book is not. `O(1)` for a lot, `O(log P)` for a key.
-pub(crate) fn free_land_available(
-    land: LandId,
-    zoning: &ZoningSystem,
-    parcels: Option<&ParcelBook>,
-) -> bool {
+/// Whether the land `land` is free for a planned or queued spawn: a free parcel key the book
+/// holds once (section 19.5). A zoning lot (none exists since `PARCEL-12` round Z2a1), a built
+/// parcel, no land, or a free key without a book is not. `O(log P)`.
+pub(crate) fn free_land_available(land: LandId, parcels: Option<&ParcelBook>) -> bool {
     match land.kind() {
         LandKind::Free(key) => parcels.is_some_and(|book| book.free_parcel(key).is_some()),
-        LandKind::Zoning(_) => (land.zoning())
-            .and_then(|lot| zoning.parcels.get(lot))
-            .is_some_and(|parcel| parcel.is_available()),
-        LandKind::Built(_) | LandKind::None => false,
+        LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => false,
     }
 }
 
@@ -973,7 +966,6 @@ fn parcel_placement(
         front_gap_m: [0.0; 3],
         side_road: None,
         plot_choice: pose.choice,
-        plot: None,
     }
 }
 

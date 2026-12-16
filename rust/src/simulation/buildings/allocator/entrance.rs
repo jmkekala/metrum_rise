@@ -723,30 +723,14 @@ impl BuildingAllocator {
                 zoning.parcels.get(parcel_id.zoning_lot())?
             }
         };
-        let (center, facing, road) = if let Some(index) = parcel.occupied_building() {
-            let building = self.buildings.get(index)?;
-            (
-                Vector2::new(building.center_x, building.center_y),
-                building.facing_dir,
-                (parcel.edge_idx(), parcel.side()),
-            )
-        } else {
-            // A free lot's building stands on its asset's plot (`ZONE-21`).
-            let plot = zoning
-                .building_plot(
-                    parcel,
-                    authored.lot_width_cells as usize,
-                    authored.lot_depth_cells as usize,
-                    graph,
-                )?
-                .geometry;
-            let [_, depth] = candidate.lot(zoning.config.zone_cell_m).size();
-            (
-                plot.front_center + plot.normal * (depth * 0.5),
-                -plot.normal,
-                (plot.edge_idx, plot.side),
-            )
-        };
+        // A zoning lot's building: a free lot has no plot since its slot resolve went
+        // (`PARCEL-12` round Z2a1), and no lot can exist in a loaded city (decision D3).
+        let building = self.buildings.get(parcel.occupied_building()?)?;
+        let (center, facing, road) = (
+            Vector2::new(building.center_x, building.center_y),
+            building.facing_dir,
+            (parcel.edge_idx(), parcel.side()),
+        );
         let door = Self::site_door_position(center, facing, Some(&candidate));
         // A corner asset's side-street door opens onto the side street its lot records
         // (`ZONE-15`), as the placed building's will.

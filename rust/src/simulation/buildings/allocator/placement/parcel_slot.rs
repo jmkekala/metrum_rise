@@ -278,7 +278,6 @@ impl BuildingAllocator {
             front_gap_m: [0.0; 3],
             side_road: None,
             plot_choice: pose.choice,
-            plot: None,
         }
     }
 

@@ -359,7 +359,7 @@ fn repair_road_attachments_reprojects_stale_parcel_attachment() {
         pending_redevelopment: false,
         rezone_grace_days_remaining: 0,
     });
-    zoning.occupy_parcel(parcel_id, 0);
+    zoning.restore_parcel_occupancy(parcel_id, 0);
 
     let repaired = allocator.repair_road_attachments_after_topology_edit(&graph, &mut zoning);
 

@@ -165,14 +165,8 @@ pub(super) struct ProjectReservations {
     replacement_proof: ReplacementProof,
     // Free lots' proposed doors kept between passes (`PERF-38`).
     pub(super) doors: doors::SiteDoors,
-    // The owners of free land of the parcel system, after the zoning lots' (round G2).
+    // The owners of free land of the parcel system, after the live buildings (round G2).
     parcel_owners: parcel_owners::ParcelOwners,
-    // The first free parcel's owner: the live building count and the zoning lots at the
-    // preparation, fixed for the epoch as `owner_base` is.
-    free_land_base: usize,
-    // The owner slots of free lots for the storage estimates, under the parcel revisions it
-    // was counted at (`SIM-02-K`).
-    free_lot_estimate: Option<([u64; 3], usize)>,
     prepared: bool,
     // What the live operation and site rows were derived from at the last pass's start, so
     // the next lending of the same book recomputes only what changed (`SIM-02-K`).
@@ -228,32 +222,20 @@ impl ProjectReservations {
 
     /// Finds an unplaced operation using the fixed owner namespace retained across appends.
     #[cfg(test)]
-    pub(super) fn project_operation(
-        &self,
-        parcel: LandId,
-        zoning: &ZoningSystem,
-    ) -> Option<FundedOperation> {
-        let owner = self.project_owner_for_test(parcel, zoning)?;
+    pub(super) fn project_operation(&self, parcel: LandId) -> Option<FundedOperation> {
+        let owner = self.project_owner_for_test(parcel)?;
         self.operations.get(owner).copied().flatten()
     }
 
     /// The owner row of the project on `parcel`, as the epoch's `SiteSupply::project_owner`
-    /// numbers it: a zoning lot's by its storage index, free land of the parcel system by its
-    /// key's slot after the lots (round G2); `None` for land with no owner row.
+    /// numbers it: free land of the parcel system by its key's slot after the live buildings
+    /// (round G2); `None` for land with no owner row.
     #[cfg(test)]
-    pub(super) fn project_owner_for_test(
-        &self,
-        parcel: LandId,
-        zoning: &ZoningSystem,
-    ) -> Option<usize> {
+    pub(super) fn project_owner_for_test(&self, parcel: LandId) -> Option<usize> {
         use crate::simulation::buildings::allocator::LandKind;
         match parcel.kind() {
-            LandKind::Free(key) => (self.parcel_owners.slot(key))
-                .map(|slot| self.free_land_base + slot),
-            LandKind::Zoning(_) => (parcel.zoning())
-                .and_then(|lot| zoning.parcels.storage_index(lot))
-                .map(|index| self.owner_base + index),
-            LandKind::Built(_) | LandKind::None => None,
+            LandKind::Free(key) => (self.parcel_owners.slot(key)).map(|slot| self.owner_base + slot),
+            LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => None,
         }
     }
 
@@ -264,12 +246,11 @@ impl ProjectReservations {
         &self,
         book: &RecurringSupply,
         parcel: LandId,
-        zoning: &ZoningSystem,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
     ) -> Option<ProjectProof> {
-        let operation = self.project_operation(parcel, zoning)?;
-        let owner = self.project_owner_for_test(parcel, zoning)?;
+        let operation = self.project_operation(parcel)?;
+        let owner = self.project_owner_for_test(parcel)?;
         let profile = catalog.profile_by_runtime_id(operation.profile)?;
         let mut sources = Vec::new();
         OperatingCosts::for_plan_with_input_quotes(
@@ -641,7 +622,7 @@ impl<'a> SiteSupply<'a> {
         vat: f32,
     ) -> Self {
         if !reservations.prepared {
-            // Free land of the parcel system takes its owners after the zoning lots' (round G2).
+            // Free land of the parcel system takes its owners after the live buildings (round G2).
             reservations.parcel_owners.sync(parcels);
             let slots = reservations.parcel_owners.len();
             let mut phase = crate::debug::Channel::EconomyPhases
@@ -655,33 +636,14 @@ impl<'a> SiteSupply<'a> {
                 })
             };
             // A pass can replay a queue and select at most one new project per parcel.
-            // Existing construction and replacements retain their live building owner.
-            let owners = allocator.buildings.len() + 2 * (zoning.parcels().len() + slots);
-            // New projects open only on free lots, so the warm-start storage estimates count
+            // Existing construction and replacements retain their live building owner. New
+            // projects open only on free parcels, so the warm-start storage estimates count
             // their owner slots alone (`SIM-02-K`); the census book already holds the live
             // buildings' rows, and a replacement grows through the exact preflight
-            // (`supply/storage.rs`). Estimates never change a result, so the count is kept
-            // while the parcels' layout and occupancy revisions hold. O(parcels / p) after a
-            // change, O(1) otherwise.
-            let lot_revisions = [
-                zoning.parcel_layout_revision(),
-                zoning.overlay_occupancy_revision(),
-                zoning.parcels().len() as u64,
-            ];
-            let project_owners = match reservations.free_lot_estimate {
-                Some((key, count)) if key == lot_revisions => count,
-                _ => {
-                    let count = crate::thread_pools::install(|| {
-                        2 * zoning
-                            .parcels()
-                            .par_iter()
-                            .filter(|parcel| parcel.is_available())
-                            .count()
-                    });
-                    reservations.free_lot_estimate = Some((lot_revisions, count));
-                    count
-                }
-            } + 2 * slots;
+            // (`supply/storage.rs`). The zoning lots' slots went with the lots (`PARCEL-12`
+            // round Z2a1): the free parcels' slots follow the buildings directly.
+            let owners = allocator.buildings.len() + 2 * slots;
+            let project_owners = 2 * slots;
             crate::debug::work::add(crate::debug::work::Work::OwnerSlotsPrepared, owners as u64);
             let outputs = catalog
                 .all_profiles()
@@ -696,13 +658,11 @@ impl<'a> SiteSupply<'a> {
                 .max()
                 .unwrap_or(0);
             let owners_table = &reservations.parcel_owners;
-            let key =
-                site_rows::site_rows_key(allocator, zoning, network, owners_table.revision());
+            let key = site_rows::site_rows_key(allocator, network, owners_table.revision());
             let mut changes = site_rows::SiteRowChanges::default();
             let base = allocator.buildings.len();
-            let lots = zoning.parcels().len();
-            // the zoning lots, then the free parcels' slots (round G2)
-            let parcel_count = lots + slots;
+            // the free parcels' slots (round G2)
+            let parcel_count = slots;
             let entrance = |parcel: LandId,
                             asset: &str,
                             previous: Option<(
@@ -746,7 +706,7 @@ impl<'a> SiteSupply<'a> {
             };
             let factory = |previous: Vec<ProjectedSupplySource>, previous_key: Option<&[u64]>| {
                 let incremental =
-                    changes.collect(previous_key, &key, allocator, zoning, owners_table);
+                    changes.collect(previous_key, &key, allocator, owners_table);
                 let rows = if incremental {
                     changes.merge(
                         previous,
@@ -806,52 +766,16 @@ impl<'a> SiteSupply<'a> {
                         });
                         // A free parcel's slot (round G2): every legal asset of its land use's
                         // profile; its door says whether the asset stands on the plot.
-                        if index >= lots {
-                            let Some((land, land_use)) = owners_table.key(index - lots) else {
-                                return;
-                            };
-                            let (zone_type, density) = land_use.zoning();
-                            let profile = zoning
-                                .profiles
-                                .runtime_id_for_zone_density(zone_type, density);
-                            out.extend(
-                                (profile.and_then(|profile| assets.get(&profile)).into_iter())
-                                    .flat_map(|assets| assets.assets())
-                                    .filter_map(|asset| {
-                                        let profile =
-                                            candidate_economy_profile(allocator, catalog, asset)?;
-                                        if profile.inputs.is_empty() {
-                                            return None;
-                                        }
-                                        let (key, entrance) = entrance(
-                                            LandId::free(land),
-                                            asset,
-                                            PreparedBusinessSite::retained_entrance(
-                                                previous, old_owner, asset,
-                                            ),
-                                        )?;
-                                        Some(
-                                            PreparedBusinessSite::new(
-                                                base + index,
-                                                asset,
-                                                profile.runtime_id,
-                                                entrance,
-                                            )
-                                            .with_entrance_key(key),
-                                        )
-                                    }),
-                            );
+                        let Some((land, land_use)) = owners_table.key(index) else {
                             return;
-                        }
-                        let parcel = &zoning.parcels()[index];
-                        if !parcel.is_available() {
-                            return;
-                        }
+                        };
+                        let (zone_type, density) = land_use.zoning();
+                        let profile = zoning
+                            .profiles
+                            .runtime_id_for_zone_density(zone_type, density);
                         out.extend(
-                            assets
-                                .get(&parcel.zone_profile_runtime_id())
-                                .into_iter()
-                                .flat_map(|assets| assets.fitting_assets(parcel, zoning))
+                            (profile.and_then(|profile| assets.get(&profile)).into_iter())
+                                .flat_map(|assets| assets.assets())
                                 .filter_map(|asset| {
                                     let profile =
                                         candidate_economy_profile(allocator, catalog, asset)?;
@@ -859,7 +783,7 @@ impl<'a> SiteSupply<'a> {
                                         return None;
                                     }
                                     let (key, entrance) = entrance(
-                                        parcel.id().into(),
+                                        LandId::free(land),
                                         asset,
                                         PreparedBusinessSite::retained_entrance(
                                             previous, old_owner, asset,
@@ -910,9 +834,9 @@ impl<'a> SiteSupply<'a> {
                     graph,
                     |previous, previous_key| {
                         let incremental =
-                            changes.collect(previous_key, &key, allocator, zoning, owners_table);
+                            changes.collect(previous_key, &key, allocator, owners_table);
                         let rows = if incremental {
-                            let old_base = previous_key.map_or(base, |key| key[7] as usize);
+                            let old_base = previous_key.map_or(base, |key| key[site_rows::BASE] as usize);
                             changes.merge(
                                 previous,
                                 base,
@@ -978,7 +902,6 @@ impl<'a> SiteSupply<'a> {
                 .reserve(owners - allocator.buildings.len());
             reservations.replacement_proof.prepare(owners);
             reservations.owner_base = allocator.buildings.len();
-            reservations.free_land_base = allocator.buildings.len() + lots;
             reservations.prepared = !suppliers_only;
             let owner_storage_ms = lap();
             crate::debug_log!(

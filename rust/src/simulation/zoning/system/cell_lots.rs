@@ -3,7 +3,6 @@
 //! Atomic cell claims shared with the existing parcel allocator and redevelopment lifecycle.
 
 mod dirty;
-mod plot;
 pub(super) use dirty::CellLotQueue;
 
 use super::ZoningSystem;

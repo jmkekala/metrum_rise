@@ -2,8 +2,6 @@
 
 //! Shared, bounded site feasibility for demand and non-mutating zoning checks.
 
-mod zoning;
-
 use super::*;
 use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::terrain::TerrainSourceCapture;
@@ -221,7 +219,6 @@ const SITE_CACHE_SHARDS: usize = 32;
 pub(crate) struct SiteFeasibilityCache {
     entries: [Mutex<HashMap<String, HashMap<PoseKey, CachedSite>>>; SITE_CACHE_SHARDS],
     previews: Mutex<HashMap<String, HashMap<PoseKey, CachedSite>>>,
-    zoning: zoning::ZoningSiteCache,
     // Whether a solve of free land of the parcel system may be cached (round G2): the parcel
     // scan's prune walks the cache only then, so a city with nothing painted pays nothing.
     free_land: std::sync::atomic::AtomicBool,
@@ -333,56 +330,12 @@ impl BuildingAllocator {
         verdict
     }
 
-    /// Drops results for removed, occupied, rezoned or reattached parcels during hourly
-    /// collection, and poses that are no longer where the asset's plot stands on its lot
-    /// (`ZONE-21`: a trimmed plot follows its neighbouring cells). O(cached poses), plus the
-    /// plot's road test for each pose of an asset smaller than its lot.
-    pub(crate) fn prune_site_feasibility(&self, zoning: &ZoningSystem, graph: &RegionGraph) {
-        self.site_feasibility.zoning.prune(zoning);
+    /// Drops the cached poses of assets the registry no longer holds, during hourly
+    /// collection; the free parcels' poses are otherwise the parcel scan's to prune
+    /// ([`Self::prune_parcel_site_feasibility`]). O(cached assets).
+    pub(crate) fn prune_site_feasibility(&self) {
         for shard in &self.site_feasibility.entries {
-            shard.lock().unwrap().retain(|asset, poses| {
-                let Some(building) = self
-                    .registry
-                    .get(asset)
-                    .and_then(|e| e.manifest.building.as_ref())
-                else {
-                    return false;
-                };
-                poses.retain(|key, _| {
-                    // A free parcel's poses are the parcel scan's to prune (round G2).
-                    if let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() {
-                        return true;
-                    }
-                    if key.width != building.lot_width_cells as usize
-                        || key.depth != building.lot_depth_cells as usize
-                    {
-                        return false;
-                    }
-                    zoning.parcel_by_raw_id(key.parcel).is_some_and(|p| {
-                        p.is_available()
-                            && p.zone_profile_runtime_id() == key.profile
-                            && zoning
-                                .building_plot(p, key.width, key.depth, graph)
-                                .is_some_and(|plot| {
-                                    let g = plot.geometry;
-                                    let center = g.front_center
-                                        + g.normal
-                                            * (key.depth as f32
-                                                * f32::from_bits(key.bits[5])
-                                                * 0.5);
-                                    let facing = -g.normal;
-                                    g.edge_idx == key.edge
-                                        && g.side == key.side
-                                        && g.frontage_center_t.to_bits() == key.bits[4]
-                                        && center.x.to_bits() == key.bits[0]
-                                        && center.y.to_bits() == key.bits[1]
-                                        && facing.x.to_bits() == key.bits[2]
-                                        && facing.y.to_bits() == key.bits[3]
-                                })
-                    })
-                });
-                !poses.is_empty()
-            });
+            (shard.lock().unwrap()).retain(|asset, _| self.registry.get(asset).is_some());
         }
         self.site_feasibility
             .previews

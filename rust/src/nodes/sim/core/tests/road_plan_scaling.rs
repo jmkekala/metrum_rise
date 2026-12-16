@@ -1342,7 +1342,7 @@ fn insert_populated_site(core: &mut SimCore, mut building: Building) {
             building.zone_profile_runtime_id,
         ));
     let id = core.allocator.buildings.len();
-    assert!(core.zoning.occupy_parcel(building.parcel_id.raw(), id));
+    assert!(core.zoning.restore_parcel_occupancy(building.parcel_id.raw(), id));
     for _ in 0..building.occupancy {
         core.agents.spawn_housed_agent(id, p.x, p.y);
     }

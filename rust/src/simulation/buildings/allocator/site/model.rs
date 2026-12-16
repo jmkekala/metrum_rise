@@ -371,27 +371,6 @@ impl BuildingSiteClient {
         let (site_min_x, site_min_z, site_max_x, site_max_z) = self.bounds();
         site_min_x <= max_x && site_max_x >= min_x && site_min_z <= max_z && site_max_z >= min_z
     }
-
-    pub(crate) fn surface_debug_summary(&self) -> String {
-        if self.surfaces.is_empty() {
-            return "none".to_owned();
-        }
-        self.surfaces
-            .iter()
-            .map(|surface| {
-                let material = match surface.material {
-                    SiteSurfaceMaterial::Asphalt => "asphalt",
-                    SiteSurfaceMaterial::Concrete => "concrete",
-                };
-                if surface.name.is_empty() {
-                    material.to_owned()
-                } else {
-                    format!("{}:{}", material, surface.name)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(",")
-    }
 }
 
 pub(super) fn site_surface_bounds(

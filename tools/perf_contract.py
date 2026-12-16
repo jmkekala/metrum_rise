@@ -23,7 +23,7 @@ PATH_PHASES = (
     ("rust/src/simulation/zoning/", {"planning", "execution"}),
 )
 BOUNDED = ("census_buildings", "owner_slots_prepared",
-           "buyer_sites_built", "spawn_parcels_scanned", "staffing_trials",
+           "buyer_sites_built", "staffing_trials",
            "supplier_searches", "supplier_routes", "job_search_keys")
 
 

@@ -31,9 +31,6 @@ pub(crate) const CELL_DEPTH: usize = 6;
 /// Frontage columns in one rigid curved group or retained straight-grid constraint strip.
 pub(crate) const CELL_GROUP_COLUMNS: usize = 4;
 
-/// Fixed fraction denominator for coverage along one cell's increasing lattice coordinate.
-pub(crate) const CELL_FRONTAGE_UNITS: u32 = 1_000_000_000;
-
 /// Current road support for one front-row cell, rebuilt with the local road geometry cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CellRoadFrontage {

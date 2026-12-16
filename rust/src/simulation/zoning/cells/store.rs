@@ -466,11 +466,6 @@ impl<M: CellMaps> CellStore<M> {
         self.painted_count != 0 || self.claimed_count != 0 || self.held_count != 0
     }
 
-    /// Returns current road-facing boundaries; rear cells and orphaned paint have none.
-    pub(crate) fn frontages(&self, key: CellKey) -> &[CellRoadFrontage] {
-        self.frontages.get(&key).map_or(&[], Vec::as_slice)
-    }
-
     /// Publishes a cell after generation and reservation validation. Existing paint is retained.
     pub(super) fn insert(&mut self, key: CellKey) -> bool {
         let inserted = self.insert_cell::<true>(key);

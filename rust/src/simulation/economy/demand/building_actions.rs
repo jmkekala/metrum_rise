@@ -618,7 +618,7 @@ impl DemandSystem {
             // supplies nobody: the queue drops it. A home on free land of the parcel system the
             // book no longer holds (round G2) supplies nobody either.
             let available = |action: &DemandSpawnAction| {
-                free_land_available(action.parcel_id, zoning, environment.parcels)
+                free_land_available(action.parcel_id, environment.parcels)
             };
             self.optional_homes.retain(available);
             for (action, optional) in self

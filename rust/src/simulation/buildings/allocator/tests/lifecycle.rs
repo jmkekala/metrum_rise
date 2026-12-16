@@ -68,7 +68,7 @@ fn benchmark_rezone_maintenance() {
             // Keep the countdown alive for all 87 measured/warmup updates; setup and expiry
             // side effects are outside this compatibility/countdown benchmark's scope.
             building.rezone_grace_days_remaining = if pending { u8::MAX } else { 0 };
-            assert!(zoning.occupy_parcel(building.parcel_id.raw(), idx));
+            assert!(zoning.restore_parcel_occupancy(building.parcel_id.raw(), idx));
             allocator.buildings.push(building);
         }
         let revision = allocator.building_ref_revision();

@@ -46,8 +46,6 @@ pub(crate) enum Work {
     BuyerSiteRebuilds,
     /// Proposed buyer sites produced by those rebuilds.
     BuyerSitesBuilt,
-    /// Parcels scanned for fresh spawn sites by planning passes.
-    SpawnParcelsScanned,
     /// Nearest-supplier searches.
     SupplierSearches,
     /// Supplier candidates scanned by those searches.
@@ -269,7 +267,6 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "supplier_sources_built",
     "buyer_site_rebuilds",
     "buyer_sites_built",
-    "spawn_parcels_scanned",
     "supplier_searches",
     "supplier_candidates",
     "supplier_routes",

@@ -639,17 +639,16 @@ pub(crate) fn run_hourly_pass_on(
     );
 }
 
-// `DemandSystem::set_queued_construction` with the parcel book `parcels`.
+// `DemandSystem::set_queued_construction_with_entrances` with the parcel book `parcels`.
 fn set_queued_on<'a>(
     demand: &mut DemandSystem,
     allocator: &BuildingAllocator,
-    (zoning, parcels): (&ZoningSystem, &ParcelBook),
+    parcels: &ParcelBook,
     now: u64,
     queued: impl IntoIterator<Item = (u64, ZoneType, &'a DemandSpawnAction)>,
 ) {
     demand.set_queued_construction_with_entrances(
         allocator,
-        zoning,
         Some(parcels),
         now,
         (queued.into_iter().enumerate()).map(|(id, (due, zone, action))| (id as u64, due, zone, action)),
@@ -1080,7 +1079,7 @@ fn displaced_households_plan_replacement_homes_without_new_jobs_or_arrivals() {
         set_queued_on(
             &mut demand,
             &allocator,
-            (&zoning, &book),
+            &book,
             0,
             homes
                 .iter()
@@ -1427,7 +1426,6 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     let mut demand = DemandSystem::new();
     demand.set_queued_construction_with_entrances(
         &allocator,
-        &zoning,
         Some(&book),
         0,
         [
@@ -1478,7 +1476,6 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     let homes = demand.building_actions.residential.spawns.clone();
     demand.set_queued_construction_with_entrances(
         &allocator,
-        &zoning,
         Some(&book),
         0,
         [(0, 61, ZoneType::Industrial, &action)]
@@ -1586,7 +1583,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         3,
     );
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Residential);
+    let (_, book) = parcel_run(&graph, ZoneType::Residential);
     let action = DemandSpawnAction {
         parcel_id: free_land(&book, ZoneType::Residential)[0],
         asset_id: home,
@@ -1595,7 +1592,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     set_queued_on(
         &mut demand,
         &allocator,
-        (&zoning, &book),
+        &book,
         0,
         [(61, ZoneType::Residential, &action)],
     );
@@ -1635,7 +1632,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     set_queued_on(
         &mut demand,
         &allocator,
-        (&zoning, &book),
+        &book,
         0,
         [(u64::MAX - 1, ZoneType::Residential, &action)],
     );
@@ -1715,7 +1712,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
     let mut allocator = BuildingAllocator::new();
     let shop = register_test_asset(&mut allocator, "queued_shop", ZoneType::Commercial);
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Commercial);
+    let (_, book) = parcel_run(&graph, ZoneType::Commercial);
     let action = DemandSpawnAction {
         parcel_id: free_land(&book, ZoneType::Commercial)[0],
         asset_id: shop,
@@ -1724,7 +1721,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
     set_queued_on(
         &mut demand,
         &allocator,
-        (&zoning, &book),
+        &book,
         0,
         [(1, ZoneType::Commercial, &action)],
     );
