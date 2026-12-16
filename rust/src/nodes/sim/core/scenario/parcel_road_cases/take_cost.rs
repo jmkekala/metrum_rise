@@ -375,7 +375,11 @@ const REHOUSING_JOURNALS: [(&[usize], u64); 6] = [
     (&[5, 6, 13], 25),
     (&[3, 5, 12], 26),
 ];
-const REHOUSING_PRODUCTS: (u64, u64) = (0x4dab039abe84b4f7, 0x1ff571ce695931de);
+// Recorded again in round P47-B1 (`PARCEL-47`): the town's building 15, a house on the west
+// strip at (-168, 57), had its hash's drive in a junction mouth (one place refused); it stands on
+// the other drive side now (byte 4 to 5, its centre 3 m along), every place proven. The homes and
+// the journals did not move.
+const REHOUSING_PRODUCTS: (u64, u64) = (0x1b2a55db93314b95, 0xe02895289d791459);
 
 // The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
 // (as `routing_benchmark::trunk_branch_starts_at` finds them).
