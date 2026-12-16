@@ -214,7 +214,7 @@ fn a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release() {
     let across = Vector2::new(0.0, 1.0);
     let ends = [Vector2::new(-80.0, 5.0), Vector2::new(80.0, 5.0)];
     let mut core = street_on(|c| slope(c, across, 25.6), &ends);
-    let placed = houses(&mut core, &[0.35, 0.5, 0.65], true);
+    let placed = houses(&mut core, &[0.3, 0.5, 0.7], false);
     core.publish_pending_building_site_changes();
     for &house in &placed {
         for p in ramp_points(&core, house) {
@@ -290,17 +290,29 @@ fn a_ramp_is_held_under_the_brush_and_follows_a_roads_follow_release() {
     // street and pad again.
     core.game_terrain_roads_follow = true;
     let before = ramp_bits(&core);
+    let supports: Vec<_> = placed
+        .iter()
+        .map(|&h| core.allocator.building_sites[h].support_height_m)
+        .collect();
     assert!(super::street_follow::hold(
         &mut core,
         TerrainBrushMode::Lower,
         centre,
         40.0,
         1.0,
-        0.5,
+        0.1,
     ));
     core.prepare_site_queries();
     assert_fresh(&core, "a Roads follow release");
     assert_ne!(ramp_bits(&core), before, "the ramps followed the street");
+    // All six houses re-seated. A house the stroke leaves with no allowed height under the 12 %
+    // ramp cap keeps its own (`TERRAIN-75` D3): that is `TERRAIN-94`'s case, not this test's.
+    for (&house, &old) in placed.iter().zip(&supports) {
+        assert_ne!(
+            core.allocator.building_sites[house].support_height_m, old,
+            "house {house} was re-seated"
+        );
+    }
     let report: RampReport = measure(&core, &placed, "after a Roads follow Lower");
     let _ = report;
 }
