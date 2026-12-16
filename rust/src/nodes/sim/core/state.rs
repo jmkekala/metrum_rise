@@ -327,9 +327,6 @@ pub struct SimCore {
     pub last_agent_tick_us: u64,
     /// Per-phase timing breakdown from the last road placement, for profiling.
     pub last_road_timing: String,
-    /// Wall time of the last land take's paint release (`ZONE-14`): the region's free painted
-    /// cells found and their empty lots removed, in milliseconds; for the locality benchmark.
-    pub(crate) last_land_release_ms: f64,
     /// Why the last refused road placement was refused; `commit_road` reports and clears it.
     pub(crate) last_road_rejection: Option<crate::nodes::sim::core::RoadRejection>,
     /// Fixed-size diagnostics; dictionary conversion happens only when explicitly requested.
@@ -394,18 +391,12 @@ pub struct SimCore {
     pub(crate) road_tool_surface_generation: u64,
     /// What the road tool's context last received (`ROAD-68-E`); derived, never saved.
     pub(crate) road_tool_publisher: super::RoadToolPublisher,
-    /// A commit's cell-lot plan waiting for its adoption frame (`ROAD-68-G` part 7); a save
-    /// adopts it first, a load drops it.
-    pub(crate) pending_cell_lots: Option<super::lot_adoption::PendingCellLots>,
     /// The road tool view an adoption published, until the simulation thread hands it over.
     pub(crate) adopted_road_tool_view: Option<super::road_tool_context::RoadToolPublication>,
     /// The rectangles (world metres, grown by their reach) of ground changes made while a road
     /// commit's job held the parcel book, whose yards are marked when the book is adopted
     /// (round YD2, `yard_paving.rs`); a load drops them.
     pub(crate) held_yard_marks: Vec<[f64; 4]>,
-    /// Test switches of the deferred cell lots.
-    #[cfg(test)]
-    pub(crate) cell_lot_hooks: super::lot_adoption::CellLotTestHooks,
     /// The road tool's terrain inputs and the patches noted since their last rebuild
     /// (`ROAD-68-E`); derived, never saved.
     pub(crate) road_terrain_inputs: super::RoadTerrainInputsLog,
@@ -438,9 +429,6 @@ pub struct SimCore {
     /// The last slot the running frame crosses, `u64::MAX` outside a frame's slots: a pure job
     /// whose adoption slot the launching frame reaches runs in its slot (`TRAFFIC-17`).
     pub(crate) frame_end_slot: u64,
-    /// Whether the zoning cell overlay is shown; stale warm cell chunks then regenerate in the
-    /// same tick as the edit that invalidated them. UI state, kept across world resets.
-    pub(crate) cell_overlay_visible: bool,
     /// Each catalogue model's ground support (`RENDER-65`), from its wheel facts; one fallback
     /// profile with no model. Rendering metadata, not saved simulation state.
     pub(crate) vehicle_ground_support:
@@ -531,7 +519,6 @@ impl SimCore {
             last_tick_duration: 0.0,
             last_agent_tick_us: 0,
             last_road_timing: String::new(),
-            last_land_release_ms: 0.0,
             last_road_rejection: None,
             last_road_edit_metrics: Default::default(),
             last_road_terrain_changes: Default::default(),
@@ -556,11 +543,8 @@ impl SimCore {
             road_mesh_lane_generation: None,
             road_tool_surface_generation: 1,
             road_tool_publisher: Default::default(),
-            pending_cell_lots: None,
             adopted_road_tool_view: None,
             held_yard_marks: Vec::new(),
-            #[cfg(test)]
-            cell_lot_hooks: Default::default(),
             road_terrain_inputs: Default::default(),
             frame_queries: Default::default(),
             site_rows: Default::default(),
@@ -573,7 +557,6 @@ impl SimCore {
             snapshot_agent_scratch: Default::default(),
             slot_route_scratch: Default::default(),
             frame_end_slot: u64::MAX,
-            cell_overlay_visible: false,
             vehicle_ground_support: vec![Default::default()],
             vehicle_catalogue: Default::default(),
         }

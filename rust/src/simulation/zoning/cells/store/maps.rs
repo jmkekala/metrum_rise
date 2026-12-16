@@ -43,8 +43,6 @@ pub(crate) trait StoreMap<K, V>: Clone + Debug + Default + Send + Sync {
     where
         K: 'a,
         V: 'a;
-    /// Calls `visit` with every value for a write.
-    fn for_each_mut(&mut self, visit: impl FnMut(&mut V));
 }
 
 /// The grid frames of a cell store, in id order (id = index + 1); append-only between clears.
@@ -150,11 +148,6 @@ where
     {
         std::collections::HashMap::iter(self)
     }
-
-    #[inline]
-    fn for_each_mut(&mut self, visit: impl FnMut(&mut V)) {
-        self.values_mut().for_each(visit);
-    }
 }
 
 /// A persistent hash map whose values sit behind `Arc` ([`SharedMaps`]).
@@ -237,13 +230,6 @@ where
         V: 'a,
     {
         self.0.iter().map(|(key, value)| (key, value.as_ref()))
-    }
-
-    #[inline]
-    fn for_each_mut(&mut self, mut visit: impl FnMut(&mut V)) {
-        for (_, value) in self.0.iter_mut() {
-            visit(Arc::make_mut(value));
-        }
     }
 }
 

@@ -264,10 +264,6 @@ fn editing_a_town(e: &mut Entries, core: &mut SimCore) {
         );
         assert_eq!(levels.len(), directions.len());
     });
-    e.run("cell chunks", || {
-        core.prepare_stale_cell_chunks_internal();
-        core.prepare_requested_cell_chunk((0, 0), core.terrain_payload_global_generation);
-    });
     e.run("surface ray", || {
         core.intersect_world_surface_internal(
             Vector3::new(0.0, 500.0, 50.0),

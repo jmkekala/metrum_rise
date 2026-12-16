@@ -82,8 +82,6 @@ impl ZoningSystem {
                 continue;
             };
             let old = parcels::geometry_for_parcel(parcel);
-            self.invalidate_cell_geometry_for_parcel(&old);
-            self.invalidate_cell_geometry_for_parcel(&geometry);
             self.parcels.replace_geometry(id, geometry);
             previous.push((id, old));
         }

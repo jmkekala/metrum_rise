@@ -81,12 +81,11 @@ pub(crate) struct RoadBatchTimes {
     pub(crate) preview_reused: usize,
     /// The dry run's stages summed over its strokes (`ROAD-112` round F2).
     pub(crate) dry_parts: DryRunParts,
-    /// Each committed stroke's core stages ([`core_parts`]); its `buildings_ms` holds the
-    /// intermediate strokes' lot plans (the last stroke's are deferred).
+    /// Each committed stroke's core stages ([`core_parts`]).
     pub(crate) core_parts: Vec<[f64; CORE_PARTS]>,
-    /// The tail's stages: mesh precompute, publication with its graph copy, routing schedule
-    /// and lot plan spawn.
-    pub(crate) tail_parts: [f64; 4],
+    /// The tail's stages: mesh precompute, publication with its graph copy and routing
+    /// schedule.
+    pub(crate) tail_parts: [f64; 3],
 }
 
 /// The dry run's stages summed over the batch's strokes, in milliseconds (`ROAD-112` round F2).
@@ -113,7 +112,7 @@ pub(crate) const CORE_PARTS: usize = 11;
 
 /// A stroke core's stages from its metrics, in milliseconds: plan, undo record, topology,
 /// zoning marks, roadbed install, land judgement, land take, graded tiles, agent invalidation,
-/// lanes and reattachment, lot plan and entrances.
+/// lanes and reattachment, entrances.
 pub(crate) fn core_parts(m: &RoadEditMetrics) -> [f64; CORE_PARTS] {
     [
         m.road_plan_ms,
@@ -281,7 +280,6 @@ impl SimCore {
                 stroke,
                 plan,
                 RoadTypePockets::default(),
-                index + 1 == count,
                 road_total,
                 metrics,
             );
@@ -310,7 +308,6 @@ impl SimCore {
         let tail_start = Instant::now();
         let tail = self.commit_tail(
             true,
-            stroke.deferred_lots.take(),
             kept_tiles,
             &mut stroke.metrics,
         );
@@ -327,7 +324,6 @@ impl SimCore {
                 tail.mesh_ms,
                 tail.snapshot_ms,
                 stroke.metrics.routing_ms,
-                stroke.metrics.lots_spawn_ms,
             ],
         };
         debug_log!(
@@ -363,11 +359,10 @@ impl SimCore {
         mut edit_metrics: RoadEditMetrics,
         submitted: &[SubmittedStroke],
     ) -> RoadBatchOutcome {
-        let tail = self.commit_tail(false, None, Vec::new(), &mut edit_metrics);
+        let tail = self.commit_tail(false, Vec::new(), &mut edit_metrics);
         let core = super::road_commit::StrokeCore {
             committed: false,
             pocket_refusals: Vec::new(),
-            deferred_lots: None,
             kept_tiles: None,
             metrics: edit_metrics,
         };

@@ -48,7 +48,7 @@ class ContractTests(unittest.TestCase):
 
     def test_scoped_selection_unions_paths(self):
         self.assertEqual(selected_phases(["rust/src/simulation/zoning/cells.rs"]),
-                         ["planning", "execution", "lots"])
+                         ["planning", "execution"])
         self.assertIn("logistics", selected_phases(["rust/src/simulation/zoning/cells.rs",
                                                    "rust/src/simulation/economy/logistics/tick.rs"]))
 

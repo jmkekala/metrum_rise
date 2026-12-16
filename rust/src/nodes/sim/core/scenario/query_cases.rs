@@ -234,7 +234,6 @@ fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
         "a rebuild now would reorder the vacancy lists"
     );
     let at = DVec2::new(-200.0, 60.0);
-    core.cell_overlay_visible = true;
     let readers: [(&str, Reader); 3] = [
         ("Godot's queries", |core, _| ask_godot_queries(core)),
         // The parcels' readers (`PARCEL-12` round p12-P1-6), as the bridge asks them: the parcel

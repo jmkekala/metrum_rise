@@ -2,12 +2,9 @@
 
 //! Stable parcel storage and chunk-local parcel lookup.
 
-mod planned;
 mod removal;
 #[cfg(test)]
 mod tests;
-
-pub(crate) use planned::{PlannedParcelChange, PlannedParcels};
 
 use super::geometry::{
     chunk_key, chunks_for_aabb, geometry_for_parcel,
@@ -155,19 +152,6 @@ impl Default for ParcelStore {
 /// the pending plan first. `O(1)` to share.
 #[derive(Clone, Debug, Default)]
 pub struct SharedParcelStore(Arc<ParcelStore>);
-
-impl SharedParcelStore {
-    /// The store as it is now, for a pure job to read. `O(1)`.
-    pub(crate) fn share(&self) -> Arc<ParcelStore> {
-        Arc::clone(&self.0)
-    }
-
-    /// The store's identity, which a write while it is shared changes (it copies the store).
-    #[cfg(debug_assertions)]
-    pub(crate) fn identity(&self) -> usize {
-        Arc::as_ptr(&self.0) as usize
-    }
-}
 
 impl Deref for SharedParcelStore {
     type Target = ParcelStore;
@@ -530,6 +514,32 @@ impl ParcelStore {
     pub(crate) fn overlaps_existing(&self, geometry: &ParcelGeometry) -> bool {
         let mut visited = HashSet::new();
         self.overlaps_existing_with_scratch(geometry, &mut visited)
+    }
+
+    /// [`Self::overlaps_existing`] that ignores the parcels `skip` names.
+    pub(crate) fn overlaps_existing_unless(
+        &self,
+        geometry: &ParcelGeometry,
+        skip: impl Fn(ParcelId) -> bool,
+    ) -> bool {
+        let mut visited = HashSet::new();
+        for chunk in chunks_for_aabb(geometry.aabb_min, geometry.aabb_max) {
+            let Some(ids) = self.chunk_index.get(&chunk) else {
+                continue;
+            };
+            for &id in ids {
+                if skip(id) || !visited.insert(id) {
+                    continue;
+                }
+                let Some(parcel) = self.get(id) else {
+                    continue;
+                };
+                if rectangles_overlap_geometry(geometry, parcel) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Visits local parcel AABB candidates once without allocating a duplicate-id set.

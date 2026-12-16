@@ -293,20 +293,6 @@ impl<M: CellMaps> CellStore<M> {
             .then_some(profile)
     }
 
-    /// Checks all coverage before an atomic lot claim; missing, mixed and claimed cells fail.
-    pub(crate) fn can_claim_lot(&self, lot: CellLot, profile: u16) -> bool {
-        self.lot_profile(lot) == Some(profile) && lot.cells().all(|key| self.lot(key) == Some(0))
-    }
-
-    /// Claims a validated rectangular footprint in one revision, with no partial writes.
-    pub(crate) fn claim_lot(&mut self, lot: CellLot, parcel_id: u64, profile: u16) -> bool {
-        if parcel_id == 0 || !self.can_claim_lot(lot, profile) {
-            return false;
-        }
-        self.assign_lot(lot, parcel_id);
-        true
-    }
-
     /// Checks coverage for restoring an existing lot, whose paint may have changed in grace.
     pub(crate) fn can_restore_lot(&self, lot: CellLot) -> bool {
         lot.valid() && lot.cells().all(|key| self.lot(key) == Some(0))

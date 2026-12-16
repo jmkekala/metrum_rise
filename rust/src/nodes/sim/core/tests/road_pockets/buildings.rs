@@ -351,7 +351,6 @@ fn the_pocket_edit_keeps_the_buildings_it_moves_on_their_curb() {
             // The curb the pocket keeps, out past a 100 m pocket's transition.
             let houses = grow(&mut core, west, -widened, [-150.0, -25.0]);
             let check = |core: &mut SimCore, step: &str| {
-                core.prepare_cell_lots_internal();
                 core.rebuild_building_entrances_internal();
                 for &building in &houses {
                     assert_on_its_curb(core, building, &format!("{label} {step}"));

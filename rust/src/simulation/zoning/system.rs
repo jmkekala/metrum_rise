@@ -17,15 +17,11 @@ use super::profiles::{ZoningProfileRegistry, load_builtin_profile_registry};
 use super::{SharedParcelStore, ZoningParcel};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::graph::SidewalkSides;
-use glam::DVec2;
 use godot::prelude::Vector3;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) use cell_editing::{CellPaintUndo, RoadPaint};
-pub(crate) use cell_lots::{
-    CellLotGeneration, CellLotPlanner, CellLotRemovalUndo, PlannedCellLots,
-};
+pub(crate) use cell_lots::CellLotRemovalUndo;
 pub(crate) use restore::respace_legacy_followed_attachments;
 pub(crate) use reservations::{
     RoadContact, footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
@@ -40,24 +36,17 @@ pub struct ZoningSystem {
     pub parcels: SharedParcelStore,
     /// Road-generated cell paint and derived lot coverage; unpainted cells reserve no land.
     pub(crate) cells: super::cells::CellStore,
-    // Pending dirty lot regions, served by the `cell lots` queue (`SIM-02-H`).
+    // Pending dirty lot regions as a loaded save left them; nothing serves them since
+    // `PARCEL-12` round Z1h.
     cell_lot_queue: cell_lots::CellLotQueue,
-    cell_external_revision: u64,
     /// Cached compatible footprints, invalidated by the asset registry's explicit refresh hook.
     pub(crate) cell_lot_sizes: Option<Vec<super::cells::CellLotSize>>,
-    // The paint a road stroke erased, until its commit's lot plan takes it (`ZONE-09`).
-    road_paint_sources: Option<RoadPaint>,
     /// World configuration used for parcel bounds validation.
     pub config: WorldConfig,
     overlay_revision: u64,
     overlay_occupancy_revision: u64,
     // Parcel storage indices changed at each occupancy revision, for incremental tables.
     occupancy_changes: crate::simulation::core::change_log::IndexChangeLog,
-    // Test builds can mark every road a road edit refreshes and invalidate their cells as far
-    // as their lot regions, as before `ROAD-68-G` parts 3 and 4, to compare the narrower marks
-    // against (`mark_cell_lots_for_road_edit`).
-    #[cfg(test)]
-    pub(crate) full_road_marks: bool,
 }
 
 /// Operation-local parcel records removed by one road bulldoze.
@@ -82,15 +71,11 @@ impl ZoningSystem {
             parcels: SharedParcelStore::default(),
             cells: super::cells::CellStore::default(),
             cell_lot_queue: Default::default(),
-            cell_external_revision: 0,
             cell_lot_sizes: None,
-            road_paint_sources: None,
             config: *config,
             overlay_revision: 0,
             overlay_occupancy_revision: 0,
             occupancy_changes: Default::default(),
-            #[cfg(test)]
-            full_road_marks: false,
         }
     }
 
@@ -100,9 +85,7 @@ impl ZoningSystem {
         self.parcels.clear();
         self.cells.clear();
         self.cell_lot_queue.clear();
-        self.cell_external_revision = self.cell_external_revision.wrapping_add(1);
         self.cell_lot_sizes = None;
-        self.road_paint_sources = None;
         if had_parcels {
             self.bump_overlay_revision();
         }
@@ -122,21 +105,9 @@ impl ZoningSystem {
         let removed = self.parcels.remove_attached_to_edge(edge_idx, sides, |parcel| {
             if let Some(lot) = parcel.cell_lot() {
                 cells.release_lot(lot, parcel.id().raw());
-            } else {
-                cells.invalidate_generated_cells(
-                    super::cells::CellBounds::from_points(
-                        parcel
-                            .corners()
-                            .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y))),
-                    )
-                    .expanded(
-                        (super::cells::CELL_DEPTH + 1) as f64 * f64::from(self.config.zone_cell_m),
-                    ),
-                );
             }
         });
         if removed > 0 {
-            self.cell_external_revision = self.cell_external_revision.wrapping_add(1);
             self.bump_overlay_revision();
         }
         removed
@@ -151,32 +122,18 @@ impl ZoningSystem {
         let removed = self.parcels.remove_ids(&ids, |parcel| {
             if let Some(lot) = parcel.cell_lot() {
                 cells.release_lot(lot, parcel.id().raw());
-            } else {
-                cells.invalidate_generated_cells(
-                    super::cells::CellBounds::from_points(
-                        parcel
-                            .corners()
-                            .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y))),
-                    )
-                    .expanded(
-                        (super::cells::CELL_DEPTH + 1) as f64 * f64::from(self.config.zone_cell_m),
-                    ),
-                );
             }
         });
         if removed > 0 {
-            self.cell_external_revision = self.cell_external_revision.wrapping_add(1);
             self.bump_overlay_revision();
         }
         removed
     }
 
     /// Removes the parcels `raw_ids` (ascending) a road stroke takes (`ZONE-09`), after their
-    /// buildings were demolished, or the empty lots on the cells its undo gives back: a cell lot
-    /// releases its claim and keeps its cells' paint, an authored parcel invalidates the
-    /// generated cells around it, as [`Self::remove_parcels_by_raw_ids`] does, but each record
-    /// is removed locally instead of rebuilding the parcel indices. Returns how many were
-    /// removed. O(ids * their chunks).
+    /// buildings were demolished: a cell lot releases its claim and keeps its cells' paint, as
+    /// [`Self::remove_parcels_by_raw_ids`] does, but each record is removed locally instead of
+    /// rebuilding the parcel indices. Returns how many were removed. O(ids * their chunks).
     pub(crate) fn remove_parcels_under_road(&mut self, raw_ids: &[u64]) -> usize {
         let mut removed = 0;
         for &raw in raw_ids {
@@ -185,51 +142,16 @@ impl ZoningSystem {
                 continue;
             };
             debug_assert!(parcel.is_available(), "its building was demolished first");
-            match parcel.cell_lot() {
-                Some(lot) => {
-                    self.cells.release_lot(lot, raw);
-                }
-                None => {
-                    let halo = self.authored_parcel_halo(parcel);
-                    self.cells.invalidate_generated_cells(halo);
-                }
+            if let Some(lot) = parcel.cell_lot() {
+                self.cells.release_lot(lot, raw);
             }
             self.parcels.remove_local(id);
             removed += 1;
         }
         if removed > 0 {
-            self.cell_external_revision = self.cell_external_revision.wrapping_add(1);
             self.bump_overlay_revision();
         }
         removed
-    }
-
-    /// The generated cells [`Self::remove_parcels_under_road`] will invalidate around the
-    /// authored parcels among `raw_ids`, for the release of the edit removing them (`ZONE-14`).
-    /// Cell lots invalidate nothing there. O(ids).
-    pub(crate) fn authored_parcel_halos(
-        &self,
-        raw_ids: &[u64],
-    ) -> impl Iterator<Item = super::cells::CellBounds> {
-        raw_ids.iter().filter_map(|&raw| {
-            let parcel = self
-                .parcels
-                .get(crate::simulation::zoning::ParcelId::from_raw(raw))?;
-            parcel
-                .cell_lot()
-                .is_none()
-                .then(|| self.authored_parcel_halo(parcel))
-        })
-    }
-
-    // An authored parcel's bounds and the rear rows its removal can free around it.
-    fn authored_parcel_halo(&self, parcel: &ZoningParcel) -> super::cells::CellBounds {
-        super::cells::CellBounds::from_points(
-            parcel
-                .corners()
-                .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y))),
-        )
-        .expanded((super::cells::CELL_DEPTH + 1) as f64 * f64::from(self.config.zone_cell_m))
     }
 
     pub(crate) fn parcel_ids_overlapping_road_corridor(
@@ -261,9 +183,7 @@ impl ZoningSystem {
     }
 
     /// Whether `undo` restores onto the current parcels once `removed_first` of them are
-    /// removed: the lots an edit derived on the paint its new cells inherited, which the road
-    /// undo removes first ([`Self::inherited_paint_lots`], `ZONE-16`: an edit that re-lays a
-    /// junction corner derives a lot on its corner cell after its zoning-off capture).
+    /// removed (`ZONE-16`).
     pub(crate) fn can_restore_parcel_removal_undo(
         &self,
         undo: &ZoningParcelRemovalUndo,
@@ -286,12 +206,6 @@ impl ZoningSystem {
             if let Some(lot) = parcel.cell_lot() {
                 let restored = self.cells.restore_lot(lot, parcel.id().raw());
                 debug_assert!(restored);
-            } else {
-                self.mark_cell_lots_dirty(super::cells::CellBounds::from_points(
-                    parcel
-                        .corners()
-                        .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y))),
-                ));
             }
         }
         self.parcels

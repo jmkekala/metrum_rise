@@ -506,19 +506,16 @@ impl SimCore {
         let (changed, topology) = site.apply_zebra(action)?;
         edges.extend(changed);
         let alignments = self.zoning.cells.road_alignment_records();
-        let regeneration = topology.as_ref().map(|_| {
+        if topology.is_some() {
             self.zoning
-                .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied())
-        });
-        let crate::nodes::sim::editing::TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(regeneration.as_deref().unwrap_or(&[])));
-        let erased_paint = erased.is_some();
+                .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
+        }
+        let crate::nodes::sim::editing::TakenLand { buildings: taken } =
+            self.take_land_for_edit(take);
         let dependents = topology.map(|edit| {
             migrate_pocket_dependents(&self.region_graph, &edit, &self.zoning, &mut self.allocator)
         });
-        self.push_zebra_undo(checkpoint, alignments, erased, dependents);
+        self.push_zebra_undo(checkpoint, alignments, dependents);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
@@ -527,17 +524,13 @@ impl SimCore {
             self.transit_network
                 .sync_new_lane_heights(&self.region_graph);
             let cache_current = self.entrance_cache_current();
-            let lots = self.prepare_cell_lots_internal();
-            self.repair_commit_entrances(&edges, cache_current, &lots, &[]);
+            self.repair_commit_entrances(&edges, cache_current, &[]);
             self.reconcile_parking_frontages(&edges.iter().copied().collect());
         });
         let graph = self.schedule_cch_rebuild_of_live_graph();
         self.road_tool_publisher.offer_graph(graph);
         self.transit_network.flow_fields.mark_all_dirty();
         self.mark_local_network_render_dirty();
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         Ok(())
     }
 }

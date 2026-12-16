@@ -271,18 +271,6 @@ fn perf_contract_phase() {
     // Prepare phase-specific inputs outside the timed interval. Each invocation starts from
     // the same saved world; setup does not depend on the previous selected phase.
     let setup = Instant::now();
-    if matches!(name.as_str(), "lots" | "settlement") {
-        // Loading invalidates all derived lots. A local edit or steady-state settlement
-        // must not accidentally measure that one-time whole-map reconstruction.
-        core.prepare_cell_lots_internal();
-    }
-    if name == "lots" {
-        core.zoning
-            .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                min: glam::DVec2::new(100.0, -400.0),
-                max: glam::DVec2::new(120.0, -380.0),
-            });
-    }
     let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     let tuning = crate::simulation::economy::definitions::load_runtime_economy_tuning().unwrap();
     let mut route_scratch = crate::simulation::pathing::cch::CchQueryScratch::default();
@@ -384,9 +372,6 @@ fn perf_contract_phase() {
                     crate::nodes::sim::core::schedule::FREIGHT_REQUEST_QUOTA as usize,
                 );
             }
-        }
-        "lots" => {
-            std::hint::black_box(core.prepare_cell_lots_internal());
         }
         // One day of settlement as the slots run it: each slot's daily building, household and
         // agent phases and environment sweep chunk, then the next day's calendar close.

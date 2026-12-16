@@ -27256,3 +27256,17 @@ binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
   sessions, not the branch. No round here touches a per-frame path: the zoning tool's run and the
   block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
   and dead code.
+
+**As built: round Z1h (2026-12-16).** The cells' generation, the lot derivation, the lot queue's
+service and the adoption's cell-lot spawn went: about 7,000 lines out, 400 in. Whole files:
+`cells/generation/` (continuity, curves, support: 697 lines), `cells/queries.rs` (41),
+`cells/selection.rs` (118), `system/cell_lots/derivation.rs` with `runs.rs` (1,285),
+`parcels/store/planned.rs` (232) and `nodes/sim/zoning.rs` (380). Cut: `generation.rs` (842),
+`cell_editing.rs` (333), the store's generating halves (`store.rs` 264, `chunks.rs` 209,
+`sources.rs`, `alignment.rs`, `frontage_line.rs`, `geometry.rs`), `dirty.rs` (203: the pops and the
+derivation marks), `lot_adoption.rs` (243: `adopt_pending_cell_lots` keeps its callers and adopts
+the parcel book), the commit's deferred lots and the clearance's certified convex test (218). Seams
+that stay, for round Z2: the road marks still refresh the saved road alignment records and queue lot
+regions nothing serves; `generation.rs` keeps the corridor overlap the save's lot restore reads and
+the straight frame the refresh reads; `building_plot`'s road geometry moved to `plot.rs`; the
+scheduler's `CellLots` slot serves nothing. Ten tests went with their subjects (two ignored).

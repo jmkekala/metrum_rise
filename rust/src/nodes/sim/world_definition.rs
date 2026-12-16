@@ -559,9 +559,6 @@ impl SimCore {
             config.terrain_base_elevation_m
         );
 
-        // A commit's deferred lots belong to the world the reset replaces. Dropped here, past
-        // every refusal: a refused load or create leaves the running world with its plan.
-        self.pending_cell_lots = None;
         self.time = TimeSystem::new();
         self.weather = WeatherState::default();
         self.world_epoch = self.world_epoch.wrapping_add(1);

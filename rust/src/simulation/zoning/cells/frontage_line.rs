@@ -6,7 +6,6 @@
 //! transition and widens one piece; the line it leaves is the base road's, so its grid keeps
 //! its phase, and each piece's widened curb reads the line's frame moved by its kerb's move.
 
-use super::GridFrame;
 use super::geometry::{CellBounds, road_source_precision};
 use crate::simulation::network::graph::{Edge, RegionGraph, SidewalkWidths};
 use crate::simulation::network::types::{EdgeClass, TransitType};
@@ -203,72 +202,6 @@ impl FrontageLine {
 /// bits. SQLite REAL canonicalizes signed zero, so both encodings of zero name the same point.
 pub(super) fn source_address(values: [f32; 5]) -> [u32; 5] {
     values.map(|v| if v == 0.0 { 0 } else { v.to_bits() })
-}
-
-/// How far `edge`'s curb on each directed side lies outside its base road's, indexed as its
-/// curb frames are (side -1 and +1 of `straight_frame` about the edge's own direction): a kerb
-/// pocket's lane on its side, nothing on the other or without a pocket (`ROAD-95` round R5d1).
-/// `O(1)`.
-pub(super) fn kerb_moves_m(edge: &Edge) -> [f64; 2] {
-    if edge.pocket.is_none() {
-        return [0.0; 2];
-    }
-    // The carriageway's axis lies `kerb_shift_m` right of the centreline (its forward normal),
-    // which is the frames' directed side 0.
-    let widened = (f64::from(edge.width) - f64::from(edge.base_width_m())) * 0.5;
-    let shift = f64::from(edge.kerb_shift_m());
-    [widened + shift, widened - shift]
-}
-
-/// `frames`, a line's directed left and right curb frames, as edge `id`'s curbs read them: each
-/// moved out by its kerb's move ([`kerb_moves_m`]); unchanged without a pocket. `O(1)`.
-pub(super) fn frames_for_edge(
-    graph: &RegionGraph,
-    id: usize,
-    frames: [GridFrame; 2],
-) -> [GridFrame; 2] {
-    let edge = graph.edge(id);
-    let moves = kerb_moves_m(edge);
-    if moves == [0.0; 2] {
-        return frames;
-    }
-    let points = &edge.physical_geometry;
-    let (a, b) = (points[0], points[points.len() - 1]);
-    let delta = DVec2::new(f64::from(b.x - a.x), f64::from(b.z - a.z));
-    let (u, v) = frames[0].axes();
-    let along = usize::from(delta.dot(v).abs() > delta.dot(u).abs());
-    let axes = [u, v];
-    let tangent = axes[along] * delta.dot(axes[along]).signum();
-    let mut moved = frames;
-    for (side, frame) in moved.iter_mut().enumerate() {
-        if moves[side] != 0.0 {
-            // The side's outward normal, as `straight_frame` builds it, along the lateral axis.
-            let normal = DVec2::new(tangent.y, -tangent.x) * if side == 0 { -1.0 } else { 1.0 };
-            let sign = normal.dot(axes[1 - along]).signum();
-            *frame = frame.moved(1 - along, sign * moves[side]);
-        }
-    }
-    moved
-}
-
-/// The distance from `edge`'s centreline to its curb line on the side `normal` points to (a unit
-/// vector across the edge): half its width and the sidewalk, plus or minus a pocket edge's kerb
-/// shift (`ROAD-95`, D17). `O(1)`.
-pub(super) fn kerb_offset_m(edge: &Edge, normal: DVec2) -> f64 {
-    let half = f64::from(edge.width) * 0.5
-        + f64::from(
-            edge.sidewalk_widths
-                .on_building_side(side_towards(edge, normal)),
-        );
-    let shift = f64::from(edge.kerb_shift_m());
-    if shift == 0.0 {
-        return half;
-    }
-    // The shift points along the edge's forward normal, as `Edge::carriageway_axis` reads it.
-    let points = &edge.physical_geometry;
-    let (a, b) = (points[0], points[points.len() - 1]);
-    let right = DVec2::new(f64::from(a.z - b.z), f64::from(b.x - a.x));
-    half + shift * right.dot(normal).signum()
 }
 
 /// The side of `edge`, in its own forward frame, that `normal` points to: a road continuing this
