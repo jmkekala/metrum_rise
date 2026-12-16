@@ -897,7 +897,6 @@ fn benchmark_populated_work_counts() {
     let scale = |city: &PopulatedCity| {
         serde_json::json!({
         "buildings":city.core.allocator.buildings.len(),
-        "parcels":city.core.zoning.parcels().len(),
         "households":city.core.households.households.len()})
     };
     let initial = scale(&city);
@@ -1340,20 +1339,6 @@ pub(super) fn profile_commits(
         let adopt = Instant::now();
         let first = core.step_frame(FRAME_DT_S);
         let first_frame_ms = adopt.elapsed().as_secs_f64() * 1e3;
-        // The commit's zoning products, to compare builds that must not change them: cell
-        // paint and lot claims, parcels in store order and (no longer) the queued lot regions; and the
-        // generated cell cache, which a build may legitimately fill less.
-        let (claims, generated) = core.zoning.cells.digests();
-        let lots_digest = format!(
-            "{:016x}",
-            crate::debug::work::debug_hash(&(
-                claims,
-                core.zoning.parcels(),
-                // The queued lot regions went in round Z2b1; an empty list keeps this digest
-                // equal to the builds before it.
-                Vec::<((i32, i32), bool)>::new(),
-            ))
-        );
         let m = &core.last_road_edit_metrics;
         let stages = serde_json::json!({
             "plan_ms": m.road_plan_ms, "undo_ms": m.undo_ms, "topology_ms": m.topology_ms,
@@ -1455,7 +1440,6 @@ pub(super) fn profile_commits(
             "roadbed_clone_ms": roadbed_clone_ms, "water_clone_ms": water_clone_ms,
             "cch_build_ms": cch_build_ms,
             "lanes_off_surface": lanes_off_surface,
-            "lots_digest": lots_digest, "generated_digest": format!("{generated:016x}"),
         });
         // The parcel book's job and its adoption in that frame (`PARCEL-12` round D-LOC-1).
         let book = first.book;
@@ -1468,7 +1452,6 @@ pub(super) fn profile_commits(
         sample_products.push(serde_json::json!({
             "sample": sample, "published_chunks": published_chunks,
             "road_vertices": road_vertices(core), "lanes_off_surface": lanes_off_surface,
-            "lots_digest": lots_digest, "generated_digest": format!("{generated:016x}"),
             "graded_digest": graded["digest"], "graded_tile_keys": graded["tile_keys"],
             "graded_changed_pieces": graded["changed_pieces"],
             "graded_changed_segments": graded["changed_segments"],
@@ -1486,17 +1469,10 @@ pub(super) fn profile_commits(
             "graded_walls_s": graded_walls_s, "samples_s": samples_s,
             "site_removal_s": site_removal_s})
     );
-    let (entries, _) = core.zoning.cells.memory_estimate();
-    let empty_chunks = core.zoning.cells.empty_chunk_entries();
-    // The cell store's entries are a product without its empty chunk entries, a cache of
-    // chunks generated without a cell that follows where the city came from: the built city
-    // keeps one in every chunk its lot passes generated, the loaded one only near its roads
-    // (`ROAD-68-K24`; `ROAD-68-K22` saw 24 / 29 fewer entries in loaded 10k / 30k cities).
     serde_json::json!({
         "residents": residents, "buildings": header["buildings"],
         "households": header["households"], "agents": header["agents"],
         "nodes": header["nodes"], "edges": header["edges"], "lanes": header["lanes"],
-        "cell_entries": entries - empty_chunks,
         "road_vertices": initial_road_vertices, "census": census_counts, "walls": walls,
         "samples": sample_products,
         "site_removal_digest": removal.as_ref().map(|record| record["digest"].clone()),

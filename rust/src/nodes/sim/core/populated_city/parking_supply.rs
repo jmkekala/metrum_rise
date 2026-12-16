@@ -342,8 +342,7 @@ fn count_junction_kerb_cuts_on_the_cached_city() {
     println!(
         "JUNCTION_KERB_CUTS buildings={} lots={} driveways={driveways} in_junction={in_junction} buildings_with_one={buildings}",
         city.core.allocator.buildings.len(),
-        // The buildings' land: the cells' lots, or on the parcels' city (the default land,
-        // `PARCEL-12` round p12-P1-6) its built parcels.
-        city.core.zoning.parcels().len() + city.core.parcels.built().len()
+        // The buildings' land: the built parcels.
+        city.core.parcels.built().len()
     );
 }

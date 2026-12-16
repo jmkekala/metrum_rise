@@ -304,20 +304,15 @@ fn the_book_follows_every_road_edit_of_the_game() {
     check(&mut core, "a T split after the load");
 }
 
-// The products the edits leave in the game: zoning, lots, buildings, entrances, roads and the
+// The products the edits leave in the game: buildings, entrances, roads and the
 // undo history, adopted as every reader adopts.
 fn products(core: &mut SimCore) -> Vec<u64> {
     core.adopt_book_and_seal_take();
     let hash = |value: &dyn std::fmt::Debug| crate::debug::work::debug_hash(value);
-    let (claims, generated) = core.zoning.cells.digests();
     let attachments: Vec<_> = (core.allocator.buildings.iter())
         .map(|b| (b.parcel_id, b.edge_idx, b.frontage_t.to_bits()))
         .collect();
     vec![
-        claims,
-        generated,
-        core.zoning.cells.state_digest(),
-        hash(&core.zoning.parcels()),
         hash(&attachments),
         hash(&core.allocator.entrances),
         core.undo_stack.len() as u64,
