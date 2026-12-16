@@ -27285,3 +27285,31 @@ that stay, for round Z2: the road marks still refresh the saved road alignment r
 regions nothing serves; `generation.rs` keeps the corridor overlap the save's lot restore reads and
 the straight frame the refresh reads; `building_plot`'s road geometry moved to `plot.rs`; the
 scheduler's `CellLots` slot serves nothing. Ten tests went with their subjects (two ignored).
+
+**Landing of rounds Z1h, Z1g-pub and TH (2026-12-16): one gate, one digest, one timing session.**
+The three rounds were integrated on one tree (8,418 lines out against the landing before it); the
+merge left five more items without a caller (`project_default_parcel_at`,
+`project_buildable_road_point_at`, the two `set_zone_profile_runtime_id`,
+`invalidate_cell_geometry_for_parcel`), which went, and the rectangle store's `insert_new` is test
+only until its tests go with the store. All runs fresh on the tree's release test binary, 8 workers
+on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 443 s; the digest against the
+  record reads 56 days, 56 the same. The fixture's key did not move: both sides read one snapshot.
+- **Level F with the K22 row** (`python3 tools/timing_session.py --level F --k22 --control
+  $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`; calibration passed, every
+  row of both sides fresh):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.506 / 7.707 / 9.437 ms | 3.502 / 7.61 / 9.737 ms | level |
+| 30k 32x longest unpreempted frame | 10.95 ms | 10.93 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean / p99 / p99.9 | 1.178 / 2.296 / 2.982 ms | 1.178 / 2.289 / 2.991 ms | level |
+| 30k 1x longest unpreempted frame | 9.29 ms | 8.85 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.23 ms | 8.53 ms (2 preempted samples, 1.9 ms wait) | within the day's band of this row on equal code (8.23 to 8.69 ms over four sessions); reported, no faster |
+
+- **Reading.** The frame's means are equal to the third digit: the lot queue's share, the chunk
+  warm-up and the cell-lot spawn of the adoption did no measurable work on a parcel city, as an
+  empty store predicts. The commit does not read faster either: what a road commit no longer does
+  (cell generation, the lot plan, the paint erase) was already work on nothing there.
