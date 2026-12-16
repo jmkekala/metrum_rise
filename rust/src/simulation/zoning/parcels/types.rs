@@ -160,6 +160,7 @@ impl ZoningParcel {
         self.build_generation = generation;
     }
 
+    #[cfg(test)]
     pub(crate) fn replace_geometry(&mut self, geometry: ParcelGeometry) {
         self.edge_idx = geometry.edge_idx;
         self.side = geometry.side;

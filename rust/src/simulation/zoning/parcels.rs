@@ -21,6 +21,4 @@ pub(crate) use geometry::{
     geometries_overlap, geometry_for_parcel, geometry_from_attachment,
     geometry_inside_world, geometry_overlaps_road,
 };
-pub(crate) use placement::{
-    next_non_overlapping_run_geometry_with, project_point_to_edge,
-};
+pub(crate) use placement::next_non_overlapping_run_geometry_with;

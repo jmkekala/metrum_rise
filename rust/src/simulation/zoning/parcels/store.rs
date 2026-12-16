@@ -6,12 +6,11 @@
 mod tests;
 
 use super::geometry::{
-    chunk_key, chunks_for_aabb, geometry_for_parcel,
+    chunks_for_aabb, geometry_for_parcel,
     geometry_overlaps_road_corridor_segment,
     point_inside_parcel, rectangles_overlap_geometry,
 };
 use super::types::{ParcelGeometry, ParcelId, ZoningParcel};
-use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::zoning::cells::CellLot;
 use godot::prelude::{Vector2, Vector3};
 use std::collections::{HashMap, HashSet};
@@ -163,6 +162,7 @@ impl ParcelStore {
 
     /// The ids of the parcels attached to `edge_idx`, in index order (not stable across
     /// removals). O(1).
+    #[cfg(test)]
     pub(crate) fn ids_on_edge(&self, edge_idx: usize) -> &[ParcelId] {
         self.edge_index.get(&edge_idx).map_or(&[], Vec::as_slice)
     }
@@ -331,26 +331,6 @@ impl ParcelStore {
         self.overlaps_existing_with_scratch(geometry, &mut visited)
     }
 
-    /// Tests an arbitrary field polygon against locally indexed authored parcels.
-    pub(crate) fn overlaps_polygon(&self, footprint: &PolygonFootprint) -> bool {
-        let mut tested = HashSet::new();
-        for chunk in chunks_for_aabb(footprint.min, footprint.max) {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                continue;
-            };
-            for id in ids {
-                if tested.insert(*id)
-                    && self.get(*id).is_some_and(|parcel| {
-                        footprint.overlaps(&PolygonFootprint::new(&parcel.corners()))
-                    })
-                {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     pub(crate) fn overlaps_existing_with_scratch(
         &self,
         geometry: &ParcelGeometry,
@@ -397,6 +377,7 @@ impl ParcelStore {
         changed
     }
 
+    #[cfg(test)]
     pub(crate) fn replace_geometry(&mut self, id: ParcelId, geometry: ParcelGeometry) -> bool {
         let Some(&index) = self.id_to_index.get(&id) else {
             return false;
@@ -405,10 +386,10 @@ impl ParcelStore {
         let old_min = parcel.aabb_min();
         let old_max = parcel.aabb_max();
         let old_edge = parcel.edge_idx();
-        let old_chunk_min = chunk_key(old_min);
-        let old_chunk_max = chunk_key(old_max);
-        let new_chunk_min = chunk_key(geometry.aabb_min);
-        let new_chunk_max = chunk_key(geometry.aabb_max);
+        let old_chunk_min = super::geometry::chunk_key(old_min);
+        let old_chunk_max = super::geometry::chunk_key(old_max);
+        let new_chunk_min = super::geometry::chunk_key(geometry.aabb_min);
+        let new_chunk_max = super::geometry::chunk_key(geometry.aabb_max);
         parcel.replace_geometry(geometry);
         if old_edge != geometry.edge_idx {
             self.unindex_edge(id, old_edge, self.edge_slots[index]);
@@ -455,6 +436,7 @@ impl ParcelStore {
         }
     }
 
+    #[cfg(test)]
     fn unindex_edge(&mut self, id: ParcelId, edge: usize, slot: usize) {
         let ids = self.edge_index.get_mut(&edge).expect("indexed parcel edge");
         let removed = ids.swap_remove(slot);
