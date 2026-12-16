@@ -769,7 +769,7 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
     use crate::nodes::sim::core::road_edit_plan::{TAKE_READS, box_mm, polygon_box_meets};
     let mut rows = Vec::new();
     for extra in [0, 4, 8] {
-        let (mut core, _, built) = town(10);
+        let (mut core, built) = parcel_town(10);
         assert!(built.len() >= 5);
         let mut placed = 0;
         for key in 0..extra {
