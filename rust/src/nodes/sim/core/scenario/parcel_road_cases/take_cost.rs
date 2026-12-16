@@ -87,7 +87,7 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
         (true, SIDE),
         (true, THROUGH),
     ] {
-        let (mut core, _, built) = town(10);
+        let (mut core, built) = parcel_town(10);
         let added = if grown { background(&mut core) } else { 0 };
         let points = stroke(&core, &path);
         let buildings = core.allocator.buildings.len();
@@ -200,9 +200,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // factory, so the town's factories stand on lots of larger parcels (BG2's were
 // `ae1863dd75068d69` and `2abc51f3ec603a6a` after the edits, `1ac224361cda43c4` after either
 // undo); the two undos still give the same bytes.
+// Round TH (`PARCEL-12`) recorded all four again: the town no longer holds the zoning lot's
+// house (the earlier pair: `be2978a2113b83aa` and `4778478529e075a9` after the edits,
+// `afee019c4d6ce483` after either undo); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xbe2978a2113b83aa, 0xafee019c4d6ce483),
-    ("widening", 0x4778478529e075a9, 0xafee019c4d6ce483),
+    ("stroke", 0xd91fb4974d92aada, 0x60598d7248801fdd),
+    ("widening", 0x12ee96aa6a1e05a8, 0x60598d7248801fdd),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -212,7 +215,7 @@ const PRODUCTS: [(&str, u64, u64); 2] = [
 fn the_take_leaves_the_city_as_recorded() {
     let mut rows = Vec::new();
     {
-        let (mut core, _, _) = town(10);
+        let (mut core, _) = parcel_town(10);
         let points = stroke(&core, &THROUGH);
         assert_eq!(commit(&mut core, &points), "");
         let edit = products(&mut core);
@@ -220,7 +223,7 @@ fn the_take_leaves_the_city_as_recorded() {
         rows.push(("stroke", edit, products(&mut core)));
     }
     {
-        let (mut core, _, _) = town(10);
+        let (mut core, _) = parcel_town(10);
         let south = crate::simulation::parcels::book::tests::edge_between(
             &core,
             (-150.0, -150.0),

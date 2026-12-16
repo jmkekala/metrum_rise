@@ -9,7 +9,7 @@ mod tests;
 use super::geometry::{
     chunk_key, chunks_for_aabb, geometry_for_parcel,
     geometry_overlaps_road_corridor_segment,
-    point_inside_parcel, rectangles_overlap_geometry, segment_touches_parcel,
+    point_inside_parcel, rectangles_overlap_geometry,
 };
 use super::types::{ParcelGeometry, ParcelId, ZoningParcel};
 use crate::simulation::agriculture::PolygonFootprint;
@@ -385,71 +385,6 @@ impl ParcelStore {
                 .map(|parcel| point_inside_parcel(point, parcel))
                 .unwrap_or(false)
         })
-    }
-
-    pub(crate) fn find_touching_segment(&self, start: Vector2, end: Vector2) -> Vec<ParcelId> {
-        if start.distance_squared_to(end) <= super::OVERLAP_EPSILON_M * super::OVERLAP_EPSILON_M {
-            return self.find_at_point(start).into_iter().collect();
-        }
-
-        let min = Vector2::new(start.x.min(end.x), start.y.min(end.y));
-        let max = Vector2::new(start.x.max(end.x), start.y.max(end.y));
-        let mut visited = HashSet::new();
-        let mut touched = Vec::new();
-        for chunk in chunks_for_aabb(min, max) {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                continue;
-            };
-            for &id in ids {
-                if !visited.insert(id) {
-                    continue;
-                }
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                if segment_touches_parcel(start, end, parcel) {
-                    touched.push(id);
-                }
-            }
-        }
-        touched.sort_unstable();
-        touched
-    }
-
-    /// Finds attached parcels in a 3D road-station interval through the existing chunk index.
-    /// Only chunks beside the clipped interval are visited; results follow station then stable ID.
-    pub(crate) fn attached_to_road_span(
-        &self,
-        edge_idx: usize,
-        edge: &crate::simulation::network::graph::Edge,
-        range: [f32; 2],
-    ) -> Vec<&ZoningParcel> {
-        // A pocket edge's farther kerb (`ROAD-95`, D17).
-        let mut parcels_seen = HashSet::new();
-        let mut found = Vec::new();
-        road_span_chunks(edge, range, |chunk| {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                return;
-            };
-            for &id in ids {
-                if !parcels_seen.insert(id) {
-                    continue;
-                }
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                let center_s = parcel.frontage_center_t() * edge.physical_length;
-                if parcel.edge_idx() == edge_idx && center_s >= range[0] && center_s <= range[1] {
-                    found.push(parcel);
-                }
-            }
-        });
-        found.sort_unstable_by(|a, b| {
-            a.frontage_center_t()
-                .total_cmp(&b.frontage_center_t())
-                .then_with(|| a.id().cmp(&b.id()))
-        });
-        found
     }
 
     pub(crate) fn ids_overlapping_road_corridor(

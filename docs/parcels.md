@@ -27257,6 +27257,21 @@ binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
   block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
   and dead code.
 
+**As built: round Z1g-pub (2026-12-16).** Production code only (`PARCEL-12`), about 950 lines out (with the six items of the rectangle store and its overlap tests that lost their last caller: `find_touching_segment`, `attached_to_road_span`, `segment_touches_parcel` and its three helpers). Gone:
+`place_parcel_run_at`, `rezone_stroke` (`editing.rs`); `road_edge_at` (the `ZoningSystem` method and
+the free projection), `preview_default_parcel_at`, `preview_parcel_run_at`, `preview_rezone_stroke`
+(`preview.rs`); `preview/road.rs` whole (`preview_parcels_on_road`, `preview_anchored_parcel_run`
+and the road fill); the run layout solver of `placement/run.rs` (`ParcelRunProjection`,
+`project_parcel_run_layouts_at`) and its directed spacing helpers; `validate_parcel_gap`,
+`valid_parcel_run_geometries`, `best_valid_parcel_run_layout` and their two scorers in
+`validation.rs`. Kept: `place_or_rezone_default_parcel_at` with `place_or_rezone_parcel_at` and
+`preview_parcel_at` (a test-only caller, `parcel_road_cases.rs`, seeds a lot with it), and
+`next_non_overlapping_run_geometry_with` (read by `restore.rs`). Newly callerless outside this
+round's files: four helpers of `geometry/overlap.rs` and two methods of `store.rs`
+(`find_touching_segment`, `attached_to_road_span`).
+
+**As built: round TH (2026-12-16).** `PARCEL-12`, tests and the functions they kept alive; 9 files, 35 lines in, 288 out. The one constructor of `parcel_road_cases.rs` is `parcel_town(houses)`: houses on parcels alone, the zoning lot's house (`house_on_lot`, `LOT_AT`, the `with_lot` flag) gone from the town, so the road-edit tests no longer show lots and parcels side by side. Tests deleted (1): `a_batch_that_takes_a_lots_house_after_built_parcels_refuses_its_undo_whole` (a batch refused whole because its second stroke took the lot's house, and the strokes in the other order). Tests halved (3): `a_refused_undo_says_why_and_an_accepted_one_nothing` (the `RoadTakeChanged` half goes, the `NextDay` and accepted halves stay), `road_edits_repair_entrances_on_candidates_without_a_whole_pass` and `building_edits_repair_entrances_on_candidates_without_a_whole_pass` (the lot house's standing check and its bulldoze go); `a_batchs_undo_gives_back_what_its_strokes_took` loses one assertion. The `PRODUCTS` pair of `take_cost.rs` was re-recorded (three equal runs): stroke `be2978a2113b83aa` to `d91fb4974d92aada`, widening `4778478529e075a9` to `12ee96aa6a1e05a8`, both undos `afee019c4d6ce483` to `60598d7248801fdd`; every other count stands. The seeded-spawn refusal step of `growth_tests.rs` goes (the game has no book-less spawn). Functions gone: `execute_demand_spawn_action`, `place_or_rezone_default_parcel_at`, `place_or_rezone_parcel_at`, `preview_parcel_at` and with them the files `zoning/system/editing.rs` and `preview.rs`. Newly callerless outside this round's files: `project_default_parcel_at` (`parcels/placement.rs`, with its re-export), `project_buildable_road_point_at` (`placement/projection.rs`), `ParcelStore::set_zone_profile_runtime_id` and `ZoningParcel::set_zone_profile_runtime_id`.
+
 **As built: round Z1h (2026-12-16).** The cells' generation, the lot derivation, the lot queue's
 service and the adoption's cell-lot spawn went: about 7,000 lines out, 400 in. Whole files:
 `cells/generation/` (continuity, curves, support: 697 lines), `cells/queries.rs` (41),

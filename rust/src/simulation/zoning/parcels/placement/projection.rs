@@ -7,43 +7,6 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::zoning::parcels::ParcelPlacementError;
 use godot::prelude::{Vector2, Vector3};
 
-/// Picks a road under the cursor, including no-build roads so the tool can reject them explicitly.
-/// Uses the existing corridor-query bound and R-tree; allocates no candidate buffer.
-pub(crate) fn road_edge_at(graph: &RegionGraph, world_pos: Vector2) -> Option<usize> {
-    if !world_pos.is_finite() {
-        return None;
-    }
-    let radius = crate::simulation::zoning::parcels::ROAD_OVERLAP_QUERY_PAD_M;
-    let min = Vector3::new(world_pos.x - radius, 0.0, world_pos.y - radius);
-    let max = Vector3::new(world_pos.x + radius, 0.0, world_pos.y + radius);
-    let mut best: Option<ProjectedRoadPoint> = None;
-    graph.visit_edges_near_aabb(min, max, |edge_idx| {
-        let edge = graph.edge(edge_idx);
-        if edge.deleted || edge.primary_type != crate::simulation::network::types::TransitType::Road
-        {
-            return;
-        }
-        let Some(projected) = project_point_to_edge(graph, edge_idx, world_pos) else {
-            return;
-        };
-        // The road reaches its curb on the cursor's side (a pocket edge's lie off its
-        // centreline, `ROAD-95`, D17).
-        if projected.dist_m
-            > edge.frontage_half_width_m(projected.side)
-                + edge.sidewalk_widths.on_building_side(projected.side)
-        {
-            return;
-        }
-        if best.is_none_or(|current| {
-            projected.dist_m < current.dist_m
-                || (projected.dist_m == current.dist_m && edge_idx < current.edge_idx)
-        }) {
-            best = Some(projected);
-        }
-    });
-    best.map(|projected| projected.edge_idx)
-}
-
 /// Resolves the nearest buildable frontage in the bounded parcel-placement search neighborhood.
 pub(crate) fn project_buildable_road_point_at(
     graph: &RegionGraph,
