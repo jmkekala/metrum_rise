@@ -318,8 +318,6 @@ fn products(core: &mut SimCore) -> Vec<u64> {
         generated,
         core.zoning.cells.state_digest(),
         hash(&core.zoning.parcels()),
-        hash(&core.zoning.saved_cell_lot_queue()),
-        hash(&core.zoning.cells.saved_road_alignments()),
         hash(&attachments),
         hash(&core.allocator.entrances),
         core.undo_stack.len() as u64,

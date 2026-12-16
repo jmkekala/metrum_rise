@@ -836,7 +836,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(checkpoint),
             zoning: None,
-            alignments: None,
             runtime: (!previous.is_empty()).then_some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::ParcelGeometries(previous),
             ),
@@ -845,8 +844,6 @@ impl SimCore {
             taken: Default::default(),
         });
         self.schedule_cch_rebuild_of_live_graph();
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
         self.mark_local_network_render_dirty();
@@ -930,7 +927,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            alignments: None,
             runtime: Some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::BuildingSupports(supports),
             ),

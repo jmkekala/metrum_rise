@@ -31,4 +31,3 @@ pub(crate) use system::{
     respace_legacy_followed_attachments, road_piece_newly_covers, road_piece_newly_meets,
 };
 pub use zone_type::ZoneType;
-pub(crate) use cells::RoadAlignmentRecords;

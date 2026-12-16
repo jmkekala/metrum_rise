@@ -505,17 +505,12 @@ impl SimCore {
         let (mut edges, nodes) = action.scope(site.graph);
         let (changed, topology) = site.apply_zebra(action)?;
         edges.extend(changed);
-        let alignments = self.zoning.cells.road_alignment_records();
-        if topology.is_some() {
-            self.zoning
-                .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
-        }
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);
         let dependents = topology.map(|edit| {
             migrate_pocket_dependents(&self.region_graph, &edit, &self.zoning, &mut self.allocator)
         });
-        self.push_zebra_undo(checkpoint, alignments, dependents);
+        self.push_zebra_undo(checkpoint, dependents);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);

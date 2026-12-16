@@ -1345,7 +1345,7 @@ pub(super) fn profile_commits(
             published.publish(publication);
         }
         // The commit's zoning products, to compare builds that must not change them: cell
-        // paint and lot claims, parcels in store order and the queued lot regions; and the
+        // paint and lot claims, parcels in store order and (no longer) the queued lot regions; and the
         // generated cell cache, which a build may legitimately fill less.
         let (claims, generated) = core.zoning.cells.digests();
         let lots_digest = format!(
@@ -1353,7 +1353,9 @@ pub(super) fn profile_commits(
             crate::debug::work::debug_hash(&(
                 claims,
                 core.zoning.parcels(),
-                core.zoning.saved_cell_lot_queue(),
+                // The queued lot regions went in round Z2b1; an empty list keeps this digest
+                // equal to the builds before it.
+                Vec::<((i32, i32), bool)>::new(),
             ))
         );
         let m = &core.last_road_edit_metrics;

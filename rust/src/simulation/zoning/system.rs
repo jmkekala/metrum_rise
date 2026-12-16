@@ -34,11 +34,6 @@ pub struct ZoningSystem {
     pub parcels: SharedParcelStore,
     /// Road-generated cell paint and derived lot coverage; unpainted cells reserve no land.
     pub(crate) cells: super::cells::CellStore,
-    // Pending dirty lot regions as a loaded save left them; nothing serves them since
-    // `PARCEL-12` round Z1h.
-    cell_lot_queue: cell_lots::CellLotQueue,
-    /// Cached compatible footprints, invalidated by the asset registry's explicit refresh hook.
-    pub(crate) cell_lot_sizes: Option<Vec<super::cells::CellLotSize>>,
     /// World configuration used for parcel bounds validation.
     pub config: WorldConfig,
     overlay_revision: u64,
@@ -66,8 +61,6 @@ impl ZoningSystem {
             profiles,
             parcels: SharedParcelStore::default(),
             cells: super::cells::CellStore::default(),
-            cell_lot_queue: Default::default(),
-            cell_lot_sizes: None,
             config: *config,
             overlay_revision: 0,
             overlay_occupancy_revision: 0,
@@ -79,8 +72,6 @@ impl ZoningSystem {
         let had_parcels = !self.parcels.parcels().is_empty();
         self.parcels.clear();
         self.cells.clear();
-        self.cell_lot_queue.clear();
-        self.cell_lot_sizes = None;
         if had_parcels {
             self.bump_overlay_revision();
         }

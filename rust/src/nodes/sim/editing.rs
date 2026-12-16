@@ -1345,9 +1345,6 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&affected_edges));
-        // The affected roads' curb frames, which the saved alignment records follow.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected_edges.iter().copied());
         // The zoned land the re-laid ends newly cover (`ZONE-10`), before the removed road's
         // parcels are captured, so its undo never restores a taken lot, and while the lanes the
         // evacuation reads are valid.
@@ -1614,8 +1611,6 @@ impl SimCore {
         // the block store is told the edge and follows at once (`PARCEL-06` round W1).
         self.parcels.note_edge(&self.region_graph, edge_idx);
         (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, [edge_idx]);
         if enabled {
             self.run_building_allocator_maintenance_internal();
             self.zoning.remove_parcels_attached_to_edge(edge_idx);
@@ -1758,8 +1753,6 @@ impl SimCore {
         let changed = self
             .road_edit_site()
             .apply_edge_class(edge_idx, class, &beyond);
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, [edge_idx]);
         // A deck brought down to the ground takes the zoned land it now covers (`ZONE-10`).
         let TakenLand { buildings: taken } = self.take_land_for_edit(take);
         // The checkpoint holds the whole records the change touches: its undo record (R3-k).
@@ -2165,25 +2158,6 @@ impl SimCore {
         let dt_topo_us = t_topo.elapsed().as_micros();
 
         let t_zoning = Instant::now();
-        let dirty = finalized_geometry
-            .as_ref()
-            .map(|geometry| &geometry.dirty_edges)
-            .unwrap_or(&self.transit_network.bulk_dirty_edges);
-        // An adopted plan names the dirty edges whose geometry changed (`ROAD-68-G`); the
-        // others' cells change only near those, so they queue no lot regions of their own.
-        match finalized_geometry
-            .as_ref()
-            .and_then(|geometry| geometry.changed_edges.as_ref())
-        {
-            Some(changed) => self.zoning.mark_cell_lots_for_road_edit(
-                &self.region_graph,
-                &dirty.iter().copied().collect(),
-                changed,
-            ),
-            None => self
-                .zoning
-                .mark_cell_lots_for_roads(&self.region_graph, dirty.iter().copied()),
-        };
         let road_dirty_edges = std::mem::replace(
             &mut self.transit_network.bulk_dirty_edges,
             earlier_bulk_dirty_edges,
@@ -3333,9 +3307,6 @@ impl SimCore {
         self.schedule_cch_rebuild_of_live_graph();
         let record = self.region_graph.edge(edge);
         let nodes = HashSet::from([record.start_node, record.end_node]);
-        // The moved end changes the road's grid alignment source; a stale one fails to load.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, [edge]);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
         // A new render generation for the lengthened road's chunks; the caller publishes them

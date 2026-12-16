@@ -121,9 +121,6 @@ impl SimCore {
             .into_iter()
             .chain(changed.iter().copied())
             .collect();
-        // The frontage moves with the width: the edited road's curb frames and its neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the wider pieces cover, before the lanes rebuild (its buildings' agents leave
         // by the lanes they hold) and before the zoning-off parcels are captured, so that undo
         // never restores a lot the take removed (`ZONE-10`).

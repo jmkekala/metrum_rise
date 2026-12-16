@@ -2,9 +2,6 @@
 
 //! Atomic cell claims shared with the existing parcel allocator and redevelopment lifecycle.
 
-mod dirty;
-pub(super) use dirty::CellLotQueue;
-
 use super::ZoningSystem;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitType;

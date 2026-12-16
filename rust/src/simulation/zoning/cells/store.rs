@@ -2,16 +2,10 @@
 
 //! Compact oriented cell blocks indexed using the existing 512 m world chunk convention.
 
-mod alignment;
 mod chunks;
 mod maps;
 mod sources;
 
-pub(crate) use alignment::RoadCellAlignment;
-
-/// Every road's curb frames by live edge id: the store's own persistent map, which a road edit's
-/// undo record shares (`ROAD-118` round JS5c).
-pub(crate) type RoadAlignmentRecords = imbl::HashMap<usize, RoadCellAlignment>;
 pub(crate) use maps::{CellMaps, LiveMaps, SharedMaps};
 
 use super::sources::{CellCurveSource, CurveSourceKey};
@@ -68,8 +62,7 @@ struct CellChunk {
 }
 
 // The keys a store wrote since the road tool view's copy last followed it (`ROAD-68` open
-// question 32). Frames are append-only between clears, so the copy takes the new suffix, and
-// road alignments are already persistent, so it shares them.
+// question 32). Frames are append-only between clears, so the copy takes the new suffix.
 #[derive(Clone, Debug, Default)]
 struct CellJournal {
     // A clear or a whole-world invalidation since the last drain: the copy is rebuilt whole.
@@ -104,7 +97,6 @@ pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     chunks: M::Map<(i32, i32), CellChunk>,
     frontages: M::Map<CellKey, Vec<CellRoadFrontage>>,
     curve_sources: M::Map<CurveSourceKey, Arc<CellCurveSource>>,
-    road_alignments: RoadAlignmentRecords,
     journal: CellJournal,
     painted_count: usize,
     claimed_count: usize,
@@ -153,7 +145,7 @@ impl CellStore<SharedMaps> {
 
     /// Brings this copy up to date with `live`, of which it was a copy when `live`'s journal
     /// was last drained, and drains the journal: every journaled entry is copied or removed,
-    /// frames after the copy's last are appended, alignments are shared. Exact, never stale.
+    /// frames after the copy's last are appended. Exact, never stale.
     /// O(written keys * log entries); a clear or whole-world invalidation copies `live` whole.
     pub(crate) fn follow(&mut self, live: &mut CellStore) {
         if live.journal.whole {
@@ -180,10 +172,8 @@ impl CellStore<SharedMaps> {
         self.follow_scalars(live);
     }
 
-    // Shares the alignments and copies the counts and revision; the stale-chunk list stays the
-    // live overlay's.
+    // Copies the counts and revision; the stale-chunk list stays the live overlay's.
     fn follow_scalars(&mut self, live: &CellStore) {
-        self.road_alignments = live.road_alignments.clone();
         self.painted_count = live.painted_count;
         self.claimed_count = live.claimed_count;
         self.held_count = live.held_count;
@@ -245,7 +235,6 @@ impl<M: CellMaps> CellStore<M> {
             chunks: Default::default(),
             frontages: Default::default(),
             curve_sources: Default::default(),
-            road_alignments: imbl::HashMap::new(),
             journal: CellJournal::default(),
             painted_count: 0,
             claimed_count: 0,
@@ -308,7 +297,7 @@ impl<M: CellMaps> CellStore<M> {
 
     /// Test-only digest of everything a copy must equal, independent of map order: frames,
     /// every block, chunk entry (its lists in their order), frontage list and curve source,
-    /// the alignments, counts and revision. The stale-chunk list and the journal are left out.
+    /// counts and revision. The stale-chunk list and the journal are left out.
     #[cfg(test)]
     pub(crate) fn state_digest(&self) -> u64 {
         fn sorted<'a, K: Ord + 'a, V: 'a>(
@@ -325,10 +314,9 @@ impl<M: CellMaps> CellStore<M> {
         let chunks = sorted(self.chunks.iter());
         let frontages = sorted(self.frontages.iter());
         let sources = sorted(self.curve_sources.iter());
-        let alignments = self.saved_road_alignments();
         crate::debug::work::debug_hash(&(
             (
-                frames, frame_ids, blocks, chunks, frontages, sources, alignments,
+                frames, frame_ids, blocks, chunks, frontages, sources,
             ),
             (self.painted_count, self.claimed_count, self.revision),
         ))
@@ -425,7 +413,6 @@ impl<M: CellMaps> CellStore<M> {
         self.chunks.clear();
         self.frontages.clear();
         self.curve_sources.clear();
-        self.road_alignments.clear();
         self.painted_count = 0;
         self.claimed_count = 0;
         self.held_count = 0;

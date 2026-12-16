@@ -167,8 +167,6 @@ pub(crate) enum SimSystem {
     HouseholdDays,
     /// Wages and daily happiness of the agents in the slot's daily phase.
     AgentDays,
-    /// Regenerates the oldest pending dirty cell-lot regions, `CELL_LOT_QUOTA` per slot.
-    CellLots,
     /// Plans the oldest queued freight requests, `FREIGHT_REQUEST_QUOTA` per slot (`SIM-02-J`).
     FreightRequests,
     /// Serves the oldest queued rehousings and housing reviews, `HOUSING_REQUEST_QUOTA` per
@@ -265,9 +263,6 @@ pub(crate) const CONGESTION_LAUNCH_SLOT: u64 = 7 * SLOTS_PER_MINUTE + 12;
 /// Slots from a `congestion routing` launch to its adoption (`TRAFFIC-17`): five game minutes,
 /// about 0.16 s of real time at 32×, ample for the background customize (a few ms at 30k).
 pub(crate) const CONGESTION_LATENCY: u64 = 5 * SLOTS_PER_MINUTE;
-
-/// Dirty cell-lot regions the `cell lots` queue regenerates per slot (`SIM-02-H`).
-pub(super) const CELL_LOT_QUOTA: u32 = 1;
 
 /// Freight requests the `freight requests` queue plans per slot (`SIM-02-J`): 7,680 an hour.
 /// The performance-contract cities queue about 75, 314 and 1,041 an hour at 10k, 30k and 100k
@@ -547,17 +542,6 @@ pub(crate) fn simulation_schedule() -> Schedule<SimSystem> {
             reads: state::AGENTS | state::BUILDINGS | state::GRIDS | state::TREASURY,
             writes: state::AGENTS | state::BUILDINGS | state::HOUSEHOLDS | state::TREASURY,
             cost: Cost::Phase,
-            tier: Tier::Full,
-        },
-        Declaration {
-            system: SimSystem::CellLots,
-            name: "cell lots",
-            kind: SystemKind::Queue {
-                quota: CELL_LOT_QUOTA,
-            },
-            reads: state::ZONING | state::BUILDINGS | state::NETWORK,
-            writes: state::ZONING | state::BUILDINGS | state::NETWORK,
-            cost: Cost::Quota,
             tier: Tier::Full,
         },
         Declaration {
@@ -938,8 +922,7 @@ impl SimCore {
                 SimSystem::BuildingDays => self.run_building_days(slot, observer),
                 SimSystem::HouseholdDays => self.run_household_days(slot, observer),
                 SimSystem::AgentDays => self.run_agent_days(slot, observer),
-                SimSystem::CellLots
-                | SimSystem::FreightRequests
+                SimSystem::FreightRequests
                 | SimSystem::HousingRequests
                 | SimSystem::RestockRequests
                 | SimSystem::VisitRequests
@@ -1011,9 +994,6 @@ impl SimCore {
     // credit (`QUEUE_FREE_SLOTS`). Departures serve only within the removal window.
     fn serve_queue_share(&mut self, system: SimSystem, slot: u64) {
         match system {
-            // Nothing serves the cell-lot queue since `PARCEL-12` round Z1h; the system keeps
-            // its place in the schedule until the cell store goes.
-            SimSystem::CellLots => {}
             SimSystem::FreightRequests => {
                 self.serve_freight_request_queue(slot, FREIGHT_REQUEST_QUOTA as usize);
             }

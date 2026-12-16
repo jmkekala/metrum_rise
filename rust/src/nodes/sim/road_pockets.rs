@@ -195,9 +195,6 @@ impl SimCore {
             .chain(changed.iter().copied())
             .chain(applied.edges())
             .collect();
-        // The frontage moves with the split: the pair's curb frames and its neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the pocket covers, before the dependents move (its journal then holds only
         // the buildings that stay) and before the lanes rebuild (`ZONE-10`).
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
@@ -274,7 +271,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(checkpoint),
             zoning: None,
-            alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::RoadDependents(dependents)),
             group: 0,
             charged: 0.0,

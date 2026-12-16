@@ -512,7 +512,6 @@ impl TransitNetwork {
             // (`finalize_road_geometry`), so these blends have no source band.
             graph.rebuild_intersection_clips_for_nodes(&affected_nodes);
             graph.finalize_junction_endpoint_profiles(&affected_nodes, None, &mut affected_edges);
-            zoning.mark_cell_lots_for_roads(graph, affected_edges.iter().copied());
             self.lane_system
                 .rebuild_edges_incremental(graph, &affected_edges);
         }

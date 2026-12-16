@@ -188,9 +188,6 @@ impl SimCore {
             .chain(applied.ring.iter().copied())
             .chain(applied.arms.iter().copied())
             .collect();
-        // The frontage moves with the cut: the arms' curb frames and their neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land under the ring and its island, before the trimmed arms' dependents move (no
         // building is left on the land a cut drops) and before the lanes rebuild (`ZONE-10`).
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
@@ -307,8 +304,6 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&edges));
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
         // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild.
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);

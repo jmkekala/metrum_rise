@@ -321,7 +321,7 @@ pub(super) fn save_world(
         }
     }
 
-    super::cell_zoning::save(tx, zoning, maps)?;
+    super::cell_zoning::save(tx, zoning)?;
 
     // Buildings
     let mut bld_stmt = tx.prepare("INSERT INTO buildings(building_id, parcel_id, edge_id, frontage_t, side, cell_x, cell_y, profile_runtime_id, occupancy, worker_count, service_funding_override, revenue, operating_budget, profit_tax_budget_baseline, last_day_profit, shipment_cooldown_until_slot, width, depth, asset_id, level, construction_total_hours, construction_complete_slot, broken, pending_redevelopment, rezone_grace_days_remaining, is_deserted, budget_distress, daily_household_sales_value, daily_power_service_units, daily_power_served_units, recent_power_service_units, recent_power_served_units, recent_household_sales_value, support_height_m, build_generation, electricity_usage, hourly_economy_activity, commercial_activity_floor_scale, paid_workers_in_window, funded_job_capacity, unpaid_cash_wages_in_window, service_sales_capacity, service_sales_profile_runtime_id, funded_activity, applicant_seed, daily_owa_input_value, daily_local_input_value) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47)")?;
@@ -1515,7 +1515,7 @@ pub(super) fn load_zoning(
 ) -> SaveLoadResult<(ZoningSystem, Vec<u64>)> {
     refuse_retired_lot_rows(conn)?;
     let mut zoning = ZoningSystem::new(config);
-    let mut cell_lots = super::cell_zoning::load(conn, &mut zoning, graph)?;
+    let mut cell_lots = super::cell_zoning::load(conn, &mut zoning)?;
     let mut quarantined_parcels = Vec::new();
     let mut road_overlap_count = 0usize;
     let mut existing_overlap_count = 0usize;
@@ -1626,7 +1626,6 @@ pub(super) fn load_zoning(
         return Err(SaveLoadError::custom("cell lot references missing parcel"));
     }
     load_cell_lot_side_roads(conn, &mut zoning, graph)?;
-    super::cell_zoning::load_lot_queue(conn, &mut zoning)?;
     if !quarantined_parcels.is_empty() {
         crate::debug_log!(
             "save",

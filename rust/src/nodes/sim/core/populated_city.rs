@@ -633,9 +633,6 @@ fn street_grid_in_world(
         let core = &mut core;
         core.transit_network
             .finalize_bulk_load(&mut core.region_graph, &mut core.allocator);
-        // Their width is in the curb frames' source, as an in-place edit refreshes it.
-        core.zoning
-            .mark_cell_lots_for_roads(&core.region_graph, parked.iter().copied());
     }
     for (k, &row) in trunk_rows.iter().enumerate() {
         let (x, z) = (if k % 2 == 0 { -edge_x } else { edge_x }, row_z[row]);

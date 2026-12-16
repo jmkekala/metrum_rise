@@ -143,7 +143,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::ParcelPaint(step)),
             group: 0,
             charged: 0.0,
@@ -202,7 +201,6 @@ impl SimCore {
                 None
             },
             zoning: None,
-            alignments: None,
             runtime: if inc_runtime {
                 Some(SimulationRuntimeSnapshot::PendingDemandSpawns(
                     self.pending_demand_spawns.clone(),
@@ -247,7 +245,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning: None,
-            alignments: Some(self.zoning.cells.road_alignment_records()),
             runtime: None,
             group: 0,
             charged: 0.0,
@@ -269,7 +266,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning,
-            alignments: None,
             runtime: None,
             group: 0,
             charged: 0.0,
@@ -304,7 +300,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::VegetationEdit(journal)),
             group: 0,
             charged: 0.0,
@@ -336,7 +331,6 @@ impl SimCore {
     pub(super) fn push_zebra_undo(
         &mut self,
         graph: RegionGraphUndoDelta,
-        alignments: crate::simulation::zoning::RoadAlignmentRecords,
         dependents: Option<crate::simulation::network::pockets::PocketDependentsUndo>,
     ) {
         self.push_undo_snapshot(SimulationSnapshot {
@@ -346,7 +340,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning: None,
-            alignments: Some(alignments),
             runtime: dependents.map(SimulationRuntimeSnapshot::RoadDependents),
             group: 0,
             charged: 0.0,
@@ -416,14 +409,6 @@ impl SimCore {
         self.transit_network
             .rollback_road_edit_dependents(&mut self.allocator);
         self.region_graph.restore_undo_delta_local(&graph);
-        if let Some(alignments) = &state.alignments {
-            let edges = edge_ids.iter().copied().collect();
-            self.zoning
-                .cells
-                .restore_road_alignments(&self.region_graph, alignments, &edges);
-        }
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, edge_ids.iter().copied());
         self.transit_network.bulk_dirty_edges.clear();
         self.reset_local_network_render_state(&edge_ids, &node_ids, restore, None, None);
         self.rebuild_network_surface_terrain_internal_with_entrance_rebuild(false);
@@ -451,7 +436,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::BuildingRemoval(Box::new(
                 runtime,
             ))),
@@ -797,7 +781,6 @@ impl SimCore {
             roadbed: None,
             graded: None,
             zoning: None,
-            alignments: None,
             group: 0,
             charged: 0.0,
             taken: Default::default(),
@@ -902,7 +885,6 @@ impl SimCore {
             roadbed,
             graded,
             zoning,
-            alignments,
             runtime,
             group: _,
             charged,
@@ -948,8 +930,6 @@ impl SimCore {
                 self.region_graph.edge_count(),
             ));
             if let Some((edge_ids, _)) = &restored_topology_scope {
-                self.zoning
-                    .mark_cell_lots_for_roads(&self.region_graph, edge_ids.iter().copied());
                 // Read while the edges the restore takes away still have their geometry.
                 let candidates = self.allocator.attachment_repair_candidates(
                     &self.region_graph,
@@ -962,20 +942,6 @@ impl SimCore {
             }
             // `O(delta records * log edges)`; the same records as the full restore.
             self.region_graph.restore_undo_delta_local(&tr_graph);
-            if let Some((edge_ids, _)) = &restored_topology_scope {
-                // The frames the edit's refresh changed come back first, so the refresh below
-                // reads the roads' own records as they stood (`ROAD-118` round JS5c).
-                if let Some(alignments) = &alignments {
-                    let edges = edge_ids.iter().copied().collect();
-                    self.zoning.cells.restore_road_alignments(
-                        &self.region_graph,
-                        alignments,
-                        &edges,
-                    );
-                }
-                self.zoning
-                    .mark_cell_lots_for_roads(&self.region_graph, edge_ids.iter().copied());
-            }
             sync_trans_graph = true;
         }
         if let Some(zoning) = zoning {
@@ -1567,11 +1533,6 @@ impl SimCore {
             &mut self.allocator,
         );
         if let Some(bounds) = restored_field_bounds {
-            self.zoning.mark_cell_lots_dirty(
-                crate::simulation::zoning::cells::CellBounds::from_points(
-                    [bounds.0, bounds.1].map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))),
-                ),
-            );
             self.invalidate_vegetation_over(bounds);
         }
 

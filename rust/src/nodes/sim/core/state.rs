@@ -2006,29 +2006,15 @@ impl SimCore {
         self.publish_parking_sites();
         self.publish_pending_production_site_removals();
         crate::nodes::simulation_node::vegetation_api::publish_yards(self);
-        while let Some(bounds) = self.allocator.pop_pending_cell_site_dirty_bounds() {
-            self.zoning
-                .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                    min: glam::DVec2::new(f64::from(bounds.0), f64::from(bounds.1)),
-                    max: glam::DVec2::new(f64::from(bounds.2), f64::from(bounds.3)),
-                });
-        }
+        // The allocator's pending site bounds were queued as lot regions; nothing serves those
+        // now, so they only drain (the allocator's own producer goes with its round).
+        while self.allocator.pop_pending_cell_site_dirty_bounds().is_some() {}
     }
 
     /// Keeps saved production polygons aligned with allocator swap removals before further use.
     pub(crate) fn publish_pending_production_site_removals(&mut self) {
         for (removed, last) in self.allocator.pending_production_site_removals.drain(..) {
-            // The allocator has already dropped clearance. Release cached cells over the
-            // entire removed field before its saved polygon is removed or swap-remapped.
-            if let Some(site) = self.agriculture.site_for_building(removed) {
-                self.zoning.mark_cell_lots_dirty(
-                    crate::simulation::zoning::cells::CellBounds::from_points(
-                        site.polygon_world
-                            .iter()
-                            .map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))),
-                    ),
-                );
-            }
+            // The allocator has already dropped clearance.
             self.agriculture
                 .remove_building_after_swap_remove(removed, last);
             self.resource_extraction
@@ -2037,11 +2023,6 @@ impl SimCore {
     }
 
     pub(crate) fn mark_building_site_terrain_dirty_bounds(&mut self, bounds: (f32, f32, f32, f32)) {
-        self.zoning
-            .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                min: glam::DVec2::new(f64::from(bounds.0), f64::from(bounds.1)),
-                max: glam::DVec2::new(f64::from(bounds.2), f64::from(bounds.3)),
-            });
         self.mark_building_site_terrain_only_boxes(&[bounds], true);
     }
 
