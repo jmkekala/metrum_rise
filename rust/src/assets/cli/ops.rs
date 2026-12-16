@@ -489,15 +489,8 @@ pub(super) fn set_anchor(
 // A Driveway onto its street's lot edge, its centre half its width inside the edge's ends,
 // facing in (`place_driveway`). Only coordinates the clamp changes are written.
 fn place_driveway(params: &Value, anchor: &mut Value, half: [f64; 2]) {
-    use crate::assets::asset::geometry::driveway_street_axis;
     let f = &params["frontage_forward"];
-    let outward = [number(&f[0]) as f32, number(&f[2]) as f32];
-    let side = params["corner_side"]
-        .as_str()
-        .and_then(crate::assets::CornerSide::from_name)
-        .map(|hand| hand.side_axis(outward));
-    let forward = [number(&anchor["forward"][0]) as f32, number(&anchor["forward"][2]) as f32];
-    let street = driveway_street_axis(outward, side, forward);
+    let street = [number(&f[0]) as f32, number(&f[2]) as f32];
     let width = anchor["width_m"].as_f64().unwrap_or(3.0).max(0.1) as f32;
     let position = [number(&anchor["position"][0]) as f32, number(&anchor["position"][2]) as f32];
     let placed = clamp_driveway_to_street_edge(

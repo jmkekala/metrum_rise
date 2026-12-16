@@ -192,25 +192,18 @@ impl AssetAuthoringPolicy {
     }
 
     /// A dragged Driveway kept on the lot edge of its street (`ZONE-15`): the front street's
-    /// edge facing `outward`, or for a corner asset (`corner_side` "right" or "left") the side
-    /// street's when the Driveway faces in from it (`forward`), `width_m` kept inside the edge.
-    /// Returns `{position, forward}`: the clamped position and the inward heading of that edge.
-    /// Constant work.
+    /// edge facing `outward`, `width_m` kept inside the edge. Returns `{position, forward}`: the
+    /// clamped position and the inward heading of that edge. Constant work.
     #[func]
     pub fn place_driveway(
         &self,
         half_lot: Vector2,
         outward: Vector2,
-        corner_side: GString,
         width_m: f32,
         position: Vector2,
-        forward: Vector2,
     ) -> VarDictionary {
-        use crate::assets::asset::geometry::{clamp_driveway_to_street_edge, driveway_street_axis};
-        let outward = [outward.x, outward.y];
-        let side = crate::assets::CornerSide::from_name(&corner_side.to_string())
-            .map(|hand| hand.side_axis(outward));
-        let street = driveway_street_axis(outward, side, [forward.x, forward.y]);
+        use crate::assets::asset::geometry::clamp_driveway_to_street_edge;
+        let street = [outward.x, outward.y];
         let [x, z] = clamp_driveway_to_street_edge(
             [half_lot.x, half_lot.y],
             street,

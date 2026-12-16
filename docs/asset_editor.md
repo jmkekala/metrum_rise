@@ -702,8 +702,7 @@ stores and edits that entrance in the same anchor list as the optional site-layo
 - `vehicle_class` on a driveway or a bay (`car`, `freight`, `service`; the Vehicle class field of
   Access points). Cars use every driveway; trucks only `freight` driveways of at least 4 m
 - All building anchor positions must remain inside the authored lot footprint. `driveway` anchors
-  must lie on the frontage edge, or on a corner asset's side street edge
-  ([corner assets](#corner-assets-zone-15)); the editor lets them slide along their street's edge
+  must lie on the frontage edge; the editor lets them slide along it
   and derives their inward direction from that edge. For `driveway`, `parking`, and `loading_bay`, the
   whole authored footprint/rectangle must remain inside the lot; the anchor handle alone being
   inside is not enough. Driveway footprint length is derived by the editor from `width_m` in v1.
@@ -1030,32 +1029,11 @@ document that does not export now names the export's reason.
 
 ### Corner assets (`ZONE-15`)
 
-A corner asset is built for a street corner: it fronts its street and a side street along one lot
-side ([zoning](zoning.md), "Corner lots and corner assets"). Every rule is in Rust; the panels list
-and send commands, one undo step each.
+The editor no longer authors a corner asset (`PARCEL-12`, round ZA3): buildings stand on generated
+parcels, so it neither shows nor writes a corner lot, the entrance's street or a minimum lot size
+(`corner_side`, `street`, `min_zone_*_cells`). An old manifest that declares them still loads; the
+editor opens it without them and its export does not write them.
 
-- **Corner lot** (Site → Footprint & frontage): No (the default, no key), "Side street on the
-  right" or "Side street on the left": `corner_side`, the lot side on the side street seen from the
-  front street facing the building (right is asset +X for a +Z frontage). Zoned assets only. It
-  survives Set frontage from view (the hand is relative to the frontage), which puts every
-  Driveway back on the front street, as before. A left-hand design is a
-  separate asset: the game never mirrors one.
-- **Street** (Site → Access points, `asset_editor/street_panel.gd`; command `street`,
-  `assets/authoring/corner.rs`): for the main entrance and Driveways of a corner asset, Front street
-  or Side street. The entrance writes `street = "side"` or drops the key (front); its door is then
-  reached from that street. A Driveway's street is the lot edge it lies on: choosing the other street
-  moves it onto that edge at the same distance from the lot's street corner, clamped as a drag is,
-  and turns it to point into the lot. Dragging keeps a Driveway on its own street's edge
-  (`AssetAuthoringPolicy.place_driveway`: a Driveway facing in from the side edge serves the side
-  street). The side street is refused without a corner lot ("Only a corner lot has a side street:
-  choose Corner lot under Site → Footprint & frontage first"). The row also shows for an anchor left
-  on the side street after the corner lot was cleared, so it can be put back on the front.
-- **Lot check**: with a corner lot the assumed side street lies beyond the side edge as the street
-  does beyond the frontage; the two stop at each other's edge line (the junction square is no
-  support). A Driveway whose kerb cut comes within 5.0 m of the lot's street corner along either
-  edge (`JUNCTION_STRETCH_M`: the sidewalk's 2.0 m corner rounding and the 3.0 m crosswalk of a
-  right-angle crossing) is rejected with the placed proof's words; the placed game reads the real
-  junction mouths.
 - **Side-edge warnings** (`TOOLS-50`, ordinary assets): a lot whose side meets a junction (a
   corner lot from `ZONE-16`, or a lot facing a T's mouth) has the street's junction mouth
   `JUNCTION_STRETCH_M` beyond that side edge, and the lanes end there. The lot check measures
@@ -1080,27 +1058,6 @@ and send commands, one undo step each.
   its street corner and gets no side-edge entries. The editor assumes the narrowest roads'
   right-angle crossing, as for the corner rule; the placed game reads the real mouths. Rust lays
   the entries (`side_edge_notes`, `parking/validation/editor.rs`); GDScript only lists them.
-- **Preview**: the side street outlined (dashed) and labelled, and hatched in orange the sidewalk's
-  corner rounding inside the lot at its street corner and the junction stretch along both street
-  edges. Rust lays the outlines and every hatch line (`corner` in the lot check's payload,
-  `editor.rs`); the preview only draws them.
-- **Validation**: a Driveway on the side edge or `street = "side"` without `corner_side`, `street` on
-  another anchor, and a side Driveway without `frontage_forward` are manifest errors shown under
-  Validate & export.
-- **Files**: `corner_side` and `street` are written only when authored, and come back in the load
-  JSON only when present, so an unchanged ordinary asset opens and publishes byte identical
-  (`round_trip_keeps_a_corner_assets_hand_and_door_street`). A pack using them does not load in an
-  older game (`deny_unknown_fields`).
-- Not done: a footprint check against the sidewalk rounding from a model draft ledger's plan
-  outline. The game tests a corner asset's walls less the 2 m corner cut, so a design whose real
-  walls fill that corner (no chamfer or round) is not caught in the editor.
-
-The trial asset (2026-11-27, on a copy of the Kuopio pack): `building.commercial.grocery_store_1_corner`,
-from `grocery_store_1`'s model and textures unchanged (whose chamfer is at its front right):
-`corner_side = "right"`, the main entrance on the side street (4.5 m from the side line), a 4 m car
-Driveway on the side edge at z 11.5 (the aisle) with the paving run out to that line, and the
-freight gate and loading bay on the front street. The lot check accepts all 17 spots. `grocery_store_1`
-stays an ordinary asset (saves hold it).
 
 ### Building Site Surfaces
 
@@ -2681,7 +2638,7 @@ V1 inspector and viewport contract:
   live 3D preview of the selected GLB/GLTF/FBX file before it is accepted into the asset. The
   preview loader uses the same import path as the final building preview so the picker cannot show
   a materially different model from the exported asset.
-- Building mode inspector edits shared asset fields (`asset_id`, `display_name`, `thumbnail`, `asset_set`, `tags`, optional attribution), building fields (`placement_mode`, conditional `zone_type` and `density`, `service_class`, `economy_profile`, `lot_width_cells`, `lot_depth_cells`, `frontage_forward`, `min_zone_width_cells`, `min_zone_depth_cells`, `household_capacity`, `worker_capacity` (explicit buildings without a profile only), `flat_size_m2`, extractor resource metadata, field resource metadata), mesh part files/transforms, optional material paths, the required `entrance/main` anchor, and optional `driveway`/`parking`/`loading_bay` site anchors.
+- Building mode inspector edits shared asset fields (`asset_id`, `display_name`, `thumbnail`, `asset_set`, `tags`, optional attribution), building fields (`placement_mode`, conditional `zone_type` and `density`, `service_class`, `economy_profile`, `lot_width_cells`, `lot_depth_cells`, `frontage_forward`, `household_capacity`, `worker_capacity` (explicit buildings without a profile only), `flat_size_m2`, extractor resource metadata, field resource metadata), mesh part files/transforms, optional material paths, the required `entrance/main` anchor, and optional `driveway`/`parking`/`loading_bay` site anchors.
 - Normal viewport selection is **All objects**, independent of the current inspector section.
   Click a visible mesh, anchor or yard directly; no toolbar/task change is required first.
   A plain click opens Model, Site / Access points or Site / Surfaces respectively, expanding a

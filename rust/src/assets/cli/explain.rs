@@ -72,15 +72,10 @@ pub(super) fn explain(asset: &Asset, lot: &Value, rejected: &Value, freight: boo
     let half = asset.lot_half();
     let f = &params["frontage_forward"];
     let outward = [f[0].as_f64().unwrap_or(0.0), f[2].as_f64().unwrap_or(1.0)];
-    let side = match params["corner_side"].as_str() {
-        Some("right") => Some([outward[1], -outward[0]]),
-        Some("left") => Some([-outward[1], outward[0]]),
-        _ => None,
-    };
     let edge = |axis: [f64; 2]| axis[0].abs() * half[0] + axis[1].abs() * half[1];
     let in_lot = |p: [f64; 2]| p[0].abs() <= half[0] + 1e-6 && p[1].abs() <= half[1] + 1e-6;
     let in_street = |p: [f64; 2]| {
-        [Some(outward), side].into_iter().flatten().any(|axis| {
+        [outward].into_iter().any(|axis| {
             let out = p[0] * axis[0] + p[1] * axis[1] - edge(axis);
             out > 0.0 && out <= STREET_DEPTH_M
         })

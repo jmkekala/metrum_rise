@@ -35,7 +35,7 @@ pub(crate) struct ExportIssues {
 
 /// The entries for the editor document `state` (`params`, `sources`, `colour_sources`), given
 /// `inspection` (the policy's `inspect_json` issues), the lot check's `lot_params` (the editor's
-/// access points, paving, parts, frontage, lot half extents and `corner_side`), the parts'
+/// access points, paving, parts, frontage, lot half extents), the parts'
 /// imported bounds (six floats each) and whether an image file decodes.
 pub(crate) fn export_issues(
     state: &Value,

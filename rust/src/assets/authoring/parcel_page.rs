@@ -103,7 +103,7 @@ fn land_use(params: &Value) -> Option<LandUse> {
 }
 
 /// What of an authored site the document `params` states, in the page's words: its Driveways,
-/// places, loading bays, paving, planting, yard hedge, corner side and the entrance's street. The
+/// places, loading bays, paving, planting, yard hedge. The
 /// lot's cells are not counted: every spawned asset keeps them until `PARCEL-12`. O(anchors +
 /// surfaces).
 pub(crate) fn authored_site(params: &Value) -> Vec<&'static str> {
@@ -127,11 +127,6 @@ pub(crate) fn authored_site(params: &Value) -> Vec<&'static str> {
         (
             !matches!(text(params, "yard_hedge"), "" | "none"),
             "its yard hedge",
-        ),
-        (!text(params, "corner_side").is_empty(), "its corner side"),
-        (
-            anchors.iter().any(|a| !text(a, "street").is_empty()),
-            "its entrance's street",
         ),
     ] {
         if present {
@@ -852,7 +847,7 @@ fn number_arg(args: &Value, key: &str) -> Result<f64, String> {
 /// - `drop_site`: the authored site of a spawned asset whose land use has a recipe: its
 ///   Driveways, places and loading bays (each freight bay kept as a loading door at its far end
 ///   when the asset states none, as `AssetManifest::loading_doors` reads it), paving, planting,
-///   yard hedge, corner side and the entrance's street. The lot's cells stay (`PARCEL-12`).
+///   yard hedge. The lot's cells stay (`PARCEL-12`).
 ///
 /// A door is an `entrance`, a `service_door` or a `loading_door`. Refused, with the reason, when
 /// the edit does not apply. O(anchors + walls), once an edit.
@@ -976,16 +971,13 @@ pub(crate) fn edit(
                                 "vehicle_class": "freight"}));
                         }
                     }
-                    "entrance" if anchor.get("street").is_some() => {
-                        out.unset.push((index, "street"))
-                    }
                     _ => {}
                 }
             }
             if params.get("site_surfaces").is_some() {
                 out.keys.push(("site_surfaces", Some(json!([]))));
             }
-            for key in ["yard_hedge", "yard_hedge_edges", "corner_side"] {
+            for key in ["yard_hedge", "yard_hedge_edges"] {
                 if params.get(key).is_some() {
                     out.keys.push((key, None));
                 }
