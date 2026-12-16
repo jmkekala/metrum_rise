@@ -78,7 +78,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     use crate::simulation::network::pockets::PocketRequest;
     use crate::simulation::network::roadbed::EdgeEnd;
     use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite};
-    let (mut core, lot, _) = town(10);
+    let (mut core, _) = parcel_town(10);
     // the road tool's view taken once, as the game's first frame takes it
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
@@ -124,7 +124,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
         core.set_road_pocket_internal(request)
     });
 
-    // a ring that takes no lot's house, which no undo gives back
+    // a ring over the town
     let ring = |core: &SimCore, at: (f32, f32)| RoundaboutRequest {
         site: RoundaboutSite::Junction(node_near(core, at)),
         diameter_m: 60.0,
@@ -252,7 +252,6 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
             true
         });
     }
-    assert!(index_of(core, lot).is_some(), "the lot's house stands");
     eprintln!("PARCEL_65 table: whole attachment passes {}", passes(core));
 }
 
@@ -284,12 +283,12 @@ fn bulldoze_kind(core: &mut SimCore, name: &str, index: usize) {
 
 /// The table of `PARCEL-65`'s building callers (C3, C8, C10 at its bulldoze's undo): an
 /// explicit placement (the game has no undo for it), the bulldoze of that building, of a house
-/// on a built parcel and of the zoning lot's house, each with its undo and applied again. After
+/// on a built parcel, each with its undo and applied again. After
 /// each, no whole attachment pass, and every building on a built parcel and every entrance
 /// stands at its derivation.
 #[test]
 fn building_edits_repair_entrances_on_candidates_without_a_whole_pass() {
-    let (mut core, lot, _) = town(10);
+    let (mut core, _) = parcel_town(10);
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
     let core = &mut core;
@@ -317,7 +316,5 @@ fn building_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     bulldoze_kind(core, "the placed lot", placed);
     let house = a_parcel_house(core);
     bulldoze_kind(core, "a parcel house", house);
-    let lot = index_of(core, lot).expect("the lot's house stands");
-    bulldoze_kind(core, "the zoning lot's house", lot);
     eprintln!("PARCEL_65 building table: whole attachment passes {}", passes(core));
 }

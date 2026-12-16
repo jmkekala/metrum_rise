@@ -4,9 +4,7 @@
 
 mod cell_editing;
 mod cell_lots;
-mod editing;
 mod occupancy;
-mod preview;
 mod queries;
 mod reservations;
 mod profile_follow;
