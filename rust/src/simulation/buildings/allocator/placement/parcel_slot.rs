@@ -587,15 +587,23 @@ impl Forced {
 // shop's, a factory's or a row house's `plot::court_ladder` within its depth's room, rounds P13t
 // and P13r2), the first answer
 // that is not a refusal of the slope taken (the support solve's `SetbackRampTooSteep` and
-// `SiteSupportTieInInvalid`, the two the ground's grade gives; any other refusal, a junction or
-// a neighbour, is the plot's answer as before). Then, for a house, the least form: where the
-// ladder stood above 6 m and its answer is a refusal that a shallower plot can escape (the
-// slope's, across the street, or a standing pad's, an overlap or a neighbour's height), the own
-// walk at 6 m once, so no parcel that holds a house at the least gap loses it to its street's
-// line (a court plot's first rung is its least, so it needs none). `pose` is left at the rung
-// answered. The first rung is `pose` as given, so a plot the first passes, or refuses for
-// anything else, costs nothing more; at most `LADDER_RUNGS + 1` calls. An authored need, or
-// `only` (a choice tried alone), one call.
+// `SiteSupportTieInInvalid`, the two the ground's grade gives; any other refusal, a neighbour
+// or, but for a shop or a factory, a junction, is the side's answer). Then, for a house, the
+// least form: where the ladder stood above 6 m and its answer is a refusal that a shallower plot
+// can escape (the slope's, across the street, or a standing pad's, an overlap or a neighbour's
+// height), the own walk at 6 m once, so no parcel that holds a house at the least gap loses it to
+// its street's line (a court plot's first rung is its least, so it needs none). `pose` is left
+// at the rung answered. The first rung is `pose` as given, so a plot the first passes, or refuses
+// for anything else, costs nothing more; at most `LADDER_RUNGS + 1` calls a side. An authored
+// need, or `only` (a choice tried alone), one call.
+//
+// The junction rule's ladder (`PARCEL-47`, sections 21.3 step 2, 21.4 and 21.4a): a refusal
+// `Site(DrivewayAtJunction)` (a Driveway's kerb cut in a junction mouth) is a shop's or a
+// factory's cue to climb on, as a slope's is, to its one gate (step 3); for a house with a front
+// door or a row house, whose side's answer it is, the other drive side's whole ladder on the
+// same rectangle, once (step 2, `AssetPlots::other_side`); anything else takes the refusal: the
+// asset is refused on this land (step 4). So a plot refused at a junction costs at most one more
+// ladder, `2 (LADDER_RUNGS + 1)` calls in all; no allocation.
 pub(super) fn climb<T>(
     need: &ParcelNeed<'_>,
     pose: &mut ParcelPose,
@@ -609,21 +617,51 @@ pub(super) fn climb<T>(
         pose.on_choice(plots, only);
         return rung(pose);
     }
+    let answer = climb_side(plots, pose, choice, &mut rung);
+    let at_junction = matches!(
+        answer,
+        Err(ParcelSlotRejection::Site(DemandSpawnPlacementRejection::DrivewayAtJunction))
+    );
+    match plots.other_side(choice).filter(|_| at_junction) {
+        Some(other) => {
+            pose.on_choice(plots, other);
+            climb_side(plots, pose, other, &mut rung)
+        }
+        None => answer,
+    }
+}
+
+// `climb` on one drive side: the ladder from `first` (the rung `pose` stands at), then a
+// house's least form.
+fn climb_side<T>(
+    plots: &AssetPlots,
+    pose: &mut ParcelPose,
+    first: PlotChoice,
+    rung: &mut impl FnMut(&ParcelPose) -> Result<T, ParcelSlotRejection>,
+) -> Result<T, ParcelSlotRejection> {
     use DemandSpawnPlacementRejection::{
-        NeighborSiteHeightConflict, SetbackRampTooSteep, SiteSupportTieInInvalid,
+        DrivewayAtJunction, NeighborSiteHeightConflict, SetbackRampTooSteep,
+        SiteSupportTieInInvalid,
     };
     use ParcelSlotRejection::{Overlaps, Site};
+    // a shop's or a factory's ladder holds its one gate (step 3)
+    let court = matches!(plots, AssetPlots::Shop(_) | AssetPlots::Industry(_));
     let mut answer = Err(Site(SetbackRampTooSteep));
-    for (k, next) in plots.ladder(choice, (pose.line, pose.top, pose.room)).enumerate() {
+    for (k, next) in plots.ladder(first, (pose.line, pose.top, pose.room)).enumerate() {
         if k > 0 {
             pose.on_choice(plots, next);
         }
         answer = rung(pose);
-        if !matches!(answer, Err(Site(SetbackRampTooSteep | SiteSupportTieInInvalid))) {
+        let climbs = match answer {
+            Err(Site(SetbackRampTooSteep | SiteSupportTieInInvalid)) => true,
+            Err(Site(DrivewayAtJunction)) => court,
+            _ => false,
+        };
+        if !climbs {
             break;
         }
     }
-    let (AssetPlots::House(_), Some(form)) = (plots, choice.form()) else {
+    let (AssetPlots::House(_), Some(form)) = (plots, first.form()) else {
         return answer;
     };
     let shallower = matches!(

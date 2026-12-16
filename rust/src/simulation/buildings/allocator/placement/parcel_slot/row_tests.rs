@@ -393,3 +393,48 @@ fn the_row_house_recipe_serves_the_packs_row_houses() {
         "the main door does not open on the front face"
     );
 }
+
+/// `PARCEL-47` test 4 (round P47-B1): row house 1 (`R` 40.78 m, its court's aisle 10 m from
+/// `R`'s end) on plots of about 42 m beside a T across its street: at the court end nearest the
+/// T its aisle's kerb cut lies in the mouth, so the row stands with its court at the far end,
+/// the same row mirrored on the same rectangle where the plot's hash chose the near end, its 6
+/// places proven. Between two T's 44 m apart both ends are in a mouth: the row is refused
+/// `Site(DrivewayAtJunction)` and the land stays free (the scan offers it nothing).
+#[test]
+fn a_row_house_whose_court_falls_in_a_t_mouth_takes_the_other_end() {
+    use super::plot_tests::{T_STEM, driveways_of, first_rung, junction_scene, other};
+    use crate::nodes::sim::core::street_scene::place_on_free_land;
+    // the plot's frame runs along +x here: the right end is the far end from a T at x = 0 for
+    // land at x > 0, the near end for land at x < 0
+    // plots of 42 m from 0.6 to 1.4 m off the T's axis (the near aisle's cut 1 to 1.8 m in the
+    // mouth), each hashed by its own key
+    let mut flipped = 0;
+    let plots = [(0.6, 42.6), (0.8, 42.8), (1.0, 43.0), (1.2, 43.2), (1.4, 43.4)];
+    let both = plots.iter().flat_map(|&(a, b)| {
+        [((a, b, b - 2.0), DriveSide::Right), ((-b, -a, -a - 2.0), DriveSide::Left)]
+    });
+    for (at, far) in both {
+        let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::ResidentialMedium, &[]);
+        let first = first_rung(&core, key, ROW).form().unwrap();
+        let (index, _) = place_on_free_land(&mut core, ROW, key, true).unwrap();
+        let (places, form) = check_row(&core, index, "beside a T");
+        let drives = driveways_of(&core, index);
+        eprintln!("P47 row {at:?}: first {first:?}, built {form:?}, {drives:?}");
+        assert_eq!(places, 6);
+        assert_eq!(form, first.on_side(far), "{at:?}");
+        assert!(driveways_of(&core, index).iter().all(|d| d.2), "{at:?}");
+        flipped += usize::from(first.side() == other(far));
+    }
+    assert!(flipped > 0, "a hash at the near end");
+    // between two T's: both ends refused, the land free
+    let stems = [T_STEM, (44.0, 44.0, 150.0)];
+    let at = (1.0, 43.0, 41.0);
+    let (mut core, key) = junction_scene(&stems, at, LandUse::ResidentialMedium, &[ROW]);
+    assert_eq!(
+        place_on_free_land(&mut core, ROW, key, true).err().as_deref(),
+        Some("Site(DrivewayAtJunction)")
+    );
+    let found = super::growth_tests::scan(&mut core);
+    assert!(found.residential.is_empty(), "{:?}", found.residential.len());
+    assert!(core.parcels.free_parcel(key).is_some(), "the land stays free");
+}

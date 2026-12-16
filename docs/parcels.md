@@ -19975,7 +19975,17 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    right side seen from the street (`along` runs against `t`, 18.1), and the drive goes left; the
    mirror case right; turning edges at both ends, or only across `R`, decide nothing; `O(n)`; (iii)
    otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`; `DRIVE =
-   0x4452_4956_455F_5349`), lowest bit 0 right, 1 left.
+   0x4452_4956_455F_5349`), lowest bit 0 right, 1 left. **A cut in a junction mouth**
+   (`PARCEL-47`, round P47-B1): every Driveway of a generated plot obeys the junction rule, its
+   kerb cut wholly between the mouths of its road (`kerb_cut_clear_of_junctions`, the one measure
+   placement and the lot proof read). When the whole ladder (21.18) on the side these rules give
+   is refused `DrivewayAtJunction`, a front-door house climbs the other side's ladder on the same
+   rectangle once (`AssetPlots::other_side`, in `climb`): the same house mirrored, its byte the
+   side that stands. A side-door house has no other side and is refused on that land; growth
+   offers the land's other assets, else the parcel stays zoned and free with the junction's
+   message. The side follows from the plot, the layouts and the road's clips at placement; a
+   standing plot keeps its byte through road edits (its places are refused with the junction's
+   reason while a mouth covers its cut), and `free_land_pose` gives the hash's side.
 3. **The building and the drive.** `F` the form's front gap. Building `a in [S, S + w]`, `b in
    [F, F + d]`; band
    `a in [S + w, S + w + Bd]`; the asset's origin `p = S - A0`, `q = F - B0`. One car Driveway
@@ -20416,7 +20426,9 @@ step `s` of the setback run, `RUN_s = 3,750 + 2,000 s` (`court::form_run`).
   without a dock: own gates at `s = 0, 1, 2, 3`. Every rung's `R` is as wide as the first and no
   shallower than the rung before; a rung deeper than the parcel's depth's room at `R`'s start
   (`rect_depth_room`) is not tried. At most five rungs; a rung is passed over only for
-  `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, as the house's.
+  `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, as the house's, and for
+  `DrivewayAtJunction` (`PARCEL-47`): an aisle's car Driveway in a junction mouth climbs on to the
+  one gate, cars by the freight gate; a gate in the mouth is refused on every rung, as before.
 
 **The five shops** (metres; `c x r` columns by rows):
 
@@ -20724,7 +20736,9 @@ rung's end on every rung. A longer run deepens the court, the front gap `Fs` and
 rectangle and pose are the first rung's), and a rung deeper than the parcel's depth's room
 (`rect_depth_room` at `R`'s start) is not tried. A rung is passed over only for the slope's two
 refusals (`SetbackRampTooSteep`, `SiteSupportTieInInvalid`), as for houses, shops and factories.
-The row has one gate already, so no form joins anything (the walk's bit is never set).
+The row has one gate already, so no form joins anything (the walk's bit is never set). A court
+whose gate falls in a junction mouth on every rung (`PARCEL-47`, 21.3 step 2) climbs the ladder
+again once at the other end of the same rectangle; both ends refused, the row is refused there.
 
 **Saved.** The form in the house recipe's byte of `PlotChoice` (round P13e2): the court's end in
 bit 0 (0 right, 1 left, as the drive side), the setback run's step in bits 2 and 3 (round P13r2),

@@ -303,3 +303,52 @@ fn factory_rear_ground_record() {
         }
     }
 }
+
+/// `PARCEL-47` test 5 (round P47-B1): the machinery factory on a 59 m plot beside a T whose stem
+/// leaves the street at 22 degrees across from the land (its acute mouth long): the first rung's
+/// aisle (its car Driveway) cuts into the mouth and its freight gate is clear, so it climbs to the
+/// one gate (cars by the truck's gate, byte `Joined` at step 0), its places and dock proven. On
+/// the land the other side of a square T its gate falls in the mouth: refused
+/// `Site(DrivewayAtJunction)` on every rung, as before.
+#[test]
+fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
+    use super::plot_tests::{T_STEM, driveways_of, junction_scene};
+    use super::{ParcelSlotRejection, growth::free_land_plot};
+    use crate::nodes::sim::core::street_scene::place_on_free_land;
+    use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::DrivewayAtJunction;
+    use crate::simulation::parcels::plot::{DriveSide, PlotForm};
+    let skew = (0.0, 150.0, 60.0);
+    let (mut core, key) = junction_scene(&[skew], (1.0, 60.0, 3.0), LandUse::IndustrialLow, &[]);
+    // the first rung alone: its aisle in the mouth
+    let entry = core.allocator.registry.get(MACHINERY).unwrap();
+    let need = super::parcel_need(entry, LandUse::IndustrialLow).unwrap();
+    let plot = free_land_plot(&core.parcels, key, &need, &mut Default::default()).unwrap();
+    let block = core.parcels.block(plot.block).unwrap().clone();
+    let alone = core.allocator.resolve_parcel_slot_in_form(
+        MACHINERY,
+        &plot,
+        &block,
+        &core.zoning,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+        (Walk::Own, 0),
+    );
+    assert_eq!(alone.err(), Some(ParcelSlotRejection::Site(DrivewayAtJunction)));
+    let (index, _) = place_on_free_land(&mut core, MACHINERY, key, true).unwrap();
+    assert_eq!(
+        core.allocator.buildings[index].plot_choice,
+        Some(PlotChoice::court(PlotForm::new(DriveSide::Right, Walk::Joined, 0)))
+    );
+    let drives = driveways_of(&core, index);
+    assert!(drives.len() == 1 && drives[0].2, "{drives:?}");
+    check_generated_plot(&core, index, "one gate");
+    // the gate in a square T's mouth
+    let at = (-60.0, -1.0, -3.0);
+    let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::IndustrialLow, &[]);
+    assert_eq!(
+        place_on_free_land(&mut core, MACHINERY, key, true).err().as_deref(),
+        Some("Site(DrivewayAtJunction)")
+    );
+}

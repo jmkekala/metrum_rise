@@ -9,7 +9,7 @@
 use super::tests::{HOUSE, HOUSE_LEFT, HOUSE_RIGHT, slope_street};
 use super::{Forced, ParcelSlotRejection, parcel_need};
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::buildings::allocator::{LandKind, LotRect};
+use crate::simulation::buildings::allocator::{LandId, LandKind, LotRect};
 use crate::simulation::parcels::book::tests::block_at;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
@@ -511,4 +511,243 @@ fn every_street_side_of_the_painted_town_has_one_line() {
         sides.len()
     );
     assert!(plots > 0 && !sides.is_empty());
+}
+
+/// `PARCEL-47`'s scene (round P47-B1, the design's smallest cases): on the blank world a street
+/// along x from -150 to 150 m, with a cross street from `(x, 0)` to `(ex, ez)` for each
+/// `(x, ex, ez)` of `stems` (`[T_STEM]` a T whose stem runs to `+z`, across the street from the
+/// land; `CROSSING` a crossing), `assets` alone in the registry (the frozen stock for none), and
+/// the street's `-z` side zoned `land_use` by one stroke 12 m off its centre line from
+/// `x = from` to `x = to` (a stroke ends at its side's end). The world and the key of the free
+/// parcel holding `(at, -17)`.
+pub(crate) fn junction_scene(
+    stems: &[(f32, f32, f32)],
+    (from, to, at): (f32, f32, f32),
+    land_use: LandUse,
+    assets: &[&str],
+) -> (SimCore, u64) {
+    use crate::nodes::sim::core::street_scene::{
+        add_street, blank_world, free_parcel_at, test_pack_entries,
+    };
+    use crate::simulation::parcels::frontage::LineValue;
+    let v = Vector2::new;
+    let mut core = blank_world(|_| {});
+    if assets.is_empty() {
+        super::tests::install_stock(&mut core);
+    } else {
+        core.replace_asset_registry(test_pack_entries(assets, true).unwrap());
+    }
+    add_street(&mut core, &[v(-150.0, 0.0), v(150.0, 0.0)]).unwrap();
+    for &(x, ex, ez) in stems {
+        add_street(&mut core, &[v(x, 0.0), v(ex, ez)]).unwrap();
+    }
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    let mm = |x: f32| [(f64::from(x) * 1000.0).round() as i64, -12_000];
+    let written = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
+    assert!(matches!(written, Some(Ok(_))), "{written:?}");
+    let key = free_parcel_at(&mut core, v(at, -17.0)).expect("a free parcel");
+    (core, key)
+}
+
+/// [`junction_scene`]'s T: a stem from the origin to `+z`, across the street from the land.
+pub(crate) const T_STEM: (f32, f32, f32) = (0.0, 0.0, 150.0);
+/// [`junction_scene`]'s crossing at the origin.
+pub(crate) const CROSSING: [(f32, f32, f32); 2] = [T_STEM, (0.0, 0.0, -150.0)];
+
+/// Each Driveway of the building `index` on its front road, in anchor order: its world x, its
+/// station, and whether its kerb cut lies wholly between the junction mouths (the junction
+/// rule's one measure, `kerb_cut_clear_of_junctions`).
+pub(crate) fn driveways_of(core: &SimCore, index: usize) -> Vec<(f32, f32, bool)> {
+    use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
+    let b = &core.allocator.buildings[index];
+    let site = core.allocator.site_of(index).unwrap();
+    let (bx, bz) =
+        building_local_xz_basis(b.facing_dir, site.asset.manifest.building_frontage_forward());
+    let edge = core.region_graph.edge(b.edge_idx);
+    (site.anchors.iter())
+        .filter(|a| a.anchor_type == crate::assets::AnchorType::Driveway)
+        .map(|a| {
+            let at = Vector2::new(b.center_x, b.center_y) + bx * a.position[0] + bz * a.position[2];
+            let geometry = &edge.physical_geometry;
+            let station = BuildingAllocator::project_point_to_polyline_s(geometry, at);
+            let width = a.width_m.unwrap_or(3.0);
+            let clear =
+                crate::simulation::parking::kerb_cut_clear_of_junctions(edge, station, width);
+            (at.x, station, clear)
+        })
+        .collect()
+}
+
+/// The first rung `parcel_pose` gives `asset` on the plot growth gives it at the free parcel
+/// `key` (`free_land_plot`: the parcel, or the joined plot it starts): a house's drive side or a
+/// row's court end by the plot's hash (21.3 step 2), which `PARCEL-47`'s ladder starts from.
+pub(crate) fn first_rung(
+    core: &SimCore,
+    key: u64,
+    asset: &str,
+) -> crate::simulation::parcels::plot::PlotChoice {
+    use crate::simulation::parcels::rect::RectScratch;
+    let land_use = core.parcels.free_parcel(key).and_then(|f| f.land_use).unwrap();
+    let need = parcel_need(core.allocator.registry.get(asset).unwrap(), land_use).unwrap();
+    let plot = super::growth::free_land_plot(&core.parcels, key, &need, &mut RectScratch::default())
+        .expect("a plot");
+    let block = core.parcels.block(plot.block).unwrap();
+    let land = (plot.key, plot.generation);
+    let plot = super::plot_of(&plot);
+    let graph = &core.region_graph;
+    let pose = super::parcel_pose(&need, &plot, land, block, graph, &mut RectScratch::default());
+    pose.ok().and_then(|pose| pose.choice).expect("a generated plot's first rung")
+}
+
+// The other drive side.
+pub(crate) fn other(side: DriveSide) -> DriveSide {
+    match side {
+        DriveSide::Right => DriveSide::Left,
+        DriveSide::Left => DriveSide::Right,
+    }
+}
+
+// The first rung `free_land_pose` gives the house `asset` on the free parcel `key`: its drive
+// on the hash's side (21.3 step 2), which `PARCEL-47`'s ladder starts from.
+fn hash_form(core: &SimCore, key: u64, asset: &str) -> PlotForm {
+    let (.., choice) = (core.allocator)
+        .free_land_pose(&core.parcels, key, asset, &core.region_graph)
+        .expect("a pose");
+    choice.and_then(|c| c.form()).expect("a house's form")
+}
+
+// The drive side of [`hash_form`].
+fn hash_side(core: &SimCore, key: u64, asset: &str) -> DriveSide {
+    hash_form(core, key, asset).side()
+}
+
+/// `PARCEL-47` test 1 (round P47-B1): a front-door house whose hash puts its drive in the
+/// mouth of a T across its street (station 7.65 of the edge from the junction, the mouth 10 m)
+/// stands on the other drive side, the same house mirrored on the same rectangle (station
+/// 18.35), its places proven; the same parcel on a plain street keeps the hash's side.
+#[test]
+fn a_house_whose_drive_falls_in_a_t_mouth_stands_on_the_other_side() {
+    use crate::nodes::sim::core::street_scene::place_on_free_parcel;
+    let at = (3.0, 23.0, 13.0);
+    let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::ResidentialLow, &[]);
+    let hash = hash_side(&core, key, HOUSE);
+    let index = place_on_free_parcel(&mut core, HOUSE, key).unwrap();
+    let choice = core.allocator.buildings[index].plot_choice.unwrap();
+    let drives = driveways_of(&core, index);
+    eprintln!("P47 T mouth: hash {hash:?}, built {choice:?}, drives {drives:?}");
+    assert_eq!(choice.drive_side(), Some(other(hash)));
+    assert_eq!(drives.len(), 1);
+    assert!((drives[0].1 - 18.35).abs() < 0.01 && drives[0].2, "{drives:?}");
+    assert!(check_generated_plot(&core, index, "T mouth") > 0);
+    // the plain street: no mouth, the hash's side
+    let (mut core, key) = junction_scene(&[], at, LandUse::ResidentialLow, &[]);
+    let hash = hash_side(&core, key, HOUSE);
+    let index = place_on_free_parcel(&mut core, HOUSE, key).unwrap();
+    let choice = core.allocator.buildings[index].plot_choice.unwrap();
+    let drives = driveways_of(&core, index);
+    eprintln!("P47 plain: hash {hash:?}, built {choice:?}, drives {drives:?}");
+    assert_eq!(choice.drive_side(), Some(hash));
+    assert!((drives[0].0 - 7.65).abs() < 0.01 && drives[0].2, "{drives:?}");
+    check_generated_plot(&core, index, "plain");
+}
+
+/// `PARCEL-47` test 2: the corner parcel of a crossing, its frontage 18.0 m (0.3 m over the
+/// house's rectangle) and 18.7 m (the drive 0.35 m further from the mouth: the 1.8 m way in
+/// proven before the rule, the 3 m kerb cut still 0.5 m in the mouth), the hash's drive on the
+/// corner side: both houses flip, the drive away from the corner, every place proven.
+#[test]
+fn a_corner_house_whose_drive_falls_in_the_mouth_flips() {
+    use crate::nodes::sim::core::street_scene::place_on_free_parcel;
+    for (name, at) in [("18.0", (25.0, -30.0, 22.0)), ("18.7", (25.7, -30.0, 22.7))] {
+        let (mut core, key) = junction_scene(&CROSSING, at, LandUse::ResidentialLow, &[]);
+        let hash = hash_side(&core, key, HOUSE);
+        let index = place_on_free_parcel(&mut core, HOUSE, key).unwrap();
+        let b = &core.allocator.buildings[index];
+        let choice = b.plot_choice.unwrap();
+        let drives = driveways_of(&core, index);
+        eprintln!("P47 corner {name}: hash {hash:?}, built {choice:?}, drives {drives:?}");
+        assert_eq!(choice.drive_side(), Some(other(hash)), "{name}");
+        // the drive beyond the house from the corner at x = 0
+        assert!(drives[0].0 > b.center_x && drives[0].2, "{name}: {drives:?}");
+        check_generated_plot(&core, index, name);
+    }
+}
+
+/// `PARCEL-47` test 3: a side-door house has no other side (its way runs down its drive on its
+/// door's side): on a parcel beside a T's mouth the one whose door faces the junction is refused
+/// `Site(DrivewayAtJunction)`, and the hour's scan stands the other house there.
+#[test]
+fn a_side_door_house_whose_drive_falls_in_the_mouth_is_refused() {
+    use crate::nodes::sim::core::street_scene::place_on_free_parcel;
+    let at = (1.0, 25.0, 13.0);
+    let both = [HOUSE_LEFT, HOUSE_RIGHT];
+    let mut refused = Vec::new();
+    for asset in both {
+        let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::ResidentialLow, &both);
+        let placed = place_on_free_parcel(&mut core, asset, key);
+        eprintln!("P47 side door {asset}: {:?}", placed.as_ref().map(|&i| driveways_of(&core, i)));
+        match placed {
+            Ok(index) => {
+                let drives = driveways_of(&core, index);
+                assert!(drives.iter().all(|d| d.2), "{asset}: {drives:?}");
+                check_generated_plot(&core, index, asset);
+            }
+            Err(why) => {
+                assert_eq!(why, "Site(DrivewayAtJunction)", "{asset}");
+                refused.push(asset);
+            }
+        }
+    }
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    // the scan offers the parcel the house that stands, which builds at its minute
+    let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::ResidentialLow, &both);
+    let found = super::growth_tests::scan(&mut core);
+    let offered: Vec<_> = (found.residential.iter())
+        .filter(|c| c.action.parcel_id == LandId::free(key))
+        .map(|c| c.action.clone())
+        .collect();
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert_ne!(offered[0].asset_id, refused[0]);
+    let index = super::growth_tests::execute(&mut core, &offered[0]).unwrap();
+    assert!(driveways_of(&core, index).iter().all(|d| d.2));
+}
+
+/// `PARCEL-47` test 7: the hour's scan and the spawn at its minute take the same step of the
+/// ladder (both through `climb`): on the T-mouth parcel of test 1, the house alone in the
+/// registry, the hash's side tried alone is refused at the junction, the scan offers the house,
+/// and its spawn at its minute builds it with the other side's first rung's byte.
+#[test]
+fn the_scans_candidate_resolves_at_its_minute_on_the_same_side() {
+    let at = (3.0, 23.0, 13.0);
+    let (mut core, key) = junction_scene(&[T_STEM], at, LandUse::ResidentialLow, &[HOUSE]);
+    let hash = hash_form(&core, key, HOUSE);
+    // the hash's side's first rung tried alone (`Forced::only`): in the mouth
+    let plot = core.parcels.free_parcel_to_build(key).unwrap();
+    let block = core.parcels.block(plot.block).unwrap().clone();
+    let force = Forced {
+        side: Some(hash.side()),
+        line: None,
+        only: Some((Walk::Own, hash.step())),
+    };
+    let alone = core.allocator.resolve_parcel_slot_on(
+        HOUSE,
+        &plot,
+        &block,
+        (&core.zoning, &core.region_graph, &core.transit_network.roadbed, &core.heightmap),
+        core.demand.runtime_catalog(),
+        force,
+    );
+    use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::DrivewayAtJunction;
+    assert_eq!(alone.err(), Some(ParcelSlotRejection::Site(DrivewayAtJunction)));
+    let found = super::growth_tests::scan(&mut core);
+    let offered: Vec<_> = (found.residential.iter())
+        .filter(|c| c.action.parcel_id == LandId::free(key))
+        .map(|c| c.action.clone())
+        .collect();
+    assert_eq!(offered.len(), 1, "the scan stands the house: {offered:?}");
+    let index = super::growth_tests::execute(&mut core, &offered[0]).unwrap();
+    let choice = core.allocator.buildings[index].plot_choice.unwrap();
+    assert_eq!(choice.form(), Some(hash.on_side(other(hash.side()))));
+    assert!(driveways_of(&core, index).iter().all(|d| d.2));
 }

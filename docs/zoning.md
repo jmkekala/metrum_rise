@@ -1218,7 +1218,10 @@ road's span between the junction mouths (`kerb_cut_clear_of_junctions`), checked
 (`DrivewayAtJunction`) and in the lot proof with the same words; since `ZONE-23` the rule also
 covers every freight Driveway of any asset ([Freight gates at junctions](#freight-gates-at-junctions-zone-23));
 an ordinary asset's car Driveways do not take it (their kerb cuts at corner lots are `ZONE-17`'s
-and `ZONE-19`'s). A removed side street removes the corner
+and `ZONE-19`'s). Since `PARCEL-47` (round P47-B1) it covers every Driveway of a generated
+plot's site, whose recipe lays the drive: the plot takes the other drive side or a shop's or
+factory's one gate, else the asset is refused on that land (`docs/parcels.md` 21.3 step 2);
+`ZONE-19` keeps an authored asset's car Driveways and the asset editor's check. A removed side street removes the corner
 building at the edit, as a removed front road does (user, 2026-11-26); split, joined and
 dissolved side streets are remapped with the front road through one helper. Save format 132
 (`PRE_CORNER_SAVE_VERSION = 131`) adds the side-road columns of cell-lot parcels and buildings and
