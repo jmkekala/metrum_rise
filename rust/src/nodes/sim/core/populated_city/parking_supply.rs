@@ -189,9 +189,8 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
 #[test]
 fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     use crate::simulation::core::stable_hash64;
-    // The cells' city's recorded digest (`PARCEL-12` round F2): the parcels' city has rejected
-    // anchors, a defect of its own.
-    let core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Cells);
+    // The parcels' city (`PARCEL-47`): its generated plots publish no rejected parking anchor.
+    let core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Parcels);
     let text_hash = |hash: u64, text: &str| {
         text.bytes().fold(stable_hash64(hash ^ text.len() as u64), |h, b| stable_hash64(h ^ u64::from(b)))
     };
@@ -227,7 +226,9 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // `ZONE-27`: each street of a band keeps its rows to the middle, so the city's lots, and their
     // bays, moved; the reasons and the editor's digests held. The stock's LOD0 bounds
     // (`SAVE-19`) moved nothing here (the same digest with and without them).
-    let recorded = [0x1865_a15b_a2f8_6b13, 0x0, 0xbbdb_c881_8bba_e73d];
+    // `PARCEL-47`: the test stands on the parcels' city; the three values of the cells' city
+    // before it, for the record: [0x1865_a15b_a2f8_6b13, 0x0, 0xbbdb_c881_8bba_e73d].
+    let recorded = [0xa390_9daf_7e91_45d9, 0x0, 0xbbdb_c881_8bba_e73d];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 
