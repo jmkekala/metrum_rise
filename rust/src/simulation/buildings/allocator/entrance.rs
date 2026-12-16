@@ -520,6 +520,8 @@ impl BuildingAllocator {
                 self.entrances[missed], full[missed]
             );
         }
+        // The door audit exists with debug assertions only (a release test build has none).
+        #[cfg(debug_assertions)]
         self.check_doors_are_walked(graph);
     }
 
