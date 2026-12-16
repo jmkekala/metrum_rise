@@ -11010,7 +11010,10 @@ again, or ends them when the place is refused.
 *As built (U3, 20.32 "As built: round U3"):* **on open land the tool reads the curb, not blocks.**
 The press's run there is the store's curb side, followed across cell lines and round road ends
 (the F3 and F6 passages above hold for closed blocks only); a ring's run starts half the ring past
-the press's edge. The Block click on open land zones the street side within 60.5 m of the
+the press's edge, and (round PT-B1, `PARCEL-72`) on a ring with road ends (a street standing
+alone) half the ring past the middle of the pressed street side, so the run never starts inside
+that side; on a ring with no road end the half ring from the press's edge stays the rule (a drag
+there runs at most half the ring either way). The Block click on open land zones the street side within 60.5 m of the
 pointer from node to node (F7's rule on that side); in a closed block it is F7's as before.
 
 ### 20.7 Keep empty; parks dropped
@@ -16774,7 +16777,9 @@ entry meeting the place.
 *The Block click on open land* (decision 6). The street side under the pointer from node to node
 (a junction's curb return or a road end), across every cell line on it: hover equals click,
 preview equals commit (the press takes the hover's cut over as F8 built it), one undo step. A
-closed block is as before.
+closed block is as before. Round PT-B1 (`PARCEL-72`): on a street standing alone the piece is the
+street side between its two road ends, read round the ring's start (the walk's first edge, where
+the ring begins, parts nothing), whichever edge was clicked, and never a ring.
 
 *Readers of the store's blocks of large land left for U4* (a search of `nodes/` and `parcels/`
 for `blocks_in_chunk`, `store().block`, `road_blocks` and `BlockLand`; none on a tool path that
@@ -27145,3 +27150,9 @@ Pressed at the pad's centre, where the target is the support to the bit (the old
 After the stroke, by the rules: house 0 is re-seated 0.120 m up at the placement height, 0.247 m under its drive's connection (the walk's eased ramp, 12 % over 4.75 m: 0.4275 m over a road edge at 1.861 m, `BUILD-05`); house 1 keeps 2.684 m and its street comes to it; house 2 has no allowed height (the street falls 1.18 m across its paving against the 0.855 m two caps span) and keeps 3.719 m, 0.314 m over its connection (`TERRAIN-94`); house 3 stands outside the disc. 35 free inner samples at the target; undo and redo to the bit; the parked cars and the kerb rows fresh at every stage.
 The hedge check is not vacuous: a plot's border (21.3 step 8) lays 56 to 62 modules a house, each 0.05 m into the lawn. The lawn's car now stands 1.5 m inside the lot's back line (11 m behind the centre lies behind a plot).
 Cut: `street`'s `cells` flag, `place_yard_on_cell_lot`, the file's `LOT_T`. Left: `place_kind_on_cell_lot` (its caller `resolves_after_a_placement`), `level_yards.rs`'s own `LOT_T`.
+
+**As built: round PT-B1 (2026-12-16).** The zoning tool on a street standing alone, three defects of `PARCEL-72` (code in `paint/run.rs` and `blocks/open_curb.rs`).
+- D1: `round_from` on a ring with road ends starts the run half the ring past the middle of the pressed street side (`OpenSide::piece_round` gives the piece), and turns `breaks` with the edges; a ring with no road end is bit for bit as before (the grid town's outer curb: a hash over its run from every edge, taken before the change).
+- D2: `OpenSide::piece_of` on a ring with road ends gives the piece read round the ring's start, never a ring, so a Block click zones the whole side between its road ends.
+- D3: `Run::stretch` starts at the later edge's start when its low place is the first place of an edge that does not join the edge before it, so a drag pressed at or past a side's end no longer begins at the other side's corner.
+- Tests: `a_ring_with_no_road_end_keeps_its_run_from_every_edge`, `a_lone_streets_run_never_starts_inside_the_pressed_side`, `a_stretch_from_a_road_end_starts_on_its_own_side`, `a_drag_along_one_side_of_a_lone_street_zones_that_side`, `a_piece_of_a_lone_streets_ring_is_the_side_from_any_edge`, `a_block_click_on_a_lone_street_zones_the_side_between_its_road_ends`. Cost: a press and a pointer move stay `O(e)` for the side's edges; no new state.

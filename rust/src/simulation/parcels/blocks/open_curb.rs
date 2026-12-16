@@ -107,9 +107,33 @@ impl OpenSide {
         }
     }
 
-    /// The piece of the side between road ends that holds edge `k`, as a side of its own (a ring
-    /// only when the side is one). `O(e)`.
+    /// On a ring with road ends: the first edge of the piece between road ends that holds edge
+    /// `k` and the first edge of the piece after it, read round the ring's start (which is the
+    /// edge the walk began at, no road end). `O(b)`.
+    pub fn piece_round(&self, k: usize) -> (usize, usize) {
+        let b = &self.breaks;
+        let first = b.iter().rev().find(|&&x| x <= k).or(b.last()).copied().unwrap_or(0);
+        let next = b.iter().find(|&&x| x > k).or(b.first()).copied().unwrap_or(0);
+        (first, next)
+    }
+
+    /// The piece of the side between road ends that holds edge `k`, as a side of its own: on a
+    /// ring with road ends the piece read round the ring's start, never a ring itself; a ring
+    /// with no road end is given whole. `O(e)`.
     pub fn piece_of(&self, k: usize) -> OpenSide {
+        let n = self.edges.len();
+        if self.ring && !self.breaks.is_empty() {
+            let (first, next) = self.piece_round(k);
+            let count = (next + n - first - 1) % n + 1;
+            let at = |j: usize| (first + j) % n;
+            return OpenSide {
+                edges: (0..count).map(|j| self.edges[at(j)]).collect(),
+                streets: (0..count).map(|j| self.streets[at(j)]).collect(),
+                ring: false,
+                breaks: Vec::new(),
+                cells_read: self.cells_read,
+            };
+        }
         let range = (self.pieces().into_iter())
             .find(|r| r.contains(&k))
             .unwrap_or(0..self.edges.len());
