@@ -12,7 +12,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 use crate::simulation::economy::households::applicant_places_and_members;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::ZoneType;
 
 /// A queued parcel's promised capacity and actual operational completion tick.
 #[derive(Clone)]
@@ -57,7 +57,6 @@ impl DemandSystem {
     pub(crate) fn set_queued_construction_with_entrances<'a>(
         &mut self,
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
         parcels: Option<&ParcelBook>,
         now: u64,
         queued: impl IntoIterator<Item = (u64, u64, ZoneType, &'a DemandSpawnAction)>,
@@ -72,7 +71,7 @@ impl DemandSystem {
             next_due = due.saturating_add(1);
             // A lot that went, or free land of the parcel system the book no longer holds
             // (round G2), is skipped as a stale entry; its placement refuses it at its minute.
-            if !free_land_available(action.parcel_id, zoning, parcels) {
+            if !free_land_available(action.parcel_id, parcels) {
                 continue;
             }
             let Some(authored) = allocator
@@ -196,29 +195,6 @@ impl DemandSystem {
             &self.runtime_tuning,
             action,
         )
-    }
-
-    /// Numeric reservation fixtures do not need road geometry; runtime queues always supply doors.
-    /// Entries take their queue positions as spawn ids.
-    #[cfg(test)]
-    pub(crate) fn set_queued_construction<'a>(
-        &mut self,
-        allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
-        now: u64,
-        queued: impl IntoIterator<Item = (u64, ZoneType, &'a DemandSpawnAction)>,
-    ) {
-        self.set_queued_construction_with_entrances(
-            allocator,
-            zoning,
-            None,
-            now,
-            queued
-                .into_iter()
-                .enumerate()
-                .map(|(id, (due, zone, action))| (id as u64, due, zone, action)),
-            |_| None,
-        );
     }
 }
 

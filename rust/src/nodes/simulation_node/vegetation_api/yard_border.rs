@@ -728,15 +728,14 @@ fn beside_a_row(lines: &[BorderLine], plant: &Plant) -> bool {
 // the snap and half a module.
 const JOIN_REACH_M: f64 = (placement::HEDGE_SNAP_M + placement::HEDGE_MODULE_M * 0.5) as f64;
 
-// Whether the building whose yard is `key` still stands: a zoning lot's occupant or a built
-// parcel's building of that build.
+// Whether the building whose yard is `key` still stands: a built parcel's building of that
+// build (no building stands on a zoning lot, `PARCEL-12` round Z2a1).
 pub(super) fn yard_stands(core: &SimCore, key: YardKey) -> bool {
-    let index = match LandId::from_raw(key.0).kind() {
-        LandKind::Zoning(lot) => (core.zoning.parcels.get(lot)).and_then(|p| p.occupied_building()),
-        LandKind::Built(id) => (core.allocator.parcel_buildings.get(&id))
-            .and_then(|&handle| core.allocator.building_handles.resolve(handle)),
-        LandKind::None | LandKind::Free(_) => None,
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return false;
     };
+    let index = (core.allocator.parcel_buildings.get(&id))
+        .and_then(|&handle| core.allocator.building_handles.resolve(handle));
     index.is_some_and(|i| {
         (core.allocator.buildings.get(i)).is_some_and(|b| b.build_generation == key.1)
     })

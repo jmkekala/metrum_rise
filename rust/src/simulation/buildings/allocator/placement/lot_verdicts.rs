@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Every candidate of every free lot with its site verdict (`TOOLS-54`): what the demand spawn
-//! would make of each lot, asked of the same slot resolve and site support solve, for the
-//! `metrum-game` tool's `query lots`. With the parcel book, every free parcel of the painted
-//! blocks too (`PARCEL-08` round G2): each legal asset on the plot its need takes from the land,
-//! with the placement's refusal by name. Nothing in the game calls it.
+//! Every candidate of every free parcel with its site verdict (`TOOLS-54`), for the
+//! `metrum-game` tool's `query lots`: with the parcel book, every free parcel of the painted
+//! blocks (`PARCEL-08` round G2), each legal asset on the plot its need takes from the land, with
+//! the placement's refusal by name; without the book none (the zoning lots' rows went with the
+//! lots, `PARCEL-12` round Z2a1). Nothing in the game calls it.
 //!
 //! [`cause`] says why with numbers (round NP1): each free-land row's plot and the step of the
 //! fit that refused it, read on the same walk, and every joined plot a block holds.
@@ -22,9 +22,9 @@ pub(crate) struct LotVerdict {
     pub(crate) parcel: u64,
     /// The candidate's qualified asset id.
     pub(crate) asset: String,
-    /// `None` when the site's support solve accepts it; else `nofit` (no slot on the lot) or
-    /// the refusal's name (on free land: `noplot` when its need takes no plot from the land,
-    /// else the placement's refusal, `ParcelSlotRejection`).
+    /// `None` when the site's support solve accepts it; else `noplot` when its need takes no
+    /// plot from the land, or the placement's refusal by name (`ParcelSlotRejection`), or the
+    /// recipe's refusal.
     pub(crate) refusal: Option<String>,
     /// The support height the solve chose (metres); 0 without a slot.
     pub(crate) support_m: f32,
@@ -35,9 +35,9 @@ pub(crate) struct LotVerdict {
 }
 
 impl BuildingAllocator {
-    /// Each free lot's candidates in parcel order, each in the profile's selection order, with
-    /// the verdict of its site support alone (no neighbours taken). O(lots x candidates) solves,
-    /// lots in parallel. The tests' reading; the tool reads [`Self::lot_causes`], the same rows.
+    /// Each free parcel's candidates by block and place, each in the profile's selection order,
+    /// with the verdict of its placement. O(F x A) placements for F free parcels. The tests'
+    /// reading; the tool reads [`Self::lot_causes`], the same rows.
     #[cfg(test)]
     pub(crate) fn lot_verdicts(
         &self,
@@ -50,8 +50,8 @@ impl BuildingAllocator {
     }
 
     /// [`Self::lot_verdicts`], with each free-land row's cause (its plot's parcels and, refused,
-    /// the refusing step with its numbers, `cause::LotCause`), in the rows' order: the cell
-    /// lots' rows have none. The verdicts are the same rows; a cause costs its fit numbers
+    /// the refusing step with its numbers, `cause::LotCause`), one for each row, in the rows'
+    /// order. The verdicts are the same rows; a cause costs its fit numbers
     /// (`cause::FitNumbers`) where a fit refused.
     pub(crate) fn lot_causes(
         &self,
@@ -74,26 +74,19 @@ impl BuildingAllocator {
         env: BuildingSiteEnvironment<'_>,
         causes: Option<&mut Vec<LotCause>>,
     ) -> Vec<LotVerdict> {
+        let Some(book) = env.parcels else {
+            return Vec::new();
+        };
         let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
-        let mut verdicts: Vec<LotVerdict> = crate::thread_pools::install(|| {
-            zoning
-                .parcels()
-                .par_iter()
-                .filter(|parcel| parcel.is_available())
-                .flat_map_iter(|parcel| self.parcel_verdicts(parcel, zoning, graph, env, &by_profile))
-                .collect()
-        });
-        if let Some(book) = env.parcels {
-            let rows_of = FreeParcelRows {
-                book,
-                zoning,
-                graph,
-                catalog,
-                env,
-                by_profile: &by_profile,
-            };
-            verdicts.extend(self.free_land_verdicts(&rows_of, causes));
-        }
+        let rows_of = FreeParcelRows {
+            book,
+            zoning,
+            graph,
+            catalog,
+            env,
+            by_profile: &by_profile,
+        };
+        let mut verdicts = self.free_land_verdicts(&rows_of, causes);
         set_lot_refusals(&mut verdicts);
         verdicts
     }
@@ -232,54 +225,6 @@ impl BuildingAllocator {
                 lot_refusal: None,
             });
         }
-    }
-
-    // One free lot's candidates with their verdicts.
-    fn parcel_verdicts(
-        &self,
-        parcel: &ZoningParcel,
-        zoning: &ZoningSystem,
-        graph: &RegionGraph,
-        env: BuildingSiteEnvironment<'_>,
-        by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
-    ) -> Vec<LotVerdict> {
-        let candidates = by_profile
-            .get(&parcel.zone_profile_runtime_id())
-            .map(|c| c.candidates.as_slice())
-            .unwrap_or_default();
-        candidates
-            .iter()
-            .map(|candidate| {
-                let verdict = |refusal: Option<String>, support_m| LotVerdict {
-                    parcel: parcel.id().raw(),
-                    asset: candidate.qualified_id.clone(),
-                    refusal,
-                    support_m,
-                    lot_refusal: None,
-                };
-                let Some(mut resolved) = self.resolve_slot(
-                    &candidate.qualified_id,
-                    &candidate.params,
-                    parcel,
-                    zoning,
-                    graph,
-                ) else {
-                    return verdict(Some("nofit".into()), 0.0);
-                };
-                let refusal = self
-                    .prepare_site_support(
-                        &mut resolved,
-                        &[],
-                        graph,
-                        env.road_surface,
-                        env.terrain,
-                        &mut None,
-                    )
-                    .err()
-                    .map(|e| format!("{e:?}"));
-                verdict(refusal, resolved.support_height_m)
-            })
-            .collect()
     }
 }
 

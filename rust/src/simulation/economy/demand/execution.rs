@@ -529,7 +529,6 @@ impl DemandSystem {
     ) -> Vec<Option<ConstructionPermit>> {
         self.set_queued_construction_with_entrances(
             allocator,
-            zoning,
             parcels,
             now,
             queue.iter().enumerate().map(|(index, &(zone, action))| {
@@ -577,13 +576,11 @@ impl DemandSystem {
     pub(crate) fn project_proof_for_test(
         &self,
         parcel: crate::simulation::buildings::allocator::LandId,
-        zoning: &ZoningSystem,
     ) -> Option<super::supply::ProjectProof> {
         let execution = &self.construction_execution;
         execution.reservations.project_proof_for_test(
             &execution.book,
             parcel,
-            zoning,
             &self.runtime_catalog,
             &self.runtime_tuning,
         )

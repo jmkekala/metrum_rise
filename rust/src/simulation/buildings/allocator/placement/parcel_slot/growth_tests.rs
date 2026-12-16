@@ -244,12 +244,8 @@ fn the_zoning_lookups_give_free_lands_answer() {
         .find(|a| a.asset_id == KIOSK || a.asset_id.contains("commercial"))
         .unwrap();
     // 12: available while the book holds the key, not without the book
-    assert!(free_land_available(
-        house.parcel_id,
-        &core.zoning,
-        Some(&core.parcels)
-    ));
-    assert!(!free_land_available(house.parcel_id, &core.zoning, None));
+    assert!(free_land_available(house.parcel_id, Some(&core.parcels)));
+    assert!(!free_land_available(house.parcel_id, None));
     // 1: a proposed shop's door from its pose and attachment; none without the book
     let lanes = &core.transit_network.lane_system;
     let door = core.allocator.demand_site_entrance(
@@ -334,7 +330,6 @@ fn the_zoning_lookups_give_free_lands_answer() {
         let parcels = book.then_some(&core.parcels);
         core.demand.set_queued_construction_with_entrances(
             &core.allocator,
-            &core.zoning,
             parcels,
             now,
             [(7, now + 5, ZoneType::Residential, &house)],
@@ -348,11 +343,7 @@ fn the_zoning_lookups_give_free_lands_answer() {
     assert!(!queue(&mut core, false));
     // 10: placed; then 11 and 12 find the land gone
     let index = execute(&mut core, &house).unwrap();
-    assert!(!free_land_available(
-        house.parcel_id,
-        &core.zoning,
-        Some(&core.parcels)
-    ));
+    assert!(!free_land_available(house.parcel_id, Some(&core.parcels)));
     assert!(!queue(&mut core, true));
     // 17: the yards of a building on painted land: laid from its rectangle as a lot's (round
     // T3 replaced G2's "nothing laid"), nothing asserted

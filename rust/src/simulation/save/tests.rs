@@ -1724,8 +1724,11 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     );
 }
 
+// `PARCEL-12` round Z2a1, decision D3: a save holding a row of the retired lot store
+// (`zoning_parcels`, `zoning_cells`, `zoning_cell_lots`) is refused at load by the table's name,
+// with no format step; a parcel city's save holds none and loads (the round-trip tests).
 #[test]
-fn load_quarantines_invalid_legacy_saved_parcels() {
+fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
     let config = WorldConfig::new(256.0, 256.0, 10.0, 10.0);
     let time = TimeSystem::new();
     let terrain = TerrainSystem::from_world_config(&config);
@@ -1857,35 +1860,9 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
     let service_policy = CityServicePolicy::default();
     let fiscal_policy = CityFiscalPolicy::default();
     let budget_history = VecDeque::new();
-    let mut pending_demand_spawns = VecDeque::new();
-    pending_demand_spawns.push_back(PendingDemandSpawnAction {
-        id: 0,
-        due_minute: 10,
-        zone_type: ZoneType::Residential,
-        action: DemandSpawnAction {
-            parcel_id: LandId::from_raw(1),
-            asset_id: "test:legacy_overlap_residential".to_owned(),
-        },
-        planned_day_index: 1,
-        planned_minute_of_day: 10,
-        permit: Default::default(),
-        counted: false,
-    });
-    pending_demand_spawns.push_back(PendingDemandSpawnAction {
-        id: 0,
-        due_minute: 20,
-        zone_type: ZoneType::Residential,
-        action: DemandSpawnAction {
-            parcel_id: LandId::from_raw(3),
-            asset_id: "test:legacy_overlap_residential".to_owned(),
-        },
-        planned_day_index: 1,
-        planned_minute_of_day: 20,
-        permit: Default::default(),
-        counted: false,
-    });
+    let pending_demand_spawns = VecDeque::new();
 
-    let path = temp_path("legacy_overlap");
+    let path = temp_path("retired_lot_rows");
     save_to_sqlite(
         &path,
         SaveGameView {
@@ -1923,65 +1900,34 @@ fn load_quarantines_invalid_legacy_saved_parcels() {
     )
     .expect("save");
 
-    {
-        let conn = rusqlite::Connection::open(&path).expect("open saved sqlite");
-        conn.execute(
-            "INSERT INTO network_nodes(node_id, x, y, z, node_type) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![2_i64, 0.0_f32, 0.0_f32, -80.0_f32, 0_i64],
-        )
-        .expect("insert crossing start node");
-        conn.execute(
-            "INSERT INTO network_nodes(node_id, x, y, z, node_type) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![3_i64, 0.0_f32, 0.0_f32, 80.0_f32, 0_i64],
-        )
-        .expect("insert crossing end node");
-        conn.execute(
-            "INSERT INTO network_edges(edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, sidewalks)
-             SELECT 1, 2, 3, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, 160.0, 160.0, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, sidewalks FROM network_edges WHERE edge_id = 0",
-            [],
-        )
-        .expect("insert crossing edge");
-        for physical in [0_i64, 1_i64] {
-            conn.execute(
-                "INSERT INTO network_edge_geometry(edge_id, point_index, x, y, z, physical) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![1_i64, 0_i64, 0.0_f32, 0.0_f32, -80.0_f32, physical],
-            )
-            .expect("insert crossing geometry start");
-            conn.execute(
-                "INSERT INTO network_edge_geometry(edge_id, point_index, x, y, z, physical) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![1_i64, 1_i64, 0.0_f32, 0.0_f32, 80.0_f32, physical],
-            )
-            .expect("insert crossing geometry end");
-        }
-        conn.execute(
-            "INSERT INTO zoning_parcels(parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id)
-             SELECT 2, edge_id, side, 0.65, frontage_m, depth_m, profile_runtime_id FROM zoning_parcels WHERE parcel_id = 1",
-            [],
-        )
-        .expect("insert overlapping neighboring parcel");
-        conn.execute(
-            "INSERT INTO zoning_parcels(parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id)
-             SELECT 3, edge_id, side, 0.80, frontage_m, depth_m, profile_runtime_id FROM zoning_parcels WHERE parcel_id = 1",
-            [],
-        )
-        .expect("insert second overlapping neighboring parcel");
-        for (parcel_id, frontage_t) in [(4_i64, 0.01_f32), (5, 0.99)] {
-            conn.execute(
-                "INSERT INTO zoning_parcels(parcel_id, edge_id, side, frontage_t, frontage_m, depth_m, profile_runtime_id)
-                 SELECT ?1, edge_id, side, ?2, frontage_m, depth_m, profile_runtime_id FROM zoning_parcels WHERE parcel_id = 1",
-                rusqlite::params![parcel_id, frontage_t],
-            )
-            .expect("insert parcel extending past road endpoint");
-        }
+    // The rectangle parcel is saved in `zoning_parcels`: the load refuses it by that table's
+    // name, then each other retired table holding one row alone.
+    let refusal = |path: &std::path::Path| match load_from_sqlite(path, &allocator.registry) {
+        Ok(_) => panic!("a save holding a retired lot row loaded"),
+        Err(err) => err.to_string(),
+    };
+    let conn = rusqlite::Connection::open(&path).expect("open saved sqlite");
+    let held: i64 = conn
+        .query_row("SELECT COUNT(*) FROM zoning_parcels", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(held, 1);
+    let expected = |table: &str| {
+        format!("the save holds rows in {table}, the retired zoning lot store, and would not load")
+    };
+    assert!(refusal(&path).contains(&expected("zoning_parcels")), "{}", refusal(&path));
+    for (table, row) in [
+        ("zoning_cells", "INSERT INTO zoning_cells VALUES (0, 0, 0, 1)"),
+        ("zoning_cell_lots", "INSERT INTO zoning_cell_lots VALUES (1, '{}')"),
+    ] {
+        conn.execute_batch(&format!(
+            "DELETE FROM zoning_parcels; DELETE FROM zoning_cells; DELETE FROM zoning_cell_lots; {row};"
+        ))
+        .unwrap();
+        let why = refusal(&path);
+        assert!(why.contains(&expected(table)), "{why}");
     }
-
-    let loaded = load_from_sqlite(&path, &allocator.registry).expect("load legacy overlap");
+    drop(conn);
     fs::remove_file(&path).ok();
-
-    assert_eq!(loaded.zoning.parcels().len(), 1);
-    assert_eq!(loaded.zoning.parcels()[0].id().raw(), 2);
-    assert!(loaded.allocator.buildings.is_empty());
-    assert!(loaded.pending_demand_spawns.is_empty());
 }
 
 #[test]

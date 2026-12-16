@@ -2,44 +2,37 @@
 
 //! Exact incremental maintenance of prepared site rows owned by live buildings or parcels.
 //!
-//! Rows sort by owner, then key. Building owners are building indices; parcel owners are
-//! the live building count plus the parcel storage index, then the free parcels of the parcel
-//! system after the zoning lots, by their slots (`supply/parcel_owners.rs`, round G2): a
-//! slot's rows depend only on its free parcel, its land use and its plot in the book, and are
-//! regenerated when the slot's log names it. A building row depends only on
-//! its building and that building's parcel; a parcel row only on its parcel and, where an
-//! asset's plot is smaller than the lot (`ZONE-21`), the paint and claims of the cells beside
-//! its front row, which change only with the zoning overlay revision. Registry,
-//! zoning-overlay, parcel-layout and network changes rebuild every row.
+//! Rows sort by owner, then key. Building owners are building indices; parcel owners are the
+//! live building count plus the free parcels' slots of the parcel system
+//! (`supply/parcel_owners.rs`, round G2): a slot's rows depend only on its free parcel, its land
+//! use and its plot in the book, and are regenerated when the slot's log names it. A building
+//! row depends only on its building and that building's land. Registry and network changes
+//! rebuild every row. The zoning lots' owners and revisions went with the lots (`PARCEL-12`
+//! round Z2a1).
 
 use super::parcel_owners::ParcelOwners;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::TransitNetwork;
-use crate::simulation::zoning::ZoningSystem;
 
 // Key fields that rebuild every row when changed.
-pub(super) const FULL_FIELDS: usize = 5;
-const BUILDINGS: usize = 5;
-const OCCUPANCY: usize = 6;
-const BASE: usize = 7;
-const PARCEL_OWNERS: usize = 8;
+pub(super) const FULL_FIELDS: usize = 3;
+const BUILDINGS: usize = 3;
+// The live building count: the first parcel owner.
+pub(super) const BASE: usize = 4;
+const PARCEL_OWNERS: usize = 5;
 
 /// Revision of all prepared site rows; stored by each table across live forks. `owners` is the
 /// revision of the free parcels' slots (`ParcelOwners::revision`).
 pub(super) fn site_rows_key(
     allocator: &BuildingAllocator,
-    zoning: &ZoningSystem,
     network: &TransitNetwork,
     owners: u64,
-) -> [u64; 9] {
+) -> [u64; 6] {
     [
-        zoning.overlay_revision(),
-        zoning.parcel_layout_revision(),
         allocator.registry.revision(),
         u64::from(network.cch_graph.build_generation),
         network.lane_system.revision(),
         allocator.building_ref_revision(),
-        zoning.overlay_occupancy_revision(),
         allocator.buildings.len() as u64,
         owners,
     ]
@@ -59,9 +52,8 @@ impl SiteRowChanges {
     pub(super) fn collect(
         &mut self,
         previous: Option<&[u64]>,
-        current: &[u64; 9],
+        current: &[u64; 6],
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
         owners: &ParcelOwners,
     ) -> bool {
         let Some(previous) = previous.filter(|previous| previous.len() == current.len()) else {
@@ -71,19 +63,14 @@ impl SiteRowChanges {
             return false;
         }
         self.old_base = previous[BASE] as usize;
-        if !allocator.building_changes_since(previous[BUILDINGS], &mut self.buildings)
-            || !zoning.occupancy_changes_since(previous[OCCUPANCY], &mut self.parcels)
-        {
+        if !allocator.building_changes_since(previous[BUILDINGS], &mut self.buildings) {
             return false;
         }
-        // The free parcels' slots follow the zoning lots (round G2).
-        let lots = zoning.parcels().len();
-        let mut slots = Vec::new();
-        if !owners.changes_since(previous[PARCEL_OWNERS], &mut slots) {
+        // The free parcels' slots (round G2).
+        self.parcels.clear();
+        if !owners.changes_since(previous[PARCEL_OWNERS], &mut self.parcels) {
             return false;
         }
-        self.parcels.retain(|&parcel| parcel < lots);
-        self.parcels.extend(slots.into_iter().map(|slot| lots + slot));
         // Every appended building must name its own row; otherwise the log is incomplete.
         let new_base = current[BASE] as usize;
         (self.old_base..new_base).all(|owner| self.buildings.binary_search(&owner).is_ok())

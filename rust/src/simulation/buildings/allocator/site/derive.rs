@@ -13,7 +13,6 @@ use crate::simulation::buildings::allocator::entrance::{
 use crate::simulation::buildings::allocator::geometry::front_gap_at;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
-use crate::simulation::zoning::ParcelGeometry;
 use godot::prelude::Vector2;
 use rayon::prelude::*;
 
@@ -628,20 +627,6 @@ fn default_support_footprint_local(lot: LotRect) -> Vec<Vector2> {
     let inset = lot_support_inset_m(lot_half_width, lot_half_depth);
     let corners = lot.inset(inset).corners();
     corners.map(|[x, z]| Vector2::new(x, z)).to_vec()
-}
-
-/// Uses the selected parcel interior as a level pad, reserving the shared lot-edge grading strip.
-/// Its dimensions and orientation depend only on parcel geometry, never on installed assets.
-pub(crate) fn zoning_support_footprint(geometry: &ParcelGeometry) -> [Vector2; 4] {
-    let inset = lot_support_inset_m(geometry.frontage_m * 0.5, geometry.depth_m * 0.5);
-    let along = geometry.tangent * inset;
-    let inward = geometry.normal * inset;
-    [
-        geometry.corners[0] + along + inward,
-        geometry.corners[1] - along + inward,
-        geometry.corners[2] - along - inward,
-        geometry.corners[3] + along - inward,
-    ]
 }
 
 pub(super) fn lot_support_inset_m(lot_half_width: f32, lot_half_depth: f32) -> f32 {

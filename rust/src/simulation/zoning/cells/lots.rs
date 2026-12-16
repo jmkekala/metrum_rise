@@ -3,7 +3,6 @@
 //! Rectangular cell coverage owned by a derived building lot, independently of its road access.
 
 use super::{CELL_DEPTH, CellKey, CellMaps, CellStore, GridFrame};
-use crate::assets::CornerSide;
 use crate::simulation::zoning::ParcelGeometry;
 use glam::DVec2;
 use godot::prelude::Vector2;
@@ -32,131 +31,6 @@ pub(crate) struct CellLot {
 }
 
 impl CellLot {
-    /// Places a lot behind its lowest-coordinate frontage cell without shifting the frontage.
-    pub(crate) fn from_frontage(
-        first: CellKey,
-        width: u16,
-        depth: u8,
-        frontage: CellFrontage,
-    ) -> Option<Self> {
-        let mut origin = first;
-        let offset = i32::from(depth).checked_sub(1)?;
-        match frontage {
-            CellFrontage::MaxX => origin.x = origin.x.checked_sub(offset)?,
-            CellFrontage::MaxY => origin.y = origin.y.checked_sub(offset)?,
-            _ => {}
-        }
-        Self::new(origin, width, depth, frontage)
-    }
-
-    /// Visits the road-facing row in increasing canonical lattice coordinates.
-    pub(crate) fn frontage_cells(self) -> impl Iterator<Item = CellKey> + Clone {
-        (0..i32::from(self.width)).map(move |offset| {
-            let mut key = self.origin;
-            match self.frontage {
-                CellFrontage::MinY => key.x += offset,
-                CellFrontage::MaxY => {
-                    key.x += offset;
-                    key.y += i32::from(self.depth) - 1;
-                }
-                CellFrontage::MinX => key.y += offset,
-                CellFrontage::MaxX => {
-                    key.y += offset;
-                    key.x += i32::from(self.depth) - 1;
-                }
-            }
-            key
-        })
-    }
-
-    /// The two cells just past the ends of the road-facing row, on the same row: the lower end's
-    /// first (`ZONE-20`).
-    pub(crate) fn frontage_neighbours(self) -> [CellKey; 2] {
-        let first = self.frontage_cells().next().unwrap_or(self.origin);
-        let last = self.frontage_cells().last().unwrap_or(self.origin);
-        match self.frontage {
-            CellFrontage::MinY | CellFrontage::MaxY => [
-                CellKey {
-                    x: first.x - 1,
-                    ..first
-                },
-                CellKey {
-                    x: last.x + 1,
-                    ..last
-                },
-            ],
-            CellFrontage::MinX | CellFrontage::MaxX => [
-                CellKey {
-                    y: first.y - 1,
-                    ..first
-                },
-                CellKey {
-                    y: last.y + 1,
-                    ..last
-                },
-            ],
-        }
-    }
-
-    /// The boundary of the lot's right or left side, seen from its front road facing the lot
-    /// (`ZONE-15`; right is the asset's +X for a +Z frontage), and that side column's cells in
-    /// increasing canonical lattice coordinates.
-    pub(crate) fn side_cells(
-        self,
-        hand: CornerSide,
-    ) -> (CellFrontage, impl Iterator<Item = CellKey> + Clone) {
-        // The building faces its road (`-normal`) and its +X is `-tangent`, so the right side is
-        // the lot's boundary toward its frontage tangent's start.
-        let boundary = match (self.frontage, hand) {
-            (CellFrontage::MinY, CornerSide::Right) | (CellFrontage::MaxY, CornerSide::Left) => {
-                CellFrontage::MinX
-            }
-            (CellFrontage::MaxX, CornerSide::Right) | (CellFrontage::MinX, CornerSide::Left) => {
-                CellFrontage::MinY
-            }
-            (CellFrontage::MaxY, CornerSide::Right) | (CellFrontage::MinY, CornerSide::Left) => {
-                CellFrontage::MaxX
-            }
-            (CellFrontage::MinX, CornerSide::Right) | (CellFrontage::MaxX, CornerSide::Left) => {
-                CellFrontage::MaxY
-            }
-        };
-        let (nx, ny) = self.extent();
-        let origin = self.origin;
-        let (along_x, fixed, count) = match boundary {
-            CellFrontage::MinX => (false, origin.x, ny),
-            CellFrontage::MaxX => (false, origin.x + nx - 1, ny),
-            CellFrontage::MinY => (true, origin.y, nx),
-            CellFrontage::MaxY => (true, origin.y + ny - 1, nx),
-        };
-        let cells = (0..count).map(move |offset| {
-            if along_x {
-                CellKey {
-                    grid: origin.grid,
-                    x: origin.x + offset,
-                    y: fixed,
-                }
-            } else {
-                CellKey {
-                    grid: origin.grid,
-                    x: fixed,
-                    y: origin.y + offset,
-                }
-            }
-        });
-        (boundary, cells)
-    }
-
-    /// Number of cells along the front road.
-    pub(crate) fn width(self) -> u16 {
-        self.width
-    }
-
-    /// Number of cells away from the front road.
-    pub(crate) fn depth(self) -> u8 {
-        self.depth
-    }
-
     /// Creates nonempty coverage with at most six depth rows and representable lattice bounds.
     pub(crate) fn new(
         origin: CellKey,
@@ -183,11 +57,6 @@ impl CellLot {
     /// Minimum lattice address of the rectangle, independent of the frontage direction.
     pub(crate) fn origin(self) -> CellKey {
         self.origin
-    }
-
-    /// Canonical boundary on which every frontage cell must retain road access.
-    pub(crate) fn frontage(self) -> CellFrontage {
-        self.frontage
     }
 
     /// Visits exactly the covered cells without allocating a per-lot address vector.

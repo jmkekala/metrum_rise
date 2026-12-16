@@ -136,7 +136,6 @@ pub(super) fn run(
 }
 
 fn summary(core: &SimCore) -> Value {
-    let parcels = core.zoning.parcels();
     let graph = &core.region_graph;
     let junctions = (0..graph.node_count() as u32).filter(|&n| graph.node_adjacency(n).len() >= 3);
     // The city's shape (`TOOLS-57` TP3): buildings by asset, lanes, junctions, usable parking
@@ -148,9 +147,7 @@ fn summary(core: &SimCore) -> Value {
     let docks: usize = (0..core.allocator.buildings.len())
         .map(|b| core.parking.building_dock_rows(core.allocator.building_handles.handle(b).to_bits()).count())
         .sum();
-    json!({"buildings": core.allocator.buildings.len(), "lots": parcels.len(),
-        "free_lots": parcels.iter().filter(|p| p.is_available()).count(),
-        "edges": graph.edge_count(),
+    json!({"buildings": core.allocator.buildings.len(), "edges": graph.edge_count(),
         "world_m": [core.config.width_m, core.config.height_m],
         "day": core.time.day_index, "minute": core.time.minute_of_day, "agents": core.agents.len(),
         "assets": core.allocator.registry.len(),
@@ -225,8 +222,7 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
     let (verdicts, causes) =
         core.allocator.lot_causes(&core.zoning, &core.region_graph, catalog, env);
     let joins = core.allocator.join_verdicts(&core.zoning, &core.region_graph, catalog, env);
-    // the free-land rows follow the cell lots' rows, one cause each (round NP1)
-    let cell_rows = verdicts.len() - causes.len();
+    // one cause for each free-land row, in the rows' order (round NP1)
     let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();
     let ok = verdicts.iter().filter(|v| v.refusal.is_none()).count();
     // a lot no candidate takes, and why: its first candidate's refusal (`docs/parcels.md` 18.3)
@@ -244,7 +240,7 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
             if bits {
                 row["support_bits"] = v.support_m.to_bits().into();
             }
-            if let Some(cause) = i.checked_sub(cell_rows).and_then(|i| causes.get(i)) {
+            if let Some(cause) = causes.get(i) {
                 row["parcels"] = json!(cause.parcels);
                 if !cause.step.is_empty() {
                     let mut why = json!({"step": cause.step, "want_mm": cause.want_mm});
@@ -359,14 +355,9 @@ fn payload_bytes(p: &TilePayload) -> Vec<u8> {
     out
 }
 
-/// The box a save's buildings and lots lie in, grown by 64 m: `[min_x, min_z, max_x, max_z]`.
+/// The box a save's buildings' lots lie in, grown by 64 m: `[min_x, min_z, max_x, max_z]`.
 pub(super) fn town_box(core: &SimCore) -> Option<[f32; 4]> {
-    let points = core
-        .zoning
-        .parcels()
-        .iter()
-        .map(|p| p.center())
-        .chain(core.allocator.building_sites.iter().flat_map(|s| s.lot_footprint_world));
+    let points = (core.allocator.building_sites.iter()).flat_map(|s| s.lot_footprint_world);
     points.fold(None, |b: Option<[f32; 4]>, c| {
         let b = b.unwrap_or([c.x, c.y, c.x, c.y]);
         Some([b[0].min(c.x), b[1].min(c.y), b[2].max(c.x), b[3].max(c.y)])

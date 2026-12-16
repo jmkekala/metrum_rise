@@ -836,7 +836,6 @@ impl SimCore {
         let parcels = (!self.parcels.in_job()).then_some(&self.parcels);
         self.demand.set_queued_construction_with_entrances(
             &self.allocator,
-            &self.zoning,
             parcels,
             now,
             self.pending_demand_spawns.iter().map(|pending| {
@@ -1203,8 +1202,7 @@ impl SimCore {
             .pending_demand_spawns
             .iter()
             .map(|pending| {
-                self.demand
-                    .project_proof_for_test(pending.action.parcel_id, &self.zoning)
+                self.demand.project_proof_for_test(pending.action.parcel_id)
             })
             .collect();
         self.demand.queue_level_changes(
@@ -1522,9 +1520,8 @@ impl SimCore {
     /// storage that holds no census takes a copy of the prepared live books, as an
     /// uninterrupted game's census storage holds the previous published census, so the first
     /// census after loading finishes on warm planning storage and site rows; the live books
-    /// are then lent once more, last, so the first planning slot keeps their pass rows. The free
-    /// lots' site solves and business doors are made too
-    /// ([`Self::warm_loaded_site_feasibility`]).
+    /// are then lent once more, last, so the first planning slot keeps their pass rows. The road surface
+    /// is compiled first ([`Self::warm_loaded_site_feasibility`]).
     pub(crate) fn warm_loaded_planning(&mut self) {
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -1581,37 +1578,14 @@ impl SimCore {
         }
     }
 
-    // Every free lot's site solves and business doors at load (`PERF-38`), as the first setup
-    // and plan of its zone would make them on the empty caches a load leaves. Both caches are
-    // derived and unsaved, so without this the first setup after a load solves every pose of
-    // every free lot (9.4 ms at 30k with 1,678 kiosk lots) and the first commercial plan
-    // derives every door. A pose's cached verdict is the solve's own, kept while what the solve
-    // read holds, and a kept door is the derived one, so warming changes no plan. The road
-    // surface is compiled first, as the setup compiles it: a solve on a stale surface is refused
-    // uncached. O(P × A) pose solves (in parallel) and doors for P free lots and A assets a
-    // lot; load only.
+    // The road surface compiled at load, as the first setup compiles it: a site solve on a
+    // stale surface is refused uncached. The free lots' site solves and business doors it
+    // warmed (`PERF-38`) went with the zoning lots (`PARCEL-12` round Z2a1); free parcels are
+    // solved by the first growth hour, as before.
     fn warm_loaded_site_feasibility(&mut self) {
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);
-        let catalog = self.demand.shared_runtime_catalog();
-        self.allocator.collect_demand_spawn_candidates_by_use(
-            &self.zoning,
-            &self.region_graph,
-            &catalog,
-            &[],
-            crate::simulation::buildings::allocator::BuildingSiteEnvironment {
-                road_surface: &self.transit_network.roadbed,
-                terrain: &self.heightmap,
-                parcels: None,
-            },
-        );
-        self.demand.warm_site_doors(
-            &self.allocator,
-            &self.zoning,
-            &self.transit_network,
-            &self.region_graph,
-        );
     }
 
     // A finished census whose book no planning pass has prepared since the census started is

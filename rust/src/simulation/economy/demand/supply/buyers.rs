@@ -9,17 +9,15 @@ impl SiteSupply<'_> {
     /// Parcel storage supplies the existing O(1) identity lookup. The base stays fixed for
     /// an execution epoch, including successful allocator appends during that epoch.
     pub(super) fn project_owner(&self, parcel: LandId) -> Option<usize> {
-        // Order (risk 2 of `docs/parcels.md` 19.11): a zoning lot's project is numbered by the
-        // lot's storage index; free land of the parcel system by its key's slot after the lots
-        // (`parcel_owners.rs`, round G2). A key with no slot (new since the preparation), a
-        // built parcel or no land stages no owner, as a project whose lot went.
+        // Order (risk 2 of `docs/parcels.md` 19.11): free land of the parcel system is
+        // numbered by its key's slot after the live buildings (`parcel_owners.rs`, round G2).
+        // A key with no slot (new since the preparation), a zoning lot (none exists since
+        // `PARCEL-12` round Z2a1), a built parcel or no land stages no owner, as a project whose
+        // land went.
         match parcel.kind() {
             LandKind::Free(key) => (self.reservations.parcel_owners.slot(key))
-                .map(|slot| self.reservations.free_land_base + slot),
-            LandKind::Zoning(_) => (parcel.zoning())
-                .and_then(|lot| self.zoning.parcels.storage_index(lot))
-                .map(|index| self.reservations.owner_base + index),
-            LandKind::Built(_) | LandKind::None => None,
+                .map(|slot| self.reservations.owner_base + slot),
+            LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => None,
         }
     }
 

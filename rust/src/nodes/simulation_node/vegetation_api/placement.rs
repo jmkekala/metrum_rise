@@ -458,17 +458,11 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                     hedge.and_then(|hedge| preset(HEDGE_LOW_PRESET + hedge.index() as i64))
                 {
                     replan_street_sides(core, key, &mut rows);
-                    // On a curve the hedge between two lots stands on the wedge's centre line.
                     // A built parcel's neighbour stands on a rectangle of its own, placed later or
                     // earlier, so no line is shared in advance: a yard laid beside a standing
                     // one lays nothing where that one's hedge runs within `YARD_SHARE_M` across
-                    // its row, as two lots on a straight street share theirs (`plan_row`).
-                    if let Some(lot) = LandId::from_raw(key.0).zoning() {
-                        yard::fit_rows_to_shared_sides(
-                            &mut rows,
-                            &yard::shared_lot_sides(&core.zoning, lot.raw()),
-                        );
-                    }
+                    // its row, as two lots on a straight street share theirs (`plan_row`), on a
+                    // curve too.
                     let mut laid = Vec::new();
                     // Row by row, so each row sees the ones before it and the corners join.
                     for row in rows {
@@ -566,21 +560,14 @@ fn replan_street_sides(
     key: yard::YardKey,
     rows: &mut Vec<yard::YardHedgeRowWorld>,
 ) {
-    // The building of the yard: a lot's occupant, or a built parcel's building by its handle.
-    // Its street sides are found from its pose and rectangle on either land.
-    let building = match LandId::from_raw(key.0).kind() {
-        LandKind::Zoning(lot) => core
-            .zoning
-            .parcels
-            .get(lot)
-            .and_then(|parcel| parcel.occupied_building()),
-        LandKind::Built(id) => core
-            .allocator
-            .parcel_buildings
-            .get(&id)
-            .and_then(|&handle| core.allocator.building_handles.resolve(handle)),
-        LandKind::None | LandKind::Free(_) => None,
+    // The building of the yard: a built parcel's building by its handle (no building stands on
+    // a zoning lot, `PARCEL-12` round Z2a1). Its street sides are found from its pose and
+    // rectangle.
+    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
+        return;
     };
+    let building = (core.allocator.parcel_buildings.get(&id))
+        .and_then(|&handle| core.allocator.building_handles.resolve(handle));
     let Some(index) = building.filter(|&index| {
         core.allocator
             .buildings

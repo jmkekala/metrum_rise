@@ -285,7 +285,6 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
         if commitment == "queued" {
             demand.set_queued_construction_with_entrances(
                 &allocator,
-                &zoning,
                 Some(&book),
                 0,
                 [(0, 1, ZoneType::Industrial, &actions[0])],
@@ -829,7 +828,6 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if queued {
             demand.set_queued_construction_with_entrances(
                 &allocator,
-                &zoning,
                 Some(&parcels),
                 420,
                 [(0, 421, ZoneType::Commercial, &queued_action)],
@@ -918,7 +916,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         }
         // The queued grocery's owner row, as the epoch numbers free land of the parcel system.
         let buyer = if queued {
-            (reservations.project_owner_for_test(queued_action.parcel_id, &zoning)).unwrap()
+            (reservations.project_owner_for_test(queued_action.parcel_id)).unwrap()
         } else {
             1
         };
@@ -2512,7 +2510,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             supply.accept();
             // The project's owner row, as the epoch numbers free land of the parcel system.
             let owner = (supply.reservations().unwrap())
-                .project_owner_for_test(action.parcel_id, &zoning)
+                .project_owner_for_test(action.parcel_id)
                 .unwrap();
             let operation = supply.reservations().unwrap().operations[owner].unwrap();
             assert_eq!(operation.plan.workers, u32::from(residents) / 20);
@@ -2632,7 +2630,6 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
     let mut demand = DemandSystem::new();
     demand.set_queued_construction_with_entrances(
         &allocator,
-        &zoning,
         Some(&parcels),
         0,
         [(0, 1, ZoneType::Industrial, &action)],
@@ -2899,7 +2896,6 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
     let mut demand = DemandSystem::new();
     demand.set_queued_construction_with_entrances(
         &allocator,
-        &zoning,
         Some(&parcels),
         0,
         [(0, 1, ZoneType::Commercial, &action)],
@@ -4271,7 +4267,7 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
             set_queued_on(
                 &mut demand,
                 &allocator,
-                (&zoning, &book),
+                &book,
                 0,
                 queued
                     .iter()
@@ -4822,180 +4818,6 @@ fn benchmark_demand_site_freight_quotes() {
         eprintln!(
             "demand_site_freight_quotes candidates={count} median_ms={:.3}",
             samples[4]
-        );
-    }
-}
-
-#[test]
-#[ignore = "manual release scaling of active queue snapshots, reservations and warm claims"]
-fn benchmark_active_construction_queue() {
-    use crate::simulation::buildings::allocator::construction_duration_hours;
-    use crate::simulation::zoning::parcels::ParcelGeometry;
-    use std::hint::black_box;
-    use std::time::Instant;
-
-    let graph = graph_with_connected_border();
-    let households = HouseholdSystem::new();
-    let catalog = load_runtime_economy_catalog().unwrap();
-    let tuning = load_runtime_economy_tuning().unwrap();
-    let config = load_builtin_demand_config().unwrap();
-    let profile = catalog.profile_for_id("machinery_factory_basic").unwrap();
-    let duration = construction_duration_hours(ZoneType::Industrial, 1, &tuning);
-    // Vary background size independently of the active queue, then grow both. Geometry,
-    // assets and the synthetic building census are setup, not timed gameplay placement.
-    for (background, pairs) in [
-        (2_048, 512),
-        (16_384, 512),
-        (131_072, 512),
-        (16_384, 4_096),
-        (131_072, 32_768),
-    ] {
-        let mut allocator = BuildingAllocator::new();
-        let home = register_test_asset(&mut allocator, "queue_home", ZoneType::Residential);
-        let factory = register_family_asset_with_economy_profile(
-            &mut allocator,
-            "queue_factory",
-            ZoneType::Industrial,
-            None,
-            1,
-            Some("machinery_factory_basic"),
-        );
-        let capacity = allocator.registry.household_capacity(&home);
-        assert!(capacity >= profile.worker_capacity);
-        let template = building(ZoneType::Residential, 0.0, 0, 0, home.clone());
-        allocator.buildings.resize(background, template);
-        let mut zoning = empty_zoning();
-        let mut queue = Vec::with_capacity(pairs * 2);
-        for index in 0..pairs * 2 {
-            let origin = Vector2::new((index % 256) as f32 * 20.0, (index / 256) as f32 * 20.0);
-            let parcel = zoning.parcels.insert_new(
-                ParcelGeometry {
-                    edge_idx: 0,
-                    side: 1,
-                    frontage_center_t: 0.5,
-                    frontage_m: 10.0,
-                    depth_m: 10.0,
-                    front_center: origin + Vector2::new(5.0, 0.0),
-                    center: origin + Vector2::new(5.0, 5.0),
-                    tangent: Vector2::new(1.0, 0.0),
-                    normal: Vector2::new(0.0, 1.0),
-                    corners: [
-                        origin,
-                        origin + Vector2::new(10.0, 0.0),
-                        origin + Vector2::new(10.0, 10.0),
-                        origin + Vector2::new(0.0, 10.0),
-                    ],
-                    aabb_min: origin,
-                    aabb_max: origin + Vector2::new(10.0, 10.0),
-                    corner_roads: Default::default(),
-                },
-                0,
-            );
-            let (zone, asset) = if index % 2 == 0 {
-                (ZoneType::Residential, &home)
-            } else {
-                (ZoneType::Industrial, &factory)
-            };
-            queue.push((
-                index as u64 + 1,
-                zone,
-                DemandSpawnAction {
-                    parcel_id: LandId::from(parcel),
-                    asset_id: asset.clone(),
-                },
-            ));
-        }
-        let mut demand = DemandSystem::new();
-        let mut samples = [[0.0_f64; 3]; 9];
-        for round in 0..12 {
-            let start = Instant::now();
-            let mut snapshot = DailyDemandSnapshot::from_runtime(
-                black_box(&allocator),
-                &households,
-                &graph,
-                &config,
-                1_000_000.0,
-            );
-            let census_ms = start.elapsed().as_secs_f64() * 1_000.0;
-            for output in &profile.outputs {
-                snapshot.output_absorption.add_demand_units(
-                    output.resource_runtime_id,
-                    profile.net_output_units_per_day(output) * (pairs * 2 + 1) as f32,
-                );
-            }
-            let start = Instant::now();
-            demand.set_queued_construction(
-                &allocator,
-                &zoning,
-                0,
-                queue
-                    .iter()
-                    .map(|(due, zone, action)| (*due, *zone, action)),
-            );
-            snapshot.reserve_queued_construction(&catalog, &demand.queued_construction);
-            demand.workforce_reservations.reset(
-                &allocator,
-                &catalog,
-                &tuning,
-                &snapshot,
-                &demand.queued_construction,
-                demand.next_construction_start_hour,
-                None,
-                |_| true,
-            );
-            demand.workforce_reservations.reserve_existing();
-            let reservations_ms = start.elapsed().as_secs_f64() * 1_000.0;
-            assert_eq!(snapshot.queued_by_use, [pairs as u32, 0, pairs as u32]);
-            assert_eq!(
-                snapshot.under_construction_household_slots,
-                pairs as u32 * capacity
-            );
-            assert_eq!(
-                snapshot.move_in_job_slots, 0,
-                "future jobs cannot fund arrivals"
-            );
-            let supply = demand.workforce_reservations.available(duration);
-            let start = Instant::now();
-            for _ in 0..pairs {
-                assert!(black_box(
-                    demand
-                        .workforce_reservations
-                        .claim(duration, profile.worker_capacity)
-                ));
-                snapshot.output_absorption.reserve_candidate(profile);
-            }
-            let claims_ms = start.elapsed().as_secs_f64() * 1_000.0;
-            for output in &profile.outputs {
-                assert_eq!(
-                    snapshot
-                        .output_absorption
-                        .unmet_units(output.resource_runtime_id),
-                    profile.net_output_units_per_day(output),
-                    "queued and newly selected projects each reserve their customers once"
-                );
-            }
-            // All remaining supply must be finite and usable exactly once after the queued
-            // homes finish. Drain outside timing to verify that warm claims really consume it.
-            // Supply counts arrivals' adults net of their store labor (`DEM-02-C`), not places.
-            let remaining = supply - pairs as u32 * profile.worker_capacity;
-            assert_eq!(demand.workforce_reservations.available(duration), remaining);
-            assert!(demand.workforce_reservations.claim(duration, remaining));
-            assert!(!demand.workforce_reservations.claim(duration, 1));
-            if round >= 3 {
-                samples[round - 3] = [census_ms, reservations_ms, claims_ms];
-            }
-        }
-        let median = |column| {
-            let mut values = samples.map(|sample| sample[column]);
-            values.sort_by(f64::total_cmp);
-            values[4]
-        };
-        eprintln!(
-            "active_queue background={background} queued={} claims={pairs} census_ms={:.3} reservations_ms={:.3} claims_ms={:.3}",
-            pairs * 2,
-            median(0),
-            median(1),
-            median(2)
         );
     }
 }

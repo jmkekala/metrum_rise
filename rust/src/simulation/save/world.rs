@@ -1485,11 +1485,35 @@ fn unpack_spawn_permit(bytes: Option<&[u8]>) -> SaveLoadResult<SpawnPermit> {
     }
 }
 
+// The old lot store's tables a save may no longer hold (`PARCEL-12` round Z2a1, decision D3):
+// nothing in the game makes a rectangle parcel, a zoning cell or a cell lot, and the allocator
+// and demand no longer read one, so a save that holds such a row is refused by the table's name
+// rather than loaded with lots no system answers for. No format step: a parcel city's save
+// holds no such row. One `EXISTS` probe per table: O(1) pages.
+const RETIRED_LOT_TABLES: [&str; 3] = ["zoning_parcels", "zoning_cells", "zoning_cell_lots"];
+
+fn refuse_retired_lot_rows(conn: &Connection) -> SaveLoadResult<()> {
+    for table in RETIRED_LOT_TABLES {
+        let held: bool = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table})"),
+            [],
+            |row| row.get(0),
+        )?;
+        if held {
+            return Err(SaveLoadError::custom(format!(
+                "the save holds rows in {table}, the retired zoning lot store, and would not load"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn load_zoning(
     conn: &Connection,
     config: &WorldConfig,
     graph: &RegionGraph,
 ) -> SaveLoadResult<(ZoningSystem, Vec<u64>)> {
+    refuse_retired_lot_rows(conn)?;
     let mut zoning = ZoningSystem::new(config);
     let mut cell_lots = super::cell_zoning::load(conn, &mut zoning, graph)?;
     let mut quarantined_parcels = Vec::new();
