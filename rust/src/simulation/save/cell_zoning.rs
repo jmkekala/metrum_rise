@@ -4,13 +4,9 @@
 //! The pending dirty lot regions are saved in service order, with the asset sizes the lots were
 //! derived with (`SIM-02-H`).
 
-use super::{
-    SaveLoadError, SaveLoadResult, SnapshotMaps, i64_to_u16, i64_to_u64, u64_to_i64,
-    usize_to_i64,
-};
+use super::{SaveLoadError, SaveLoadResult, i64_to_u16, i64_to_u64, u64_to_i64};
 use crate::simulation::agriculture::{AgricultureSystem, PolygonFootprint};
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::zoning::cells::{CellCurveSource, CellKey, CellLot, GridFrame};
 use crate::simulation::zoning::{ZoneType, ZoningSystem};
