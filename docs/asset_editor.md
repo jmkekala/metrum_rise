@@ -3060,18 +3060,18 @@ Optional fields:
   a lot axis), `width_m`, `length_m` (depth from the mouth), `clear_height_m` (all positive) and
   `through` (default false). The passage opens the part's wall rectangle for each vehicle class
   whose clear height it meets ([freight yards](traffic.md#stage-a1-docks-park-19-as-built))
-- `corner_side`: `right` or `left`, zoned-private only: a corner asset, which grows only on a corner
-  lot of exactly its size with a road on that side ([corner assets](#corner-assets-zone-15)).
-  `[[anchors]] street = "front" | "side"` names the main entrance's street (default front); no other
-  anchor takes it, and `side` needs `corner_side`
+- `corner_side` (`right` or `left`) and `[[anchors]] street` (`front` or `side`): retired keys of
+  the old zoning's corner assets (`PARCEL-12`). Both are still parsed, so an older manifest loads;
+  an anchor's `street` is read by nothing, and an asset that declares `corner_side` is kept out
+  of growth on parcels
 - `service_class`: enum, one of `none`, `police`, `fire`, `healthcare`, `education`, `power`, `water`, `waste`, `transit`, `parks`, `government`; default `none`. Non-`none` service classes are valid only for `placement_mode = "explicit"` in baseline `v1`.
 - `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
 - `[building.extractor]`: optional explicit extraction contract with `resource` and `area_mode = "player_polygon"`.
 - `[building.field]`: optional explicit agricultural field contract with `resource` and `area_mode = "player_polygon"`; the economy profile must be a `field_producer` that outputs the same resource, and its authored daily output is interpreted per 10,000 m2 of committed field area.
 - Field/extractor economy profiles use `worker_capacity_area_m2` for staffing independently of hectare-based output. It defaults to 10,000 m2; the grain farm uses one worker per 100,000 m2. The economy editor exposes this as “Area for Worker Capacity (m²)”.
-- `min_zone_width_cells`: integer, default `lot_width_cells`
-- `min_zone_depth_cells`: integer, default `lot_depth_cells`
+- `min_zone_width_cells`, `min_zone_depth_cells`: retired keys of the old zoning (`PARCEL-12`),
+  still parsed so an older manifest loads and read by nothing
 - `household_capacity`: integer, `>= 0`. Defines the number of distinct household slots (families). Required for residential. Explicit field-producing farms always provide exactly one slot; the editor displays this as a fixed value.
 - `worker_capacity`: integer, `>= 0`, optional for every kind (`TOOLS-38`, checked 2026-11-21). The asset's own number never sets a building's workers in the simulation:
   - A building with an `economy_profile` takes its workers from the profile

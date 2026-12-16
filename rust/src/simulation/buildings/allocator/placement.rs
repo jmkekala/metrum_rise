@@ -1702,14 +1702,10 @@ impl BuildingAllocator {
         placement: &ResolvedPlacement,
         road_surface: &RoadbedSystem,
     ) -> bool {
-        let site = self.placement_site(placement);
-        let [width, depth] = placement_lot(site.as_ref(), placement).size();
-        let lot_m = Vector2::new(width, depth);
         self.any_wall_world(
             &placement.asset_id,
             placement.center_2d,
             placement.facing_dir,
-            lot_m,
             |wall| PolygonFootprint::from_precise_slice(wall).overlaps_exposed_roads(road_surface),
         )
     }

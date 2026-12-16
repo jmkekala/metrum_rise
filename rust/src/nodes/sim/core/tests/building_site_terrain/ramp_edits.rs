@@ -444,10 +444,8 @@ fn yard_items_on_a_ramp_stand_on_it_through_road_changes_and_strokes() {
     check(&mut core, "a stroke's release");
 }
 
-// A 2 x 2 house (20 m lots, local -z its front) declaring its side street on `hand` (or none),
-// its one mesh part imported with `walls`.
-fn walled_house(id: &str, hand: Option<&str>) -> String {
-    let corner = hand.map_or(String::new(), |hand| format!("corner_side = \"{hand}\"\n"));
+// A 2 x 2 house (20 m lots, local -z its front), its one mesh part imported with `walls`.
+fn walled_house(id: &str) -> String {
     format!(
         r#"
 asset_id = "building.residential.{id}"
@@ -463,7 +461,7 @@ frontage_forward = [0, 0, -1]
 level = 1
 household_capacity = 1
 flat_size_m2 = 100.0
-{corner}
+
 [[mesh_parts]]
 name = "walls"
 position = [0, 0, 0]
@@ -785,7 +783,7 @@ fn a_slanted_pad_edge_departs_from_the_ramp_within_the_lattice_bound() {
     {
         let across = Vector2::from_angle((90.0 + angle).to_radians());
         let mut core = street_on(|c| slope(c, across, 51.2), &straight(angle));
-        let asset = register_walled(&mut core, &walled_house("landing", None), walls);
+        let asset = register_walled(&mut core, &walled_house("landing"), walls);
         let mut placed = Vec::new();
         for t in [0.35, 0.65] {
             for side in [1.0, -1.0] {
