@@ -214,10 +214,6 @@ impl ZoningParcel {
         self.aabb_max
     }
 
-    pub(crate) fn set_zone_profile_runtime_id(&mut self, runtime_id: u16) {
-        self.zone_profile_runtime_id = runtime_id;
-    }
-
     pub(crate) fn set_occupied_building(&mut self, building_idx: Option<usize>) {
         self.occupied_building = building_idx;
     }

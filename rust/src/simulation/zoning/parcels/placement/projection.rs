@@ -4,59 +4,7 @@
 
 use super::super::geometry::sample_pos_on_polyline;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::parcels::ParcelPlacementError;
-use godot::prelude::{Vector2, Vector3};
-
-/// Resolves the nearest buildable frontage in the bounded parcel-placement search neighborhood.
-pub(crate) fn project_buildable_road_point_at(
-    graph: &RegionGraph,
-    world_pos: Vector2,
-    frontage_m: f32,
-    depth_m: f32,
-) -> Result<ProjectedRoadPoint, ParcelPlacementError> {
-    let search_radius = depth_m + frontage_m + 48.0;
-    let mut nearby_edges =
-        graph.get_edges_near_point(Vector3::new(world_pos.x, 0.0, world_pos.y), search_radius);
-    nearby_edges.sort_unstable();
-    let mut best: Option<ProjectedRoadPoint> = None;
-
-    for edge_idx in nearby_edges {
-        let edge = graph.edge(edge_idx);
-        if !edge.zones_any_side()
-            || !graph.fronts_ground(edge_idx)
-            || edge.physical_length <= frontage_m
-            || edge.physical_geometry.len() < 2
-        {
-            continue;
-        }
-        let Some(projected) = project_point_to_edge(graph, edge_idx, world_pos) else {
-            continue;
-        };
-        // A lot stands on a side that zones (`ROAD-109`).
-        if !edge.zones_side(projected.side) {
-            continue;
-        }
-        let max_centerline_dist = edge.frontage_half_width_m(projected.side)
-            + edge.sidewalk_widths.on_building_side(projected.side)
-            + depth_m
-            + 8.0;
-        if projected.dist_m > max_centerline_dist {
-            continue;
-        }
-        let better = best
-            .as_ref()
-            .map(|current| projected.dist_m < current.dist_m)
-            .unwrap_or(true);
-        if better {
-            best = Some(projected);
-        }
-    }
-
-    let Some(projected) = best else {
-        return Err(ParcelPlacementError::NoRoadAttachment);
-    };
-    Ok(projected)
-}
+use godot::prelude::Vector2;
 
 /// A cursor projection with a 3D station and XZ frontage side and distance.
 #[derive(Clone, Copy)]

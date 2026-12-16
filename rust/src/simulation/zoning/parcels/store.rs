@@ -271,6 +271,10 @@ impl ParcelStore {
         self.next_id = 1;
     }
 
+    // Test only since round Z1h's landing (`PARCEL-12`): the game makes no rectangle parcel any
+    // more; tests of the store, the demand pass and the allocator still seed one. It goes with
+    // the store (round Z2a).
+    #[cfg(test)]
     pub(crate) fn insert_new(
         &mut self,
         geometry: ParcelGeometry,
@@ -555,20 +559,6 @@ impl ParcelStore {
         ignored_id: ParcelId,
     ) -> bool {
         self.overlaps_existing_unless(geometry, |id| id == ignored_id)
-    }
-
-    pub(crate) fn set_zone_profile_runtime_id(&mut self, id: ParcelId, runtime_id: u16) -> bool {
-        let Some(parcel) = self.get_mut(id) else {
-            return false;
-        };
-        if parcel.zone_profile_runtime_id() == runtime_id {
-            return false;
-        }
-        parcel.set_zone_profile_runtime_id(runtime_id);
-        let bounds = (parcel.aabb_min(), parcel.aabb_max());
-        self.mark_overlay_bounds(bounds.0, bounds.1);
-        self.bump_layout_revision();
-        true
     }
 
     pub(crate) fn set_occupied_building(&mut self, id: ParcelId, building_idx: usize) -> bool {

@@ -23,5 +23,5 @@ pub(crate) use geometry::{
     geometry_inside_world, geometry_overlaps_road,
 };
 pub(crate) use placement::{
-    next_non_overlapping_run_geometry_with, project_default_parcel_at, project_point_to_edge,
+    next_non_overlapping_run_geometry_with, project_point_to_edge,
 };
