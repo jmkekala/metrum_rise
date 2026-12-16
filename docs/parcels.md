@@ -27228,3 +27228,31 @@ the release test binary of the landing tree unless said otherwise, 8 workers on 
 Left for Z1g: the game methods that lost their last caller with the cells' benchmark city and now warn as dead code (7 new library warnings, 16 against 9): the cell paint tool (`preview_cell_selection_internal`, `apply_cell_selection_internal`, `cell_tool_dependencies`, `CellToolPreview`, `CellZoningEdit`, `push_cell_zoning_undo`, `CellSelectionShape`, `select`, `select_fill`, `select_generated`, `fill_cells`, `pick`, `select_road_cells`, `paint_cells`, `cell_external_revision`, `contains`, `convex_contains`, `segment_intersects_cell`) and the cell lots' spawn path (`execute_demand_building_actions`, `execute_demand_spawn_action`).
 
 **As built: round Z1g-cut (2026-12-16).** `PARCEL-12`, compiler-driven. Deleted by file: `nodes/sim/zoning.rs` (`CellToolPreview`, `cell_tool_dependencies`, `preview_cell_selection_internal`, `apply_cell_selection_internal`, `restore_cell_gesture_internal`); `nodes/sim/undo.rs` (`push_cell_zoning_undo`, the `CellsTaken` refusal, the gesture's arm of `undo_in_pool` and of the restore `match`) and `nodes/sim/core/snapshot.rs` (`SimulationRuntimeSnapshot::CellZoningEdit`); `zoning/cells/selection.rs` (`CellSelectionShape`, `CellStore::select`, `select_fill`, `undo_paint`, `fill_cells`), `cells/queries.rs` (`select_generated`), `cells/store.rs` (`pick`), `cells/geometry.rs` (`FrameGeometry::contains`, `convex_contains`, `segment_intersects_cell`); `zoning/system/cell_editing.rs` (`CellZoningEdit`, `LotChange`, `select_road_cells`, `paint_cells`, `restore_cell_gesture`, `reconcile_cell_lot_paint`, `undo_cell_paint`) and `cell_lots/dirty.rs` (`cell_external_revision`, the method); `allocator/lifecycle.rs` (`execute_demand_building_actions`). Tests deleted (2): `test_execute_demand_building_actions_applies_despawn_downgrade_and_upgrade` and the ignored `benchmark_demand_action_lookup` (both called the deleted function); helper `paint_zone_rect` went with its last caller. Left for Z1h: `execute_demand_spawn_action` (its two remaining callers use it as setup: `house_on_lot` in `parcel_road_cases.rs` and the seeded-spawn refusal in `growth_tests.rs`), and the field `ZoningSystem::cell_external_revision`, which is now only written. Checks: library build 1 warning (that function); clippy 10 library and 16 library-test warnings; `cargo nextest run` 4060 run, all passed.
+
+**Landing of rounds PT-B1, P74-B1, Z1f-last and Z1g-cut (2026-12-16): one gate, one digest, one
+timing session.** The four rounds were integrated on one tree; all runs fresh on its release test
+binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 443 s; the digest against the
+  record reads 56 days, 56 the same. The four rounds move no simulated day. The fixture's key
+  moves with its sources (round Z1f-last edits them), so each side timed its own snapshot.
+- **Level F with the K22 row** (`python3 tools/timing_session.py --level F --k22 --control
+  $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`; calibration passed, +0.1 %
+  mean on the 32x row):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.509 / 7.724 / 9.71 ms | 3.526 / 7.686 / 9.471 ms | level |
+| 30k 32x longest unpreempted frame | 10.97 ms | 10.91 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean, first read (control reused from the afternoon's session) | 1.18 ms | 1.207 ms | +2.3 % against a tolerance of 2.0 %: worse |
+| 30k 1x mean / p99 / p99.9 (C B B C, a second session, both sides fresh) | 1.204 / 2.328 / 2.971 ms | 1.189 / 2.312 / 3.017 ms | level (-1.3 % mean) |
+| 30k 1x longest unpreempted frame (C B B C) | 9.31 and 9.37 ms | 9.31 and 8.84 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.62 ms | 8.69 ms | level |
+
+- **The first 1x read.** The control's 1x row was reused from a session two and a half hours
+  earlier and the branch was read once; the fresh control of the second session reads 1.200 and
+  1.208 ms where the reused row reads 1.18 ms, so the 2.3 % was the machine between the two
+  sessions, not the branch. No round here touches a per-frame path: the zoning tool's run and the
+  block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
+  and dead code.
