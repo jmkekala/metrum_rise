@@ -337,52 +337,6 @@ pub(crate) fn zone_station(
     }
 }
 
-/// Places `asset` on a cell lot at the station of [`place_kind_at`] (`kind_lot`'s rectangle,
-/// the scenes before `PARCEL-12` round p12-F3): kept for the tests that compare a cell lot with
-/// a parcel or read the cells' stores, until round Z1 deletes the cells. The building, or the
-/// refusal. `asset` must be registered.
-#[cfg(test)]
-pub(crate) fn place_kind_on_cell_lot(
-    core: &mut SimCore,
-    asset: &str,
-    edge: usize,
-    along_m: f32,
-    side: f32,
-    out_m: Option<f32>,
-) -> Result<usize, String> {
-    use crate::simulation::buildings::allocator::LandId;
-    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
-    use crate::simulation::economy::demand::DemandSpawnAction;
-    let point = kind_point(core, asset, edge, along_m, side, out_m);
-    let placed = if let Some(parcel) = kind_lot(core, asset, point)? {
-        let catalog = load_runtime_economy_catalog().unwrap();
-        core.allocator
-            .execute_demand_spawn_action(
-                &DemandSpawnAction {
-                    parcel_id: LandId::from_raw(parcel),
-                    asset_id: asset.to_owned(),
-                },
-                &mut core.zoning,
-                &core.region_graph,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                &catalog,
-                core.demand.runtime_tuning(),
-            )
-            .map_err(|e| format!("{e:?}"))
-    } else {
-        return place_explicit(core, asset, point);
-    };
-    core.rebuild_building_entrances_internal();
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    if let Ok(idx) = placed {
-        // Built, so its lot has its bays.
-        core.complete_construction_site(idx);
-    }
-    placed
-}
-
 /// The point [`place_kind_at`] places `asset`'s lot by. `asset` must be registered.
 pub(crate) fn kind_point(
     core: &SimCore,
@@ -433,39 +387,6 @@ fn station(core: &SimCore, edge: usize, along_m: f32) -> (Vector2, Vector2) {
     }
     let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge, t);
     (at(t), tangent)
-}
-
-/// A zoned kind's lot of its size and profile at `point`, its raw parcel id; `None` for an
-/// explicit kind, which its tool places. `asset` must be registered. The cells' tests only, until
-/// round Z1.
-#[cfg(test)]
-pub(crate) fn kind_lot(
-    core: &mut SimCore,
-    asset: &str,
-    point: Vector2,
-) -> Result<Option<u64>, String> {
-    let building = core.allocator.registry.get(asset).unwrap().manifest.building.clone().unwrap();
-    let Some(zone) = building.zone_type else {
-        return Ok(None);
-    };
-    let site = Site::of_asset(core.allocator.registry.get(asset).unwrap());
-    let [width, depth] = site.lot(core.config.zone_cell_m).size();
-    use crate::simulation::zoning::profiles::ZoneDensity;
-    let zone = crate::simulation::buildings::allocator::zone_class_to_zone_type(zone);
-    let density = match building.density_key() {
-        Some("medium") => ZoneDensity::Medium,
-        Some("high") => ZoneDensity::High,
-        _ => ZoneDensity::Low,
-    };
-    let profile = core
-        .zoning
-        .profiles
-        .runtime_id_for_zone_density(zone, density)
-        .unwrap();
-    core.zoning
-        .place_or_rezone_parcel_at(point.x, point.y, profile, width, depth, &core.region_graph)
-        .map(|parcel| Some(parcel.raw()))
-        .map_err(|e| format!("lot: {e:?}"))
 }
 
 /// Zones the street side of `edge` holding `point` with `land_use` by one

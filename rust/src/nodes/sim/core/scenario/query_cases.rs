@@ -211,9 +211,8 @@ type Reader = fn(&mut SimCore, DVec2);
 // Each reader outside the simulation's order, asked of a stale index whose rebuild would reorder
 // the vacancy lists (a desertion swap-removed a home out of building order): the zone and
 // vacancy lists, their positions, the admission order and the stale flag stay for the index's
-// next reader, and the site queries are ready. The cell overlay's chunk (the simulation
-// thread's request and its stale chunks), a cell gesture's preview, the parcel outlines' chunk
-// and the zoning tool's hover are asked here; the other readers through `ask_godot_queries`.
+// next reader, and the site queries are ready. The parcel outlines' chunk and the zoning
+// tool's hover are asked here; the other readers through `ask_godot_queries`.
 #[test]
 fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
     let mut town = GrowthScenario::starter_town();
@@ -236,18 +235,8 @@ fn each_godot_reader_leaves_a_stale_index_to_its_next_reader() {
     );
     let at = DVec2::new(-200.0, 60.0);
     core.cell_overlay_visible = true;
-    let readers: [(&str, Reader); 6] = [
+    let readers: [(&str, Reader); 3] = [
         ("Godot's queries", |core, _| ask_godot_queries(core)),
-        ("the overlay's requested chunk", |core, _| {
-            let generation = core.terrain_payload_global_generation;
-            assert!(core.prepare_requested_cell_chunk((0, 0), generation));
-        }),
-        ("the overlay's stale chunks", |core, _| {
-            core.prepare_stale_cell_chunks_internal()
-        }),
-        ("a cell gesture's preview", |core, at| {
-            core.preview_cell_selection_internal(ZONE_BRUSH, &[at, at + DVec2::new(0.0, 40.0)]);
-        }),
         // The parcels' readers (`PARCEL-12` round p12-P1-6), as the bridge asks them: the parcel
         // outlines' chunk and the zoning tool's hover with its status and preview.
         ("the parcel outlines' chunk", |core, _| {

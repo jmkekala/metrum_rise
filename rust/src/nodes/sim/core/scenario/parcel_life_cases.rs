@@ -261,7 +261,7 @@ fn apply(
 /// parking place or dock names either building; the built parcel released and its block's free
 /// parcels cut again, its release count one more.
 #[test]
-fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
+fn every_removal_leaves_nothing_behind_on_a_parcel() {
     for cause in [
         Cause::Demolition,
         Cause::Clearance,

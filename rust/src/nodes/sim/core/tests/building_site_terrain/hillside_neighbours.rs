@@ -14,7 +14,6 @@ use super::hillside_kinds::{CLIMBS, place_kind_at, plane, register_kinds};
 use crate::nodes::sim::core::street_scene::station_width;
 use super::ramps::street_on;
 use super::*;
-use crate::simulation::buildings::allocator::LandId;
 
 // The rule's wall limit, metres, and the tolerance of the measured distance (a 1 cm walk is at
 // most 5 mm long of the true distance, half of it in height).
@@ -275,18 +274,7 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
 
 // The land a block's lots stand on: the free parcels of their stations' strokes (`PARCEL-12`
 // round p12-F3: stations as wide as their strokes, the rear lines the built parcels', street B
-// at twice A's rear line, B's stations at their default point), or cell lots as before (lots of
-// the cell lot's width, B's lot centres half a lot deep before the shared rear line), kept for
-// the tests whose statement does not hold on parcels until a decision.
-// A placement at a station of a street (`place_kind_at`'s arguments): the building or the refusal.
-type PlaceKind = fn(&mut SimCore, &str, usize, f32, f32, Option<f32>) -> Result<usize, String>;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Land {
-    Parcels,
-    CellLots,
-}
-
+// at twice A's rear line, B's stations at their default point).
 // The least and greatest z of building `idx`'s built parcel, metres: its land's rear line in the
 // back-to-back blocks.
 fn parcel_z_range(core: &SimCore, idx: usize) -> (f32, f32) {
@@ -305,9 +293,7 @@ fn parcel_z_range(core: &SimCore, idx: usize) -> (f32, f32) {
 fn built_block(
     asset_name: &str,
     across: f32,
-    land: Land,
 ) -> (SimCore, [usize; 2], Option<(f32, f32)>) {
-    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     let mut core = street(0.0, across);
     // The wide kind is the setback machinery factory since `BUILD-07` removed the shipped design.
     let ids = register_every_kind(&mut core);
@@ -316,34 +302,18 @@ fn built_block(
         .find(|id| id.ends_with(asset_name))
         .unwrap()
         .clone();
-    let (width, depth) = {
-        let b = core.allocator.registry.get(&asset).unwrap().manifest.building.clone().unwrap();
-        let cell = core.config.zone_cell_m;
-        (b.lot_width_cells as f32 * cell, b.lot_depth_cells as f32 * cell)
-    };
-    let (width, place): (f32, PlaceKind) =
-        match land {
-            Land::Parcels => (station_width(&core, &asset), place_kind_at),
-            Land::CellLots => (width, place_kind_on_cell_lot),
-        };
-    // The rear line, least or greatest z, of building `idx`'s land: its built parcel or its lot.
-    let rear_of = |core: &SimCore, idx: usize, greatest: bool| match land {
-        Land::Parcels => {
-            let (lo, hi) = parcel_z_range(core, idx);
-            if greatest { hi } else { lo }
-        }
-        Land::CellLots => {
-            let lot = core.allocator.building_sites[idx].lot_footprint_world;
-            let z = lot.iter().map(|p| p.y);
-            if greatest { z.fold(f32::NEG_INFINITY, f32::max) } else { z.fold(f32::INFINITY, f32::min) }
-        }
+    let width = station_width(&core, &asset);
+    // The rear line, least or greatest z, of building `idx`'s built parcel.
+    let rear_of = |core: &SimCore, idx: usize, greatest: bool| {
+        let (lo, hi) = parcel_z_range(core, idx);
+        if greatest { hi } else { lo }
     };
     let label = format!("block {asset_name} across {:.0} %", across * 100.0);
     // A's lots on its +z side: the street runs along +x, so that is its left hand (side -1).
     let mut built_a = 0;
     let mut rear = f32::NEG_INFINITY;
     for k in [-1.0, 0.0, 1.0] {
-        let placed = place(&mut core, &asset, 0, k * (width + LOT_GAP_M), -1.0, None);
+        let placed = place_kind_at(&mut core, &asset, 0, k * (width + LOT_GAP_M), -1.0, None);
         if let Ok(idx) = placed {
             built_a += 1;
             rear = rear.max(rear_of(&core, idx, true));
@@ -370,13 +340,11 @@ fn built_block(
     // B's -z side: its right hand when it runs along +x.
     let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge_b, 0.5);
     let side_b = if tangent.x > 0.0 { 1.0 } else { -1.0 };
-    // B's lot centres half a lot deep before the shared rear line; a station at its default point
-    let out = (land == Land::CellLots).then_some(z - rear - 0.5 * depth);
     let mut built_b = 0;
     let mut middle = None;
     for k in [-1.0, 0.0, 1.0] {
         let along = k * (width + LOT_GAP_M) * tangent.x.signum();
-        match place(&mut core, &asset, edge_b, along, side_b, out) {
+        match place_kind_at(&mut core, &asset, edge_b, along, side_b, None) {
             Ok(idx) => {
                 built_b += 1;
                 if k == 0.0 {
@@ -498,115 +466,6 @@ fn factories_between_streets_ninety_metres_apart_build_to_five_percent_and_not_f
             );
         }
         eprintln!("PARCEL-12 FR factory block {across}: {placed:?}");
-    }
-}
-
-// The cached verdicts a placement inside a built neighbourhood re-solves (`TERRAIN-83`): a row
-// of `asset`'s lots on both sides of a street climbing `climb`, every third built; the hourly lot
-// scan's candidate collection fills the site cache, the lot beside the first built one is built,
-// and the scan runs again. Returns the legal poses, the solves of the first scan and how many
-// poses the second solved again: only the lots whose neighbour band the new pad moved. (Until
-// `TERRAIN-83` a cached verdict held the sites within 1 m of its lot, so a lot beside a new
-// building whose paving reaches the lot line was solved again on any street.)
-fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
-    use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-    let mut core = street(climb, 0.0);
-    let ids = register_every_kind(&mut core);
-    let asset = ids.iter().find(|id| id.ends_with(asset)).unwrap().clone();
-    let width = {
-        let b = core
-            .allocator
-            .registry
-            .get(&asset)
-            .unwrap()
-            .manifest
-            .building
-            .clone();
-        b.unwrap().lot_width_cells as f32 * core.config.zone_cell_m + LOT_GAP_M
-    };
-    let n = ((260.0 / width) as i32).min(12);
-    let slots: Vec<(f32, f32)> = [1.0, -1.0]
-        .into_iter()
-        .flat_map(|side| (0..n).map(move |k| (side, (k as f32 - 0.5 * (n - 1) as f32) * width)))
-        .collect();
-    let mut free = Vec::new();
-    for (i, &(side, along)) in slots.iter().enumerate() {
-        if i % 3 == 0 {
-            // a cell lot beside the cell lots it is scanned with (until round Z1)
-            crate::nodes::sim::core::street_scene::place_kind_on_cell_lot(
-                &mut core, &asset, 0, along, side, None,
-            )
-            .expect("a built lot");
-        } else {
-            let point = super::hillside_kinds::kind_point(&core, &asset, 0, along, side, None);
-            let parcel = super::hillside_kinds::kind_lot(&mut core, &asset, point).unwrap();
-            free.push(parcel.unwrap());
-        }
-    }
-    let scan = |core: &SimCore| {
-        let c = core.allocator.collect_demand_spawn_candidates_by_use(
-            &core.zoning,
-            &core.region_graph,
-            core.demand.runtime_catalog(),
-            &[],
-            BuildingSiteEnvironment {
-                road_surface: &core.transit_network.roadbed,
-                terrain: &core.heightmap,
-                parcels: None,
-            },
-        );
-        c.residential.len() + c.commercial.len() + c.industrial.len()
-    };
-    let candidates = scan(&core);
-    let solved = core.allocator.site_feasibility_solve_count();
-    assert!(solved > 0, "the first scan solves the lots");
-    // Slot 1, beside the built lot at slot 0 and the free lot at slot 2 (side +1).
-    let catalog = load_runtime_economy_catalog().unwrap();
-    core.allocator
-        .execute_demand_spawn_action(
-            &DemandSpawnAction {
-                parcel_id: LandId::from_raw(free[0]),
-                asset_id: asset.clone(),
-            },
-            &mut core.zoning,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.heightmap,
-            &catalog,
-            core.demand.runtime_tuning(),
-        )
-        .expect("the new building");
-    core.rebuild_building_entrances_internal();
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    // The placement's own solve is not the scan's.
-    let placed = core.allocator.site_feasibility_solve_count();
-    scan(&core);
-    let again = core.allocator.site_feasibility_solve_count() - placed.max(solved);
-    (candidates, solved, again)
-}
-
-// Houses (paving short of the lot lines) to 14 % (their 4 m setback drives' cap since `BUILD-07`),
-// barbers to 12 % and setback machinery factories (pads 2 cm from their side lines) to 4 %,
-// where each builds.
-#[test]
-fn a_placement_re_solves_only_lots_whose_band_moved() {
-    for (asset, steepest) in [
-        ("residential.house_1", 0.14),
-        ("commercial.barber_1", 0.12),
-        ("industrial.machinery_factory_1", 0.04),
-    ] {
-        for climb in CLIMBS.into_iter().filter(|&c| c <= steepest) {
-            let (legal, solved, again) = resolves_after_a_placement(asset, climb);
-            eprintln!(
-                "TERRAIN-83 cache, {asset}, street climbing {:.0} %: {legal} legal poses of \
-                 {solved} solved, {again} solved again after a placement among them",
-                climb * 100.0
-            );
-            if climb == 0.0 {
-                assert_eq!(again, 0, "{asset}: on level ground no band moves");
-            }
-        }
     }
 }
 
@@ -837,7 +696,7 @@ fn hillside_walls_draw_an_exact_edge() {
     // version's block on 3 % misses the bank bar at two points by 0.99 m (`TERRAIN-89`), so the
     // blocks here are the kiosks' and the barbers'.
     for asset in ["commercial.kiosk_1", "commercial.barber_1"] {
-        let (mut core, _, _) = built_block(asset, 0.04, Land::Parcels);
+        let (mut core, _, _) = built_block(asset, 0.04);
         measure(&mut core, &format!("block {asset} 4 %"), &[]);
     }
     for (level, total) in &totals {

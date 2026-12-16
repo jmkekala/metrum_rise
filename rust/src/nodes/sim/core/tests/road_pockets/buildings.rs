@@ -9,10 +9,7 @@
 
 use super::cells::four_way;
 use super::*;
-use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::network::roadbed::RoadProfile;
-use crate::simulation::zoning::cells::CellSelectionShape;
-use glam::DVec2;
 use godot::prelude::Vector2;
 
 const RIGHT: (bool, bool) = (false, true);
@@ -79,7 +76,7 @@ fn curb(edge: &Edge, point: Vector2) -> (f32, f32) {
 // Street stroke through the game's line step (`SimCore::zone_stretch`, 6 m past the curb's
 // sidewalk edge), then fills the zoned free land through growth's own execution
 // (`street_scene::grow_full`, built at once). Returns the buildings grown that front `edge`, in
-// growth order (`PARCEL-12` round p12-P1-5; the cells' body is `grow_on_cells`).
+// growth order (`PARCEL-12` round p12-P1-5).
 pub(in crate::nodes::sim::core::tests) fn grow(
     core: &mut SimCore,
     edge: usize,
@@ -108,76 +105,6 @@ pub(in crate::nodes::sim::core::tests) fn grow(
     (before..core.allocator.buildings.len())
         .filter(|&index| core.allocator.buildings[index].edge_idx == edge)
         .collect()
-}
-
-// Paints the frontage row along `edge`'s curb on the side `sign` (+1 north, +z: the positive
-// lateral side of a road running east) over `xs` (world x; the arms run west or east), prepares
-// the lots and grows a house on each one that fronts that curb. Returns the buildings grown, in
-// growth order. The cells' `grow` before round p12-P1-5, for the tests left on cells.
-pub(in crate::nodes::sim::core::tests) fn grow_on_cells(
-    core: &mut SimCore,
-    edge: usize,
-    sign: f32,
-    xs: [f32; 2],
-) -> Vec<usize> {
-    let road = core.region_graph.edge(edge).clone();
-    let probe = Vector2::new(xs[0], sign * 10.0);
-    let (_, outer) = curb(&road, probe);
-    // The first two rows of cells (a house's lot is two deep), by their centres.
-    let cell_m = core.config.zone_cell_m;
-    let row = f64::from(sign * (outer + cell_m));
-    let path = [
-        DVec2::new(f64::from(xs[0]), row),
-        DVec2::new(f64::from(xs[1]), row),
-    ];
-    // The cell tool's gesture: its preview and commit, which keep off the road's pavement.
-    let brush = CellSelectionShape::Brush {
-        radius_m: f64::from(0.6 * cell_m),
-    };
-    let preview = core.preview_cell_selection_internal(brush, &path);
-    assert!(!preview.selection.cells.is_empty(), "cells beside the curb");
-    assert!(core.apply_cell_selection_internal(&preview, 1));
-    core.prepare_cell_lots_internal();
-    let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
-        &core.zoning,
-        &core.region_graph,
-        core.demand.runtime_catalog(),
-        &[],
-        BuildingSiteEnvironment {
-            road_surface: &core.transit_network.roadbed,
-            terrain: &core.heightmap,
-            parcels: None,
-        },
-    );
-    let mut grown = Vec::new();
-    for candidate in &candidates.residential {
-        let action = &candidate.action;
-        let Some(parcel) = core.zoning.parcel_by_raw_id(action.parcel_id.raw()) else {
-            continue;
-        };
-        let front = parcel.front_center();
-        if parcel.edge_idx() != edge
-            || !parcel.is_available()
-            || front.y * sign <= 0.0
-            || front.x < xs[0]
-            || front.x > xs[1]
-        {
-            continue;
-        }
-        if let Ok(index) = core.allocator.execute_demand_spawn_action(
-            action,
-            &mut core.zoning,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.heightmap,
-            core.demand.runtime_catalog(),
-            core.demand.runtime_tuning(),
-        ) {
-            grown.push(index);
-        }
-    }
-    core.rebuild_building_entrances_internal();
-    grown
 }
 
 // A building's frontage products: what the curb sets (side offset, front gaps, support height)
