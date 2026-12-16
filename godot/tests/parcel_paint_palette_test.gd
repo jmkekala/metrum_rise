@@ -166,6 +166,12 @@ func _drag(points: Array, release := true) -> float:
 	for point in points.slice(1):
 		_move(_screen(point), true)
 		await process_frame
+		# While the sim thread holds the core the tool asks a move again on its next frame
+		# (`paint_tool.gd`, `_move`): the stretch is read once the tool has taken the move.
+		var waited := 0
+		while _tool._move_waiting and waited < 120:
+			await process_frame
+			waited += 1
 		longest = maxf(longest, float(_tool.preview.get("length_m", 0.0)))
 	if release:
 		_button(_screen(points[-1]), false)

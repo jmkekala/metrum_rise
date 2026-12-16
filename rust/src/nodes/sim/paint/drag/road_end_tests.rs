@@ -384,3 +384,127 @@ fn a_drag_along_one_side_of_a_lone_street_zones_that_side() {
         }
     }
 }
+
+// ---- Round PT's follow-up (`PARCEL-72`): a town with no road end is as before round PT-B1 -------
+
+/// Round PT's second guard (`PARCEL-72`): round PT-B1's three changes act only at a road end (a
+/// ring of open land's curb with road ends, a stretch that begins at a cap). The grid town has
+/// none, so every run a Street press takes there, every stretch dragged from it and every Block
+/// click's lines are bit for bit those of the code before round PT-B1, where the hash below was
+/// recorded. Three rings: the outer curb (open land), the south-west block and the middle block
+/// (closed). On each of a ring's four sides the pointer, 2 m off the curb on the street, presses
+/// at 15 places (8, 3 and 1 m before each corner of the land, at it, 1, 4 and 12 m past it, and
+/// at mid-side) and drags from each to the 14 others (so both ways along the side) and to the
+/// middles of the three other sides (round the corners): 180 presses, 3,060 stretches.
+#[test]
+fn a_town_with_no_road_end_keeps_its_runs_stretches_and_block_lines() {
+    let mut core = crate::simulation::parcels::book::tests::grid_city();
+    let world = *core.parcels.world();
+    // FNV-1a over the values
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut eat = |v: i64| hash = (hash ^ v as u64).wrapping_mul(0x0100_0000_01b3);
+    let (mut presses, mut stretches) = (0, 0);
+    // the land's corners on both axes, and whether the land lies inside them (a block) or
+    // outside (the open land round the town)
+    for (lo, hi, block) in [(-155.0, 155.0, false), (-145.0, -55.0, true), (-45.0, 45.0, true)] {
+        let off = if block { 2.0 } else { -2.0 };
+        let mid = (lo + hi) / 2.0;
+        // south, north, west and east side: the pointer at `t` along it
+        let at = |side: usize, t: f64| match side {
+            0 => mm(t, lo - off),
+            1 => mm(t, hi + off),
+            2 => mm(lo - off, t),
+            _ => mm(hi + off, t),
+        };
+        let along = [
+            lo - 8.0, lo - 3.0, lo - 1.0, lo, lo + 1.0, lo + 4.0, lo + 12.0, mid,
+            hi - 12.0, hi - 4.0, hi - 1.0, hi, hi + 1.0, hi + 3.0, hi + 8.0,
+        ];
+        for side in 0..4 {
+            for (i, &t) in along.iter().enumerate() {
+                let press = at(side, t);
+                {
+                    let book = &core.parcels;
+                    match Run::pick(book.store(), &world, press) {
+                        Some(run) => {
+                            assert!(run.ring || run.pieces.iter().all(|p| p.block.is_some()));
+                            eat(i64::from(run.ring));
+                            eat(run.length);
+                            for p in &run.pieces {
+                                [p.block.unwrap_or(0) as i64, p.side as i64, p.from, p.to]
+                                    .into_iter()
+                                    .for_each(&mut eat);
+                            }
+                            for e in &run.edges {
+                                [e.a[0], e.a[1], e.b[0], e.b[1], e.from, e.to].into_iter().for_each(&mut eat);
+                            }
+                        }
+                        None => eat(-1),
+                    }
+                    match BlockPick::at(book.store(), &world, press) {
+                        Some(pick) => {
+                            let fill = pick.fill(book.lines(), SHOPS, press);
+                            [fill.length, i64::from(fill.whole), i64::from(fill.zoned), fill.lines.len() as i64]
+                                .into_iter()
+                                .for_each(&mut eat);
+                            for q in fill.lines.iter().flatten() {
+                                eat(q[0]);
+                                eat(q[1]);
+                            }
+                        }
+                        None => eat(-2),
+                    }
+                }
+                presses += 1;
+                let Some(pressed) = ZoningDrag::press(&mut core, DragControl::Street, SHOPS, press) else {
+                    eat(-3);
+                    continue;
+                };
+                let mut drag = ZoningDrag::default();
+                drag.begin(pressed);
+                let same = (along.iter().enumerate()).filter(|&(j, _)| j != i).map(|(_, &u)| at(side, u));
+                let others = (0..4).filter(|&s| s != side).map(|s| at(s, mid));
+                for to in same.chain(others) {
+                    drag.move_to(to);
+                    stretches += 1;
+                    eat(drag.length());
+                    eat(drag.lines().len() as i64);
+                    for q in drag.lines().iter().flat_map(|(_, l)| l.iter()) {
+                        eat(q[0]);
+                        eat(q[1]);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!((presses, stretches), (180, 3060));
+    assert_eq!(hash, 0xff53_8a88_9ed3_175e, "the town's runs, stretches and block lines");
+}
+
+/// The drag of the Godot palette test (`parcel_paint_palette_test.gd`) on its town (streets
+/// along z = -100, 0 and 100 from x = -120 to 120 and along x = -120, 0 and 120 between them: no
+/// road end): pressed on the street 2 m off the south curb of block SW and moved 20 m a step,
+/// the stretch measures 20, 40 and 60 m from the press's place on the curb.
+#[test]
+fn a_drag_pressed_on_the_street_beside_a_closed_block_measures_from_the_press() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use godot::prelude::Vector2;
+    let mut core = blank_world(|_| {});
+    for z in [-100.0, 0.0, 100.0] {
+        add_street(&mut core, &[Vector2::new(-120.0, z), Vector2::new(120.0, z)]).expect("a street");
+    }
+    for x in [-120.0, 0.0, 120.0] {
+        add_street(&mut core, &[Vector2::new(x, -100.0), Vector2::new(x, 100.0)]).expect("a street");
+    }
+    core.adopt_pending_cell_lots();
+    let pressed = ZoningDrag::press(&mut core, DragControl::Street, SHOPS, mm(-100.0, -97.0))
+        .expect("the press takes the block's south side");
+    let mut drag = ZoningDrag::default();
+    drag.begin(pressed);
+    for (x, length) in [(-80.0, 20_000), (-60.0, 40_000), (-40.0, 60_000)] {
+        drag.move_to(mm(x, -97.0));
+        assert_eq!(drag.length(), length, "the stretch to x = {x}");
+        let line = &drag.lines()[0].1;
+        assert_eq!(line.as_slice(), [mm(-100.0, -95.0), mm(x, -95.0)], "the line to x = {x}");
+    }
+}
