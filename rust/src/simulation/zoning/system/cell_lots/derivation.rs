@@ -169,23 +169,6 @@ impl ZoningSystem {
         self.install_cell_lot_plan(planned.plan);
         planned.report
     }
-
-    /// Derives new disjoint lots around a changed painted area using compatible asset sizes,
-    /// planned and installed at once ([`CellLotPlanner::derive_cell_lots`]); tests' entry.
-    #[cfg(test)]
-    pub(crate) fn derive_cell_lots(
-        &mut self,
-        graph: &RegionGraph,
-        bounds: CellBounds,
-        sizes: &[CellLotSize],
-        blocked: impl Fn(&[DVec2; 4], u16) -> bool + Sync,
-    ) -> CellLotGeneration {
-        let mut planner = self.cell_lot_planner();
-        let report = planner.derive_cell_lots(graph, bounds, sizes, blocked);
-        let plan = planner.finish();
-        self.install_cell_lot_plan(plan);
-        report
-    }
 }
 
 impl DeferredCellLots {
@@ -482,23 +465,6 @@ impl<M: CellMaps> CellLotPlanner<'_, M> {
             .ensure_generated_in_bounds(graph, self.config, bounds, |corners| {
                 super::super::cell_editing::overlaps_parcels(parcels, corners) || blocked(corners)
             })
-    }
-
-    /// Derives new disjoint lots around a changed painted area using compatible asset sizes.
-    /// Existing lots remain fixed. Every free frontage run the area's front cells lie on is cut
-    /// whole, also beyond the area (`ZONE-20`, [`runs`]); its cells beyond the generated ones
-    /// generate without site blockers, as the tests' entries prepare them. Source frontage and
-    /// all coverage are checked before publishing any parcel. Tests' entry; a region plans
-    /// through [`Self::plan_region`].
-    #[cfg(test)]
-    pub(crate) fn derive_cell_lots(
-        &mut self,
-        graph: &RegionGraph,
-        bounds: CellBounds,
-        sizes: &[CellLotSize],
-        blocked: impl Fn(&[DVec2; 4], u16) -> bool + Sync,
-    ) -> CellLotGeneration {
-        self.derive(graph, bounds, sizes, &blocked, &|_| false)
     }
 
     // The one compiled copy of the derivation pipeline per map kind (`CODE-28`): `blocked` is a
