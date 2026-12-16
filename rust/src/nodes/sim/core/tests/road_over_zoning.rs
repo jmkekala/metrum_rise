@@ -54,13 +54,14 @@ fn commit_with_sidewalks(core: &mut SimCore, points: &[Vector3], sidewalk_m: f32
     .rejection_reason
 }
 
-// [`street_with_houses`] with the frozen test pack's houses (`register_frozen_houses`): the
-// Godot tests' fixtures, whose saves the game loads beside that pack (`TOOLS-57` TP2).
-fn street_with_frozen_houses() -> (SimCore, Vec<usize>) {
+// [`street_with_parcel_houses`] with the frozen test pack's houses (`register_frozen_houses`):
+// the Godot tests' fixtures, whose saves the game loads beside that pack (`TOOLS-57` TP2), on
+// built parcels since `PARCEL-12` round DF.
+fn street_with_frozen_parcel_houses() -> (SimCore, Vec<usize>) {
     let (mut core, street) = street_registered(|_| {}, |core| {
         register_frozen_houses(core);
     });
-    let houses = houses_along(&mut core, street);
+    let houses = houses_grown(&mut core, street, grow_on_parcels);
     (core, houses)
 }
 
@@ -123,12 +124,7 @@ fn parcel_land_state(core: &mut SimCore) -> Vec<String> {
     ]
 }
 
-// Houses grown on the south curb of `street` from x -60 to 60, a family of two in each.
-fn houses_along(core: &mut SimCore, street: usize) -> Vec<usize> {
-    houses_grown(core, street, grow)
-}
-
-// [`houses_along`] grown by `grow` (the cells' or the parcels').
+// Houses grown by `grow` on the south curb of `street` from x -60 to 60, a family of two in each.
 fn houses_grown(
     core: &mut SimCore,
     street: usize,

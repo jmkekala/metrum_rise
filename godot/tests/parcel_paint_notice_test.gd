@@ -2,7 +2,8 @@
 
 ## What the paint tool tells the player (`PARCEL-09` part 2, round X1, `docs/parcels.md` 19.27), by
 ## events through the input routing in the game scene, on the parcel town of round R1b's demolition
-## fixture (`<fixture>.parcels.sqlite`, `record_road_demolition_fixture`; houses on built parcels,
+## fixture (`METRUM_ROAD_DEMOLITION_FIXTURE` with its spec in `<fixture>.json`,
+## `record_road_demolition_fixture`, its only save since round DF; houses on built parcels,
 ## painted blocks of six land uses), and on round T3's street town (a street on a flat blank world,
 ## the land north of it painted with houses, the frozen test pack loaded). A refused undo (bar X1-4): a road through the house block takes
 ## the houses on its parcels and Ctrl+Z takes it back with no word; half of it drawn again and a
@@ -38,8 +39,8 @@ func _expect(condition: bool, message: String) -> void:
 func _run() -> void:
 	root.size = Vector2i(1920, 1080)
 	var fixture := OS.get_environment("METRUM_ROAD_DEMOLITION_FIXTURE")
-	_expect(FileAccess.file_exists(fixture + ".parcels.sqlite"), "METRUM_ROAD_DEMOLITION_FIXTURE must name the fixture with its parcel town, got '%s'" % fixture)
-	var spec = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".parcels.json"))
+	_expect(FileAccess.file_exists(fixture), "METRUM_ROAD_DEMOLITION_FIXTURE must name the parcel town, got '%s'" % fixture)
+	var spec = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".json"))
 	_expect(spec is Dictionary and spec.has("parcel_stroke"), "the parcel town's spec must load")
 	if _failures > 0:
 		quit(1)
@@ -79,7 +80,7 @@ func _run() -> void:
 	_finish()
 
 func _load_town() -> void:
-	_expect(_simulation.load_game(_fixture + ".parcels.sqlite"), "the parcel town loads")
+	_expect(_simulation.load_game(_fixture), "the parcel town loads")
 	await _hand_over()
 
 func _hand_over() -> void:
