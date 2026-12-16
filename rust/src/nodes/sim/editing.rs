@@ -1300,7 +1300,9 @@ impl SimCore {
     ) -> Option<f64> {
         let refund =
             self.remove_captured_building_in_place(building_idx, dirty_bounds, field_bounds)?;
-        self.rebuild_building_entrances_internal();
+        // A removal changes no road and no other building's rectangle (`PARCEL-65`, C3): the
+        // lot plan, and the cache only when it was not current (a removal keeps a current one).
+        self.repair_entrances_after_edit(&HashSet::new(), &[]);
         Some(refund)
     }
 
@@ -2344,6 +2346,7 @@ impl SimCore {
         world_x: f32,
         world_z: f32,
     ) -> Result<usize, ExplicitServicePlacementRejection> {
+        let cache_was_current = self.entrance_cache_current();
         let building_idx = self.place_explicit_building(
             ExplicitPlacementKind::Service,
             asset_id,
@@ -2351,7 +2354,7 @@ impl SimCore {
             world_z,
         )?;
         self.register_service_input_capacity(building_idx);
-        self.finish_explicit_placement(building_idx);
+        self.finish_explicit_placement(building_idx, cache_was_current);
         Ok(building_idx)
     }
 
@@ -2373,13 +2376,14 @@ impl SimCore {
         world_x: f32,
         world_z: f32,
     ) -> Result<usize, ExplicitServicePlacementRejection> {
+        let cache_was_current = self.entrance_cache_current();
         let building_idx = self.place_explicit_building(
             ExplicitPlacementKind::Industry,
             asset_id,
             world_x,
             world_z,
         )?;
-        self.finish_explicit_placement(building_idx);
+        self.finish_explicit_placement(building_idx, cache_was_current);
         Ok(building_idx)
     }
 
@@ -2509,8 +2513,9 @@ impl SimCore {
     // An explicit building's tail: its cost, the lot plan (the entrance rebuild's first step,
     // which re-lays the land the take released around the site and hands its paint on,
     // `ZONE-14`: no new cell inherits under the lot, which the site blocks), entrances and site
-    // publication.
-    fn finish_explicit_placement(&mut self, building_idx: usize) {
+    // publication. `cache_was_current`: the entrance cache covered every building before the
+    // placement, which then appends the new building's entrance (`PARCEL-65`, C8).
+    fn finish_explicit_placement(&mut self, building_idx: usize, cache_was_current: bool) {
         if !self.benchmark_mode
             && let Some(building) = self.allocator.buildings.get(building_idx)
         {
@@ -2518,7 +2523,14 @@ impl SimCore {
             self.treasury
                 .deduct_build_cost(lot_cells * SERVICE_BUILD_COST_PER_LOT_CELL);
         }
-        self.rebuild_building_entrances_internal();
+        if cache_was_current {
+            self.allocator.append_entrance_cache_for_building(
+                building_idx,
+                &self.region_graph,
+                &self.transit_network.lane_system,
+            );
+        }
+        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
         self.publish_pending_building_site_changes();
     }
 

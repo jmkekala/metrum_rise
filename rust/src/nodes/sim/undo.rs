@@ -982,7 +982,7 @@ impl SimCore {
         let restored: Vec<_> = (taken.journals.into_iter().rev())
             .map(|journal| {
                 let index = journal.building_idx;
-                self.restore_building_removal_undo(journal);
+                self.restore_building_removal_undo(journal, false);
                 self.allocator.building_handles.handle(index)
             })
             .collect();
@@ -1072,7 +1072,7 @@ impl SimCore {
                     self.reschedule_construction_events();
                 }
                 SimulationRuntimeSnapshot::BuildingRemoval(removal) => {
-                    self.restore_building_removal_undo(*removal);
+                    self.restore_building_removal_undo(*removal, true);
                 }
                 // The graph is restored above; the entrances follow in the local lane
                 // rebuild below, which covers the restored roads.
@@ -1551,7 +1551,10 @@ impl SimCore {
         true
     }
 
-    fn restore_building_removal_undo(&mut self, undo: BuildingRemovalUndo) {
+    // `repairs_entrances`: a building bulldoze's undo (`PARCEL-65`, C10). A road edit's undo
+    // passes false: the road restore's repair that follows has the building in its `fronting`
+    // and rebuilds the stale cache once.
+    fn restore_building_removal_undo(&mut self, undo: BuildingRemovalUndo, repairs_entrances: bool) {
         self.treasury.balance -= undo.treasury_refund;
         let building_idx = undo.building_idx;
         let last_idx = undo.original_building_count - 1;
@@ -1719,8 +1722,10 @@ impl SimCore {
         self.allocator.entrances_dirty = true;
         self.allocator.bump_building_ref_revision();
         self.allocator.entrance_ref_revision = self.allocator.entrance_ref_revision.wrapping_add(1);
-        self.rebuild_building_entrances_internal();
         let handle = self.allocator.building_handles.handle(building_idx);
+        if repairs_entrances {
+            self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
+        }
         self.allocator.parking_site_changes.push(handle);
         // Its paving is back: it and the sites it touches plan their edges again (`RENDER-83`).
         let bounds = undo

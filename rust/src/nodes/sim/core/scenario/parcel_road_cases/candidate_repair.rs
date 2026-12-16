@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The entrance repair on candidates (`PARCEL-65` round P65-B1, `docs/parcels.md` section
-//! 18.2): each road edit over the painted, grown grid town through the game's entry, its undo
+//! 18.2; round P65-B2 for the building callers): each road edit over the painted, grown grid town through the game's entry, its undo
 //! and the edit applied again (the game has no road redo), leaves every building on a built
 //! parcel at its derivation and the entrance cache equal to a rebuild (`assert_attached`)
 //! without a whole attachment pass (`SimCore::rebuild_building_entrances_internal`).
@@ -26,11 +26,9 @@ fn node_near(core: &SimCore, (x, z): (f32, f32)) -> u32 {
 
 // One step: `edit` through the game's entry (true when applied), published as a frame
 // publishes it; after it every attachment and entrance stands at its derivation, and no whole
-// attachment pass ran but one for each building on a built parcel an undo gave back: the
-// restore of a road's take (`restore_building_removal_undo`, `undo.rs`) keeps its whole pass
-// until round P65-B2, which brings these to 0.
+// attachment pass ran (an undo that gives buildings back included, round P65-B2).
 fn step(core: &mut SimCore, name: &str, edit: impl FnOnce(&mut SimCore) -> bool) {
-    let (before, standing) = (passes(core), core.allocator.parcel_buildings.len());
+    let before = passes(core);
     assert!(
         edit(core),
         "{name}: applied: {:?}",
@@ -38,17 +36,7 @@ fn step(core: &mut SimCore, name: &str, edit: impl FnOnce(&mut SimCore) -> bool)
     );
     core.finalize_network_render_products();
     core.adopt_pending_cell_lots();
-    let given_back = core
-        .allocator
-        .parcel_buildings
-        .len()
-        .saturating_sub(standing) as u64;
-    let expected = if name.contains("undo") { given_back } else { 0 };
-    assert_eq!(
-        passes(core) - before,
-        expected,
-        "{name}: no whole attachment pass but the restores' ({given_back} given back)"
-    );
+    assert_eq!(passes(core) - before, 0, "{name}: no whole attachment pass");
     assert_attached(core, name);
 }
 
@@ -266,4 +254,70 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     }
     assert!(index_of(core, lot).is_some(), "the lot's house stands");
     eprintln!("PARCEL_65 table: whole attachment passes {}", passes(core));
+}
+
+// A building on a built parcel of the town, by its index.
+fn a_parcel_house(core: &SimCore) -> usize {
+    (0..core.allocator.buildings.len())
+        .find(|&index| {
+            matches!(
+                core.allocator.buildings[index].parcel_id.kind(),
+                crate::simulation::buildings::allocator::LandKind::Built(_)
+            )
+        })
+        .expect("a house on a built parcel")
+}
+
+// A building bulldoze, undone and applied again, a step each.
+// An undo gives the building back to its dense slot, `index`, with a new handle.
+fn bulldoze_kind(core: &mut SimCore, name: &str, index: usize) {
+    let bulldoze = |core: &mut SimCore| core.bulldoze_building(index);
+    step(core, &format!("{name} bulldozed"), bulldoze);
+    step(core, &format!("{name} bulldoze's undo"), |core| {
+        core.undo_action_internal()
+    });
+    step(core, &format!("{name} bulldozed again"), bulldoze);
+    step(core, &format!("{name} bulldoze's second undo"), |core| {
+        core.undo_action_internal()
+    });
+}
+
+/// The table of `PARCEL-65`'s building callers (C3, C8, C10 at its bulldoze's undo): an
+/// explicit placement (the game has no undo for it), the bulldoze of that building, of a house
+/// on a built parcel and of the zoning lot's house, each with its undo and applied again. After
+/// each, no whole attachment pass, and every building on a built parcel and every entrance
+/// stands at its derivation.
+#[test]
+fn building_edits_repair_entrances_on_candidates_without_a_whole_pass() {
+    let (mut core, lot, _) = town(10);
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    let core = &mut core;
+    let id = crate::nodes::sim::core::tests::parking::register_lot(core);
+
+    // a lot on the town's frontage: the first point the placement takes
+    let mut placed = None;
+    step(core, "explicit placement", |core| {
+        for (x, z) in [
+            (-200.0, -100.0),
+            (-100.0, -230.0),
+            (0.0, -150.0),
+            (-100.0, 40.0),
+            (-230.0, -150.0),
+        ] {
+            if let Ok(index) = core.place_service_building_internal(&id, x, z) {
+                placed = Some(index);
+                return true;
+            }
+        }
+        false
+    });
+    core.publish_pending_building_site_changes();
+    let placed = placed.expect("a placed lot");
+    bulldoze_kind(core, "the placed lot", placed);
+    let house = a_parcel_house(core);
+    bulldoze_kind(core, "a parcel house", house);
+    let lot = index_of(core, lot).expect("the lot's house stands");
+    bulldoze_kind(core, "the zoning lot's house", lot);
+    eprintln!("PARCEL_65 building table: whole attachment passes {}", passes(core));
 }
