@@ -908,63 +908,68 @@ fn zoning_off_in_place_removes_the_roads_parcels_and_buildings() {
     assert!(!core.region_graph.edge(west).no_building_spawn);
 }
 
+// A hand-made built parcel of the parcel book (`PARCEL-10`, as round W2's tests make them), the
+// square of side `size` metres from `x0` to `x1` and `z0` up, with no building: what a road edit
+// takes is judged on the book's built parcels alone.
+pub(super) fn add_built_square(core: &mut SimCore, (x0, x1): (f32, f32), z0: f32, size: f32) -> u64 {
+    use crate::simulation::parcels::book::BuiltRecord;
+    use crate::simulation::parcels::land_use::LandUse;
+    let mm = |m: f32| (f64::from(m) * 1000.0).round() as i64;
+    let (x0, x1) = (x0.min(x1), x0.max(x1));
+    // counter-clockwise from the smallest vertex
+    let polygon = vec![
+        [mm(x0), mm(z0)],
+        [mm(x1), mm(z0)],
+        [mm(x1), mm(z0 + size)],
+        [mm(x0), mm(z0 + size)],
+    ];
+    core.adopt_parcel_book();
+    core.parcels.add_built(BuiltRecord {
+        polygon,
+        land_use: LandUse::ResidentialLow,
+        build_generation: 0,
+    })
+}
+
+// The built parcels Road Properties' verdict says the cross-section `attributes` of `edge` takes.
+fn taken(core: &mut SimCore, edge: usize, attributes: RoadAttributes) -> Vec<u64> {
+    core.preview_edge_cross_section_internal(edge as i32, 1, 1, None, Default::default(), attributes)
+        .expect("the edit is allowed")
+        .take
+        .built
+}
+
 // `ROAD-101` (A.4), `ZONE-10`: adding sidewalks widens the roadbed though not the carriageway: a
-// parcel inside the 1.5 m sidewalk band, clear of the 0.75 m shoulder, is taken by the sidewalk's
-// pieces; removing them is a narrowing and takes nothing.
+// built parcel inside the 1.5 m sidewalk band, clear of the 0.75 m shoulder, is taken by the
+// sidewalk's pieces; removing them is a narrowing and takes nothing.
 #[test]
 fn sidewalks_added_next_to_a_parcel_take_it() {
-    use crate::simulation::zoning::ParcelGeometry;
     let (mut core, _, side, _) = t_junction_with_side(test_core(), 1, 1);
     let shoulders = RoadAttributes::new(50, SidewalkSides::NONE, true);
     assert_eq!(edit(&mut core, side, (1, 1, None), shoulders), "");
+    // The shoulders' pieces published: the edit's replaced pieces are the published ones.
+    core.finalize_network_render_products();
     // A 4 m parcel from 4.6 m east of the side road's centreline: past its 4.25 m shoulder edge,
-    // inside its 5.0 m sidewalk edge. Attached to the side road, as a frontage lot.
+    // inside its 5.0 m sidewalk edge.
     let (x0, z0, size) = (4.6, 58.0, 4.0);
-    let at = |dx: f32, dz: f32| godot::prelude::Vector2::new(x0 + dx, z0 + dz);
-    let profile = core
-        .zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    let parcel = core.zoning.parcels.insert_new(
-        ParcelGeometry {
-            edge_idx: side,
-            side: 1,
-            frontage_center_t: 0.6,
-            frontage_m: size,
-            depth_m: size,
-            front_center: at(0.0, size * 0.5),
-            center: at(size * 0.5, size * 0.5),
-            tangent: godot::prelude::Vector2::new(0.0, 1.0),
-            normal: godot::prelude::Vector2::new(1.0, 0.0),
-            corners: [at(0.0, 0.0), at(0.0, size), at(size, size), at(size, 0.0)],
-            aabb_min: at(0.0, 0.0),
-            aabb_max: at(size, size),
-            corner_roads: Default::default(),
-        },
-        profile,
-    );
+    let parcel = add_built_square(&mut core, (x0, x0 + size), z0, size);
+    assert_eq!(taken(&mut core, side, RoadAttributes::DEFAULT), [parcel], "the sidewalks take it");
     assert_eq!(
         edit(&mut core, side, (1, 1, None), RoadAttributes::DEFAULT),
         ""
     );
-    assert!(core.zoning.parcel_by_raw_id(parcel.raw()).is_none(), "the sidewalks take it");
-    let parcels = core.zoning.parcels.parcels().len();
-    assert_eq!(
-        edit(&mut core, side, (1, 1, None), RoadAttributes::new(70, SidewalkSides::NONE, true)),
-        ""
-    );
-    assert_eq!(core.zoning.parcels.parcels().len(), parcels, "a narrowing takes nothing");
+    let narrowing = RoadAttributes::new(70, SidewalkSides::NONE, true);
+    assert!(taken(&mut core, side, narrowing).is_empty(), "a narrowing takes nothing");
+    assert_eq!(edit(&mut core, side, (1, 1, None), narrowing), "");
 }
 
 // `ROAD-107`, `ZONE-10`: a sidewalk added on a road's shoulder side leaves the roadbed's larger
-// side alone but still widens that side, so its pieces take a parcel inside it, both for the
-// second sidewalk and for moving the one sidewalk over. The land is judged on the pieces, not on
-// the stroke's corridor reached to both sides: a sidewalk added opposite the parcel takes
+// side alone but still widens that side, so its pieces take a built parcel inside it, both for
+// the second sidewalk and for moving the one sidewalk over. The land is judged on the pieces, not
+// on the stroke's corridor reached to both sides: a sidewalk added opposite the parcel takes
 // nothing. Taking the sidewalk off is a narrowing and takes nothing.
 #[test]
 fn a_sidewalk_added_on_the_shoulder_side_takes_the_parcels_beside_it() {
-    use crate::simulation::zoning::ParcelGeometry;
     let (mut core, _, side, _) = t_junction_with_side(test_core(), 1, 1);
     // The side road runs along +z: its right (positive lateral) side is east or west.
     let lanes = &core.transit_network.lane_system;
@@ -977,56 +982,29 @@ fn a_sidewalk_added_on_the_shoulder_side_takes_the_parcels_beside_it() {
     assert_eq!(edit(&mut core, side, (1, 1, None), shoulders), "");
     // A 4 m parcel past the right shoulder edge (4.25 m), inside a right sidewalk's edge (5.0 m).
     let (x0, z0, size) = (right_x * 4.6, 58.0, 4.0);
-    let at = |dx: f32, dz: f32| godot::prelude::Vector2::new(x0 + right_x * dx, z0 + dz);
-    let profile = core
-        .zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    let corners = [at(0.0, 0.0), at(0.0, size), at(size, size), at(size, 0.0)];
-    let (min_x, max_x) = (x0.min(x0 + right_x * size), x0.max(x0 + right_x * size));
-    let insert = |core: &mut SimCore| {
-        core.zoning.parcels.insert_new(
-            ParcelGeometry {
-                edge_idx: side,
-                side: -1,
-                frontage_center_t: 0.6,
-                frontage_m: size,
-                depth_m: size,
-                front_center: at(0.0, size * 0.5),
-                center: at(size * 0.5, size * 0.5),
-                tangent: godot::prelude::Vector2::new(0.0, 1.0),
-                normal: godot::prelude::Vector2::new(right_x, 0.0),
-                corners,
-                aabb_min: godot::prelude::Vector2::new(min_x, z0),
-                aabb_max: godot::prelude::Vector2::new(max_x, z0 + size),
-                corner_roads: Default::default(),
-            },
-            profile,
-        )
-        .raw()
-    };
-    let parcel = insert(&mut core);
+    let parcel = add_built_square(&mut core, (x0, x0 + right_x * size), z0, size);
     let sides = |sides| RoadAttributes::new(50, sides, true);
+    assert!(
+        taken(&mut core, side, sides(SidewalkSides::LEFT)).is_empty(),
+        "the far side takes nothing"
+    );
     assert_eq!(
         edit(&mut core, side, (1, 1, None), sides(SidewalkSides::LEFT)),
         "",
         "a sidewalk opposite the parcel"
     );
-    assert!(core.zoning.parcel_by_raw_id(parcel).is_some(), "the far side takes nothing");
     // From the left sidewalk, whose side is already the larger one, both a second sidewalk and
     // the one moved over widen the parcel's side.
-    let mut parcel = Some(parcel);
     for gained in [SidewalkSides::BOTH, SidewalkSides::RIGHT] {
-        let id = parcel.take().unwrap_or_else(|| insert(&mut core));
+        assert_eq!(taken(&mut core, side, sides(gained)), [parcel], "{gained:?} takes the parcel");
         assert_eq!(edit(&mut core, side, (1, 1, None), sides(gained)), "", "{gained:?}");
-        assert!(core.zoning.parcel_by_raw_id(id).is_none(), "{gained:?} takes the parcel");
         assert!(core.undo_action_internal(), "{gained:?}");
         assert_eq!(
             core.region_graph.edge(side).sidewalk_sides(),
             SidewalkSides::LEFT
         );
     }
+    assert!(taken(&mut core, side, sides(SidewalkSides::NONE)).is_empty(), "a narrowing");
     assert_eq!(edit(&mut core, side, (1, 1, None), sides(SidewalkSides::NONE)), "");
 }
 

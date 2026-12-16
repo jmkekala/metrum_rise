@@ -17,11 +17,7 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::{
-    RoadContact, ZoningSystem,
-    cells::{CellBounds, CellKey, CellMaps, CellStore},
-    footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
-};
+use crate::simulation::zoning::{RoadContact, footprint_newly_covers, road_piece_newly_covers};
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -113,17 +109,13 @@ impl PlottedOverlap {
 /// ([`CoreLand`]), the road tool's published view in the hover preview (round RZ3). The rules
 /// are [`RoadLandTake::of`]'s alone; a source only answers lookups.
 pub(crate) trait RoadLandSource {
-    /// The cell store's maps.
-    type Maps: CellMaps;
-    /// How a building on a taken lot is named: its index in the live core, its stable handle in
+    /// How a building on a taken parcel is named: its index in the live core, its stable handle in
     /// the view, whose indices a swap-remove may have renamed since it was published.
     type Building: Copy + Ord;
     /// Committed field reservations.
     fn fields(&self) -> &FieldClearanceIndex;
     /// Mines' extraction areas.
     fn extraction(&self) -> &FieldClearanceIndex;
-    /// The zoning cells, painted and claimed.
-    fn cells(&self) -> &CellStore<Self::Maps>;
     /// The lowest-index explicit site other than `ignore` (a building index) whose lot bounds
     /// meet `min`..`max` and whose lot passes `test`, as the allocator's
     /// [`crate::simulation::buildings::allocator::BuildingAllocator::first_explicit_site_lot`].
@@ -134,25 +126,6 @@ pub(crate) trait RoadLandSource {
         ignore: Option<usize>,
         test: impl FnMut(&[Vector2; 4]) -> bool,
     ) -> Option<usize>;
-    /// Visits the authored parcels (`ZONE-01`, no cell lot) whose bounds may meet `min`..`max`,
-    /// each at least once, with their raw id and corners; nothing without authored parcels.
-    fn visit_authored_parcels(
-        &self,
-        min: Vector2,
-        max: Vector2,
-        visit: impl FnMut(u64, &[Vector2; 4]),
-    );
-    /// The building standing on the parcel `lot`; `at` is a point inside the parcel.
-    fn occupant(&self, lot: u64, at: DVec2) -> Option<Self::Building>;
-    /// Whether `test` holds for one of the wall rectangles (world XZ corners) of the building
-    /// standing on the parcel `lot`, `at` a point inside it; false without one (`ZONE-16`,
-    /// rule 2).
-    fn occupant_walls_meet(
-        &self,
-        lot: u64,
-        at: DVec2,
-        test: impl FnMut(&[[f64; 2]]) -> bool,
-    ) -> bool;
     /// The asset of the building at `index` (an explicit site's), when the source holds the
     /// buildings: a refusal names it.
     fn building_asset(&self, _index: usize) -> Option<&str> {
@@ -170,12 +143,11 @@ pub(crate) trait RoadLandSource {
 }
 
 /// The live core as a [`RoadLandSource`]: the commit's land, read with the site query index
-/// prepared (else every explicit site is a candidate). It borrows only the three parts of the
+/// prepared (else every explicit site is a candidate). It borrows only the two parts of the
 /// core it reads, so a [`super::RoadEditSite`] can hold it beside the core's graph.
 #[derive(Clone, Copy)]
 pub(crate) struct CoreLand<'a> {
     allocator: &'a BuildingAllocator,
-    zoning: &'a ZoningSystem,
     // The parcel book, read for its built parcels (`PARCEL-10`); adopted, as every editor path
     // adopts it first.
     book: &'a ParcelBook,
@@ -185,24 +157,17 @@ pub(crate) struct CoreLand<'a> {
 impl<'a> CoreLand<'a> {
     /// The land of `core`.
     pub(crate) fn of(core: &'a SimCore) -> Self {
-        Self::from_parts(
-            &core.allocator,
-            &core.zoning,
-            &core.parcels,
-            core.config.zone_cell_m,
-        )
+        Self::from_parts(&core.allocator, &core.parcels, core.config.zone_cell_m)
     }
 
     /// The land of a core borrowed in parts.
     pub(crate) fn from_parts(
         allocator: &'a BuildingAllocator,
-        zoning: &'a ZoningSystem,
         book: &'a ParcelBook,
         zone_cell_m: f32,
     ) -> Self {
         Self {
             allocator,
-            zoning,
             book,
             zone_cell_m,
         }
@@ -234,7 +199,6 @@ pub(crate) fn polygon_box_meets(polygon: &[Point], b: [i64; 4]) -> bool {
 }
 
 impl RoadLandSource for CoreLand<'_> {
-    type Maps = crate::simulation::zoning::cells::LiveMaps;
     type Building = usize;
 
     fn fields(&self) -> &FieldClearanceIndex {
@@ -243,10 +207,6 @@ impl RoadLandSource for CoreLand<'_> {
 
     fn extraction(&self) -> &FieldClearanceIndex {
         &self.allocator.extraction_clearance
-    }
-
-    fn cells(&self) -> &CellStore {
-        &self.zoning.cells
     }
 
     fn first_explicit_site_lot(
@@ -258,49 +218,6 @@ impl RoadLandSource for CoreLand<'_> {
     ) -> Option<usize> {
         self.allocator
             .first_explicit_site_lot(min, max, self.zone_cell_m, ignore, test)
-    }
-
-    fn visit_authored_parcels(
-        &self,
-        min: Vector2,
-        max: Vector2,
-        mut visit: impl FnMut(u64, &[Vector2; 4]),
-    ) {
-        let parcels = &self.zoning.parcels;
-        if parcels.has_authored_parcels() {
-            parcels.visit_in_bounds(min, max, |parcel| {
-                if parcel.cell_lot().is_none() {
-                    visit(parcel.id().raw(), &parcel.corners());
-                }
-            });
-        }
-    }
-
-    fn occupant(&self, lot: u64, _at: DVec2) -> Option<usize> {
-        self.zoning.parcel_by_raw_id(lot)?.occupied_building()
-    }
-
-    fn occupant_walls_meet(
-        &self,
-        lot: u64,
-        _at: DVec2,
-        test: impl FnMut(&[[f64; 2]]) -> bool,
-    ) -> bool {
-        let Some(parcel) = self.zoning.parcel_by_raw_id(lot) else {
-            return false;
-        };
-        parcel
-            .occupied_building()
-            .and_then(|index| self.allocator.buildings.get(index))
-            .is_some_and(|building| {
-                self.allocator.any_wall_world(
-                    &building.asset_id,
-                    Vector2::new(building.center_x, building.center_y),
-                    building.facing_dir,
-                    Vector2::new(parcel.frontage_m(), parcel.depth_m()),
-                    test,
-                )
-            })
     }
 
     fn building_asset(&self, index: usize) -> Option<&str> {
@@ -447,17 +364,13 @@ impl FrontageBand {
     }
 }
 
-// The cell lots' answer (the parcel store's, `ROAD-118` round JS3), else the book's built parcels
-// whose polygons meet the stretch's frontage band (`PARCEL-57`): every built parcel holds its
-// building. The book is adopted, as every editor path adopts it first (`CoreLand`). `O(stretch
-// segments + parcels in the stretch's chunks)` for the lots, then `O(c log n + k v s)` for the
-// `c` world cells the band's box touches, the `k` built parcels found there, their `v` vertices
-// and the band's `s` pieces; refused poses and commits only.
+// The book's built parcels whose polygons meet the stretch's frontage band (`PARCEL-57`): every
+// built parcel holds its building. The book is adopted, as every editor path adopts it first
+// (`CoreLand`). `O(c log n + k v s)` for the `c` world cells the band's box touches, the `k`
+// built parcels found there, their `v` vertices and the band's `s` pieces; refused poses and
+// commits only.
 impl RoadFrontages for CoreLand<'_> {
     fn fronted(&self, graph: &RegionGraph, edge_idx: usize, stations_m: [f32; 2]) -> bool {
-        if self.zoning.parcels.fronted(graph, edge_idx, stations_m) {
-            return true;
-        }
         let built = self.book.built();
         let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) else {
             return false;
@@ -478,15 +391,14 @@ impl RoadFrontages for CoreLand<'_> {
 }
 
 /// What a road edit's new pieces take of the land under them (`ZONE-09`; the in-place edits,
-/// `ZONE-10`): a plotted reservation refuses the edit; zoned land is taken, its lots removed with
-/// the buildings on them and the paint of its covered cells erased. Only land the edit newly
+/// `ZONE-10`): a plotted reservation refuses the edit; the built parcels of the parcel book it
+/// newly covers are taken with the buildings on them (`PARCEL-10`). Only land the edit newly
 /// covers counts: a field or extraction area when a new piece overlaps one and no replaced piece
-/// overlapped any, a cell, lot or parcel when a new piece covers its road-contact interior and no
-/// replaced piece did ([`road_piece_newly_covers`]). An edit may take land beyond its pieces by
-/// the same rules, as extra footprints (a roundabout's island, decision D-ring:
-/// [`footprint_newly_covers`]). A piece that meets a cell only inside its corner cuts takes the
-/// lot on it when it newly meets the walls of the building standing there (`ZONE-16`, rule 2),
-/// and nothing else. A plotted placement (`ZONE-11`) takes the land under its lot or
+/// overlapped any, an explicit site's lot when a new piece covers its road-contact interior and no
+/// replaced piece did ([`road_piece_newly_covers`]), a built parcel when a new piece overlaps its
+/// contact interior and no replaced piece did. An edit may take land beyond its pieces by the
+/// same rules, as extra footprints (a roundabout's island, decision D-ring:
+/// [`footprint_newly_covers`]). A plotted placement (`ZONE-11`) takes the land under its lot or
 /// polygon by the same rules, as one footprint and no pieces ([`RoadLandTake::of_footprint`]).
 /// `B` names the buildings as the source does ([`RoadLandSource::Building`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -495,14 +407,14 @@ pub(crate) struct RoadLandTake<B = usize> {
     /// area, then explicit site, then the extra footprints in order; the other fields are empty
     /// when it is set.
     pub(crate) plotted: Option<PlottedOverlap>,
-    /// The reserved cells the pieces newly cover, sorted by key, with their paint (zero for an
-    /// occupied lot's grace claim).
-    pub(crate) cells: Vec<(CellKey, u16)>,
-    /// The parcels the edit removes, raw ids ascending: the lots claiming those cells and the
-    /// authored parcels (`ZONE-01`) the pieces newly cover (decision D1).
+    // Always empty since `PARCEL-12` round Z2b2 (no cell, cell lot or authored parcel exists);
+    // test builds keep them only for the take comparison of `tests/road_over_zoning/preview.rs`,
+    // another round's file, and they go with its three assertions.
+    #[cfg(test)]
+    pub(crate) cells: Vec<(crate::simulation::zoning::cells::CellKey, u16)>,
+    #[cfg(test)]
     pub(crate) lots: Vec<u64>,
-    /// A point inside each of `lots`, in the same order: the road tool's view finds a parcel by
-    /// its chunk.
+    #[cfg(test)]
     pub(crate) lot_points: Vec<DVec2>,
     /// The built parcels of the parcel book the edit newly covers, ids ascending
     /// (`PARCEL-10`): each goes with its building, and its land is released.
@@ -510,7 +422,7 @@ pub(crate) struct RoadLandTake<B = usize> {
     /// The first vertex of each of `built`, world metres, in the same order: the road tool's
     /// view finds a built parcel by the world cell that holds it.
     pub(crate) built_points: Vec<DVec2>,
-    /// The buildings standing on those parcels and built parcels, descending, the order in which
+    /// The buildings standing on those built parcels, descending, the order in which
     /// their swap-removes leave the indices still to remove valid.
     pub(crate) buildings: Vec<B>,
 }
@@ -519,8 +431,11 @@ impl<B> Default for RoadLandTake<B> {
     fn default() -> Self {
         Self {
             plotted: None,
+            #[cfg(test)]
             cells: Vec::new(),
+            #[cfg(test)]
             lots: Vec::new(),
+            #[cfg(test)]
             lot_points: Vec::new(),
             built: Vec::new(),
             built_points: Vec::new(),
@@ -530,9 +445,9 @@ impl<B> Default for RoadLandTake<B> {
 }
 
 impl<B> RoadLandTake<B> {
-    /// Whether the edit takes no zoned land: no cell, lot, parcel or built parcel.
+    /// Whether the edit takes no zoned land: no built parcel.
     pub(crate) fn is_empty(&self) -> bool {
-        self.cells.is_empty() && self.lots.is_empty() && self.built.is_empty()
+        self.built.is_empty()
     }
 }
 
@@ -629,11 +544,11 @@ impl Cover<'_> {
 impl<B: Copy + Ord> RoadLandTake<B> {
     /// The take of `pieces`, the pieces the edit installs, and of `extra`, land it takes beyond
     /// them, over `before`, the pieces it replaces, against `land`: the fields, extraction areas
-    /// and explicit sites, cells and parcels. `owner` is the building (an index) whose own
+    /// and explicit sites, and the built parcels. `owner` is the building (an index) whose own
     /// field or extraction polygon and own lot the land may overlap: a farm's field or a mine's
     /// area (`ZONE-11`); `None` for road edits. O((pieces + extra) * reservations in their
-    /// bounds * top triangles) plus a lookup per covered cell and lot; a piece with nothing
-    /// reserved in its bounds costs one bounds query per index.
+    /// bounds * top triangles); a piece with nothing reserved in its bounds costs one bounds
+    /// query per index.
     pub(crate) fn of<S: RoadLandSource<Building = B>>(
         land: &S,
         pieces: &[&PieceMesh],
@@ -657,7 +572,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         Self::zoned(land, pieces, before, extra)
     }
 
-    // [`Self::of`] past its plotted verdict: the cells, lots and buildings the covers newly
+    // [`Self::of`] past its plotted verdict: the built parcels and buildings the covers newly
     // cover.
     fn zoned<S: RoadLandSource<Building = B>>(
         land: &S,
@@ -665,80 +580,20 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         before: &[&PieceMesh],
         extra: &[PolygonFootprint<'static>],
     ) -> Self {
-        let covers = || {
-            pieces
-                .iter()
-                .map(|&mesh| Cover::Piece(mesh))
-                .chain(extra.iter().map(Cover::Footprint))
-        };
-        let cells_store = land.cells();
-        let mut cut_only = Vec::new();
-        let mut keys = ZoningSystem::reserved_cells_newly_covered_by_road_pieces(
-            cells_store,
-            pieces,
-            before,
-            &mut cut_only,
-        );
-        if !extra.is_empty() && cells_store.has_reservations() {
-            for cover in extra.iter().map(Cover::Footprint) {
-                let [min_x, min_z, max_x, max_z] = cover.bounds_xz();
-                let bounds = CellBounds {
-                    min: DVec2::new(min_x, min_z),
-                    max: DVec2::new(max_x, max_z),
-                };
-                cells_store.visit_reserved_footprints_in_bounds(bounds, |key, corners| {
-                    if cover.newly_covers(before, &corners, RoadContact::Cell) {
-                        keys.push(key);
-                    }
-                });
-            }
-            keys.sort_unstable();
-            keys.dedup();
-        }
-        let mut lots = Vec::new();
-        let cells = keys
-            .into_iter()
-            .map(|key| {
-                if let Some(lot) = cells_store.lot(key).filter(|&lot| lot != 0)
-                    && let Some(frame) = cells_store.frame(key.grid)
-                {
-                    lots.push((lot, centroid(&frame.corners(key.x, key.y))));
-                }
-                (key, cells_store.profile(key).unwrap_or(0))
-            })
-            .collect();
-        for cover in covers() {
-            let (min, max) = cover.query_box();
-            land.visit_authored_parcels(min, max, |id, corners| {
-                let corners = corners.map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)));
-                if cover.newly_covers(before, &corners, RoadContact::Plot) {
-                    lots.push((id, centroid(&corners)));
-                }
-            });
-        }
-        // One point per lot, the first in cell order, so the products do not depend on the
-        // order the pieces visit them in.
-        lots.sort_by_key(|&(id, _)| id);
-        lots.dedup_by_key(|&mut (id, _)| id);
-        Self::take_lots_whose_walls_meet(land, pieces, before, cut_only, &mut lots);
-        let built = Self::built_parcels_covered(land, covers(), before);
-        let mut buildings: Vec<B> = lots
+        let covers = pieces
             .iter()
-            .filter_map(|&(id, at)| land.occupant(id, at))
-            .chain(built.iter().filter_map(|&(_, occupant, _)| occupant))
-            .collect();
+            .map(|&mesh| Cover::Piece(mesh))
+            .chain(extra.iter().map(Cover::Footprint));
+        let built = Self::built_parcels_covered(land, covers, before);
+        let mut buildings: Vec<B> = built.iter().filter_map(|&(_, occupant, _)| occupant).collect();
         let (built, built_points) = built.into_iter().map(|(id, _, at)| (id, at)).unzip();
         buildings.sort_unstable_by(|a, b| b.cmp(a));
         buildings.dedup();
-        let (lots, lot_points) = lots.into_iter().unzip();
         Self {
-            plotted: None,
-            cells,
-            lots,
-            lot_points,
             built,
             built_points,
             buildings,
+            ..Self::default()
         }
     }
 
@@ -770,51 +625,9 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         built
     }
 
-    // Rule 2 of `ZONE-16`: of the cells a piece meets only inside their corner cuts, the lots
-    // whose building's walls that piece newly meets, added to `lots` (sorted by id, the first
-    // corner cell's centre as each one's point). O(corner cells * walls * the piece's triangles
-    // in a wall's bounds); nothing without corner cells.
-    fn take_lots_whose_walls_meet<S: RoadLandSource<Building = B>>(
-        land: &S,
-        pieces: &[&PieceMesh],
-        before: &[&PieceMesh],
-        mut cut_only: Vec<(CellKey, usize)>,
-        lots: &mut Vec<(u64, DVec2)>,
-    ) {
-        if cut_only.is_empty() {
-            return;
-        }
-        cut_only.sort_unstable();
-        cut_only.dedup();
-        let cells = land.cells();
-        let mut walled = Vec::new();
-        for (key, piece) in cut_only {
-            let (Some(lot), Some(frame)) = (
-                cells.lot(key).filter(|&lot| lot != 0),
-                cells.frame(key.grid),
-            ) else {
-                continue;
-            };
-            if lots.binary_search_by_key(&lot, |&(id, _)| id).is_ok()
-                || walled.iter().any(|&(id, _)| id == lot)
-            {
-                continue;
-            }
-            let at = centroid(&frame.corners(key.x, key.y));
-            if land.occupant_walls_meet(lot, at, |wall| {
-                road_piece_newly_meets(pieces[piece], before, wall)
-            }) {
-                walled.push((lot, at));
-            }
-        }
-        lots.extend(walled);
-        lots.sort_by_key(|&(id, _)| id);
-    }
-
     /// The land a plotted placement takes (`ZONE-11`): [`Self::of`] of its lot or polygon
     /// `footprint` alone, replacing no piece, `owner` the building whose own polygon and lot it
-    /// may overlap. O(reservations in the footprint's bounds * its vertices) plus a lookup per
-    /// covered cell and lot.
+    /// may overlap. O(reservations in the footprint's bounds * its vertices).
     pub(crate) fn of_footprint<S: RoadLandSource<Building = B>>(
         land: &S,
         footprint: &PolygonFootprint<'static>,
@@ -931,11 +744,6 @@ pub(crate) fn built_parcel_contact_interior(polygon: &[Point]) -> Vec<[f64; 2]> 
             [at[0] + sum[0] * scale, at[1] + sum[1] * scale]
         })
         .collect()
-}
-
-// The mean of a quad's corners: a point inside a convex lot or cell.
-fn centroid(corners: &[DVec2; 4]) -> DVec2 {
-    corners.iter().copied().sum::<DVec2>() * 0.25
 }
 
 // A world point rounded to f32 away from a query box's interior by `step` (`next_down` for its

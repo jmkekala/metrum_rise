@@ -402,11 +402,7 @@ impl RoadPreviewContext {
         let (changed_chunks, restore) = batch.roadbed.install(&delta);
         let before: Vec<_> = restore.replaced_pieces().collect();
         let installed: Vec<_> = batch.roadbed.installed_pieces(&restore).collect();
-        let take = ViewLand {
-            land: &self.land,
-            cells: &self.view.cells,
-        }
-        .take(&installed, &before);
+        let take = ViewLand { land: &self.land }.take(&installed, &before);
         let refusal = match (take.plotted, batch.roadbed.failed_nodes().first()) {
             (Some(plotted), _) => Some(plotted.reason().to_owned()),
             (None, Some(_)) => Some("render_geometry_invalid".to_owned()),

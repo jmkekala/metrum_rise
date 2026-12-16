@@ -835,7 +835,6 @@ impl SimCore {
             terrain: None,
             water: None,
             trans_graph: Some(checkpoint),
-            zoning: None,
             runtime: (!previous.is_empty()).then_some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::ParcelGeometries(previous),
             ),
@@ -926,7 +925,6 @@ impl SimCore {
             terrain: None,
             water: None,
             trans_graph: None,
-            zoning: None,
             runtime: Some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::BuildingSupports(supports),
             ),

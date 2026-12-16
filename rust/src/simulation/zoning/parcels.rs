@@ -13,13 +13,12 @@ const CURVE_RUN_SPACING_BINARY_STEPS: usize = 10;
 const ROAD_OVERLAP_QUERY_PAD_M: f32 = 128.0;
 
 pub use store::{ParcelStore, SharedParcelStore};
-pub(crate) use store::{frontage_meets, road_span_chunks};
 pub use types::{
     CornerRoads, ParcelGeometry, ParcelId, ParcelPlacementError, SideRoad, ZoningParcel,
 };
 
 pub(crate) use geometry::{
-    chunk_key, chunks_for_aabb, geometries_overlap, geometry_for_parcel, geometry_from_attachment,
+    geometries_overlap, geometry_for_parcel, geometry_from_attachment,
     geometry_inside_world, geometry_overlaps_road,
 };
 pub(crate) use placement::{

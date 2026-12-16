@@ -74,8 +74,8 @@ impl SimulationNode {
     /// Rust's, `road_tool.gd` executes it; after a tick's preview flag, a click's press and a
     /// refused commit's answer): its `sequence` when the display shows it whole, in this order:
     /// its graded tiles (the graded renderer reads `road_tool_preview`'s graded keys), its road
-    /// chunks (`road_tool_show_chunks(sequence)`) and its lots' outlines
-    /// (`road_tool_preview_lots`); minus its `sequence` when only its graded tiles show (a click
+    /// chunks (`road_tool_show_chunks(sequence)`) and its built parcels
+    /// (`road_tool_preview_parcels`); minus its `sequence` when only its graded tiles show (a click
     /// that sent the stroke: its commit adopted them, and the preview's road chunks give way to
     /// the commit's at their install); 0 when the display already shows it or none stands. A
     /// whole show becomes the shown one (`road_tool_shown_sequence`). `O(1)`, no allocation.
@@ -102,21 +102,10 @@ impl SimulationNode {
         self.road_tool_session.tick.shown
     }
 
-    /// The lots a valid standing preview removes (`ZONE-09`: four corners each, as
-    /// `demolish_lots`), empty for an invalid one or none; the frame outlines them when
-    /// `road_tool_show_preview` shows the preview whole. Shared, not copied.
-    #[func]
-    pub fn road_tool_preview_lots(&self) -> PackedVector3Array {
-        (self.road_tool_session.preview.as_ref())
-            .filter(|standing| standing.outcome.valid)
-            .map(|standing| standing.lots.clone())
-            .unwrap_or_default()
-    }
-
     /// The built parcels a valid standing preview removes (`PARCEL-10`), as `demolish_parcels`
     /// (a triangle list, triangulated in Rust) when `lines` is false, else as
     /// `demolish_parcel_lines` (outline point pairs); empty for an invalid one or none. The frame
-    /// draws them with the lots (`road_tool_preview_lots`). Shared, not copied.
+    /// draws them when `road_tool_show_preview` shows the preview whole. Shared, not copied.
     #[func]
     pub fn road_tool_preview_parcels(&self, lines: bool) -> PackedVector3Array {
         (self.road_tool_session.preview.as_ref())

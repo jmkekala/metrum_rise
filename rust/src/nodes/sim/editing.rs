@@ -81,7 +81,7 @@ fn work_area_take(
 pub(crate) struct ExplicitPlacementHover {
     /// The pose, the lot's corners and the first refusal.
     pub(crate) preview: ExplicitServicePlacementPreview,
-    /// The cells, lots and buildings the placement takes.
+    /// The built parcels and buildings the placement takes.
     pub(crate) take: RoadLandTake,
 }
 
@@ -90,7 +90,7 @@ pub(crate) struct ExplicitPlacementHover {
 pub(crate) struct WorkAreaPreview {
     /// The polygon's area in square metres.
     pub(crate) area_m2: f32,
-    /// The cells, lots and buildings the polygon takes.
+    /// The built parcels and buildings the polygon takes.
     pub(crate) take: RoadLandTake,
 }
 
@@ -268,8 +268,8 @@ impl SimCore {
 
     // Takes the zoned land of an accepted road edit, applied on the graph (`ZONE-09`; the
     // in-place edits, `ZONE-10`; the placements, `ZONE-11`): demolishes the buildings on the
-    // lots it covers and removes those lots and the authored parcels it covers. O(the take's
-    // buildings and lots) plus one parallel agent scan per batch (`demolish_for_road`). Runs in the shared pool: the in-place edits (cross-section,
+    // built parcels it covers. O(the take's buildings) plus one parallel agent scan per batch
+    // (`demolish_for_road`). Runs in the shared pool: the in-place edits (cross-section,
     // pocket, roundabout, class, crossing) call it on Godot's main thread, and the
     // demolition's remaps are parallel (CODE-17); a caller already in the pool runs it inline.
     //
@@ -335,23 +335,13 @@ impl SimCore {
         }
         #[cfg(all(test, debug_assertions))]
         crate::nodes::sim::core::pause_parking_audit(audit);
-        let lots_start = Instant::now();
-        if !take.lots.is_empty() {
-            self.zoning.remove_parcels_under_road(&take.lots);
-            // Pending spawns resolve their parcel when they start, so a spawn queued for a
-            // removed lot is refused there (its door changed); ids are never reused.
-            self.allocator.dirty = true;
-        }
         debug_log!(
             "road",
-            "road_commit_land buildings={} built={} lots={} cells={} removals_ms={:.3} sites_ms={:.3} lots_ms={:.3} total_ms={:.3}",
+            "road_commit_land buildings={} built={} removals_ms={:.3} sites_ms={:.3} total_ms={:.3}",
             take.buildings.len(),
             take.built.len(),
-            take.lots.len(),
-            take.cells.len(),
             removals_ms,
             sites_ms,
-            lots_start.elapsed().as_secs_f64() * 1000.0,
             start.elapsed().as_secs_f64() * 1000.0
         );
         TakenLand {
@@ -1189,9 +1179,6 @@ impl SimCore {
         journal.released_from = (journal.built_parcel.as_ref())
             .map(|(_, record, _)| self.parcels.blocks_of_built(&record.polygon));
         journal.expected_post_building_ref_revision = self.allocator.building_ref_revision;
-        if let Some(lot) = &mut journal.cell_lot {
-            self.zoning.seal_cell_lot_removal_undo(lot);
-        }
         journal.treasury_refund = refund;
         self.transit_network.flow_fields.mark_all_dirty();
         self.terrain_dirty = true;
@@ -1345,14 +1332,11 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&affected_edges));
-        // The zoned land the re-laid ends newly cover (`ZONE-10`), before the removed road's
-        // parcels are captured, so its undo never restores a taken lot, and while the lanes the
+        // The zoned land the re-laid ends newly cover (`ZONE-10`), while the lanes the
         // evacuation reads are valid.
         let TakenLand { buildings: taken } = self.take_land_for_edit(take);
-        let parcels = self.zoning.capture_parcel_removal_undo(edge_idx);
-        self.push_network_undo_delta(checkpoint, (!parcels.is_empty()).then_some(parcels));
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
-        self.zoning.remove_parcels_attached_to_edge(edge_idx);
         self.transit_network
             .mark_surface_dirty_from_sets(&affected_edges, &affected_nodes);
         for point in &edge_points {
@@ -1613,7 +1597,6 @@ impl SimCore {
         (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
         if enabled {
             self.run_building_allocator_maintenance_internal();
-            self.zoning.remove_parcels_attached_to_edge(edge_idx);
         }
         self.allocator.dirty = true;
         // The buildings the edge's sides can reach (`PARCEL-65`).
@@ -1756,7 +1739,7 @@ impl SimCore {
         // A deck brought down to the ground takes the zoned land it now covers (`ZONE-10`).
         let TakenLand { buildings: taken } = self.take_land_for_edit(take);
         // The checkpoint holds the whole records the change touches: its undo record (R3-k).
-        self.push_network_undo_delta(checkpoint, None);
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &affected_nodes);
@@ -1829,7 +1812,6 @@ impl SimCore {
         // A join may move a ring's bare nodes (D9, `ROAD-62`), which only a plan does.
         let fallback_plan = if edit_plan.is_none()
             && (!self.allocator.field_clearance.is_empty()
-                || self.zoning.cells.has_reservations()
                 || ring_near_stroke(&self.region_graph, &points))
         {
             self.allocator
@@ -2977,7 +2959,7 @@ impl SimCore {
         // The zoned land the moved mouths newly cover (`ZONE-10`), before the lanes rebuild. A
         // toggle moves no frontage and marks nothing.
         let TakenLand { buildings: taken } = self.take_land_for_edit(take);
-        self.push_network_undo_delta(checkpoint, None);
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
         let nodes = HashSet::from([node]);
         self.transit_network
@@ -3289,7 +3271,7 @@ impl SimCore {
         let checkpoint = self
             .region_graph
             .capture_undo_for_local_topology(edges.clone(), HashSet::from([node]));
-        self.push_network_undo_delta(checkpoint, None);
+        self.push_network_undo_delta(checkpoint);
         self.region_graph.set_node_type(node, NodeType::Border);
         debug_log!(
             "economy",

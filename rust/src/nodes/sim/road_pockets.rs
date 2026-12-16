@@ -270,7 +270,6 @@ impl SimCore {
             terrain: None,
             water: None,
             trans_graph: Some(checkpoint),
-            zoning: None,
             runtime: Some(SimulationRuntimeSnapshot::RoadDependents(dependents)),
             group: 0,
             charged: 0.0,

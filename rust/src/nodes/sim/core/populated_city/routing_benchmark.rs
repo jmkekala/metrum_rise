@@ -1475,34 +1475,6 @@ pub(super) fn profile_commits(
         }));
     }
     let samples_s = lap();
-    // After the timed commits: the road tool view's persistent cell copy (`ROAD-68` open
-    // question 32), its entries and estimated bytes (each persistent entry also holds a
-    // pointer and an `Arc` header, counted as 24 bytes), and the process's resident-set growth
-    // while one more copy is alive.
-    let resident = || {
-        std::fs::read_to_string("/proc/self/statm")
-            .ok()
-            .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
-            .unwrap_or(0)
-            * 4096
-    };
-    let (entries, bytes) = core.zoning.cells.memory_estimate();
-    let empty_chunks = core.zoning.cells.empty_chunk_entries();
-    let before = resident();
-    let begin = Instant::now();
-    let copy = crate::simulation::zoning::cells::CellStore::copy_of(&core.zoning.cells);
-    let copy_ms = begin.elapsed().as_secs_f64() * 1e3;
-    let grown = resident().saturating_sub(before);
-    assert_eq!(copy.memory_estimate(), (entries, bytes));
-    drop(black_box(copy));
-    eprintln!(
-        "COMMIT_CELL_COPY {}",
-        serde_json::json!({"residents": residents, "entries": entries,
-            "empty_chunk_entries": empty_chunks, "payload_bytes": bytes,
-            "copy_estimate_bytes": bytes + 24 * entries, "copy_resident_growth_bytes": grown,
-            "copy_ms": copy_ms})
-    );
-    let cell_copy_s = lap();
     let removal = remove_site
         .then(|| graded_site_removal(residents, core))
         .flatten();
@@ -1511,9 +1483,11 @@ pub(super) fn profile_commits(
         "COMMIT_SETUP {}",
         serde_json::json!({"residents": residents, "frames_s": frames_s, "mesh_s": mesh_s,
             "graded_census_s": graded_census_s,
-            "graded_walls_s": graded_walls_s, "samples_s": samples_s, "cell_copy_s": cell_copy_s,
+            "graded_walls_s": graded_walls_s, "samples_s": samples_s,
             "site_removal_s": site_removal_s})
     );
+    let (entries, _) = core.zoning.cells.memory_estimate();
+    let empty_chunks = core.zoning.cells.empty_chunk_entries();
     // The cell store's entries are a product without its empty chunk entries, a cache of
     // chunks generated without a cell that follows where the city came from: the built city
     // keeps one in every chunk its lot passes generated, the loaded one only near its roads

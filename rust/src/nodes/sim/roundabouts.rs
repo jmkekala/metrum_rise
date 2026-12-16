@@ -307,7 +307,7 @@ impl SimCore {
         // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild.
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);
-        self.push_network_undo_delta(checkpoint, None);
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);

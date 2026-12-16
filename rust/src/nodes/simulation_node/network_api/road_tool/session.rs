@@ -95,17 +95,15 @@ pub(crate) struct RoadToolBridge {
 }
 
 // The standing preview: its typed outcome, which every decision on it reads, the number it was
-// handed out with and the lots it outlines (`ROAD-112` round R2-10: the frame's display reads
-// these, typed), and its dictionary (`road_tool_preview`: tests, probes, the metrics and the
-// graded renderer, which reads its graded keys; a click returns it; a refused commit's display
-// replaces it). The bridge reads the dictionary once, for the lots.
+// handed out with and the built parcels it highlights (`ROAD-112` round R2-10: the frame's
+// display reads these, typed), and its dictionary (`road_tool_preview`: tests, probes, the
+// metrics and the graded renderer, which reads its graded keys; a click returns it; a refused
+// commit's display replaces it). The bridge reads the dictionary once, for the built parcels.
 struct StandingPreview {
     outcome: PreviewOutcome,
     dictionary: VarDictionary,
     // `sequence` (0 until handed out).
     sequence: i64,
-    // `demolish_lots`, four corners a lot (`ZONE-09`); empty without.
-    lots: PackedVector3Array,
     // `demolish_parcels` and `demolish_parcel_lines`: the built parcels it takes as a triangle
     // list and their outlines as line pairs (`PARCEL-10`); empty without.
     parcels: [PackedVector3Array; 2],
@@ -118,13 +116,11 @@ impl StandingPreview {
                 .and_then(|points| points.try_to::<PackedVector3Array>().ok())
                 .unwrap_or_default()
         };
-        let lots = points("demolish_lots");
         let parcels = [points("demolish_parcels"), points("demolish_parcel_lines")];
         Self {
             outcome,
             dictionary,
             sequence: 0,
-            lots,
             parcels,
         }
     }

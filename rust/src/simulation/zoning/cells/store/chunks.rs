@@ -14,7 +14,6 @@ impl<M: CellMaps> CellStore<M> {
         };
         for chunk in chunks_for_bounds(CellBounds::from_points(frame.corners(key.x, key.y))) {
             self.chunks.entry_or_default(chunk).revision = self.revision;
-            self.journal.chunks.push(chunk);
         }
     }
 }

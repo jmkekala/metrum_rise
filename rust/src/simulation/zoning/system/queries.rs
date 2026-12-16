@@ -4,7 +4,7 @@
 
 use super::ZoningSystem;
 use crate::simulation::zoning::parcels::{self, ParcelGeometry};
-use crate::simulation::zoning::{ParcelId, ZoningParcel};
+use crate::simulation::zoning::ZoningParcel;
 use godot::prelude::Vector2;
 
 impl ZoningSystem {
@@ -17,16 +17,6 @@ impl ZoningSystem {
     /// Returns authored parcels and cell-derived lots consumed by the building allocator.
     pub fn parcels(&self) -> &[ZoningParcel] {
         self.parcels.parcels()
-    }
-
-    /// Returns one authored parcel by stable raw id.
-    pub fn parcel_by_raw_id(&self, parcel_id: u64) -> Option<&ZoningParcel> {
-        self.parcels.get(ParcelId::from_raw(parcel_id))
-    }
-
-    /// Returns one mutable authored parcel by stable raw id.
-    pub fn parcel_by_raw_id_mut(&mut self, parcel_id: u64) -> Option<&mut ZoningParcel> {
-        self.parcels.get_mut(ParcelId::from_raw(parcel_id))
     }
 
     /// Returns true when one world-space point is inside an authored parcel.

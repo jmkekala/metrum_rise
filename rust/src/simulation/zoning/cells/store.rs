@@ -6,7 +6,7 @@ mod chunks;
 mod maps;
 mod sources;
 
-pub(crate) use maps::{CellMaps, LiveMaps, SharedMaps};
+pub(crate) use maps::{CellMaps, LiveMaps};
 
 use super::sources::{CellCurveSource, CurveSourceKey};
 use super::{
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::simulation::network::graph::RegionGraph;
 use glam::DVec2;
-use maps::{FrameList, KeyLog, StoreMap};
+use maps::{FrameList, StoreMap};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -61,34 +61,10 @@ struct CellChunk {
     revision: u64,
 }
 
-// The keys a store wrote since the road tool view's copy last followed it (`ROAD-68` open
-// question 32). Frames are append-only between clears, so the copy takes the new suffix.
-#[derive(Clone, Debug, Default)]
-struct CellJournal {
-    // A clear or a whole-world invalidation since the last drain: the copy is rebuilt whole.
-    whole: bool,
-    blocks: KeyLog<BlockKey>,
-    chunks: KeyLog<(i32, i32)>,
-    frontages: KeyLog<CellKey>,
-    sources: KeyLog<CurveSourceKey>,
-}
-
-impl CellJournal {
-    fn clear(&mut self) {
-        self.whole = false;
-        self.blocks.clear();
-        self.chunks.clear();
-        self.frontages.clear();
-        self.sources.clear();
-    }
-}
-
 /// Sparse authoritative paint and lot coverage; geometry is derived from persistent frames.
-/// Generic over its map kind ([`CellMaps`]): the live store keeps plain maps ([`LiveMaps`]);
-/// the road tool's view keeps a persistent copy ([`SharedMaps`]) that each publication brings
-/// up to date from the live store's write journal ([`CellStore::follow`]), so every algorithm
-/// on the store, lot planning included, runs one function on either (`ROAD-68` open question
-/// 32). Every write records its key in that journal.
+/// Generic over its map kind ([`CellMaps`]), of which only the live store's plain maps
+/// ([`LiveMaps`]) remain since the road tool's view stopped copying the store (`PARCEL-12`
+/// round Z2b2).
 #[derive(Clone, Debug)]
 pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     frames: M::Frames,
@@ -97,7 +73,6 @@ pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     chunks: M::Map<(i32, i32), CellChunk>,
     frontages: M::Map<CellKey, Vec<CellRoadFrontage>>,
     curve_sources: M::Map<CurveSourceKey, Arc<CellCurveSource>>,
-    journal: CellJournal,
     painted_count: usize,
     claimed_count: usize,
     // Cells held for generation ([`Self::hold`]); zero outside a lot plan.
@@ -109,120 +84,10 @@ pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     eligibility_epoch: u64,
 }
 
-// Only the live kind has a default, so `CellStore::default()` names the live store; the view's
-// copy starts from [`CellStore::copy_of`].
+// Only the live kind has a default, so `CellStore::default()` names the live store.
 impl Default for CellStore {
     fn default() -> Self {
         Self::empty()
-    }
-}
-
-impl CellStore<SharedMaps> {
-    /// A persistent copy of `live`, with an empty journal. O(entries log entries).
-    pub(crate) fn copy_of(live: &CellStore) -> Self {
-        let mut copy = Self::empty();
-        for frame in live.frames.iter() {
-            copy.frames.push(frame);
-        }
-        for (&frame, &id) in live.frame_ids.iter() {
-            copy.frame_ids.insert(frame, id);
-        }
-        for (&key, block) in live.blocks.iter() {
-            copy.blocks.insert(key, block.clone());
-        }
-        for (&key, chunk) in live.chunks.iter() {
-            copy.chunks.insert(key, chunk.clone());
-        }
-        for (&key, links) in live.frontages.iter() {
-            copy.frontages.insert(key, links.clone());
-        }
-        for (&key, source) in live.curve_sources.iter() {
-            copy.curve_sources.insert(key, Arc::clone(source));
-        }
-        copy.follow_scalars(live);
-        copy
-    }
-
-    /// Brings this copy up to date with `live`, of which it was a copy when `live`'s journal
-    /// was last drained, and drains the journal: every journaled entry is copied or removed,
-    /// frames after the copy's last are appended. Exact, never stale.
-    /// O(written keys * log entries); a clear or whole-world invalidation copies `live` whole.
-    pub(crate) fn follow(&mut self, live: &mut CellStore) {
-        if live.journal.whole {
-            *self = Self::copy_of(live);
-            live.journal.clear();
-            return;
-        }
-        copy_frames(&live.frames, &mut self.frames, &mut self.frame_ids);
-        let journal = &mut live.journal;
-        copy_entries(&mut journal.blocks, &live.blocks, &mut self.blocks, None);
-        copy_entries(&mut journal.chunks, &live.chunks, &mut self.chunks, None);
-        copy_entries(
-            &mut journal.frontages,
-            &live.frontages,
-            &mut self.frontages,
-            None,
-        );
-        copy_entries(
-            &mut journal.sources,
-            &live.curve_sources,
-            &mut self.curve_sources,
-            None,
-        );
-        self.follow_scalars(live);
-    }
-
-    // Copies the counts and revision; the stale-chunk list stays the live overlay's.
-    fn follow_scalars(&mut self, live: &CellStore) {
-        self.painted_count = live.painted_count;
-        self.claimed_count = live.claimed_count;
-        self.held_count = live.held_count;
-        self.revision = live.revision;
-    }
-}
-
-impl CellStore {
-    /// Forgets the journal after the road tool's view took a whole copy of this store.
-    pub(crate) fn clear_journal(&mut self) {
-        self.journal.clear();
-    }
-
-}
-
-// Appends `from`'s frames after `to`'s last, with their ids (id = index + 1).
-fn copy_frames(
-    from: &impl FrameList,
-    to: &mut impl FrameList,
-    ids: &mut impl StoreMap<GridFrame, u64>,
-) {
-    for index in to.len()..from.len() {
-        let Some(frame) = from.get(index) else {
-            break;
-        };
-        to.push(frame);
-        ids.insert(frame, index as u64 + 1);
-    }
-}
-
-// Copies or removes each key `log` lists from `from` into `to`, draining it in key order, and
-// lists it in `to_log` when the target journals its writes.
-fn copy_entries<K, V>(
-    log: &mut KeyLog<K>,
-    from: &impl StoreMap<K, V>,
-    to: &mut impl StoreMap<K, V>,
-    mut to_log: Option<&mut KeyLog<K>>,
-) where
-    K: Copy + Ord,
-    V: Clone,
-{
-    for key in log.drain_sorted() {
-        match from.get(&key) {
-            Some(value) => to.insert(key, value.clone()),
-            None => to.remove(&key),
-        }
-        if let Some(to_log) = to_log.as_deref_mut() {
-            to_log.push(key);
-        }
     }
 }
 
@@ -235,7 +100,6 @@ impl<M: CellMaps> CellStore<M> {
             chunks: Default::default(),
             frontages: Default::default(),
             curve_sources: Default::default(),
-            journal: CellJournal::default(),
             painted_count: 0,
             claimed_count: 0,
             held_count: 0,
@@ -297,7 +161,7 @@ impl<M: CellMaps> CellStore<M> {
 
     /// Test-only digest of everything a copy must equal, independent of map order: frames,
     /// every block, chunk entry (its lists in their order), frontage list and curve source,
-    /// counts and revision. The stale-chunk list and the journal are left out.
+    /// counts and revision. The stale-chunk list is left out.
     #[cfg(test)]
     pub(crate) fn state_digest(&self) -> u64 {
         fn sorted<'a, K: Ord + 'a, V: 'a>(
@@ -323,8 +187,8 @@ impl<M: CellMaps> CellStore<M> {
     }
 
     /// Test-only memory estimate (`ROAD-68` open question 32): the entries of every map and the
-    /// bytes of their keys, values and owned lists, as either kind stores them, without map
-    /// nodes, spare capacity or `Arc` headers. Frames count twice (list and id map).
+    /// bytes of their keys, values and owned lists, without map nodes or spare capacity. Frames
+    /// count twice (list and id map).
     #[cfg(test)]
     pub(crate) fn memory_estimate(&self) -> (usize, usize) {
         use std::mem::size_of;
@@ -416,8 +280,6 @@ impl<M: CellMaps> CellStore<M> {
         self.painted_count = 0;
         self.claimed_count = 0;
         self.held_count = 0;
-        self.journal.clear();
-        self.journal.whole = true;
         self.bump_revision();
     }
 
@@ -438,11 +300,6 @@ impl<M: CellMaps> CellStore<M> {
         self.frames.get(index)
     }
 
-    /// Generation and paint edits advance this epoch; stale gestures cannot target new cells.
-    pub(crate) fn revision(&self) -> u64 {
-        self.revision
-    }
-
     /// Constant-time reservation presence, including fully erased occupied lots during grace.
     pub(crate) fn has_reservations(&self) -> bool {
         self.painted_count != 0 || self.claimed_count != 0 || self.held_count != 0
@@ -450,7 +307,7 @@ impl<M: CellMaps> CellStore<M> {
 
     /// Publishes a cell after generation and reservation validation. Existing paint is retained.
     pub(super) fn insert(&mut self, key: CellKey) -> bool {
-        let inserted = self.insert_cell::<true>(key);
+        let inserted = self.insert_cell(key);
         if inserted {
             self.revision = self.revision.wrapping_add(1);
             self.mark_cell_chunk_changed(key);
@@ -458,7 +315,7 @@ impl<M: CellMaps> CellStore<M> {
         inserted
     }
 
-    fn insert_cell<const JOURNAL: bool>(&mut self, key: CellKey) -> bool {
+    fn insert_cell(&mut self, key: CellKey) -> bool {
         let Some(frame) = self.frame(key.grid) else {
             return false;
         };
@@ -474,16 +331,10 @@ impl<M: CellMaps> CellStore<M> {
                 }
                 for chunk in chunks_for_bounds(bounds) {
                     self.chunks.entry_or_default(chunk).blocks.push(block_key);
-                    if JOURNAL {
-                        self.journal.chunks.push(chunk);
-                    }
                 }
             }
         }
         self.blocks.entry_or_default(block_key).valid |= bit;
-        if JOURNAL {
-            self.journal.blocks.push(block_key);
-        }
         true
     }
 
@@ -520,7 +371,6 @@ impl<M: CellMaps> CellStore<M> {
         self.painted_count += usize::from(profile != 0);
         block.profiles[offset] = profile;
         block.refresh_reservation(offset);
-        self.journal.blocks.push(key.block());
         self.bump_revision();
         self.mark_cell_chunk_changed(key);
     }
@@ -543,8 +393,7 @@ impl<M: CellMaps> CellStore<M> {
                 self.claimed_count += usize::from(parcel_id != 0);
                 block.lots[offset] = parcel_id;
                 block.refresh_reservation(offset);
-                self.journal.blocks.push(key.block());
-            }
+                    }
         }
         if parcel_id == 0 {
             self.eligibility_epoch = self.eligibility_epoch.wrapping_add(1);

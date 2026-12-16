@@ -6,7 +6,6 @@ use super::*;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::zoning::ZoningSystem;
-use godot::prelude::Vector3;
 
 #[test]
 fn concave_reservations_keep_notches_and_shared_boundaries_free() {
@@ -97,77 +96,6 @@ fn a_cells_corner_cut_holds_the_sidewalk_rounding_and_nothing_more() {
             strip.overlaps_precise_points(&cut),
             "a road along the edge meets it"
         );
-    }
-}
-
-#[test]
-fn road_contact_uses_precision_bound_without_allowing_millimetre_encroachment() {
-    let (mut store, grid) = rectangular_cells(4, 2);
-    store.set_profile(CellKey { grid, x: 1, y: 0 }, 1);
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
-    zoning.cells = store;
-    for (z, overlaps) in [(-5.0, false), (-4.999, true)] {
-        assert_eq!(
-            zoning.cells_overlap_road_corridor(
-                &[Vector3::new(0.0, 0.0, z), Vector3::new(30.0, 0.0, z),],
-                5.0
-            ),
-            overlaps
-        );
-    }
-}
-
-#[test]
-fn borrowed_road_checks_preserve_precise_concavity_contact_and_large_coordinates() {
-    use glam::DVec3;
-
-    for origin in [DVec2::splat(-512.0), DVec2::new(10000.25, -10000.75)] {
-        for angle in [0.0_f64, 0.35, -0.55] {
-            let frame = GridFrame::new(origin, DVec2::new(angle.cos(), angle.sin()), 10.0).unwrap();
-            let mut zoning = ZoningSystem::new(&WorldConfig::default());
-            let grid = zoning.cells.register_frame(frame);
-            let base = frame.local(origin).floor();
-            let key = CellKey {
-                grid,
-                x: base.x as i32 + 1,
-                y: base.y as i32 + 1,
-            };
-            assert!(zoning.cells.insert(key));
-            zoning.cells.set_profile(key, 1);
-            let reserved = PolygonFootprint::from_precise_points(
-                road_contact_interior(&frame.corners(key.x, key.y))
-                    .into_iter()
-                    .map(|p| [p.x, p.y]),
-            );
-            for (extent, expected) in [(1.0, false), (1.001, true), (2.0, true)] {
-                // A concave L leaves the cell in its notch, then intrudes across its front.
-                let points = [
-                    [0.0, 0.0],
-                    [3.0, 0.0],
-                    [3.0, extent],
-                    [1.0, extent],
-                    [1.0, 3.0],
-                    [0.0, 3.0],
-                ]
-                .map(|[x, y]| frame.world(base.x + x, base.y + y));
-                let owned =
-                    PolygonFootprint::from_precise_points(points.into_iter().map(|p| [p.x, p.y]));
-                assert_eq!(owned.overlaps(&reserved), expected);
-                let polygon: Vec<_> = points
-                    .into_iter()
-                    .map(|p| DVec3::new(p.x, 0.0, p.y))
-                    .collect();
-                assert_eq!(zoning.cells_overlap_road_points_world(&polygon), expected);
-            }
-            assert!(!zoning.cells_overlap_road_points_world(&[]));
-            // Global reservations must not cause a distant polygon to enter the exact path.
-            let distant: Vec<_> = frame
-                .corners(key.x + 1000, key.y + 1000)
-                .into_iter()
-                .map(|p| DVec3::new(p.x, 0.0, p.y))
-                .collect();
-            assert!(!zoning.cells_overlap_road_points_world(&distant));
-        }
     }
 }
 

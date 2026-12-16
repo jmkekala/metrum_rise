@@ -50,7 +50,7 @@ impl SimulationNode {
     /// `running` until it is whole. The frame that turns it `accepted` adds what `preview_road`
     /// returns for a stroke's pieces: `has_road_chunks`, `road_chunks`, `road_mesh_generation`,
     /// `chunk_span_m`, `chunk_origin_x_m`, `chunk_origin_z_m`, `changed_chunks`, the graded
-    /// tiles' changes, `demolish_count` and `demolish_lots`.
+    /// tiles' changes, `demolish_count`, `demolish_parcels` and `demolish_parcel_lines`.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn preview_road_draft(
@@ -332,7 +332,6 @@ impl SimulationNode {
         dict.set("has_road_chunks", pieces.chunks.is_some());
         let mut changed = PackedInt32Array::new();
         let mut demolish_count = 0;
-        let mut demolish_lots = PackedVector3Array::new();
         let (mut demolish_parcels, mut demolish_parcel_lines) =
             (PackedVector3Array::new(), PackedVector3Array::new());
         for stroke in &batch.strokes {
@@ -341,7 +340,6 @@ impl SimulationNode {
                 changed.push(z);
             }
             demolish_count += stroke.take.buildings.len();
-            demolish_lots.extend_array(&super::view_lot_outlines(context, &stroke.take));
             let (parcels, lines) = super::view_parcel_highlight(context, &stroke.take);
             demolish_parcels.extend_array(&parcels);
             demolish_parcel_lines.extend_array(&lines);
@@ -350,7 +348,6 @@ impl SimulationNode {
         // The pose's tiles the accepting frame left for the display's catch-up frames (round I).
         dict.set("graded_pending", batch.graded_pending as i64);
         dict.set("demolish_count", demolish_count as i64);
-        dict.set("demolish_lots", demolish_lots);
         dict.set("demolish_parcels", demolish_parcels);
         dict.set("demolish_parcel_lines", demolish_parcel_lines);
         let roadbed = &context.view.roadbed;

@@ -29,7 +29,6 @@ use crate::simulation::network::lanes::{Lane, LaneType};
 use crate::simulation::network::render::NetworkMeshData;
 use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, SurfaceChunkKey};
 use crate::simulation::vegetation::edits::{CellEdit, VegetationCell};
-use crate::simulation::zoning::ZoningParcelRemovalUndo;
 use godot::prelude::{Vector2, Vector3};
 
 const AGENT_SURFACE_CLEARANCE_M: f32 = 0.02;
@@ -649,8 +648,6 @@ impl VegetationEditUndo {
 
 /// Bounded inverse journal for one building deletion.
 pub(crate) struct BuildingRemovalUndo {
-    /// Cell-derived parcel released by this deletion, including paint-independent grace claims.
-    pub(crate) cell_lot: Option<crate::simulation::zoning::CellLotRemovalUndo>,
     /// Freight refunds and final utility payments posted by deletion, reversed on undo.
     pub(crate) treasury_refund: f64,
     /// Fiscal day of the journal; closed utility bills cannot be reopened by later undo.
@@ -697,8 +694,6 @@ pub(crate) struct SimulationSnapshot {
     pub(crate) roadbed: Option<crate::simulation::network::roadbed::RoadbedRestore>,
     /// The graded tiles the edit replaced; undo adopts those still current (`TERRAIN-07-E`).
     pub(crate) graded: Option<super::GradedUndo>,
-    /// Parcels removed by one road bulldoze.
-    pub(crate) zoning: Option<ZoningParcelRemovalUndo>,
     /// Building/economy runtime state.
     pub(crate) runtime: Option<SimulationRuntimeSnapshot>,
     /// The undo group (`ROAD-112` round F): one undo restores every record of the newest group,

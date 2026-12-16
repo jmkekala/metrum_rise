@@ -18,7 +18,7 @@ pub(crate) use geometry::{
 };
 pub(crate) use lots::{CellFrontage, CellLot};
 pub(crate) use sources::CellCurveSource;
-pub(crate) use store::{CellMaps, CellStore, LiveMaps, SharedMaps};
+pub(crate) use store::{CellMaps, CellStore};
 
 use serde::{Deserialize, Serialize};
 

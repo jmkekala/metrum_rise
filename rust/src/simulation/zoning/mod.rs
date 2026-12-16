@@ -27,7 +27,7 @@ pub use profiles::{
 };
 pub use system::ZoningSystem;
 pub(crate) use system::{
-    CellLotRemovalUndo, RoadContact, ZoningParcelRemovalUndo, footprint_newly_covers,
-    respace_legacy_followed_attachments, road_piece_newly_covers, road_piece_newly_meets,
+    RoadContact, footprint_newly_covers, respace_legacy_followed_attachments,
+    road_piece_newly_covers,
 };
 pub use zone_type::ZoneType;

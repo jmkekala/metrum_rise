@@ -2,7 +2,6 @@
 
 //! Stable parcel storage and chunk-local parcel lookup.
 
-mod removal;
 #[cfg(test)]
 mod tests;
 
@@ -28,11 +27,6 @@ pub struct ParcelStore {
     edge_index: HashMap<usize, Vec<ParcelId>>,
     // Parallel to dense parcels: each record's slot in its edge's unordered membership list.
     edge_slots: Vec<usize>,
-    // Cell lots do not exclude generated cells; avoid querying their dense chunks when
-    // no authored parcel exists. Updated with insertion, classification and removal.
-    authored_count: usize,
-    chunk_revisions: HashMap<(i32, i32), u64>,
-    overlay_revision: u64,
     next_id: u64,
 }
 
@@ -135,9 +129,6 @@ impl Default for ParcelStore {
             chunk_index: HashMap::new(),
             edge_index: HashMap::new(),
             edge_slots: Vec::new(),
-            authored_count: 0,
-            chunk_revisions: HashMap::new(),
-            overlay_revision: 0,
             next_id: 1,
         }
     }
@@ -165,43 +156,6 @@ impl DerefMut for SharedParcelStore {
 }
 
 impl ParcelStore {
-    /// Local geometry/designation/occupancy version for the existing 512 m parcel chunk.
-    pub(crate) fn chunk_revision(&self, chunk: (i32, i32)) -> u64 {
-        self.chunk_revisions.get(&chunk).copied().unwrap_or(0)
-    }
-
-    /// Every 512 m parcel chunk with a revision ([`Self::chunk_revision`], at least 1), in no
-    /// order: a chunk's revision changes with any parcel in it, and a chunk the store no longer
-    /// lists after [`Self::clear`] has none.
-    pub(crate) fn chunk_revisions(&self) -> impl Iterator<Item = ((i32, i32), u64)> + '_ {
-        self.chunk_revisions
-            .iter()
-            .map(|(&chunk, &revision)| (chunk, revision))
-    }
-
-    /// The revision every chunk revision change advances. O(1).
-    pub(crate) fn overlay_revision(&self) -> u64 {
-        self.overlay_revision
-    }
-
-    /// The parcels the chunk index lists in `chunk`: every parcel whose bounds meet it.
-    pub(crate) fn chunk_parcels(&self, chunk: (i32, i32)) -> impl Iterator<Item = &ZoningParcel> {
-        self.chunk_index
-            .get(&chunk)
-            .into_iter()
-            .flatten()
-            .filter_map(|&id| self.get(id))
-    }
-
-    fn mark_overlay_bounds(&mut self, min: Vector2, max: Vector2) {
-        mark_chunk_revisions(
-            &mut self.chunk_revisions,
-            &mut self.overlay_revision,
-            min,
-            max,
-        );
-    }
-
     /// Returns dense storage; callers use parcel ids when order must survive local removal.
     pub fn parcels(&self) -> &[ZoningParcel] {
         &self.parcels
@@ -225,17 +179,10 @@ impl ParcelStore {
         self.parcels.get_mut(index)
     }
 
-    /// Whether any non-cell parcel can exclude generated cells, in O(1).
-    pub(crate) fn has_authored_parcels(&self) -> bool {
-        self.authored_count != 0
-    }
-
     /// Installs cell ownership while keeping the authored-parcel summary exact.
     pub(crate) fn set_cell_lot(&mut self, id: ParcelId, lot: CellLot) {
         if let Some(&index) = self.id_to_index.get(&id) {
-            let parcel = &mut self.parcels[index];
-            self.authored_count -= usize::from(parcel.cell_lot().is_none());
-            parcel.set_cell_lot(lot);
+            self.parcels[index].set_cell_lot(lot);
         }
     }
 
@@ -246,9 +193,6 @@ impl ParcelStore {
         self.chunk_index.clear();
         self.edge_index.clear();
         self.edge_slots.clear();
-        self.authored_count = 0;
-        self.chunk_revisions.clear();
-        self.overlay_revision = self.overlay_revision.wrapping_add(1);
         self.next_id = 1;
     }
 
@@ -288,48 +232,6 @@ impl ParcelStore {
         self.parcels.push(parcel);
         self.id_to_index.insert(id, index);
         self.index_parcel(index);
-        self.mark_overlay_bounds(geometry.aabb_min, geometry.aabb_max);
-    }
-
-    /// Removes one known stable id, updating only its chunks and the moved storage slot.
-    pub(crate) fn remove_local(&mut self, id: ParcelId) -> Option<ZoningParcel> {
-        let index = self.id_to_index.remove(&id)?;
-        let removed = self.parcels.swap_remove(index);
-        self.authored_count -= usize::from(removed.cell_lot().is_none());
-        let edge_slot = self.edge_slots.swap_remove(index);
-        if let Some(moved) = self.parcels.get(index) {
-            self.id_to_index.insert(moved.id(), index);
-        }
-        self.unindex_edge(id, removed.edge_idx(), edge_slot);
-        for chunk in chunks_for_aabb(removed.aabb_min(), removed.aabb_max()) {
-            if let Some(ids) = self.chunk_index.get_mut(&chunk) {
-                ids.retain(|candidate| *candidate != id);
-                if ids.is_empty() {
-                    self.chunk_index.remove(&chunk);
-                }
-            }
-        }
-        if index < self.parcels.len() {
-            self.reorder_chunk_entries(&[index]);
-        }
-        self.mark_overlay_bounds(removed.aabb_min(), removed.aabb_max());
-        Some(removed)
-    }
-
-    /// Restores one detached record, retaining its identity, geometry and redevelopment state.
-    pub(crate) fn restore_local(&mut self, parcel: ZoningParcel) -> bool {
-        let id = parcel.id();
-        if id.is_none() || self.id_to_index.contains_key(&id) {
-            return false;
-        }
-        self.next_id = self.next_id.max(id.raw().saturating_add(1)).max(1);
-        let index = self.parcels.len();
-        self.parcels.push(parcel);
-        self.id_to_index.insert(id, index);
-        self.index_parcel(index);
-        let parcel = &self.parcels[index];
-        self.mark_overlay_bounds(parcel.aabb_min(), parcel.aabb_max());
-        true
     }
 
     pub(crate) fn remove_ids(
@@ -341,14 +243,11 @@ impl ParcelStore {
             return 0;
         }
         let before = self.parcels.len();
-        let revisions = &mut self.chunk_revisions;
-        let revision = &mut self.overlay_revision;
         self.parcels.retain(|parcel| {
             if !ids.contains(&parcel.id()) {
                 return true;
             }
             removed(parcel);
-            mark_chunk_revisions(revisions, revision, parcel.aabb_min(), parcel.aabb_max());
             false
         });
         let removed = before - self.parcels.len();
@@ -432,34 +331,6 @@ impl ParcelStore {
         self.overlaps_existing_with_scratch(geometry, &mut visited)
     }
 
-    /// Visits local parcel AABB candidates once without allocating a duplicate-id set.
-    pub(crate) fn visit_in_bounds(
-        &self,
-        min: Vector2,
-        max: Vector2,
-        mut visit: impl FnMut(&ZoningParcel),
-    ) {
-        for chunk in chunks_for_aabb(min, max) {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                continue;
-            };
-            for &id in ids {
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                let pmin = parcel.aabb_min();
-                let pmax = parcel.aabb_max();
-                if pmin.x > max.x || pmin.y > max.y || pmax.x < min.x || pmax.y < min.y {
-                    continue;
-                }
-                let first = chunk_key(Vector2::new(min.x.max(pmin.x), min.y.max(pmin.y)));
-                if first == chunk {
-                    visit(parcel);
-                }
-            }
-        }
-    }
-
     /// Tests an arbitrary field polygon against locally indexed authored parcels.
     pub(crate) fn overlaps_polygon(&self, footprint: &PolygonFootprint) -> bool {
         let mut tested = HashSet::new();
@@ -512,24 +383,6 @@ impl ParcelStore {
             return false;
         }
         parcel.set_occupied_building(Some(building_idx));
-        let bounds = (parcel.aabb_min(), parcel.aabb_max());
-        self.mark_overlay_bounds(bounds.0, bounds.1);
-        true
-    }
-
-    pub(crate) fn remap_occupied_building(
-        &mut self,
-        id: ParcelId,
-        old_idx: usize,
-        new_idx: usize,
-    ) -> bool {
-        let Some(parcel) = self.get_mut(id) else {
-            return false;
-        };
-        if parcel.occupied_building() != Some(old_idx) {
-            return false;
-        }
-        parcel.set_occupied_building(Some(new_idx));
         true
     }
 
@@ -538,12 +391,6 @@ impl ParcelStore {
         for parcel in &mut self.parcels {
             if parcel.occupied_building().is_some() {
                 parcel.set_occupied_building(None);
-                mark_chunk_revisions(
-                    &mut self.chunk_revisions,
-                    &mut self.overlay_revision,
-                    parcel.aabb_min(),
-                    parcel.aabb_max(),
-                );
                 changed = true;
             }
         }
@@ -595,14 +442,11 @@ impl ParcelStore {
             let position = ids.partition_point(|existing| self.id_to_index[existing] < index);
             ids.insert(position, id);
         }
-        self.mark_overlay_bounds(old_min, old_max);
-        self.mark_overlay_bounds(geometry.aabb_min, geometry.aabb_max);
         true
     }
 
     fn index_parcel(&mut self, index: usize) {
         let parcel = &self.parcels[index];
-        self.authored_count += usize::from(parcel.cell_lot().is_none());
         let ids = self.edge_index.entry(parcel.edge_idx()).or_default();
         self.edge_slots.push(ids.len());
         ids.push(parcel.id());
@@ -623,56 +467,16 @@ impl ParcelStore {
         }
     }
 
-    // Dense swaps change pick precedence. Remove both swapped entries before binary insertion
-    // so every searched chunk list remains ordered; only their footprints are visited.
-    fn reorder_chunk_entries(&mut self, indices: &[usize]) {
-        for &index in indices {
-            let parcel = &self.parcels[index];
-            for chunk in chunks_for_aabb(parcel.aabb_min(), parcel.aabb_max()) {
-                if let Some(ids) = self.chunk_index.get_mut(&chunk) {
-                    ids.retain(|&id| id != parcel.id());
-                }
-            }
-        }
-        for &index in indices {
-            let parcel = &self.parcels[index];
-            for chunk in chunks_for_aabb(parcel.aabb_min(), parcel.aabb_max()) {
-                let ids = self.chunk_index.entry(chunk).or_default();
-                let position = ids.partition_point(|existing| self.id_to_index[existing] < index);
-                ids.insert(position, parcel.id());
-            }
-        }
-    }
-
     fn rebuild_indices(&mut self) {
         self.id_to_index.clear();
         self.chunk_index.clear();
         self.edge_index.clear();
         self.edge_slots.clear();
-        self.authored_count = 0;
         for (idx, parcel) in self.parcels.iter().enumerate() {
             self.id_to_index.insert(parcel.id(), idx);
         }
         for idx in 0..self.parcels.len() {
             self.index_parcel(idx);
         }
-    }
-}
-
-// Occupied cell coverage belongs to the building lifecycle, including erased cells. Road
-// removal and its inverse must agree on which records are actually detached.
-fn removed_with_road(parcel: &ZoningParcel, edge_idx: usize) -> bool {
-    parcel.edge_idx() == edge_idx && (parcel.cell_lot().is_none() || parcel.is_available())
-}
-
-fn mark_chunk_revisions(
-    revisions: &mut HashMap<(i32, i32), u64>,
-    revision: &mut u64,
-    min: Vector2,
-    max: Vector2,
-) {
-    *revision = revision.wrapping_add(1);
-    for chunk in chunks_for_aabb(min, max) {
-        revisions.insert(chunk, *revision);
     }
 }
