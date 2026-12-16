@@ -87,69 +87,6 @@ pub(super) fn compiled_flat_test_terrain(
     terrain
 }
 
-pub(super) fn paint_zone_rect(
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
-    graph: &RegionGraph,
-    x0: f32,
-    z0: f32,
-    x1: f32,
-    z1: f32,
-    zone: ZoneType,
-) {
-    let runtime_id = zoning
-        .profiles
-        .default_runtime_id_for_zone_type(zone)
-        .unwrap_or(0);
-    let min_x = x0.min(x1);
-    let max_x = x0.max(x1);
-    let min_z = z0.min(z1);
-    let max_z = z0.max(z1);
-    let parcel_ids: Vec<u64> = zoning
-        .parcels()
-        .iter()
-        .filter(|parcel| {
-            let center = parcel.center();
-            center.x >= min_x && center.x <= max_x && center.y >= min_z && center.y <= max_z
-        })
-        .map(|parcel| parcel.id().raw())
-        .collect();
-    for parcel_id in parcel_ids {
-        if let Some(parcel) = zoning.parcel_by_raw_id_mut(parcel_id) {
-            parcel.set_zone_profile_runtime_id(runtime_id);
-        }
-    }
-    for edge_idx in 0..graph.edge_count() {
-        let edge = graph.edge(edge_idx);
-        if edge.deleted || edge.physical_length < 20.0 || edge.physical_geometry.len() < 2 {
-            continue;
-        }
-        let count = (edge.physical_length / 20.0).floor() as usize;
-        for side in [1_i8, -1_i8] {
-            for i in 0..count {
-                let s_m = (i as f32 + 0.5) * 20.0;
-                let t = s_m / edge.physical_length;
-                let geometry = crate::simulation::zoning::parcels::geometry_from_attachment(
-                    graph, edge_idx, side, t, 20.0, 30.0,
-                );
-                let center = geometry.center;
-                if center.x < min_x || center.x > max_x || center.y < min_z || center.y > max_z {
-                    continue;
-                }
-                let _ = zoning.restore_parcel_from_attachment(
-                    edge_idx as u64 * 10_000 + side.max(0) as u64 * 1_000 + i as u64 + 1,
-                    edge_idx,
-                    side,
-                    t,
-                    20.0,
-                    30.0,
-                    runtime_id,
-                    graph,
-                );
-            }
-        }
-    }
-}
-
 /// Registers a minimal 1×1 building asset for the given zone type so placement tests pass.
 pub(super) fn register_test_asset(
     allocator: &mut BuildingAllocator,

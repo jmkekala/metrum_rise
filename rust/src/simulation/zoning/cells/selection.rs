@@ -3,27 +3,8 @@
 //! Shared whole-cell gesture selection and atomic profile/erase deltas.
 
 use super::CellCurveSource;
-use super::geometry::{segment_intersects_cell, valid_point};
 use super::{CellBounds, CellKey, CellStore};
-use glam::DVec2;
-use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
-
-/// Selection geometry is independent of the selected profile or Erase operation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum CellSelectionShape {
-    /// Every cell touched by the continuous pointer path.
-    Cell,
-    /// Cell centres inside a rectangle in the initial clicked cell's frame.
-    Marquee,
-    /// Four-neighbor cells with the clicked profile and grid identity.
-    Fill,
-    /// Cell centres inside a circular brush swept along the pointer path.
-    Brush {
-        /// World radius in metres, independent of camera zoom.
-        radius_m: f64,
-    },
-}
 
 /// One non-mutating Rust-authored selection, shared by preview and commit.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,100 +36,6 @@ impl CellEdit {
 }
 
 impl CellStore {
-    /// Computes a gesture from all sampled pointer positions; long segments are swept exactly.
-    pub(crate) fn select(&self, shape: CellSelectionShape, path: &[DVec2]) -> CellSelection {
-        let mut result = CellSelection {
-            revision: self.revision(),
-            cells: Vec::new(),
-        };
-        let Some(&start) = path.first() else {
-            return result;
-        };
-        if !path.iter().copied().all(valid_point) {
-            return result;
-        }
-        if shape == CellSelectionShape::Fill {
-            if let Some(seed) = self.pick(start) {
-                self.select_fill(seed, &mut result.cells);
-            }
-            // Fixed neighbor order already gives deterministic, unique O(F) traversal.
-            return result;
-        } else if shape == CellSelectionShape::Cell && path.iter().all(|&point| point == start) {
-            result.cells.extend(self.pick(start));
-            return result;
-        } else if shape == CellSelectionShape::Marquee {
-            if let Some(seed) = self.pick(start)
-                && let Some(frame) = self.frame(seed.grid)
-            {
-                let a = frame.local(start);
-                let b = frame.local(path[path.len() - 1]);
-                let min = a.min(b);
-                let max = a.max(b);
-                let bounds = CellBounds::from_points([
-                    frame.world(min.x, min.y),
-                    frame.world(max.x, min.y),
-                    frame.world(max.x, max.y),
-                    frame.world(min.x, max.y),
-                ]);
-                self.visit_in_bounds(bounds, |key| {
-                    if let Some(candidate_frame) = self.frame(key.grid) {
-                        let centre =
-                            candidate_frame.world(f64::from(key.x) + 0.5, f64::from(key.y) + 0.5);
-                        let local = frame.local(centre);
-                        if local.cmpge(min).all() && local.cmple(max).all() {
-                            result.cells.push(key);
-                        }
-                    }
-                });
-            }
-        } else {
-            let radius = match shape {
-                CellSelectionShape::Brush { radius_m }
-                    if radius_m.is_finite() && radius_m >= 0.0 =>
-                {
-                    radius_m
-                }
-                CellSelectionShape::Cell => 0.0,
-                _ => return result,
-            };
-            for index in 0..path.len() {
-                let a = path[index.saturating_sub(1)];
-                let b = path[index];
-                let bounds = CellBounds::from_points([a, b]).expanded(radius);
-                self.visit_in_bounds(bounds, |key| {
-                    let Some(frame) = self.frame(key.grid) else {
-                        return;
-                    };
-                    let selected = if shape == CellSelectionShape::Cell {
-                        segment_intersects_cell(&frame.corners(key.x, key.y), a, b)
-                    } else {
-                        let centre = frame.world(f64::from(key.x) + 0.5, f64::from(key.y) + 0.5);
-                        let segment = b - a;
-                        let t = if segment.length_squared() > 0.0 {
-                            ((centre - a).dot(segment) / segment.length_squared()).clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        };
-                        centre.distance_squared(a + t * segment) <= radius * radius
-                    };
-                    if selected {
-                        result.cells.push(key);
-                    }
-                });
-            }
-        }
-        result.cells.sort_unstable();
-        result.cells.dedup();
-        result
-    }
-
-    fn select_fill(&self, seed: CellKey, result: &mut Vec<CellKey>) {
-        let Some(profile) = self.profile(seed) else {
-            return;
-        };
-        fill_cells(seed, |key| self.profile(key) == Some(profile), result);
-    }
-
     /// Commits validated selection atomically. Registry and land-reservation checks belong to
     /// `ZoningSystem`; this store enforces stable cell identity and returns a local inverse.
     pub(crate) fn paint(&mut self, selection: &CellSelection, profile: u16) -> Option<CellEdit> {
@@ -178,14 +65,6 @@ impl CellStore {
             profile,
             revision: self.revision(),
         })
-    }
-
-    /// Applies the inverse only while all post-edit identities and values still match.
-    pub(crate) fn undo_paint(&mut self, edit: &CellEdit) -> bool {
-        if edit.revision != self.revision() {
-            return false;
-        }
-        self.restore_paint_values(edit)
     }
 
     /// Restores a historical gesture after its caller validates current reservations. Local
@@ -235,32 +114,5 @@ impl CellStore {
             self.bump_revision();
         }
         true
-    }
-}
-
-/// Shared deterministic four-neighbor traversal; materializing queries resolve a neighbor
-/// before deciding whether it belongs to the clicked grid/profile component.
-pub(super) fn fill_cells(
-    seed: CellKey,
-    mut matches: impl FnMut(CellKey) -> bool,
-    result: &mut Vec<CellKey>,
-) {
-    let mut seen = HashSet::from([seed]);
-    let mut queue = VecDeque::from([seed]);
-    while let Some(cell) = queue.pop_front() {
-        result.push(cell);
-        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-            let (Some(x), Some(y)) = (cell.x.checked_add(dx), cell.y.checked_add(dy)) else {
-                continue;
-            };
-            let neighbor = CellKey {
-                grid: cell.grid,
-                x,
-                y,
-            };
-            if seen.insert(neighbor) && matches(neighbor) {
-                queue.push_back(neighbor);
-            }
-        }
     }
 }

@@ -1,26 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cell gestures, local paint inverses and event-driven lot preparation for private demand:
-//! a full drain for editing paths and the per-slot `cell lots` queue (`SIM-02-H`).
+//! Event-driven lot preparation for private demand: a full drain for editing paths and the
+//! per-slot `cell lots` queue (`SIM-02-H`).
 
 use super::core::SimCore;
 use crate::simulation::agriculture::{FieldClearanceIndex, PolygonFootprint};
 use crate::simulation::buildings::allocator::{BuildingAllocator, ExplicitSiteSnapshot};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::zoning::cells::{
-    CellBounds, CellLotSize, CellSelection, CellSelectionShape, CellStore,
-    cell_road_contact_interior, road_contact_interior,
+    CellBounds, CellLotSize, CellStore, cell_road_contact_interior, road_contact_interior,
 };
-use crate::simulation::zoning::{CellLotGeneration, CellLotPlanner, CellPaintUndo, CellZoningEdit};
+use crate::simulation::zoning::{CellLotGeneration, CellLotPlanner, CellPaintUndo};
 use glam::DVec2;
-
-/// One immutable selection plus all authoring dependencies observed by its preview.
-pub(crate) struct CellToolPreview {
-    /// Exact cell identities shown to the player and later submitted for commit.
-    pub(crate) selection: CellSelection,
-    /// Epoch tuple preventing a gesture from silently targeting replacement geometry.
-    pub(crate) dependencies: [u64; 11],
-}
 
 impl SimCore {
     /// Tests the visible chunk against the current world without preparing derived queries.
@@ -124,113 +115,13 @@ impl SimCore {
     }
 
     /// [`Self::prepare_cell_site_queries`] for a reader outside the simulation's order: the
-    /// cell overlay's chunks, a cell gesture's or a parcel's preview. Only the site part of a
+    /// cell overlay's chunks or a parcel's preview. Only the site part of a
     /// stale zone index is readied ([`Self::prepare_site_queries`], `ALLOC-05`).
     pub(crate) fn prepare_site_and_road_reads(&mut self) {
         self.prepare_site_queries();
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);
-    }
-
-    /// Captures the authoring inputs that can invalidate a retained cell gesture or overlay.
-    pub(crate) fn cell_tool_dependencies(&self) -> [u64; 11] {
-        [
-            self.road_tool_surface_generation,
-            self.heightmap.source_generation(),
-            self.heightmap.source_generation(),
-            self.transit_network.roadbed.generation(),
-            self.allocator.building_ref_revision(),
-            self.allocator.registry.revision(),
-            self.zoning.overlay_revision(),
-            self.zoning.overlay_occupancy_revision(),
-            self.zoning.cells.revision(),
-            self.zoning.cell_external_revision(),
-            self.agriculture.visual_revision(),
-        ]
-    }
-
-    /// Materializes and selects exact gesture cells. A preview never changes their designation.
-    pub(crate) fn preview_cell_selection_internal(
-        &mut self,
-        shape: CellSelectionShape,
-        path: &[DVec2],
-    ) -> CellToolPreview {
-        self.adopt_pending_cell_lots();
-        self.prepare_site_and_road_reads();
-        let allocator = &self.allocator;
-        let roads = &self.transit_network.roadbed;
-        let cell_m = self.config.zone_cell_m;
-        let selection = self
-            .zoning
-            .select_road_cells(&self.region_graph, shape, path, |corners| {
-                cell_site_blocked(allocator, roads, cell_m, corners)
-            });
-        CellToolPreview {
-            selection,
-            dependencies: self.cell_tool_dependencies(),
-        }
-    }
-
-    /// Revalidates and commits precisely the previewed cells, recording one local undo entry.
-    pub(crate) fn apply_cell_selection_internal(
-        &mut self,
-        preview: &CellToolPreview,
-        profile: u16,
-    ) -> bool {
-        self.adopt_pending_cell_lots();
-        self.prepare_cell_site_queries();
-        // Index 8 is the rebuildable geometry-cache epoch. Loading another visible chunk
-        // cannot invalidate a gesture; authoritative road/paint/site/occupancy epochs still do.
-        if preview
-            .dependencies
-            .iter()
-            .zip(self.cell_tool_dependencies())
-            .enumerate()
-            .any(|(index, (&before, now))| index != 8 && before != now)
-        {
-            return false;
-        }
-        let allocator = &self.allocator;
-        let roads = &self.transit_network.roadbed;
-        let cell_m = self.config.zone_cell_m;
-        let selection = CellSelection {
-            revision: self.zoning.cells.revision(),
-            cells: preview.selection.cells.clone(),
-        };
-        let Some(edit) = self.zoning.paint_cells(&selection, profile, |corners| {
-            cell_site_blocked(allocator, roads, cell_m, corners)
-        }) else {
-            return false;
-        };
-        if edit.paint.previous.is_empty() {
-            return false;
-        }
-        // Pending spawns resolve their current parcel/profile/site when dequeued. Removed
-        // empty lots never reuse their ids, so editing needs no scan of the city's queue.
-        self.allocator.dirty = true;
-        self.push_cell_zoning_undo(edit);
-        true
-    }
-
-    /// Restores paint against present reservations; growth and occupied buildings keep running.
-    pub(crate) fn restore_cell_gesture_internal(&mut self, edit: &CellZoningEdit) -> bool {
-        self.adopt_pending_cell_lots();
-        self.prepare_cell_site_queries();
-        let allocator = &self.allocator;
-        let roads = &self.transit_network.roadbed;
-        let cell_m = self.config.zone_cell_m;
-        if self
-            .zoning
-            .restore_cell_gesture(edit, |corners| {
-                cell_site_blocked(allocator, roads, cell_m, corners)
-            })
-            .is_none()
-        {
-            return false;
-        }
-        self.allocator.dirty = true;
-        true
     }
 
     /// Whether a road undo can give back the paint its stroke erased (`ZONE-09`, D5): the cells'
