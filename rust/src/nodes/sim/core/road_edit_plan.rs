@@ -17,7 +17,7 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::cells::{cell_road_contact_interior, road_contact_interior};
+use crate::simulation::zoning::cells::road_contact_interior;
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -699,11 +699,6 @@ fn piece_covers(mesh: &PieceMesh, polygon: &PolygonFootprint) -> bool {
 /// Which road-contact interior a four-cornered footprint tests roads against (`ZONE-16`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RoadContact {
-    /// A zoning cell or a cell lot: [`cell_road_contact_interior`], the interior less its corner
-    /// cuts, so a junction's sidewalk rounding the corner does not meet it. The uncut square is
-    /// tested first and the cut interior only when the square is met: a footprint clear of
-    /// roads costs one test, as before the cuts.
-    Cell,
     /// An authored parcel (`ZONE-01`) or an explicit site's lot: the uncut
     /// [`road_contact_interior`] (a 4 m parcel would lose most of itself to the cuts).
     Plot,
@@ -726,17 +721,13 @@ fn contact_interior(
             points[..4].copy_from_slice(&square);
             Some((points, 4))
         }
-        RoadContact::Cell => {
-            let cut = cell_road_contact_interior(corners);
-            meets(&cut).then_some((cut, 8))
-        }
     }
 }
 
-/// Whether one of an edit's road pieces newly covers a four-cornered footprint (a cell, a lot or
-/// a parcel): its top triangles overlap the footprint's road-contact interior under `contact`
+/// Whether one of an edit's road pieces newly covers a four-cornered footprint (an explicit
+/// site's lot): its top triangles overlap the footprint's road-contact interior under `contact`
 /// and those of no piece in `before`, the pieces the edit replaces, do. A footprint that only
-/// touches the road along its frontage, or a cell only inside a corner cut, is not covered.
+/// touches the road along its frontage is not covered.
 /// O(top triangles of `mesh` and `before` in the footprint's bounds).
 pub(crate) fn road_piece_newly_covers(
     mesh: &PieceMesh,
