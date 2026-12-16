@@ -647,24 +647,25 @@ godot_main_chain() {
     run_rust_fixture_generator record_stranded_walkers_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/stranded_notice_test.gd || return 1
-    # The street with one house on its cell lot the road demolition test strokes (`ZONE-09`),
-    # written by Rust with the stroke beside it.
+    # The parcel town (houses on built parcels of a painted grid town) the road demolition test
+    # strokes (`ZONE-09`, `PARCEL-10`), written by Rust with its strokes and a parking lot's point.
     export METRUM_ROAD_DEMOLITION_FIXTURE="$asset_test_profile/road-demolition.sqlite"
     run_rust_fixture_generator record_road_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/road_tool_demolition_test.gd || return 1
-    # The same fixture's parcel town: a refused undo's notice and the paint tool's reason line
+    # The same parcel town: a refused undo's notice and the paint tool's reason line
     # (`PARCEL-09` round X1).
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/parcel_paint_notice_test.gd || return 1
-    # The T junction with houses along its street the in-place edit demolition test edits
-    # (`ZONE-10`), written by Rust with the junction and the widened arm.
+    # The T junction with houses on built parcels along its street the in-place edit demolition
+    # test edits (`ZONE-10`), written by Rust with the junction and the widened arm.
     export METRUM_ROAD_EDIT_DEMOLITION_FIXTURE="$asset_test_profile/road-edit-demolition.sqlite"
     run_rust_fixture_generator record_road_edit_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/road_edit_demolition_test.gd || return 1
-    # The street with houses the placement demolition test places a parking lot, a field and an
-    # extraction area over (`ZONE-11`), written by Rust with the houses' front line and pointers.
+    # The street with houses on built parcels the placement demolition test places a parking lot,
+    # a field and an extraction area over (`ZONE-11`), written by Rust with the houses' front line
+    # and pointers.
     export METRUM_PLACEMENT_DEMOLITION_FIXTURE="$asset_test_profile/placement-demolition.sqlite"
     run_rust_fixture_generator record_placement_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \

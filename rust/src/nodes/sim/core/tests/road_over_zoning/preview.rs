@@ -163,36 +163,37 @@ fn the_preview_refuses_plotted_land_as_the_commit_does() {
     }
 }
 
-// The parcel town the Godot demolition tests' parcel cases load (`PARCEL-10` round R1b): the
-// painted grid town with the frozen pack's houses on built parcels of its house block, saved to
-// `<path>.parcels.sqlite`, and beside it, in `<path>.parcels.json`, the stroke through the house
+// The Godot road tool's demolition test's fixture (`godot/tests/road_tool_demolition_test.gd`,
+// PLAN-RZ test 9), which `godot/tests/parcel_paint_notice_test.gd` loads too: the parcel town
+// (`PARCEL-10` round R1b; the recorder's one save since `PARCEL-12` round DF), the painted grid
+// town with the frozen pack's houses on built parcels of its house block, saved to
+// `METRUM_ROAD_DEMOLITION_FIXTURE`, and beside it, in `<save>.json`, the stroke through the house
 // block (`parcel_stroke`) with what its hover here takes (`parcel_count` buildings on built
-// parcels, `parcel_concave` of them concave), a side street that takes none (`away_stroke`), a
-// point on the house block's south street (`south_point`), and the keys `extra` adds on the town
-// before its save.
-pub(super) fn write_parcel_town_fixture(
-    path: &str,
-    extra: impl FnOnce(&mut SimCore, &mut serde_json::Map<String, serde_json::Value>),
-) {
+// parcels, `parcel_concave` of them concave), a side street that takes none (`away_stroke`), and
+// the point where the bundled parking lot, placed on the town after its save as the Godot test
+// places it, refuses a stroke from 80 m north onto it (`parking_at`).
+#[test]
+#[ignore = "writes the Godot road demolition test's fixture"]
+fn record_road_demolition_fixture() {
+    use crate::nodes::sim::core::tests::parking::register_lot;
     use crate::simulation::buildings::allocator::parcel_slot_tests::{
         HOUSE, painted_town, place_at,
     };
+    let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")
+        .expect("METRUM_ROAD_DEMOLITION_FIXTURE: path of the fixture save to write");
     let mut core = painted_town();
     let placed = (0..10)
         .filter(|&key| place_at(&mut core, HOUSE, (-100.0, -100.0), key).is_ok())
         .count();
     core.adopt_pending_cell_lots();
     let ground = |core: &SimCore, x: f32, z: f32| {
-        let p = Vector3::new(x, core.get_world_surface_height_internal(Vector2::new(x, z)), z);
-        [p.x, p.y, p.z]
+        Vector3::new(x, core.get_world_surface_height_internal(Vector2::new(x, z)), z)
     };
     let through = [ground(&core, -100.0, -150.0), ground(&core, -100.0, -50.0)];
     let away = [ground(&core, -100.0, -200.0), ground(&core, -100.0, -150.0)];
     let mut context = tool_context(&mut core);
-    let points = through.map(|[x, y, z]| Vector3::new(x, y, z));
-    let take = view_take(&mut context, &points);
-    let away_points = away.map(|[x, y, z]| Vector3::new(x, y, z));
-    assert!(view_take(&mut context, &away_points).buildings.is_empty());
+    let take = view_take(&mut context, &through);
+    assert!(view_take(&mut context, &away).buildings.is_empty());
     assert!(!take.built.is_empty(), "the stroke takes houses on parcels");
     // A polygon whose turns change side is concave.
     let concave = (take.built.iter())
@@ -210,80 +211,33 @@ pub(super) fn write_parcel_town_fixture(
             turns.iter().any(|&t| t > 0) && turns.iter().any(|&t| t < 0)
         })
         .count();
-    let mut spec = serde_json::Map::new();
-    spec.insert("parcel_stroke".into(), serde_json::json!(through));
-    spec.insert("parcel_count".into(), take.buildings.len().into());
-    spec.insert("parcel_concave".into(), concave.into());
-    spec.insert("away_stroke".into(), serde_json::json!(away));
-    spec.insert("south_point".into(), serde_json::json!([-120.0, 0.0, -150.0]));
-    extra(&mut core, &mut spec);
-    let save = format!("{path}.parcels.sqlite");
-    core.save_game_settled_at(&save, None, 0).unwrap();
-    std::fs::write(
-        format!("{path}.parcels.json"),
-        serde_json::Value::Object(spec.clone()).to_string(),
-    )
-    .unwrap();
-    eprintln!(
-        "PARCEL_TOWN_FIXTURE {}",
-        serde_json::json!({"path": save, "houses": placed, "spec": spec})
-    );
-}
-
-// The Godot road tool's demolition test fixture (`godot/tests/road_tool_demolition_test.gd`,
-// PLAN-RZ test 9): a street with the frozen test pack's houses (`TOOLS-57` TP2) on their cell
-// lots, saved to
-// `METRUM_ROAD_DEMOLITION_FIXTURE`, and beside it, in `<save>.json`, a side street stroke over
-// the house that the preview here takes exactly that house with; and the parcel town
-// (`write_parcel_town_fixture`).
-#[test]
-#[ignore = "writes the Godot road demolition test's fixture"]
-fn record_road_demolition_fixture() {
-    use crate::nodes::sim::core::tests::road_pockets::buildings::{grow_on_cells as grow, register_frozen_houses};
-    use crate::nodes::sim::core::tests::road_terrain_plan::commit_ready;
-    let path = std::env::var("METRUM_ROAD_DEMOLITION_FIXTURE")
-        .expect("METRUM_ROAD_DEMOLITION_FIXTURE: path of the fixture save to write");
-    let mut core = test_core();
-    core.benchmark_mode = false;
-    core.treasury.balance = 1.0e9;
-    register_frozen_houses(&mut core);
-    commit_ready(
-        &mut core,
-        vec![
-            Vector3::new(-150.0, 0.0, 0.0),
-            Vector3::new(150.0, 0.0, 0.0),
-        ],
-    );
-    let street = (0..core.region_graph.edge_count())
-        .find(|&edge| !core.region_graph.edge(edge).deleted)
-        .expect("the street");
-    let houses = grow(&mut core, street, -1.0, [-12.0, 12.0]);
-    assert!(!houses.is_empty(), "houses along the street");
-    let ground = |core: &SimCore, x: f32, z: f32| {
-        Vector3::new(
-            x,
-            core.get_world_surface_height_internal(Vector2::new(x, z)),
-            z,
-        )
-    };
-    // The first house whose side street, through its centre, takes it alone.
-    let mut context = tool_context(&mut core);
-    let (stroke, take) = houses
-        .iter()
-        .find_map(|&house| {
-            let x = core.allocator.buildings[house].center_x;
-            let stroke = [ground(&core, x, -70.0), ground(&core, x, 0.0)];
-            let take = view_take(&mut context, &stroke);
-            (take.buildings.len() == 1).then_some((stroke, take))
-        })
-        .expect("a stroke that takes one house");
-    let x = stroke[0].x;
     core.save_game_settled_at(&path, None, 0).unwrap();
-    let strokes = serde_json::json!({"house_stroke": stroke.map(|p| [p.x, p.y, p.z])});
-    std::fs::write(format!("{path}.json"), strokes.to_string()).unwrap();
-    write_parcel_town_fixture(&path, |_, _| {});
+    // The parking lot beside the commercial block's north street, and the stroke onto it.
+    let lot = register_lot(&mut core);
+    let parking_at = Vector2::new(100.0, 30.0);
+    let placed_lot = core.place_service_building_internal(&lot, parking_at.x, parking_at.y);
+    assert!(placed_lot.is_ok(), "the parking lot places: {placed_lot:?}");
+    let height = core.get_world_surface_height_internal(parking_at);
+    let onto = [
+        Vector3::new(parking_at.x, height, 80.0),
+        Vector3::new(parking_at.x, height, 0.0),
+    ];
+    let mut context = tool_context(&mut core);
+    assert_eq!(
+        preview(&mut context, &onto).validation.invalid_reason,
+        "plotted_building_overlap"
+    );
+    let points = |stroke: [Vector3; 2]| stroke.map(|p| [p.x, p.y, p.z]);
+    let spec = serde_json::json!({
+        "parcel_stroke": points(through),
+        "parcel_count": take.buildings.len(),
+        "parcel_concave": concave,
+        "away_stroke": points(away),
+        "parking_at": [parking_at.x, parking_at.y],
+    });
+    std::fs::write(format!("{path}.json"), spec.to_string()).unwrap();
     eprintln!(
         "ROAD_DEMOLITION_FIXTURE {}",
-        serde_json::json!({"path": path, "house": houses[0], "x": x, "lots": take.lots})
+        serde_json::json!({"path": path, "houses": placed, "spec": spec})
     );
 }
