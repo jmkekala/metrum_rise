@@ -211,6 +211,8 @@ impl BuildingAllocator {
     /// Uses the existing vacancy lifecycle; O(levels + log V), without scanning vacant homes.
     /// The caller rebuilds a stale index first.
     pub(crate) fn first_rehousing_vacancy(&self, eligible: impl Fn(u8) -> bool) -> Option<usize> {
+        // No reader inside a removal span, whose repairs clear the order (`PARCEL-67`).
+        debug_assert!(!self.defer_admission_order);
         self.admission_order
             .by_level
             .iter()
@@ -226,6 +228,7 @@ impl BuildingAllocator {
     /// Levels with a listed rehousing home, highest first. O(levels). The caller rebuilds a
     /// stale index first, as for every reader below.
     pub(crate) fn rehousing_levels_desc(&self) -> impl Iterator<Item = u8> + '_ {
+        debug_assert!(!self.defer_admission_order);
         self.admission_order
             .by_level
             .iter()
@@ -237,6 +240,7 @@ impl BuildingAllocator {
 
     /// The listed rehousing homes of `level`, in building order.
     pub(crate) fn rehousing_homes(&self, level: u8) -> impl Iterator<Item = usize> + '_ {
+        debug_assert!(!self.defer_admission_order);
         self.admission_order
             .by_level
             .get(usize::from(level))
@@ -251,6 +255,7 @@ impl BuildingAllocator {
         &self,
         level: u8,
     ) -> Option<(&HomesByChunk, ChunkBounds)> {
+        debug_assert!(!self.defer_admission_order);
         let level = usize::from(level);
         let bounds = (*self.admission_order.level_bounds.get(level)?)?;
         Some((&self.admission_order.by_level_chunk[level], bounds))

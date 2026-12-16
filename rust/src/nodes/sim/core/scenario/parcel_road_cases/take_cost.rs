@@ -127,6 +127,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
         through.4[1], grown_through.4[1],
         "the entrances the take adds follow the stroke, not the town"
     );
+    // `PARCEL-67`: the take's removals repair the kept index inside their removal span.
+    assert_eq!(
+        (through.4[2], grown_through.4[2]),
+        (side.4[2], grown_side.4[2]),
+        "no zone index rebuild beyond a stroke's that takes nothing"
+    );
 }
 
 // The products of the stroke and the widening after the edit and after its undo. Round R1's
