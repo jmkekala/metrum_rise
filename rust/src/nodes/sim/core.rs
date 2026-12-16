@@ -45,7 +45,7 @@ mod yard_paving;
 
 pub(crate) use budget::CityServicePolicy;
 pub use budget::CityTreasury;
-pub use populated_city::{CityLand, EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
+pub use populated_city::{EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
 pub(crate) use frame::FRAME_DT_S;
 pub(crate) use populated_city::day_record;
 pub(crate) use graded_edits::{GradedEdit, GradedEditJournal, GradedEditSelection, GradedInstallTiles};

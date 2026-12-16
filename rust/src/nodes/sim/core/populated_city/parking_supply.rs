@@ -4,7 +4,7 @@
 //! none on the rows or the trunk, small lots along the rows, and every door with bays to walk to.
 
 use super::super::state::SimCore;
-use super::{CROSS_SPACING_M, CityLand, ROW_BLOCKS_PER_LOT, zoned_city, zoned_city_on};
+use super::{CROSS_SPACING_M, ROW_BLOCKS_PER_LOT, zoned_city};
 use crate::simulation::network::graph::{RoadParking, SidewalkSides};
 use crate::simulation::parking::PlaceSource;
 use crate::simulation::buildings::allocator::LandId;
@@ -45,7 +45,7 @@ fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
         assert!(issues.is_none(), "{issues:?}");
     }
     let small_lots = lots.len();
-    let row_blocks = 2 * super::row_z_for(side_m, CityLand::Parcels).len();
+    let row_blocks = 2 * super::row_z_for(side_m).len();
     assert_eq!(small_lots, row_blocks.div_ceil(ROW_BLOCKS_PER_LOT));
     let bays = core.parking.counts().0;
     assert!(bays >= kerb + 12 * small_lots, "{bays} bays, {kerb} at the kerb, {small_lots} lots");
@@ -120,7 +120,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     use crate::simulation::economy::demand::DemandSpawnAction;
     // It spawns again on the free parcel its bulldoze released: the parcels' city (`PARCEL-12`
     // round p12-P1-6).
-    let mut core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Parcels);
+    let mut core = zoned_city(2.0 * CROSS_SPACING_M);
     let lot_bearing = |core: &super::SimCore, i: usize| {
         let building = &core.allocator.buildings[i];
         building.zone_type != crate::simulation::zoning::ZoneType::None
@@ -190,7 +190,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
 fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     use crate::simulation::core::stable_hash64;
     // The parcels' city (`PARCEL-47`): its generated plots publish no rejected parking anchor.
-    let core = zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Parcels);
+    let core = zoned_city(2.0 * CROSS_SPACING_M);
     let text_hash = |hash: u64, text: &str| {
         text.bytes().fold(stable_hash64(hash ^ text.len() as u64), |h, b| stable_hash64(h ^ u64::from(b)))
     };

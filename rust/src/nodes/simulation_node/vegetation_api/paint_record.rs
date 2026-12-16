@@ -85,7 +85,7 @@ fn vegetation_patch_record_on_the_benchmark_city() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(5);
     let t = Instant::now();
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);

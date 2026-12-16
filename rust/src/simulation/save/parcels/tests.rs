@@ -255,7 +255,7 @@ fn bad_parcel_rows_are_refused() {
 }
 
 /// Bar S1-7, a record run by hand in release under the exclusive timing lock: the save and the
-/// load of the benchmark city on parcels (`PopulatedCity::build_on(30_000, CityLand::Parcels)`,
+/// load of the benchmark city on parcels (`PopulatedCity::build(30_000)`,
 /// its book as the build left it, round p12-P1-6) as it is, then with every block zoned with
 /// houses by the block gesture's
 /// lines (round F2): the whole save and load,
@@ -281,7 +281,7 @@ fn parcel_save_record_on_the_benchmark_city() {
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
     // The city on parcels (`PARCEL-12` round p12-P1-6): its book holds the Street strokes'
     // lines and the built parcels the fill placed, as the running game holds them.
-    let (mut core, _) = PopulatedCity::build_on(30_000, crate::nodes::sim::core::CityLand::Parcels).into_core();
+    let (mut core, _) = PopulatedCity::build(30_000).into_core();
     core.adopt_pending_cell_lots();
     let world = *core.parcels.world();
     let path = std::env::temp_dir().join(format!("metrum-parcel-record-{}.sqlite", std::process::id()));

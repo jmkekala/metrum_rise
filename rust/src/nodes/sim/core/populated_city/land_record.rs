@@ -188,7 +188,7 @@ fn land_record() {
 }
 
 // The city's shape for the tables of `docs/parcels.md` section 22 (`PARCEL-12` round F2): the
-// city of `METRUM_PERF_LAND` with `METRUM_SIM02_RESIDENTS` residents (default 10,000) as
+// benchmark city with `METRUM_SIM02_RESIDENTS` residents (default 10,000) as
 // `PopulatedCity::build` leaves it, on one `CITY_CENSUS` line: buildings by class, built and
 // free parcels (free by land use), the cells' lots, households, residents, jobs, agents, cars
 // and their parked share, the map's side and the build's phases. Asserts only that it built.
@@ -198,9 +198,8 @@ fn city_census() {
     use std::collections::BTreeMap;
     let residents = std::env::var("METRUM_SIM02_RESIDENTS")
         .map_or(10_000, |value| value.parse().expect("METRUM_SIM02_RESIDENTS"));
-    let land = super::CityLand::of_run();
     let started = std::time::Instant::now();
-    let (city, times) = PopulatedCity::build_timed_on(residents, land);
+    let (city, times) = PopulatedCity::build_timed(residents);
     let build_s = started.elapsed().as_secs_f64();
     let core = &city.core;
     let mut buildings: BTreeMap<String, u32> = BTreeMap::new();
@@ -234,7 +233,7 @@ fn city_census() {
     eprintln!(
         "CITY_CENSUS {}",
         serde_json::json!({
-            "land": land.name(), "residents_asked": residents, "side_m": core.config.width_m,
+            "land": super::LAND_NAME, "residents_asked": residents, "side_m": core.config.width_m,
             "buildings": core.allocator.buildings.len(), "by_class": buildings,
             "built_parcels": core.parcels.built().len(),
             "free_parcels": free.values().sum::<u32>(), "free_by_use": free,
