@@ -325,7 +325,7 @@ fn an_extraction_area_blocks_cells_and_parcels() {
     core.allocator
         .extraction_clearance_mut()
         .set(legacy_owner, &legacy);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(
         core.parcels.built().get(id).is_some(),
         "the house keeps its built parcel"
@@ -337,7 +337,7 @@ fn an_extraction_area_blocks_cells_and_parcels() {
     let buildings = core.allocator.buildings.len();
     core.commit_extractor_polygon_internal(mine, rectangle(x0, 99.0, z - 40.0, z))
         .unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.built().get(id).is_none(), "{id} is taken");
     assert!(
         core.allocator.buildings.len() < buildings,

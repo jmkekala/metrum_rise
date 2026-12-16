@@ -110,7 +110,7 @@ fn run(observed: u32, after: u32) -> Run {
         12,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
     let grown: Vec<String> = (factories(&town.core).into_iter())
@@ -147,7 +147,7 @@ fn run(observed: u32, after: u32) -> Run {
         let now = hour_of(core);
         if now != hour {
             (hour, passed) = (now, passed + 1);
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             hashes.push(hour_hash(core));
             // bar P13g2-1 at every hour: a generated site exactly where a recipe serves
             let [_, _, on_plots, _] = generated(core);
@@ -306,7 +306,7 @@ pub(super) fn build(core: &mut SimCore, slot: ParcelSlot, name: &str) -> (u64, u
         core.demand.runtime_tuning(),
     );
     let handle = core.allocator.building_handles.handle(index).to_bits();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     let (openings, shared) = check_borders(core, name);
@@ -330,7 +330,7 @@ pub(super) fn save_and_remove(core: &mut SimCore, handles: &[u64], name: &str) {
             .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
             .expect("standing");
         assert!(core.bulldoze_building(index));
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.publish_pending_building_site_changes();
         check_borders(core, &format!("{name} removed {k}"));
     }
@@ -365,13 +365,13 @@ pub(super) fn street_zoned(lands: &[(LandUse, f32, f32)]) -> SimCore {
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
     )
     .expect("the street");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     for &(land_use, from, to) in lands {
         let mm = |x: f32| [(x * 1000.0) as i64, 12_000];
         let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
         assert!(matches!(done, Some(Ok(_))), "{land_use:?}: {done:?}");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 

@@ -133,7 +133,7 @@ impl SimCore {
         edit_metrics: RoadEditMetrics,
     ) -> RoadCommitOutcome {
         // The parcel book first, outside the pool (`PARCEL-06` round W1): this edit reads it.
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The commit's rebuilds are parallel: shared pool (CODE-17).
         record_crash_phase_for_core(self, "add road shared pool wait");
         crate::thread_pools::install(|| {

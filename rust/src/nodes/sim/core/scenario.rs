@@ -211,7 +211,7 @@ impl GrowthScenario {
             let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
             assert!(matches!(done, Some(Ok(1))), "{land_use:?} {from:?}: {done:?}");
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
         Self {
             core,
@@ -264,7 +264,7 @@ impl GrowthScenario {
             let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
             assert!(matches!(done, Some(Ok(1))), "{land_use:?} {from:?}: {done:?}");
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
         Self {
             core,

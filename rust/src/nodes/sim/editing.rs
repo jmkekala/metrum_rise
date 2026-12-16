@@ -635,14 +635,14 @@ impl SimCore {
 
     fn begin_terrain_stroke_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.terrain_stroke_active = true;
         self.terrain_stroke_has_changes = false;
     }
 
     fn prepare_batched_terrain_edit_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if !self.terrain_stroke_active {
             self.begin_terrain_stroke_internal();
         }
@@ -682,7 +682,7 @@ impl SimCore {
         match edit {
             TerrainBrushEdit::Single => {
                 // A commit's deferred lots first (`ROAD-68-G` part 7).
-                self.adopt_pending_cell_lots();
+                self.adopt_book_and_seal_take();
                 self.push_undo_state(true, false, true);
             }
             TerrainBrushEdit::StrokeStep => self.prepare_batched_terrain_edit_internal(),
@@ -714,7 +714,7 @@ impl SimCore {
 
     fn finish_terrain_authoring_edit_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // Godot's main thread finishes terrain edits; the rebuilds are parallel (CODE-17).
         crate::thread_pools::install(|| self.finish_terrain_authoring_edit_in_pool());
     }
@@ -795,7 +795,7 @@ impl SimCore {
     /// Begins one batched terrain brush stroke.
     pub fn start_terrain_stroke_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if !self.terrain_stroke_active {
             self.begin_terrain_stroke_internal();
         }
@@ -804,7 +804,7 @@ impl SimCore {
     /// Finalizes one batched terrain brush stroke and runs deferred rebuild work once.
     pub fn end_terrain_stroke_internal(&mut self) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if !self.terrain_stroke_active {
             return false;
         }
@@ -819,7 +819,7 @@ impl SimCore {
 
     pub(crate) fn rebuild_building_entrances_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The whole passes, for the tests of the edits that repair on candidates (`PARCEL-65`).
         #[cfg(test)]
         {
@@ -845,7 +845,7 @@ impl SimCore {
 
     pub(super) fn run_building_allocator_maintenance_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // Main-thread edits run maintenance, whose removals reach parallel rebuilds (CODE-17).
         crate::thread_pools::install(|| {
             self.allocator.maintain(
@@ -896,7 +896,7 @@ impl SimCore {
         target: BulldozeTarget,
     ) -> Option<bool> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // Index repair and the deletion's rebuilds are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| {
             self.prepare_bulldoze_target_indices();
@@ -1256,7 +1256,7 @@ impl SimCore {
     #[cfg(test)]
     pub(crate) fn bulldoze_road_edge_for_test(&mut self, edge_idx: usize) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.bulldoze_road_edge(edge_idx)
     }
 
@@ -1597,7 +1597,7 @@ impl SimCore {
     /// Sets or clears the no-building-spawn flag on an edge.
     pub fn set_no_building_spawn_internal(&mut self, edge_idx: i32, enabled: bool) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if edge_idx < 0 || edge_idx as usize >= self.region_graph.edge_count() {
             return;
         }
@@ -1623,7 +1623,7 @@ impl SimCore {
     /// Sets the frontage-access policy of an edge by integer enum code.
     pub fn set_vehicle_frontage_access_internal(&mut self, edge_idx: i32, access_int: u8) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if edge_idx < 0 || edge_idx as usize >= self.region_graph.edge_count() {
             return;
         }
@@ -1650,7 +1650,7 @@ impl SimCore {
     /// compile or would cover plotted land) changes nothing. O(the road's two node closures).
     pub fn set_edge_class_internal(&mut self, edge_idx: i32, class_int: u8) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if edge_idx < 0 || edge_idx as usize >= self.region_graph.edge_count() {
             return false;
         }
@@ -1824,7 +1824,7 @@ impl SimCore {
         edit_plan: Option<&RoadEditPlan>,
     ) -> RoadAddOutcome {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // Non-preview callers must also validate final junction geometry, not only the stroke.
         // A join may move a ring's bare nodes (D9, `ROAD-62`), which only a plan does.
         let fallback_plan = if edit_plan.is_none()
@@ -2297,7 +2297,7 @@ impl SimCore {
         world_z: f32,
     ) -> Result<usize, ExplicitServicePlacementRejection> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -2385,7 +2385,7 @@ impl SimCore {
         polygon_world: Vec<Vector2>,
     ) -> Result<crate::simulation::extraction::ExtractorSiteSummary, String> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.prepare_field_polygon_validation(false)?;
         let land = CoreLand::of(self);
         let mut taken = None;
@@ -2594,7 +2594,7 @@ impl SimCore {
         polygon_world: Vec<Vector2>,
     ) -> Result<crate::simulation::agriculture::FieldSiteSummary, String> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let same_building = self
             .allocator
             .buildings
@@ -2622,7 +2622,7 @@ impl SimCore {
         polygon_world: Vec<Vector2>,
     ) -> Result<crate::simulation::agriculture::FieldSiteSummary, String> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.prepare_field_polygon_validation(false)?;
         let land = CoreLand::of(self);
         let mut taken = None;
@@ -2755,7 +2755,7 @@ impl SimCore {
         to_lane: i32,
     ) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         traffic_log!(
             "[LANE_EDIT] set_lane_connection: node={node_id} from_edge={from_edge} from_lane={from_lane} to_edge={to_edge} to_lane={to_lane}"
         );
@@ -2835,7 +2835,7 @@ impl SimCore {
     /// Clears all lane connections at a junction node.
     pub fn clear_lane_connections_internal(&mut self, node_id: u32) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if (node_id as usize) < self.region_graph.node_count() {
             self.push_network_undo_for_local_topology(HashSet::new(), HashSet::from([node_id]));
             let keys: Vec<_> = self
@@ -2883,7 +2883,7 @@ impl SimCore {
     /// Clears lane connections for a specific source edge/lane at a junction.
     pub fn clear_lane_source_internal(&mut self, node_id: u32, from_edge: i32, from_lane: i32) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if node_id as usize >= self.region_graph.node_count() {
             return;
         }
@@ -2943,7 +2943,7 @@ impl SimCore {
         enabled: bool,
     ) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -3008,7 +3008,7 @@ impl SimCore {
         edge_id: i32,
         enabled: bool,
     ) -> Option<RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.try_crosswalk_toggle(node_id, edge_id, enabled).err()
     }
 
@@ -3053,7 +3053,7 @@ impl SimCore {
     /// Rebuilds road-surface-driven visual terrain after network edits.
     pub fn rebuild_network_surface_terrain_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.rebuild_network_surface_terrain_internal_with_entrance_rebuild(true);
     }
 
@@ -3263,7 +3263,7 @@ impl SimCore {
     pub fn set_border_connection_internal(&mut self, node_id: i32) {
         use crate::simulation::network::types::NodeType;
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         if node_id < 0 || (node_id as usize) >= self.region_graph.node_count() {
             debug_log!(
                 "economy",
@@ -3604,7 +3604,7 @@ mod tests {
         );
 
         core.set_no_building_spawn_internal(0, true);
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
 
         assert!(core.region_graph.edge(0).no_building_spawn);
         assert!(core.parcels.built().get(built_ids[0]).is_none());
@@ -3735,7 +3735,7 @@ mod tests {
         // The free parcels at the two points after the edit's publication (as Godot's: it
         // brings the book up to the edit or its undo).
         let free_keys = |core: &mut SimCore| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             core.finalize_network_render_products();
             [-20.0, 20.0].map(|z| {
                 crate::nodes::sim::core::street_scene::free_parcel_at(core, Vector2::new(0.0, z))
@@ -3923,7 +3923,7 @@ mod tests {
         assert!(core.bulldoze_building(0));
         assert_eq!(core.allocator.buildings.len(), 1);
         assert_eq!(core.allocator.buildings[0].asset_id, "test:moved");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         assert_eq!(on_parcel(&core, parcel_ids[0]), None);
         assert_eq!(on_parcel(&core, parcel_ids[1]), Some(0));
 
@@ -3940,7 +3940,7 @@ mod tests {
         let mut listed = placed_deadlines;
         listed.push((handles.handle(0), complete_slot));
         assert_eq!(core.allocator.pending_construction, listed);
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         for (idx, id) in parcel_ids.into_iter().enumerate() {
             assert_eq!(on_parcel(&core, id), Some(idx));
         }
@@ -4981,9 +4981,9 @@ mod tests {
         // The book's curbs and loops (`PARCEL-12` round p12-P1-5, where the road's one cell
         // frame record stood).
         let book_land = |core: &mut SimCore| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             core.finalize_network_render_products();
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             core.parcels.store().state()
         };
         let original_land = book_land(&mut core);

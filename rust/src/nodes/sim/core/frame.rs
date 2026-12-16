@@ -127,7 +127,7 @@ pub(crate) struct FrameStepReport {
     /// waiting for it when late; zero in every other frame.
     pub(crate) adoption_ms: f64,
     /// The frame's adoption of the parcel book's job.
-    pub(crate) lots: super::lot_adoption::CellLotAdoption,
+    pub(crate) book: crate::simulation::parcels::book::BookAdoption,
     /// Wall-clock milliseconds the frame waited, outside the pools, for the parcel book's job
     /// (`PARCEL-06` round W1); zero in every frame that adopted none.
     pub(crate) parcels_wait_ms: f64,
@@ -245,7 +245,7 @@ impl SimCore {
             completion.wait();
         }
         let parcels_wait_ms = parcels_start.elapsed().as_secs_f64() * 1000.0;
-        let lots = self.adopt_pending_cell_lots();
+        let book = self.adopt_book_and_seal_take();
         // A road edit's taken buildings are sealed as the edit left the city (`PARCEL-10`).
         self.close_road_take();
         // `TRAFFIC-17`: a congestion customization this frame's slots adopt is finished here,
@@ -269,10 +269,10 @@ impl SimCore {
             self.step_frame_in_pool(frame_dt_s, observer, adoption_start)
         });
         report.congestion_wait_ms = congestion_wait_ms;
-        if lots.parcels.adopted {
+        if book.adopted {
             report.parcels_wait_ms = parcels_wait_ms;
         }
-        report.lots = lots;
+        report.book = book;
         report
     }
 

@@ -211,7 +211,7 @@ fn released_lots_join_and_give_the_free_cut_back_in_either_order() {
                 core.bulldoze_building(index_of(&core, placed[which])),
                 "removed"
             );
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             assert_eq!(
                 core.parcels.land_counters().lots,
                 lots,
@@ -235,7 +235,7 @@ fn released_lots_join_and_give_the_free_cut_back_in_either_order() {
 #[test]
 fn a_town_with_lots_loads_as_it_stood() {
     let (mut core, _, _, _) = two_lots();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let state = |core: &SimCore| {
         let built: Vec<_> = (core.parcels.built().iter())
             .map(|(id, r)| (id, r.clone(), core.parcels.built().site(id).cloned()))
@@ -251,7 +251,7 @@ fn a_town_with_lots_loads_as_it_stood() {
     core.save_game_settled_at(&path, None, 0).expect("saved");
     core.load_game_internal(&path).expect("loaded");
     let _ = std::fs::remove_file(&path);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(state(&core), live);
 }
 
@@ -328,7 +328,7 @@ fn a_house_lot_freed_alone_is_a_parcel_again_and_both_give_the_free_cut_back() {
         let freed = [plot.polygon.clone(), rest.clone()];
         let gone = index_of(&core, handles[first_gone]);
         assert!(core.bulldoze_building(gone), "removed");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let (now, _) = free_state(&core, block);
         let new: Vec<&Vec<Point>> = now.iter().filter(|p| !before.0.contains(p)).collect();
         assert_eq!(new.len(), 1, "one free parcel for the freed land: {new:?}");
@@ -341,7 +341,7 @@ fn a_house_lot_freed_alone_is_a_parcel_again_and_both_give_the_free_cut_back() {
         );
         let other = index_of(&core, handles[1 - first_gone]);
         assert!(core.bulldoze_building(other), "removed");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         assert_eq!(free_state(&core, block), before, "the free cut back");
     }
 }

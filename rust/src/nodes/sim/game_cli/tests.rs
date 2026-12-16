@@ -849,7 +849,7 @@ fn next_plot_save_record() {
     let spec = SceneSpec::parse(&spec).unwrap();
     let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
     let core = &mut build(&spec, &dir, &entries).unwrap().core;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network.roadbed.compile_dirty(&core.region_graph);
     let catalog = core.demand.shared_runtime_catalog();
     let hour = || {

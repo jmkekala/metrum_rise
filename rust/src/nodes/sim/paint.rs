@@ -99,7 +99,7 @@ impl SimCore {
     /// [`BuildingAllocator::free_parcel_refusal`]:
     /// crate::simulation::buildings::allocator::BuildingAllocator::free_parcel_refusal
     pub(crate) fn empty_parcel_at(&mut self, at: Point) -> Option<EmptyParcel> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let book = &self.parcels;
         let mut keys = Vec::new();
         book.painted_blocks_in_chunk(book.world().cell_of(at), &mut keys);
@@ -139,7 +139,7 @@ impl SimCore {
         &mut self,
         new: Vec<(LineValue, Vec<Point>)>,
     ) -> Result<usize, LineError> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let step = self.parcels.write_lines(new)?;
         self.tell_vegetation_of_zoned_land();
         let added = step.added.len();
@@ -163,7 +163,7 @@ impl SimCore {
         to: Point,
         value: LineValue,
     ) -> Option<Result<usize, LineError>> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let book = &self.parcels;
         let store = book.store();
         let mut keys = Vec::new();
@@ -199,7 +199,7 @@ impl SimCore {
         at: Point,
         value: LineValue,
     ) -> Option<Result<usize, LineError>> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let book = &self.parcels;
         let fill = BlockPick::at(book.store(), book.world(), at)?.fill(book.lines(), value, at);
         Some(self.zone_lines(fill.lines.into_iter().map(|points| (value, points)).collect()))
@@ -211,7 +211,7 @@ impl SimCore {
     /// them, which the stack's order guarantees: every line step goes through the stack. Adopts
     /// first. The book's `apply_lines`.
     pub(crate) fn apply_paint_step(&mut self, step: &PaintStep, forward: bool) {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.parcels.apply_lines(step.lines(), forward);
         self.tell_vegetation_of_zoned_land();
     }

@@ -79,7 +79,7 @@ fn holdings(core: &SimCore, _handle: u64, built: u64, key: (u64, u32)) -> [bool;
 // The vertex mean, metres, of the free parcel of the block holding `near` whose vertex mean
 // lies nearest it: a point inside a parcel of the box split's rectangles.
 fn free_parcel_near(core: &mut SimCore, near: [f64; 2]) -> [f64; 2] {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let block = crate::simulation::parcels::book::tests::block_at(core, near[0] as f32, near[1] as f32);
     let entry = core.parcels.free_block(block).expect("a cut block");
     let o = entry.origin;
@@ -122,7 +122,7 @@ fn saved_and_loaded(core: &mut SimCore, name: &str) {
     std::fs::remove_file(path).unwrap();
     assert!(hedges(core) == hedges(&loaded), "{name}: the hedges after a load");
     // the props planned from the loaded plots, as round P13x's load test reads them
-    loaded.adopt_pending_cell_lots();
+    loaded.adopt_book_and_seal_take();
     loaded.publish_pending_building_site_changes();
     assert!(
         (props(core), prop_rows(core)) == (props(&loaded), prop_rows(&mut loaded)),
@@ -145,7 +145,7 @@ fn remove_and_undo(
     let street = edge_between(core, a, b);
     assert!(core.bulldoze_road_edge_for_test(street), "{name}: removed");
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let lost = holdings(core, handle, id, key);
     // (the one street's removal leaves no road to route from)
     if !core.allocator.parcel_buildings.is_empty() {
@@ -189,10 +189,10 @@ fn one_street() -> Vec<String> {
     core.benchmark_mode = false;
     core.precompute_road_mesh_data();
     commit_road_between(&mut core, (-100.0, 0.0), (100.0, 0.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
     fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 0.0, -20.0);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let at = free_parcel_near(&mut core, [0.0, -20.0]);
     let house = lived_in_house(&mut core, at);
     let lost = remove_and_undo(&mut core, ((-100.0, 0.0), (100.0, 0.0)), house, "one street");

@@ -784,7 +784,7 @@ fn undo_keeps_a_sidewalk_a_door_has_come_to() {
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::new(50, other, true)), "");
     assert_eq!(edit(&mut core, side, (1, 1, None), RoadAttributes::DEFAULT), "");
     // the frame's publication of the edits, as play has it before growth places
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let key = free_parcel_at(&mut core, Vector2::new(12.0, 60.0)).expect("the stroke's free parcel");
     let house = place_on_free_parcel(&mut core, &asset, key).expect("the house on its parcel");
@@ -871,7 +871,7 @@ fn zoning_off_in_place_removes_the_roads_parcels_and_buildings() {
     assert_eq!(verdict.cost_delta, 0.0, "zoning costs nothing");
     assert_eq!(edit(&mut core, side, (1, 1, None), off), "");
     assert!(core.region_graph.edge(side).no_building_spawn);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.built().get(side_parcel).is_none(), "its built parcel released");
     assert_eq!(core.allocator.buildings.len(), 1);
     assert_eq!(core.allocator.buildings[0].parcel_id, LandId::built(west_parcel));

@@ -198,7 +198,7 @@ struct Sums {
 
 /// The rows and the summary (module documentation).
 pub(in super::super) fn land(core: &mut SimCore) -> (Vec<Value>, Value) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let fresh_book = from_nothing(core);
     let mut fresh = Vec::new();
     for (block, entry) in fresh_book.painted_blocks() {

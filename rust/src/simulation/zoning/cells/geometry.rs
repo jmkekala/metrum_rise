@@ -145,26 +145,6 @@ impl GridFrame {
         self.key.cell_micrometres as f64 / COORDINATE_SCALE
     }
 
-    /// Rephases an existing basis without independently normalizing its direction again.
-    pub(super) fn at_origin(mut self, origin: DVec2) -> Self {
-        let (u, v) = self.axes();
-        self.key.phase = [u.dot(origin), v.dot(origin)].map(|value| {
-            ((value * COORDINATE_SCALE).round() as i64).rem_euclid(self.key.cell_micrometres)
-        });
-        self
-    }
-
-    /// Compares phases only after two sources have explicitly selected the same basis.
-    pub(super) fn phase_matches(self, other: Self, precision_m: f64) -> bool {
-        if self.key.axis != other.key.axis
-            || self.key.cell_micrometres != other.key.cell_micrometres
-        {
-            return false;
-        }
-        let delta = self.local(other.world(0.0, 0.0));
-        ((delta - delta.round()).abs() * self.cell_m()).max_element() <= precision_m
-    }
-
     /// Returns the canonical orthonormal basis, independent of the road's directed side.
     pub(crate) fn axes(self) -> (DVec2, DVec2) {
         let axis = DVec2::new(self.key.axis[0] as f64, self.key.axis[1] as f64).normalize();

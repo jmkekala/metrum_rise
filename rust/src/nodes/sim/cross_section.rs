@@ -81,7 +81,7 @@ impl SimCore {
         attributes: RoadAttributes,
     ) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -178,7 +178,7 @@ impl SimCore {
         parking: RoadParking,
         attributes: RoadAttributes,
     ) -> Result<CrossSectionVerdict, RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.try_cross_section_edit(edge_id, fwd, bkw, median, parking, attributes)
             .map(|(_, _, verdict)| verdict)
     }

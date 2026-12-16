@@ -18,7 +18,7 @@ use crate::simulation::zoning::ZoneType;
 
 // The hour's scan of the town, as a zone slot's setup makes it (every zone at once).
 pub(super) fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network
         .roadbed
         .compile_dirty(&core.region_graph);
@@ -90,7 +90,7 @@ pub(super) fn execute(
     core: &mut SimCore,
     action: &DemandSpawnAction,
 ) -> Result<usize, DemandSpawnPlacementRejection> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let result = core.allocator.execute_parcel_spawn(
         &mut core.parcels,
         action,
@@ -104,7 +104,7 @@ pub(super) fn execute(
     );
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     result
 }
 
@@ -122,7 +122,7 @@ fn built_polygon(core: &SimCore, index: usize) -> Vec<[i64; 2]> {
 fn execute_all(core: &mut SimCore, candidates: &[DemandSpawnAction]) -> (usize, usize) {
     let (mut placed, mut gone) = (0, 0);
     for action in candidates {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let mut now = plot_now(core, action);
         let mut whole_now = whole_plot_now(core, action);
         let refused = core.parcels.land_counters().lots_refused;
@@ -192,7 +192,7 @@ fn a_queued_spawn_reads_its_land_again_after_a_road_edit() {
         .collect();
     assert!(!houses.is_empty());
     crate::simulation::parcels::book::tests::commit(&mut core, (-150.0, -100.0), (-50.0, -100.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let (_, gone) = execute_all(&mut core, &houses);
     assert!(gone > 0, "the block's keys changed with its outline");
 }
@@ -402,7 +402,7 @@ fn the_scan_reads_painted_blocks_only_and_cuts_nothing() {
 #[test]
 fn the_lot_query_gives_free_parcels_and_their_refusals() {
     let mut core = painted_town();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network
         .roadbed
         .compile_dirty(&core.region_graph);
@@ -455,10 +455,10 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(15);
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let world = *core.parcels.world();
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network
         .roadbed
         .compile_dirty(&core.region_graph);
@@ -702,10 +702,10 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     use crate::simulation::parcels::book::ParcelBook;
     use crate::simulation::parcels::book::tests::{fill, inside_point};
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let world = *core.parcels.world();
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network
         .roadbed
         .compile_dirty(&core.region_graph);

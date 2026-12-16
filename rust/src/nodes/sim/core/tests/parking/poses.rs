@@ -191,7 +191,7 @@ fn a_bridge_over_kerb_bays_leaves_their_cars_on_the_street_and_its_undo_changes_
         RoadEditMetrics::default(),
     );
     assert!(outcome.committed, "{}", outcome.rejection);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network.settle_cch();
     assert_eq!(core.parking.counts().0, places, "the bays are not re-added");
     let after = fresh_poses(&mut core, "bridge");
@@ -235,7 +235,7 @@ fn a_car_stands_on_the_level_of_its_own_bay() {
         RoadEditMetrics::default(),
     );
     assert!(outcome.committed, "{}", outcome.rejection);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network.settle_cch();
     core.publish_deferred_parking_frontages();
     assert!(core.parking.counts().0 > 1, "the bridge has its own bays");
@@ -302,7 +302,7 @@ fn a_tunnel_portal_refreshes_the_poses_beside_it_and_its_undo_restores_them() {
         RoadEditMetrics::default(),
     );
     assert!(outcome.committed, "{}", outcome.rejection);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.transit_network.settle_cch();
     let after = fresh_poses(&mut core, "tunnel");
     assert!(moved(&before, &after) > 0, "the cut moved the ground");

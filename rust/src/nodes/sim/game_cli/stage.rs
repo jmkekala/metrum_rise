@@ -246,7 +246,7 @@ impl Stage<'_> {
                         }
                     }
                     // the parcel book's free land the bulldozed buildings left
-                    self.core.adopt_pending_cell_lots();
+                    self.core.adopt_book_and_seal_take();
                     self.core.build_snapshot();
                     self.report.push(json!({"op": "free_lots", "removed": before}));
                 }

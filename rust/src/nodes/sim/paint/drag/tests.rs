@@ -61,7 +61,7 @@ pub(super) fn gesture(
 // F3-1: the previewed entries of the touched blocks are the cache's after the release, polygons,
 // land uses, keys and zoning; the cache equals cuts from nothing.
 pub(super) fn assert_preview_is_commit(core: &mut SimCore, dragged: &Dragged, name: &str) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(
         !dragged.preview.entries.is_empty(),
         "{name}: blocks touched"
@@ -229,7 +229,7 @@ fn the_preview_of_the_last_move_is_what_the_release_zones() {
     assert!(!drag.lines().is_empty());
     drag.cancel();
     assert!(!drag.is_active() && drag.lines().is_empty());
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         (lines_hash(&core), core.parcels.free_revision()),
         (lines, revision)
@@ -305,7 +305,7 @@ fn the_press_takes_the_run_of_the_nearest_street_edge() {
     // a dead end into block (-100, -100) from its south street: the run goes up its west curb,
     // round its cap and down its east curb
     road(&mut core, (-100.0, -150.0), (-100.0, -110.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let world = *core.parcels.world();
     let run = Run::pick(core.parcels.store(), &world, mm(-106.0, -130.0)).expect("a run");
     let key = run.pieces[0].block.expect("a closed block");
@@ -447,7 +447,7 @@ fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
         whole.length, run.length,
         "both ends snapped to the run's ends"
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let key = block_at(&core, -100.0, -100.0);
     let entry = core.parcels.free_block(key).unwrap();
     let o = entry.origin;
@@ -493,7 +493,7 @@ fn ends_snap_within_three_metres_and_a_short_stretch_is_refused() {
             reason: Some(TOO_SHORT)
         }
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         (lines_hash(&core), core.parcels.free_revision()),
         (lines, revision)
@@ -555,7 +555,7 @@ fn a_click_recolours_within_a_cut_and_nothing_else() {
         HOUSES,
         &[(-142.0, SOUTH_Z), (-58.0, SOUTH_Z)],
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let key = block_at(&core, -100.0, -100.0);
     let before = core.parcels.free_block(key).unwrap().clone();
     let inside_of = |polygon: &[Point]| {
@@ -582,7 +582,7 @@ fn a_click_recolours_within_a_cut_and_nothing_else() {
             "parcel {i}: {:?}",
             click.committed
         );
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let after = core.parcels.free_block(key).unwrap();
         let polygons = |e: &crate::simulation::parcels::book::FreeBlock| -> Vec<Vec<Point>> {
             e.free_parcels().iter().map(|p| p.polygon.clone()).collect()
@@ -627,7 +627,7 @@ fn a_drag_whose_streets_changed_writes_nothing() {
     );
     drag.move_to(mm(-60.0, SOUTH_Z));
     road(&mut core, (-100.0, -150.0), (-100.0, -50.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let lines = lines_hash(&core);
     let outcome = drag.commit(&mut core, mm(-60.0, SOUTH_Z));
     assert_eq!(
@@ -662,7 +662,7 @@ fn a_drag_whose_streets_changed_writes_nothing() {
 fn each_gesture_is_one_undo_step() {
     let mut core = grid_city();
     let state = |core: &mut SimCore| {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let raster = core.parcels.raster();
         let mut h = std::hash::DefaultHasher::new();
         for chunk in raster.chunks() {
@@ -710,7 +710,7 @@ fn each_gesture_is_one_undo_step() {
     }
     // a road through the zoned block after a gesture: the road's undo first, then the gesture's
     road(&mut core, (-100.0, -150.0), (-100.0, -50.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(
         core.parcels.lines().iter().count() == states[3].0.len(),
         "a road writes no line"

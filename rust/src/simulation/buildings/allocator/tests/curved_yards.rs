@@ -125,7 +125,7 @@ fn houses_on_a_street(
         (street, [Vector2::new(-100.0, 12.0), Vector2::new(100.0, 12.0)])
     };
     add_street(&mut core, &street).expect("the street");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let mm = |p: Vector2| [(p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64];
     let zoned = core.zone_stretch(
@@ -152,7 +152,7 @@ fn houses_on_a_street(
         }
     }
     assert_eq!(houses.len(), n, "houses on neighbouring parcels");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     let hedges = (houses.iter())
         .map(|&i| {

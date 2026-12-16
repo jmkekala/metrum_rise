@@ -1340,10 +1340,6 @@ pub(super) fn profile_commits(
         let adopt = Instant::now();
         let first = core.step_frame(FRAME_DT_S);
         let first_frame_ms = adopt.elapsed().as_secs_f64() * 1e3;
-        // The sim thread hands the view of the adopted lots to the road tool, as here.
-        if let Some(publication) = core.take_adopted_road_tool_view() {
-            published.publish(publication);
-        }
         // The commit's zoning products, to compare builds that must not change them: cell
         // paint and lot claims, parcels in store order and (no longer) the queued lot regions; and the
         // generated cell cache, which a build may legitimately fill less.
@@ -1462,7 +1458,7 @@ pub(super) fn profile_commits(
             "lots_digest": lots_digest, "generated_digest": format!("{generated:016x}"),
         });
         // The parcel book's job and its adoption in that frame (`PARCEL-12` round D-LOC-1).
-        let book = first.lots.parcels;
+        let book = first.book;
         record["book_job_ms"] = book.job_ms.into();
         record["book_adopt_ms"] = book.adopt_ms.into();
         record["book_in_place_ms"] = book.in_place_ms.into();

@@ -282,7 +282,7 @@ fn parcel_save_record_on_the_benchmark_city() {
     // The city on parcels (`PARCEL-12` round p12-P1-6): its book holds the Street strokes'
     // lines and the built parcels the fill placed, as the running game holds them.
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let world = *core.parcels.world();
     let path = std::env::temp_dir().join(format!("metrum-parcel-record-{}.sqlite", std::process::id()));
     let fresh = |core: &SimCore| {

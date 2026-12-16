@@ -1021,19 +1021,12 @@ impl BuildingAllocator {
         building_idx: usize,
         change: Option<SiteChange>,
     ) {
-        let bounds = self.record_site_ground_change(building_idx, change);
+        self.record_site_ground_change(building_idx, change);
         let handle = self.building_handles.handle(building_idx);
         if !handle.is_none() {
             self.ramp_pending.push(handle);
             // the parcel book's tap (round G1b): its land is told at the book's next adoption
             self.land_noted.push(handle);
-        }
-        if self.buildings.get(building_idx).is_some_and(|building| {
-            building.parcel_id.is_none()
-                && building.zone_type == crate::simulation::zoning::ZoneType::None
-        }) && let Some(bounds) = bounds
-        {
-            self.cell_site_dirty_bounds.push(bounds);
         }
     }
 
@@ -1070,11 +1063,6 @@ impl BuildingAllocator {
         self.graded_site_changes.extend(change);
         self.accumulate_pending_site_dirty_bounds(bounds);
         bounds
-    }
-
-    /// Drains one explicit-site exclusion edit, retaining the event buffer's capacity.
-    pub(crate) fn pop_pending_cell_site_dirty_bounds(&mut self) -> Option<(f32, f32, f32, f32)> {
-        self.cell_site_dirty_bounds.pop()
     }
 
     /// Takes the queued per-change site boxes, leaving the outbox empty; hand the storage back

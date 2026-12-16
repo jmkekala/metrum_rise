@@ -152,7 +152,7 @@ impl SimCore {
     /// cost is charged outside `benchmark_mode`.
     pub(crate) fn place_roundabout_internal(&mut self, request: RoundaboutRequest) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -232,7 +232,7 @@ impl SimCore {
         &mut self,
         request: RoundaboutRequest,
     ) -> Result<RoundaboutVerdict, RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.road_edit_site()
             .try_roundabout_edit(request)
             .map(|tried| tried.verdict)

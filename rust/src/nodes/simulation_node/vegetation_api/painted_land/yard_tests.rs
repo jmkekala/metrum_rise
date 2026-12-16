@@ -167,7 +167,7 @@ fn place(
     (x, z): (f32, f32),
     land_use: LandUse,
 ) -> Result<usize, String> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let block = block_at(core, x, z);
     // a house on residential-low land asks its recipe rectangle (round P13c)
     let need = (core.allocator.registry.get(asset))
@@ -222,7 +222,7 @@ fn street_to(east: f32, gradient: Vector2, land_use: LandUse) -> SimCore {
         &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
     )
     .unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     fill(&mut core, LineValue::Land(land_use), 40.0, 30.0);
     core
 }
@@ -437,7 +437,7 @@ fn grid_town() -> SimCore {
     ] {
         fill(&mut core, LineValue::Land(use_), x, z);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -727,7 +727,7 @@ fn a_placement_bumps_the_patches_its_site_touches() {
             &[Vector2::new(-80.0, 0.0), Vector2::new(east, 0.0)],
         )
         .unwrap();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         fill(&mut core, LineValue::Land(YARD_LAND), 40.0, 30.0);
         let layout = PatchLayout::new(&core);
         let vegetation: BTreeMap<i64, u64> = core.vegetation_edits.patch_generations().collect();

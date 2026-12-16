@@ -157,7 +157,7 @@ pub(super) fn zone(core: &mut SimCore, zoning: &Zoning) -> Value {
         ZonePlace::Stretch { from, to } => core.zone_stretch(mm(from), mm(to), zoning.value),
         ZonePlace::Block(at) => core.zone_block_at(mm(at), zoning.value),
     };
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut row = json!({"op": "zone", "value": zoning.value.code()});
     match written {
         Some(Ok(lines)) => {
@@ -327,7 +327,7 @@ pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
             row
         }
         Gesture::Hover { control, value, at } => {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             let hover = Hover::at(&core.parcels, *control, *value, mm(*at));
             let mut row = json!({"op": "hover", "found": hover.found()});
             if let Some(run) = &hover.run {
@@ -353,9 +353,9 @@ pub(super) fn gesture(core: &mut SimCore, gesture: &Gesture) -> Value {
             json!({"op": if *undo { "undo" } else { "redo" }, "done": done})
         }
     };
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     row["book"] = book_summary(core);
     row
 }

@@ -78,7 +78,7 @@ fn plain(words: &str) {
 
 // The hover's status at `at` with the Street control.
 fn hover_says(core: &mut SimCore, at: (f64, f64)) -> String {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let hover = Hover::at(&core.parcels, DragControl::Street, HOUSES, mm(at.0, at.1));
     assert!(hover.parcel.is_none(), "no parcel under {at:?}");
     hover.status(core, DragControl::Street)
@@ -86,7 +86,7 @@ fn hover_says(core: &mut SimCore, at: (f64, f64)) -> String {
 
 // Every free parcel of the zoned block holding `(x, z)` built, as a placement records it.
 fn build_all(core: &mut SimCore, x: f32, z: f32) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let key = block_at(core, x, z);
     let entry = core.parcels.free_block(key).expect("zoned").clone();
     for (i, parcel) in entry.free_parcels().iter().enumerate() {
@@ -102,7 +102,7 @@ fn build_all(core: &mut SimCore, x: f32, z: f32) {
             build_generation,
         });
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // The three lines a player reads of a stretch without parcels, each `why` and plain.
@@ -126,7 +126,7 @@ fn says(core: &mut SimCore, shops: &Read, why: &str, hover_at: (f64, f64)) {
 fn a_stretch_whose_land_is_taken_says_so() {
     let mut core = grid_city();
     road(&mut core, (-150.0, -110.0), (-50.0, -110.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let houses = drag_along(&mut core, HOUSES, (-140.0, -113.0), (-60.0, -113.0));
     assert!(
         houses.gave > 0 && houses.preview.is_none(),
@@ -159,7 +159,7 @@ fn a_stretch_against_a_shallow_strip_says_it_is_too_small() {
     );
     let mut core = grid_city();
     road(&mut core, (-150.0, -130.0), (-50.0, -130.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let shops = drag_along(&mut core, SHOPS, (-140.0, SOUTH_Z), (-60.0, SOUTH_Z));
     assert_eq!(shops.preview, Some(EmptyStretch::Cut(NoParcels::TooSmall)));
     says(&mut core, &shops, &why, (-100.0, -143.0));

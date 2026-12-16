@@ -190,13 +190,13 @@ fn city() -> SimCore {
     core.benchmark_mode = false;
     // The grid's own publication: the store from nothing.
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
 // Adopts the book and compares its store with blocks made from nothing on the live roads.
 fn check(core: &mut SimCore, name: &str) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(
         core.parcels.is_current(),
         "{name}: the book read every edit"
@@ -307,7 +307,7 @@ fn the_book_follows_every_road_edit_of_the_game() {
 // The products the edits leave in the game: zoning, lots, buildings, entrances, roads and the
 // undo history, adopted as every reader adopts.
 fn products(core: &mut SimCore) -> Vec<u64> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let hash = |value: &dyn std::fmt::Debug| crate::debug::work::debug_hash(value);
     let (claims, generated) = core.zoning.cells.digests();
     let attachments: Vec<_> = (core.allocator.buildings.iter())
@@ -388,11 +388,11 @@ fn final_store(adopted: Adopted, workers: usize) -> (RoadBlocks, String) {
         for (_, edit) in edits() {
             edit(&mut core);
             if matches!(adopted, Adopted::AtOnce) {
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
             }
         }
     });
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     if matches!(adopted, Adopted::Piled) {
         assert!(!core.parcels.is_current(), "the edits' marks waited");
         let (graph, roadbed) = (&core.region_graph, &core.transit_network.roadbed);
@@ -543,7 +543,7 @@ fn parcel_book_record_on_the_benchmark_city() {
         "W1_CITY {{\"build_s\":{:.1}}}",
         started.elapsed().as_secs_f64()
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     // round P74-B1: the holes of the overlay's rounding dropped by the city's making
     eprintln!("P74_HOLES_DROPPED city {:?}", crate::simulation::parcels::blocks::holes_dropped());
     let world = *core.parcels.world();
@@ -597,7 +597,7 @@ fn parcel_book_record_on_the_benchmark_city() {
                 continue;
             };
             if try_commit(&mut core, tried[0], tried[1]).committed {
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 assert!(core.undo_action_internal());
                 core.finalize_network_render_products();
                 stroke = Some(tried);
@@ -630,7 +630,7 @@ fn parcel_book_record_on_the_benchmark_city() {
                     "cells_marked": did.cells_marked - counters.cells_marked,
                     "changed_keys": core.parcels.store().changed_keys().len()})
             );
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             assert!(core.undo_action_internal());
             core.finalize_network_render_products();
             core.step_frame(FRAME_DT_S);

@@ -204,7 +204,7 @@ impl SimCore {
             };
         }
         // The previous commit's lots first, outside the pool (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         record_crash_phase_for_core(self, "add road batch shared pool wait");
         crate::thread_pools::install(|| {
             // Test builds pause the parking audit for the whole batch, as for one commit

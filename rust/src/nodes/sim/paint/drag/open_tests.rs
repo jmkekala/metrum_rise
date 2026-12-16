@@ -63,7 +63,7 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
 
     // one joining two zonings: a second stretch past a gap, then a drag across the gap
     assert!(zone(&mut core, HOUSES, (-150.0, NORTH as f32), (-60.0, NORTH as f32)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let zonings = core.parcels.open_blocks().zoned().blocks.len();
     let join = gesture(
         &mut core,
@@ -79,7 +79,7 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
 
     // an erase splitting one zoning in two
     assert!(zone(&mut core, SHOPS, (200.0, SOUTH as f32), (460.0, SOUTH as f32)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let before = core.parcels.open_blocks().zoned().blocks.len();
     let erase = gesture(
         &mut core,
@@ -97,7 +97,7 @@ fn the_preview_on_open_land_is_what_the_release_commits() {
     // one across the cell line x = 0 beside built land: a built parcel on a zoned stretch west
     // of the line, then a drag from it across the line
     assert!(zone(&mut core, HOUSES, (-60.0, SOUTH as f32), (-5.0, SOUTH as f32)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &mut core.parcels;
     let (key, _) = book.block_at([-40_000, 92_000]).expect("an open block");
     let entry = book.free_block(key).expect("zoned");
@@ -163,7 +163,7 @@ pub(super) fn background_town(n: usize) -> SimCore {
         assert!(zone(&mut core, HOUSES, (420.0, z + 8.0), (580.0, z + 8.0)), "{k}");
     }
     assert!(zone(&mut core, HOUSES, (-2850.0, 108.0), (-2780.0, 108.0)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -245,7 +245,7 @@ fn long_street_town(
         let x = west + x as f32;
         assert!(!row || zone(&mut core, HOUSES, (x + 100.0, 92.0), (x, 92.0)), "{x}");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -283,7 +283,7 @@ fn the_preview_beside_a_zoning_walked_from_the_fall_backs_scope_is_what_the_rele
         commit(&mut core, (x as f32, 600.0), (x as f32 + 200.0, 600.0));
     }
     assert!(zone(&mut core, HOUSES, (-1040.0, 608.0), (-40.0, 608.0)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let stroke = short_street_stroke(3072.0, 200.0);
     let dragged = gesture(&mut core, DragControl::Street, HOUSES, &stroke);
     assert_open_preview_is_commit(&mut core, &dragged, "beside the walked zoning");
@@ -360,7 +360,7 @@ fn closed_beside_open(n: usize) -> SimCore {
     }
     crate::simulation::parcels::book::open_tests::zone_over_the_bound(&mut core, HOUSES);
     assert!(zone(&mut core, SHOPS, (-180.0, NORTH as f32), (-20.0, NORTH as f32)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 

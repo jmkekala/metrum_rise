@@ -142,8 +142,8 @@ pub(super) fn continue_alike(live: &mut SimCore, loaded: &mut SimCore, hours: u3
         if now != hour {
             hour = now;
             passed += 1;
-            live.adopt_pending_cell_lots();
-            loaded.adopt_pending_cell_lots();
+            live.adopt_book_and_seal_take();
+            loaded.adopt_book_and_seal_take();
             assert_eq!(hour_of(loaded), now, "{name}: the clocks");
             assert_eq!(
                 hour_hash(live),
@@ -319,7 +319,7 @@ fn a_painted_town_saved_at_any_moment_continues_as_the_running_game() {
         .unwrap();
     let releases = town.core.parcels.built().release_counts().count();
     assert!(town.core.bulldoze_building(index));
-    town.core.adopt_pending_cell_lots();
+    town.core.adopt_book_and_seal_take();
     assert!(town.core.parcels.built().release_counts().count() >= releases.max(1));
     let mut loaded = saved_and_loaded(&mut town.core, "removed");
     continue_alike(&mut town.core, &mut loaded, 4, "removed", false);

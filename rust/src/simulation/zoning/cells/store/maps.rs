@@ -34,8 +34,6 @@ pub(crate) trait StoreMap<K, V>: Clone + Debug + Default + Send + Sync {
     fn remove(&mut self, key: &K);
     /// Whether an entry exists at `key`.
     fn contains_key(&self, key: &K) -> bool;
-    /// Whether the map is empty.
-    fn is_empty(&self) -> bool;
     /// Removes every entry.
     fn clear(&mut self);
     /// Every entry, in the map's own order (callers that publish sort).
@@ -131,11 +129,6 @@ where
     }
 
     #[inline]
-    fn is_empty(&self) -> bool {
-        std::collections::HashMap::is_empty(self)
-    }
-
-    #[inline]
     fn clear(&mut self) {
         std::collections::HashMap::clear(self);
     }
@@ -211,11 +204,6 @@ where
     #[inline]
     fn contains_key(&self, key: &K) -> bool {
         self.0.contains_key(key)
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 
     #[inline]

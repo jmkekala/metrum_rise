@@ -82,9 +82,6 @@ fn settle(
     assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
     loop {
         let frame = core.step_frame(FRAME_DT_S);
-        if let Some(publication) = core.take_adopted_road_tool_view() {
-            published.publish(publication);
-        }
         if !frame.routing_held {
             break;
         }

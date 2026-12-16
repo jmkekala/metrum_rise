@@ -1491,7 +1491,7 @@ fn place_test_parcel_run_at(
     use crate::simulation::zoning::profiles::ZoneDensity;
     let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
     let at = |x: f32| [mm(x), mm(z)];
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let open = (core.parcels.store()).open_street_near(at(start_x), APRON_DEPTH_MM, &mut Vec::new());
     if open.is_none() {
         core.transit_network.roadbed.compile_dirty(&core.region_graph);
@@ -1531,7 +1531,7 @@ fn test_free_land(core: &SimCore, zone_type: ZoneType, asset: &str) -> Vec<LandI
 // their keys.
 fn erase_test_free_parcel(core: &mut SimCore, land: LandId) {
     use crate::simulation::parcels::frontage::LineValue;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let found = core.parcels.free_parcel(land.raw()).expect("a free parcel");
     let world = (core.parcels)
         .to_world(found.block, &found.parcel.polygon)
@@ -1542,7 +1542,7 @@ fn erase_test_free_parcel(core: &mut SimCore, land: LandId) {
     let z = (z0.unwrap() + z1.unwrap()) / 2;
     let written = core.zone_stretch([x0.unwrap(), z], [x1.unwrap(), z], LineValue::Erase);
     assert!(matches!(written, Some(Ok(n)) if n > 0), "erase: {written:?}");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.free_parcel(land.raw()).is_none(), "the parcel is gone");
 }
 
@@ -2211,7 +2211,7 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 core.transit_network
                     .rebuild_cch_and_check(&core.region_graph);
                 core.rebuild_building_entrances_internal();
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 assert_ne!(
                     door(&core),
                     before,
@@ -2956,7 +2956,7 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
         &mut core.treasury.balance,
     ));
     // the frame adopts before each minute event (rule of access, `docs/parcels.md` 19.2)
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.prove_construction_permits_for_test(1, 2);
     assert!(core.pending_demand_spawns[0].permit.granted().is_none());
     assert_eq!(core.execute_pending_demand_spawns_for_minute(1, 3), 1);

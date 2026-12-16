@@ -484,7 +484,7 @@ impl Action {
 impl SimCore {
     /// Applies the click as one road edit, or returns the same refusal as a hover on this graph.
     pub(crate) fn edit_zebra(&mut self, point: Vector3) -> Result<(), RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
         let (action, preview) = self

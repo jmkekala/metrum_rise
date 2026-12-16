@@ -33,7 +33,7 @@ fn roads(core: &SimCore) -> Vec<Option<Vec<Vector3>>> {
 fn land_hash(core: &mut SimCore) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::hash::DefaultHasher::new();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     book.store().state().hash(&mut hasher);
     book.lines().hash().hash(&mut hasher);
@@ -58,7 +58,7 @@ fn land_hash(core: &mut SimCore) -> u64 {
 // Graph, roadbed and land, bit for bit, after the edit's publication (as Godot's: it brings the
 // book up to the edit or its undo).
 fn state(core: &mut SimCore) -> [u64; 3] {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     [graph_hash(core), roadbed_digest(core), land_hash(core)]
 }
@@ -380,9 +380,9 @@ fn a_corners_game_saves_and_loads() {
         // the loaded book's curbs are the running game's (`PARCEL-12` round p12-P1-5: the
         // block store's state where the cells' curb frames stood)
         for game in [&mut core, &mut loaded] {
-            game.adopt_pending_cell_lots();
+            game.adopt_book_and_seal_take();
             game.finalize_network_render_products();
-            game.adopt_pending_cell_lots();
+            game.adopt_book_and_seal_take();
         }
         assert_eq!(
             loaded.parcels.store().state(),

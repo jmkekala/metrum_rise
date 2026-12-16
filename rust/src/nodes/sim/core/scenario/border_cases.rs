@@ -497,7 +497,7 @@ fn slot_on(
 // Builds `asset` on the free parcel holding `at` through the slot and the placement, publishes
 // it; its handle's bits.
 pub(super) fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let key = free_parcel_at(core, at).expect("a free parcel there");
     let slot = slot_on(core, asset, key).expect("the asset fits");
     let index = core.allocator.place_on_parcel(
@@ -507,7 +507,7 @@ pub(super) fn build(core: &mut SimCore, asset: &str, at: [f64; 2]) -> u64 {
         core.demand.runtime_tuning(),
     );
     let handle = core.allocator.building_handles.handle(index).to_bits();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     handle
@@ -519,7 +519,7 @@ pub(super) fn remove(core: &mut SimCore, handle: u64) {
         .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
         .expect("standing");
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
 }
 
@@ -809,7 +809,7 @@ pub(super) fn reload(core: &mut SimCore) {
         })
         .collect();
     core.replace_asset_registry(entries);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
 }
@@ -865,10 +865,10 @@ fn standing_hedge(core: &SimCore) -> Vec<(VegetationCell, AuthoredPlant)> {
 // Publishes what a road edit left: the book and the lots adopted, the yards and the entrances.
 fn publish_edit(core: &mut SimCore) {
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
 }
 
@@ -1137,7 +1137,7 @@ pub(super) fn mixed_street() -> SimCore {
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
     )
     .expect("the street");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mm = |(x, z): (f32, f32)| [(x * 1000.0) as i64, (z * 1000.0) as i64];
     for (land_use, from, to) in [
         (LandUse::ResidentialLow, (-75.0, 12.0), (0.0, 12.0)),
@@ -1146,7 +1146,7 @@ pub(super) fn mixed_street() -> SimCore {
         let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
         assert!(matches!(done, Some(Ok(_))), "{land_use:?}: {done:?}");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -1199,7 +1199,7 @@ fn triangle_town() -> SimCore {
     for k in 0..3 {
         commit(&mut core, corners[k], corners[(k + 1) % 3]);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
     fill(
         &mut core,
@@ -1207,7 +1207,7 @@ fn triangle_town() -> SimCore {
         13.0,
         -5.0,
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -1315,7 +1315,7 @@ fn a_house_at_an_acute_junction_closes_its_hedge_when_its_neighbour_goes() {
     for (s, order) in [[0usize, 1], [1, 0]].into_iter().enumerate() {
         let mut core = triangle_town();
         commit(&mut core, (-60.0, -40.0), (-160.0, -40.0));
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let at = [[-20.0, -25.0], [40.0, -25.0]];
         let mut handles = [0u64; 2];
         for k in order {

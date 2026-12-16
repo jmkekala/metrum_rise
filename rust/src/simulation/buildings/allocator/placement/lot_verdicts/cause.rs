@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn a_refused_candidate_carries_its_step_and_its_numbers() {
         let mut core = painted_town();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         (core.transit_network.roadbed).compile_dirty(&core.region_graph);
         let catalog = core.demand.shared_runtime_catalog();
         let env = BuildingSiteEnvironment {

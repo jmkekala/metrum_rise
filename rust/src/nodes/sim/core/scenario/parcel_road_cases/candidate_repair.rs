@@ -35,7 +35,7 @@ fn step(core: &mut SimCore, name: &str, edit: impl FnOnce(&mut SimCore) -> bool)
         core.last_road_rejection
     );
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(passes(core) - before, 0, "{name}: no whole attachment pass");
     assert_attached(core, name);
 }
@@ -81,7 +81,7 @@ fn road_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     let (mut core, _) = parcel_town(10);
     // the road tool's view taken once, as the game's first frame takes it
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let core = &mut core;
 
     kind(core, "stroke", |core| {
@@ -290,7 +290,7 @@ fn bulldoze_kind(core: &mut SimCore, name: &str, index: usize) {
 fn building_edits_repair_entrances_on_candidates_without_a_whole_pass() {
     let (mut core, _) = parcel_town(10);
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let core = &mut core;
     let id = crate::nodes::sim::core::tests::parking::register_lot(core);
 

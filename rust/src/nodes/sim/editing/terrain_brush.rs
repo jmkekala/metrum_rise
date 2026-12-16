@@ -636,7 +636,7 @@ impl SimCore {
         let Some(mut stroke) = self.game_terrain_stroke.take() else {
             return 0;
         };
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let status = stroke.sweep(self, pos, elapsed);
         self.game_terrain_stroke = Some(stroke);
         status

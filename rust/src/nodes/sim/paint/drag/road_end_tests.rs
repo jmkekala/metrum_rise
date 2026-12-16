@@ -29,7 +29,7 @@ const END_Z_MM: i64 = (END_Z * 1000.0) as i64;
 #[test]
 fn a_drag_goes_round_a_road_end_on_large_land() {
     let (mut core, _) = GrowthScenario::starter_town().into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let points = [
         (190.0, END_Z - 50.0),
         (190.0, END_Z - 5.0),
@@ -73,7 +73,7 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     let before: Vec<_> = core.parcels.lines().iter().cloned().collect();
     let committed = drag.commit(&mut core, mm(210.0, END_Z - 50.0));
     assert_eq!(committed.written, 1, "{committed:?}");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     // both sides zoned with shop parcels; nothing past the road end. Since round U2b
     // (`PARCEL-39`, 20.32) the zoned land is the book's block of open land: the blocks holding
     // the land beside each curb, one block when the zoning runs round the end
@@ -109,7 +109,7 @@ fn a_drag_goes_round_a_road_end_on_large_land() {
     }
     // one undo step
     assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         core.parcels.lines().iter().cloned().collect::<Vec<_>>(),
         before,
@@ -234,7 +234,7 @@ impl Lone {
             })
             .collect();
         add_street(&mut core, &points).expect("the street");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.finalize_network_render_products();
         core
     }
@@ -336,7 +336,7 @@ fn drag_side(
     }
     let preview: Vec<Vec<Point>> = drag.lines().iter().map(|(_, l)| l.clone()).collect();
     drag.commit(core, points[points.len() - 1]);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = core.parcels.lines().iter().map(|l| l.points.clone()).collect();
     (preview, book)
 }
@@ -496,7 +496,7 @@ fn a_drag_pressed_on_the_street_beside_a_closed_block_measures_from_the_press() 
     for x in [-120.0, 0.0, 120.0] {
         add_street(&mut core, &[Vector2::new(x, -100.0), Vector2::new(x, 100.0)]).expect("a street");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let pressed = ZoningDrag::press(&mut core, DragControl::Street, SHOPS, mm(-100.0, -97.0))
         .expect("the press takes the block's south side");
     let mut drag = ZoningDrag::default();

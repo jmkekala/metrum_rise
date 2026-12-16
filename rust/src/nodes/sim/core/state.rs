@@ -202,7 +202,7 @@ pub struct SimCore {
     pub zoning: ZoningSystem,
     /// The parcel system's state beside the zoning (`PARCEL-06` round W1, `docs/parcels.md`
     /// section 19.2): the block store, the paint and the built parcels. A road commit's job
-    /// holds its contents until the next adoption (`adopt_pending_cell_lots`); derived
+    /// holds its contents until the next adoption (`adopt_book_and_seal_take`); derived
     /// and unsaved in W1.
     pub parcels: crate::simulation::parcels::book::ParcelBook,
     /// Pollution diffusion grid.
@@ -391,8 +391,6 @@ pub struct SimCore {
     pub(crate) road_tool_surface_generation: u64,
     /// What the road tool's context last received (`ROAD-68-E`); derived, never saved.
     pub(crate) road_tool_publisher: super::RoadToolPublisher,
-    /// The road tool view an adoption published, until the simulation thread hands it over.
-    pub(crate) adopted_road_tool_view: Option<super::road_tool_context::RoadToolPublication>,
     /// The rectangles (world metres, grown by their reach) of ground changes made while a road
     /// commit's job held the parcel book, whose yards are marked when the book is adopted
     /// (round YD2, `yard_paving.rs`); a load drops them.
@@ -543,7 +541,6 @@ impl SimCore {
             road_mesh_lane_generation: None,
             road_tool_surface_generation: 1,
             road_tool_publisher: Default::default(),
-            adopted_road_tool_view: None,
             held_yard_marks: Vec::new(),
             road_terrain_inputs: Default::default(),
             frame_queries: Default::default(),
@@ -2006,9 +2003,6 @@ impl SimCore {
         self.publish_parking_sites();
         self.publish_pending_production_site_removals();
         crate::nodes::simulation_node::vegetation_api::publish_yards(self);
-        // The allocator's pending site bounds were queued as lot regions; nothing serves those
-        // now, so they only drain (the allocator's own producer goes with its round).
-        while self.allocator.pop_pending_cell_site_dirty_bounds().is_some() {}
     }
 
     /// Keeps saved production polygons aligned with allocator swap removals before further use.

@@ -318,7 +318,7 @@ mod tests {
         let (built, other) = (fill(&core, true), fill(&core, false));
         assert!(built.whole && built == other, "{built:?} {other:?}");
         assert!(zone(&mut core, SHOPS, (-30.0, -40.0), (30.0, -40.0)));
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let (built, other) = (fill(&core, true), fill(&core, false));
         assert!(!built.whole && !other.whole && !built.zoned && !other.zoned);
         assert_eq!(other.lines.len(), 1, "{other:?}");

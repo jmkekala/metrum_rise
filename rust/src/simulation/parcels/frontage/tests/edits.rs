@@ -17,9 +17,9 @@ const SHOPS: LineValue = LineValue::Land(LandUse::CommercialLow);
 
 // The book adopts the edit, as a frame does: the commit's job first, outside the pools.
 fn settle(core: &mut SimCore) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.is_current());
 }
 

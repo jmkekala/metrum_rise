@@ -5,7 +5,6 @@
 //! Cell coordinates address a persistent oriented grid, independently of road array indices.
 //! Building lots are consumers of cell paint; an unpainted cell is not a land reservation.
 
-mod frontage_line;
 mod generation;
 mod geometry;
 mod lots;
@@ -44,21 +43,6 @@ pub(crate) struct CellRoadFrontage {
     pub(crate) end: u32,
 }
 
-/// One compatible initial asset footprint considered when deriving painted building lots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CellLotSize {
-    /// Profile whose asset rules admit this footprint.
-    pub(crate) profile: u16,
-    /// Number of cells along its road-facing boundary.
-    pub(crate) width: u16,
-    /// Number of cells extending away from the road, at most six.
-    pub(crate) depth: u8,
-    /// The side a corner asset of this size needs a road on (`ZONE-15`); none for ordinary
-    /// assets, and then left out of the saved catalog.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) corner: Option<crate::assets::CornerSide>,
-}
 // Storage tiles are independent of roadside groups and must never create fill boundaries.
 const BLOCK_SIDE: i32 = 8;
 const BLOCK_CELLS: usize = (BLOCK_SIDE * BLOCK_SIDE) as usize;

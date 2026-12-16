@@ -405,7 +405,7 @@ pub(crate) fn zone_side_at(
 ) {
     use crate::simulation::parcels::frontage::LineValue;
     // the game's per-frame publication brings the book up to the roads the test laid
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let graph = &core.region_graph;
     let distance = |t| (BuildingAllocator::sample_pos_on_edge(graph, edge, t) - point).length();
@@ -458,7 +458,7 @@ pub(crate) fn built_house_at(
 /// vertices. Adopts the book first.
 pub(crate) fn free_parcel_at(core: &mut SimCore, point: Vector2) -> Option<u64> {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let at = [
         (f64::from(point.x) * 1000.0).round() as i64,
@@ -506,7 +506,7 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
     // a bound for a book that never settles; a town is full after a handful of passes
     while passes < 64 {
         passes += 1;
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let picks: Vec<(u64, String)> = {
             let env = BuildingSiteEnvironment {
                 road_surface: &core.transit_network.roadbed,
@@ -532,7 +532,7 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
         };
         let before = placed;
         for (key, asset) in picks {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             if core.parcels.free_parcel(key).is_none() {
                 continue;
             }
@@ -563,7 +563,7 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
             break;
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     (placed, passes)
 }
 
@@ -582,7 +582,7 @@ pub(crate) fn place_on_free_land(
 ) -> Result<(usize, usize), String> {
     use crate::simulation::buildings::allocator::free_land_plot;
     use crate::simulation::parcels::rect::RectScratch;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let plot = if joined {
         let land_use = (core.parcels.free_parcel(key))
             .and_then(|found| found.land_use)
@@ -625,7 +625,7 @@ pub(crate) fn place_on_free_land(
     core.prepare_site_queries();
     core.publish_pending_building_site_changes();
     core.complete_construction_site(idx);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     Ok((idx, taken))
 }
 

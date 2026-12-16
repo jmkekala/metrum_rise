@@ -22,7 +22,7 @@ fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
 // publication that brings the book up to the fixture's road.
 fn parcel_land(core: &mut SimCore) -> String {
     use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     format!("{:?}", left_behind(core))
 }

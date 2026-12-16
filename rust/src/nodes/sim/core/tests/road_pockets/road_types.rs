@@ -50,7 +50,7 @@ fn crossing_gives_only_the_new_road_two_pockets_and_undo_restores_it() {
         )
         .committed
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let before = products(&mut core);
     // Every node and edge slot bit for bit, holes included (`ROAD-124`): the stroke's and the
     // pockets' records fold into one undo, which must put back what both changed.
@@ -116,7 +116,7 @@ fn undo_refunds_a_pocketed_strokes_whole_cost() {
     let mut core = super::super::road_edit_order::committed(&[], &[], false);
     core.benchmark_mode = false;
     assert!(draw(&mut core, &[(-180.0, 0.0), (180.0, 0.0)], Default::default()).committed);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let balance = core.treasury.balance;
     let outcome = draw(
         &mut core,
@@ -149,7 +149,7 @@ fn hover_then_commit(
     label: &str,
 ) -> RoadCommitOutcome {
     use crate::nodes::sim::core::{RoadPreviewContext, RoadPreviewRequest};
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.refresh_road_terrain_inputs();
     let mut context = RoadPreviewContext::capture(road_tool_snapshot_from_core(core).unwrap());
     let counts = (context.replica.node_count(), context.replica.edge_count());
@@ -239,7 +239,7 @@ fn a_stroke_merged_into_a_dead_end_pockets_only_its_own_rest() {
     for road in [[(-180.0, 0.0), (0.0, 0.0)], [(10.0, -180.0), (10.0, 180.0)]] {
         assert!(draw(&mut core, &road, Default::default()).committed);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let before = (network_record(&core), products(&mut core));
     let street = core
         .region_graph
@@ -294,7 +294,7 @@ fn grown_road_ends_take_no_pockets_and_the_stroke_keeps_its_own() {
         let mut core = super::super::road_edit_order::committed(&[], &[], false);
         core.benchmark_mode = false;
         assert!(draw(&mut core, &[(-180.0, 0.0), (0.0, 0.0)], Default::default()).committed);
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let before = (network_record(&core), products(&mut core));
         let outcome = hover_then_commit(&mut core, &stroke, pockets(true, false, 60.0), label);
         let graph = &core.region_graph;
@@ -344,7 +344,7 @@ fn a_stroke_crossing_two_roads_pockets_its_four_approaches() {
     for z in [-120.0, 120.0] {
         assert!(draw(&mut core, &[(-200.0, z), (200.0, z)], Default::default()).committed);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let before = (network_record(&core), products(&mut core));
     let outcome = hover_then_commit(
         &mut core,
@@ -455,7 +455,7 @@ fn pocket_hover_matches_committed_piece_bits_and_restores_its_replica() {
         )
         .committed
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.refresh_road_terrain_inputs();
     let mut context = RoadPreviewContext::capture(road_tool_snapshot_from_core(&core).unwrap());
     let counts = (context.replica.node_count(), context.replica.edge_count());

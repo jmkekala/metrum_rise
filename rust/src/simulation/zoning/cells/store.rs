@@ -443,11 +443,6 @@ impl<M: CellMaps> CellStore<M> {
         self.revision
     }
 
-    /// Constant-time idle/empty-world check used before scheduling asset-driven lot work.
-    pub(crate) fn has_paint(&self) -> bool {
-        self.painted_count != 0
-    }
-
     /// Constant-time reservation presence, including fully erased occupied lots during grace.
     pub(crate) fn has_reservations(&self) -> bool {
         self.painted_count != 0 || self.claimed_count != 0 || self.held_count != 0

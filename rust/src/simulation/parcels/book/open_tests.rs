@@ -36,7 +36,7 @@ pub(crate) fn open_town() -> SimCore {
         commit(&mut core, (x as f32, STREET_Z), (x as f32 + 200.0, STREET_Z));
     }
     commit(&mut core, (100.0, STREET_Z), (100.0, STREET_Z + 200.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn zone_over_the_bound(core: &mut SimCore, value: LineValue) {
 // A built parcel on the first zoned free parcel of the block that can hold parcels at
 // `(x, z)`, as a placement records it. `None` where no zoned free parcel lies.
 fn build_at(core: &mut SimCore, x: f32, z: f32) -> Option<u64> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let at = [(x * 1000.0) as i64, (z * 1000.0) as i64];
     let book = &mut core.parcels;
     let (key, _) = book.block_at(at)?;
@@ -136,7 +136,7 @@ fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
             format!("a built parcel at {x} ({id:?})")
         }
         _ => {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             if rng.next(2) == 0 && !kept.built.is_empty() {
                 let id = kept.built.remove(0);
                 let record = core.parcels.release_built(id).expect("a built parcel stands");
@@ -156,7 +156,7 @@ fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
 // The book's state compared bit for bit: the open blocks (blocks, parted keys, defects) and
 // every entry of the cache.
 fn state(core: &mut SimCore) -> (ZonedBlocks, BTreeMap<u64, FreeBlock>) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     (book.open_blocks().zoned(), book.contents().free.blocks().clone())
 }
@@ -253,7 +253,7 @@ fn the_open_book_is_the_same_in_any_line_order_and_after_a_save_and_load() {
         again.cut_loaded();
         (again.open_blocks().zoned(), again.contents().free.blocks().clone())
     };
-    forward.adopt_pending_cell_lots();
+    forward.adopt_book_and_seal_take();
     assert!(load(&forward) == before, "saved and loaded");
     assert!(load(&forward) == before, "loaded twice");
 }
@@ -261,7 +261,7 @@ fn the_open_book_is_the_same_in_any_line_order_and_after_a_save_and_load() {
 // The free parcels of every open entry, in key order: each one's polygon in world millimetres
 // and its land use, as a placement records it.
 fn open_free_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, LandUse)> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let mut out = Vec::new();
     for (key, _) in book.open_blocks().iter() {
@@ -432,7 +432,7 @@ fn closed_block_beside_zoning() -> (SimCore, impl Fn(f32, f32) -> (f32, f32)) {
         commit(&mut core, corners[i], corners[(i + 1) % 4]);
     }
     commit(&mut core, at(-80.0, -140.0), at(80.0, -140.0));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let houses = LineValue::Land(LandUse::ResidentialLow);
     assert!(zone(&mut core, houses, at(-50.0, -132.0), at(30.0, -132.0)));
     check(&mut core, "zoned");
@@ -589,7 +589,7 @@ fn a_closed_block_in_a_parts_hole_holds_no_part() {
     for i in 0..4 {
         commit(&mut core, corners[i], corners[(i + 1) % 4]);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let houses = LineValue::Land(LandUse::ResidentialLow);
     assert!(zone(&mut core, houses, (-330.0, -292.0), (-170.0, -292.0)));
     check(&mut core, "zoned");

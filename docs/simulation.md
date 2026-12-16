@@ -1681,7 +1681,7 @@ work: `simulation/economy/{demand,households,logistics,hiring,customers,fiscal}`
 the edit paths `nodes/sim/{editing,undo,road_tool,road_pockets,roundabouts,zoning}`,
 `nodes/sim/core/{road_*,graded_*}`, `simulation/network/roadbed` and the guide kernel `simulation/network/guide` (these add the K22 rows), and
 `simulation/save` (compare `load_s`; a `SAVE_VERSION` bump re-keys every snapshot, since `TOOLS-35`). Per-frame
-paths are F: `nodes/sim/core/{frame,thread,snapshot,parking,lot_adoption,turnstile,trips,budget}`,
+paths are F: `nodes/sim/core/{frame,thread,snapshot,parking,book_adoption,turnstile,trips,budget}`,
 `nodes/sim/render`, `simulation/economy/agents`, `simulation/network`, `simulation/pathing`,
 `simulation/parking`, `simulation/core/{time,scheduler}`, `simulation/buildings`,
 `thread_pools.rs`, `debug`, `lib.rs`, Cargo and toolchain files. Any other source path fails

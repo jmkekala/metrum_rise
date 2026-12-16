@@ -185,7 +185,7 @@ fn record_road_demolition_fixture() {
     let placed = (0..10)
         .filter(|&key| place_at(&mut core, HOUSE, (-100.0, -100.0), key).is_ok())
         .count();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let ground = |core: &SimCore, x: f32, z: f32| {
         Vector3::new(x, core.get_world_surface_height_internal(Vector2::new(x, z)), z)
     };

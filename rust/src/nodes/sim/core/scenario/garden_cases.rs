@@ -216,7 +216,7 @@ fn the_painted_town_plants_its_gardens_and_keeps_them_on_every_path() {
     let path = std::env::temp_dir().join(format!("metrum-p13y-garden-{}.sqlite", std::process::id()));
     let mut loaded = save_and_load(core, &path);
     std::fs::remove_file(&path).unwrap();
-    loaded.adopt_pending_cell_lots();
+    loaded.adopt_book_and_seal_take();
     loaded.publish_pending_building_site_changes();
     assert!(gardens(&loaded) == before, "the load");
     // a house with a garden removed: its plants go, no other house's change; the undo (a placement
@@ -230,11 +230,11 @@ fn the_painted_town_plants_its_gardens_and_keeps_them_on_every_path() {
         .expect("a house with a garden planted");
     let rest = without(&before, key);
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     assert!(gardens(core) == rest, "the removal takes its garden alone");
     assert!(core.undo_action_internal(), "the undo");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     assert!(gardens(core) == before, "the undo plants the same set");
     // the player cuts a garden plant: it stays cut over a save and a load
@@ -243,7 +243,7 @@ fn the_painted_town_plants_its_gardens_and_keeps_them_on_every_path() {
     let cut = gardens(core);
     let mut loaded = save_and_load(core, &path);
     std::fs::remove_file(&path).unwrap();
-    loaded.adopt_pending_cell_lots();
+    loaded.adopt_book_and_seal_take();
     loaded.publish_pending_building_site_changes();
     assert!(gardens(&loaded) == cut, "the cut kept");
     assert!(!loaded.vegetation_edits.cell(cell).1.contains(&plant));

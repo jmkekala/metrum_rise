@@ -26,7 +26,7 @@ fn t_with_parcel_houses() -> (SimCore, u32) {
 // The T on a street with houses, `street_with_houses`'s or another of its form.
 fn t_on((mut core, _): (SimCore, Vec<usize>)) -> (SimCore, u32) {
     assert_eq!(commit(&mut core, &SIDE), "");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let node = core
         .region_graph
         .find_node_within(Vector3::ZERO, 1.0)
@@ -160,7 +160,7 @@ fn plotted_land_refuses_each_in_place_edit() {
 fn bridge_over_houses(core: &mut SimCore, x: f32) -> usize {
     use crate::simulation::network::types::EdgeClass;
     assert_eq!(commit(core, &super::bridge_at(x)), "");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     (0..core.region_graph.edge_count())
         .find(|&edge| {
             let edge = core.region_graph.edge(edge);

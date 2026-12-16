@@ -92,7 +92,7 @@ fn lines_of(core: &SimCore) -> Vec<FrontageLine> {
 
 // The Block control's hover at `at`, its press's lines and the gesture released there.
 fn block_click(core: &mut SimCore, value: LineValue, at: (f64, f64)) -> (Hover, Dragged) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let hover = Hover::at(&core.parcels, DragControl::Block, value, mm(at.0, at.1));
     let dragged = gesture(core, DragControl::Block, value, &[at]);
     (hover, dragged)
@@ -253,7 +253,7 @@ fn the_tools_gestures_on_open_land_give_one_book_on_any_workers_and_after_a_load
             LineValue::Erase,
             &[(-20.0, NORTH), (20.0, NORTH)],
         );
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let lines: Vec<_> = core.parcels.lines().iter().cloned().collect();
         let book = (core.parcels.open_blocks().zoned(), entries(&core.parcels));
         let again = loaded(&core);

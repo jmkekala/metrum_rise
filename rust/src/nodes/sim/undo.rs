@@ -689,7 +689,7 @@ impl SimCore {
     pub(crate) fn undo_with_outcome(&mut self) -> UndoOutcome {
         // A commit's deferred lots first: the undo restores what they changed (`ROAD-68-G`
         // part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The restore's rebuilds are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| {
             let forward = self.undo_stack.back().and_then(|record| {
@@ -734,7 +734,7 @@ impl SimCore {
     /// [`Self::redo_terrain_action_internal`], saying why a redo was refused (round X1): a
     /// terrain stroke whose roads cannot follow the ground again.
     pub(crate) fn redo_with_outcome(&mut self) -> UndoOutcome {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         crate::thread_pools::install(|| {
             let Some(forward) = self.terrain_redo.pop() else {
                 return if self.redo_ended {

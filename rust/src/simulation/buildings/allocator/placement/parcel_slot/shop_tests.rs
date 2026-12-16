@@ -409,7 +409,7 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
             [Vector2::new(x, -80.0), Vector2::new(x, 80.0)],
         ] {
             add_street(&mut core, &street).expect("the street");
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         }
         for (dx, dz) in [(30.0, 30.0), (-30.0, 30.0), (30.0, -30.0), (-30.0, -30.0)] {
             fill(
@@ -419,7 +419,7 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
                 dz,
             );
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let corner = junction_tally(&core);
         eprintln!("P13E2 junction: corner at x {x}: {corner:?}");
     }

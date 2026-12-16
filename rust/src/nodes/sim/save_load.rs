@@ -38,7 +38,7 @@ impl SimCore {
         camera: Option<SavedCameraState>,
         saved_at_unix: i64,
     ) -> Result<(), String> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.precompute_road_mesh_data();
         self.publish_road_tool_view();
         self.publish_pending_building_site_changes();

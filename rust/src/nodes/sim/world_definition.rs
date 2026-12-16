@@ -221,7 +221,7 @@ impl SimCore {
         expected_kind: WorldWaterFillKind,
     ) -> Result<(), String> {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         let Some(preview) = self.world_lake_fill_preview else {
             return Err("no world water fill preview is active".to_owned());
         };

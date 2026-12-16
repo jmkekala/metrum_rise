@@ -764,9 +764,6 @@ pub struct BuildingAllocator {
     /// site publication (round YD3, [`Self::note_land_for_yards`]): the yards whose land shares
     /// a line with one resolve at that publication, as the core marks them.
     pub(crate) yard_land_marks: Vec<[f64; 4]>,
-    /// Separate explicit-site exclusion edits; ordinary parcel buildings do not block cells.
-    /// Keeping envelopes separate avoids treating untouched land between sites as edited.
-    pub(crate) cell_site_dirty_bounds: Vec<(f32, f32, f32, f32)>,
     // Geometry-only feasibility, independent of demand and dropped on allocator snapshots.
     site_feasibility: placement::SiteFeasibilityCache,
     // Admission's border arrival sweeps, kept per routing revision; derived, never saved.
@@ -1248,7 +1245,6 @@ impl BuildingAllocator {
             yard_pending: Vec::new(),
             yards_all_pending: false,
             yard_land_marks: Vec::new(),
-            cell_site_dirty_bounds: Vec::new(),
             site_feasibility: Default::default(),
             border_arrival: Default::default(),
             index_scratch: Default::default(),
@@ -1528,7 +1524,6 @@ impl BuildingAllocator {
         self.yard_pending.clear();
         self.yards_all_pending = false;
         self.yard_land_marks.clear();
-        self.cell_site_dirty_bounds.clear();
         self.dirty = false;
         self.dirty_index = false;
         self.kept_index = Default::default();

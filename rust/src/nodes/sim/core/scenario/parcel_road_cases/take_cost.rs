@@ -44,7 +44,7 @@ fn background(core: &mut SimCore) -> usize {
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
     fill(core, LineValue::Land(LandUse::CommercialLow), 100.0, 100.0);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut placed = 0;
     for (key, (asset, at)) in [
         (KIOSK, (100.0, -100.0)),
@@ -66,7 +66,7 @@ fn background(core: &mut SimCore) -> usize {
             placed += 1;
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     placed
 }
 
@@ -266,7 +266,7 @@ fn rehousing_town() -> (SimCore, Vec<u64>) {
             empty.push(handle_bits(&core, index));
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     run_days(&mut core, 2);
     for bits in lived {
         let home = index_of(&core, bits).expect("standing");
@@ -534,18 +534,18 @@ fn timed_sample(core: &mut SimCore, points: &[Vector3]) -> ([f64; 4], usize, [u6
     let commit_ms = clicked.elapsed().as_secs_f64() * 1000.0;
     assert!(outcome.committed, "{}", outcome.rejection);
     let adopted = Instant::now();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let adopt_ms = adopted.elapsed().as_secs_f64() * 1000.0;
     let zoned_adopt = pf1_counts(core);
     let spent = since(work(core), before);
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let zoned_final = pf1_counts(core);
     let undone = Instant::now();
     assert!(core.undo_action_internal(), "the stroke's undo");
     let undo_ms = undone.elapsed().as_secs_f64() * 1000.0;
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     // round PF1: what the window rule and the book's built land did in each phase, read where
     // the book is adopted (the commit with its adoption, the undo with the adoption after it)
     let zoned_undo = pf1_counts(core);
@@ -593,7 +593,7 @@ fn parcel_take_record_on_the_benchmark_city() {
         .unwrap_or(5);
     let started = Instant::now();
     let (mut core, _) = PopulatedCity::build(residents).into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.benchmark_mode = false;
     let build_s = started.elapsed().as_secs_f64();
     let (west_x, trunk_z) = west_trunk(&core);
@@ -620,7 +620,7 @@ fn parcel_take_record_on_the_benchmark_city() {
         (east - 30.0, trunk_z - 12.0),
         (west + 30.0, trunk_z - 12.0),
     ));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut houses = Vec::new();
     for key in 0..80 {
         if houses.len() == 18 {
@@ -633,7 +633,7 @@ fn parcel_take_record_on_the_benchmark_city() {
             houses.push((id, handle_bits(&core, index)));
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     for &(_, bits) in &houses {
         let index = index_of(&core, bits).unwrap();
         move_in(&mut core, index);
@@ -699,7 +699,7 @@ fn parcel_take_record_on_the_benchmark_city() {
                     .resolve(handle)
                     .expect("standing");
                 assert!(core.bulldoze_building(index));
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
             }
         }
         for (wanted, points) in &strokes {

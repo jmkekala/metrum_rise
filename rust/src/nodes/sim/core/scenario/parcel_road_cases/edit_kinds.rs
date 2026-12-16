@@ -38,9 +38,9 @@ fn commit_batch(core: &mut SimCore, strokes: &[[(f32, f32); 2]]) -> String {
         std::time::Instant::now(),
         Default::default(),
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     batch.outcome.rejection_reason
 }
 
@@ -129,7 +129,7 @@ fn a_refused_undo_says_why_and_an_accepted_one_nothing() {
 // Publishes an in-place edit as the bridge does: the render products, then the book and lots.
 fn publish(core: &mut SimCore) {
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // Round R1's assertions for one kind of road edit over the grid town (bars R1-1, R1-2, R1-4 and
@@ -305,9 +305,9 @@ fn commit_with_profile(core: &mut SimCore, points: &[Vector3], profile: RoadProf
         std::time::Instant::now(),
         Default::default(),
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     outcome.rejection_reason
 }
 
@@ -473,7 +473,7 @@ fn plotted_land_on_painted_land_refuses_a_stroke_preview_and_commit_alike() {
                 .extraction_clearance_mut()
                 .set(owner, &square),
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let before = city(&mut core);
         let paint = raster_hash(&core);
         let points = points(&core);
@@ -518,7 +518,7 @@ fn a_placement_over_houses_on_parcels_takes_them_and_releases_their_parcels() {
     );
     let shown: BTreeSet<u64> = hover.take.built.iter().copied().collect();
     place_lot(&mut core, at).expect("the lot is placed");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         gone(&core, &built),
         shown,

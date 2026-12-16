@@ -851,7 +851,7 @@ fn no_parcel_fronts_a_tunnel_or_a_bridge() {
         let land_use = LandUse::of_zoning(ZoneType::Residential, ZoneDensity::Low).unwrap();
         let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
         let (x, z) = (mm(at.0), mm(at.1));
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.finalize_network_render_products();
         let _ = core.zone_stretch([x - 15_000, z], [x + 15_000, z], LineValue::Land(land_use));
         match free_parcel_at(core, godot::prelude::Vector2::new(at.0, at.1)) {

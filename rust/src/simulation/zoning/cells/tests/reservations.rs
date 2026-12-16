@@ -42,7 +42,6 @@ fn concave_reservations_keep_notches_and_shared_boundaries_free() {
     let lot = CellLot::new(key, 1, 1, CellFrontage::MinY).unwrap();
     assert!(zoning.cells.restore_lot(lot, 7));
     zoning.cells.set_profile(key, 0);
-    assert!(!zoning.cells.has_paint());
     assert!(zoning.cells.has_reservations());
     assert!(zoning.overlaps_reservation(&overlap));
     assert!(zoning.cells.release_lot(lot, 7));

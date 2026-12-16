@@ -479,7 +479,7 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
     use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandKind};
     let (mut core, asset, stations) = factory_block(0.10);
     let scan = |core: &mut SimCore| {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let catalog = core.demand.shared_runtime_catalog();
         let mut lots: Vec<(u64, String)> = core
             .allocator

@@ -294,7 +294,7 @@ fn remove(core: &mut SimCore, handle: u64, name: &str) {
         .find(|&i| core.allocator.building_handles.handle(i).to_bits() == handle)
         .expect("standing");
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     check_borders(core, name);
     check_fences(core, name);
@@ -647,14 +647,14 @@ fn block_world(slope: Vector2, corners: &[(f32, f32)], inside: (f32, f32)) -> Si
         let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
         add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     crate::simulation::parcels::book::tests::fill(
         &mut core,
         LineValue::Land(LandUse::IndustrialLow),
         inside.0,
         inside.1,
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     with_fence(&mut core);
     core
 }

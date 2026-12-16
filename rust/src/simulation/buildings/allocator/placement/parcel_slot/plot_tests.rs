@@ -65,7 +65,7 @@ pub(super) fn place_generated(
     land_use: LandUse,
     force: Forced,
 ) -> Result<usize, String> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let block = block_at(core, 40.0, 30.0);
     let need = parcel_need(core.allocator.registry.get(asset).unwrap(), land_use)
         .unwrap()
@@ -104,7 +104,7 @@ pub(super) fn place_generated(
         core.demand.runtime_catalog(),
         core.demand.runtime_tuning(),
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
@@ -416,7 +416,7 @@ fn every_generated_plot_of_the_painted_town_stands_along_its_street() {
     use crate::simulation::parcels::rect::RectScratch;
     use crate::simulation::parcels::types::Block;
     let mut core = super::tests::painted_town();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let registry = &core.allocator.registry;
     let assets: Vec<_> = (registry.qualified_ids())
         .filter_map(|id| {
@@ -463,7 +463,7 @@ fn every_street_side_of_the_painted_town_has_one_line() {
     use crate::simulation::parcels::types::Block;
     use std::collections::{BTreeMap, BTreeSet};
     let mut core = super::tests::painted_town();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let entry = core.allocator.registry.get(HOUSE).unwrap();
     let Some(Ok(plots)) = entry.plots.as_ref() else {
         panic!("{HOUSE}: plots");
@@ -554,7 +554,7 @@ pub(crate) fn junction_scene_on(
     for &(x, ex, ez) in stems {
         add_street(&mut core, &[v(x, 0.0), v(ex, ez)]).unwrap();
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let mm = |x: f32| [(f64::from(x) * 1000.0).round() as i64, -12_000];
     let written = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));

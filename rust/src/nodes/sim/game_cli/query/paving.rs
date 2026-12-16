@@ -584,7 +584,7 @@ fn neighbours(core: &SimCore, pads: &[Vec<P2>], index: usize) -> Value {
 /// The rows and the summary (module documentation): a row per building on a generated plot's
 /// built parcel, the summary per class the areas summed and each zone's ground at its worst.
 pub(super) fn paving(core: &mut SimCore) -> (Vec<Value>, Value) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut rows = Vec::new();
     let mut yards = Vec::new();
     let mut sums: BTreeMap<&'static str, (usize, Areas, [Rough; 3])> = BTreeMap::new();

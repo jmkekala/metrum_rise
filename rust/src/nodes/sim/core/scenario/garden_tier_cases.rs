@@ -327,10 +327,10 @@ fn no_arrival_on(core: &SimCore, edge: usize) -> bool {
 // An edit's deferred products published, as the frame after it does (`border_cases`).
 fn publish(core: &mut SimCore) {
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
 }
 
@@ -403,14 +403,14 @@ fn the_far_tier_follows_a_removal_its_undo_and_a_players_tree() {
     let index = apple_house(&core);
     let seen = revisions(&core, &before);
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     let removed = products(&core, true);
     dirty(&core, &seen, &before, &removed, "the removal");
     assert!(gardens(&removed) != gardens(&before));
     let seen = revisions(&core, &removed);
     assert!(core.undo_action_internal(), "the undo");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     let undone = products(&core, true);
     assert!(

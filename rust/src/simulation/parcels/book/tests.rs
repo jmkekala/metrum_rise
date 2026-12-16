@@ -59,7 +59,7 @@ pub(crate) fn grid_city_of(world_m: f32) -> SimCore {
             commit(&mut core, (x, pair[0]), (x, pair[1]));
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn fill(core: &mut SimCore, value: LineValue, x: f32, z: f32) {
 // edges, each run of them one line along the curb) with `value`: the land use read back for it is
 // then `value`'s (section 20.3, step 3). The lines, empty when it has no frontage.
 pub(crate) fn rezone_built(core: &mut SimCore, id: u64, value: LineValue) -> usize {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let polygon = core.parcels.built().get(id).expect("a built parcel").polygon.clone();
     rezone_land(core, &polygon, value)
 }
@@ -184,7 +184,7 @@ pub(crate) fn rezone_built(core: &mut SimCore, id: u64, value: LineValue) -> usi
 // One line step that zones the frontage of the land `polygon` (world millimetres, a parcel's) as
 // `rezone_built` does, whether a parcel stands there or not.
 pub(crate) fn rezone_land(core: &mut SimCore, polygon: &[Point], value: LineValue) -> usize {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let key = book.blocks_of_built(polygon)[0];
     let block = book.block(key).unwrap();
@@ -214,7 +214,7 @@ pub(crate) fn rezone_land(core: &mut SimCore, polygon: &[Point], value: LineValu
 // Adopts and compares the cache and the zoned-land raster with cuts from nothing on the live
 // roads (bars W2-1, F2-2, F2-4).
 pub(crate) fn check(core: &mut SimCore, name: &str) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.is_current(), "{name}: the book is current");
     let book = &core.parcels;
     let blocks = blocks_from_roads(
@@ -234,7 +234,7 @@ fn build_on(
     z: f32,
     pick: impl Fn(u64, &FreeBlock) -> Option<(Vec<Point>, LandUse)>,
 ) -> Option<u64> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let key = block_at(core, x, z);
     let book = &mut core.parcels;
     let (polygon, land_use) = pick(key, book.free_block(key)?)?;
@@ -357,7 +357,7 @@ fn mixed_step(core: &mut SimCore, r: usize, state: &mut Mixed) -> String {
             }
         }
         9 => {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             if q % 2 == 0 && !state.built.is_empty() {
                 let id = state.built.remove(0);
                 let record = core.parcels.release_built(id).expect("a built parcel stands");
@@ -408,7 +408,7 @@ fn run(
         let name = mixed_step(core, r, &mut state);
         after(core, r, &name);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     (
         book.contents().free.blocks().clone(),
@@ -459,10 +459,10 @@ fn the_cache_does_not_depend_on_adoptions_or_workers() {
         pool.install(|| {
             run(&mut core, |core, r, _| {
                 if adopted == 0 {
-                    core.adopt_pending_cell_lots();
+                    core.adopt_book_and_seal_take();
                 }
                 if adopted == 2 && r == 6 {
-                    core.adopt_pending_cell_lots();
+                    core.adopt_book_and_seal_take();
                     core.parcels.hooks.hold = true;
                 }
                 if adopted == 2 && r == 22 {
@@ -489,7 +489,7 @@ fn the_cache_does_not_depend_on_adoptions_or_workers() {
 // Every free parcel of the zoned blocks in world millimetres with its land use: the cache as
 // the ground shows it, whatever the blocks' keys.
 fn ground_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, Option<LandUse>)> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let mut out: Vec<_> = (book.painted_blocks())
         .flat_map(|(key, e)| {
@@ -513,7 +513,7 @@ fn held(core: &SimCore) -> Vec<crate::simulation::parcels::frontage::FrontageLin
 fn line_steps_undo_and_redo_exactly_and_roads_write_no_line() {
     let mut core = grid_city();
     let snap = |core: &mut SimCore| {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let b = &core.parcels;
         (held(core), b.contents().free.blocks().clone(), b.raster().hash())
     };
