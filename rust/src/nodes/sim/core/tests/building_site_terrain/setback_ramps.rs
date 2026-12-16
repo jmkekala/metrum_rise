@@ -41,7 +41,7 @@ pub(super) fn register_explicit_setback_kinds(core: &mut SimCore) -> Vec<String>
         entries
             .into_iter()
             .map(|(pack, mut manifest, dir)| {
-                super::make_explicit(&mut manifest);
+                crate::nodes::sim::core::street_scene::make_explicit(&mut manifest);
                 (pack, manifest, dir)
             })
             .collect()
