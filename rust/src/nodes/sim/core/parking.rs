@@ -17,15 +17,18 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 // Test builds: whether this thread is inside a road edit's take, whose removals publish their
-// sites before the edit's refresh of the doors its graph change reaches (`PARCEL-10` round R1b).
+// sites before the edit's refresh of the doors its graph change reaches (`PARCEL-10` round R1b),
+// or inside a whole road commit, whose site publication runs before its entrance rebuild and
+// whose doors the frame's publication heals (`PARK-46`, `PARCEL-12` round D-LOC-2).
 #[cfg(all(test, debug_assertions))]
 thread_local! {
     static PARKING_AUDIT_PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Test builds: pauses (or resumes) the parking catchment audit on this thread and returns
-/// whether it was paused, for a road edit's take between its graph change and its own refresh;
-/// the tests audit every door once the edit has finished. O(1).
+/// whether it was paused, for a road edit's take between its graph change and its own refresh,
+/// and for a road commit from its start to its end; the tests audit every door once the edit
+/// (for a commit, the frame's publication after it) has finished. O(1).
 #[cfg(all(test, debug_assertions))]
 pub(crate) fn pause_parking_audit(paused: bool) -> bool {
     PARKING_AUDIT_PAUSED.with(|cell| cell.replace(paused))
@@ -623,7 +626,8 @@ impl SimCore {
     // Test builds: the doors an edit reached, sampled, and a sample of every other door, against
     // a rebuild from scratch. Beyond the neighbourhood is where rebuilding too little shows. Not
     // while a road edit's take removes buildings on built parcels between its graph change and
-    // its own refresh (`pause_parking_audit`): the doors its roads reach are stale until then.
+    // its own refresh, nor inside a road commit (`pause_parking_audit`): the doors its roads
+    // reach are stale until then.
     #[cfg(all(test, debug_assertions))]
     fn audit_parking_catchments(&mut self, near: &[usize]) {
         if PARKING_AUDIT_PAUSED.with(std::cell::Cell::get) {
