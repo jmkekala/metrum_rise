@@ -208,7 +208,15 @@ impl SimCore {
         self.adopt_pending_cell_lots();
         record_crash_phase_for_core(self, "add road batch shared pool wait");
         crate::thread_pools::install(|| {
-            self.commit_road_batch_in_pool(strokes, preview, road_total, edit_metrics, reuse)
+            // Test builds pause the parking audit for the whole batch, as for one commit
+            // (`commit_road_with_pockets`, `PARK-46`).
+            #[cfg(all(test, debug_assertions))]
+            let audit = super::pause_parking_audit(true);
+            let outcome =
+                self.commit_road_batch_in_pool(strokes, preview, road_total, edit_metrics, reuse);
+            #[cfg(all(test, debug_assertions))]
+            super::pause_parking_audit(audit);
+            outcome
         })
     }
 

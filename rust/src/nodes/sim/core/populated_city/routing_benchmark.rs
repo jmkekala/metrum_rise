@@ -1393,6 +1393,8 @@ pub(super) fn profile_commits(
         };
         let adoption_latency_ms = first_frame_ms + rest.elapsed().as_secs_f64() * 1e3;
         let after = core.step_frame(FRAME_DT_S);
+        // Test builds: the commit paused the parking audit; every door after its frames.
+        super::commit_locality::audit_after_commit(core);
         // `TERRAIN-07-E`: the kept tiles' job (the undo record's replaced tiles, baked off the
         // frame on the shared pool) against the commit's stages and the frames after it, in
         // milliseconds since the click.

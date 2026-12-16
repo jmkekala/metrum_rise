@@ -174,13 +174,13 @@ fn lot_edge_locality_as_the_background_grows() {
         })
         .unwrap_or_else(|_| vec![0, 10_000, 30_000]);
     let mut reference = None;
-    for background in tiers {
+    for &background in &tiers {
         let mut core = super::super::zoned_city_in_world(
             super::super::commit_locality::NEIGHBOURHOOD_SIDE_M,
             super::super::commit_locality::WORLD_M,
         );
         let local = core.allocator.buildings.len();
-        super::super::commit_locality::add_background(&mut core, background);
+        super::super::commit_locality::add_background(&mut core, background, &tiers);
         core.prepare_site_queries();
         core.mark_all_lot_edges();
         core.build_lot_edges();

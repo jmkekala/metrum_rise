@@ -141,7 +141,15 @@ impl SimCore {
         record_crash_phase_for_core(self, "add road shared pool wait");
         crate::thread_pools::install(|| {
             record_crash_phase_for_core(self, "add road shared pool entered");
-            self.commit_road_in_pool(request, pockets, road_total, edit_metrics)
+            // Test builds pause the parking audit for the whole commit (`PARK-46`): its site
+            // publication runs after the stroke split a street and before its entrance rebuild;
+            // the frame's publication heals the doors, and the tests audit every door there.
+            #[cfg(all(test, debug_assertions))]
+            let audit = super::pause_parking_audit(true);
+            let outcome = self.commit_road_in_pool(request, pockets, road_total, edit_metrics);
+            #[cfg(all(test, debug_assertions))]
+            super::pause_parking_audit(audit);
+            outcome
         })
     }
 
