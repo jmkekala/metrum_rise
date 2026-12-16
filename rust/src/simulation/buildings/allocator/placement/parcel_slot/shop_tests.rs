@@ -272,10 +272,13 @@ pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&s
 
 // Tallies the docked shops on every free commercial-low parcel of `core`'s painted blocks as
 // growth tries them: the plot the land gives the shop's recipe rectangle (`free_land_pose`,
-// `landing_plot`: a lot where one is cut), then the slot with every check. For each pose,
-// whether the freight gate's kerb cut lies clear of the junction mouths on its road
-// (`kerb_cut_clear_of_junctions`, `ZONE-23`), read from the generated site alone; a slot refused
-// `DrivewayAtJunction` must have its gate in a mouth, and a gate in a mouth must be refused.
+// `landing_plot`: a lot where one is cut), then the slot with every check. For each pose, over
+// every Driveway of the first rung's generated site (`PARCEL-47` test 8: every Driveway of a
+// generated site obeys the junction rule), whether its kerb cut lies clear of the junction
+// mouths on its road (`kerb_cut_clear_of_junctions`); the one gate's rung keeps the freight gate
+// alone, at its place. No step clears where the gate is in a mouth (step 1 and the one gate
+// refused alike); one clears where every Driveway is clear (step 1) or the gate is (step 3, an
+// aisle in the mouth). A slot is refused `DrivewayAtJunction` exactly when no step clears.
 // Gives, by shop: poses, refused at the junction, placed.
 pub(crate) fn junction_tally(core: &SimCore) -> Vec<(&'static str, usize, usize, usize)> {
     junction_tally_on(core, LandUse::CommercialLow, &[PHARMACY, GROCERY])
@@ -316,18 +319,25 @@ pub(crate) fn junction_tally_on(
             let site = super::super::super::Site::of_placed(entry, choice, [0, 0]);
             let (bx, bz) =
                 building_local_xz_basis(facing, entry.manifest.building_frontage_forward());
+            let edge = core.region_graph.edge(edge_idx);
+            let clear_of = |driveway: &crate::assets::Anchor| {
+                let at = center + bx * driveway.position[0] + bz * driveway.position[2];
+                let station =
+                    BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, at);
+                crate::simulation::parking::kerb_cut_clear_of_junctions(
+                    edge,
+                    station,
+                    driveway.width_m.unwrap_or(3.0),
+                )
+            };
             let gate = (site.anchors.iter())
                 .find(|a| a.name == "gate")
                 .expect("a docked building's gate");
-            let at = center + bx * gate.position[0] + bz * gate.position[2];
-            let edge = core.region_graph.edge(edge_idx);
-            let station =
-                BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, at);
-            let clear = crate::simulation::parking::kerb_cut_clear_of_junctions(
-                edge,
-                station,
-                gate.width_m.unwrap(),
-            );
+            let every = (site.anchors.iter())
+                .filter(|a| a.anchor_type == crate::assets::AnchorType::Driveway)
+                .all(clear_of);
+            // the gate clear: step 1 (every Driveway clear) or step 3 (an aisle in a mouth)
+            let clear = clear_of(gate);
             // the plot the preview stood the shop on: its lot where it cuts one (`PARCEL-28`)
             let plot = super::growth::landing_plot(
                 book,
@@ -363,6 +373,13 @@ pub(crate) fn junction_tally_on(
                 "{asset} on {key:#x}: {:?}",
                 slot.as_ref().err()
             );
+            // an aisle in a mouth: placed only by the one gate (step 3)
+            if let Ok(slot) = &slot
+                && !every
+            {
+                let form = slot.placement.plot_choice.and_then(|c| c.court_form());
+                assert_eq!(form.map(|f| f.walk()), Some(Walk::Joined), "{asset} on {key:#x}");
+            }
             refused += usize::from(at_junction);
             placed += usize::from(slot.is_ok());
         }

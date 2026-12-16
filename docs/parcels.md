@@ -19980,7 +19980,20 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    right side seen from the street (`along` runs against `t`, 18.1), and the drive goes left; the
    mirror case right; turning edges at both ends, or only across `R`, decide nothing; `O(n)`; (iii)
    otherwise `mix(key ^ mix(generation ^ mix(DRIVE)))` (`parcels/hash.rs`; `DRIVE =
-   0x4452_4956_455F_5349`), lowest bit 0 right, 1 left.
+   0x4452_4956_455F_5349`), lowest bit 0 right, 1 left. **A cut in a junction mouth**
+   (`PARCEL-47`, round P47-B1): every Driveway of a generated plot obeys the junction rule, its
+   kerb cut wholly between the mouths of its road (`kerb_cut_clear_of_junctions`, the one measure
+   placement and the lot proof read). When the whole ladder (21.18) on the side these rules give
+   is refused `DrivewayAtJunction`, a front-door house climbs the other side's ladder on the same
+   rectangle once (`AssetPlots::other_side`, in `climb`): the same house mirrored, its byte the
+   side that stands. The other side's first rung passes the same street-end guard as the first
+   (step 1's, `street_end_off`, read where the pose is made); where it does not, the asset is
+   refused `DrivewayOffStreet` ("A driveway here would miss the street"). A side-door house has
+   no other side and is refused on that land; growth
+   offers the land's other assets, else the parcel stays zoned and free with the junction's
+   message. The side follows from the plot, the layouts and the road's clips at placement; a
+   standing plot keeps its byte through road edits (its places are refused with the junction's
+   reason while a mouth covers its cut), and `free_land_pose` gives the hash's side.
 3. **The building and the drive.** `F` the form's front gap. Building `a in [S, S + w]`, `b in
    [F, F + d]`; band
    `a in [S + w, S + w + Bd]`; the asset's origin `p = S - A0`, `q = F - B0`. One car Driveway
@@ -20421,7 +20434,9 @@ step `s` of the setback run, `RUN_s = 3,750 + 2,000 s` (`court::form_run`).
   without a dock: own gates at `s = 0, 1, 2, 3`. Every rung's `R` is as wide as the first and no
   shallower than the rung before; a rung deeper than the parcel's depth's room at `R`'s start
   (`rect_depth_room`) is not tried. At most five rungs; a rung is passed over only for
-  `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, as the house's.
+  `SetbackRampTooSteep` and `SiteSupportTieInInvalid`, as the house's, and for
+  `DrivewayAtJunction` (`PARCEL-47`): an aisle's car Driveway in a junction mouth climbs on to the
+  one gate, cars by the freight gate; a gate in the mouth is refused on every rung, as before.
 
 **The five shops** (metres; `c x r` columns by rows):
 
@@ -20729,7 +20744,9 @@ rung's end on every rung. A longer run deepens the court, the front gap `Fs` and
 rectangle and pose are the first rung's), and a rung deeper than the parcel's depth's room
 (`rect_depth_room` at `R`'s start) is not tried. A rung is passed over only for the slope's two
 refusals (`SetbackRampTooSteep`, `SiteSupportTieInInvalid`), as for houses, shops and factories.
-The row has one gate already, so no form joins anything (the walk's bit is never set).
+The row has one gate already, so no form joins anything (the walk's bit is never set). A court
+whose gate falls in a junction mouth on every rung (`PARCEL-47`, 21.3 step 2) climbs the ladder
+again once at the other end of the same rectangle; both ends refused, the row is refused there.
 
 **Saved.** The form in the house recipe's byte of `PlotChoice` (round P13e2): the court's end in
 bit 0 (0 right, 1 left, as the drive side), the setback run's step in bits 2 and 3 (round P13r2),
@@ -27150,6 +27167,46 @@ Pressed at the pad's centre, where the target is the support to the bit (the old
 After the stroke, by the rules: house 0 is re-seated 0.120 m up at the placement height, 0.247 m under its drive's connection (the walk's eased ramp, 12 % over 4.75 m: 0.4275 m over a road edge at 1.861 m, `BUILD-05`); house 1 keeps 2.684 m and its street comes to it; house 2 has no allowed height (the street falls 1.18 m across its paving against the 0.855 m two caps span) and keeps 3.719 m, 0.314 m over its connection (`TERRAIN-94`); house 3 stands outside the disc. 35 free inner samples at the target; undo and redo to the bit; the parked cars and the kerb rows fresh at every stage.
 The hedge check is not vacuous: a plot's border (21.3 step 8) lays 56 to 62 modules a house, each 0.05 m into the lawn. The lawn's car now stands 1.5 m inside the lot's back line (11 m behind the centre lies behind a plot).
 Cut: `street`'s `cells` flag, `place_yard_on_cell_lot`, the file's `LOT_T`. Left: `place_kind_on_cell_lot` (its caller `resolves_after_a_placement`), `level_yards.rs`'s own `LOT_T`.
+
+**As built: round P47-B1 (2026-12-16).** `PARCEL-47` (and `ZONE-19` for generated plots): every Driveway of a generated site obeys the junction rule. `parking::obeys_junction_rule` takes the site (`Site::is_generated`, a corner asset's, a freight one), so placement (`placement_driveway_at_junction`) and the lot proof (`driveway_station`, `KERB_CUT_IN_JUNCTION`) refuse the same cuts through the one measure, `kerb_cut_clear_of_junctions`. `climb` (the hour's scan and the spawn at its minute) climbs on after `DrivewayAtJunction` for a shop or a factory (step 3, the one gate); for a front-door house or a row house it climbs the other side's ladder once on the same rectangle (`AssetPlots::other_side`, step 2); else the asset is refused there (step 4). Bound: at most one more ladder for a plot refused at a junction, no allocation; the solve cache's `PoseKey` holds the byte (side and walk). No save format step. Census (test profile, fresh): the 800 m fixture 0 rejected anchors, 197 buildings; the 10k parcels' city 0 rejected anchors, 3,531 buildings, its table byte for byte the design prototype's (16 house and 5 row-house poses flipped, 8 side-door poses refused, one gate on 4 factories and 7 shops, one parcel left free). The painted town's scan: 8 more rungs (0 before), 70 candidates (71). Moved: `a_take_rehouses_its_families_as_recorded`'s products (one house flipped, its refused place proven). Tests: `PARCEL-47` tests 1 to 8 in `plot_tests.rs`, `row_tests.rs`, `industry_tests.rs`, `shop_tests.rs` (the junction tally over every Driveway) and `generated_plot_cases.rs`.
+
+**As built: round P47-B2 (2026-12-16).** `the_fixtures_car_bays_and_rejections_keep_their_recorded_digest` now stands on the parcels' city (`zoned_city_on(2.0 * CROSS_SPACING_M, CityLand::Parcels)`), every assertion unchanged (places, no rejection line, docks and freight gates). Recorded (test profile, three runs equal): places `0xa390_9daf_7e91_45d9` (cells' city `0x1865_a15b_a2f8_6b13`), reasons `0x0` (same), editor `0xbbdb_c881_8bba_e73d` (same: it reads the assets, not the land).
+
+**Landing of `PARCEL-47` (2026-12-16): census, envelope, records and timing.** All runs fresh, on
+the release test binary of the landing tree unless said otherwise, 8 workers on the P-cores.
+
+- **Census at 30k** (the round's probe on the frozen 30k parcels' city): 0 driveway rejections at
+  a junction (66 before the rule), 10,106 buildings with parking. The 800 m and 10k tables are
+  the build round's (0 rejected of 197 and of 3,531).
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 541 s. The out-of-band notes
+  are the parcels' city's known level (each metric within 1 % of round Z1b's envelope, 30k
+  employment 0.6181 to 0.6184); no violation. The digest against the record moved on all 56 days,
+  as it must (the rule moves buildings at every tier); `tools/sim02_fingerprints.json` is recorded
+  again from four equal runs.
+- **Level F with the K22 and contract rows** (`python3 tools/timing_session.py --level F --k22
+  --contract --control $CONTROL_TEST_BINARY --branch $TEST_BINARY --control-land parcels
+  --branch-land parcels --artifacts $ARTIFACTS`; the control is round `int2`'s landing; each side
+  on its own snapshot, because the record differs; calibration passed):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 1x mean / p99 / p99.9 | 1.162 / 2.277 / 2.89 ms | 1.18 / 2.303 / 2.926 ms | level (+1.6 % mean) |
+| 30k 1x longest unpreempted frame | 7.448 ms, 0 frames over 8 ms | 8.577 ms, 2 frames over 8 ms | **worse; the 8 ms acceptance fails on the branch's city** |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.472 / 7.624 / 9.307 ms | 3.5 / 7.69 / 9.35 ms | level |
+| 30k 32x longest unpreempted frame | 9.627 ms, 21 frames over 8 ms | 10.76 ms, 23 frames over 8 ms | worse; acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.40 ms | 8.64 ms | level |
+| Economy contract, hour mean 10k / 30k | (round `int2`'s row) | 1.0 / 2.6 ms | level; the same single known line fails |
+
+- **The longest frame, attributed.** On the branch the longest frame of all three 1x runs is day
+  12, minute 5, with 6.40 to 7.30 ms of slot work; the control's is minute 365 with 4.57 to
+  5.09 ms. A second session put the rule's code on the control's own city (the release binary of
+  the tree before the record, which reads the control's snapshot): 30k 1x passes the acceptance
+  twice (longest unpreempted frame 7.26 and 7.21 ms against 7.45 ms, no frame over 8 ms, mean
+  +1.6 %), 32x reads 9.831 to 9.587 ms, and no run has a minute-5 frame above 5.7 ms. So the
+  rule's code costs nothing on the longest frame; the city it builds has a heavier slot event at
+  minute 5 of one hour, which is `PERF-38`'s class (slot work at minutes 4 and 5 of the hours).
+  The miss is recorded there with its numbers; the bar is not relaxed.
 
 **As built: round PT-B1 (2026-12-16).** The zoning tool on a street standing alone, three defects of `PARCEL-72` (code in `paint/run.rs` and `blocks/open_curb.rs`).
 - D1: `round_from` on a ring with road ends starts the run half the ring past the middle of the pressed street side (`OpenSide::piece_round` gives the piece), and turns `breaks` with the edges; a ring with no road end is bit for bit as before (the grid town's outer curb: a hash over its run from every edge, taken before the change).
