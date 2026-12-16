@@ -25,7 +25,7 @@ fn concave_reservations_keep_notches_and_shared_boundaries_free() {
         ]
         .into_iter(),
     );
-    assert!(!zoning.overlaps_reservation(&notch));
+    assert!(!zoning.cells_overlap_site(&notch));
     let overlap = PolygonFootprint::from_precise_points(
         [
             [0.0, 0.0],
@@ -37,15 +37,15 @@ fn concave_reservations_keep_notches_and_shared_boundaries_free() {
         ]
         .into_iter(),
     );
-    assert!(zoning.overlaps_reservation(&overlap));
+    assert!(zoning.cells_overlap_site(&overlap));
     let lot = CellLot::new(key, 1, 1, CellFrontage::MinY).unwrap();
     assert!(zoning.cells.restore_lot(lot, 7));
     zoning.cells.set_profile(key, 0);
     assert!(zoning.cells.has_reservations());
-    assert!(zoning.overlaps_reservation(&overlap));
+    assert!(zoning.cells_overlap_site(&overlap));
     assert!(zoning.cells.release_lot(lot, 7));
     assert!(!zoning.cells.has_reservations());
-    assert!(!zoning.overlaps_reservation(&overlap));
+    assert!(!zoning.cells_overlap_site(&overlap));
 }
 
 // `ZONE-16`, rule 1: a junction's sidewalk rounds the block corner with the sidewalk's corner
