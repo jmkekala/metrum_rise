@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Road attachment projection and parcel-run placement.
+//! Road attachment projection and the run-spacing solver.
 
 mod projection;
 mod run;
@@ -10,10 +10,8 @@ use super::types::{ParcelGeometry, ParcelPlacementError};
 use crate::simulation::network::graph::RegionGraph;
 use godot::prelude::Vector2;
 
-pub(crate) use projection::{project_buildable_road_point_at, project_point_to_edge, road_edge_at};
-pub(crate) use run::{
-    ParcelRunProjection, next_non_overlapping_run_geometry_with, project_parcel_run_layouts_at,
-};
+pub(crate) use projection::project_point_to_edge;
+pub(crate) use run::next_non_overlapping_run_geometry_with;
 
 pub(crate) fn project_default_parcel_at(
     graph: &RegionGraph,

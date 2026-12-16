@@ -27256,3 +27256,16 @@ binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
   sessions, not the branch. No round here touches a per-frame path: the zoning tool's run and the
   block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
   and dead code.
+
+**As built: round Z1g-pub (2026-12-16).** Production code only (`PARCEL-12`), 563 lines out. Gone:
+`place_parcel_run_at`, `rezone_stroke` (`editing.rs`); `road_edge_at` (the `ZoningSystem` method and
+the free projection), `preview_default_parcel_at`, `preview_parcel_run_at`, `preview_rezone_stroke`
+(`preview.rs`); `preview/road.rs` whole (`preview_parcels_on_road`, `preview_anchored_parcel_run`
+and the road fill); the run layout solver of `placement/run.rs` (`ParcelRunProjection`,
+`project_parcel_run_layouts_at`) and its directed spacing helpers; `validate_parcel_gap`,
+`valid_parcel_run_geometries`, `best_valid_parcel_run_layout` and their two scorers in
+`validation.rs`. Kept: `place_or_rezone_default_parcel_at` with `place_or_rezone_parcel_at` and
+`preview_parcel_at` (a test-only caller, `parcel_road_cases.rs`, seeds a lot with it), and
+`next_non_overlapping_run_geometry_with` (read by `restore.rs`). Newly callerless outside this
+round's files: four helpers of `geometry/overlap.rs` and two methods of `store.rs`
+(`find_touching_segment`, `attached_to_road_span`).
