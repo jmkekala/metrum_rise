@@ -17,16 +17,14 @@ use crate::nodes::sim::core::road_tool_context::RoadPreviewContext;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::buildings::allocator::parcel_slot_tests::{
-    HOUSE, HOUSE_LEFT, left_behind, painted_town, place_at,
+    HOUSE, left_behind, painted_town, place_at,
 };
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
-use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::parcels::book::tests::check_cuts;
-use crate::simulation::zoning::ZoneDensity;
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
