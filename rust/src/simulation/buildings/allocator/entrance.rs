@@ -503,6 +503,28 @@ impl BuildingAllocator {
         }
     }
 
+    /// Test builds, after an edit's entrance repair (`PARCEL-65`): the cache is current and
+    /// every cached entrance equals its derivation from the graph and lanes as they stand, and
+    /// the door audit of a whole rebuild holds. Changes nothing. `O(B / P)`.
+    #[cfg(test)]
+    pub(crate) fn assert_entrances_derived(&self, graph: &RegionGraph, lanes: &LaneSystem) {
+        assert!(
+            !self.entrances_dirty && self.entrances.len() == self.buildings.len(),
+            "the entrance cache is current after the repair"
+        );
+        let mut full = Vec::new();
+        Self::derive_entrances_of(&self.buildings, graph, lanes, self.sites(), &mut full);
+        if let Some(missed) = (0..full.len()).find(|&i| full[i] != self.entrances[i]) {
+            panic!(
+                "the repair left building {missed}'s entrance stale: {:?} != {:?}",
+                self.entrances[missed], full[missed]
+            );
+        }
+        // The door audit exists with debug assertions only (a release test build has none).
+        #[cfg(debug_assertions)]
+        self.check_doors_are_walked(graph);
+    }
+
     /// Rebuilds saved entrances using the live catalogue before its ownership is transferred.
     pub(crate) fn rebuild_loaded_entrance_cache(
         &mut self,

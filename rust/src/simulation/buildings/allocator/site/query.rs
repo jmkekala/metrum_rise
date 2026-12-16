@@ -964,7 +964,8 @@ impl BuildingAllocator {
             self.rebuild_building_site_clients(zone_cell_m);
         }
         if self.zone_index_needs_rebuild() {
-            self.rebuild_zone_index();
+            // Inside a road edit's removal span a kept index is repaired (`PARCEL-67`).
+            self.repair_stale_zone_index();
         }
     }
 

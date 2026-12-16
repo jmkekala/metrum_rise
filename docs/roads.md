@@ -11501,6 +11501,47 @@ benchmark's own part (`TOOLS-64`): the setup left every yard pending, so the lot
 demolition and the first stroke above include an all-sites yard resolve (`ALLOC-07`). Since
 round DLT the setup ends with a publication; those rows are owed again.
 
+**Second release record (2026-12-16, fresh, one quiet session, the same pinning), after
+`PARCEL-65` (the entrance repair on candidates), `PARCEL-67` (the removal span) and `TOOLS-64`
+(the setup's publication).** All five tests pass with equal products and counts at every tier.
+
+| Row (ms) | 0 | 1,000 | 10,000 | 30,000 | First record, 0 and 30,000 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Stroke `commit_ms`, three strokes | 44.8, 42.6, 56.0 | 46.3, 42.4, 56.0 | 50.9, 45.5, 61.4 | 50.1, 48.3, 62.6 | 48.9, 42.5, 54.3 and 60.1, 51.9, 70.3 |
+| Widening `edit_ms` | 59.6 | 62.4 | 68.8 | 72.7 | 63.4 and 104.4 |
+| Widening `publish_ms` | 19.3 | 20.7 | 23.0 | 34.4 | 20.2 and 87.6 |
+| Narrowing `edit_ms`, `publish_ms` | 2.1, 19.9 | 2.2, 20.1 | 2.3, 21.3 | 2.8, 33.5 | 2.3, 19.8 and 3.1, 86.9 |
+| Pocket `edit_ms`, `publish_ms` | 5.9, 25.2 | 6.1, 25.0 | 7.3, 26.0 | 10.4, 26.6 | 6.1, 24.8 and 10.4, 81.4 |
+| Ring `edit_ms`, `publish_ms` | 18.9, 26.4 | 19.4, 29.5 | 21.2, 28.5 | 25.0, 29.0 | 19.3, 26.8 and 29.8, 82.7 |
+| `placement_ms` service on open land | 10.4 | 10.3 | 12.1 | 14.1 | 10.8 and 68.1 |
+| `placement_ms` service | 12.8 | 12.4 | 13.9 | 16.1 | 12.8 and 68.6 |
+| `placement_ms` farm | 14.3 | 13.3 | 13.8 | 16.0 | 13.7 and 69.1 |
+| `placement_ms` mine | 17.0 | 14.9 | 14.7 | 17.8 | 14.5 and 70.9 |
+| `placement_ms` field resize | 9.2 | 8.6 | 9.0 | 12.0 | 9.3 and 11.4 |
+| `placement_ms` area | 10.9 | 10.2 | 11.1 | 14.1 | 9.9 and 14.1 |
+| Lot edges `demolish_ms` | 3.2 | not run | 6.1 | 11.0 | 18.1 and 176.7 |
+| Parking `per_lot_ms` | 0.26 | 0.25 | 0.25 | not run | 0.27 and 0.24 (10,000) |
+| Batch `ramp_commit_ms` | 8.1 | 8.4 | 7.9 | 8.0 | 9.2 and 8.7 |
+| Hover `preview_ms` p50, first stroke | 12.0 | not run | 10.9 | 11.2 | 11.7 and 11.3 |
+
+Now level within the rows' noise from 0 to 30,000: the pocket's and the ring's publication
+(25 to 27 and 26 to 29 ms, from 81 and 83), the parking rebuild, the batch, the hovers. What
+still grows, with its numbers at 0 and 30,000: the widening's and the narrowing's publication
+19 -> 34 ms (the zoned window's ground, `PARCEL-66`: the 30,000 tier's rows lie inside the
+window); the service, farm and mine placements 10 to 17 -> 14 to 18 ms (from 68 to 71; the
+rest not attributed); the lot edge's demolition 3.2 -> 11.0 ms (from 177; the rest not
+attributed); the widening's `edit_ms` 60 -> 73 ms (from 104: the vacancy order restored a
+taken building, `PARCEL-67`, and the scans of `PARCEL-69`); the strokes' `commit_ms` by 12 to
+13 % (from 22 to 29 %: the same, and `TERRAIN-98`). Setup: `background_s` 2.6, 4.2, 31.8 and
+100.2 s.
+
+The populated city's rows of the same session (level R; the branch against the parcels'
+baseline, 30,000 agents at 32x, C B B C): frame mean 3.489 against 3.482 ms, p99 7.72 against
+7.54 ms, p99.9 9.33 against 9.31 ms, all level within the runner's tolerances; the acceptance
+fails alike on both sides (`PERF-38`). The K22 commit at 30,000: 8.42 against 8.16 ms. The
+economy contract's hour 0.9 and 2.6 ms at 10,000 and 30,000, with the one failing line it has
+on the baseline too (`cch_searches` scaling).
+
 ```bash
 METRUM_COMMIT_PREVIEW=1 RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
   taskset -c 0,2,4,6,8,10,12,14 "$TEST_BINARY" \

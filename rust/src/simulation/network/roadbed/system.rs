@@ -290,6 +290,13 @@ impl RoadbedSystem {
         self.rebuilt.all = true;
     }
 
+    /// Owners rebuilt since the last [`Self::take_rebuilt_owners`], read without taking them:
+    /// for the publication's entrance repair, which runs before the road tool's view takes
+    /// them (`PARCEL-65`). O(1).
+    pub fn rebuilt_owners(&self) -> &RebuiltOwners {
+        &self.rebuilt
+    }
+
     /// Owners rebuilt since the last call; taking them clears the list.
     pub fn take_rebuilt_owners(&mut self) -> RebuiltOwners {
         std::mem::take(&mut self.rebuilt)

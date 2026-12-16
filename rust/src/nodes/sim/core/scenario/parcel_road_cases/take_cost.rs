@@ -15,7 +15,8 @@ use std::time::Instant;
 // The allocator's test counters: whole entrance rebuilds, entrances derived by a list, zone
 // index rebuilds.
 fn work(core: &SimCore) -> [u64; 3] {
-    core.allocator.work_for_test
+    let [whole, listed, index, _] = core.allocator.work_for_test;
+    [whole, listed, index]
 }
 
 fn since(after: [u64; 3], before: [u64; 3]) -> [u64; 3] {
@@ -127,6 +128,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
         through.4[1], grown_through.4[1],
         "the entrances the take adds follow the stroke, not the town"
     );
+    // `PARCEL-67`: the take's removals repair the kept index inside their removal span.
+    assert_eq!(
+        (through.4[2], grown_through.4[2]),
+        (side.4[2], grown_side.4[2]),
+        "no zone index rebuild beyond a stroke's that takes nothing"
+    );
 }
 
 // The products of the stroke and the widening after the edit and after its undo. Round R1's
@@ -227,6 +234,148 @@ fn the_take_leaves_the_city_as_recorded() {
     eprintln!("PARCEL_ROAD products: {rows:x?}");
     assert_eq!(rows, PRODUCTS, "the city as recorded");
 }
+
+// The street side on the large land west of the grid, zoned for houses (`painted_town`).
+const WEST: (f32, f32) = (-180.0, -100.0);
+
+// The house block's town with empty homes the take's families can move to (`PARCEL-67`):
+// houses on the large land's street side placed before the house block's and after it, so the
+// residential vacancy list holds homes with indices below and above the taken ones, settled two
+// days; a family of two in every house of the house block. The town and the handle bits of the
+// empty homes.
+fn rehousing_town() -> (SimCore, Vec<u64>) {
+    let mut core = painted_town();
+    let mut empty = Vec::new();
+    for key in 0..2 {
+        if let Ok(index) = place_at(&mut core, HOUSE, WEST, 300 + key) {
+            empty.push(handle_bits(&core, index));
+        }
+    }
+    let mut lived = Vec::new();
+    for key in 0..10 {
+        let Ok(index) = place_at(&mut core, HOUSE, (-100.0, -100.0), key) else {
+            break;
+        };
+        lived.push(handle_bits(&core, index));
+    }
+    for key in 2..10 {
+        if let Ok(index) = place_at(&mut core, HOUSE, WEST, 300 + key) {
+            empty.push(handle_bits(&core, index));
+        }
+    }
+    core.adopt_pending_cell_lots();
+    run_days(&mut core, 2);
+    for bits in lived {
+        let home = index_of(&core, bits).expect("standing");
+        move_in(&mut core, home);
+    }
+    (core, empty)
+}
+
+// Each household's home by index.
+fn home_indices(core: &SimCore) -> Vec<usize> {
+    (core.households.households.iter())
+        .map(|household| household.home_building_id)
+        .collect()
+}
+
+// Each household's home by handle bits, `u64::MAX` without a standing one (an undo gives the
+// buildings it puts back new handles).
+fn homes(core: &SimCore) -> Vec<u64> {
+    (core.households.households.iter())
+        .map(|household| {
+            let home = household.home_building_id;
+            if home < core.allocator.buildings.len() {
+                handle_bits(core, home)
+            } else {
+                u64::MAX
+            }
+        })
+        .collect()
+}
+
+/// `PARCEL-67`'s record of the rehousing: the stroke through the house block takes houses
+/// whose families move to the town's empty homes (the evacuation claims the residential
+/// vacancy list's first home in building order). Each household's home after the edit and
+/// after its undo, each journal's buildings and expected revision, and the products after the
+/// edit and the undo, as recorded on the code before the removal span.
+#[test]
+fn a_take_rehouses_its_families_as_recorded() {
+    let (mut core, empty) = rehousing_town();
+    let before = homes(&core);
+    let before_indices = home_indices(&core);
+    let vacant: Vec<usize> = (empty.iter())
+        .filter_map(|&bits| index_of(&core, bits))
+        .filter(|&index| !before.contains(&handle_bits(&core, index)))
+        .collect();
+    let points = stroke(&core, &THROUGH);
+    assert_eq!(commit(&mut core, &points), "");
+    let after = homes(&core);
+    let journals: Vec<(Vec<usize>, u64)> = (core.undo_stack.back().expect("the edit's record"))
+        .taken
+        .journals
+        .iter()
+        .map(|journal| {
+            let keys = journal.buildings.iter().map(|(index, _)| *index).collect();
+            (keys, journal.expected_post_building_ref_revision)
+        })
+        .collect();
+    let edit = products(&mut core);
+    assert!(undo(&mut core));
+    let undone = home_indices(&core);
+    let undo_products = products(&mut core);
+    let rehoused = (before.iter().zip(&after))
+        .filter(|(from, to)| from != to && **to != u64::MAX && empty.contains(to))
+        .count();
+    let filled = (empty.iter())
+        .filter(|bits| !before.contains(bits) && after.contains(bits))
+        .count();
+    eprintln!(
+        "PARCEL_ROAD rehousing: vacant {} {vacant:?}, rehoused {rehoused}, filled {filled}\n before {before:x?}\n after {after:x?}\n undone {undone:?}\n journals {journals:?}\n products {edit:x} {undo_products:x}",
+        vacant.len()
+    );
+    assert!(vacant.len() >= 4, "at least four empty homes");
+    assert!(rehoused >= 2, "at least two families rehoused");
+    assert!(filled >= 1, "at least one empty home filled");
+    assert_eq!(after, REHOUSED_HOMES, "the homes after the edit as recorded");
+    assert_eq!(
+        undone, before_indices,
+        "the undo gives every family its home back"
+    );
+    assert_eq!(
+        journals,
+        REHOUSING_JOURNALS.map(|(keys, revision)| (keys.to_vec(), revision)),
+        "the journals as recorded"
+    );
+    assert_eq!(
+        (edit, undo_products),
+        REHOUSING_PRODUCTS,
+        "the products as recorded"
+    );
+}
+
+// Recorded on `7a36ac2ef`, before the removal span: the six families of the taken houses
+// moved to the empty homes of handle slots 13 to 16, 1 and 0, and each journal names the
+// taken building, the last building and the home its preview claims.
+const REHOUSED_HOMES: [u64; 8] = [
+    0x200000000,
+    0xd00000000,
+    0x400000000,
+    0xe00000000,
+    0xf00000000,
+    0x1000000000,
+    0x100000000,
+    0x0,
+];
+const REHOUSING_JOURNALS: [(&[usize], u64); 6] = [
+    (&[0, 9, 17], 21),
+    (&[1, 8, 16], 22),
+    (&[7, 8, 15], 23),
+    (&[6, 7, 14], 24),
+    (&[5, 6, 13], 25),
+    (&[3, 5, 12], 26),
+];
+const REHOUSING_PRODUCTS: (u64, u64) = (0x4dab039abe84b4f7, 0x1ff571ce695931de);
 
 // The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
 // (as `routing_benchmark::trunk_branch_starts_at` finds them).

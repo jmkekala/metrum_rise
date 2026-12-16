@@ -526,9 +526,10 @@ impl SimCore {
 
         let mut building_ids = BTreeSet::from([building_idx, last_idx]);
         // The preview reads the vacancy list the removal's rehousing will claim from, which
-        // rebuilds a stale index first (`SIM-02`).
+        // rebuilds a stale index first (`SIM-02`; inside a road edit's removal span it repairs a
+        // kept one, `PARCEL-67`).
         if self.allocator.dirty_index {
-            self.allocator.rebuild_zone_index();
+            self.allocator.repair_stale_zone_index();
         }
         building_ids.extend(
             self.allocator
@@ -1550,6 +1551,9 @@ impl SimCore {
         true
     }
 
+    // Every restored building repairs its entrance on candidates (`PARCEL-65`, C10): the restore
+    // marks the cache stale and publishes parking sites inside itself, which read current
+    // entrances, so a road edit's undo repairs here too, before the road restore's repair.
     fn restore_building_removal_undo(&mut self, undo: BuildingRemovalUndo) {
         self.treasury.balance -= undo.treasury_refund;
         let building_idx = undo.building_idx;
@@ -1718,8 +1722,8 @@ impl SimCore {
         self.allocator.entrances_dirty = true;
         self.allocator.bump_building_ref_revision();
         self.allocator.entrance_ref_revision = self.allocator.entrance_ref_revision.wrapping_add(1);
-        self.rebuild_building_entrances_internal();
         let handle = self.allocator.building_handles.handle(building_idx);
+        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
         self.allocator.parking_site_changes.push(handle);
         // Its paving is back: it and the sites it touches plan their edges again (`RENDER-83`).
         let bounds = undo

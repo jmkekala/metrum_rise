@@ -904,3 +904,5 @@ mod edit_kinds;
 mod street_undo;
 // Round PF3: the undo of a take with houses runs no window of the world's zoned land.
 mod undo_windows;
+// Round P65-B1: the road edits repair entrances on candidates, with no whole pass.
+mod candidate_repair;

@@ -777,10 +777,15 @@ pub struct BuildingAllocator {
     // sites) was rebuilt for a hover since the index was last marked stale
     // ([`Self::prepare_site_query_chunks`], `ZONE-11`); derived, never saved.
     site_chunks_current: bool,
+    // Inside a road edit's removal span (`PARCEL-67`, [`Self::begin_removal_span`]): a reader
+    // that finds the zone index stale repairs it without the admission order, which the span's
+    // end recomputes once; derived, never saved.
+    defer_admission_order: bool,
     // Test builds: the whole entrance cache rebuilds, the entrances derived by a list and the
-    // zone index rebuilds, for the counters of a road edit's take (`PARCEL-10`).
+    // zone index rebuilds, for the counters of a road edit's take (`PARCEL-10`); the whole
+    // attachment passes (`SimCore::rebuild_building_entrances_internal`, `PARCEL-65`).
     #[cfg(test)]
-    pub(crate) work_for_test: [u64; 3],
+    pub(crate) work_for_test: [u64; 4],
     /// Registry of all loaded pack assets.
     pub registry: AssetRegistry,
 }
@@ -1247,8 +1252,9 @@ impl BuildingAllocator {
             index_scratch: Default::default(),
             kept_index: Default::default(),
             site_chunks_current: false,
+            defer_admission_order: false,
             #[cfg(test)]
-            work_for_test: [0; 3],
+            work_for_test: [0; 4],
             registry: AssetRegistry::new(),
         }
     }

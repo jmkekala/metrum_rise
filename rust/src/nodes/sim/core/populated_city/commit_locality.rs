@@ -1508,3 +1508,81 @@ fn built_take(points: &[glam::DVec2]) -> serde_json::Value {
     serde_json::json!({"count": points.len(),
         "points": format!("{:016x}", crate::debug::work::debug_hash(points))})
 }
+
+// `PARCEL-65` round P65-B1, by counters in the test build (no clock): the same in-place edit
+// (the last row street's west block widened from 1+1 to 2+2 through Road Properties, with its
+// publication) at 0 and 2,000 background houses runs no whole attachment pass, rebuilds the
+// entrance cache whole and derives entrances by a list as often, and finds as many buildings
+// on built parcels near its edge (`parcel_attachment_candidates`, the attachments the repair
+// derives): the repair follows the edit's neighbourhood, not the city.
+#[test]
+fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::network::road_types::RoadAttributes;
+    let tiers = [0, 2_000];
+    let mut reference = None;
+    for background in tiers {
+        let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
+        add_background(&mut core, background, &tiers);
+        // the road tool's view taken, as the game's first frame takes it
+        core.finalize_network_render_products();
+        core.adopt_pending_cell_lots();
+        let z = rows()[rows().len() - 1];
+        let node_at = |core: &SimCore, x: f32| {
+            let y = core.heightmap.sample_height_world(x, z);
+            (core.region_graph)
+                .find_node_within(Vector3::new(x, y, z), 1.0)
+                .unwrap_or_else(|| panic!("a junction at ({x}, {z})"))
+        };
+        let (west, east) = (node_at(&core, -400.0), node_at(&core, 0.0));
+        let graph = &core.region_graph;
+        let row = (graph.node_adjacency(east).iter().copied())
+            .find(|&edge| {
+                let record = graph.edge(edge);
+                let ends = [record.start_node, record.end_node].map(|n| graph.get_valid_node(n));
+                !record.deleted && ends.contains(&west) && ends.contains(&east)
+            })
+            .expect("the row street's west block");
+        let before = core.allocator.work_for_test;
+        let attributes = RoadAttributes::of_edge(core.region_graph.edge(row));
+        assert!(
+            core.set_edge_cross_section_internal(
+                row as i32,
+                2,
+                2,
+                None,
+                RoadParking::NONE,
+                attributes
+            ),
+            "the widening: {:?}",
+            core.last_road_rejection
+        );
+        core.finalize_network_render_products();
+        core.adopt_pending_cell_lots();
+        let after = core.allocator.work_for_test;
+        let work: Vec<u64> = (0..4).map(|i| after[i] - before[i]).collect();
+        let closure =
+            crate::simulation::network::lanes::LaneSystem::incremental_rebuild_edge_closure(
+                &core.region_graph,
+                &std::collections::HashSet::from([row]),
+            );
+        let candidates = (core.allocator)
+            .parcel_attachment_candidates(&core.parcels, &core.region_graph, &closure)
+            .len();
+        let counts = serde_json::json!({"whole_entrance_rebuilds": work[0],
+            "entrances_listed": work[1], "whole_attachment_passes": work[3],
+            "attachment_candidates": candidates});
+        eprintln!(
+            "PARCEL_65 tier {background}: {counts} buildings {}",
+            core.allocator.buildings.len()
+        );
+        assert_eq!(work[3], 0, "no whole attachment pass at {background}");
+        match &reference {
+            None => reference = Some(counts),
+            Some(reference) => assert_eq!(
+                &counts, reference,
+                "a remote background of {background} changed the edit's repair"
+            ),
+        }
+    }
+}
