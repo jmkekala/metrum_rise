@@ -381,6 +381,10 @@ pub(super) fn add_background(
     core.allocator.complete_all_construction();
     core.publish_parking_sites();
     settle_background_roads(core);
+    // The settle's graded reset leaves every yard pending. Resolved here, as a load resolves
+    // them: otherwise the first publication a test times pays the all-sites yard resolve (133 of
+    // the lot edge demolition's 136 ms at 10,000 houses; `PARCEL-12` round DLT, `TOOLS-64`).
+    core.publish_pending_building_site_changes();
     publication_s += lap(&mut clock);
     let after = core.parcels.land_counters();
     split["zoning_s"] = zoning_s.into();
