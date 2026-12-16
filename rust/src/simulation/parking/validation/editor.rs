@@ -10,18 +10,12 @@
 //! connection lies where the placed one does: on the street edge straight out from the anchor,
 //! `BUILDING_SITE_ROAD_SAMPLE_INSET_M` into the street. A curved street's verge and a real
 //! road's width are left to the placed building's inspector.
-//!
-//! A corner asset (`corner_side`, `ZONE-15`) also has a side street beyond its side edge. The
-//! junction square beyond both edges is no support, and a Driveway's kerb cut keeps
-//! `JUNCTION_STRETCH_M` clear of the lot's street corner, where a right-angle crossing of the
-//! narrowest roads has its mouth: the placed proof's rule (`kerb_cut_clear_of_junctions`) where
-//! the editor has no real road.
 
 use super::super::geometry::{overlaps, precise, rectangle};
 use super::drive_lines::car_envelopes;
 use super::route::{arc_waypoints, drive_envelopes, starts_at};
 use super::{
-    AnchorBay, DockWayInput, DriveLines, KERB_CUT_IN_JUNCTION, ProofClass, Rejection,
+    AnchorBay, DockWayInput, DriveLines, ProofClass, Rejection,
     STREET_APPROACH_M, dock_ways,
     driveway_points_inward, is_dock_class, is_freight_class, opens_onto_street, validate_bay,
     validate_car_route, validate_dock,
@@ -58,23 +52,13 @@ const DEFAULT_DRIVEWAY_WIDTH_M: f64 = 3.0;
 const JUNCTION_STRETCH_M: f32 = (crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M
     + crate::simulation::network::roadbed::CROSSWALK_DEPTH_M) as f32;
 
-// The spacing of the preview's hatch lines over a corner asset's sidewalk rounding and junction
-// stretches (`ZONE-15`).
-const CORNER_HATCH_STEP_M: f32 = 0.4;
-
-// How far off its lot edge a Driveway may lie and still count as on it, as asset validation
-// reads it.
-const EDGE_EPS_M: f32 = crate::assets::asset::validation::ANCHOR_FRONTAGE_EDGE_EPS_M;
-
 // The asset as the editor sends it: anchors, paving and mesh parts in asset-local metres.
 struct EditorLot<'a> {
     anchors: &'a [Value],
     support: Vec<Vec<[f64; 2]>>,
     // Lot axis pointing at the street and the lot's half width (x) and half depth (z).
     street: Option<(Vector2, Vector2)>,
-    // A corner asset's lot axis pointing at its side street (`ZONE-15`).
-    side: Option<Vector2>,
-    // The assumed streets' rectangles beyond the lot's street edges.
+    // The assumed street's rectangle beyond the lot's street edge.
     streets: Vec<[Vector2; 4]>,
     // The mesh parts with their passages and the bounds the editor imported, if any.
     parts: Vec<MeshPart>,
@@ -221,41 +205,20 @@ impl<'a> EditorLot<'a> {
             .get("frontage_forward")
             .map(|outward| vector(outward).normalized())
             .zip(half_extents);
-        // The side street's outward axis: the frontage turned a quarter right, `[f.z, -f.x]`,
-        // as `AssetManifest::street_edge` turns it.
-        let side = street.and_then(|(outward, _)| {
-            let hand = crate::assets::CornerSide::from_name(params["corner_side"].as_str()?)?;
-            let [x, z] = hand.side_axis([outward.x, outward.y]);
-            Some(Vector2::new(x, z))
-        });
         let mut streets = Vec::new();
         if let Some((outward, half)) = street {
-            // The open street: from the lot's street edge outward, and past both side edges; a
-            // corner asset's two streets stop at each other's edge line, so the junction square
-            // beyond both is no support.
-            let mut open = |outward: Vector2, corner: Option<Vector2>| {
-                let edge = edge_distance(outward, half);
-                let along = outward.y.abs() * half.x + outward.x.abs() * half.y;
-                let (width, shift) = match corner {
-                    None => (2.0 * (along + EDITOR_STREET_DEPTH_M), Vector2::ZERO),
-                    Some(corner) => (
-                        2.0 * along + EDITOR_STREET_DEPTH_M,
-                        -corner * (EDITOR_STREET_DEPTH_M * 0.5),
-                    ),
-                };
-                let road = rectangle(
-                    outward * (edge + EDITOR_STREET_DEPTH_M * 0.5) + shift,
-                    outward,
-                    width,
-                    EDITOR_STREET_DEPTH_M,
-                );
-                support.push(precise(&road));
-                streets.push(road);
-            };
-            open(outward, side);
-            if let Some(side) = side {
-                open(side, Some(outward));
-            }
+            // The open street: from the lot's street edge outward, and past both side edges.
+            let edge = edge_distance(outward, half);
+            let along = outward.y.abs() * half.x + outward.x.abs() * half.y;
+            let (width, shift) = (2.0 * (along + EDITOR_STREET_DEPTH_M), Vector2::ZERO);
+            let road = rectangle(
+                outward * (edge + EDITOR_STREET_DEPTH_M * 0.5) + shift,
+                outward,
+                width,
+                EDITOR_STREET_DEPTH_M,
+            );
+            support.push(precise(&road));
+            streets.push(road);
         }
         let (parts, passage_errors, footprint_errors) = document_mesh_parts(params, part_bounds);
         // Each class meets the parts' footprints or boxes less the passages high enough for it,
@@ -274,7 +237,6 @@ impl<'a> EditorLot<'a> {
             anchors,
             support,
             street,
-            side,
             streets,
             parts,
             walls,
@@ -304,40 +266,9 @@ impl<'a> EditorLot<'a> {
             .collect()
     }
 
-    // The outward axis of the street a Driveway at `position` serves: the side street's when it
-    // lies on a corner asset's side edge (`ZONE-15`), else the front street's. O(1).
-    fn driveway_street(&self, position: Vector2) -> Option<Vector2> {
-        let (outward, half) = self.street?;
-        Some(
-            self.side
-                .filter(|&side| {
-                    (position.dot(outward) - edge_distance(outward, half)).abs() > EDGE_EPS_M
-                        && (position.dot(side) - edge_distance(side, half)).abs() <= EDGE_EPS_M
-                })
-                .unwrap_or(outward),
-        )
-    }
-
-    // Whether a corner asset's Driveway `a` cuts its kerb within `JUNCTION_STRETCH_M` of the lot's
-    // street corner (`ZONE-15`). An ordinary asset assumes no junction. O(1).
-    fn in_junction_stretch(&self, a: &Value) -> bool {
-        let (Some((outward, half)), Some(side)) = (self.street, self.side) else {
-            return false;
-        };
-        let position = vector(&a["position"]);
-        let Some(serves) = self.driveway_street(position) else {
-            return false;
-        };
-        // The other street's axis: the corner lies on that edge line.
-        let other = if serves == outward { side } else { outward };
-        let from_corner = edge_distance(other, half) - position.dot(other);
-        from_corner - number(a, "width_m", DEFAULT_DRIVEWAY_WIDTH_M) * 0.5 < JUNCTION_STRETCH_M
-    }
-
     // The name, road connection and approach, and unit inward heading of every Driveway passing
-    // `admits` that is at least the class's gate width, points into the lot from the edge of the
-    // street it serves and keeps its kerb cut out of the junction. Without a street the approach
-    // stands for the connection, as before `PARK-18`.
+    // `admits` that is at least the class's gate width and points into the lot from the street
+    // edge. Without a street the approach stands for the connection, as before `PARK-18`.
     fn driveway_paths(
         &self,
         class: ProofClass,
@@ -349,18 +280,17 @@ impl<'a> EditorLot<'a> {
             .filter(|a| a["anchor_type"] == "driveway" && admits(a))
             .filter(|a| number(a, "width_m", DEFAULT_DRIVEWAY_WIDTH_M) >= row.min_gate)
             .filter(|a| {
-                self.driveway_street(vector(&a["position"])).is_none_or(|outward| {
+                self.street.is_none_or(|(outward, _)| {
                     driveway_points_inward(vector(&a["forward"]).normalized(), outward)
                 })
             })
-            .filter(|a| !self.in_junction_stretch(a))
             .map(|a| {
                 let position = vector(&a["position"]);
                 let inward = vector(&a["forward"]).normalized();
                 let approach = position + inward * row.lead;
-                let connection = self.street.zip(self.driveway_street(position)).map_or(
+                let connection = self.street.map_or(
                     approach,
-                    |((_, half), outward)| {
+                    |(outward, half)| {
                         position
                             + outward
                                 * (edge_distance(outward, half) - position.dot(outward)
@@ -373,16 +303,6 @@ impl<'a> EditorLot<'a> {
             .collect()
     }
 
-    // One rejection per Driveway whose kerb cut reaches into the junction, in the placed
-    // proof's words (`ZONE-15`).
-    fn junction_rejections(&self) -> impl Iterator<Item = Value> + '_ {
-        self.anchors
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a["anchor_type"] == "driveway" && self.in_junction_stretch(a))
-            .map(|(index, _)| json!({"anchor":index, "reason":KERB_CUT_IN_JUNCTION, "shape":null}))
-    }
-
     // One entry per freight Driveway of an ordinary asset that lies near a side edge of its lot
     // (`TOOLS-50`), the stronger level only; none blocks export. On a corner lot (`ZONE-16`) or a
     // lot facing a T's mouth, where that side meets a junction, the street's lanes end at the
@@ -392,10 +312,9 @@ impl<'a> EditorLot<'a> {
     // from its own side of the road only (`PARK-37`): a `note`. Each takes its rule's float
     // slack, so a cut or connection exactly at the limit is clear. A car Driveway is not tested:
     // no placement rule refuses it yet (`ZONE-19`), and on a one-cell (10 m) lot no car
-    // Driveway could keep clear of both sides. A corner asset's street corner is a rejection
-    // (`junction_rejections`). O(anchors).
+    // Driveway could keep clear of both sides. O(anchors).
     fn side_edge_notes(&self) -> Vec<Value> {
-        let Some((outward, half)) = self.street.filter(|_| self.side.is_none()) else {
+        let Some((outward, half)) = self.street else {
             return Vec::new();
         };
         let refusal = JUNCTION_STRETCH_M - super::KERB_CUT_MOUTH_SLACK_M;
@@ -523,9 +442,7 @@ impl<'a> EditorLot<'a> {
                 };
                 let street = self
                     .street
-                    .filter(|&(outward, half)| {
-                        opens(outward, half) || self.side.is_some_and(|side| opens(side, half))
-                    })
+                    .filter(|&(outward, half)| opens(outward, half))
                     .map(|_| entry - bay.forward * STREET_APPROACH_M);
                 let proof = validate_bay(
                     ProofClass::Car,
@@ -588,7 +505,6 @@ impl<'a> EditorLot<'a> {
                 Err(rejection) => rejected.push(rejection_json(index, rejection)),
             }
         }
-        rejected.extend(self.junction_rejections());
         let mut payload = Map::new();
         payload.insert("rejected".into(), Value::Array(rejected));
         payload.insert(
@@ -695,77 +611,6 @@ impl<'a> EditorLot<'a> {
         payload.insert("passages".into(), Value::Array(self.passages_json()));
         payload.insert("passage_issues".into(), Value::Array(self.passage_issues()));
         Some(payload)
-    }
-
-    // A corner asset's streets for the preview (`ZONE-15`), asset-local `[x, z]`: the assumed
-    // side street beyond its side edge (`street`, the lot check's support there); the sidewalk's
-    // corner rounding inside the lot at its street corner (`rounding`: the corner, then the
-    // arc of `SIDEWALK_CORNER_RADIUS_M` from the side edge to the front edge); the junction
-    // stretch along both street edges, where no kerb cut may lie (`junction`: two quads
-    // `JUNCTION_STRETCH_M` long, one street depth beyond each edge); and the hatch lines of the
-    // rounding and the stretches (`hatch`, segments at 45° to the edges). `None` for an
-    // ordinary asset. O(1): a fixed number of lines.
-    fn corner_json(&self) -> Option<Value> {
-        let ((outward, half), side) = (self.street?, self.side?);
-        let corner = outward * edge_distance(outward, half) + side * edge_distance(side, half);
-        let r = crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M as f32;
-        // Corner frame: `u` from the corner back along an edge (`along`), `v` across it
-        // (`across`: into the lot for the rounding, into the street for a stretch).
-        let at = |along: Vector2, across: Vector2, u: f32, v: f32| corner - along * u + across * v;
-        let mut rounding = vec![point(corner)];
-        const ARC_STEPS: usize = 8;
-        rounding.extend((0..=ARC_STEPS).map(|step| {
-            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / ARC_STEPS as f32;
-            let (u, v) = (r - r * angle.cos(), r - r * angle.sin());
-            point(at(side, -outward, u, v))
-        }));
-        let mut hatch = Vec::new();
-        // The rounding: lines u + v = c; past c = 2r(1 - 1/√2) the arc's disc (centre (r, r))
-        // takes the middle of each line, leaving a piece at either edge.
-        let mut c = CORNER_HATCH_STEP_M * 0.5;
-        while c < r {
-            let reach = r * r * 0.5 - (r - c * 0.5).powi(2);
-            let t = if reach > 0.0 { reach.sqrt() } else { 0.0 };
-            let ends = [(c, 0.0, c * 0.5 + t), (0.0, c, c * 0.5 - t)];
-            for (u0, v0, u1) in ends {
-                if reach > 0.0 {
-                    let a = at(side, -outward, u0, v0);
-                    let b = at(side, -outward, u1, c - u1);
-                    hatch.push([point(a), point(b)]);
-                }
-            }
-            if reach <= 0.0 {
-                hatch.push([point(at(side, -outward, c, 0.0)), point(at(side, -outward, 0.0, c))]);
-            }
-            c += CORNER_HATCH_STEP_M;
-        }
-        // Each street's stretch runs from the corner back along its edge, one street depth out:
-        // lines u + w = c clipped to [0, L] x [0, D].
-        let (length, depth) = (JUNCTION_STRETCH_M, EDITOR_STREET_DEPTH_M);
-        let mut stretch = |street: Vector2, along: Vector2| {
-            let mut c = CORNER_HATCH_STEP_M;
-            while c < length + depth {
-                let (u0, u1) = ((c - depth).max(0.0), c.min(length));
-                hatch.push([point(at(along, street, u0, c - u0)), point(at(along, street, u1, c - u1))]);
-                c += CORNER_HATCH_STEP_M;
-            }
-            [(0.0, 0.0), (length, 0.0), (length, depth), (0.0, depth)]
-                .map(|(u, w)| point(at(along, street, u, w)))
-        };
-        let junction = [stretch(outward, side), stretch(side, outward)];
-        // The side edge runs along the front axis, the lot's whole extent that way.
-        let street = rectangle(
-            side * (edge_distance(side, half) + EDITOR_STREET_DEPTH_M * 0.5),
-            side,
-            2.0 * edge_distance(outward, half),
-            EDITOR_STREET_DEPTH_M,
-        );
-        Some(json!({
-            "street": street.map(point),
-            "rounding": rounding,
-            "junction": junction,
-            "hatch": hatch,
-        }))
     }
 
     // Every passage's ground rectangle (no eaves margin), its mouth and far end, for drawing.
@@ -1076,9 +921,6 @@ pub(crate) fn editor_lot_payload(params: &Value, part_bounds: &[f32]) -> Value {
     paint_rows(&paint_segments(paint), |_, _| 0.0, &mut rows);
     payload.insert("paint_rows".into(), json!(rows));
     payload.insert("edge_rows".into(), json!(lot.edge_rows(params)));
-    if let Some(corner) = lot.corner_json() {
-        payload.insert("corner".into(), corner);
-    }
     // The footprints and their issues and notes (`BUILD-06`), only where there are any, so an
     // asset without the key keeps its payload.
     for (key, list) in [

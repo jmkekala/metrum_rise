@@ -1519,10 +1519,8 @@ impl BuildingAllocator {
         Some(Site::of_placed(entry, placement.plot_choice, cells))
     }
 
-    // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
-    // its world position, road and station. A side-street Driveway (no placement records a side
-    // street since `PARCEL-12` round ZA1a), or one on a dead or degenerate road, is left out.
-    // O(anchors).
+    // Each Driveway of the placement's asset on the placement's road: its world position, road
+    // and station. One on a dead or degenerate road is left out. O(anchors).
     fn placement_driveways<'a>(
         &'a self,
         site: &'a Site<'_>,
@@ -1539,11 +1537,7 @@ impl BuildingAllocator {
             .enumerate()
             .filter(|(_, anchor)| anchor.anchor_type == AnchorType::Driveway)
             .filter_map(move |(authored_order, anchor)| {
-                let street = site.driveway_street(anchor);
-                let (edge_idx, side) = match street {
-                    crate::assets::AnchorStreet::Front => (placement.edge_idx, placement.side),
-                    crate::assets::AnchorStreet::Side => return None,
-                };
+                let (edge_idx, side) = (placement.edge_idx, placement.side);
                 let edge = graph.get_edge(edge_idx).filter(|edge| {
                     !edge.deleted && edge.physical_length > 1e-6 && edge.physical_geometry.len() >= 2
                 })?;
@@ -2597,7 +2591,6 @@ mod tests {
             .push(super::super::site::BuildingSiteClient {
                 walls: None,
                 front_dir: Default::default(),
-                corner_side: None,
                 ramps: Default::default(),
                 yard: Default::default(),
                 planting_world: Vec::new(),

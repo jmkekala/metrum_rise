@@ -28,7 +28,6 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
     let site = BuildingSiteClient {
         walls: None,
         front_dir: Default::default(),
-        corner_side: None,
         ramps: Default::default(),
         yard: Default::default(),
         planting_world: Vec::new(),
@@ -393,7 +392,6 @@ fn square_site_with_surface() -> BuildingSiteClient {
     BuildingSiteClient {
         walls: None,
         front_dir: Default::default(),
-        corner_side: None,
         ramps: Default::default(),
         yard: Default::default(),
         planting_world: Vec::new(),
@@ -868,7 +866,6 @@ fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
     BuildingSiteClient {
         walls: Some(Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),
         front_dir: Default::default(),
-        corner_side: None,
         ramps: Default::default(),
         yard: Default::default(),
         planting_world: Vec::new(),

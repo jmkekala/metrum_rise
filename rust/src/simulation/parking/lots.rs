@@ -12,8 +12,8 @@ use super::{
         validate_dock,
     },
 };
-use crate::assets::{Anchor, AnchorStreet, AnchorType};
-use crate::assets::asset::validation::{ANCHOR_FRONTAGE_EDGE_EPS_M, ZONE_CELL_M};
+use crate::assets::{Anchor, AnchorType};
+use crate::assets::asset::validation::ZONE_CELL_M;
 use crate::simulation::buildings::allocator::{BuildingAllocator, Site, building_local_xz_basis};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -41,17 +41,17 @@ pub(crate) struct LotProof {
     /// The whole way of each place whose own route (`PARK-26`) is longer than its row's four
     /// `path` points, by anchor index: the long ways `replace_building` stores (`PARK-25`).
     pub car_ways: Vec<(u32, DockRoute)>,
-    /// The bays and docks reached from a corner building's side street (`ZONE-15`), by anchor
-    /// index, ascending: their Driveway lies on the side street's lot edge, or they open onto it.
-    pub side_street: Vec<u32>,
 }
 
-/// The street a Driveway serves (`ZONE-15`): the lot edge it lies on, the front street for one
-/// on no edge (an asset validation refuses). O(1).
-pub(crate) fn driveway_street(manifest: &crate::assets::AssetManifest, driveway: &Anchor) -> AnchorStreet {
-    manifest
-        .lot_edge_street(driveway.position, ANCHOR_FRONTAGE_EDGE_EPS_M)
-        .unwrap_or(AnchorStreet::Front)
+/// The street a Driveway serves: the front street, every Driveway's. Kept only for the
+/// `ZONE-19` kerb cut count (`populated_city/parking_supply.rs`), another round's file
+/// (`PARCEL-12` round ZA1b). O(1).
+#[cfg(test)]
+pub(crate) fn driveway_street(
+    _manifest: &crate::assets::AssetManifest,
+    _driveway: &Anchor,
+) -> crate::assets::AnchorStreet {
+    crate::assets::AnchorStreet::Front
 }
 
 /// Whether `driveway` of `site` obeys the junction rule, its kerb cut wholly between the
@@ -187,17 +187,10 @@ pub(crate) fn lot_proof(
                 .collect()
         }));
     }
-    // A street's outward direction: the frontage's, or the side street's lot side.
-    let street_outward = |street: AnchorStreet| match street {
-        AnchorStreet::Front => Some(building.facing_dir),
-        AnchorStreet::Side => parts
-            .street_edge(street)
-            .map(|([x, z], _)| direction([x, 0.0, z])),
-    };
     // A Driveway's road, its length and the Driveway's station on it, and whether its kerb cut
     // lies clear of the junctions where the junction rule applies to it.
     let driveway_station = |driveway: &Anchor, start: Vector2| {
-        let (edge_idx, side) = building.street_road(parts.driveway_street(driveway))?;
+        let (edge_idx, side) = (building.edge_idx, building.side);
         let edge = graph
             .get_edge(edge_idx)
             .filter(|e| !e.deleted && e.allowed_types & TransitFlags::CAR != 0)?;
@@ -226,8 +219,7 @@ pub(crate) fn lot_proof(
         }
         let start = position(driveway.position);
         let inward = direction(driveway.forward);
-        let street = parts.driveway_street(driveway);
-        if !driveway_points_inward(inward, street_outward(street)?) {
+        if !driveway_points_inward(inward, building.facing_dir) {
             return None;
         }
         let (edge_idx, side, length, station, clear) = driveway_station(driveway, start)?;
@@ -243,7 +235,7 @@ pub(crate) fn lot_proof(
         // Placement already validates frontage support; repeat its exact connection proof.
         roads.height_at(connection.x, connection.y)?;
         let approach = start + inward * row.lead;
-        Some(([connection, approach], street))
+        Some([connection, approach])
     };
     // The Driveways whose kerb cut reaches into a junction: one reason each, for the inspector
     // and the asset editor alike.
@@ -275,8 +267,8 @@ pub(crate) fn lot_proof(
     }
     let car_geometry = geometry(&bays);
     // The usable Driveways' road connections and approaches, with each one's inward heading for
-    // its gate line (`PARK-24`) and the street it serves (`ZONE-15`).
-    let ((paths, streets), inward): ((Vec<_>, Vec<_>), Vec<_>) = anchors
+    // its gate line (`PARK-24`).
+    let (paths, inward): (Vec<_>, Vec<_>) = anchors
         .iter()
         .filter(|a| a.anchor_type == AnchorType::Driveway)
         .filter_map(|driveway| {
@@ -315,10 +307,7 @@ pub(crate) fn lot_proof(
                 |foot| structure_collision(allocator, ProofClass::Car, foot),
             );
             match checked {
-                Ok((route, gate)) => {
-                    if streets[gate] == AnchorStreet::Side {
-                        proof.side_street.push(anchor);
-                    }
+                Ok((route, _)) => {
                     let (path, way) = car_row_path(&route);
                     if let Some(way) = way {
                         let points: Vec<_> = way.iter().map(|p| [p.x, p.y]).collect();
@@ -338,26 +327,12 @@ pub(crate) fn lot_proof(
             f32::from(building.width_cells),
             f32::from(building.depth_cells),
         ) * (ZONE_CELL_M * 0.5);
-        // On a corner building it may open onto the side street instead (`ZONE-15`).
-        let opens = |street: AnchorStreet| {
-            let outward = match street {
-                AnchorStreet::Front => local_outward,
-                AnchorStreet::Side => {
-                    let ([x, z], _) = parts.street_edge(street)?;
-                    Vector2::new(x, z)
-                }
-            };
-            opens_onto_street(local_entry, local_forward, outward, half_extents).then_some(street)
-        };
         // A generated plot's places stand back on its drive, never on the street line
         // (`docs/parcels.md` section 21.3, step 5): none opens onto the street.
-        let entered = if parts.is_generated() {
-            None
-        } else {
-            opens(AnchorStreet::Front).or_else(|| opens(AnchorStreet::Side))
-        };
-        let street = entered.and_then(|street| {
-            let (edge_idx, side) = building.street_road(street)?;
+        let entered = !parts.is_generated()
+            && opens_onto_street(local_entry, local_forward, local_outward, half_extents);
+        let street = entered.then(|| {
+            let (edge_idx, side) = (building.edge_idx, building.side);
             let entry = pos - forward * (length * 0.5);
             let edge = graph.get_edge(edge_idx).filter(|e| !e.deleted)?;
             let station =
@@ -370,7 +345,8 @@ pub(crate) fn lot_proof(
             )?;
             roads.height_at(connection.x, connection.y)?;
             Some(connection)
-        });
+        })
+        .flatten();
         let checked = validate_bay(
             ProofClass::Car,
             slot,
@@ -385,10 +361,7 @@ pub(crate) fn lot_proof(
             |foot| structure_collision(allocator, ProofClass::Car, foot),
         );
         match checked {
-            Ok((path, gate)) => {
-                if gate.map_or(entered, |gate| Some(streets[gate])) == Some(AnchorStreet::Side) {
-                    proof.side_street.push(anchor);
-                }
+            Ok((path, _)) => {
                 proof.bays.push(place(anchor, path, pos, forward, width, length));
             }
             Err(rejection) => proof.issues.push(fail(&rejection.reason)),
@@ -408,7 +381,7 @@ pub(crate) fn lot_proof(
             .collect();
         let freight = ProofClass::Freight;
         // The usable gates with their names, for the exits that name them (`PARK-21`).
-        let (names, (gates, gate_streets)): (Vec<_>, (Vec<_>, Vec<_>)) = anchors
+        let (names, gates): (Vec<_>, Vec<_>) = anchors
             .iter()
             .filter(|a| is_freight_driveway(a))
             .filter_map(|gate| Some((gate.name.trim(), driveway_path(gate, freight)?)))
@@ -450,9 +423,6 @@ pub(crate) fn lot_proof(
         for (&(anchor, pos, forward, width, length), route) in docks.iter().zip(routes) {
             match route {
                 Ok(dock) => {
-                    if gate_streets[dock.arrive] == AnchorStreet::Side {
-                        proof.side_street.push(anchor);
-                    }
                     if !dock.route_in.is_empty() {
                         let points = |route: &[Vector2]| {
                             let points: Vec<_> = route.iter().map(|p| [p.x, p.y]).collect();
@@ -476,6 +446,5 @@ pub(crate) fn lot_proof(
             }
         }
     }
-    proof.side_street.sort_unstable();
     proof
 }

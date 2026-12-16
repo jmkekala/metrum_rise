@@ -644,13 +644,9 @@ impl ParkingSystem {
         // A place's walk is the straight line from its bay to its kerb point, not the door's
         // paved way (`PARK-40`; walkers from cars cross the yard in round W3).
         entrance.walk_m = 0.0;
-        // Its access is on the street its Driveway serves (`ZONE-15`), not the door's.
-        let street = if self.places.side_street[p] {
-            crate::assets::AnchorStreet::Side
-        } else {
-            crate::assets::AnchorStreet::Front
-        };
-        (entrance.edge_idx, entrance.side) = allocator.buildings.get(host)?.street_road(street)?;
+        // Its access is on the building's road.
+        let host_building = allocator.buildings.get(host)?;
+        (entrance.edge_idx, entrance.side) = (host_building.edge_idx, host_building.side);
         let edge = graph.get_edge(entrance.edge_idx).filter(|e| !e.deleted)?;
         let path = self.places.path[p];
         let curb = Vector2::new(path[0][0], path[0][1]);

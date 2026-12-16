@@ -609,7 +609,6 @@ impl BuildingAllocator {
                         ramps: site.ramps.clone(),
                         lot_footprint_world: site.lot_footprint_world,
                         front_dir: site.front_dir,
-                        corner_side: site.corner_side,
                     }
                 })
             })

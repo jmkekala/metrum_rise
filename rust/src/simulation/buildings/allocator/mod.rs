@@ -839,13 +839,12 @@ impl LevelChangeLog {
 }
 
 impl Building {
-    /// The road `(edge, side)` an anchor on `street` reaches: the front road; `None` for a side
-    /// street, which no building records since the side road went (`PARCEL-12` round ZA1a). O(1).
-    pub(crate) fn street_road(&self, street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
-        match street {
-            crate::assets::AnchorStreet::Front => Some((self.edge_idx, self.side)),
-            crate::assets::AnchorStreet::Side => None,
-        }
+    /// The road `(edge, side)` an anchor reaches: the front road. Kept, with its unused street,
+    /// only for the `ZONE-19` kerb cut count (`populated_city/parking_supply.rs`), another
+    /// round's file (`PARCEL-12` round ZA1b); every other reader takes the front road. O(1).
+    #[cfg(test)]
+    pub(crate) fn street_road(&self, _street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
+        Some((self.edge_idx, self.side))
     }
 
     /// Whether this building fronts one of `edges` by its front road. O(1).

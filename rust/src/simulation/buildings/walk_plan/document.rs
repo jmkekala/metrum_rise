@@ -11,7 +11,6 @@ use super::{
     Way, derive,
 };
 use crate::assets::asset::Passage;
-use crate::assets::{AnchorStreet, CornerSide};
 use serde_json::{Value, json};
 
 /// The walker's clear height: every passage opens its part for walkers.
@@ -34,8 +33,8 @@ pub(super) fn unit(v: [f64; 2]) -> Option<[f64; 2]> {
 }
 
 /// The walk plan's inputs of lot check params `params` (anchors, `site_surfaces`, `mesh_parts`,
-/// `frontage_forward`, `lot_half_extents` or the lot's cells, `corner_side`) with the parts'
-/// imported bounds, six floats each. O(document).
+/// `frontage_forward`, `lot_half_extents` or the lot's cells) with the parts' imported bounds,
+/// six floats each. O(document).
 pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs {
     let mut inputs = WalkInputs::default();
     // Paving only: a planting bed is not walked.
@@ -72,7 +71,7 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
         parts.push(placed);
     }
     (inputs.walls, inputs.bounds) = part_walls(&parts);
-    inputs.streets = streets(params);
+    inputs.street = street(params);
     let anchors = params["anchors"]
         .as_array()
         .map(Vec::as_slice)
@@ -86,12 +85,7 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
         .collect();
     if let [index] = mains[..] {
         let anchor = &anchors[index];
-        let front = inputs.streets.first().map_or([0.0, 1.0], |s| s.outward);
-        let street = if anchor["street"] == "side" && inputs.streets.len() > 1 {
-            AnchorStreet::Side
-        } else {
-            AnchorStreet::Front
-        };
+        let front = inputs.street.map_or([0.0, 1.0], |s| s.outward);
         inputs.entry_points.push(EntryPoint {
             anchor: index,
             name: "main".into(),
@@ -101,7 +95,6 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
             forward: unit(plan_xz(&anchor["forward"])).unwrap_or(front),
             level: 0,
             kind: EntryKind::Door,
-            street,
         });
     }
     for (index, anchor) in anchors.iter().enumerate() {
@@ -120,40 +113,23 @@ pub(crate) fn document_inputs(params: &Value, part_bounds: &[f32]) -> WalkInputs
     inputs
 }
 
-// The front street's lot line and, for a corner asset, the side street's (`ZONE-15`).
-fn streets(params: &Value) -> Vec<WalkStreet> {
+// The front street's lot line.
+fn street(params: &Value) -> Option<WalkStreet> {
     let half = params.get("lot_half_extents").map_or_else(
         || ["lot_width_cells", "lot_depth_cells"].map(|key| number(&params[key], 1.0) * 5.0),
         |h| [number(&h[0], 0.0), number(&h[1], 0.0)],
     );
-    let Some(front) = unit(plan_xz(&params["frontage_forward"])) else {
-        return Vec::new();
-    };
-    let corner = params["corner_side"]
-        .as_str()
-        .and_then(CornerSide::from_name);
-    lot_streets(half, front, corner)
+    let front = unit(plan_xz(&params["frontage_forward"]))?;
+    Some(lot_street(half, front))
 }
 
-/// The lot lines of a lot of half extents `half` facing unit `front`: the front street's and,
-/// for a corner asset (`corner`), the side street's (`ZONE-15`). O(1).
-pub(super) fn lot_streets(
-    half: [f64; 2],
-    front: [f64; 2],
-    corner: Option<CornerSide>,
-) -> Vec<WalkStreet> {
-    let line = |street, n: [f64; 2]| WalkStreet {
-        street,
-        outward: n,
-        edge: n[0].abs() * half[0] + n[1].abs() * half[1],
-        half_along: n[1].abs() * half[0] + n[0].abs() * half[1],
-    };
-    let mut out = vec![line(AnchorStreet::Front, front)];
-    if let Some(hand) = corner {
-        let [x, z] = hand.side_axis([front[0] as f32, front[1] as f32]);
-        out.push(line(AnchorStreet::Side, [f64::from(x), f64::from(z)]));
+/// The front street's lot line of a lot of half extents `half` facing unit `front`. O(1).
+pub(super) fn lot_street(half: [f64; 2], front: [f64; 2]) -> WalkStreet {
+    WalkStreet {
+        outward: front,
+        edge: front[0].abs() * half[0] + front[1].abs() * half[1],
+        half_along: front[1].abs() * half[0] + front[0].abs() * half[1],
     }
-    out
 }
 
 /// The walls of `parts` for a walker (each part's footprint or plan box less all its passages,
@@ -219,7 +195,7 @@ fn payload(inputs: &WalkInputs, plan: &WalkPlan, anchors: &[Value]) -> Value {
         .zip(&plan.entries)
         .map(|(entry, way)| {
             json!({"anchor": entry.anchor, "label": label(entry.anchor), "name": entry.name, "owner": entry.owner,
-                "tenant": entry.tenant, "kind": "door", "street": entry.street.name(),
+                "tenant": entry.tenant, "kind": "door", "street": "front",
                 "door": [entry.pos[0] as f32, entry.pos[1] as f32], "station": way.station,
                 "straight_m": way.straight_m,
                 "way": way.way.as_ref().ok().map(way_json),
@@ -231,8 +207,8 @@ fn payload(inputs: &WalkInputs, plan: &WalkPlan, anchors: &[Value]) -> Value {
         .iter()
         .zip(&plan.stops)
         .map(|(stop, ways)| {
-            let street = ways.street.as_ref().map(|(street, way)| {
-                json!({"street": street.name(), "points": way.points, "length_m": way.length_m})
+            let street = ways.street.as_ref().map(|way| {
+                json!({"street": "front", "points": way.points, "length_m": way.length_m})
             });
             let owners: Vec<Value> = ways
                 .owners
@@ -247,7 +223,7 @@ fn payload(inputs: &WalkInputs, plan: &WalkPlan, anchors: &[Value]) -> Value {
     let portals: Vec<Value> = plan
         .portals
         .iter()
-        .map(|p| json!({"street": p.street.name(), "from": p.ends[0], "to": p.ends[1]}))
+        .map(|p| json!({"street": "front", "from": p.ends[0], "to": p.ends[1]}))
         .collect();
     json!({"entry_points": entry_points, "stops": stops, "portals": portals,
         "warnings": warnings(inputs, plan, &labels)})
@@ -262,10 +238,6 @@ fn warnings(inputs: &WalkInputs, plan: &WalkPlan, labels: &[String]) -> Vec<Valu
             .get(entry.anchor)
             .cloned()
             .unwrap_or_else(|| format!("Entry point '{}'", entry.name));
-        let line = match entry.street {
-            AnchorStreet::Front => "the front line",
-            AnchorStreet::Side => "the side street's line",
-        };
         match &way.way {
             Err(issue) => {
                 let why = match issue {
@@ -279,7 +251,7 @@ fn warnings(inputs: &WalkInputs, plan: &WalkPlan, labels: &[String]) -> Vec<Valu
                         "no paving begins in front of the door within {} m past the walls or the building's bounds",
                         super::DOOR_LINK_REACH_M
                     ),
-                    NoWay::ShortOfStreet => format!("its paving does not reach {line}"),
+                    NoWay::ShortOfStreet => "its paving does not reach the front line".to_owned(),
                     NoWay::TooManyPoints(n) => format!(
                         "its way has {n} points, more than {}",
                         super::MAX_WAY_POINTS
