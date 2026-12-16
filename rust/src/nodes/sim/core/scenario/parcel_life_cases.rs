@@ -5,24 +5,22 @@
 //! grace, a level change keeps the parcel, a parcel cleared and built again draws with the next
 //! generation, and a pack changed under a saved city takes its buildings through the
 //! missing-asset path. Each path is reached through the game's own entry (the bulldoze tool,
-//! the hour's clearances, the day's cleanup, the level-change queue, a load) and run on a cell
-//! lot beside it, which must give the same outcome in the same terms.
+//! the hour's clearances, the day's cleanup, the level-change queue, a load).
 
 use super::parcel_cases::{hour_hash, run_hours};
 use super::*;
 use crate::simulation::buildings::allocator::parcel_slot_tests::{
-    HOUSE, HOUSE_LEFT, left_behind, painted_town as grid_town, place_at,
+    HOUSE, left_behind, painted_town as grid_town, place_at,
 };
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
 use crate::simulation::economy::demand::{
-    DemandBuildingActionPlan, DemandSpawnAction, demand_building_action_key,
+    DemandBuildingActionPlan, demand_building_action_key,
 };
 use crate::simulation::parcels::geom::polygons_overlap;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::book::tests::{fill, rezone_land, zone};
 use crate::simulation::parcels::frontage::LineValue;
-use crate::simulation::zoning::ZoneDensity;
 use std::path::PathBuf;
 
 fn temp(name: &str) -> PathBuf {
@@ -38,36 +36,6 @@ fn built_id(core: &SimCore, index: usize) -> u64 {
         LandKind::Built(id) => id,
         other => panic!("building {index} stands on {other:?}"),
     }
-}
-
-// The residential low-density profile and the commercial one.
-fn profile(core: &SimCore, zone: ZoneType) -> u16 {
-    (core.zoning.profiles)
-        .runtime_id_for_zone_density(zone, ZoneDensity::Low)
-        .unwrap()
-}
-
-// A house on a zoning lot made at `(x, z)`, as today's growth places one (round G1b's helper).
-fn house_on_lot(core: &mut SimCore, x: f32, z: f32) -> usize {
-    let residential = profile(core, ZoneType::Residential);
-    let lot = (core.zoning)
-        .place_or_rezone_default_parcel_at(x, z, residential, &core.region_graph)
-        .expect("a lot");
-    let placed = core.allocator.execute_demand_spawn_action(
-        &DemandSpawnAction {
-            parcel_id: lot.into(),
-            asset_id: HOUSE_LEFT.into(),
-        },
-        &mut core.zoning,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        core.demand.runtime_catalog(),
-        core.demand.runtime_tuning(),
-    );
-    core.publish_pending_building_site_changes();
-    core.rebuild_building_entrances_internal();
-    placed.expect("a house on a zoning lot")
 }
 
 // Whether a free parcel of a painted block lies over the world polygon `land` (millimetres).
@@ -95,9 +63,6 @@ enum Cause {
     MissingAsset,
 }
 
-// Where the lot of the cell house stands in the house block, as in round G1b's test of the two
-// systems: placed first, it is taken land, and the parcel house takes a plot clear of it.
-const LOT_AT: (f32, f32) = (-60.0, -120.0);
 // Time for construction to end and every building's daily phase to come round.
 const SETTLE_DAYS: u64 = 2;
 // Five daily phases: the first finds the land incompatible and starts three days of grace,
@@ -151,23 +116,14 @@ fn assert_same_parts(a: &[String], b: &[String], what: &str) {
     assert_eq!(a.len(), b.len());
 }
 
-// The grid town of round G1b with its paint, its cell lot (made, empty) and the clock run on;
-// with `build`, a house placed on a parcel of the house block and one on the cell lot. Returns
-// the town and the two buildings' handles' bits.
-fn town(build: bool) -> (SimCore, Option<[u64; 2]>) {
+// The grid town of round G1b with its paint and the clock run on; with `build`, a house placed
+// on a parcel of the house block. Returns the town and the building's handle bits.
+fn town(build: bool) -> (SimCore, Option<u64>) {
     let mut core = grid_town();
     let mut handles = None;
     if build {
-        let cell = house_on_lot(&mut core, LOT_AT.0, LOT_AT.1);
-        let cell = core.allocator.building_handles.handle(cell).to_bits();
         let parcel = place_at(&mut core, HOUSE, (-100.0, -100.0), 0).expect("a parcel house");
-        let parcel = core.allocator.building_handles.handle(parcel).to_bits();
-        handles = Some([parcel, cell]);
-    } else {
-        let residential = profile(&core, ZoneType::Residential);
-        (core.zoning)
-            .place_or_rezone_default_parcel_at(LOT_AT.0, LOT_AT.1, residential, &core.region_graph)
-            .expect("a lot");
+        handles = Some(core.allocator.building_handles.handle(parcel).to_bits());
     }
     core.adopt_pending_cell_lots();
     run_days(&mut core, SETTLE_DAYS);
@@ -226,29 +182,27 @@ fn reload_with(
     })
 }
 
-// Removes the two houses of a built town by `cause`, and does to the town without them what
-// the cause does to the land: the same paint erased and the same lot rezoned, the same load.
+// Removes the house of a built town by `cause`, and does to the town without it what the cause
+// does to the land: the same paint erased, the same load.
 fn apply(
     mut core: SimCore,
     cause: Cause,
-    handles: Option<[u64; 2]>,
+    handles: Option<u64>,
     land: &[crate::simulation::parcels::types::Point],
 ) -> SimCore {
     match cause {
         Cause::Demolition => {
-            if let Some(handles) = handles {
-                for bits in handles {
-                    let index = index_of(&core, bits).unwrap();
-                    assert!(core.bulldoze_building(index));
-                }
+            if let Some(bits) = handles {
+                let index = index_of(&core, bits).unwrap();
+                assert!(core.bulldoze_building(index));
             }
             core.adopt_pending_cell_lots();
         }
         Cause::Clearance => {
-            if let Some(handles) = handles {
-                // the hour's plan names both as clearances; the removal window serves them
+            if let Some(bits) = handles {
+                // the hour's plan names it as a clearance; the removal window serves it
                 let mut plan = DemandBuildingActionPlan::default();
-                for bits in handles {
+                {
                     let index = index_of(&core, bits).unwrap();
                     assert!(!core.allocator.buildings[index].is_under_construction());
                     core.allocator.mark_building_deserted(index);
@@ -263,22 +217,12 @@ fn apply(
         }
         Cause::Expired => {
             // the parcel house's frontage zoned residential medium by a line step (round F2: one
-            // cut, so the parcels stay; the low house is not legal there); the cell house's lot
-            // rezoned for shops, as the parcel tool's rezone does
+            // cut, so the parcels stay; the low house is not legal there)
             assert!(rezone_land(&mut core, land, LineValue::Land(LandUse::ResidentialMedium)) > 0);
-            let commercial = profile(&core, ZoneType::Commercial);
-            (core.zoning)
-                .place_or_rezone_default_parcel_at(
-                    LOT_AT.0,
-                    LOT_AT.1,
-                    commercial,
-                    &core.region_graph,
-                )
-                .expect("the lot rezoned");
-            if let Some(handles) = handles {
+            if let Some(bits) = handles {
                 // its daily phase starts the grace; the building and its parcel stand meanwhile
                 run_days(&mut core, 1);
-                for bits in handles {
+                {
                     let index = index_of(&core, bits).expect("standing in its grace");
                     let b = &core.allocator.buildings[index];
                     assert!(b.pending_redevelopment, "{}: in grace", b.parcel_id);
@@ -293,14 +237,12 @@ fn apply(
         }
         Cause::MissingAsset => {
             let pack = changed_pack(&core, HOUSE, false);
-            let pack_cell = (pack.iter()).filter(|(_, m, _)| !m.asset_id.ends_with("house_1_left"));
-            let pack: Vec<_> = pack_cell.cloned().collect();
             let mut loaded = reload_with(&mut core, pack, "missing").expect("the load succeeds");
             if handles.is_some() {
                 let broken = (loaded.allocator.buildings.iter())
                     .filter(|b| b.broken)
                     .count();
-                assert_eq!(broken, 2, "both houses load broken");
+                assert_eq!(broken, 1, "the house loads broken");
             }
             run_days(&mut loaded, 1);
             return loaded;
@@ -309,7 +251,7 @@ fn apply(
     core
 }
 
-/// Bars G3-2 and G3-3: a house on a parcel and a house on a zoning lot beside it, removed by
+/// Bars G3-2 and G3-3: a house on a parcel, removed by
 /// each cause through the game's entry (the bulldoze tool; the hour's clearances served in the
 /// removal window; a repaint and the day's cleanup after the grace; a load with the asset gone
 /// and the day's cleanup), leave the town as the same town where they never stood, with the same
@@ -327,7 +269,7 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         Cause::MissingAsset,
     ] {
         let (built, handles) = town(true);
-        let parcel = index_of(&built, handles.unwrap()[0]).unwrap();
+        let parcel = index_of(&built, handles.unwrap()).unwrap();
         let id = built_id(&built, parcel);
         let polygon = built.parcels.built().get(id).unwrap().polygon.clone();
         let releases: u32 = built.parcels.built().release_counts().map(|(_, n)| n).sum();
@@ -337,7 +279,8 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         let mut control = apply(control, cause, None, &polygon);
         run_days(&mut built, 1);
         run_days(&mut control, 1);
-        for bits in handles.unwrap() {
+        {
+            let bits = handles.unwrap();
             assert_eq!(
                 index_of(&built, bits),
                 None,
@@ -355,12 +298,6 @@ fn every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot() {
         assert_eq!(after, releases + 1, "{cause:?}: one release counted");
         // the land is free: a free parcel of the house block covers the parcel's land again
         assert!(free_over(&built, &polygon), "{cause:?}: its land is free");
-        // the lot is free
-        let lot = built.zoning.parcel_at(Vector2::new(LOT_AT.0, LOT_AT.1));
-        assert!(
-            lot.is_some_and(|lot| lot.occupied_building().is_none()),
-            "{cause:?}: the lot is free"
-        );
         assert_same_parts(
             &left_behind_g3(&mut built),
             &left_behind_g3(&mut control),

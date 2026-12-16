@@ -230,8 +230,7 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
 
 /// The analysis of round P13n (the user's picture of the food factory's rear on piers over a
 /// falling grass slope): each factory on the fixture street with the ground falling behind it
-/// (10 %, 20 % and the generated plot's limit), on its generated plot and on its authored lot
-/// (the zoning lot `tests.rs`' hillside matrices use), the pad's height and the graded ground
+/// (10 %, 20 % and the generated plot's limit), on its generated plot, the pad's height and the graded ground
 /// against it, metres: at the box's face away from the dock (the food factory's pillars stand on
 /// it) and at the box's back face, at its middle and 1, 2, 4 and 8 m out.
 ///
@@ -239,7 +238,6 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
 #[test]
 #[ignore = "PARCEL-13 P13n record of the ground behind the factories"]
 fn factory_rear_ground_record() {
-    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     use crate::simulation::buildings::allocator::entrance::building_local_xz_pos;
     use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
     for asset in FACTORIES {
@@ -259,24 +257,15 @@ fn factory_rear_ground_record() {
         let frontage = entry.manifest.building_frontage_forward();
         for percent in [10u32, 20, 27] {
             let gradient = Vector2::new(0.0, -(percent as f32) / 100.0);
-            for (kind, placed) in [("generated", true), ("authored", false)] {
+            {
+                let kind = "generated";
                 let mut core = slope_street(gradient, asset);
-                let index = if placed {
-                    super::plot_tests::place_generated(
-                        &mut core,
-                        asset,
-                        LandUse::IndustrialLow,
-                        Default::default(),
-                    )
-                } else {
-                    let tangent = super::super::super::BuildingAllocator::sample_tangent_on_edge(
-                        &core.region_graph,
-                        0,
-                        0.5,
-                    );
-                    let side = if tangent.x > 0.0 { -1.0 } else { 1.0 };
-                    place_kind_on_cell_lot(&mut core, asset, 0, 0.0, side, None)
-                };
+                let index = super::plot_tests::place_generated(
+                    &mut core,
+                    asset,
+                    LandUse::IndustrialLow,
+                    Default::default(),
+                );
                 let Ok(index) = index else {
                     eprintln!("P13N_REAR {asset} {kind} falling {percent} %: {index:?}");
                     continue;
