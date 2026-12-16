@@ -722,6 +722,47 @@ impl BuildingAllocator {
     /// and the admission order, plus O(B) for a maximum and O(chunks) for the bounds when they
     /// may fall.
     pub(crate) fn rebuild_kept_zone_index(&mut self) {
+        self.repair_kept_zone_index(true);
+    }
+
+    /// Repairs a stale zone index for the simulation's own readers (the site queries'
+    /// preparation, a removal's capture): inside a road edit's removal span (`PARCEL-67`) a kept
+    /// index is repaired without the admission order (O(V log V) for the vacancy lists, plus the
+    /// maxima and bounds as [`Self::rebuild_kept_zone_index`]), one not kept is rebuilt; outside
+    /// a span a rebuild, as before.
+    pub(crate) fn repair_stale_zone_index(&mut self) {
+        if self.defer_admission_order {
+            self.repair_kept_zone_index(false);
+        } else {
+            self.rebuild_zone_index();
+        }
+    }
+
+    /// Opens a removal span (`PARCEL-67`): a road edit's journaled removals of the buildings on
+    /// the built parcels it takes. Between two removals nobody reads the admission order (only
+    /// the housing requests' frame step and the test drivers do), so a repair inside the span
+    /// leaves it cleared and [`Self::end_removal_span`] recomputes it once.
+    pub(crate) fn begin_removal_span(&mut self) {
+        self.defer_admission_order = true;
+    }
+
+    /// Closes a removal span: the admission order over the final residential vacancy list,
+    /// once, when the index is clean and the order does not describe that list. A stale index
+    /// leaves it to the index's next repair or rebuild, which recomputes it. O(V log V).
+    pub(crate) fn end_removal_span(&mut self) {
+        self.defer_admission_order = false;
+        let Some(slot) = baseline_private_zone_slot(ZoneType::Residential) else {
+            return;
+        };
+        if !self.dirty_index && !self.admission_order.covers(self.vacancy_index[slot].len()) {
+            self.rebuild_admission_order();
+        }
+    }
+
+    // [`Self::rebuild_kept_zone_index`]; with `admission` false the admission order is cleared
+    // instead of recomputed (a removal span's repair): the order no longer describes the
+    // vacancy list, so its upkeep hooks skip until the span's end recomputes it.
+    fn repair_kept_zone_index(&mut self, admission: bool) {
         let kept = std::mem::take(&mut self.kept_index);
         if !(kept.kept && self.dirty_index && self.vacancy_pos.len() == self.buildings.len()) {
             self.rebuild_zone_index();
@@ -754,13 +795,17 @@ impl BuildingAllocator {
                 include_chunk(&mut self.building_chunk_bounds, chunk);
             }
         }
-        self.rebuild_admission_order();
+        if admission {
+            self.rebuild_admission_order();
+        } else {
+            self.clear_admission_order();
+        }
         self.dirty_index = false;
         // As the rebuild leaves them: each zone's flow fields compare their sources.
         self.dirty_zones = [true; 3];
         #[cfg(test)]
         if crate::debug::work::city_checks() {
-            self.assert_kept_index_matches_rebuild();
+            self.assert_kept_index_matches_rebuild(admission);
         }
     }
 
@@ -782,9 +827,11 @@ impl BuildingAllocator {
         }
     }
 
-    // Test builds: the kept index equals a rebuild's, which then stands.
+    // Test builds: the kept index equals a rebuild's, which then stands; without `admission` (a
+    // removal span's repair) the rebuild's admission order is cleared again, as release builds
+    // leave it.
     #[cfg(test)]
-    fn assert_kept_index_matches_rebuild(&mut self) {
+    fn assert_kept_index_matches_rebuild(&mut self, admission: bool) {
         let lists = |allocator: &Self| {
             (
                 allocator.zone_index.clone(),
@@ -800,7 +847,7 @@ impl BuildingAllocator {
             )
         };
         let kept = lists(self);
-        let admission = self.admission_order.clone();
+        let order = self.admission_order.clone();
         self.rebuild_zone_index();
         // The check's own rebuild is not the city's work (`work_for_test`).
         self.work_for_test[2] -= 1;
@@ -808,8 +855,12 @@ impl BuildingAllocator {
             kept == lists(self),
             "the zone index kept across swap-removes equals a rebuild"
         );
+        if !admission {
+            self.clear_admission_order();
+            return;
+        }
         assert!(
-            admission.same_as(&self.admission_order),
+            order.same_as(&self.admission_order),
             "the kept index's admission order equals a rebuild's"
         );
     }

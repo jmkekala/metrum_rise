@@ -598,6 +598,110 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
     assert!(allocator.admission_order.same_as(&rebuilt.admission_order));
 }
 
+// `PARCEL-67`: inside a removal span each removal's stale index is repaired kept, its lists
+// equal to a rebuild's after claims and releases between the removals took homes out of building
+// order, with no full rebuild and the admission order left cleared; the span's end recomputes
+// the order once, equal to a rebuild's.
+#[test]
+fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
+    use crate::simulation::core::config::WorldConfig;
+    use crate::simulation::economy::agents::AgentSystem;
+    use crate::simulation::economy::households::HouseholdSystem;
+    use crate::simulation::economy::logistics::ShipmentSystem;
+    use crate::simulation::zoning::ZoningSystem;
+
+    let mut allocator = BuildingAllocator::new();
+    let residential = register_test_asset(
+        &mut allocator,
+        "base",
+        "b.res.removal_span",
+        ZoneClass::Residential,
+    );
+    let commercial = register_test_asset(
+        &mut allocator,
+        "base",
+        "b.com.removal_span",
+        ZoneClass::Commercial,
+    );
+    for i in 0..24 {
+        let (asset, zone) = if i % 3 == 0 {
+            (&commercial, ZoneType::Commercial)
+        } else {
+            (&residential, ZoneType::Residential)
+        };
+        let mut building = indexed_test_building(asset.clone(), zone, i);
+        // Six chunks along x; the last building alone in a far chunk, with the highest support.
+        building.center_x = (i % 6) as f32 * 600.0 + 10.0;
+        building.center_y = if i == 23 { 3_000.0 } else { 10.0 };
+        building.support_height_m = if i == 23 { 9.0 } else { (i % 4) as f32 };
+        building.parcel_id = LandId::NONE;
+        allocator.buildings.push(building);
+    }
+    allocator.rebuild_building_site_clients(10.0);
+    allocator.rebuild_zone_index();
+    let slot = zone_bucket(ZoneType::Residential);
+    let lists = |allocator: &BuildingAllocator| {
+        (
+            allocator.zone_index.clone(),
+            allocator.vacancy_index.clone(),
+            allocator.vacancy_pos.clone(),
+            allocator.building_chunks.clone(),
+            allocator.building_chunk_bounds,
+            allocator.max_building_support_m.to_bits(),
+            allocator.max_lot_radius_cells.to_bits(),
+            allocator.max_building_support_count,
+            allocator.max_lot_radius_count,
+            allocator.explicit_cell_sites.clone(),
+        )
+    };
+
+    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let mut agents = AgentSystem::new();
+    let mut households = HouseholdSystem::new();
+    let mut logistics = ShipmentSystem::new();
+    allocator.begin_removal_span();
+    let rebuilds = allocator.work_for_test[2];
+    // The last building, then buildings the last one replaces: a home, a store, a full home;
+    // before each, claims and a release take homes out of building order, as an evacuation's.
+    for (removed, claims, release) in [
+        (23, &[4, 4, 4, 4, 4, 4, 1][..], Some(1)),
+        (5, &[2, 2, 7][..], None),
+        (0, &[10, 10, 10, 10, 10, 10][..], Some(7)),
+        (4, &[8][..], Some(10)),
+    ] {
+        for &building_idx in claims {
+            allocator.claim_vacancy(building_idx);
+        }
+        if let Some(building_idx) = release {
+            allocator.release_vacancy(building_idx);
+        }
+        assert!(allocator.remove_building_for_bulldoze(
+            removed,
+            &mut zoning,
+            &mut agents,
+            &mut households,
+            &mut logistics,
+            &mut 0.0
+        ));
+        assert!(allocator.zone_index_kept_for_test());
+        let mut rebuilt = allocator.clone();
+        rebuilt.rebuild_zone_index();
+        allocator.repair_stale_zone_index();
+        assert!(!allocator.dirty_index);
+        assert_eq!(lists(&allocator), lists(&rebuilt), "removal {removed}");
+        assert!(
+            !(allocator.admission_order).covers(allocator.vacancy_index[slot].len()),
+            "the span's repair leaves the admission order cleared"
+        );
+    }
+    assert_eq!(allocator.work_for_test[2], rebuilds, "no full rebuild");
+    allocator.end_removal_span();
+    let mut rebuilt = allocator.clone();
+    rebuilt.rebuild_zone_index();
+    assert_eq!(lists(&allocator), lists(&rebuilt));
+    assert!(allocator.admission_order.same_as(&rebuilt.admission_order));
+}
+
 // `PERF-38`: a zone index kept across in-place changes (level changes: a home's asset and with
 // it its household capacity) and a removal equals a rebuild: a home that fills by its new
 // capacity leaves its vacancy list, one that gains room joins it, one that keeps room stays, and

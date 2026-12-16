@@ -365,12 +365,21 @@ impl SimCore {
         // audit waits for the edit's end (the tests audit every door there).
         #[cfg(all(test, debug_assertions))]
         let audit = crate::nodes::sim::core::pause_parking_audit(true);
+        // One removal span over the journaled removals: their repairs of the zone index leave
+        // the admission order to the span's end (`PARCEL-67`).
+        let span = !on_parcels.is_empty();
+        if span {
+            self.allocator.begin_removal_span();
+        }
         let journals: Vec<_> = (on_parcels.into_iter())
             .filter_map(|handle| {
                 let index = self.allocator.building_handles.resolve(handle)?;
                 self.remove_building_journaled(index)
             })
             .collect();
+        if span {
+            self.allocator.end_removal_span();
+        }
         #[cfg(all(test, debug_assertions))]
         crate::nodes::sim::core::pause_parking_audit(audit);
         // A removed authored parcel's halo is regenerated (`remove_parcels_under_road`), so it
@@ -602,9 +611,13 @@ impl SimCore {
                 .collect();
             indices.sort_unstable_by(|a, b| b.cmp(a));
             let journals = crate::thread_pools::install(|| {
-                (indices.into_iter())
+                // One removal span, as the stroke's take (`PARCEL-67`).
+                self.allocator.begin_removal_span();
+                let journals = (indices.into_iter())
                     .filter_map(|index| self.remove_building_journaled(index))
-                    .collect()
+                    .collect();
+                self.allocator.end_removal_span();
+                journals
             });
             self.keep_taken_buildings(journals);
         }
@@ -1234,8 +1247,12 @@ impl SimCore {
     // edit's own repair after its lane rebuild (`repair_commit_entrances`, the undo's and the
     // in-place edits' repair) derives the entrances of the buildings its roads reach, or the
     // whole cache once when it was stale. The bulldoze's capture and removal: their scans of
-    // the agents and households, `O(A / P + H)`, and the zone index kept across the
-    // swap-removes, `O(V log V)` (`rebuild_kept_zone_index`), per building taken.
+    // the agents and households, `O(A / P + H)`, per building taken. The caller holds a removal
+    // span (`PARCEL-67`): the first reader of the index each removal leaves stale (the yard
+    // publication's site preparation, else the next removal's capture) repairs the kept index
+    // without the admission order, `O(V log V)` for the vacancy lists per building taken (at
+    // most one full rebuild a take, when the index was not kept), and the span's end recomputes
+    // the admission order once, `O(V log V)` a take.
     fn remove_building_journaled(
         &mut self,
         building_idx: usize,

@@ -526,9 +526,10 @@ impl SimCore {
 
         let mut building_ids = BTreeSet::from([building_idx, last_idx]);
         // The preview reads the vacancy list the removal's rehousing will claim from, which
-        // rebuilds a stale index first (`SIM-02`).
+        // rebuilds a stale index first (`SIM-02`; inside a road edit's removal span it repairs a
+        // kept one, `PARCEL-67`).
         if self.allocator.dirty_index {
-            self.allocator.rebuild_zone_index();
+            self.allocator.repair_stale_zone_index();
         }
         building_ids.extend(
             self.allocator
