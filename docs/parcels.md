@@ -27257,7 +27257,7 @@ binary, 8 workers on the P-cores, the control the landing of `PARCEL-47`.
   block maker's part read run on a gesture or a road edit, and the other two rounds delete fixture
   and dead code.
 
-**As built: round Z1g-pub (2026-12-16).** Production code only (`PARCEL-12`), 563 lines out. Gone:
+**As built: round Z1g-pub (2026-12-16).** Production code only (`PARCEL-12`), about 950 lines out (with the six items of the rectangle store and its overlap tests that lost their last caller: `find_touching_segment`, `attached_to_road_span`, `segment_touches_parcel` and its three helpers). Gone:
 `place_parcel_run_at`, `rezone_stroke` (`editing.rs`); `road_edge_at` (the `ZoningSystem` method and
 the free projection), `preview_default_parcel_at`, `preview_parcel_run_at`, `preview_rezone_stroke`
 (`preview.rs`); `preview/road.rs` whole (`preview_parcels_on_road`, `preview_anchored_parcel_run`
