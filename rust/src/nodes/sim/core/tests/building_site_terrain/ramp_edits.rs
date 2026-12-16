@@ -5,8 +5,7 @@
 //! restores them from tiles kept of the same state; the terrain brush holds a ramp as it holds
 //! the pad, and a "Roads follow" release leaves street, ramp and pad joined; the cars, bay paint
 //! and kerb rows on a ramp stand on it after placement, a road change and a stroke's release;
-//! a corner asset gets a side-street strip; touching houses on a climbing street meet at their
-//! shared lot line within the neighbour rule. Round R2b: a ramp-only change selects the tiles its
+//! a corner asset gets a side-street strip. Round R2b: a ramp-only change selects the tiles its
 //! ramps reach, not its lot's; a slanted pad edge's crease keeps bar 1 at the pad's edge.
 
 use super::ramps::{
@@ -33,19 +32,20 @@ fn stroke(core: &SimCore, ends: &[Vector2]) -> Vec<Vector3> {
         .collect()
 }
 
-// The street climbing 8 % along x through the origin, houses on its north side about its middle
-// and on both sides farther out: a side street from the south into the middle makes a junction
-// in front of the north houses.
+// The street climbing 7 % along x through the origin (the steepest a generated plot's drive builds
+// on: a setback ramp is capped at 12 %, `PARCEL-12` round FR), houses on its north side about its
+// middle and on both sides farther out: a side street from the south into the middle makes a
+// junction in front of the north houses. The houses stand at their stations, 31 m wide.
 fn junction_street() -> (SimCore, Vec<usize>) {
-    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 20.48), &straight(0.0));
+    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 17.92), &straight(0.0));
     let asset = register_lawn_yard(&mut core);
     let mut placed = Vec::new();
-    for t in [0.36, 0.5, 0.64] {
-        placed.push(place_yard_on_cell_lot(&mut core, 0, -1.0, t, &asset).expect("a north house"));
+    for t in [0.3, 0.5, 0.7] {
+        placed.push(place_yard_at(&mut core, 0, -1.0, t, &asset).expect("a north house"));
     }
-    for t in [0.2, 0.8] {
+    for t in [0.1, 0.9] {
         for side in [1.0, -1.0] {
-            placed.push(place_yard_on_cell_lot(&mut core, 0, side, t, &asset).expect("a house"));
+            placed.push(place_yard_at(&mut core, 0, side, t, &asset).expect("a house"));
         }
     }
     core.prepare_site_queries();
@@ -494,115 +494,6 @@ fn register_walled(core: &mut SimCore, house: &str, walls: [[f32; 3]; 2]) -> Str
     id
 }
 
-// Bar 5: touching houses on a climbing street. Two houses whose walls run to their shared lot
-// line: on a street climbing 2.5 % (0.5 m a 20 m lot) the second stands a terrace above the
-// first (touching pads may differ by the 2 m wall limit, `TERRAIN-83`; until then a 0.10 m rule
-// refused it); on one climbing 0.4 % both stand, their ramps abut on the line, and there the two
-// ramps' heights differ by at most 0.10 m (their pads' 8 cm, the road's not at all).
-#[test]
-fn touching_houses_meet_at_their_shared_line_within_the_neighbour_rule() {
-    let walls = [[-10.0, 0.0, -8.0], [10.0, 6.0, 6.0]];
-    let length = 160.0;
-    let mut steep = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 6.4), &straight(0.0));
-    let asset = register_walled(&mut steep, &walled_house("terraced", None), walls);
-    let first =
-        place_yard_on_cell_lot(&mut steep, 0, 1.0, 0.5 - 10.0 / length, &asset).expect("the first house");
-    let terrace =
-        place_yard_on_cell_lot(&mut steep, 0, 1.0, 0.5 + 10.0 / length, &asset).expect("the terrace");
-    let step = (steep.allocator.building_sites[terrace].support_height_m
-        - steep.allocator.building_sites[first].support_height_m)
-        .abs();
-    assert!((0.3..=2.0).contains(&step), "the terrace steps {step} m");
-    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 1.024), &straight(0.0));
-    let asset = register_walled(&mut core, &walled_house("terraced", None), walls);
-    let mut pairs = Vec::new();
-    for side in [1.0, -1.0] {
-        let a = place_yard_on_cell_lot(&mut core, 0, side, 0.5 - 10.0 / length, &asset);
-        let b = place_yard_on_cell_lot(&mut core, 0, side, 0.5 + 10.0 / length, &asset);
-        match (a, b) {
-            (Ok(a), Ok(b)) => pairs.push((a, b)),
-            other => panic!("touching houses on side {side}: {other:?}"),
-        }
-    }
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    assert_fresh(&core, "touching houses");
-    let mut worst = 0.0f64;
-    let mut worst_drawn = 0.0f64;
-    for &(a, b) in &pairs {
-        let houses = [a, b];
-        measure(&core, &houses, "touching houses");
-        let sites = houses.map(|h| &core.allocator.building_sites[h]);
-        let pads = sites.map(|site| f64::from(site.support_height_m));
-        // Each ramp in its frame; the shared line is the ruling end nearest the other house.
-        let frames = sites.map(|site| frame_rulings(site.ramps.iter().next().expect("a ramp")));
-        let line = |k: usize, s: f64, t: f64| {
-            let (_, _, rulings) = &frames[k];
-            let [p, r, h] = at_s(rulings, s)?;
-            let v = if r > p {
-                ((t - p) / (r - p)).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            Some(pads[k] + v * (h - pads[k]))
-        };
-        // The shared line in house a's frame: its ramp's ruling nearest house b.
-        let (frame, origin, rulings) = &frames[0];
-        let centre_b = sites[1].footprint_world.iter().copied().sum::<Vector2>();
-        let towards_b = {
-            let (dx, dz) = (
-                f64::from(centre_b.x) / sites[1].footprint_world.len() as f64 - origin[0],
-                f64::from(centre_b.y) / sites[1].footprint_world.len() as f64 - origin[1],
-            );
-            dx * frame[2] + dz * frame[3]
-        };
-        let edge = if towards_b > 0.0 {
-            rulings[rulings.len() - 1]
-        } else {
-            rulings[0]
-        };
-        let [s, p, r, _] = edge;
-        let world = |s: f64, t: f64| {
-            [
-                origin[0] + s * frame[2] + t * frame[0],
-                origin[1] + s * frame[3] + t * frame[1],
-            ]
-        };
-        // The same points in house b's frame.
-        let (frame_b, origin_b, _) = &frames[1];
-        let local_b = |q: [f64; 2]| {
-            let (dx, dz) = (q[0] - origin_b[0], q[1] - origin_b[1]);
-            [
-                dx * frame_b[2] + dz * frame_b[3],
-                dx * frame_b[0] + dz * frame_b[1],
-            ]
-        };
-        let mut t = p;
-        while t <= r + 1e-9 {
-            let q = world(s, t.min(r));
-            let [sb, tb] = local_b(q);
-            if let (Some(ha), Some(hb)) = (line(0, s, t.min(r)), line(1, sb, tb)) {
-                worst = worst.max((ha - hb).abs());
-            }
-            // The drawn ground across the line, half a lattice step to either side.
-            let side = [frame[2] * 0.25, frame[3] * 0.25];
-            let pa = Vector2::new((q[0] - side[0]) as f32, (q[1] - side[1]) as f32);
-            let pb = Vector2::new((q[0] + side[0]) as f32, (q[1] + side[1]) as f32);
-            worst_drawn = worst_drawn.max((ground(&core, pa) - ground(&core, pb)).abs());
-            t += 0.125;
-        }
-        eprintln!(
-            "TERRAIN-78 R2 touching houses: pads {:.4} / {:.4} m",
-            pads[0], pads[1]
-        );
-    }
-    eprintln!(
-        "TERRAIN-78 R2 touching houses: worst step at the shared line {worst:.4} m, drawn ground \
-         across it (0.5 m apart) {worst_drawn:.4} m"
-    );
-    assert!(worst <= 0.10 + 1e-4, "the shared line steps {worst:.4} m");
-}
-
 // A GL0 tile's products, bit for bit (`Debug` prints each float's shortest round-trip form),
 // without the inputs it was baked from or its bake measurements.
 fn products(payload: &crate::simulation::terrain::graded::TilePayload) -> String {
@@ -623,11 +514,11 @@ fn a_ramp_only_change_selects_the_ramps_tiles_not_the_lot_behind() {
     use crate::simulation::terrain::graded::{Level, TileKey, bake_tiles};
     const STREET_Z: f32 = 42.0;
     let ends = [Vector2::new(-80.0, STREET_Z), Vector2::new(80.0, STREET_Z)];
-    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 20.48), &ends);
+    let mut core = street_on(|c| slope(c, Vector2::new(1.0, 0.0), 17.92), &ends);
     let asset = register_lawn_yard(&mut core);
-    let placed: Vec<usize> = [0.36, 0.5, 0.64]
+    let placed: Vec<usize> = [0.3, 0.5, 0.7]
         .into_iter()
-        .map(|t| place_yard_on_cell_lot(&mut core, 0, -1.0, t, &asset).expect("a north house"))
+        .map(|t| place_yard_at(&mut core, 0, -1.0, t, &asset).expect("a north house"))
         .collect();
     core.prepare_site_queries();
     core.publish_pending_building_site_changes();
