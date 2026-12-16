@@ -498,6 +498,10 @@ pub(super) struct ParcelPose {
     line: u8,
     top: u8,
     room: i64,
+    // whether the other drive side's first rung (`AssetPlots::other_side` of the first rung) fails
+    // the street-end guard on this plot (`street_end_off`, as the first rung's is tested in
+    // `parcel_pose`): `climb`'s step 2 reads it, having no plot (`PARCEL-47`)
+    other_off: bool,
 }
 
 impl ParcelPose {
@@ -601,9 +605,11 @@ impl Forced {
 // `Site(DrivewayAtJunction)` (a Driveway's kerb cut in a junction mouth) is a shop's or a
 // factory's cue to climb on, as a slope's is, to its one gate (step 3); for a house with a front
 // door or a row house, whose side's answer it is, the other drive side's whole ladder on the
-// same rectangle, once (step 2, `AssetPlots::other_side`); anything else takes the refusal: the
-// asset is refused on this land (step 4). So a plot refused at a junction costs at most one more
-// ladder, `2 (LADDER_RUNGS + 1)` calls in all; no allocation.
+// same rectangle, once (step 2, `AssetPlots::other_side`), when its first rung passes the
+// street-end guard the first rung passed (`street_end_off`, read in `parcel_pose`: the pose's
+// `other_off`; else refused `DrivewayOffStreet`, the guard's refusal); anything else takes the
+// refusal: the asset is refused on this land (step 4). So a plot refused at a junction costs at
+// most one more ladder, `2 (LADDER_RUNGS + 1)` calls in all; no allocation.
 pub(super) fn climb<T>(
     need: &ParcelNeed<'_>,
     pose: &mut ParcelPose,
@@ -623,6 +629,9 @@ pub(super) fn climb<T>(
         Err(ParcelSlotRejection::Site(DemandSpawnPlacementRejection::DrivewayAtJunction))
     );
     match plots.other_side(choice).filter(|_| at_junction) {
+        // the other side's first rung leaves the street-end guard, as the first rung would have
+        // been refused in `parcel_pose`: its refusal
+        Some(_) if pose.other_off => Err(ParcelSlotRejection::DrivewayOffStreet),
         Some(other) => {
             pose.on_choice(plots, other);
             climb_side(plots, pose, other, &mut rung)
@@ -690,7 +699,10 @@ fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
 // (`NoStreet`), whose side takes buildings (`NoSidewalk`). An authored need stands where
 // `place_site` puts it; a generated plot by `AssetPlots::plot_on` (its recipe rectangle centred
 // in its room; a house's drive side by step 2 from the plot's free key and generation `land`).
-// One `rect_fit` (or `rect_fit_room`) and the attachment; no allocation beyond `scratch`'s.
+// One `rect_fit` (or `rect_fit_room`) and the attachment, and for a generated plot the street-end
+// guard on its first rung and, for a house with a front door or a row house, on the other side's
+// (`O(v n)` each for the site's setback vertices and the plot's edges); no allocation beyond
+// `scratch`'s.
 pub(super) fn parcel_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
@@ -699,6 +711,7 @@ pub(super) fn parcel_pose(
     graph: &RegionGraph,
     scratch: &mut RectScratch,
 ) -> Result<ParcelPose, ParcelSlotRejection> {
+    let mut other_off = false;
     let (placed, choice, (line, top, room)) = match need {
         ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
@@ -711,6 +724,10 @@ pub(super) fn parcel_pose(
                     if street_end_off(plots, plot, &on.placed.rect, on.choice) {
                         return Err(ParcelSlotRejection::DrivewayOffStreet);
                     }
+                    // the same guard on the other drive side's first rung, the rung `climb`'s
+                    // step 2 starts from (`PARCEL-47`)
+                    other_off = (plots.other_side(on.choice))
+                        .is_some_and(|other| street_end_off(plots, plot, &on.placed.rect, other));
                     (Some(on.placed), Some(on.choice), (on.line, on.top, on.room))
                 }
                 None => (None, None, (0, 0, 0)),
@@ -735,6 +752,7 @@ pub(super) fn parcel_pose(
         line,
         top,
         room,
+        other_off,
     })
 }
 

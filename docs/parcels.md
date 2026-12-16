@@ -19981,7 +19981,10 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    placement and the lot proof read). When the whole ladder (21.18) on the side these rules give
    is refused `DrivewayAtJunction`, a front-door house climbs the other side's ladder on the same
    rectangle once (`AssetPlots::other_side`, in `climb`): the same house mirrored, its byte the
-   side that stands. A side-door house has no other side and is refused on that land; growth
+   side that stands. The other side's first rung passes the same street-end guard as the first
+   (step 1's, `street_end_off`, read where the pose is made); where it does not, the asset is
+   refused `DrivewayOffStreet` ("A driveway here would miss the street"). A side-door house has
+   no other side and is refused on that land; growth
    offers the land's other assets, else the parcel stays zoned and free with the junction's
    message. The side follows from the plot, the layouts and the road's clips at placement; a
    standing plot keeps its byte through road edits (its places are refused with the junction's

@@ -522,6 +522,18 @@ fn every_street_side_of_the_painted_town_has_one_line() {
 /// parcel holding `(at, -17)`.
 pub(crate) fn junction_scene(
     stems: &[(f32, f32, f32)],
+    at: (f32, f32, f32),
+    land_use: LandUse,
+    assets: &[&str],
+) -> (SimCore, u64) {
+    junction_scene_on(&[(-150.0, 0.0), (150.0, 0.0)], stems, at, land_use, assets)
+}
+
+/// [`junction_scene`] with the street through the points `street` (metres, `(x, z)`) in place
+/// of the straight one.
+pub(crate) fn junction_scene_on(
+    street: &[(f32, f32)],
+    stems: &[(f32, f32, f32)],
     (from, to, at): (f32, f32, f32),
     land_use: LandUse,
     assets: &[&str],
@@ -537,7 +549,8 @@ pub(crate) fn junction_scene(
     } else {
         core.replace_asset_registry(test_pack_entries(assets, true).unwrap());
     }
-    add_street(&mut core, &[v(-150.0, 0.0), v(150.0, 0.0)]).unwrap();
+    let points: Vec<Vector2> = street.iter().map(|&(x, z)| v(x, z)).collect();
+    add_street(&mut core, &points).unwrap();
     for &(x, ex, ez) in stems {
         add_street(&mut core, &[v(x, 0.0), v(ex, ez)]).unwrap();
     }
@@ -750,4 +763,65 @@ fn the_scans_candidate_resolves_at_its_minute_on_the_same_side() {
     let choice = core.allocator.buildings[index].plot_choice.unwrap();
     assert_eq!(choice.form(), Some(hash.on_side(other(hash.side()))));
     assert!(driveways_of(&core, index).iter().all(|d| d.2));
+}
+
+/// `PARCEL-47` test 9 (21.3 step 2): the other side's first rung passes the street-end guard the
+/// first rung passed (`street_end_off`). The main street runs on past the parcel's T mouth and
+/// bends away from the land: with the bend at x = 14 m, 24 m down over 100 m, the hash's drive
+/// (left) falls in the mouth and the other side's would end more than 1.25 m off the turning
+/// street edge, so the house is refused `DrivewayOffStreet` (the paint's "A driveway here would
+/// miss the street") and the land stays free; its twin, the bend at x = 16 m, 20 m down, keeps
+/// the other side within the guard and flips, its places proven.
+#[test]
+fn a_flip_whose_other_side_misses_the_street_is_refused_by_the_street_end_guard() {
+    use super::growth::free_land_plot;
+    use crate::nodes::sim::core::street_scene::place_on_free_parcel;
+    use crate::nodes::sim::paint::refusal_line;
+    use crate::simulation::buildings::allocator::DemandSpawnPlacementRejection::DrivewayAtJunction;
+    use crate::simulation::parcels::rect::RectScratch;
+    for (bend, drop, off) in [(14.0, 24.0, true), (16.0, 20.0, false)] {
+        let street = [(-150.0, 0.0), (bend, 0.0), (bend + 100.0, -drop)];
+        let at = (3.0, 26.0, 10.0);
+        let (mut core, key) =
+            junction_scene_on(&street, &[T_STEM], at, LandUse::ResidentialLow, &[]);
+        let entry = core.allocator.registry.get(HOUSE).unwrap();
+        let need = parcel_need(entry, LandUse::ResidentialLow).unwrap();
+        let plot = free_land_plot(&core.parcels, key, &need, &mut RectScratch::default()).unwrap();
+        let block = core.parcels.block(plot.block).unwrap().clone();
+        let land = (plot.key, plot.generation);
+        let graph = &core.region_graph;
+        let mut scratch = RectScratch::default();
+        let pose = super::parcel_pose(&need, &super::plot_of(&plot), land, &block, graph, &mut scratch)
+            .unwrap();
+        let first = pose.choice.unwrap();
+        eprintln!("P47 guard bend {bend}: first {first:?}, other_off {}", pose.other_off);
+        assert_eq!(first.drive_side(), Some(DriveSide::Left), "bend {bend}");
+        assert_eq!(pose.other_off, off, "bend {bend}");
+        // the hash's side, its walk and step, alone: its drive in the mouth
+        let alone = core.allocator.resolve_parcel_slot_in_form(
+            HOUSE,
+            &plot,
+            &block,
+            &core.zoning,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            (first.form().unwrap().walk(), first.form().unwrap().step()),
+        );
+        assert_eq!(alone.err(), Some(ParcelSlotRejection::Site(DrivewayAtJunction)), "bend {bend}");
+        let placed = place_on_free_parcel(&mut core, HOUSE, key);
+        if off {
+            let refusal = placed.unwrap_err();
+            assert_eq!(refusal, "DrivewayOffStreet");
+            assert_eq!(refusal_line(&refusal), "A driveway here would miss the street");
+            assert!(core.parcels.free_parcel(key).is_some(), "the land stays free");
+        } else {
+            let index = placed.unwrap();
+            let choice = core.allocator.buildings[index].plot_choice.unwrap();
+            assert_eq!(choice.drive_side(), Some(DriveSide::Right));
+            assert!(driveways_of(&core, index).iter().all(|d| d.2));
+            assert!(check_generated_plot(&core, index, "guard twin") > 0);
+        }
+    }
 }
