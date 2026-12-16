@@ -162,11 +162,6 @@ impl ZoningParcel {
         self.corner_roads
     }
 
-    /// Restores a loaded cell lot's side streets (`ZONE-15`).
-    pub(crate) fn set_corner_roads(&mut self, roads: CornerRoads) {
-        self.corner_roads = roads;
-    }
-
     pub(super) fn set_cell_lot(&mut self, lot: CellLot) {
         self.cell_lot = Some(lot);
     }

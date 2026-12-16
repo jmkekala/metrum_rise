@@ -113,7 +113,6 @@ mod tests {
             side_offset: 0.0,
             front_gap_m: [0.0; 3],
             budget_distress: false,
-            side_road: None,
             plot_choice: None,
             is_deserted: false,
             edge_idx: 0,

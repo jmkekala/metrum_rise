@@ -338,7 +338,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
-            corner_side: building.corner_side,
+            retired_corner_side: entry.retired_corner_side,
         })
     }
 
@@ -663,7 +663,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
-            corner_side: None,
+            retired_corner_side: false,
         })
     }
 
@@ -737,7 +737,7 @@ impl BuildingAllocator {
             width_cells: building.lot_width_cells as usize,
             depth_cells: building.lot_depth_cells as usize,
             initial_level: building.level,
-            corner_side: None,
+            retired_corner_side: false,
         })
     }
 
@@ -790,7 +790,6 @@ impl BuildingAllocator {
             frontage_t: projection.t,
             side_offset_m: frontage_side_offset_m(edge, projection.side),
             front_gap_m: [0.0; 3],
-            side_road: None,
             plot_choice: None,
         })
     }
@@ -1233,7 +1232,6 @@ impl BuildingAllocator {
             frontage_t: building.frontage_t,
             side_offset_m: frontage_side_offset_m(edge, building.side),
             front_gap_m: [0.0; 3],
-            side_road: building.side_road,
             plot_choice: building.plot_choice,
         })
     }
@@ -1522,8 +1520,9 @@ impl BuildingAllocator {
     }
 
     // Each Driveway of the placement's asset on the road of the street it serves (`ZONE-15`):
-    // its world position, road and station. A side-street Driveway without a recorded side
-    // street, or on a dead or degenerate road, is left out. O(anchors).
+    // its world position, road and station. A side-street Driveway (no placement records a side
+    // street since `PARCEL-12` round ZA1a), or one on a dead or degenerate road, is left out.
+    // O(anchors).
     fn placement_driveways<'a>(
         &'a self,
         site: &'a Site<'_>,
@@ -1543,10 +1542,7 @@ impl BuildingAllocator {
                 let street = site.driveway_street(anchor);
                 let (edge_idx, side) = match street {
                     crate::assets::AnchorStreet::Front => (placement.edge_idx, placement.side),
-                    crate::assets::AnchorStreet::Side => {
-                        let road = placement.side_road?;
-                        (road.edge_idx(), road.side())
-                    }
+                    crate::assets::AnchorStreet::Side => return None,
                 };
                 let edge = graph.get_edge(edge_idx).filter(|edge| {
                     !edge.deleted && edge.physical_length > 1e-6 && edge.physical_geometry.len() >= 2
@@ -1932,7 +1928,6 @@ impl BuildingAllocator {
             rezone_grace_days_remaining: 0,
             is_deserted: false,
             budget_distress: false,
-            side_road: placement.side_road,
             plot_choice: placement.plot_choice,
         });
         self.building_handles
@@ -2251,8 +2246,8 @@ struct AssetPlacementParams {
     width_cells: usize,
     depth_cells: usize,
     initial_level: u8,
-    // The side a corner asset needs a road on (`ZONE-15`); `None` for an ordinary asset.
-    corner_side: Option<crate::assets::CornerSide>,
+    // See `AssetEntry::retired_corner_side` (`PARCEL-12` decision D1): never grown.
+    retired_corner_side: bool,
 }
 
 struct SpawnAssetCandidate {
@@ -2304,8 +2299,6 @@ struct ResolvedPlacement {
     side_offset_m: f32,
     // See `Building::front_gap_m`; measured with the site support, before commit.
     front_gap_m: [f32; 3],
-    // See `Building::side_road`.
-    side_road: Option<crate::simulation::zoning::SideRoad>,
     // See `Building::plot_choice`: a building on a generated plot.
     plot_choice: Option<crate::simulation::parcels::plot::PlotChoice>,
 }
@@ -2405,9 +2398,9 @@ fn sort_demand_spawn_candidates(
 }
 
 // The tuple an asset is preferred by on a lot or a parcel, least first (round G2 shares it): the
-// commercial priority, the store rank, an ordinary asset after a corner asset of equal need (a
-// corner asset resolves only on a lot with its side street, `ZONE-15`), then the stable hashes of
-// the land, its generation and the asset's family and id. `O(1)`, no allocation.
+// commercial priority, the store rank, an ordinary asset after one declaring a retired corner side
+// (`AssetEntry::retired_corner_side`), then the stable hashes of the land, its generation and the
+// asset's family and id. `O(1)`, no allocation.
 fn spawn_selection_key(
     priority: usize,
     candidate: &SpawnAssetCandidate,
@@ -2418,7 +2411,7 @@ fn spawn_selection_key(
     (
         priority,
         candidate.store_rank,
-        candidate.params.corner_side.is_none(),
+        !candidate.params.retired_corner_side,
         stable_parcel_selection_hash(profile, land, generation, &candidate.family_key),
         candidate.family_key.as_str(),
         stable_parcel_selection_hash(profile, land, generation, &candidate.qualified_id),
@@ -2638,7 +2631,6 @@ mod tests {
             frontage_t: 0.5,
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
-            side_road: None,
             plot_choice: None,
         };
         let overlapping = ResolvedPlacement {
@@ -2661,7 +2653,6 @@ mod tests {
             frontage_t: 0.5,
             side_offset_m: 5.5,
             front_gap_m: [0.0; 3],
-            side_road: None,
             plot_choice: None,
         };
 

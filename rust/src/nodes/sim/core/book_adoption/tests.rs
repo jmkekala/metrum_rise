@@ -311,7 +311,7 @@ fn products(core: &mut SimCore) -> Vec<u64> {
     let hash = |value: &dyn std::fmt::Debug| crate::debug::work::debug_hash(value);
     let (claims, generated) = core.zoning.cells.digests();
     let attachments: Vec<_> = (core.allocator.buildings.iter())
-        .map(|b| (b.parcel_id, b.edge_idx, b.frontage_t.to_bits(), b.side_road))
+        .map(|b| (b.parcel_id, b.edge_idx, b.frontage_t.to_bits()))
         .collect();
     vec![
         claims,

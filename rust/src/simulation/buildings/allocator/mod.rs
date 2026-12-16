@@ -263,10 +263,6 @@ pub struct Building {
     pub edge_idx: usize,
     /// Road side: `1` = left, `-1` = right.
     pub side: i8,
-    /// A corner asset's side street (`ZONE-15`): the road its lot records on the asset's
-    /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
-    /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
-    pub side_road: Option<crate::simulation::zoning::SideRoad>,
     /// The one byte a building standing on a generated plot keeps of its layout (`PARCEL-13`
     /// rounds P13c, P13e2 and P13s, `docs/parcels.md` sections 21.12, 21.16 and 21.18): a
     /// house's plot form (its drive side, walk's form and front gap), 0 for a shop. Set at
@@ -843,24 +839,18 @@ impl LevelChangeLog {
 }
 
 impl Building {
-    /// The road `(edge, side)` an anchor on `street` reaches (`ZONE-15`): the front road, or a
-    /// corner building's recorded side street; `None` for a side street it does not record. O(1).
+    /// The road `(edge, side)` an anchor on `street` reaches: the front road; `None` for a side
+    /// street, which no building records since the side road went (`PARCEL-12` round ZA1a). O(1).
     pub(crate) fn street_road(&self, street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
         match street {
             crate::assets::AnchorStreet::Front => Some((self.edge_idx, self.side)),
-            crate::assets::AnchorStreet::Side => {
-                self.side_road.map(|road| (road.edge_idx(), road.side()))
-            }
+            crate::assets::AnchorStreet::Side => None,
         }
     }
 
-    /// Whether this building fronts one of `edges`, by its front road or, for a corner
-    /// building, its side street (`ZONE-15`). O(1).
+    /// Whether this building fronts one of `edges` by its front road. O(1).
     pub(crate) fn fronts_any(&self, edges: &std::collections::HashSet<usize>) -> bool {
         edges.contains(&self.edge_idx)
-            || self
-                .side_road
-                .is_some_and(|road| edges.contains(&road.edge_idx()))
     }
 
     /// Stable key selecting this instance's authored colour scheme.

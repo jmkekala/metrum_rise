@@ -56,14 +56,11 @@ pub(crate) fn driveway_street(manifest: &crate::assets::AssetManifest, driveway:
 
 /// Whether `driveway` of `site` obeys the junction rule, its kerb cut wholly between the
 /// junction mouths: every Driveway of a generated plot's site, whose drive its recipe lays
-/// (`PARCEL-47`, `ZONE-19`), every Driveway of a corner asset, whose lot is built to the
-/// junction (`ZONE-15`), and every freight Driveway, whose dock a truck cannot reach from the
+/// (`PARCEL-47`, `ZONE-19`), and every freight Driveway, whose dock a truck cannot reach from the
 /// junction (`ZONE-23`). An authored asset's car Driveway keeps its lot as before (`ZONE-19`).
 /// The one test placement (`placement_driveway_at_junction`) and the lot proof both read. O(1).
 pub(crate) fn obeys_junction_rule(site: &Site<'_>, driveway: &Anchor) -> bool {
-    site.is_generated()
-        || site.asset.manifest.building.as_ref().is_some_and(|b| b.corner_side.is_some())
-        || is_freight_driveway(driveway)
+    site.is_generated() || is_freight_driveway(driveway)
 }
 
 /// [`lot_proof`]'s car half, for the callers that read no dock. Same bound.
@@ -178,14 +175,8 @@ pub(crate) fn lot_proof(
         .iter()
         .map(|s| precise(&s.vertices_world))
         .collect();
-    // Driveway access may cross its frontage's sidewalk/carriageway, never another building;
-    // a corner building's side-street access crosses the side street's (`ZONE-15`), whose span
-    // joins the support only for an asset that can reach it.
-    let side_access = building
-        .side_road
-        .filter(|_| parts.street_edge(AnchorStreet::Side).is_some());
-    let spans = std::iter::once(building.edge_idx).chain(side_access.map(|road| road.edge_idx()));
-    for span in spans.filter_map(|edge| roads.span_piece(edge)) {
+    // Driveway access may cross its frontage's sidewalk/carriageway, never another building.
+    if let Some(span) = roads.span_piece(building.edge_idx) {
         let mesh = span.mesh();
         support.extend(mesh.triangles().iter().map(|tri| {
             tri.iter()

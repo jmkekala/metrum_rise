@@ -48,6 +48,10 @@ pub struct AssetEntry {
             crate::simulation::parcels::plot::PlotRefusal,
         >,
     >,
+    /// Whether the manifest declares a `corner_side`, retired with the side street (`PARCEL-12`
+    /// decision D1): such an asset grows on no parcel and no level change leads to it, as before
+    /// the side road went. The one read of the key in the game; set at registration, never saved.
+    pub(crate) retired_corner_side: bool,
 }
 
 impl AssetEntry {
@@ -100,18 +104,19 @@ struct UnfamiliedTier {
     lot_width_cells: u16,
     lot_depth_cells: u16,
     level: u8,
-    // A level change keeps a corner asset's hand (`ZONE-15`).
-    corner_side: Option<super::CornerSide>,
+    // A level change never leads to or from an asset declaring a retired corner side
+    // (`AssetEntry::retired_corner_side`).
+    retired_corner_side: bool,
 }
 
 impl UnfamiliedTier {
-    fn of(building: &BuildingData, zone: ZoneClass, level: u8) -> Self {
+    fn of(building: &BuildingData, zone: ZoneClass, level: u8, retired_corner_side: bool) -> Self {
         Self {
             zone,
             lot_width_cells: building.lot_width_cells,
             lot_depth_cells: building.lot_depth_cells,
             level,
-            corner_side: building.corner_side,
+            retired_corner_side,
         }
     }
 }
@@ -157,7 +162,8 @@ impl AssetRegistry {
             {
                 let density = building.density_key().unwrap_or("low");
                 if let Some(tiers) = self.unfamilied_tiers.get_mut(density) {
-                    let tier = UnfamiliedTier::of(building, zone, building.level);
+                    let tier =
+                        UnfamiliedTier::of(building, zone, building.level, old.retired_corner_side);
                     if let Some(ids) = tiers.get_mut(&tier) {
                         ids.retain(|id| id != &qid);
                         if ids.is_empty() {
@@ -181,6 +187,8 @@ impl AssetRegistry {
             }
         }
 
+        let retired_corner_side =
+            (manifest.building.as_ref()).is_some_and(|b| b.corner_side.is_some());
         if let Some(bd) = &manifest.building
             && bd.placement_mode == PlacementMode::ZonedPrivate
             && let Some(zone_type) = bd.zone_type
@@ -222,7 +230,7 @@ impl AssetRegistry {
                     .unfamilied_tiers
                     .entry(bd.density_key().unwrap_or("low").to_owned())
                     .or_default()
-                    .entry(UnfamiliedTier::of(bd, zone_type, bd.level))
+                    .entry(UnfamiliedTier::of(bd, zone_type, bd.level, retired_corner_side))
                     .or_default();
                 if !ids.contains(&qid) {
                     ids.push(qid.clone());
@@ -259,6 +267,7 @@ impl AssetRegistry {
             stop_ways: ways.stops,
             walls,
             plots: None,
+            retired_corner_side,
         };
         // And the generated plots of the recipe its kind takes (`PARCEL-13` rounds P13c and
         // P13e2), from the walls above.
@@ -272,45 +281,46 @@ impl AssetRegistry {
     /// zoned-private asset without one upgrades to an unfamilied asset of the same zone, density
     /// and lot footprint at `level + 1`; `selection` (a stable per-site hash) picks among several.
     pub fn next_level(&self, qualified_id: &str, selection: u64) -> Option<&str> {
-        let manifest = &self.entries.get(qualified_id)?.manifest;
-        let level = manifest.building.as_ref()?.level;
-        self.level_target(manifest, level.checked_add(1)?, selection)
+        let entry = self.entries.get(qualified_id)?;
+        let level = entry.manifest.building.as_ref()?.level;
+        self.level_target(entry, level.checked_add(1)?, selection)
     }
 
     /// Returns the qualified ID of the previous downgrade tier for the given asset, or `None`.
     ///
     /// Uses the same family or unfamilied-tier rules as [`Self::next_level`] at `level - 1`.
     pub fn prev_level(&self, qualified_id: &str, selection: u64) -> Option<&str> {
-        let manifest = &self.entries.get(qualified_id)?.manifest;
-        let level = manifest.building.as_ref()?.level;
+        let entry = self.entries.get(qualified_id)?;
+        let level = entry.manifest.building.as_ref()?.level;
         if level <= 1 {
             return None;
         }
-        self.level_target(manifest, level - 1, selection)
+        self.level_target(entry, level - 1, selection)
     }
 
     // O(1) hash lookups; a family is explicit, so a member never falls back to unfamilied assets.
-    // A family member changes level only to a member of the same corner hand (`ZONE-15`).
-    fn level_target(&self, manifest: &AssetManifest, level: u8, selection: u64) -> Option<&str> {
+    // A family member changes level only to a member whose `retired_corner_side` is its own.
+    fn level_target(&self, entry: &AssetEntry, level: u8, selection: u64) -> Option<&str> {
+        let manifest = &entry.manifest;
         if let Some(asset_set) = manifest.asset_set.as_deref() {
-            let corner = manifest.building.as_ref().and_then(|b| b.corner_side);
             return self
                 .upgrade_index
                 .get(usize::from(level))?
                 .get(asset_set)
                 .map(String::as_str)
                 .filter(|target| {
-                    self.entries
-                        .get(*target)
-                        .and_then(|entry| entry.manifest.building.as_ref())
-                        .is_some_and(|building| building.corner_side == corner)
+                    self.entries.get(*target).is_some_and(|target| {
+                        target.manifest.building.is_some()
+                            && target.retired_corner_side == entry.retired_corner_side
+                    })
                 });
         }
         let building = manifest.building.as_ref()?;
         if !building.is_zoned_private() {
             return None;
         }
-        let tier = UnfamiliedTier::of(building, building.zone_type?, level);
+        let tier =
+            UnfamiliedTier::of(building, building.zone_type?, level, entry.retired_corner_side);
         let ids = self
             .unfamilied_tiers
             .get(building.density_key().unwrap_or("low"))?
