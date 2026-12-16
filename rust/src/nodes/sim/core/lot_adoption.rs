@@ -368,28 +368,29 @@ impl SimCore {
             .chain(fronting.iter().copied());
         // The repair tests the buildings the edit can reach (`ROAD-68-G` part 9); with no edge,
         // the named ones alone, without the chunk index.
-        let candidates = if closure.is_empty() {
+        let mut changed = if closure.is_empty() {
             let mut named: Vec<usize> = named.filter(|&index| index < len).collect();
             if named.is_empty() {
                 return None;
             }
             named.sort_unstable();
             named.dedup();
-            Some(named)
+            self.allocator
+                .repair_named_road_attachments(&self.region_graph, &mut self.zoning, &named)
         } else {
-            self.allocator.attachment_repair_candidates(
+            let candidates = self.allocator.attachment_repair_candidates(
                 &self.region_graph,
                 &closure,
                 named,
                 self.config.zone_cell_m,
+            );
+            self.allocator.repair_road_attachments_that_may_act(
+                &self.region_graph,
+                &mut self.zoning,
+                candidates.as_deref(),
+                |building| building.fronts_any(&closure),
             )
         };
-        let mut changed = self.allocator.repair_road_attachments_that_may_act(
-            &self.region_graph,
-            &mut self.zoning,
-            candidates.as_deref(),
-            |building| building.fronts_any(&closure),
-        );
         // The buildings on built parcels among them take the road their rectangle projects
         // onto (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`): those the edit
         // can reach (`PARCEL-65`).

@@ -1694,6 +1694,43 @@ impl BuildingAllocator {
         tested.into_iter().map(|(building_idx, _)| building_idx).collect()
     }
 
+    /// The attachment repair after an edit that changed no road (a building placed, removed or
+    /// given back): tests and visits only `named` (ascending, distinct), the buildings the
+    /// caller placed or gave back. Returns those the test admits, as
+    /// [`Self::repair_road_attachments_that_may_act`] does with nothing else admitted. No other
+    /// building's visit can act, because no frontage changed since the last repair; test
+    /// builds check it. `O(named)`.
+    pub(crate) fn repair_named_road_attachments(
+        &mut self,
+        graph: &RegionGraph,
+        zoning: &mut ZoningSystem,
+        named: &[usize],
+    ) -> Vec<usize> {
+        let tested = self.attachment_repair_admissions(graph, zoning, Some(named), &|_| false);
+        let repaired = tested
+            .iter()
+            .filter(|&&(building_idx, visit)| {
+                visit && self.repair_road_attachment(building_idx, graph, zoning)
+            })
+            .count();
+        self.finish_attachment_repair(repaired);
+        // Test builds: no building outside `named` has a visit that acts (not in timing runs).
+        #[cfg(test)]
+        if crate::debug::work::city_checks() {
+            for (building_idx, visit) in
+                self.attachment_repair_admissions(graph, zoning, None, &|_| false)
+            {
+                if visit && named.binary_search(&building_idx).is_err() {
+                    assert!(
+                        !self.repair_road_attachment(building_idx, graph, zoning),
+                        "a building outside the named ones has a visit that acts after an edit that changed no road"
+                    );
+                }
+            }
+        }
+        tested.into_iter().map(|(building_idx, _)| building_idx).collect()
+    }
+
     // The read-only pass of `repair_road_attachments_that_may_act`: each admitted building of
     // `candidates` (the whole city with `None`) with whether its visit may act, ascending.
     fn attachment_repair_admissions(
