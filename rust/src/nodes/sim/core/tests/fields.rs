@@ -7,8 +7,6 @@ use crate::assets::asset::BuildingFieldData;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use godot::prelude::Vector2;
 
-mod undo_scaling;
-
 fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
     vec![
         Vector2::new(x, z),
@@ -415,82 +413,6 @@ fn buildings_and_zoning_reject_a_reserved_field_even_after_cached_preview() {
     // Zoning's half (an authored parcel's feasibility refused by the field) went with the old
     // parcel store (`PARCEL-12` round p12-P1-7); on parcels a field is taken land, no free
     // parcel inside it (`explicit_sites_fields_and_extraction_areas_are_taken_land`).
-}
-
-// `ZONE-14`, D-placements (a): a field's release reaches the region its polygon's marks
-// regenerate, not only the covered cells' halos. A field reaching from behind its farm to the
-// road takes two painted cells at x 150-170 and covers the unpainted front rows at x 300-392,
-// cutting the painted rear rows there off the road, beyond those cells' halos: the rear cells are
-// released and, with no road column left, gone. Without the two cells the field takes no zoned
-// land and releases nothing: the rear cells keep their paint.
-#[test]
-fn a_fields_release_follows_its_marks() {
-    use crate::simulation::agriculture::PolygonFootprint;
-    use crate::simulation::zoning::cells::{CellBounds, CellSelectionShape};
-    use glam::DVec2;
-    for takes_paint in [true, false] {
-        let (mut core, farm, behind) = farm_fixture();
-        core.zoning.generate_cells(
-            &core.region_graph,
-            CellBounds {
-                min: DVec2::splat(-600.0),
-                max: DVec2::splat(600.0),
-            },
-            |_| false,
-        );
-        let mut paint = |corners: [DVec2; 2]| {
-            let selection = core.zoning.cells.select(CellSelectionShape::Marquee, &corners);
-            assert!(!selection.cells.is_empty());
-            core.zoning.paint_cells(&selection, 1, |_| false).unwrap();
-            selection.cells
-        };
-        let front = if takes_paint {
-            paint([DVec2::new(155.0, 11.0), DVec2::new(165.0, 21.0)])
-        } else {
-            Vec::new()
-        };
-        let rear = paint([DVec2::new(305.0, 41.0), DVec2::new(390.0, 61.0)]);
-        // From behind the farm (a field lies within 10 m of its farm) east, then down to the
-        // road.
-        let polygon = vec![
-            behind[0],
-            Vector2::new(150.0, behind[0].y),
-            Vector2::new(150.0, 6.0),
-            Vector2::new(392.0, 6.0),
-            Vector2::new(392.0, 36.0),
-            Vector2::new(300.0, 36.0),
-            Vector2::new(300.0, 300.0),
-            Vector2::new(behind[0].x, 300.0),
-        ];
-        let field = PolygonFootprint::new(&polygon);
-        let under =
-            |key| field.overlaps(&PolygonFootprint::new(&cell_corners(&core, key)));
-        assert!(front.iter().any(|&key| under(key)) == takes_paint, "the field takes paint");
-        assert!(rear.iter().all(|&key| !under(key)), "the rear rows lie beside the field");
-        core.commit_field_polygon_internal(farm, polygon.clone())
-            .unwrap();
-        let standing: Vec<_> = rear
-            .iter()
-            .copied()
-            .filter(|&key| core.zoning.cells.profile(key).is_some_and(|p| p != 0))
-            .collect();
-        if takes_paint {
-            assert_eq!(standing, Vec::new(), "the cut-off rear cells are gone");
-        } else {
-            assert_eq!(standing, rear, "a field over unpainted land releases nothing");
-        }
-    }
-}
-
-// A cell's corners in world XZ, narrowed to f32 for the field footprint tests.
-fn cell_corners(
-    core: &SimCore,
-    key: crate::simulation::zoning::cells::CellKey,
-) -> [Vector2; 4] {
-    let frame = core.zoning.cells.frame(key.grid).unwrap();
-    frame
-        .corners(key.x, key.y)
-        .map(|p| Vector2::new(p.x as f32, p.y as f32))
 }
 
 #[test]

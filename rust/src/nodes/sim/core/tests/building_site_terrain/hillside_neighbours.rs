@@ -14,7 +14,6 @@ use super::hillside_kinds::{CLIMBS, place_kind_at, plane, register_kinds};
 use crate::nodes::sim::core::street_scene::station_width;
 use super::ramps::street_on;
 use super::*;
-use crate::simulation::buildings::allocator::LandId;
 
 // The rule's wall limit, metres, and the tolerance of the measured distance (a 1 cm walk is at
 // most 5 mm long of the true distance, half of it in height).
@@ -467,115 +466,6 @@ fn factories_between_streets_ninety_metres_apart_build_to_five_percent_and_not_f
             );
         }
         eprintln!("PARCEL-12 FR factory block {across}: {placed:?}");
-    }
-}
-
-// The cached verdicts a placement inside a built neighbourhood re-solves (`TERRAIN-83`): a row
-// of `asset`'s lots on both sides of a street climbing `climb`, every third built; the hourly lot
-// scan's candidate collection fills the site cache, the lot beside the first built one is built,
-// and the scan runs again. Returns the legal poses, the solves of the first scan and how many
-// poses the second solved again: only the lots whose neighbour band the new pad moved. (Until
-// `TERRAIN-83` a cached verdict held the sites within 1 m of its lot, so a lot beside a new
-// building whose paving reaches the lot line was solved again on any street.)
-fn resolves_after_a_placement(asset: &str, climb: f32) -> (usize, u64, u64) {
-    use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-    let mut core = street(climb, 0.0);
-    let ids = register_every_kind(&mut core);
-    let asset = ids.iter().find(|id| id.ends_with(asset)).unwrap().clone();
-    let width = {
-        let b = core
-            .allocator
-            .registry
-            .get(&asset)
-            .unwrap()
-            .manifest
-            .building
-            .clone();
-        b.unwrap().lot_width_cells as f32 * core.config.zone_cell_m + LOT_GAP_M
-    };
-    let n = ((260.0 / width) as i32).min(12);
-    let slots: Vec<(f32, f32)> = [1.0, -1.0]
-        .into_iter()
-        .flat_map(|side| (0..n).map(move |k| (side, (k as f32 - 0.5 * (n - 1) as f32) * width)))
-        .collect();
-    let mut free = Vec::new();
-    for (i, &(side, along)) in slots.iter().enumerate() {
-        if i % 3 == 0 {
-            // a cell lot beside the cell lots it is scanned with (until round Z1)
-            crate::nodes::sim::core::street_scene::place_kind_on_cell_lot(
-                &mut core, &asset, 0, along, side, None,
-            )
-            .expect("a built lot");
-        } else {
-            let point = super::hillside_kinds::kind_point(&core, &asset, 0, along, side, None);
-            let parcel = super::hillside_kinds::kind_lot(&mut core, &asset, point).unwrap();
-            free.push(parcel.unwrap());
-        }
-    }
-    let scan = |core: &SimCore| {
-        let c = core.allocator.collect_demand_spawn_candidates_by_use(
-            &core.zoning,
-            &core.region_graph,
-            core.demand.runtime_catalog(),
-            &[],
-            BuildingSiteEnvironment {
-                road_surface: &core.transit_network.roadbed,
-                terrain: &core.heightmap,
-                parcels: None,
-            },
-        );
-        c.residential.len() + c.commercial.len() + c.industrial.len()
-    };
-    let candidates = scan(&core);
-    let solved = core.allocator.site_feasibility_solve_count();
-    assert!(solved > 0, "the first scan solves the lots");
-    // Slot 1, beside the built lot at slot 0 and the free lot at slot 2 (side +1).
-    let catalog = load_runtime_economy_catalog().unwrap();
-    core.allocator
-        .execute_demand_spawn_action(
-            &DemandSpawnAction {
-                parcel_id: LandId::from_raw(free[0]),
-                asset_id: asset.clone(),
-            },
-            &mut core.zoning,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.heightmap,
-            &catalog,
-            core.demand.runtime_tuning(),
-        )
-        .expect("the new building");
-    core.rebuild_building_entrances_internal();
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    // The placement's own solve is not the scan's.
-    let placed = core.allocator.site_feasibility_solve_count();
-    scan(&core);
-    let again = core.allocator.site_feasibility_solve_count() - placed.max(solved);
-    (candidates, solved, again)
-}
-
-// Houses (paving short of the lot lines) to 14 % (their 4 m setback drives' cap since `BUILD-07`),
-// barbers to 12 % and setback machinery factories (pads 2 cm from their side lines) to 4 %,
-// where each builds.
-#[test]
-fn a_placement_re_solves_only_lots_whose_band_moved() {
-    for (asset, steepest) in [
-        ("residential.house_1", 0.14),
-        ("commercial.barber_1", 0.12),
-        ("industrial.machinery_factory_1", 0.04),
-    ] {
-        for climb in CLIMBS.into_iter().filter(|&c| c <= steepest) {
-            let (legal, solved, again) = resolves_after_a_placement(asset, climb);
-            eprintln!(
-                "TERRAIN-83 cache, {asset}, street climbing {:.0} %: {legal} legal poses of \
-                 {solved} solved, {again} solved again after a placement among them",
-                climb * 100.0
-            );
-            if climb == 0.0 {
-                assert_eq!(again, 0, "{asset}: on level ground no band moves");
-            }
-        }
     }
 }
 

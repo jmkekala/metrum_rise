@@ -13,7 +13,7 @@
 
 use super::fields::farm_fixture;
 use super::road_pockets::buildings::{
-    grow as grow_on_parcels, grow_on_cells as grow, register_frozen_houses, register_houses,
+    grow as grow_on_parcels, register_frozen_houses, register_houses,
 };
 use super::road_terrain_plan::commit_ready;
 use super::*;
@@ -336,7 +336,6 @@ fn a_bridge_deck_over_a_field_is_no_field_overlap() {
 
 mod batch;
 mod corner_lots;
-mod corners;
 mod edits;
 mod placements;
 mod preview;
