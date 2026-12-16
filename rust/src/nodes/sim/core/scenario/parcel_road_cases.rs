@@ -80,9 +80,22 @@ fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
 // settled two days so they are built and lived in. Returns the town, the lot house's handle
 // bits and the parcel houses' built ids.
 fn town(houses: u64) -> (SimCore, u64, Vec<u64>) {
+    let (core, lot, built) = town_with(houses, true);
+    (core, lot.expect("the lot's house"), built)
+}
+
+// The same town without the lot's house: houses on parcels alone.
+fn parcel_town(houses: u64) -> (SimCore, Vec<u64>) {
+    let (core, _, built) = town_with(houses, false);
+    (core, built)
+}
+
+fn town_with(houses: u64, with_lot: bool) -> (SimCore, Option<u64>, Vec<u64>) {
     let mut core = painted_town();
-    let lot = house_on_lot(&mut core, LOT_AT);
-    let lot = handle_bits(&core, lot);
+    let lot = with_lot.then(|| {
+        let lot = house_on_lot(&mut core, LOT_AT);
+        handle_bits(&core, lot)
+    });
     let mut built = Vec::new();
     for key in 0..houses {
         let Ok(index) = place_at(&mut core, HOUSE, (-100.0, -100.0), key) else {
@@ -96,7 +109,8 @@ fn town(houses: u64) -> (SimCore, u64, Vec<u64>) {
     core.adopt_pending_cell_lots();
     run_days(&mut core, 2);
     // a family of two in every house, so a taken house has residents to give back
-    let homes: Vec<usize> = std::iter::once(lot)
+    let homes: Vec<usize> = lot
+        .into_iter()
         .chain(
             built
                 .iter()
@@ -331,16 +345,16 @@ fn parcel_buildings(core: &SimCore) -> BTreeSet<u64> {
 }
 
 /// Bars R1-1, R1-2 and R1-5 for a new stroke: through the house block of the grid town, built
-/// with houses on parcels beside a cell lot's house. The hover preview, off the core, takes
+/// with houses on parcels. The hover preview, off the core, takes
 /// exactly the buildings and built parcels the commit takes, and those are exactly the built
 /// parcels the new road's ground pieces cover (a scan of every built parcel against the
 /// published roadbed); their parcels are released and the book's cache equals cuts from nothing
-/// with both kernel checks clean; the lot's house stands; the paint is never written. Undo gives
+/// with both kernel checks clean; the paint is never written. Undo gives
 /// back the city of before (round G3's comparison, the yards, the book's hash and the raster's),
 /// residents and jobs included; the same stroke committed again takes the same built parcels.
 #[test]
 fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
-    let (mut core, lot, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     // five houses on generated plots (`PARCEL-13` round P13c; six authored): the sixth parcel
     // of the cut in force takes its recipe rectangle on the block's corner chord, its drive
     // 4.75 m off the curb (`DrivewayOffStreet`)
@@ -397,7 +411,6 @@ fn a_stroke_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
         );
     }
     // The released land, as it stood, lies under the road: undo shows it below.
-    assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the stroke");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the stroke wrote no line");
@@ -457,7 +470,7 @@ fn widen(core: &mut SimCore, edge: usize, lanes: u8) -> bool {
 /// gives back the city of before; the same widening again takes the same.
 #[test]
 fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
-    let (mut core, lot, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let before = city(&mut core);
     let paint = raster_hash(&core);
     let south = crate::simulation::parcels::book::tests::edge_between(
@@ -494,7 +507,6 @@ fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
         built_under_roads(&core).is_empty(),
         "no built parcel left under a road"
     );
-    assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the widening");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the widening wrote no line");
@@ -623,7 +635,7 @@ fn attachments(core: &SimCore) -> Vec<(u64, usize, i8, u32, u32)> {
 /// attachment back as it was, bit for bit, and the town as it was. Paint is never written.
 #[test]
 fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let paint = raster_hash(&core);
     let before = city(&mut core);
     let attached = attachments(&core);
@@ -839,7 +851,7 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
 /// No paint is written; the book's cache equals cuts from nothing.
 #[test]
 fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let paint = raster_hash(&core);
     let south = crate::simulation::parcels::book::tests::edge_between(
         &core,

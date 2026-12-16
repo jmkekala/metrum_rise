@@ -469,16 +469,11 @@ fn every_kind_builds_flat_and_on_its_slope_and_is_refused_steeper() {
     }
 }
 
-// The lot's and the parcel's placement of every kind on the same ground (round G1c, finding 2):
-// per grade along the street and across it, (a) the lot where the hillside matrices place it
-// (the street's middle, its front 10 m from the centreline, `place_kind_on_cell_lot`), (b) the parcel,
-// (c) a lot at the parcel's own pose (the parcel's centre on the flat, which no terrain moves:
-// the split and the rectangle read none). Each line: the verdict, the centre, the support.
+// The parcel's placement of every kind on the ground (round G1c, finding 2): per grade along
+// the street and across it. Each line: the verdict, the centre, the support.
 #[test]
 #[ignore = "a record: run by hand"]
 fn lots_and_parcels_on_the_same_ground_record() {
-    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
-    use crate::simulation::buildings::allocator::BuildingAllocator;
     use godot::prelude::Vector2;
     let show = |core: &SimCore, placed: Result<usize, String>| match placed {
         Ok(i) => {
@@ -499,12 +494,6 @@ fn lots_and_parcels_on_the_same_ground_record() {
         -0.45, -0.5, -0.6,
     ];
     for asset in KINDS {
-        let flat = {
-            let mut core = slope_street(Vector2::ZERO, asset);
-            let i = place_at(&mut core, asset, (40.0, 30.0), 0).expect("flat");
-            let b = &core.allocator.buildings[i];
-            Vector2::new(b.center_x, b.center_y)
-        };
         for (direction, grade) in
             (along.iter().map(|&g| ("along", g))).chain(across.iter().map(|&g| ("across", g)))
         {
@@ -517,31 +506,7 @@ fn lots_and_parcels_on_the_same_ground_record() {
                 let placed = place_at(&mut core, asset, (40.0, 30.0), 0);
                 show(&core, placed.map_err(|e| format!("{e:?}")))
             };
-            // the edge's side whose outward points north (+z)
-            let lot = |along: f32, out: Option<f32>| {
-                let mut core = slope_street(gradient, asset);
-                let tangent = core
-                    .region_graph
-                    .get_edge(0)
-                    .map(|_| BuildingAllocator::sample_tangent_on_edge(&core.region_graph, 0, 0.5));
-                let side = if tangent.is_some_and(|t| t.x > 0.0) {
-                    -1.0
-                } else {
-                    1.0
-                };
-                let along = if tangent.is_some_and(|t| t.x > 0.0) {
-                    along
-                } else {
-                    -along
-                };
-                let placed = place_kind_on_cell_lot(&mut core, asset, 0, along, side, out);
-                show(&core, placed)
-            };
-            let matrix = lot(0.0, None);
-            let same_pose = lot(flat.x, Some(flat.y));
-            eprintln!(
-                "SAME_GROUND {asset} {direction} {grade}: lot {matrix} | parcel {parcel} | lot at the parcel's pose {same_pose}"
-            );
+            eprintln!("SAME_GROUND {asset} {direction} {grade}: parcel {parcel}");
         }
     }
 }
