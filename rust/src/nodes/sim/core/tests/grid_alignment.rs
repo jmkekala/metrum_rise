@@ -188,11 +188,11 @@ fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
 #[ignore = "30k city build; run by grid alignment round A3"]
 fn city_30k_tiles_lie_in_one_patch_and_keep_their_products() {
     use crate::nodes::sim::core::populated_city::{
-        CityLand, crosses_for, side_m_for, zoned_city_with_crosses,
+        crosses_for, side_m_for, zoned_city_with_crosses,
     };
     // The parcels' city since `PARCEL-12` round p12-P1-7 (round F2 kept the cells' record).
-    let side_m = side_m_for(30_000, CityLand::Parcels);
-    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m), CityLand::Parcels);
+    let side_m = side_m_for(30_000);
+    let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m));
     assert_eq!(core.config.width_m, 6_656.0);
     core.precompute_road_mesh_data();
     core.allocator

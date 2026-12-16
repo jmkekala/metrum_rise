@@ -93,11 +93,6 @@ impl CellLotQueue {
 }
 
 impl ZoningSystem {
-    /// External geometry/eligibility epoch used to reject a stale cell-tool preview.
-    pub(crate) fn cell_external_revision(&self) -> u64 {
-        self.cell_external_revision
-    }
-
     /// The asset sizes every lot was derived with, for saving: `None` before the first
     /// derivation and while a catalog refresh is still re-deriving painted chunks.
     pub(crate) fn saved_cell_lot_sizes(&self) -> Option<&[CellLotSize]> {

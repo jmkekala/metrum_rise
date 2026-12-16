@@ -305,7 +305,7 @@ def file_sha256(path):
 
 
 MEASUREMENT_ENV = ("METRUM_PERF07_MINUTES", "METRUM_PERF07_SCHEDSTAT",
-                   "METRUM_VEHICLE_GROUND_FULL_DETAIL_M", "METRUM_PERF_LAND")
+                   "METRUM_VEHICLE_GROUND_FULL_DETAIL_M")
 
 
 def cache_key(machine, binary_sha, snapshot_key, benchmark, tier, speed, workers, cpus, env):
@@ -562,13 +562,12 @@ def snapshot_meta(path):
     return values
 
 
-def snapshot_key(binary, land=None):
-    """A binary's baseline and fiscal snapshot key (`PERF-41`) for the city's `land` (the
-    binary's default when None), read without preparing anything; None for a build older than
-    its key test, which the prepare plan treats as shared."""
+def snapshot_key(binary):
+    """A binary's baseline and fiscal snapshot key (`PERF-41`), read without preparing
+    anything; None for a build older than its key test, which the prepare plan treats as
+    shared."""
     command = [str(binary), KEY_TEST, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
-    env = dict(os.environ, **({"METRUM_PERF_LAND": land} if land else {}))
-    result = subprocess.run(command, cwd=ROOT / "rust", capture_output=True, text=True, env=env)
+    result = subprocess.run(command, cwd=ROOT / "rust", capture_output=True, text=True)
     records = tagged(result.stdout + result.stderr, "PERF_KEY")
     return records[0]["key"] if result.returncode == 0 and records else None
 
@@ -578,11 +577,6 @@ def shared_fixtures(session):
     fiscal cities when the sides' keys are equal or one is unknown, the commit city (keyed by
     its binary) when both sides are one build. None with separate caches."""
     if session["caches"]["ctl"] != session["caches"]["br"]:
-        return set()
-    # Two lands are two cities (`PARCEL-12` round F2): nothing is shared, the commit city of one
-    # build included.
-    lands = session.get("land", {})
-    if lands.get("ctl") != lands.get("br"):
         return set()
     keys = session.get("snapshot_keys", {})
     shared = set()
@@ -627,15 +621,12 @@ def file_state(path):
 # ---------------------------------------------------------------------------------------------
 # Running rows.
 
-def base_env(session, row=None, side=None):
-    """The environment of a side's run: the side's city land (`--control-land`,
-    `--branch-land`) as `METRUM_PERF_LAND` when one was named."""
+def base_env(session, row=None):
+    """The environment of a run: the display variables dropped, debug logging off, the
+    session's worker count."""
     env = {key: value for key, value in os.environ.items()
-           if key not in ("DISPLAY", "WAYLAND_DISPLAY", "METRUM_PERF_LAND")}
+           if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
     env.update(METRUM_DEBUG="0", RAYON_NUM_THREADS=str(session["workers"]))
-    land = session.get("land", {}).get(side or (row or {}).get("side"))
-    if land:
-        env["METRUM_PERF_LAND"] = land
     if row is not None and row["kind"] == "test":
         env.update(row["env"])
     return env
@@ -672,7 +663,7 @@ def prepare_chains(session, side, out):
     fiscal city (which starts from the baseline), as kind `economy`, and the K22 commit cities as
     kind `commit`. A step returns a list of (fixture, tier, record)."""
     binary = session["binaries"][side]
-    env = dict(base_env(session, side=side), METRUM_PERF_CACHE=session["caches"][side])
+    env = dict(base_env(session), METRUM_PERF_CACHE=session["caches"][side])
     needs = (session.get("rerun_needs") or session["needs"])[side]
 
     def economy(test, tag, fixture, tier, log):
@@ -877,7 +868,7 @@ def run_perf07(session, row, out):
     prepare_log = Path(session["artifacts"]) / "prepare/verify" / f"prepare-{tier}-{side}.log"
     if prepare_log.exists():
         shutil.copy2(prepare_log, directory / f"prepare-{tier}.log")
-    env = dict(base_env(session, side=side), METRUM_PERF_RESIDENTS=str(tier),
+    env = dict(base_env(session), METRUM_PERF_RESIDENTS=str(tier),
                METRUM_PERF_CACHE=session["caches"][side], METRUM_PERF07_SPEED=str(speed))
     log = directory / f"perf07-{tier}-{speed}x.log"
     command = test_command(session["binaries"][side], gate.PERF07_TEST)
@@ -1005,7 +996,7 @@ def row_cache_key(session, row, side=None):
     side = side or row["side"]
     benchmark = {"perf07": gate.PERF07_TEST, "k22": COMMIT_TEST,
                  "contract": "perf_contract"}.get(row["kind"], row.get("test"))
-    env = base_env(session, row, side)
+    env = base_env(session, row)
     return cache_key(session["machine"], session["binary_sha"][side], row_snapshot_key(session, row),
                      benchmark, row.get("tier") or row.get("tiers"), row.get("speed"),
                      env["RAYON_NUM_THREADS"], session["cpus"], env)
@@ -1448,7 +1439,6 @@ def build_session(args, settings):
                      if args.perf07 else None, bench_rounds=args.bench_rounds)
     cpus = [int(cpu) for cpu in (args.cpus or settings.get("cpus") or "").split(",") if cpu]
     binaries = {"ctl": str(args.control.resolve()), "br": str(args.branch.resolve())}
-    lands = {"ctl": args.control_land, "br": args.branch_land}
     cache_default = main_target() / "timing-cache/snapshots"
     caches = {"ctl": str((args.control_cache or cache_default).resolve()),
               "br": str((args.branch_cache or cache_default).resolve())}
@@ -1463,8 +1453,7 @@ def build_session(args, settings):
         "base": args.base, "rows": rows, "binaries": binaries, "caches": caches,
         "binary_sha": {side: file_sha256(path) for side, path in binaries.items()},
         # Whether the sides share a city decides the prepare's order (`PERF-41`).
-        "snapshot_keys": {side: snapshot_key(path, lands[side]) for side, path in binaries.items()},
-        "land": lands,
+        "snapshot_keys": {side: snapshot_key(path) for side, path in binaries.items()},
         "cpus": cpus, "workers": args.workers, "boot": boot, "machine": machine,
         "cache_root": str(main_target() / "timing-cache/rows"), "settings": settings,
         "wait_s": args.wait_min * 60, "results": {},
@@ -1486,8 +1475,7 @@ def plan_lines(session):
         lines.append("WARNING: " + session["level_warning"])
     for side in SIDES:
         lines.append(f"{side}: {session['binaries'][side]} ({session['binary_sha'][side][:16]}), "
-                     f"cache {session['caches'][side]}, prepare {session['needs'][side]}"
-                     + (f", land {session['land'][side]}" if session.get("land", {}).get(side) else ""))
+                     f"cache {session['caches'][side]}, prepare {session['needs'][side]}")
     lines += prepare_plan_lines(session)
     total = 0
     for row in session["rows"]:
@@ -1544,11 +1532,6 @@ def main():
                              "`none` for a benchmark-only session")
     parser.add_argument("--control", type=Path, help="control release library test executable")
     parser.add_argument("--branch", type=Path, help="branch release library test executable")
-    parser.add_argument("--control-land", choices=("parcels", "cells"),
-                        help="the control's benchmark city land (METRUM_PERF_LAND; PARCEL-12 F2); "
-                             "default: the binary's own")
-    parser.add_argument("--branch-land", choices=("parcels", "cells"),
-                        help="the branch's benchmark city land, as --control-land")
     parser.add_argument("--control-cache", type=Path,
                         help="control snapshot cache directory; default: the shared one")
     parser.add_argument("--branch-cache", type=Path,

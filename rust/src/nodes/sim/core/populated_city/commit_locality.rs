@@ -105,7 +105,7 @@ pub(super) fn locality_mode() {
 // The neighbourhood's row streets' z, south to north (`row_z_for` on parcels, as the adoption
 // tests read the grid); the trunk is the middle one. The one source of every edit's z.
 fn rows() -> Vec<f32> {
-    super::row_z_for(NEIGHBOURHOOD_SIDE_M, super::CityLand::Parcels)
+    super::row_z_for(NEIGHBOURHOOD_SIDE_M)
 }
 
 // The trunk's z: the middle row street, which runs west to the border.

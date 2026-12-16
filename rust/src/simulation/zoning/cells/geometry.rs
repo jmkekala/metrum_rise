@@ -218,11 +218,6 @@ impl GridFrame {
                 / COORDINATE_SCALE,
         }
     }
-
-    /// Uses closed boundaries; `CellStore` resolves shared-edge picks by stable cell address.
-    pub(crate) fn contains(self, x: i32, y: i32, point: DVec2) -> bool {
-        convex_contains(&self.corners(x, y), point)
-    }
 }
 
 impl FrameGeometry {
@@ -442,47 +437,6 @@ pub(crate) fn cell_road_contact_interior(corners: &[DVec2; 4]) -> [[f64; 2]; 8] 
         inner[3] - cv,
     ]
     .map(|p| [p.x, p.y])
-}
-
-fn convex_contains(polygon: &[DVec2; 4], point: DVec2) -> bool {
-    if !valid_point(point) {
-        return false;
-    }
-    let point = integer_point(point);
-    (0..4).all(|index| {
-        let a = integer_point(polygon[index]);
-        let b = integer_point(polygon[(index + 1) % 4]);
-        (i128::from(b[0]) - i128::from(a[0])) * (i128::from(point[1]) - i128::from(a[1]))
-            - (i128::from(b[1]) - i128::from(a[1])) * (i128::from(point[0]) - i128::from(a[0]))
-            >= 0
-    })
-}
-
-/// Tests the complete pointer segment against a square, including boundary contact.
-pub(super) fn segment_intersects_cell(corners: &[DVec2; 4], start: DVec2, end: DVec2) -> bool {
-    if convex_contains(corners, start) || convex_contains(corners, end) {
-        return true;
-    }
-    let cross = |a: [i64; 2], b: [i64; 2], c: [i64; 2]| {
-        (i128::from(b[0]) - i128::from(a[0])) * (i128::from(c[1]) - i128::from(a[1]))
-            - (i128::from(b[1]) - i128::from(a[1])) * (i128::from(c[0]) - i128::from(a[0]))
-    };
-    let a = integer_point(start);
-    let b = integer_point(end);
-    (0..4).any(|index| {
-        let c = integer_point(corners[index]);
-        let d = integer_point(corners[(index + 1) % 4]);
-        let first = [cross(a, b, c), cross(a, b, d)];
-        let second = [cross(c, d, a), cross(c, d, b)];
-        let straddles = |v: [i128; 2]| (v[0] <= 0 && v[1] >= 0) || (v[1] <= 0 && v[0] >= 0);
-        // Collinear lines can be disjoint; retain the segment envelope test as well.
-        straddles(first)
-            && straddles(second)
-            && (0..2).all(|axis| {
-                a[axis].min(b[axis]) <= c[axis].max(d[axis])
-                    && c[axis].min(d[axis]) <= a[axis].max(b[axis])
-            })
-    })
 }
 
 #[cfg(test)]

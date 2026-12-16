@@ -4,7 +4,7 @@
 //! `ROAD-68-K22` commit breakdown's saved cities.
 
 use super::install_city_stock;
-use super::{CityLand, PopulatedCity};
+use super::{LAND_NAME, PopulatedCity};
 use super::stock::{city_stock, stock_manifest_roots};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::config::WorldConfig;
@@ -24,18 +24,12 @@ use std::time::{Duration, Instant};
 // runner prepares the control first and never lets a branch publish under it). The save format is
 // a revision input too (`TOOLS-35`): builds on different formats name their files apart, and the
 // metadata check still refuses a file whose saved format is not this build's. The city's land is
-// a revision input too (`PARCEL-12` round F2, v16): the cells' city and the parcels' city are two
-// fixtures, each keyed by its own recorded days, and their files are named apart.
+// a revision input too (`PARCEL-12` round F2, v16): its name keys the fixture and its files.
 const FIXTURE_ALGORITHM_REVISION: &[u8] = b"perf-fixture-revision-v16";
 // Dev's recorded `SIM-02` day fingerprints of the parcels' city, as this binary was built.
 const RECORDED_SIM02: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../tools/sim02_fingerprints.json"
-));
-// The same of the cells' city, kept while it is buildable (until round Z1).
-const RECORDED_SIM02_CELLS: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../tools/sim02_fingerprints_cells.json"
 ));
 // Day 7 had no execution census.
 const SNAPSHOT_DAY: u32 = 12;
@@ -207,7 +201,7 @@ fn snapshot_path(residents: u32, cache_dir: &Path, fixture: Fixture) -> PathBuf 
     cache_dir.join(format!(
         "{}_{}_{residents}_{}.sqlite",
         fixture.name(),
-        CityLand::of_run().name(),
+        LAND_NAME,
         &fixture.revision()[..16]
     ))
 }
@@ -385,24 +379,14 @@ fn read_departures(path: &Path, residents: u32, fixture: Fixture) -> (u32, (i64,
     )
 }
 
-/// The revision the baseline and fiscal fixtures of this run's land ([`CityLand::of_run`]) are
-/// keyed and named by (prepare reports print it).
+/// The revision the baseline and fiscal fixtures are keyed and named by (prepare reports print
+/// it).
 pub(super) fn fixture_revision() -> String {
-    let land = CityLand::of_run();
     fixture_revision_at(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
         SAVE_VERSION,
-        recorded_sim02(land),
-        land,
+        RECORDED_SIM02,
     )
-}
-
-// The recorded `SIM-02` days of the city on `land`.
-fn recorded_sim02(land: CityLand) -> &'static [u8] {
-    match land {
-        CityLand::Parcels => RECORDED_SIM02,
-        CityLand::Cells => RECORDED_SIM02_CELLS,
-    }
 }
 
 // The economy fixtures' revision and the running binary's SHA-256, once per process.
@@ -470,11 +454,10 @@ fn fixture_revision_at(
     repository: &Path,
     save_version: i64,
     recorded_sim02: &[u8],
-    land: CityLand,
 ) -> String {
     let mut hasher = Sha256::new();
     hasher.update(FIXTURE_ALGORITHM_REVISION);
-    hasher.update(land.name().as_bytes());
+    hasher.update(LAND_NAME.as_bytes());
     hasher.update(save_version.to_le_bytes());
     let behaviour = recorded_sim02_behaviour(recorded_sim02);
     hasher.update(behaviour.len().to_le_bytes());
@@ -600,7 +583,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "original").unwrap();
     }
-    let revision = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels);
+    let revision = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02);
     let saved = root.join("snapshot.sqlite");
     {
         let connection = Connection::open(&saved).unwrap();
@@ -641,7 +624,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     // Another save format is another revision and so another file name (`TOOLS-35`): a control
     // and a branch on different formats never share or overwrite one snapshot. A file of another
     // format under this build's name is still refused by its saved version.
-    let other_format = fixture_revision_at(&root, SAVE_VERSION + 1, RECORDED_SIM02, CityLand::Parcels);
+    let other_format = fixture_revision_at(&root, SAVE_VERSION + 1, RECORDED_SIM02);
     assert_ne!(revision[..16], other_format[..16]);
     assert!(!snapshot_metadata_matches(
         &saved,
@@ -665,7 +648,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     set_version(SAVE_VERSION);
     assert_eq!(
         revision,
-        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels)
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
     );
     assert!(snapshot_metadata_matches(
         &saved,
@@ -684,18 +667,18 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     fs::write(&unlisted, "frozen").unwrap();
     assert_eq!(
         revision,
-        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels)
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
     );
     let beside = root.join("godot/tests/mods/other/assets/a/asset.toml");
     fs::create_dir_all(beside.parent().unwrap()).unwrap();
     fs::write(&beside, "frozen").unwrap();
     assert_eq!(
         revision,
-        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels)
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
     );
     for input in &inputs {
         fs::write(root.join(input), "changed").unwrap();
-        let changed = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels);
+        let changed = fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02);
         assert_ne!(revision, changed, "untracked fixture input: {input}");
         assert!(!snapshot_metadata_matches(
             &saved,
@@ -706,7 +689,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
         fs::write(root.join(input), "original").unwrap();
         assert_eq!(
             revision,
-            fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels)
+            fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
         );
     }
     // Identical bytes under another asset path still describe a different registry input.
@@ -717,7 +700,7 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
     .unwrap();
     assert_ne!(
         revision,
-        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels)
+        fixture_revision_at(&root, SAVE_VERSION, RECORDED_SIM02)
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -728,13 +711,12 @@ fn snapshot_revision_rejects_changed_economy_demand_and_assets() {
 fn snapshot_revision_follows_the_recorded_sim02_days() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let recorded: serde_json::Value =
-        serde_json::from_slice(recorded_sim02(CityLand::of_run())).unwrap();
+        serde_json::from_slice(RECORDED_SIM02).unwrap();
     let key = |value: &serde_json::Value| {
         fixture_revision_at(
             &repository,
             SAVE_VERSION,
             &serde_json::to_vec_pretty(value).unwrap(),
-            CityLand::of_run(),
         )
     };
     let revision = key(&recorded);
@@ -744,10 +726,6 @@ fn snapshot_revision_follows_the_recorded_sim02_days() {
         again[field] = "another build".into();
     }
     assert_eq!(key(&again), revision);
-    // The two cities are two keys, whatever their recorded days (`PARCEL-12` round F2).
-    let cells = fixture_revision_at(&repository, SAVE_VERSION, RECORDED_SIM02, CityLand::Cells);
-    let parcels = fixture_revision_at(&repository, SAVE_VERSION, RECORDED_SIM02, CityLand::Parcels);
-    assert_ne!(cells, parcels);
     let runs = recorded["runs"].as_object().unwrap();
     assert!(!runs.is_empty());
     for (run, days) in runs {
@@ -769,7 +747,7 @@ fn snapshot_revision_follows_the_recorded_sim02_days() {
 // lane the same geometry, length and distances bit for bit (`assert_same_network`).
 #[test]
 fn bulk_fixture_lane_geometry_matches_loaded_rebuild() {
-    let (mut core, _, _) = super::street_grid(400.0, CityLand::Parcels);
+    let (mut core, _, _) = super::street_grid(400.0);
     let path = std::env::temp_dir().join(format!(
         "metrum-bulk-lane-geometry-{}.sqlite",
         std::process::id()

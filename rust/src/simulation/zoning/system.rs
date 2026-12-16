@@ -22,7 +22,7 @@ use godot::prelude::Vector3;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) use cell_editing::{CellPaintUndo, CellZoningEdit, RoadPaint};
+pub(crate) use cell_editing::{CellPaintUndo, RoadPaint};
 pub(crate) use cell_lots::{
     CellLotGeneration, CellLotPlanner, CellLotRemovalUndo, PlannedCellLots,
 };

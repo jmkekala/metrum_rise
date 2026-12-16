@@ -154,7 +154,6 @@ fn site_source_products() {
         .unwrap_or(3000);
     for threads in [1, 8] {
         in_pool(threads, || {
-            town_products("cell_town", threads, GrowthScenario::starter_town_on_cells(), hours);
             town_products(
                 "painted_town",
                 threads,

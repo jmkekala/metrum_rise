@@ -52,8 +52,6 @@ pub(crate) enum UndoRefusal {
     /// A road edit took buildings on built parcels, and the city's buildings, households or
     /// residents changed since (round R1b's refused batch among them).
     RoadTakeChanged,
-    /// The zoning cells a cell gesture changed are reserved or built on now.
-    CellsTaken,
     /// The zoning a road edit erased (cells or parcels) cannot come back: its land is taken now.
     ZoningTaken,
     /// A building placed since needs the sidewalk the undo would take away.
@@ -80,7 +78,6 @@ impl UndoOutcome {
             UndoRefusal::RoadTakeChanged => {
                 "the city has changed since the road took the buildings on its parcels".to_owned()
             }
-            UndoRefusal::CellsTaken => "the zoned land is reserved or built on now".to_owned(),
             UndoRefusal::ZoningTaken => {
                 "the zoning the road erased cannot come back: its land is taken".to_owned()
             }
@@ -137,30 +134,6 @@ impl SimCore {
         first.roadbed = None;
         first.graded = None;
         self.push_undo_snapshot(first);
-    }
-
-    /// Adds one local paint inverse after a completed cell gesture; cancellation adds no entry.
-    pub(crate) fn push_cell_zoning_undo(
-        &mut self,
-        edit: crate::simulation::zoning::CellZoningEdit,
-    ) {
-        if edit.paint.previous.is_empty() {
-            return;
-        }
-        self.push_undo_snapshot(SimulationSnapshot {
-            roadbed: None,
-            graded: None,
-            terrain: None,
-            water: None,
-            trans_graph: None,
-            zoning: None,
-            cells: None,
-            alignments: None,
-            runtime: Some(SimulationRuntimeSnapshot::CellZoningEdit(edit)),
-            group: 0,
-            charged: 0.0,
-            taken: Default::default(),
-        });
     }
 
     /// Adds one committed parcel paint gesture (`PARCEL-09` part 2) as an undo step of its own,
@@ -868,15 +841,6 @@ impl SimCore {
             .undo_stack
             .drain(self.undo_stack.len() - count..)
             .collect();
-        if let [record] = records.as_slice()
-            && let Some(SimulationRuntimeSnapshot::CellZoningEdit(edit)) = &record.runtime
-        {
-            if !self.restore_cell_gesture_internal(edit) {
-                self.undo_stack.extend(records);
-                return UndoOutcome::Refused(UndoRefusal::CellsTaken);
-            }
-            return UndoOutcome::Done;
-        }
         // A paint gesture always restores: nothing but paint writes the raster, and every paint
         // write is on this stack. Its record waits for redo.
         if let [record] = records.as_slice()
@@ -1058,9 +1022,6 @@ impl SimCore {
         }
         if let Some(runtime) = runtime {
             match runtime {
-                SimulationRuntimeSnapshot::CellZoningEdit(_) => {
-                    unreachable!("handled before restoring snapshot fields")
-                }
                 SimulationRuntimeSnapshot::TerrainStroke(heights) => {
                     self.restore_game_terrain_heights(&heights);
                 }
