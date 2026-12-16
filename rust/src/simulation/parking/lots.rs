@@ -14,7 +14,7 @@ use super::{
 };
 use crate::assets::{Anchor, AnchorStreet, AnchorType};
 use crate::assets::asset::validation::{ANCHOR_FRONTAGE_EDGE_EPS_M, ZONE_CELL_M};
-use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
+use crate::simulation::buildings::allocator::{BuildingAllocator, Site, building_local_xz_basis};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::types::TransitFlags;
@@ -54,15 +54,15 @@ pub(crate) fn driveway_street(manifest: &crate::assets::AssetManifest, driveway:
         .unwrap_or(AnchorStreet::Front)
 }
 
-/// Whether `driveway` of `manifest` obeys the junction rule, its kerb cut wholly between the
-/// junction mouths: every Driveway of a corner asset, whose lot is built to the junction
-/// (`ZONE-15`), and every freight Driveway, whose dock a truck cannot reach from the junction
-/// (`ZONE-23`). An ordinary asset's car Driveway keeps its lot as before (`ZONE-19`). O(1).
-pub(crate) fn obeys_junction_rule(
-    manifest: &crate::assets::AssetManifest,
-    driveway: &Anchor,
-) -> bool {
-    manifest.building.as_ref().is_some_and(|b| b.corner_side.is_some())
+/// Whether `driveway` of `site` obeys the junction rule, its kerb cut wholly between the
+/// junction mouths: every Driveway of a generated plot's site, whose drive its recipe lays
+/// (`PARCEL-47`, `ZONE-19`), every Driveway of a corner asset, whose lot is built to the
+/// junction (`ZONE-15`), and every freight Driveway, whose dock a truck cannot reach from the
+/// junction (`ZONE-23`). An authored asset's car Driveway keeps its lot as before (`ZONE-19`).
+/// The one test placement (`placement_driveway_at_junction`) and the lot proof both read. O(1).
+pub(crate) fn obeys_junction_rule(site: &Site<'_>, driveway: &Anchor) -> bool {
+    site.is_generated()
+        || site.asset.manifest.building.as_ref().is_some_and(|b| b.corner_side.is_some())
         || is_freight_driveway(driveway)
 }
 
@@ -212,7 +212,7 @@ pub(crate) fn lot_proof(
             .filter(|e| !e.deleted && e.allowed_types & TransitFlags::CAR != 0)?;
         let station =
             BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, start);
-        let clear = !obeys_junction_rule(&parts.asset.manifest, driveway)
+        let clear = !obeys_junction_rule(&parts, driveway)
             || kerb_cut_clear_of_junctions(edge, station, driveway.width_m.unwrap_or(3.0));
         Some((edge_idx, side, edge.physical_length, station, clear))
     };

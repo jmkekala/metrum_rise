@@ -15,7 +15,9 @@ pub(crate) use parcel_slot::tests as parcel_slot_tests;
 // The checks of a building on a generated plot (rounds P13c and P13e2) and the docked shops'
 // junction tally (round P13e2), for the core's scenarios.
 #[cfg(test)]
-pub(crate) use parcel_slot::plot_tests::{check_generated_plot, street_line_of};
+pub(crate) use parcel_slot::plot_tests::{
+    T_STEM, check_generated_plot, driveways_of, junction_scene, street_line_of,
+};
 #[cfg(test)]
 pub(crate) use parcel_slot::shop_tests::junction_tally;
 #[cfg(test)]
@@ -1916,10 +1918,11 @@ impl BuildingAllocator {
         Err(DemandSpawnPlacementRejection::FrontageRoadSurfaceMissing)
     }
 
-    // Whether a Driveway under the junction rule (a corner asset's, `ZONE-15`, or a freight one,
-    // `ZONE-23`) cuts its kerb into a junction on the street it serves: the lot proof's rule, so
-    // the asset is refused for this lot rather than built with bays or docks it cannot reach. An
-    // asset with no such Driveway projects nothing. O(anchors).
+    // Whether a Driveway under the junction rule (a generated plot's, `PARCEL-47`, a corner
+    // asset's, `ZONE-15`, or a freight one, `ZONE-23`) cuts its kerb into a junction on the street
+    // it serves: the lot proof's rule, so the asset is refused for this lot rather than built
+    // with bays or docks it cannot reach. An asset with no such Driveway projects nothing.
+    // O(anchors).
     fn placement_driveway_at_junction(
         &self,
         placement: &ResolvedPlacement,
@@ -1930,8 +1933,7 @@ impl BuildingAllocator {
             return false;
         };
         let ruled = |anchor: &crate::assets::Anchor| {
-            anchor.anchor_type == AnchorType::Driveway
-                && obeys_junction_rule(&site.asset.manifest, anchor)
+            anchor.anchor_type == AnchorType::Driveway && obeys_junction_rule(&site, anchor)
         };
         site.anchors.iter().any(ruled)
             && self

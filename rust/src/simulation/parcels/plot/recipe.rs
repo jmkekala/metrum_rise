@@ -368,6 +368,28 @@ impl AssetPlots {
         rungs.into_iter().flatten()
     }
 
+    /// The other drive side's first rung (`docs/parcels.md` section 21.3 step 2, `PARCEL-47`):
+    /// `first` with its drive band (a house's) or its court (a row house's) at `R`'s other end,
+    /// the same rectangle, walk and step: the same building mirrored, which a placement takes
+    /// when every rung of `first`'s ladder cuts a Driveway's kerb into a junction mouth. `None`
+    /// for a house with a side door, whose way runs down the drive on the door's side, and for
+    /// a shop or a factory, whose forms are the right side's (their one gate is a rung of their
+    /// own ladder). O(1).
+    pub fn other_side(&self, first: PlotChoice) -> Option<PlotChoice> {
+        let form = first.form()?;
+        let other = match form.side() {
+            DriveSide::Right => DriveSide::Left,
+            DriveSide::Left => DriveSide::Right,
+        };
+        match self {
+            AssetPlots::House(house) if house.inputs.face() == super::DoorFace::Front => {
+                Some(PlotChoice::house(form.on_side(other)))
+            }
+            AssetPlots::Row(_) => Some(PlotChoice::row(form.on_side(other))),
+            AssetPlots::House(_) | AssetPlots::Shop(_) | AssetPlots::Industry(_) => None,
+        }
+    }
+
     /// See [`PlotsKey`]. O(1).
     pub fn key(&self) -> PlotsKey {
         match self {

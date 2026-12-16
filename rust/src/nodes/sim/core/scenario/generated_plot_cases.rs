@@ -284,13 +284,17 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
         before.len(),
         after.len()
     );
-    // A house whose Driveway the edit put in the new junction's mouth keeps its drive (R1) and
-    // its places are refused by the lot proof's junction reach, as an authored house's would
-    // be (`ZONE-19`: an ordinary Driveway is not moved or refused for it): it parks at the kerb.
+    // A house whose Driveway the edit put in the new junction's mouth keeps its drive (R1: a
+    // standing plot is not flipped) and its places are refused by the lot proof with the
+    // junction's reason (`PARCEL-47`: every Driveway of a generated site obeys the junction
+    // rule; `KERB_CUT_IN_JUNCTION`): it parks at the kerb.
     let mut in_mouth = 0;
     for index in generated_houses(core) {
         if drive_in_a_junction_mouth(core, index) {
             in_mouth += 1;
+            let issues = core.parking_rejections(index);
+            let kerb = crate::simulation::parking::KERB_CUT_IN_JUNCTION;
+            assert!(issues.iter().any(|i| i.contains(kerb)), "{issues:?}");
             continue;
         }
         check_generated_plot(core, index, "after the road edit");
@@ -429,4 +433,68 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     assert_eq!(generated_houses(core).len(), houses.len(), "the undo");
     check_generated_plot(core, back, "given back");
     check_borders(core, "given back");
+}
+
+/// `PARCEL-47` test 6 (round P47-B1): a junction laid beside a standing generated plot flips
+/// nothing (a standing plot keeps its byte, rule R1): a house standing on the hash's side, its
+/// drive 7.65 m from the origin, then a T's stem laid there; the same byte, every place refused
+/// by the lot proof with the junction's reason (`KERB_CUT_IN_JUNCTION`), through a save and a
+/// load; the stem removed, every place proven again.
+#[test]
+fn a_junction_beside_a_standing_house_refuses_its_places_and_flips_nothing() {
+    use crate::nodes::sim::core::street_scene::{add_street, place_on_free_parcel};
+    use crate::simulation::buildings::allocator::{T_STEM, driveways_of, junction_scene};
+    use crate::simulation::parcels::land_use::LandUse;
+    use crate::simulation::parking::KERB_CUT_IN_JUNCTION;
+    let (mut core, key) = junction_scene(&[], (3.0, 23.0, 13.0), LandUse::ResidentialLow, &[]);
+    let house = crate::simulation::buildings::allocator::parcel_slot_tests::HOUSE;
+    let index = place_on_free_parcel(&mut core, house, key).unwrap();
+    // the world's one building
+    let the_house =
+        |core: &SimCore| (core.allocator.buildings.iter()).position(|b| b.asset_id == house);
+    let byte = core.allocator.buildings[index].plot_choice;
+    assert!((driveways_of(&core, index)[0].0 - 7.65).abs() < 0.01);
+    check_generated_plot(&core, index, "before the stem");
+    let refused = |core: &mut SimCore, when: &str| {
+        let index = the_house(core).expect(when);
+        core.publish_deferred_parking_frontages();
+        core.publish_pending_building_site_changes();
+        core.rebuild_building_entrances_internal();
+        core.publish_parking_sites();
+        assert_eq!(core.allocator.buildings[index].plot_choice, byte, "{when}: the byte");
+        assert!(!driveways_of(core, index)[0].2, "{when}: the cut in the mouth");
+        // the junction's reason, and no place proven: each place's own line says it has no
+        // way in from its Driveway
+        let issues = core.parking_rejections(index);
+        assert!(issues.iter().any(|i| i.contains(KERB_CUT_IN_JUNCTION)), "{when}: {issues:?}");
+        let handle = core.allocator.building_handles.handle(index).to_bits();
+        assert_eq!(core.parking.building_place_count(handle), 0, "{when}: {issues:?}");
+        issues.to_vec()
+    };
+    let v = godot::prelude::Vector2::new;
+    add_street(&mut core, &[v(T_STEM.0, 0.0), v(T_STEM.1, T_STEM.2)]).unwrap();
+    core.adopt_pending_cell_lots();
+    let laid = refused(&mut core, "the stem laid");
+    let mut loaded = saved_and_loaded(&mut core, "p47-stem");
+    assert_eq!(refused(&mut loaded, "loaded"), laid, "the reasons through the load");
+    // the stem's edge: the one whose ends are the origin and (0, 150)
+    let graph = &loaded.region_graph;
+    let stem = (0..graph.edge_count())
+        .filter(|&e| !graph.edge(e).deleted)
+        .find(|&e| {
+            let edge = graph.edge(e);
+            let ends = [edge.start_node, edge.end_node].map(|n| graph.node(n).pos);
+            ends.iter().all(|p| p.x.abs() < 0.5) && ends.iter().any(|p| p.z > 100.0)
+        })
+        .expect("the stem's edge");
+    assert!(loaded.bulldoze_road_edge_for_test(stem));
+    loaded.adopt_pending_cell_lots();
+    loaded.publish_deferred_parking_frontages();
+    loaded.publish_pending_building_site_changes();
+    loaded.rebuild_building_entrances_internal();
+    loaded.publish_parking_sites();
+    let index = the_house(&loaded).expect("standing");
+    assert_eq!(loaded.allocator.buildings[index].plot_choice, byte);
+    assert!(driveways_of(&loaded, index)[0].2);
+    check_generated_plot(&loaded, index, "the stem removed");
 }
