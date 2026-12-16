@@ -110,8 +110,40 @@ pub(super) struct RampReport {
     widest_gap: f32,
 }
 
+// An eased ramp's side line as the terrain lays it (`visit_ramp_sides`): a polyline
+// through the eased profile at four equal steps over each end's ease and one segment between.
+fn eased_seam_fraction(x: f64, length: f64) -> f64 {
+    use crate::simulation::terrain::graded::eased_fraction;
+    if length <= 0.0 {
+        return 1.0;
+    }
+    let ease = 2.0f64.min(0.25 * length);
+    let step = ease / 4.0;
+    let station = |k: usize| {
+        if k <= 4 {
+            k as f64 * step
+        } else {
+            length - ease + (k - 5) as f64 * step
+        }
+    };
+    let x = x.clamp(0.0, length);
+    for k in 0..9 {
+        let (a, b) = (station(k), station(k + 1));
+        if x <= b || k == 8 {
+            let (fa, fb) = (eased_fraction(a, length), eased_fraction(b, length));
+            let u = if b > a { (x - a) / (b - a) } else { 0.0 };
+            return fa + u * (fb - fa);
+        }
+    }
+    1.0
+}
+
 // Bar 1's measurements over every house's ramps, asserting its limits.
+//
+// A ramp's reference is its own profile (`BUILD-05`, `TERRAIN-95`): an eased setback ramp is held
+// to `eased_fraction`, a straight one to the line between its pad and road ends.
 pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampReport {
+    use crate::simulation::terrain::graded::eased_fraction;
     let mut report = RampReport::default();
     for &house in houses {
         let site = &core.allocator.building_sites[house];
@@ -139,6 +171,7 @@ pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampRepo
         }
         for ramp in site.ramps.iter() {
             report.ramps += 1;
+            let eased = ramp.eased;
             let (frame, origin, rulings) = frame_rulings(ramp);
             let world = |s: f64, t: f64| {
                 [
@@ -153,7 +186,13 @@ pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampRepo
             let line = |s: f64, t: f64| {
                 let [p, r, h] = at_s(&rulings, s)?;
                 (t >= p && t <= r).then(|| {
-                    let v = if r > p { (t - p) / (r - p) } else { 1.0 };
+                    let v = if eased {
+                        eased_fraction(t - p, r - p)
+                    } else if r > p {
+                        (t - p) / (r - p)
+                    } else {
+                        1.0
+                    };
                     pad + v * (h - pad)
                 })
             };
@@ -262,7 +301,13 @@ pub(super) fn measure(core: &SimCore, houses: &[usize], label: &str) -> RampRepo
                             && core.transit_network.roadbed.exposed_height_at(q.x, q.y).is_none()
                             && !core.allocator.any_site_hold_at(q)
                         {
-                            let v = if r > p { (qt - p) / (r - p) } else { 1.0 };
+                            let v = if eased {
+                                eased_seam_fraction(qt - p, r - p)
+                            } else if r > p {
+                                (qt - p) / (r - p)
+                            } else {
+                                1.0
+                            };
                             let seam = pad + v * (h - pad);
                             let g = core.with_graded_surface(|s, scratch| s.ground_height_at(x, z, scratch));
                             let excess = (g - seam).abs() - 0.5 * off;
