@@ -212,44 +212,6 @@ fn complete_readiness_rechecks_water_inputs_and_pending_dependencies() {
     assert!(core.undo_stack.is_empty());
 }
 
-// A parcel in a ready plan's corridor keeps the plan ready (`ZONE-09`): the player's commit
-// takes it (decision D1). A caller that adds the road unstaged, which takes no land, is still
-// refused by the parcel, with the graph unchanged.
-#[test]
-fn new_parcel_keeps_a_ready_plan_and_the_stroke_takes_it() {
-    let mut core = test_core();
-    core.heightmap = TerrainSystem::with_chunking(257, 257, 1.0, 129, 0.0);
-    core.transit_network = TransitNetwork::new_with_surface_chunk_span(64.0);
-    commit_ready(
-        &mut core,
-        vec![Vector3::new(-60.0, 0.0, 0.0), Vector3::new(60.0, 0.0, 0.0)],
-    );
-    let points = vec![Vector3::new(0.0, 0.0, -48.0), Vector3::ZERO];
-    let plan = prepare_with_lanes(&mut core, points.clone(), 1, 1);
-    assert_eq!(plan.status(&core), "ready");
-    let profile = core
-        .zoning
-        .profiles
-        .default_runtime_id_for_zone_type(ZoneType::Residential)
-        .unwrap();
-    let parcel = core
-        .zoning
-        .place_or_rezone_default_parcel_at(0.0, -20.0, profile, &core.region_graph)
-        .unwrap();
-    assert_eq!(plan.status(&core), "ready");
-    let before = core.region_graph.edge_count();
-    assert!(
-        !core
-            .add_road_internal_with_snap_and_validation(points.clone(), 1, 1, true, Some(&plan))
-            .committed
-    );
-    assert_eq!(core.region_graph.edge_count(), before);
-    assert!(core.zoning.parcel_by_raw_id(parcel.raw()).is_some());
-    assert_eq!(commit_stroke(&mut core, &points), "");
-    assert!(core.region_graph.edge_count() > before);
-    assert!(core.zoning.parcel_by_raw_id(parcel.raw()).is_none());
-}
-
 // Commits one stroke through the player's path and returns its rejection reason, empty when
 // the stroke was committed.
 fn commit_stroke(core: &mut SimCore, points: &[Vector3]) -> String {

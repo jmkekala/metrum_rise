@@ -14,7 +14,7 @@
 use super::ramps::{straight, street_on};
 use super::*;
 // The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
-pub(super) use crate::nodes::sim::core::street_scene::{kind_lot, kind_point, place_kind_at, plane};
+pub(super) use crate::nodes::sim::core::street_scene::{place_kind_at, plane};
 use crate::nodes::sim::core::street_scene::{
     hillside_entries, register_entries,
 };

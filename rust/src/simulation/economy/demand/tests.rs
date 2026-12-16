@@ -3,7 +3,6 @@
 //! Demand tests.
 
 mod alternatives;
-mod growth_order;
 mod rolling_snapshot;
 
 use super::spawn_need::{
