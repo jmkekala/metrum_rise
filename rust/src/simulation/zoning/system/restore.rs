@@ -32,7 +32,6 @@ impl ZoningSystem {
             graph,
         )?;
         self.validate_single_parcel_geometry(&geometry, graph)?;
-        self.invalidate_cell_geometry_for_parcel(&geometry);
         self.parcels.insert_loaded(id, geometry, runtime_id);
         self.bump_overlay_revision();
         Ok(id)
@@ -72,7 +71,6 @@ impl ZoningSystem {
         if self.parcels.overlaps_existing(&geometry) {
             return Ok((false, true));
         }
-        self.invalidate_cell_geometry_for_parcel(&geometry);
         self.parcels.insert_loaded(id, geometry, runtime_id);
         self.bump_overlay_revision();
         Ok((false, false))
@@ -138,11 +136,6 @@ impl ZoningSystem {
         let frontage_m = parcel.frontage_m();
         let depth_m = parcel.depth_m();
         let cell_lot = parcel.cell_lot();
-        let old_bounds = super::super::cells::CellBounds::from_points(
-            parcel
-                .corners()
-                .map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))),
-        );
 
         if cell_lot.is_none() {
             Self::validate_parcel_dimensions(frontage_m, depth_m)?;
@@ -192,12 +185,8 @@ impl ZoningSystem {
         if parcels::geometry_overlaps_road(graph, &geometry) {
             return Err(ParcelPlacementError::OverlapsRoad);
         }
-        if cell_lot.is_none() {
-            if self.parcel_overlaps_cell_reservation(&geometry) {
-                return Err(ParcelPlacementError::OverlapsExistingParcel);
-            }
-            self.mark_cell_lots_dirty(old_bounds);
-            self.invalidate_cell_geometry_for_parcel(&geometry);
+        if cell_lot.is_none() && self.parcel_overlaps_cell_reservation(&geometry) {
+            return Err(ParcelPlacementError::OverlapsExistingParcel);
         }
         if self.parcels.replace_geometry(id, geometry) {
             self.bump_overlay_revision();

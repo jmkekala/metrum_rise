@@ -190,9 +190,6 @@ impl SimCore {
     }
 
     fn apply_loaded_simulation(&mut self, loaded: LoadedSimulation, events: TimingWheel<SimEvent>) {
-        // A commit's deferred lots belong to the city the load replaces. Dropped here, past
-        // every refusal: a refused load leaves the running city with its plan.
-        self.pending_cell_lots = None;
         self.config = loaded.config;
         self.vegetation = VegetationGenerator::resolve(loaded.vegetation, &self.config);
         self.vegetation_edits = loaded.vegetation_edits;
@@ -221,11 +218,6 @@ impl SimCore {
         // The loaded allocator holds the live asset registry and its restored indices.
         self.allocator = loaded.allocator;
         self.allocator.now_slot = self.time.absolute_slot();
-        // A live catalog with the saved lot sizes keeps the saved lots (`SIM-02-H`).
-        let lot_sizes = self
-            .allocator
-            .cell_lot_sizes(&self.zoning, self.demand.runtime_catalog());
-        self.zoning.restore_cell_lot_assets(lot_sizes);
         // Transforms and entrances were restored before agent lane references.
         self.allocator
             .rebuild_building_site_clients(self.zoning.config.zone_cell_m);
@@ -315,10 +307,7 @@ impl SimCore {
             &self.transit_network,
             &self.region_graph,
         );
-        // Saves leave generated cells out; generate them now rather than in the first lot
-        // regions served (`SIM-02-K`).
-        self.warm_loaded_cells();
-        // So are the flow fields and the movement scratch the first frame would build.
+        // The flow fields and the movement scratch the first frame would build.
         self.prepare_loaded_pathing();
         // And what the first planning slot would prepare on the live books (`SIM-02-K`). The
         // saved owner slots of free land are not synced here: the running game syncs them at its

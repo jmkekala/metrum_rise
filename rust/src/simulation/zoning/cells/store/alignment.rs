@@ -5,9 +5,7 @@
 use super::*;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::network::types::{EdgeClass, TransitType};
-use crate::simulation::zoning::cells::frontage_line::{
-    FrontageLine, frames_for_edge, source_address,
-};
+use crate::simulation::zoning::cells::frontage_line::FrontageLine;
 use crate::simulation::zoning::cells::generation::straight_frame;
 use crate::simulation::zoning::cells::geometry::road_source_precision;
 use rayon::prelude::*;
@@ -29,29 +27,6 @@ pub(crate) struct RoadCellAlignment {
 }
 
 impl RoadCellAlignment {
-    /// Rejects a stale source address when queried against a graph snapshot. A pocket piece's
-    /// widened curb reads the line's frame moved out by its kerb's move.
-    pub(in crate::simulation::zoning::cells) fn frames_for(
-        self,
-        graph: &RegionGraph,
-        id: usize,
-    ) -> Option<[GridFrame; 2]> {
-        let edge = graph.get_edge(id)?;
-        let (a, b) = (
-            edge.physical_geometry.first()?,
-            edge.physical_geometry.last()?,
-        );
-        // A road alone keeps its own address, as before pocket lines, and answers without the
-        // line walk (the cursor path asks per nearby road). A piece of a pocket line never
-        // holds its own address: the line's ends or its base width differ.
-        if edge.pocket.is_none() && source_address([a.x, a.z, b.x, b.z, edge.width]) == self.source
-        {
-            return Some(self.frames);
-        }
-        (FrontageLine::of(graph, id)?.source() == self.source)
-            .then(|| frames_for_edge(graph, id, self.frames))
-    }
-
     // Whether this record names `road`'s current line and both its curb phases lie on the
     // line's curbs: what a load accepts. A refresh keeps or takes a frame by the same rule
     // (`StraightRoad::holds_curb`, `ROAD-125`), so it never writes a record this refuses.
@@ -63,12 +38,6 @@ impl RoadCellAlignment {
                 .all(|frame| frame.is_valid() && frame.cell_m() == f64::from(config.zone_cell_m))
             && road.fits_basis(self.frames[0])
             && (0..2).all(|side| road.holds_curb(self.frames[0], self.frames[side], side))
-    }
-
-    /// Test-only: the directed left and right curb frames.
-    #[cfg(test)]
-    pub(crate) fn frames(self) -> [GridFrame; 2] {
-        self.frames
     }
 }
 
@@ -318,16 +287,6 @@ impl<M: CellMaps> CellStore<M> {
             })
             .map(|(&id, _)| id)
             .min()
-    }
-
-    /// Returns a prepared frame pair only for the exact current source geometry address.
-    pub(in crate::simulation::zoning::cells) fn road_alignment(
-        &self,
-        graph: &RegionGraph,
-        id: usize,
-    ) -> Option<[GridFrame; 2]> {
-        let alignment = self.road_alignments.get(&id)?;
-        alignment.frames_for(graph, id)
     }
 
     /// Updates edited roads and one adjacency ring, returning, in id order, the roads of that

@@ -12,15 +12,15 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-PHASES = ("census", "planning", "execution", "logistics", "lots", "settlement", "routing")
+PHASES = ("census", "planning", "execution", "logistics", "settlement", "routing")
 # This map narrows isolated diagnostics only. Any economy selection also runs the complete
 # next day: downstream workload changes cannot be inferred safely from changed paths alone.
 PATH_PHASES = (
     ("rust/src/simulation/economy/hiring", {"census", "planning", "execution", "settlement"}),
-    ("rust/src/simulation/economy/demand/", {"census", "planning", "execution", "lots", "settlement"}),
+    ("rust/src/simulation/economy/demand/", {"census", "planning", "execution", "settlement"}),
     ("rust/src/simulation/economy/logistics/", {"census", "planning", "execution", "logistics", "settlement", "routing"}),
     ("rust/src/simulation/economy/households/employment", {"census", "planning", "execution", "settlement", "routing"}),
-    ("rust/src/simulation/zoning/", {"planning", "execution", "lots"}),
+    ("rust/src/simulation/zoning/", {"planning", "execution"}),
 )
 BOUNDED = ("census_buildings", "owner_slots_prepared",
            "buyer_sites_built", "spawn_parcels_scanned", "staffing_trials",

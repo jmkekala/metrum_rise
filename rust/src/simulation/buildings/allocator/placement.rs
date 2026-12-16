@@ -70,45 +70,6 @@ const EXPLICIT_SERVICE_SITE_OVERLAP_EPS_M: f32 = 0.05;
 const EXPLICIT_SERVICE_ROAD_OVERLAP_QUERY_PAD_M: f32 = 128.0;
 
 impl BuildingAllocator {
-    /// Returns unique initial asset footprints for event-driven cell lot derivation.
-    /// Reuses the same content/profile/economy eligibility as the demand spawn selector.
-    pub(crate) fn cell_lot_sizes(
-        &self,
-        zoning: &ZoningSystem,
-        catalog: &RuntimeEconomyCatalog,
-    ) -> Vec<crate::simulation::zoning::cells::CellLotSize> {
-        use crate::simulation::zoning::cells::{CELL_DEPTH, CellLotSize};
-        let mut sizes = Vec::new();
-        for (profile, assets) in self.collect_spawn_asset_candidates_by_profile(zoning, catalog) {
-            for asset in assets.candidates {
-                let params = asset.params;
-                if params.width_cells == 0
-                    || params.depth_cells == 0
-                    || params.depth_cells > CELL_DEPTH
-                    || params.width_cells as f32 * zoning.config.zone_cell_m
-                        > crate::simulation::zoning::MAX_PARCEL_FRONTAGE_M
-                {
-                    continue;
-                }
-                let (Ok(width), Ok(depth)) = (
-                    u16::try_from(params.width_cells),
-                    u8::try_from(params.depth_cells),
-                ) else {
-                    continue;
-                };
-                sizes.push(CellLotSize {
-                    profile,
-                    width,
-                    depth,
-                    corner: params.corner_side,
-                });
-            }
-        }
-        sizes.sort_unstable();
-        sizes.dedup();
-        sizes
-    }
-
     /// Collects one preferred legal asset per lot, before economic reservations.
     pub(crate) fn collect_demand_spawn_candidates_by_use(
         &self,
@@ -709,35 +670,7 @@ impl BuildingAllocator {
         building_idx
     }
 
-    // Test only since round Z1g-cut (`PARCEL-12`): the game spawns through the parcel book, and
-    // two tests still seed a building on a rectangle lot through this path (`house_on_lot`, the
-    // seeded-spawn refusal of `growth_tests.rs`); it goes with their port.
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn execute_demand_spawn_action(
-        &mut self,
-        action: &DemandSpawnAction,
-        zoning: &mut ZoningSystem,
-        graph: &RegionGraph,
-        road_surface: &RoadbedSystem,
-        terrain: &TerrainSystem,
-        catalog: &RuntimeEconomyCatalog,
-        tuning: &RuntimeEconomyTuning,
-    ) -> Result<usize, DemandSpawnPlacementRejection> {
-        self.execute_seeded_demand_spawn_action(
-            action,
-            None,
-            None,
-            zoning,
-            graph,
-            road_surface,
-            terrain,
-            catalog,
-            tuning,
-        )
-    }
-
-    /// [`Self::execute_demand_spawn_action`] seeding the building's applicant stream with
+    /// Executes a demand spawn, seeding the building's applicant stream with
     /// `applicant_seed` (a queued spawn's parcel id), or the city counter's next value without
     /// one. A spawn on free land of the parcel system is placed through `parcels`, the book,
     /// adopted ([`Self::execute_parcel_spawn`], round G2); without it, it is refused as
@@ -1339,10 +1272,11 @@ impl BuildingAllocator {
         geometry: &ParcelGeometry,
         zone_cell_m: f32,
     ) -> bool {
-        self.zoning_footprint_overlaps_explicit_site(
+        self.first_explicit_site_lot(
             geometry.aabb_min,
             geometry.aabb_max,
             zone_cell_m,
+            None,
             |lot| {
                 flat_support_footprints_overlap(
                     &geometry.corners,
@@ -1351,24 +1285,11 @@ impl BuildingAllocator {
                 )
             },
         )
+        .is_some()
     }
 
-    /// Checks cell/derived-lot reservations through the same explicit-site index with strict edges.
-    pub(crate) fn cell_footprint_overlaps_explicit_site(
-        &self,
-        footprint: &PolygonFootprint,
-        zone_cell_m: f32,
-    ) -> bool {
-        self.zoning_footprint_overlaps_explicit_site(
-            footprint.min,
-            footprint.max,
-            zone_cell_m,
-            |lot| footprint.overlaps(&PolygonFootprint::new(lot)),
-        )
-    }
-
-    /// The explicit cell sites' lots for a pending cell-lot plan (`ROAD-68-G` part 7), which
-    /// answers [`Self::cell_footprint_overlaps_explicit_site`] as this allocator does now.
+    /// The explicit cell sites' lots for the road tool's land view (`ROAD-68-G` part 7), as
+    /// this allocator holds them now.
     /// Call it with the site query index prepared. O(explicit sites).
     pub(crate) fn explicit_site_snapshot(&self) -> ExplicitSiteSnapshot {
         debug_assert!(self.building_site_query_index_ready());
@@ -1423,17 +1344,6 @@ impl BuildingAllocator {
                         .get(building_idx)
                         .is_some_and(|live| live.lot_footprint_world == site.lot)
             })
-    }
-
-    fn zoning_footprint_overlaps_explicit_site(
-        &self,
-        min: Vector2,
-        max: Vector2,
-        zone_cell_m: f32,
-        overlaps: impl Fn(&[Vector2; 4]) -> bool,
-    ) -> bool {
-        self.first_explicit_site_lot(min, max, zone_cell_m, None, overlaps)
-            .is_some()
     }
 
     /// How many buildings an explicit-site query of `min`..`max` visits: the locality
@@ -2968,11 +2878,6 @@ pub(crate) struct ExplicitSiteSnapshot {
 }
 
 impl ExplicitSiteSnapshot {
-    /// [`BuildingAllocator::has_explicit_cell_sites`] at the snapshot.
-    pub(crate) fn any(&self) -> bool {
-        !self.sites.is_empty()
-    }
-
     /// [`BuildingAllocator::first_explicit_site_lot`] at the snapshot (prepared index): the
     /// lowest-index site other than `ignore` of the candidate chunks whose lot bounds meet
     /// `min`..`max` and whose lot passes `test`. O(sites in the chunks the bounds touch, widened
@@ -3017,31 +2922,6 @@ impl ExplicitSiteSnapshot {
         first
     }
 
-    /// [`BuildingAllocator::cell_footprint_overlaps_explicit_site`] at the snapshot.
-    /// O(explicit sites).
-    pub(crate) fn cell_footprint_overlaps(
-        &self,
-        footprint: &PolygonFootprint,
-        zone_cell_m: f32,
-    ) -> bool {
-        let (min, max) = (footprint.min, footprint.max);
-        let [min_x, min_z, max_x, max_z] = lot_candidate_chunks(
-            (min.x, min.y, max.x, max.y),
-            self.max_lot_radius_cells,
-            zone_cell_m,
-        );
-        self.sites.iter().any(|site| {
-            let (x, z) = site.chunk;
-            let (site_min_x, site_min_z, site_max_x, site_max_z) = site.lot_bounds;
-            (min_x..=max_x).contains(&x)
-                && (min_z..=max_z).contains(&z)
-                && !(site_min_x > max.x
-                    || site_max_x < min.x
-                    || site_min_z > max.y
-                    || site_max_z < min.y)
-                && footprint.overlaps(&PolygonFootprint::new(&site.lot))
-        })
-    }
 }
 
 #[cfg(test)]

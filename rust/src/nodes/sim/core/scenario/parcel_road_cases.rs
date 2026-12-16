@@ -8,7 +8,7 @@
 //! undo (round F2; the zoned-land raster follows the parcels);
 //! the buildings left along an edited road take the road their rectangle projects onto.
 //! Each edit goes through the game's own entry (the road tool's commit, the bulldoze, the
-//! in-place edits, the undo), beside a cell lot's house that must stand as today.
+//! in-place edits, the undo).
 
 use super::*;
 use crate::nodes::sim::core::RoadLandTake;
@@ -17,53 +17,23 @@ use crate::nodes::sim::core::road_tool_context::RoadPreviewContext;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::buildings::allocator::parcel_slot_tests::{
-    HOUSE, HOUSE_LEFT, left_behind, painted_town, place_at,
+    HOUSE, left_behind, painted_town, place_at,
 };
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
-use crate::simulation::economy::demand::DemandSpawnAction;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::parcels::book::tests::check_cuts;
-use crate::simulation::zoning::ZoneDensity;
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-// The house block of the grid town (x and z from -150 to -50) and its zoning lot's centre, as in
-// round G3's town: the lot is placed first, so it is taken land and the parcel houses keep off it.
-const LOT_AT: (f32, f32) = (-60.0, -120.0);
 // A street through the house block from its south street to its north street, a T at each end.
 const THROUGH: [(f32, f32); 2] = [(-100.0, -150.0), (-100.0, -50.0)];
 
 fn run_days(core: &mut SimCore, days: u64) {
     core.run_slots_through_for_test(core.time.absolute_slot() + days * SLOTS_PER_DAY);
     core.adopt_pending_cell_lots();
-}
-
-// A house on a zoning lot made at `(x, z)`, as today's growth places one (round G1b's helper).
-fn house_on_lot(core: &mut SimCore, (x, z): (f32, f32)) -> usize {
-    let residential = (core.zoning.profiles)
-        .runtime_id_for_zone_density(ZoneType::Residential, ZoneDensity::Low)
-        .unwrap();
-    let lot = (core.zoning)
-        .place_or_rezone_default_parcel_at(x, z, residential, &core.region_graph)
-        .expect("a lot");
-    let placed = core.allocator.execute_demand_spawn_action(
-        &DemandSpawnAction {
-            parcel_id: lot.into(),
-            asset_id: HOUSE_LEFT.into(),
-        },
-        &mut core.zoning,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        core.demand.runtime_catalog(),
-        core.demand.runtime_tuning(),
-    );
-    core.publish_pending_building_site_changes();
-    core.rebuild_building_entrances_internal();
-    placed.expect("a house on a zoning lot")
 }
 
 fn handle_bits(core: &SimCore, index: usize) -> u64 {
@@ -76,26 +46,10 @@ fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
         .resolve(Handle::from_bits(bits))
 }
 
-// The grid town with the cell lot's house and `houses` houses on parcels of the house block,
-// settled two days so they are built and lived in. Returns the town, the lot house's handle
-// bits and the parcel houses' built ids.
-fn town(houses: u64) -> (SimCore, u64, Vec<u64>) {
-    let (core, lot, built) = town_with(houses, true);
-    (core, lot.expect("the lot's house"), built)
-}
-
-// The same town without the lot's house: houses on parcels alone.
+// The grid town with `houses` houses on parcels of the house block, settled two days so they
+// are built and lived in. Returns the town and the houses' built ids.
 fn parcel_town(houses: u64) -> (SimCore, Vec<u64>) {
-    let (core, _, built) = town_with(houses, false);
-    (core, built)
-}
-
-fn town_with(houses: u64, with_lot: bool) -> (SimCore, Option<u64>, Vec<u64>) {
     let mut core = painted_town();
-    let lot = with_lot.then(|| {
-        let lot = house_on_lot(&mut core, LOT_AT);
-        handle_bits(&core, lot)
-    });
     let mut built = Vec::new();
     for key in 0..houses {
         let Ok(index) = place_at(&mut core, HOUSE, (-100.0, -100.0), key) else {
@@ -109,19 +63,15 @@ fn town_with(houses: u64, with_lot: bool) -> (SimCore, Option<u64>, Vec<u64>) {
     core.adopt_pending_cell_lots();
     run_days(&mut core, 2);
     // a family of two in every house, so a taken house has residents to give back
-    let homes: Vec<usize> = lot
-        .into_iter()
-        .chain(
-            built
-                .iter()
-                .map(|id| core.allocator.parcel_buildings[id].to_bits()),
-        )
+    let homes: Vec<usize> = built
+        .iter()
+        .map(|id| core.allocator.parcel_buildings[id].to_bits())
         .filter_map(|bits| index_of(&core, bits))
         .collect();
     for home in homes {
         move_in(&mut core, home);
     }
-    (core, lot, built)
+    (core, built)
 }
 
 // A family of two moves into `home` (the road-over-zoning tests' helper).

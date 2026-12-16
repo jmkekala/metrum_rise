@@ -411,27 +411,23 @@ fn a_road_removal_on_a_graded_curve_leaves_every_door_and_list_a_rebuild_gives()
 
 // A commit lifts the lanes it rebuilds before it derives the entrances along them
 // (`PARK-16`): the new street splits the cross street, so the lots on its halves re-derive
-// theirs. Both forms: the lot plan deferred to the next frame, and planned in the commit (a
-// batch's earlier strokes), whose entrances are derived before the commit's tail.
+// theirs, before the commit's tail.
 #[test]
 fn a_road_commit_on_a_graded_curve_derives_its_doors_on_lifted_lanes() {
-    for in_commit in [false, true] {
-        let mut c = graded_curve_with_lots(true);
-        let id = register_lot(&mut c);
-        // Where the cross street is gentle (`TERRAIN-82`): it climbs 12 % at z = 90.
-        for (x, z) in [(-22.0, 100.0), (22.0, 100.0), (-22.0, 142.5), (22.0, 142.5)] {
-            c.place_service_building_internal(&id, x, z).unwrap();
-        }
-        c.publish_pending_building_site_changes();
-        settle(&mut c);
-        assert_doors_on_the_roadbed(&mut c, "the lots");
-        c.cell_lot_hooks.in_commit = in_commit;
-        commit_before_its_frame(&mut c, (-80.0, 121.0), (80.0, 121.0), BOTH);
-        assert_entrances_derived(&c, &format!("the commit (in_commit {in_commit})"));
-        c.publish_deferred_parking_frontages();
-        assert_doors_on_the_roadbed(&mut c, "the commit's parking");
-        assert_frames_and_publication_move_no_door(&mut c, "the commit");
+    let mut c = graded_curve_with_lots(true);
+    let id = register_lot(&mut c);
+    // Where the cross street is gentle (`TERRAIN-82`): it climbs 12 % at z = 90.
+    for (x, z) in [(-22.0, 100.0), (22.0, 100.0), (-22.0, 142.5), (22.0, 142.5)] {
+        c.place_service_building_internal(&id, x, z).unwrap();
     }
+    c.publish_pending_building_site_changes();
+    settle(&mut c);
+    assert_doors_on_the_roadbed(&mut c, "the lots");
+    commit_before_its_frame(&mut c, (-80.0, 121.0), (80.0, 121.0), BOTH);
+    assert_entrances_derived(&c, "the commit");
+    c.publish_deferred_parking_frontages();
+    assert_doors_on_the_roadbed(&mut c, "the commit's parking");
+    assert_frames_and_publication_move_no_door(&mut c, "the commit");
 }
 
 // An in-place edit's publication lifts the lanes the edit rebuilt before it derives the

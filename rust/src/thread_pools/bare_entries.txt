@@ -47,13 +47,3 @@
 1 simulation/terrain/graded/extras.rs::square_extras
 # In a pool only: called per tile inside the installs of bake_tiles_with and bake_unless_held.
 8 simulation/terrain/graded/tile.rs::bake_tile
-# In a pool only: the inner half of CellStore::generate, called inside its install alone.
-9 simulation/zoning/cells/generation.rs::CellStore::generate_in_pool
-# In a pool only: called inside continuity::pinned_candidates' parallel iterator alone.
-1 simulation/zoning/cells/generation/continuity.rs::frame_candidates
-# In a pool only: called by generate_in_pool alone.
-1 simulation/zoning/cells/generation/continuity.rs::pinned_candidates
-# In a pool only: called by generate_in_pool alone.
-1 simulation/zoning/cells/generation/curves.rs::pinned_candidates
-# In a pool only: called by derive_cell_lots_in_pool alone.
-1 simulation/zoning/system/cell_lots/derivation.rs::CellLotPlanner::refresh_existing_cell_lots

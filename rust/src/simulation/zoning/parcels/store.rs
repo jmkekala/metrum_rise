@@ -2,17 +2,14 @@
 
 //! Stable parcel storage and chunk-local parcel lookup.
 
-mod planned;
 mod removal;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use planned::{PlannedParcelChange, PlannedParcels};
-
 use super::geometry::{
     chunk_key, chunks_for_aabb, geometry_for_parcel,
     geometry_overlaps_road_corridor_segment,
-    point_inside_parcel, rectangles_overlap_geometry, segment_touches_parcel,
+    point_inside_parcel, rectangles_overlap_geometry,
 };
 use super::types::{ParcelGeometry, ParcelId, ZoningParcel};
 use crate::simulation::agriculture::PolygonFootprint;
@@ -156,19 +153,6 @@ impl Default for ParcelStore {
 #[derive(Clone, Debug, Default)]
 pub struct SharedParcelStore(Arc<ParcelStore>);
 
-impl SharedParcelStore {
-    /// The store as it is now, for a pure job to read. `O(1)`.
-    pub(crate) fn share(&self) -> Arc<ParcelStore> {
-        Arc::clone(&self.0)
-    }
-
-    /// The store's identity, which a write while it is shared changes (it copies the store).
-    #[cfg(debug_assertions)]
-    pub(crate) fn identity(&self) -> usize {
-        Arc::as_ptr(&self.0) as usize
-    }
-}
-
 impl Deref for SharedParcelStore {
     type Target = ParcelStore;
 
@@ -287,6 +271,10 @@ impl ParcelStore {
         self.next_id = 1;
     }
 
+    // Test only since round Z1h's landing (`PARCEL-12`): the game makes no rectangle parcel any
+    // more; tests of the store, the demand pass and the allocator still seed one. It goes with
+    // the store (round Z2a).
+    #[cfg(test)]
     pub(crate) fn insert_new(
         &mut self,
         geometry: ParcelGeometry,
@@ -403,71 +391,6 @@ impl ParcelStore {
         })
     }
 
-    pub(crate) fn find_touching_segment(&self, start: Vector2, end: Vector2) -> Vec<ParcelId> {
-        if start.distance_squared_to(end) <= super::OVERLAP_EPSILON_M * super::OVERLAP_EPSILON_M {
-            return self.find_at_point(start).into_iter().collect();
-        }
-
-        let min = Vector2::new(start.x.min(end.x), start.y.min(end.y));
-        let max = Vector2::new(start.x.max(end.x), start.y.max(end.y));
-        let mut visited = HashSet::new();
-        let mut touched = Vec::new();
-        for chunk in chunks_for_aabb(min, max) {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                continue;
-            };
-            for &id in ids {
-                if !visited.insert(id) {
-                    continue;
-                }
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                if segment_touches_parcel(start, end, parcel) {
-                    touched.push(id);
-                }
-            }
-        }
-        touched.sort_unstable();
-        touched
-    }
-
-    /// Finds attached parcels in a 3D road-station interval through the existing chunk index.
-    /// Only chunks beside the clipped interval are visited; results follow station then stable ID.
-    pub(crate) fn attached_to_road_span(
-        &self,
-        edge_idx: usize,
-        edge: &crate::simulation::network::graph::Edge,
-        range: [f32; 2],
-    ) -> Vec<&ZoningParcel> {
-        // A pocket edge's farther kerb (`ROAD-95`, D17).
-        let mut parcels_seen = HashSet::new();
-        let mut found = Vec::new();
-        road_span_chunks(edge, range, |chunk| {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                return;
-            };
-            for &id in ids {
-                if !parcels_seen.insert(id) {
-                    continue;
-                }
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                let center_s = parcel.frontage_center_t() * edge.physical_length;
-                if parcel.edge_idx() == edge_idx && center_s >= range[0] && center_s <= range[1] {
-                    found.push(parcel);
-                }
-            }
-        });
-        found.sort_unstable_by(|a, b| {
-            a.frontage_center_t()
-                .total_cmp(&b.frontage_center_t())
-                .then_with(|| a.id().cmp(&b.id()))
-        });
-        found
-    }
-
     pub(crate) fn ids_overlapping_road_corridor(
         &self,
         points: &[Vector3],
@@ -530,6 +453,32 @@ impl ParcelStore {
     pub(crate) fn overlaps_existing(&self, geometry: &ParcelGeometry) -> bool {
         let mut visited = HashSet::new();
         self.overlaps_existing_with_scratch(geometry, &mut visited)
+    }
+
+    /// [`Self::overlaps_existing`] that ignores the parcels `skip` names.
+    pub(crate) fn overlaps_existing_unless(
+        &self,
+        geometry: &ParcelGeometry,
+        skip: impl Fn(ParcelId) -> bool,
+    ) -> bool {
+        let mut visited = HashSet::new();
+        for chunk in chunks_for_aabb(geometry.aabb_min, geometry.aabb_max) {
+            let Some(ids) = self.chunk_index.get(&chunk) else {
+                continue;
+            };
+            for &id in ids {
+                if skip(id) || !visited.insert(id) {
+                    continue;
+                }
+                let Some(parcel) = self.get(id) else {
+                    continue;
+                };
+                if rectangles_overlap_geometry(geometry, parcel) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Visits local parcel AABB candidates once without allocating a duplicate-id set.
@@ -610,20 +559,6 @@ impl ParcelStore {
         ignored_id: ParcelId,
     ) -> bool {
         self.overlaps_existing_unless(geometry, |id| id == ignored_id)
-    }
-
-    pub(crate) fn set_zone_profile_runtime_id(&mut self, id: ParcelId, runtime_id: u16) -> bool {
-        let Some(parcel) = self.get_mut(id) else {
-            return false;
-        };
-        if parcel.zone_profile_runtime_id() == runtime_id {
-            return false;
-        }
-        parcel.set_zone_profile_runtime_id(runtime_id);
-        let bounds = (parcel.aabb_min(), parcel.aabb_max());
-        self.mark_overlay_bounds(bounds.0, bounds.1);
-        self.bump_layout_revision();
-        true
     }
 
     pub(crate) fn set_occupied_building(&mut self, id: ParcelId, building_idx: usize) -> bool {

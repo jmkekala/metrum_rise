@@ -72,7 +72,7 @@ fn gone(core: &SimCore, built: &[u64]) -> BTreeSet<u64> {
 /// the same batch committed again takes the same.
 #[test]
 fn a_batchs_undo_gives_back_what_its_strokes_took() {
-    let (mut core, lot, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let before = city(&mut core);
     let paint = raster_hash(&core);
     let strokes = [SOUTH_HALF, NORTH_HALF, SIDE];
@@ -86,7 +86,6 @@ fn a_batchs_undo_gives_back_what_its_strokes_took() {
     let taken = gone(&core, &built);
     assert_eq!(taken.len(), takes.iter().sum::<usize>());
     assert!(built_under_roads(&core).is_empty(), "nothing under a road");
-    assert!(index_of(&core, lot).is_some(), "the lot's house stands");
     crate::simulation::parcels::book::tests::check(&mut core, "after the batch");
     check_cuts(&core.parcels);
     assert_eq!(raster_hash(&core), paint, "the batch wrote no line");
@@ -105,72 +104,14 @@ fn a_batchs_undo_gives_back_what_its_strokes_took() {
     );
 }
 
-// A short street from the house block's east street west over the cell lot's house.
-const LOT_BRANCH: [(f32, f32); 2] = [(-50.0, -120.0), (-75.0, -120.0)];
-
-/// Bar R1b-2, the refusal: a batch whose first stroke takes buildings on built parcels and whose
-/// second then takes the cell lot's house. A lot's building never comes back with a road's undo
-/// (`ZONE-09`), and its removal renumbered the stores after the first stroke's journals were
-/// taken, so they no longer name the stores' indices: the undo is refused whole (logged as
-/// `road_take_undo_refused`), as a bulldoze's undo once the city moved on. The refused undo
-/// changes nothing (round R1's comparison before and after it), loses nothing an accepted undo
-/// would restore, and the batch's record stays. The same strokes in the other order undo whole.
-#[test]
-fn a_batch_that_takes_a_lots_house_after_built_parcels_refuses_its_undo_whole() {
-    let (mut core, lot, _) = town(10);
-    assert_eq!(commit_batch(&mut core, &[SOUTH_HALF, LOT_BRANCH]), "");
-    let takes = group_takes(&core);
-    assert!(takes[0] > 0, "the first stroke takes on parcels: {takes:?}");
-    assert!(
-        index_of(&core, lot).is_none(),
-        "the second takes the lot's house"
-    );
-    let committed = city(&mut core);
-    let depth = core.undo_stack.len();
-    assert!(!undo(&mut core), "the batch's undo is refused");
-    assert_same(
-        &city(&mut core),
-        &committed,
-        "a refused undo changes nothing",
-    );
-    assert_eq!(core.undo_stack.len(), depth, "the record stays");
-    eprintln!("PARCEL_ROAD batch refusal: takes by stroke {takes:?}");
-
-    // The same strokes the other way round: the lot's house first, then the houses on parcels,
-    // whose journals then chain to the city. One undo gives the houses on parcels back; the lot's
-    // house stays gone (`ZONE-09`), its lot's paint back.
-    let (mut core, lot, built) = town(10);
-    assert_eq!(commit_batch(&mut core, &[LOT_BRANCH, SOUTH_HALF]), "");
-    assert!(
-        index_of(&core, lot).is_none(),
-        "the first takes the lot's house"
-    );
-    let takes = group_takes(&core);
-    assert!(takes[1] > 0, "the second takes on parcels: {takes:?}");
-    assert!(undo(&mut core), "this batch's undo");
-    assert_eq!(parcel_buildings(&core), built.iter().copied().collect());
-    crate::simulation::parcels::book::tests::check(&mut core, "the other order undone");
-    check_cuts(&core.parcels);
-    core.audit_every_parking_catchment();
-}
-
 /// Round X1, bar X1-4 (Rust side): a refused undo says why, in the outcome the simulation
 /// thread answers the bridge with, and the player's line for it; an accepted one says nothing.
-/// Round R1b's refused batch is `RoadTakeChanged`; the same stroke's undo after midnight is
-/// `NextDay` (the bulldoze's rule), both refusing whole with the record kept.
+/// A stroke's undo after midnight is `NextDay` (the bulldoze's rule), refusing whole with the
+/// record kept.
 #[test]
 fn a_refused_undo_says_why_and_an_accepted_one_nothing() {
     use crate::nodes::sim::undo::{UndoOutcome, UndoRefusal};
-    let (mut core, _, _) = town(10);
-    assert_eq!(commit_batch(&mut core, &[SOUTH_HALF, LOT_BRANCH]), "");
-    let depth = core.undo_stack.len();
-    let refused = core.undo_with_outcome();
-    assert_eq!(refused, UndoOutcome::Refused(UndoRefusal::RoadTakeChanged));
-    assert_eq!(core.undo_stack.len(), depth, "the record stays");
-    let line = refused.refusal_text(false).expect("a refusal's line");
-    assert!(line.starts_with("Cannot undo: "), "{line}");
-
-    let (mut core, _, _) = town(10);
+    let (mut core, _) = parcel_town(10);
     assert_eq!(commit_batch(&mut core, &[SOUTH_HALF]), "");
     assert!(group_takes(&core)[0] > 0, "the stroke takes houses on parcels");
     core.time.day_index += 1;
@@ -178,7 +119,7 @@ fn a_refused_undo_says_why_and_an_accepted_one_nothing() {
     let late = core.undo_with_outcome();
     assert_eq!(late, UndoOutcome::Refused(UndoRefusal::NextDay));
     assert_eq!(core.undo_stack.len(), depth, "the record stays");
-    assert_ne!(late.refusal_text(false), refused.refusal_text(false));
+    assert!(late.refusal_text(false).is_some());
     core.time.day_index -= 1;
     let done = core.undo_with_outcome();
     assert_eq!(done, UndoOutcome::Done, "the same day, the undo is done");
@@ -260,7 +201,7 @@ fn node_near(core: &SimCore, (x, z): (f32, f32)) -> u32 {
 fn a_turn_pocket_takes_the_built_parcels_it_covers() {
     use crate::simulation::network::pockets::PocketRequest;
     use crate::simulation::network::roadbed::EdgeEnd;
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let request = |core: &SimCore, left: bool| {
         let edge = south_street(core);
         let node = node_near(core, (-50.0, -150.0));
@@ -307,12 +248,12 @@ fn a_turn_pocket_takes_the_built_parcels_it_covers() {
 }
 
 /// Step 3, a roundabout and its island: a 60 m ring at a junction of the house block that takes
-/// houses on parcels and not the lot's house (which no undo gives back), as the roundabout tool
+/// houses on parcels, as the roundabout tool
 /// places it: its verdict counts the buildings on built parcels its pieces and its island take.
 #[test]
 fn a_roundabout_and_its_island_take_the_built_parcels_they_cover() {
     use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite};
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let ring = |core: &SimCore, at: (f32, f32)| RoundaboutRequest {
         site: RoundaboutSite::Junction(node_near(core, at)),
         diameter_m: 60.0,
@@ -326,8 +267,7 @@ fn a_roundabout_and_its_island_take_the_built_parcels_they_cover() {
     .into_iter()
     .find_map(|at| {
         let verdict = core.preview_roundabout_internal(ring(&core, at)).ok()?;
-        // houses on parcels only: a lot's house would not come back with the undo
-        (!verdict.take.built.is_empty() && verdict.take.buildings.len() == verdict.take.built.len())
+                (!verdict.take.built.is_empty() && verdict.take.buildings.len() == verdict.take.built.len())
             .then(|| {
                 (
                     at,
@@ -391,7 +331,7 @@ fn a_bridge_and_a_tunnel_take_only_what_their_ground_pieces_cover() {
         ("bridge", 10.0, EdgeClass::Bridge, RoadProfile::Bridge),
         ("tunnel", -14.0, EdgeClass::Tunnel, RoadProfile::Tunnel),
     ] {
-        let (mut core, _, built) = town(10);
+        let (mut core, built) = parcel_town(10);
         let through = stroke(&core, &THROUGH);
         let ground_take: BTreeSet<u64> = preview_take(&mut core, &through)
             .built
@@ -435,7 +375,7 @@ fn a_bridge_and_a_tunnel_take_only_what_their_ground_pieces_cover() {
 /// checked by geometry alone).
 #[test]
 fn a_crossing_toggle_takes_only_what_its_moved_mouths_cover() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let node = node_near(&core, (-50.0, -150.0));
     let edge = south_street(&core) as i32;
     let enabled = [false, true]
@@ -457,7 +397,7 @@ fn a_crossing_toggle_takes_only_what_its_moved_mouths_cover() {
 /// parcels its commit takes and calls them undoable.
 #[test]
 fn a_type_change_that_widens_takes_the_built_parcels_it_covers() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let parking = RoadParking {
         left: true,
         right: true,
@@ -482,7 +422,7 @@ fn a_type_change_that_widens_takes_the_built_parcels_it_covers() {
 /// whole.
 #[test]
 fn a_bulldoze_takes_only_what_its_re_laid_ends_cover() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let side = stroke(&core, &SIDE);
     assert_eq!(commit(&mut core, &side), "");
     let before = parcel_buildings(&core);
@@ -563,7 +503,7 @@ fn plotted_land_on_painted_land_refuses_a_stroke_preview_and_commit_alike() {
 /// asserts the land under the lot is free), and the book's cache equals cuts from nothing.
 #[test]
 fn a_placement_over_houses_on_parcels_takes_them_and_releases_their_parcels() {
-    let (mut core, _, built) = town(10);
+    let (mut core, built) = parcel_town(10);
     let at = (-100.0, -130.0);
     let hover = core
         .get_service_building_placement_preview_internal(

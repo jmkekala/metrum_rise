@@ -48,7 +48,6 @@ struct FrameSample {
     day: u32,
     minute: u16,
     step: FrameStepReport,
-    cell_ms: f64,
     snapshot_ms: f64,
     // The largest run-queue wait one of the frame's threads gained during the frame.
     wait_ms: f64,
@@ -61,7 +60,7 @@ impl FrameSample {
             "pathing_ms":self.step.pathing_ms, "agent_ms":self.step.agent_ms,
             "minute_ms":self.step.minute_ms, "pending_spawn_ms":self.step.pending_spawn_ms,
             "hourly_ms":self.step.hourly_ms, "daily_ms":self.step.daily_ms,
-            "cell_ms":self.cell_ms, "snapshot_ms":self.snapshot_ms, "wait_ms":self.wait_ms,
+            "snapshot_ms":self.snapshot_ms, "wait_ms":self.wait_ms,
             "elapsed_minutes":self.step.elapsed_minutes,
             "hourly_ticks":self.step.hourly_ticks, "daily_ticks":self.step.daily_ticks,
         })
@@ -198,8 +197,6 @@ fn perf07_frame_budget() {
         waits.start();
         let frame_start = Instant::now();
         let step = core.step_frame(FRAME_DT_S);
-        let cell_start = Instant::now();
-        core.prepare_stale_cell_chunks_internal();
         let snapshot_start = Instant::now();
         let next = core.build_snapshot_reusing(std::mem::take(&mut spare));
         let frame_end = Instant::now();
@@ -211,7 +208,6 @@ fn perf07_frame_budget() {
             day: core.time.day_index,
             minute: core.time.minute_of_day,
             step,
-            cell_ms: (snapshot_start - cell_start).as_secs_f64() * 1000.0,
             snapshot_ms: (frame_end - snapshot_start).as_secs_f64() * 1000.0,
             wait_ms,
         });
@@ -277,7 +273,6 @@ fn perf07_frame_budget() {
             "non_boundary_max_ms":plain_max,
             "max_agent_ms":component_max(|sample| sample.step.agent_ms),
             "max_pathing_ms":component_max(|sample| sample.step.pathing_ms),
-            "max_cell_ms":component_max(|sample| sample.cell_ms),
             "max_snapshot_ms":component_max(|sample| sample.snapshot_ms),
             "mean_snapshot_ms":snapshot_sorted.iter().sum::<f64>() / snapshot_sorted.len() as f64,
             "mean_agent_ms":component_mean(|sample| sample.step.agent_ms),

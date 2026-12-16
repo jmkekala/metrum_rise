@@ -11,7 +11,7 @@ use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::roadbed::RebuiltOwners;
-use crate::simulation::zoning::{CellPaintUndo, ZoningParcelRemovalUndo};
+use crate::simulation::zoning::ZoningParcelRemovalUndo;
 use godot::prelude::Vector3;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -108,7 +108,6 @@ impl SimCore {
             return;
         }
         let mut graphs = Vec::new();
-        let mut paints: Vec<_> = first.cells.take().into_iter().collect();
         let mut dependents = Vec::new();
         for record in records {
             first.charged += record.charged;
@@ -116,7 +115,6 @@ impl SimCore {
             first.taken.journals.extend(record.taken.journals);
             first.taken.open |= record.taken.open;
             graphs.extend(record.trans_graph);
-            paints.extend(record.cells);
             if let Some(SimulationRuntimeSnapshot::RoadDependents(edit)) = record.runtime {
                 dependents.push(edit);
             }
@@ -126,7 +124,6 @@ impl SimCore {
             .trans_graph
             .take()
             .map(|base| RegionGraphUndoDelta::combine(base, graphs));
-        first.cells = CellPaintUndo::combine(paints);
         first.runtime = Some(SimulationRuntimeSnapshot::RoadDependents(
             crate::simulation::network::pockets::PocketDependentsUndo::combine(dependents),
         ));
@@ -146,7 +143,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::ParcelPaint(step)),
             group: 0,
@@ -206,7 +202,6 @@ impl SimCore {
                 None
             },
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: if inc_runtime {
                 Some(SimulationRuntimeSnapshot::PendingDemandSpawns(
@@ -252,7 +247,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning: None,
-            cells: None,
             alignments: Some(self.zoning.cells.road_alignment_records()),
             runtime: None,
             group: 0,
@@ -261,13 +255,12 @@ impl SimCore {
         });
     }
 
-    /// Pushes a graph edit's undo record: its local graph checkpoint, the parcels it removed and
-    /// the paint its land take erased (`ZONE-10`).
+    /// Pushes a graph edit's undo record: its local graph checkpoint and the parcels it removed
+    /// (`ZONE-10`).
     pub(crate) fn push_network_undo_delta(
         &mut self,
         graph: RegionGraphUndoDelta,
         zoning: Option<ZoningParcelRemovalUndo>,
-        cells: Option<CellPaintUndo>,
     ) {
         self.push_undo_snapshot(SimulationSnapshot {
             roadbed: None,
@@ -276,7 +269,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning,
-            cells,
             alignments: None,
             runtime: None,
             group: 0,
@@ -312,7 +304,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::VegetationEdit(journal)),
             group: 0,
@@ -322,9 +313,6 @@ impl SimCore {
     }
 
     pub(super) fn push_undo_snapshot(&mut self, mut snapshot: SimulationSnapshot) {
-        // Every edit adopts a commit's deferred lots before it records its undo (`ROAD-68-G`
-        // part 7), so the record holds them.
-        debug_assert!(!self.cell_lots_pending());
         snapshot.group = match self.undo_batch_group {
             Some(group) => group,
             None => self.next_undo_group(),
@@ -349,7 +337,6 @@ impl SimCore {
         &mut self,
         graph: RegionGraphUndoDelta,
         alignments: crate::simulation::zoning::RoadAlignmentRecords,
-        cells: Option<CellPaintUndo>,
         dependents: Option<crate::simulation::network::pockets::PocketDependentsUndo>,
     ) {
         self.push_undo_snapshot(SimulationSnapshot {
@@ -359,7 +346,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(graph),
             zoning: None,
-            cells,
             alignments: Some(alignments),
             runtime: dependents.map(SimulationRuntimeSnapshot::RoadDependents),
             group: 0,
@@ -465,7 +451,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::BuildingRemoval(Box::new(
                 runtime,
@@ -812,7 +797,6 @@ impl SimCore {
             roadbed: None,
             graded: None,
             zoning: None,
-            cells: None,
             alignments: None,
             group: 0,
             charged: 0.0,
@@ -887,21 +871,8 @@ impl SimCore {
                 UndoRefusal::BuildingsChanged
             });
         }
-        // The paint restore removes the lots its inherited cells hold before the parcels come
-        // back, so those are not counted.
         if let Some(zoning) = &state.zoning
-            && !self.zoning.can_restore_parcel_removal_undo(
-                zoning,
-                state
-                    .cells
-                    .as_ref()
-                    .map_or(0, |cells| self.zoning.inherited_paint_lots(cells).len()),
-            )
-        {
-            return Some(UndoRefusal::ZoningTaken);
-        }
-        if let Some(cells) = &state.cells
-            && !self.can_restore_road_cell_paint(cells)
+            && !self.zoning.can_restore_parcel_removal_undo(zoning, 0)
         {
             return Some(UndoRefusal::ZoningTaken);
         }
@@ -931,7 +902,6 @@ impl SimCore {
             roadbed,
             graded,
             zoning,
-            cells,
             alignments,
             runtime,
             group: _,
@@ -1008,15 +978,6 @@ impl SimCore {
             }
             sync_trans_graph = true;
         }
-        // The paint the new cells inherited goes, with its empty lots; lots re-derive from the
-        // restored paint (D6); the demolished buildings stay gone. Before the parcels come back:
-        // those lots came after the zoning capture, which counted the parcels without them.
-        if let Some(cells) = cells
-            && self.zoning.restore_cell_paint_undo(cells) > 0
-        {
-            // Pending spawns resolve their parcel when they start; ids are never reused.
-            self.allocator.dirty = true;
-        }
         if let Some(zoning) = zoning {
             self.zoning.restore_parcel_removal_undo(zoning);
         }
@@ -1087,7 +1048,6 @@ impl SimCore {
         }
         if sync_trans_graph {
             if restored_dense_terrain {
-                self.zoning.invalidate_cell_lot_assets();
                 self.reset_network_render_state();
             } else if let Some((edge_ids, node_ids)) = restored_topology_scope {
                 // The book follows the restored edges at once for the yards given back below:
@@ -1239,8 +1199,7 @@ impl SimCore {
         // Buildings first: a split moved them onto an edge the restore took away, and their
         // lots, kerb blockers and door lists are read from that attachment (`PARK-10`).
         let cache_current = self.entrance_cache_current();
-        let lots = self.prepare_cell_lots_internal();
-        self.repair_commit_entrances(edge_ids, cache_current, &lots, fronting);
+        self.repair_commit_entrances(edge_ids, cache_current, fronting);
         self.reconcile_parking_frontages(&edge_ids.iter().copied().collect());
     }
 

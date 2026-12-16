@@ -112,11 +112,11 @@ fn singles(core: &mut SimCore) -> Vec<serde_json::Value> {
             let commit_ms = start.elapsed().as_secs_f64() * 1e3;
             assert!(outcome.committed, "{}", outcome.rejection_reason);
             let m = &core.last_road_edit_metrics;
-            let tail_ms = m.mesh_ms + m.snapshot_ms + m.routing_ms + m.lots_spawn_ms;
+            let tail_ms = m.mesh_ms + m.snapshot_ms + m.routing_ms;
             let row = serde_json::json!({"commit_ms": commit_ms, "tail_ms": tail_ms,
                 "core_ms": commit_ms - tail_ms, "mesh_ms": m.mesh_ms,
                 "snapshot_ms": m.snapshot_ms, "routing_ms": m.routing_ms,
-                "lots_spawn_ms": m.lots_spawn_ms, "core_parts": core_parts(m)});
+                "core_parts": core_parts(m)});
             settle(core, &published, outcome.road_snapshot);
             row
         })

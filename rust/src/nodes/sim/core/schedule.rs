@@ -1011,9 +1011,9 @@ impl SimCore {
     // credit (`QUEUE_FREE_SLOTS`). Departures serve only within the removal window.
     fn serve_queue_share(&mut self, system: SimSystem, slot: u64) {
         match system {
-            SimSystem::CellLots => {
-                self.serve_cell_lot_queue(CELL_LOT_QUOTA as usize);
-            }
+            // Nothing serves the cell-lot queue since `PARCEL-12` round Z1h; the system keeps
+            // its place in the schedule until the cell store goes.
+            SimSystem::CellLots => {}
             SimSystem::FreightRequests => {
                 self.serve_freight_request_queue(slot, FREIGHT_REQUEST_QUOTA as usize);
             }

@@ -16,7 +16,7 @@ pub(crate) use maps::{CellMaps, LiveMaps, SharedMaps};
 
 use super::sources::{CellCurveSource, CurveSourceKey};
 use super::{
-    BLOCK_CELLS, BLOCK_SIDE, BlockKey, CELL_DEPTH, CELL_GROUP_COLUMNS, CellBounds, CellKey,
+    BLOCK_CELLS, BLOCK_SIDE, BlockKey, CellBounds, CellKey,
     CellLot, CellRoadFrontage, GridFrame,
 };
 use crate::simulation::network::graph::RegionGraph;
@@ -65,10 +65,6 @@ struct CellChunk {
     blocks: Vec<BlockKey>,
     sources: Vec<CurveSourceKey>,
     revision: u64,
-    generated: bool,
-    // None with generated=false means a cold/full rebuild; otherwise this is the union
-    // of invalidated world bounds clipped to this previously completed chunk.
-    dirty_bounds: Option<CellBounds>,
 }
 
 // The keys a store wrote since the road tool view's copy last followed it (`ROAD-68` open
@@ -106,8 +102,6 @@ pub(crate) struct CellStore<M: CellMaps = LiveMaps> {
     frame_ids: M::Map<GridFrame, u64>,
     blocks: M::Map<BlockKey, CellBlock>,
     chunks: M::Map<(i32, i32), CellChunk>,
-    // Warm chunks invalidated since the last drain; bounded by the edits' footprints.
-    stale_chunks: Vec<(i32, i32)>,
     frontages: M::Map<CellKey, Vec<CellRoadFrontage>>,
     curve_sources: M::Map<CurveSourceKey, Arc<CellCurveSource>>,
     road_alignments: RoadAlignmentRecords,
@@ -203,48 +197,6 @@ impl CellStore {
         self.journal.clear();
     }
 
-    /// Adopts a deferred cell-lot plan's copy (`ROAD-68-G` part 7): `planned` started as a copy
-    /// of this store, which nothing wrote since, and the plan wrote only through the store's
-    /// journaling writes. Every entry the plan wrote is copied or removed and journaled here
-    /// for the road tool's view, frames after this store's last are appended, and the
-    /// alignments, counts, revision and stale chunks are the plan's: the store then equals the
-    /// plan's copy, as if the plan had run on it. O(written keys).
-    pub(crate) fn adopt_plan(&mut self, mut planned: CellStore<SharedMaps>) {
-        // A plan generates and claims; it never clears or invalidates the whole world.
-        debug_assert!(!planned.journal.whole);
-        debug_assert_eq!(planned.held_count, 0, "a plan releases the cells it holds");
-        copy_frames(&planned.frames, &mut self.frames, &mut self.frame_ids);
-        let (journal, log) = (&mut planned.journal, &mut self.journal);
-        copy_entries(
-            &mut journal.blocks,
-            &planned.blocks,
-            &mut self.blocks,
-            Some(&mut log.blocks),
-        );
-        copy_entries(
-            &mut journal.chunks,
-            &planned.chunks,
-            &mut self.chunks,
-            Some(&mut log.chunks),
-        );
-        copy_entries(
-            &mut journal.frontages,
-            &planned.frontages,
-            &mut self.frontages,
-            Some(&mut log.frontages),
-        );
-        copy_entries(
-            &mut journal.sources,
-            &planned.curve_sources,
-            &mut self.curve_sources,
-            Some(&mut log.sources),
-        );
-        self.road_alignments = planned.road_alignments;
-        self.painted_count = planned.painted_count;
-        self.claimed_count = planned.claimed_count;
-        self.revision = planned.revision;
-        self.stale_chunks.append(&mut planned.stale_chunks);
-    }
 }
 
 // Appends `from`'s frames after `to`'s last, with their ids (id = index + 1).
@@ -291,7 +243,6 @@ impl<M: CellMaps> CellStore<M> {
             frame_ids: Default::default(),
             blocks: Default::default(),
             chunks: Default::default(),
-            stale_chunks: Vec::new(),
             frontages: Default::default(),
             curve_sources: Default::default(),
             road_alignments: imbl::HashMap::new(),
@@ -494,39 +445,15 @@ impl<M: CellMaps> CellStore<M> {
         id
     }
 
-    /// Whether `frame` already has a persistent id.
-    pub(super) fn has_frame(&self, frame: GridFrame) -> bool {
-        self.frame_ids.contains_key(&frame)
-    }
-
     /// Resolves a grid without depending on road storage order.
     pub(crate) fn frame(&self, grid: u64) -> Option<GridFrame> {
         let index = usize::try_from(grid.checked_sub(1)?).ok()?;
         self.frames.get(index)
     }
 
-    /// The strip and direct conflict halo whose generated cells a change of `key`'s paint can
-    /// change: generation reads paint up to a retained four-column, six-row strip away (it pins
-    /// that strip's grid) plus the conflict ring of the cells it pins. `None` for a key on no
-    /// registered frame. O(1).
-    pub(crate) fn paint_halo(&self, key: CellKey) -> Option<CellBounds> {
-        let frame = self.frame(key.grid)?;
-        Some(
-            CellBounds::from_points(frame.corners(key.x, key.y))
-                .expanded((CELL_DEPTH + CELL_GROUP_COLUMNS + 2) as f64 * frame.cell_m()),
-        )
-    }
-
     /// Generation and paint edits advance this epoch; stale gestures cannot target new cells.
     pub(crate) fn revision(&self) -> u64 {
         self.revision
-    }
-
-    /// The epoch that advances whenever a cell may newly stand unpainted, unclaimed and in
-    /// generated chunks: a chunk's generation completed or a lot released its claim. While it is
-    /// unchanged, no cell became such a cell. O(1).
-    pub(crate) fn eligibility_epoch(&self) -> u64 {
-        self.eligibility_epoch
     }
 
     /// Constant-time idle/empty-world check used before scheduling asset-driven lot work.
@@ -539,46 +466,9 @@ impl<M: CellMaps> CellStore<M> {
         self.painted_count != 0 || self.claimed_count != 0 || self.held_count != 0
     }
 
-    /// Visits painted storage tiles during an explicit whole-catalog refresh, without sorting cells.
-    pub(crate) fn visit_painted_block_bounds(&self, mut visit: impl FnMut(CellBounds)) {
-        for (&key, block) in self.blocks.iter() {
-            let mut mask = block.valid;
-            let mut painted = false;
-            while mask != 0 {
-                let index = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-                if block.profiles[index] != 0 {
-                    painted = true;
-                    break;
-                }
-            }
-            if painted && let Some(frame) = self.frame(key.grid) {
-                visit(block_bounds(&frame.geometry(), key));
-            }
-        }
-    }
-
     /// Returns current road-facing boundaries; rear cells and orphaned paint have none.
     pub(crate) fn frontages(&self, key: CellKey) -> &[CellRoadFrontage] {
         self.frontages.get(&key).map_or(&[], Vec::as_slice)
-    }
-
-    /// Replaces sorted transient road support and advances the epoch only when it changes.
-    pub(super) fn set_frontages(&mut self, key: CellKey, mut frontages: Vec<CellRoadFrontage>) {
-        frontages.sort_unstable_by_key(|link| {
-            (link.boundary, link.start, link.end, link.edge, link.side)
-        });
-        frontages.dedup();
-        if self.frontages(key) == frontages || self.profile(key).is_none() {
-            return;
-        }
-        if frontages.is_empty() {
-            self.frontages.remove(&key);
-        } else {
-            self.frontages.insert(key, frontages);
-        }
-        self.journal.frontages.push(key);
-        self.bump_revision();
     }
 
     /// Publishes a cell after generation and reservation validation. Existing paint is retained.
@@ -589,13 +479,6 @@ impl<M: CellMaps> CellStore<M> {
             self.mark_cell_chunk_changed(key);
         }
         inserted
-    }
-
-    // [`Self::insert`] without advancing the store's revision, stamping the cell's rendering
-    // chunk or journaling: for a generation's temporary candidate index, which nothing reads
-    // after the generation.
-    pub(super) fn insert_unstamped(&mut self, key: CellKey) -> bool {
-        self.insert_cell::<false>(key)
     }
 
     fn insert_cell<const JOURNAL: bool>(&mut self, key: CellKey) -> bool {
@@ -627,43 +510,6 @@ impl<M: CellMaps> CellStore<M> {
         true
     }
 
-    /// Removes only unreserved cells. Painted/occupied geometry requires lifecycle handling.
-    pub(super) fn remove_unreserved(&mut self, key: CellKey) -> bool {
-        let block_key = key.block();
-        let offset = key.offset();
-        let bit = 1_u64 << offset;
-        let Some(block) = self.blocks.get_mut_if(&block_key, |block| {
-            block.valid & bit != 0 && block.profiles[offset] == 0 && block.lots[offset] == 0
-        }) else {
-            return false;
-        };
-        block.valid &= !bit;
-        // A held cell the generation drops is held no more.
-        if block.held & bit != 0 {
-            block.held &= !bit;
-            block.refresh_reservation(offset);
-            self.held_count -= 1;
-        }
-        let remove_block = block.valid == 0;
-        self.frontages.remove(&key);
-        self.journal.frontages.push(key);
-        self.journal.blocks.push(block_key);
-        if remove_block {
-            self.blocks.remove(&block_key);
-            if let Some(frame) = self.frame(key.grid) {
-                for chunk in chunks_for_bounds(block_bounds(&frame.geometry(), block_key)) {
-                    if let Some(entry) = self.chunks.get_mut(&chunk) {
-                        entry.blocks.retain(|candidate| *candidate != block_key);
-                        self.journal.chunks.push(chunk);
-                    }
-                }
-            }
-        }
-        self.revision = self.revision.wrapping_add(1);
-        self.mark_cell_chunk_changed(key);
-        true
-    }
-
     /// Returns paint only for a currently valid cell; profile zero is available unpainted land.
     pub(crate) fn profile(&self, key: CellKey) -> Option<u16> {
         let block = self.blocks.get(&key.block())?;
@@ -685,68 +531,6 @@ impl<M: CellMaps> CellStore<M> {
         })
     }
 
-    /// Whether a valid cell is painted or claimed: land another frame's candidate cannot take.
-    /// O(1).
-    pub(crate) fn claims_land(&self, key: CellKey) -> bool {
-        self.reserves(key) && !self.held(key)
-    }
-
-    /// Holds `key`, a valid unpainted and unclaimed cell whose paint a road edit erased, for the
-    /// edit's lot plan (`ZONE-29`): generation's frame pinning reads it as reserved, as the paint
-    /// it takes back in place will be (`continuity` and curved sources), while conflicts and
-    /// removal read it as the unpainted cell it is. A dropped cell is held no more. False, with
-    /// nothing written, for any other cell. O(1).
-    pub(crate) fn hold(&mut self, key: CellKey) -> bool {
-        let offset = key.offset();
-        let bit = 1_u64 << offset;
-        let Some(block) = self.blocks.get_mut_if(&key.block(), |block| {
-            block.valid & bit != 0
-                && block.held & bit == 0
-                && block.profiles[offset] == 0
-                && block.lots[offset] == 0
-        }) else {
-            return false;
-        };
-        block.held |= bit;
-        block.refresh_reservation(offset);
-        self.held_count += 1;
-        self.journal.blocks.push(key.block());
-        true
-    }
-
-    /// Whether [`Self::hold`] holds `key`. O(1).
-    pub(crate) fn held(&self, key: CellKey) -> bool {
-        self.blocks
-            .get(&key.block())
-            .is_some_and(|block| block.held & (1_u64 << key.offset()) != 0)
-    }
-
-    /// Ends [`Self::hold`] on `key`; false when it was not held. O(1).
-    pub(crate) fn release_hold(&mut self, key: CellKey) -> bool {
-        let offset = key.offset();
-        let bit = 1_u64 << offset;
-        let Some(block) = self
-            .blocks
-            .get_mut_if(&key.block(), |block| block.held & bit != 0)
-        else {
-            return false;
-        };
-        block.held &= !bit;
-        block.refresh_reservation(offset);
-        self.held_count -= 1;
-        self.journal.blocks.push(key.block());
-        true
-    }
-
-    /// Looks up an existing claim by canonical geometry when a temporary store has other ids.
-    pub(super) fn has_claim_at(&self, frame: GridFrame, x: i32, y: i32) -> bool {
-        self.claimed_count != 0
-            && self
-                .frame_ids
-                .get(&frame)
-                .is_some_and(|&grid| self.lot(CellKey { grid, x, y }).is_some_and(|lot| lot != 0))
-    }
-
     /// Updates an already validated cell and only its owning overlay chunk.
     pub(super) fn set_profile(&mut self, key: CellKey, profile: u16) {
         let offset = key.offset();
@@ -762,25 +546,6 @@ impl<M: CellMaps> CellStore<M> {
         self.journal.blocks.push(key.block());
         self.bump_revision();
         self.mark_cell_chunk_changed(key);
-    }
-
-    /// Paints `keys`, valid cells that are unpainted and unclaimed, with `profile` in one batch,
-    /// on either map kind: a lot plan handing a road stroke's erased paint on to its new cells
-    /// (`ZONE-09`). False, with nothing written, when a key is no such cell or `profile` is zero.
-    /// O(keys).
-    pub(crate) fn paint_free_cells(&mut self, keys: &[CellKey], profile: u16) -> bool {
-        if profile == 0
-            || !keys
-                .iter()
-                .all(|&key| self.profile(key) == Some(0) && self.lot(key) == Some(0))
-        {
-            return false;
-        }
-        for &key in keys {
-            self.set_profile(key, profile);
-        }
-        self.bump_revision();
-        true
     }
 
     /// Invalidates outstanding selections after an authoritative batch of cell mutations.
@@ -816,16 +581,6 @@ impl<M: CellMaps> CellStore<M> {
         self.visit_mask_in_bounds::<false>(bounds, None, |key, _| visit(key));
     }
 
-    /// Uses each block's reservation mask so external placement skips generated empty cells.
-    #[inline]
-    pub(crate) fn visit_reserved_in_bounds(
-        &self,
-        bounds: CellBounds,
-        mut visit: impl FnMut(CellKey),
-    ) {
-        self.visit_mask_in_bounds::<true>(bounds, None, |key, _| visit(key));
-    }
-
     /// Reuses the canonical footprint already computed for the spatial query's exact envelope.
     #[inline]
     pub(crate) fn visit_reserved_footprints_in_bounds(
@@ -834,24 +589,6 @@ impl<M: CellMaps> CellStore<M> {
         visit: impl FnMut(CellKey, [DVec2; 4]),
     ) {
         self.visit_mask_in_bounds::<true>(bounds, None, visit);
-    }
-
-    /// Visits intersecting footprints on other canonical frames, optionally only reservations.
-    /// Skips the excluded frame before deriving block/cell geometry; O(local chunk blocks +
-    /// other-frame candidate cells), with the ordinary query's order and no allocation.
-    pub(super) fn visit_other_frame_footprints_in_bounds(
-        &self,
-        bounds: CellBounds,
-        excluded: GridFrame,
-        reserved_only: bool,
-        visit: impl FnMut(CellKey, [DVec2; 4]),
-    ) {
-        let excluded = self.frame_ids.get(&excluded).copied();
-        if reserved_only {
-            self.visit_mask_in_bounds::<true>(bounds, excluded, visit);
-        } else {
-            self.visit_mask_in_bounds::<false>(bounds, excluded, visit);
-        }
     }
 
     #[inline]

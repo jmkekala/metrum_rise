@@ -15,8 +15,6 @@ use crate::nodes::sim::core::{
     SERVICE_BUILD_COST_PER_LOT_CELL, SimCore, TriedGraphEdit, compile_closure, edge_grade,
     steepened_profile,
 };
-use crate::simulation::zoning::CellPaintUndo;
-use crate::simulation::zoning::cells::CellBounds;
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
 use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M};
@@ -109,16 +107,9 @@ pub(crate) fn polygon_world_bounds(points: &[Vector2]) -> Option<(Vector2, Vecto
     }))
 }
 
-// The cell bounds of a [`polygon_world_bounds`] pair.
-fn vector_pair_bounds((min, max): (Vector2, Vector2)) -> CellBounds {
-    CellBounds::from_points([min, max].map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))))
-}
-
 /// What a road edit's land take wrote, for its undo record (`ZONE-09`, `PARCEL-10`).
 #[derive(Default)]
 pub(crate) struct TakenLand {
-    /// The cell paint it erased, which undo restores.
-    pub(crate) cells: Option<CellPaintUndo>,
     /// The buildings on built parcels it removed, each with its removal's journal, in the order
     /// removed ([`crate::nodes::sim::core::TakenBuildings`]): the edit's undo restores them.
     pub(crate) buildings: Vec<crate::nodes::sim::core::BuildingRemovalUndo>,
@@ -138,9 +129,6 @@ pub(crate) struct RoadAddOutcome {
     /// Wall-clock milliseconds of the undo record, the topology mutation (graph, parcels and
     /// adopted plan) and the cell-lot marks, for the commit breakdown (`ROAD-68-G`).
     pub(crate) stage_ms: RoadAddStageTimes,
-    /// The envelopes the cell-lot marks invalidated: the region the stroke regenerates, whose
-    /// free paint its land take releases (`ZONE-14`).
-    pub(crate) regeneration: Vec<CellBounds>,
 }
 
 /// Wall-clock cost of the stages of one accepted road addition.
@@ -159,7 +147,6 @@ impl RoadAddOutcome {
             finalized_geometry: None,
             stroke_edges: Vec::new(),
             stage_ms: RoadAddStageTimes::default(),
-            regeneration: Vec::new(),
         }
     }
 }
@@ -171,7 +158,6 @@ impl SimCore {
         self.validate_staged_road_render_installing(
             None,
             None,
-            &[],
             false,
             &mut Default::default(),
             true,
@@ -183,12 +169,10 @@ impl SimCore {
     /// field, an extraction area or an explicit building's lot), and every node piece must build;
     /// either refusal rolls the staged edit back with nothing else changed. Then the zoned land
     /// the pieces newly cover is taken (`ZONE-09`, [`RoadLandTake`]): the buildings on its lots
-    /// are demolished, the lots removed and the covered cells' paint erased, none of which can
-    /// refuse; with them the free paint of `regeneration`, the envelopes the stroke's marks
-    /// invalidated, is released to re-lay (`ZONE-14`). No terrain failure rejects the road
-    /// (`TERRAIN-07-E`): an accepted edit stages its
-    /// graded tiles, adopting the preview's `graded` tiles whose inputs equal the committed ones.
-    /// The undo record keeps what the install replaced and the erased paint. True when the edit
+    /// are demolished and the lots removed, none of which can refuse. No terrain failure
+    /// rejects the road (`TERRAIN-07-E`): an accepted edit stages its graded tiles, adopting the
+    /// preview's `graded` tiles whose inputs equal the committed ones. The undo record keeps
+    /// what the install replaced. True when the edit
     /// is accepted. `plotted_judged`: a batch's dry run already gave `delta`'s plotted verdict
     /// (`ROAD-112` round F2), which holds when `delta` is the one installed. `metrics` receives
     /// the sub-stages' times (`surface_roadbed_ms`, `surface_overlap_ms`, `surface_land_ms`,
@@ -198,7 +182,6 @@ impl SimCore {
         &mut self,
         delta: Option<&RoadbedDelta>,
         graded: Option<&crate::nodes::sim::core::GradedPose>,
-        regeneration: &[CellBounds],
         plotted_judged: bool,
         metrics: &mut RoadEditMetrics,
         stage_graded: bool,
@@ -256,10 +239,7 @@ impl SimCore {
         }
         // Nothing below refuses the edit.
         let land_start = Instant::now();
-        let TakenLand {
-            cells: erased_paint,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(regeneration));
+        let TakenLand { buildings: taken } = self.take_land_for_edit(take);
         metrics.surface_land_ms = land_start.elapsed().as_secs_f64() * 1000.0;
         let graded_start = Instant::now();
         let graded = if stage_graded {
@@ -278,7 +258,6 @@ impl SimCore {
         {
             record.roadbed = Some(restore);
             record.graded = graded;
-            record.cells = erased_paint;
         }
         if self.transit_network.road_edit_is_staged() {
             self.keep_taken_buildings(taken);
@@ -289,17 +268,8 @@ impl SimCore {
 
     // Takes the zoned land of an accepted road edit, applied on the graph (`ZONE-09`; the
     // in-place edits, `ZONE-10`; the placements, `ZONE-11`): demolishes the buildings on the
-    // lots it covers, removes those lots and the authored parcels it covers, then releases the
-    // free paint of `regeneration`, the envelopes the edit's marks invalidated, and of the
-    // covered cells' and removed authored parcels' halos, which the take invalidates
-    // (`ZONE-14`, PLAN-RL 2.1; `Some(&[])` those halos only: a crossing toggle, a class change
-    // off the ground; `None` nothing: a placement taking no zoned land): the empty lots there
-    // are removed, and one erase takes the covered cells' paint and the released cells', whose
-    // inverse it returns for the undo record. The edit's lot plan re-lays the released cells as
-    // unpainted ones and hands their paint on to the cells it lays over them. Lot regions around
-    // the removed lots and covered cells are queued for that plan. O(the take's buildings, lots
-    // and cells + reserved cells in the envelopes) plus one parallel agent scan per batch
-    // (`demolish_for_road`). Runs in the shared pool: the in-place edits (cross-section,
+    // lots it covers and removes those lots and the authored parcels it covers. O(the take's
+    // buildings and lots) plus one parallel agent scan per batch (`demolish_for_road`). Runs in the shared pool: the in-place edits (cross-section,
     // pocket, roundabout, class, crossing) call it on Godot's main thread, and the
     // demolition's remaps are parallel (CODE-17); a caller already in the pool runs it inline.
     //
@@ -308,38 +278,21 @@ impl SimCore {
     // (`TakenLand::buildings`; [`Self::keep_taken_buildings`]), their parcels released through
     // the one release path (`vacate_land`) at once, on the blocks of the roads before the edit's
     // store follows it, which the journal keeps (`remove_building_journaled`).
-    pub(super) fn take_land_for_edit(
-        &mut self,
-        take: RoadLandTake,
-        regeneration: Option<&[CellBounds]>,
-    ) -> TakenLand {
-        self.take_land(take, regeneration, true)
+    pub(super) fn take_land_for_edit(&mut self, take: RoadLandTake) -> TakenLand {
+        self.take_land(take, true)
     }
 
     // [`Self::take_land_for_edit`]; without `journals`, a placement's take (which has no undo),
     // the buildings on built parcels go with the batch.
-    fn take_land(
-        &mut self,
-        take: RoadLandTake,
-        regeneration: Option<&[CellBounds]>,
-        journals: bool,
-    ) -> TakenLand {
+    fn take_land(&mut self, take: RoadLandTake, journals: bool) -> TakenLand {
         debug_assert!(take.plotted.is_none());
-        self.last_land_release_ms = 0.0;
-        if take.is_empty()
-            && (regeneration.is_none_or(<[_]>::is_empty) || !self.zoning.cells.has_paint())
-        {
+        if take.is_empty() {
             return TakenLand::default();
         }
-        crate::thread_pools::install(|| self.take_land_for_edit_in_pool(take, regeneration, journals))
+        crate::thread_pools::install(|| self.take_land_for_edit_in_pool(take, journals))
     }
 
-    fn take_land_for_edit_in_pool(
-        &mut self,
-        take: RoadLandTake,
-        regeneration: Option<&[CellBounds]>,
-        journals: bool,
-    ) -> TakenLand {
+    fn take_land_for_edit_in_pool(&mut self, take: RoadLandTake, journals: bool) -> TakenLand {
         let start = Instant::now();
         // The buildings on built parcels, by handle: the batch's swap-removes renumber them.
         let (on_parcels, batch): (Vec<usize>, Vec<usize>) =
@@ -382,14 +335,6 @@ impl SimCore {
         }
         #[cfg(all(test, debug_assertions))]
         crate::nodes::sim::core::pause_parking_audit(audit);
-        // A removed authored parcel's halo is regenerated (`remove_parcels_under_road`), so it
-        // is released with the edit's own envelopes (round RL1's deviation 5: a road edit's
-        // envelopes contain it; a placement's lot or polygon marks need not).
-        let region = regeneration.map(|region| {
-            let mut region = region.to_vec();
-            region.extend(self.zoning.authored_parcel_halos(&take.lots));
-            region
-        });
         let lots_start = Instant::now();
         if !take.lots.is_empty() {
             self.zoning.remove_parcels_under_road(&take.lots);
@@ -397,46 +342,19 @@ impl SimCore {
             // removed lot is refused there (its door changed); ids are never reused.
             self.allocator.dirty = true;
         }
-        let covered = take
-            .cells
-            .iter()
-            .filter(|&&(_, profile)| profile != 0)
-            .map(|&(key, _)| key)
-            .collect::<Vec<_>>();
-        let release_start = Instant::now();
-        let (released, released_lots) = region.map_or_else(Default::default, |region| {
-            self.zoning.release_painted_cells(&region, &covered)
-        });
-        if self.zoning.remove_parcels_under_road(&released_lots) > 0 {
-            self.allocator.dirty = true;
-        }
-        let mut painted = covered.clone();
-        painted.extend(released);
-        painted.sort_unstable();
-        painted.dedup();
-        let erase_start = Instant::now();
-        self.last_land_release_ms = (erase_start - release_start).as_secs_f64() * 1000.0;
-        let erased = (!painted.is_empty())
-            .then(|| self.zoning.erase_cells_under_road(painted, covered))
-            .flatten();
         debug_log!(
             "road",
-            "road_commit_land buildings={} built={} lots={} cells={} released_lots={} painted={} removals_ms={:.3} sites_ms={:.3} lots_ms={:.3} release_ms={:.3} erase_ms={:.3} total_ms={:.3}",
+            "road_commit_land buildings={} built={} lots={} cells={} removals_ms={:.3} sites_ms={:.3} lots_ms={:.3} total_ms={:.3}",
             take.buildings.len(),
             take.built.len(),
             take.lots.len(),
             take.cells.len(),
-            released_lots.len(),
-            erased.as_ref().map_or(0, |undo| undo.erased().len()),
             removals_ms,
             sites_ms,
-            (release_start - lots_start).as_secs_f64() * 1000.0,
-            (erase_start - release_start).as_secs_f64() * 1000.0,
-            erase_start.elapsed().as_secs_f64() * 1000.0,
+            lots_start.elapsed().as_secs_f64() * 1000.0,
             start.elapsed().as_secs_f64() * 1000.0
         );
         TakenLand {
-            cells: erased,
             buildings: journals,
         }
     }
@@ -780,15 +698,10 @@ impl SimCore {
     }
 
     // Marks what a brush that wrote inside `[min_x, min_z, max_x, max_z]` (world metres, the
-    // render patches' border margin included) changes: graded tiles, cell lots, render patches
-    // and their payload generations.
+    // render patches' border margin included) changes: graded tiles, render patches and their
+    // payload generations.
     fn mark_terrain_authoring_payload_bounds(&mut self, [min_x, min_z, max_x, max_z]: [f32; 4]) {
         self.record_graded_base_edit([min_x, min_z, max_x, max_z].map(f64::from));
-        self.zoning
-            .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                min: glam::DVec2::new(f64::from(min_x), f64::from(min_z)),
-                max: glam::DVec2::new(f64::from(max_x), f64::from(max_z)),
-            });
         let patch_keys = self
             .heightmap
             .render_patch_keys_for_world_bounds(min_x, min_z, max_x, max_z);
@@ -912,13 +825,9 @@ impl SimCore {
         {
             self.allocator.work_for_test[3] += 1;
         }
-        // Godot's main thread runs this after its network edits; the lot refresh, attachment
-        // repair and entrance rebuild are parallel: shared pool (CODE-17).
+        // Godot's main thread runs this after its network edits; the attachment repair and
+        // entrance rebuild are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| {
-            // Refresh queued frontage links before copying parcel attachments into live
-            // buildings. The cell refresh defers all publication while a road transaction is
-            // still staged.
-            self.prepare_cell_lots_internal();
             self.allocator
                 .repair_road_attachments_after_topology_edit(&self.region_graph, &mut self.zoning);
             // The buildings on built parcels take the road their rectangle projects onto
@@ -1301,7 +1210,7 @@ impl SimCore {
         let refund =
             self.remove_captured_building_in_place(building_idx, dirty_bounds, field_bounds)?;
         // A removal changes no road and no other building's rectangle (`PARCEL-65`, C3): the
-        // lot plan, and the cache only when it was not current (a removal keeps a current one).
+        // cache only when it was not current (a removal keeps a current one).
         self.repair_entrances_after_edit(&HashSet::new(), &[]);
         Some(refund)
     }
@@ -1436,21 +1345,15 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&affected_edges));
-        // The region the removal regenerates, marked before the take releases its paint
-        // (`ZONE-14`): the removed road's rows lose their frontage.
-        let regeneration = self
-            .zoning
+        // The affected roads' curb frames, which the saved alignment records follow.
+        self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, affected_edges.iter().copied());
         // The zoned land the re-laid ends newly cover (`ZONE-10`), before the removed road's
-        // parcels are captured, so its undo never restores a taken lot onto erased paint, and
-        // while the lanes the evacuation reads are valid.
-        let TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&regeneration));
-        let erased_paint = erased.is_some();
+        // parcels are captured, so its undo never restores a taken lot, and while the lanes the
+        // evacuation reads are valid.
+        let TakenLand { buildings: taken } = self.take_land_for_edit(take);
         let parcels = self.zoning.capture_parcel_removal_undo(edge_idx);
-        self.push_network_undo_delta(checkpoint, (!parcels.is_empty()).then_some(parcels), erased);
+        self.push_network_undo_delta(checkpoint, (!parcels.is_empty()).then_some(parcels));
         self.keep_taken_buildings(taken);
         self.zoning.remove_parcels_attached_to_edge(edge_idx);
         self.transit_network
@@ -1517,9 +1420,6 @@ impl SimCore {
         self.transit_network.flow_fields.mark_all_dirty();
         self.mark_local_network_render_dirty();
         self.terrain_dirty = true;
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 
@@ -1858,25 +1758,12 @@ impl SimCore {
         let changed = self
             .road_edit_site()
             .apply_edge_class(edge_idx, class, &beyond);
-        let regeneration = self
-            .zoning
+        self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, [edge_idx]);
-        // A deck brought down to the ground takes the zoned land it now covers (`ZONE-10`) and
-        // releases the paint of the region it regenerates (`ZONE-14`). A road lifted off the
-        // ground keeps its paint pinned, so the lots come back with the ground class (decision
-        // D-class, round RL1).
-        let regeneration = if class == crate::simulation::network::types::EdgeClass::Standard {
-            regeneration
-        } else {
-            Vec::new()
-        };
-        let TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&regeneration));
-        let erased_paint = erased.is_some();
+        // A deck brought down to the ground takes the zoned land it now covers (`ZONE-10`).
+        let TakenLand { buildings: taken } = self.take_land_for_edit(take);
         // The checkpoint holds the whole records the change touches: its undo record (R3-k).
-        self.push_network_undo_delta(checkpoint, None, erased);
+        self.push_network_undo_delta(checkpoint, None);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &affected_nodes);
@@ -1904,9 +1791,6 @@ impl SimCore {
         self.repair_entrances_after_edit(&edges, &[]);
         // Deferred like a commit's (D7, `ROAD-68-G`); it supersedes a pending one.
         self.schedule_cch_rebuild_of_live_graph();
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 
@@ -2287,7 +2171,7 @@ impl SimCore {
             .unwrap_or(&self.transit_network.bulk_dirty_edges);
         // An adopted plan names the dirty edges whose geometry changed (`ROAD-68-G`); the
         // others' cells change only near those, so they queue no lot regions of their own.
-        let regeneration = match finalized_geometry
+        match finalized_geometry
             .as_ref()
             .and_then(|geometry| geometry.changed_edges.as_ref())
         {
@@ -2324,7 +2208,6 @@ impl SimCore {
                 topology_ms: dt_topo_us as f64 / 1000.0,
                 zoning_ms,
             },
-            regeneration,
         }
     }
 
@@ -2429,11 +2312,9 @@ impl SimCore {
 
     // Places an explicit building (`ZONE-11`): every check first, the land under its lot among
     // them (plotted land refuses); then the zoned land under the lot is taken, demolishing the
-    // growable buildings on it, removing their lots and erasing the covered cells' paint with the
-    // free paint of the land that erase regenerates, the covered cells' halos (`ZONE-14`,
-    // D-placements (a)), and the site is placed. Nothing after the take refuses. A placement has
-    // no undo record (decision D-undo), so the erase is final. O(the placement's checks + the
-    // take).
+    // growable buildings on it and removing their lots, and the site is placed. Nothing after
+    // the take refuses. A placement has no undo record (decision D-undo). O(the placement's
+    // checks + the take).
     fn place_explicit_building(
         &mut self,
         kind: ExplicitPlacementKind,
@@ -2468,11 +2349,9 @@ impl SimCore {
                 Ok(buildings)
             },
         )?;
-        // Nothing below refuses the placement. The lot's own mark is its site's publication,
-        // after the take: its envelope (the lot and 7 cells) lies within the covered cells'
-        // 12-cell halos for any lot up to 5 cells across, so the halos are its region.
+        // Nothing below refuses the placement.
         if let Some((take, lot)) = taken {
-            self.take_land_for_placement(take, &[]);
+            self.take_land_for_placement(take);
             debug_assert!(
                 explicit_lot_take(&CoreLand::of(self), &lot).is_ok_and(|take| take.is_empty()),
                 "the land under the lot was taken"
@@ -2483,37 +2362,13 @@ impl SimCore {
             .place_explicit_site(prepared, &catalog, &tuning))
     }
 
-    // Marks the cell lots of a work area's `footprints` (its old and new polygon bounds) and
-    // returns the envelopes the marks invalidated: the region the area regenerates, marked
-    // before its take as the road edits mark theirs (`ZONE-14`). O(footprints).
-    fn mark_placement_footprints(
-        &mut self,
-        footprints: impl IntoIterator<Item = CellBounds>,
-    ) -> Vec<CellBounds> {
-        footprints
-            .into_iter()
-            .map(|bounds| self.zoning.mark_cell_lots_dirty(bounds))
-            .collect()
+    // A placement's take (`ZONE-11`): the buildings on the lots it covers are demolished and
+    // the lots removed.
+    fn take_land_for_placement(&mut self, take: RoadLandTake) {
+        self.take_land(take, false);
     }
 
-    // A placement's take (`ZONE-11`) with the release of decision D-placements (a) (`ZONE-14`):
-    // the free paint of `region`, the envelopes its marks invalidated, and of the covered cells'
-    // and authored parcels' halos goes with the covered paint, so the lot plan re-lays that land
-    // around the lot or polygon. A placement that takes no zoned land releases nothing: over
-    // unpainted land it erases nothing. Returns the erase, `None` when no paint was erased.
-    fn take_land_for_placement(
-        &mut self,
-        take: RoadLandTake,
-        region: &[CellBounds],
-    ) -> Option<CellPaintUndo> {
-        let release = (!take.is_empty()).then_some(region);
-        self.take_land(take, release, false).cells
-    }
-
-    // An explicit building's tail: its cost, the lot plan (the entrance rebuild's first step,
-    // which re-lays the land the take released around the site and hands its paint on,
-    // `ZONE-14`: no new cell inherits under the lot, which the site blocks), entrances and site
-    // publication. `cache_was_current`: the entrance cache covered every building before the
+    // An explicit building's tail: its cost, entrances and site publication. `cache_was_current`: the entrance cache covered every building before the
     // placement, which then appends the new building's entrance (`PARCEL-65`, C8).
     fn finish_explicit_placement(&mut self, building_idx: usize, cache_was_current: bool) {
         if !self.benchmark_mode
@@ -2535,32 +2390,21 @@ impl SimCore {
     }
 
     // Takes the zoned land a field or an extraction area of `owner` covers (`ZONE-11`), `take`
-    // computed on the land as it is, with the free paint of `region`, the envelopes the marks
-    // of its old and new polygons invalidated (`ZONE-14`): the take's buildings are demolished,
-    // which may swap-remove `owner` to a lower index. Returns the owner's index after the take
-    // and whether paint was erased (the edit then plans its lots: decision D-lot-plan). The
-    // erase has no undo record (decision D-undo).
-    fn take_land_for_work_area(
-        &mut self,
-        take: RoadLandTake,
-        owner: usize,
-        region: &[CellBounds],
-    ) -> (usize, bool) {
+    // computed on the land as it is: the take's buildings are demolished, which may swap-remove
+    // `owner` to a lower index. Returns the owner's index after the take.
+    fn take_land_for_work_area(&mut self, take: RoadLandTake, owner: usize) -> usize {
         let handle = self.allocator.building_handles.handle(owner);
-        let erased = self.take_land_for_placement(take, region).is_some();
-        let owner = self
-            .allocator
+        self.take_land_for_placement(take);
+        self.allocator
             .building_handles
             .resolve(handle)
-            .expect("a work area's owner is plotted, never taken");
-        (owner, erased)
+            .expect("a work area's owner is plotted, never taken")
     }
 
     /// Commits or replaces a resource-extraction polygon for one placed industry building
     /// (`ZONE-11`): validated with the land under it (plotted land refuses), then the zoned land
     /// it covers is taken, demolishing the growable buildings there, and the area written;
-    /// nothing after the take refuses. The land of the old and new polygons is replanned, as the
-    /// area blocks cells (decision D-extraction-blocks).
+    /// nothing after the take refuses.
     pub(crate) fn commit_extractor_polygon_internal(
         &mut self,
         building_idx: usize,
@@ -2584,21 +2428,12 @@ impl SimCore {
                 Ok(buildings)
             },
         )?;
-        // Nothing below refuses the area. The land of the old and new polygons is replanned, as
-        // the area blocks cells; marked before the take, whose release follows the marks.
-        let previous = self
+        // Nothing below refuses the area.
+        let previous_area = self
             .resource_extraction
             .site_for_building(building_idx)
-            .map(|site| (site.area_m2, polygon_world_bounds(&site.polygon_world)));
-        let committed = polygon_world_bounds(&polygon_world);
-        let region = self.mark_placement_footprints(
-            [previous.and_then(|(_, bounds)| bounds), committed]
-                .into_iter()
-                .flatten()
-                .map(vector_pair_bounds),
-        );
-        let (building_idx, erased) =
-            self.take_land_for_work_area(taken.unwrap_or_default(), building_idx, &region);
+            .map_or(0.0, |site| site.area_m2);
+        let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
         self.debug_assert_work_area_land_taken(&polygon_world, building_idx, false);
         let summary = self
             .resource_extraction
@@ -2611,11 +2446,7 @@ impl SimCore {
                 |_| Ok(Vec::new()),
             )
             .expect("an area validated before its land was taken commits");
-        let previous_area = previous.map_or(0.0, |(area, _)| area);
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
-        if erased {
-            self.plan_lots_after_erase();
-        }
         Ok(summary)
     }
 
@@ -2840,21 +2671,13 @@ impl SimCore {
             .site_for_building(building_idx)
             .map_or(0.0, |site| site.area_m2);
         // Captured before the commit: a resize has to give back the ground the old polygon
-        // covered as well as take the ground the new one covers. Marked before the take, whose
-        // release follows the marks.
+        // covered as well as take the ground the new one covers.
         let previous = self
             .agriculture
             .site_for_building(building_idx)
             .and_then(|site| polygon_world_bounds(&site.polygon_world));
         let committed = polygon_world_bounds(&polygon_world);
-        let region = self.mark_placement_footprints(
-            [previous, committed]
-                .into_iter()
-                .flatten()
-                .map(vector_pair_bounds),
-        );
-        let (building_idx, erased) =
-            self.take_land_for_work_area(taken.unwrap_or_default(), building_idx, &region);
+        let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
         self.debug_assert_work_area_land_taken(&polygon_world, building_idx, true);
         let summary = self
             .agriculture
@@ -2870,9 +2693,6 @@ impl SimCore {
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
         for bounds in [previous, committed].into_iter().flatten() {
             self.invalidate_vegetation_over(bounds);
-        }
-        if erased {
-            self.plan_lots_after_erase();
         }
         Ok(summary)
     }
@@ -2928,16 +2748,6 @@ impl SimCore {
             self.treasury.refund_build_cost(refund);
         }
         true
-    }
-
-    // The end of an in-place edit whose take erased paint (`ZONE-10`, decision D-lot-plan): the
-    // edit plans its lots at once (the in-commit plan, whose products equal the deferred
-    // plan's; its site queries compile the edit's pieces first, which block the cells under
-    // them), so the new cells along the road inherit the paint into this edit's undo record
-    // before another edit erases any. An edit that erased nothing leaves its regions to the lot
-    // queue. O(closure pieces + the queued regions' plan).
-    pub(super) fn plan_lots_after_erase(&mut self) {
-        self.prepare_cell_lots_internal();
     }
 
     // Undo restores a graph that compiled when it was published, so its closure compiles again
@@ -3191,13 +3001,9 @@ impl SimCore {
             .road_edit_site()
             .apply_crosswalk_toggle(node, edge_id, enabled);
         // The zoned land the moved mouths newly cover (`ZONE-10`), before the lanes rebuild. A
-        // toggle moves no frontage and marks nothing: it releases only around covered cells.
-        let TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&[]));
-        let erased_paint = erased.is_some();
-        self.push_network_undo_delta(checkpoint, None, erased);
+        // toggle moves no frontage and marks nothing.
+        let TakenLand { buildings: taken } = self.take_land_for_edit(take);
+        self.push_network_undo_delta(checkpoint, None);
         self.keep_taken_buildings(taken);
         let nodes = HashSet::from([node]);
         self.transit_network
@@ -3216,9 +3022,6 @@ impl SimCore {
         // A new render generation, so the renderer fetches the node's chunks once their pieces
         // publish ([`Self::finalize_network_render_products`]).
         self.mark_local_network_render_dirty();
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 
@@ -3512,7 +3315,7 @@ impl SimCore {
         let checkpoint = self
             .region_graph
             .capture_undo_for_local_topology(edges.clone(), HashSet::from([node]));
-        self.push_network_undo_delta(checkpoint, None, None);
+        self.push_network_undo_delta(checkpoint, None);
         self.region_graph.set_node_type(node, NodeType::Border);
         debug_log!(
             "economy",

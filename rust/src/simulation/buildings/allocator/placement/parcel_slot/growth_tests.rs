@@ -346,22 +346,7 @@ fn the_zoning_lookups_give_free_lands_answer() {
     };
     assert!(queue(&mut core, true));
     assert!(!queue(&mut core, false));
-    // 10: without the book the seeded spawn is refused as a retired lot's
-    let tuning = core.demand.runtime_tuning().clone();
-    let refused = core.allocator.execute_demand_spawn_action(
-        &house,
-        &mut core.zoning,
-        &core.region_graph,
-        &core.transit_network.roadbed,
-        &core.heightmap,
-        &catalog,
-        &tuning,
-    );
-    assert_eq!(
-        refused,
-        Err(DemandSpawnPlacementRejection::ParcelUnavailable)
-    );
-    // 10 with the book: placed; then 11 and 12 find the land gone
+    // 10: placed; then 11 and 12 find the land gone
     let index = execute(&mut core, &house).unwrap();
     assert!(!free_land_available(
         house.parcel_id,

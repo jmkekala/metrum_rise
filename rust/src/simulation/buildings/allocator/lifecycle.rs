@@ -1865,41 +1865,6 @@ impl BuildingAllocator {
         }
     }
 
-    /// Updates only occupants of locally reattached cell lots; their transforms stay unchanged.
-    pub(crate) fn sync_cell_lot_attachments(
-        &mut self,
-        parcels: &[crate::simulation::zoning::ParcelId],
-        graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
-    ) -> usize {
-        let mut repaired = 0;
-        // Publish the parallel zoning proposals in order through indexed owner lookups.
-        // The mutable building/parcel stores are shared; only the changed local ids are visited.
-        for &id in parcels {
-            let Some(index) = zoning
-                .parcels
-                .get(id)
-                .and_then(|parcel| parcel.cell_lot().and(parcel.occupied_building()))
-            else {
-                continue;
-            };
-            if self
-                .buildings
-                .get(index)
-                .is_some_and(|building| building.parcel_id == LandId::from(id))
-                && self.align_building_attachment_to_parcel(index, graph, zoning)
-            {
-                repaired += 1;
-            }
-        }
-        if repaired > 0 {
-            self.dirty = true;
-            self.entrances_dirty = true;
-            self.bump_building_ref_revision();
-        }
-        repaired
-    }
-
     fn align_building_attachment_to_parcel(
         &mut self,
         building_idx: usize,

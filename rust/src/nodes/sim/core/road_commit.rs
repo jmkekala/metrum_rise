@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::frame::record_crash_phase_for_core;
-use super::lot_adoption::CommitCellLotInputs;
 use super::road_edit_plan::RoadEditPlan;
 use super::road_preview::{RoadPreview, RoadPreviewFingerprint, RoadPreviewRequest};
 use super::road_rejection::{RejectedBy, RoadAttempt, RoadRejection};
@@ -22,7 +21,6 @@ use crate::simulation::core::pure_job::JobStart;
 use crate::simulation::network::road_edit::{FinalizedRoadGeometry, RoadProfile};
 use crate::simulation::network::road_types::RoadTypePockets;
 use crate::simulation::network::roadbed::RoadbedDelta;
-use crate::simulation::zoning::cells::CellBounds;
 use godot::prelude::Vector3;
 
 /// One player road stroke as submitted by the road tool.
@@ -134,8 +132,7 @@ impl SimCore {
         road_total: Instant,
         edit_metrics: RoadEditMetrics,
     ) -> RoadCommitOutcome {
-        // The previous commit's lots first, outside the pool (`ROAD-68-G` part 7): this edit
-        // reads and marks them.
+        // The parcel book first, outside the pool (`PARCEL-06` round W1): this edit reads it.
         self.adopt_pending_cell_lots();
         // The commit's rebuilds are parallel: shared pool (CODE-17).
         record_crash_phase_for_core(self, "add road shared pool wait");
@@ -169,13 +166,11 @@ impl SimCore {
             request,
             StrokePlan::Preview(preview),
             pockets,
-            true,
             road_total,
             edit_metrics,
         );
         let tail = self.commit_tail(
             stroke.committed,
-            stroke.deferred_lots.take(),
             stroke.kept_tiles.take().into_iter().collect(),
             &mut stroke.metrics,
         );
@@ -184,16 +179,12 @@ impl SimCore {
 
     // The per-stroke core of a commit (`ROAD-112` round F, plan 6.1): plan (or the preview's or
     // the batch's), add, finalize geometry, install pieces, take land, local lanes and agents,
-    // entrances, and the charge. With `defer_lots` the lot regions the edit queued are left for
-    // the tail's deferred plan; otherwise they are planned here, with the entrances that follow
-    // them, which a deferred plan's adoption equals bitwise (`ROAD-68-G` part 7). A refused
-    // stroke leaves the network unchanged. `O(the stroke's local work)`.
+    // entrances, and the charge. A refused stroke leaves the network unchanged. `O(the stroke's local work)`.
     pub(super) fn commit_stroke_core(
         &mut self,
         request: RoadCommitRequest,
         plan: StrokePlan,
         pockets: RoadTypePockets,
-        defer_lots: bool,
         road_total: Instant,
         mut edit_metrics: RoadEditMetrics,
     ) -> StrokeCore {
@@ -287,8 +278,6 @@ impl SimCore {
         edit_metrics.zoning_ms = road_add.stage_ms.zoning_ms;
         let finalize_start = Instant::now();
         let mut surface_ms = 0.0;
-        // The lot regions the edit queued and its dirty edges, planned after the publication.
-        let mut deferred_lots = None;
         let mut pocket_refusals = Vec::new();
         if road_add.committed {
             self.transit_network.bulk_load = false;
@@ -326,7 +315,6 @@ impl SimCore {
             road_add.committed = self.validate_staged_road_render_installing(
                 delta,
                 graded,
-                &road_add.regeneration,
                 plotted_judged,
                 &mut edit_metrics,
                 roadbed_before.is_none(),
@@ -384,8 +372,8 @@ impl SimCore {
                     &self.region_graph,
                 );
                 // The rebuilt lanes stand on the roadbed the commit installed before the
-                // entrances sample their kerbs on them, here or at the lot plan's adoption
-                // (`PARK-16`); the tail's mesh precompute then finds them lifted.
+                // entrances sample their kerbs on them (`PARK-16`); the tail's mesh precompute
+                // then finds them lifted.
                 self.transit_network
                     .sync_new_lane_heights(&self.region_graph);
                 // A border the commit cut off or merged settles its freight (`SAVE-06`).
@@ -394,26 +382,11 @@ impl SimCore {
                 edit_metrics.lanes_and_reattach_ms = dt_lanes_us as f64 / 1000.0;
                 let buildings_start = Instant::now();
                 record_crash_phase_for_core(self, "add road entrance rebuild");
-                // Lots the edit queued are planned off the commit and adopted, with the
-                // entrances that follow them, at the next frame (question 33 (c)); a batch's
-                // earlier strokes plan theirs here, before the next stroke reads them.
-                let regions = if defer_lots {
-                    self.take_commit_cell_lot_regions()
-                } else {
-                    Vec::new()
-                };
-                if regions.is_empty() {
-                    self.rebuild_building_entrances_for_commit(&dirty);
-                } else {
-                    deferred_lots = Some((regions, dirty));
-                }
+                self.rebuild_building_entrances_for_commit(&dirty);
                 edit_metrics.buildings_ms = buildings_start.elapsed().as_secs_f64() * 1000.0;
 
                 // The routing hierarchy is rebuilt off the commit once the road-tool snapshot
                 // exists, from its graph copy (D7, below).
-
-                // Cell-lot preparation consumes queued painted neighborhoods at
-                // the next hourly demand pass; road placement does not scan cells.
 
                 let total_us = road_total.elapsed().as_micros();
                 let msg = format!(
@@ -448,7 +421,6 @@ impl SimCore {
         StrokeCore {
             committed: road_add.committed,
             pocket_refusals,
-            deferred_lots,
             kept_tiles,
             metrics: edit_metrics,
         }
@@ -456,12 +428,10 @@ impl SimCore {
 
     // The once-per-command tail (`ROAD-112` round F, plan 6.1): mesh precompute, the road tool
     // view's publication with the commit's one `O(city)` graph copy, the routing rebuild's
-    // schedule, the deferred lot plan's spawn and the kept graded tiles' jobs. A batch pays it
-    // once for all its strokes.
+    // schedule and the kept graded tiles' jobs. A batch pays it once for all its strokes.
     pub(super) fn commit_tail(
         &mut self,
         committed: bool,
-        deferred_lots: Option<(Vec<CellBounds>, HashSet<usize>)>,
         kept_tiles: Vec<JobStart>,
         edit_metrics: &mut RoadEditMetrics,
     ) -> CommitTail {
@@ -483,10 +453,8 @@ impl SimCore {
         };
         let snapshot_ms = snapshot_start.elapsed().as_secs_f64() * 1000.0;
         // The background jobs start after the commit's last stage (`ROAD-68-G` part 7), so they
-        // take none of its workers' cores. The routing rebuild starts when the lot plan ends
-        // (part 8), so it does not share the background pool with the plan, which the next
-        // frame adopts; the rebuild's adoption frame comes later. The undo records' kept
-        // terrain tiles (`TERRAIN-07-E`) are queued last (part 10).
+        // take none of its workers' cores; the routing rebuild's adoption frame comes later. The
+        // undo records' kept terrain tiles (`TERRAIN-07-E`) are queued last (part 10).
         if let Some(graph) = routing_graph {
             record_crash_phase_for_core(self, "add road cch rebuild scheduled");
             let routing_start = Instant::now();
@@ -494,22 +462,7 @@ impl SimCore {
                 .transit_network
                 .schedule_cch_rebuild_unstarted(Arc::clone(&graph));
             edit_metrics.routing_ms = routing_start.elapsed().as_secs_f64() * 1000.0;
-            match deferred_lots {
-                Some((regions, dirty)) => {
-                    record_crash_phase_for_core(self, "add road cell lots deferred");
-                    let lots_start = Instant::now();
-                    let view = road_snapshot
-                        .as_ref()
-                        .map(|publication| (&publication.view.roadbed, &publication.view.cells));
-                    let inputs = CommitCellLotInputs {
-                        graph: &graph,
-                        view,
-                    };
-                    self.spawn_commit_cell_lots(regions, dirty, inputs, routing);
-                    edit_metrics.lots_spawn_ms = lots_start.elapsed().as_secs_f64() * 1000.0;
-                }
-                None => routing.start(),
-            }
+            routing.start();
             // The parcel book's job on the same view (`PARCEL-06` round W1): its block store
             // follows the edit off the commit, and the next adoption takes it back.
             if let Some(publication) = &road_snapshot {
@@ -619,8 +572,6 @@ pub(super) struct StrokeCore {
     pub(super) committed: bool,
     /// Refused optional pockets of an accepted stroke.
     pub(super) pocket_refusals: Vec<StrokePocketRefusal>,
-    /// The lot regions the stroke queued and its dirty edges, for the tail's deferred plan.
-    pub(super) deferred_lots: Option<(Vec<CellBounds>, HashSet<usize>)>,
     /// The undo record's kept graded tiles' job, which the tail starts.
     pub(super) kept_tiles: Option<JobStart>,
     /// The stroke's stage times.
@@ -699,8 +650,6 @@ impl SimCore {
         if targets.is_empty() {
             return Vec::new();
         }
-        // Finish the plain stroke's paint inheritance before a pocket opens another erase.
-        self.plan_lots_after_erase();
         // The stroke's record, on top: its commit pushed it (benchmark mode dropped it on
         // acceptance). Each pocket's record is taken off as made, so no pocket's push can retire
         // an older undo group, and all fold into the stroke's below.
@@ -756,14 +705,13 @@ impl SimCore {
         refused
     }
 
-    // `rebuild_building_entrances_internal` for a commit that queued no lot region
-    // (`ROAD-68-G`): the same lot refresh and attachment repair, but only the entrances whose
-    // inputs the edit may have changed are derived again (`repair_commit_entrances`).
+    // `rebuild_building_entrances_internal` for a commit (`ROAD-68-G`): the same attachment
+    // repair, but only the entrances whose inputs the edit may have changed are derived again
+    // (`repair_commit_entrances`).
     fn rebuild_building_entrances_for_commit(&mut self, dirty: &HashSet<usize>) {
         crate::thread_pools::install(|| {
             let cache_current = self.entrance_cache_current();
-            let lots = self.prepare_cell_lots_internal();
-            self.repair_commit_entrances(dirty, cache_current, &lots, &[]);
+            self.repair_commit_entrances(dirty, cache_current, &[]);
         });
     }
 }

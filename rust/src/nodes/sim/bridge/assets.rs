@@ -145,7 +145,6 @@ impl SimCore {
         }
         self.allocator
             .refresh_building_sites_after_asset_reload(self.zoning.config.zone_cell_m);
-        self.zoning.invalidate_cell_lot_assets();
         self.rebuild_building_entrances_internal();
         self.publish_reloaded_building_site_changes();
         self.stocked_zone_profiles = self

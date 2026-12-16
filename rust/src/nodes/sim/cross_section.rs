@@ -121,19 +121,14 @@ impl SimCore {
             .into_iter()
             .chain(changed.iter().copied())
             .collect();
-        // The frontage moves with the width: the edited road's lots and its neighbours' mouths,
-        // the region whose paint the take releases (`ZONE-14`).
-        let regeneration = self
-            .zoning
+        // The frontage moves with the width: the edited road's curb frames and its neighbours'.
+        self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the wider pieces cover, before the lanes rebuild (its buildings' agents leave
         // by the lanes they hold) and before the zoning-off parcels are captured, so that undo
-        // never restores a lot the take removed onto its erased paint (`ZONE-10`).
-        let crate::nodes::sim::editing::TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&regeneration));
-        let erased_paint = erased.is_some();
+        // never restores a lot the take removed (`ZONE-10`).
+        let crate::nodes::sim::editing::TakenLand { buildings: taken } =
+            self.take_land_for_edit(take);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &nodes);
         self.transit_network
@@ -160,7 +155,7 @@ impl SimCore {
             self.zoning.remove_parcels_attached_to_edge_on_sides(edge, lost);
             self.allocator.dirty = true;
         }
-        self.push_network_undo_delta(checkpoint, parcels, erased);
+        self.push_network_undo_delta(checkpoint, parcels);
         self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost_delta > 0.0 {
@@ -169,9 +164,6 @@ impl SimCore {
         // Deferred like a commit's (D7, `ROAD-68-G`).
         self.schedule_cch_rebuild_of_live_graph();
         self.mark_local_network_render_dirty();
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 

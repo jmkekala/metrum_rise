@@ -836,7 +836,6 @@ impl SimCore {
             water: None,
             trans_graph: Some(checkpoint),
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: (!previous.is_empty()).then_some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::ParcelGeometries(previous),
@@ -931,7 +930,6 @@ impl SimCore {
             water: None,
             trans_graph: None,
             zoning: None,
-            cells: None,
             alignments: None,
             runtime: Some(
                 crate::nodes::sim::core::SimulationRuntimeSnapshot::BuildingSupports(supports),
@@ -1012,9 +1010,7 @@ impl SimCore {
         // The editor re-grades the whole RegionGraph with sync_to_terrain. Gameplay keeps the
         // source under road beds unless "Roads follow" moved the roads locally at release, and
         // that move placed their doors itself (`place_doors_on_lifted_lanes`). Entrances read
-        // no terrain, so the stroke rebuilds none: only the cell lots it marked dirty refresh,
-        // O(the stroke's lot regions), independent of the city (`TERRAIN-67`).
-        self.prepare_cell_lots_internal();
+        // no terrain, so the stroke rebuilds none (`TERRAIN-67`).
         // The authored water follows the changed ground in place (`TERRAIN-37`/`38`).
         self.refresh_authored_water_after_terrain_change();
     }

@@ -2,16 +2,14 @@
 
 //! Atomic cell claims shared with the existing parcel allocator and redevelopment lifecycle.
 
-mod derivation;
 mod dirty;
 mod plot;
-pub(crate) use derivation::{CellLotGeneration, CellLotPlanner, PlannedCellLots};
 pub(super) use dirty::CellLotQueue;
 
 use super::ZoningSystem;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitType;
-use crate::simulation::zoning::cells::{CellBounds, CellLot, overlaps_road_corridors};
+use crate::simulation::zoning::cells::{CellLot, overlaps_road_corridors};
 use crate::simulation::zoning::{ParcelId, ParcelPlacementError, ZoningParcel, parcels};
 
 /// Local lot state needed to undo demolition without losing erased coverage or its generation.
@@ -73,8 +71,7 @@ impl ZoningSystem {
     }
 
     /// Restores the parcel/coverage before the building lifecycle restores its occupant index.
-    /// The empty lots cut from a released lot's cells are removed first, and their regions
-    /// queued, so their other cells are cut again beside the restored lot (`ZONE-22`).
+    /// The empty lots cut from a released lot's cells are removed first (`ZONE-22`).
     pub(crate) fn restore_cell_lot_removal_undo(&mut self, undo: CellLotRemovalUndo) {
         debug_assert!(self.can_restore_cell_lot_removal_undo(&undo));
         let mut before = undo.parcel;
@@ -82,25 +79,12 @@ impl ZoningSystem {
             parcel.set_build_generation(before.build_generation());
         } else if let Some(lot) = before.cell_lot() {
             let cut = self.lots_cut_from(lot).unwrap_or_default();
-            let regions: Vec<_> = cut
-                .iter()
-                .filter_map(|&id| {
-                    let cut = self.parcels.get(ParcelId::from_raw(id))?.cell_lot()?;
-                    let frame = self.cells.frame(cut.origin().grid)?;
-                    Some(CellBounds::from_points(cut.corners(frame)))
-                })
-                .collect();
             self.remove_parcels_under_road(&cut);
             before.set_occupied_building(None);
             let restored = self.cells.restore_lot(lot, before.id().raw());
             debug_assert!(restored);
             let restored = self.parcels.restore_local(before);
             debug_assert!(restored);
-            // Their cells keep their paint: only their lots derive again (see
-            // `release_empty_cell_lot`).
-            for bounds in regions {
-                self.mark_cell_lots_for_derivation(bounds);
-            }
         }
         self.bump_overlay_revision();
     }
@@ -189,8 +173,8 @@ impl ZoningSystem {
         Ok(())
     }
 
-    /// Releases incompatible paint and queues road revalidation after the occupant is cleared;
-    /// with `release`, a lot whose paint is intact is released too (`ZONE-22`).
+    /// Releases a lot whose paint is gone after the occupant is cleared; with `release`, a lot
+    /// whose paint is intact is released too (`ZONE-22`).
     pub(super) fn release_empty_cell_lot(&mut self, id: ParcelId, release: bool) {
         let Some(parcel) = self.parcels.get(id) else {
             return;
@@ -203,22 +187,6 @@ impl ZoningSystem {
         }
         let painted = self.cells.lot_profile(lot).is_some();
         let released = (release || !painted) && self.cells.release_lot(lot, id.raw());
-        // A road may have disappeared while the occupied coverage was pinned. Even intact
-        // paint needs a local frontage refresh once the building releases its footprint.
-        if let Some(frame) = self.cells.frame(lot.origin().grid) {
-            let bounds = CellBounds::from_points(lot.corners(frame));
-            if released && !painted {
-                // Claims on unpainted cells are an input of cell generation: their halo
-                // regenerates.
-                self.mark_cell_lots_dirty(bounds);
-            } else {
-                // Paint pins a cell as its claim does, so a kept lot, or one released with its
-                // paint (`ZONE-22`), changes no input of cell generation but a claimed cell's
-                // link to a no-build road, which no free lot may use: only its lots derive
-                // again.
-                self.mark_cell_lots_for_derivation(bounds);
-            }
-        }
         if released {
             self.parcels.remove_local(id);
             self.bump_overlay_revision();

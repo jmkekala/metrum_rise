@@ -188,18 +188,13 @@ impl SimCore {
             .chain(applied.ring.iter().copied())
             .chain(applied.arms.iter().copied())
             .collect();
-        // The frontage moves with the cut: the arms' lots and their neighbours' mouths, the
-        // region whose paint the take releases (`ZONE-14`).
-        let regeneration = self
-            .zoning
+        // The frontage moves with the cut: the arms' curb frames and their neighbours'.
+        self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land under the ring and its island, before the trimmed arms' dependents move (no
         // building is left on the land a cut drops) and before the lanes rebuild (`ZONE-10`).
-        let crate::nodes::sim::editing::TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&regeneration));
-        let erased_paint = erased.is_some();
+        let crate::nodes::sim::editing::TakenLand { buildings: taken } =
+            self.take_land_for_edit(take);
         let dependents = self.migrate_trimmed_arms(&trims);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &nodes);
@@ -217,7 +212,7 @@ impl SimCore {
         });
         // A ring built on a border retires its node: the border's freight settles (`SAVE-06`).
         self.settle_freight_of_unreachable_borders();
-        self.push_pocket_undo(checkpoint, dependents, erased);
+        self.push_pocket_undo(checkpoint, dependents);
         self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost > 0.0 {
@@ -228,9 +223,6 @@ impl SimCore {
         self.transit_network.flow_fields.mark_all_dirty();
         self.mark_local_network_render_dirty();
         self.terrain_dirty = true;
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 
@@ -315,17 +307,12 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&edges));
-        let regeneration = self
-            .zoning
+        self.zoning
             .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
-        // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild,
-        // and the paint of the region the removal regenerates (`ZONE-14`).
-        let crate::nodes::sim::editing::TakenLand {
-            cells: erased,
-            buildings: taken,
-        } = self.take_land_for_edit(take, Some(&regeneration));
-        let erased_paint = erased.is_some();
-        self.push_network_undo_delta(checkpoint, None, erased);
+        // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild.
+        let crate::nodes::sim::editing::TakenLand { buildings: taken } =
+            self.take_land_for_edit(take);
+        self.push_network_undo_delta(checkpoint, None);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
@@ -363,9 +350,6 @@ impl SimCore {
         self.transit_network.flow_fields.mark_all_dirty();
         self.mark_local_network_render_dirty();
         self.terrain_dirty = true;
-        if erased_paint {
-            self.plan_lots_after_erase();
-        }
         true
     }
 

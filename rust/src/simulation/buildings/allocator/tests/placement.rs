@@ -365,60 +365,20 @@ fn zoning_reserves_full_explicit_lot_across_chunk_boundaries() {
                         [[x, 40.0], [x + 10.0, 40.0], [x + 10.0, 50.0], [x, 50.0]].into_iter(),
                     );
                 assert_eq!(
-                    allocator.cell_footprint_overlaps_explicit_site(&footprint, config.zone_cell_m),
+                    allocator
+                        .first_explicit_site_lot(
+                            footprint.min,
+                            footprint.max,
+                            config.zone_cell_m,
+                            None,
+                            |lot| footprint.overlaps(&crate::simulation::agriculture::PolygonFootprint::new(lot)),
+                        )
+                        .is_some(),
                     offset < 0.0,
                     "centre={center_x}, offset={offset}, indexed={indexed}"
                 );
             }
         }
-    }
-}
-
-#[test]
-#[ignore = "matched release timing of precise cell/site queries, excluding site and index setup"]
-fn benchmark_precise_cell_site_locality() {
-    use crate::simulation::agriculture::PolygonFootprint;
-    use std::hint::black_box;
-    use std::time::Instant;
-
-    for remote in [0, 1_000, 10_000] {
-        let mut allocator = BuildingAllocator::new();
-        let asset_id = register_test_power_service_asset(&mut allocator, "test", "power");
-        let mut building = indexed_test_building(asset_id, ZoneType::None, 0);
-        building.parcel_id = LandId::NONE;
-        building.center_x = 0.0;
-        building.center_y = 0.0;
-        building.width_cells = 2;
-        building.depth_cells = 2;
-        allocator.buildings.push(building.clone());
-        for index in 0..remote {
-            let mut other = building.clone();
-            other.center_x = 2_000.0 + (index % 100) as f32 * 40.0;
-            other.center_y = 2_000.0 + (index / 100) as f32 * 40.0;
-            allocator.buildings.push(other);
-        }
-        allocator.rebuild_building_site_clients(10.0);
-        allocator.prepare_building_site_query_index(10.0);
-        let footprint = PolygonFootprint::new(&allocator.building_sites[0].lot_footprint_world);
-        let run = || {
-            assert!(allocator.cell_footprint_overlaps_explicit_site(black_box(&footprint), 10.0))
-        };
-        for _ in 0..16 {
-            run();
-        }
-        let mut samples = [0.0_f64; 21];
-        for sample in &mut samples {
-            let start = Instant::now();
-            for _ in 0..256 {
-                run();
-            }
-            *sample = start.elapsed().as_secs_f64() * 1e6 / 256.0;
-        }
-        samples.sort_unstable_by(f64::total_cmp);
-        println!(
-            "remote_sites={remote} overlap=true query_us={:.3} p95_us={:.3}",
-            samples[10], samples[19]
-        );
     }
 }
 
