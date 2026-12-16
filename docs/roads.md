@@ -11442,13 +11442,59 @@ hash of their points). Since round D-LOC-2 (2026-12-16) tiers above 0 run again 
 locality tests (with `benchmark_parking_locality`, `benchmark_preview_locality`,
 `benchmark_batch_locality` and `lot_edge_locality_as_the_background_grows`); a test build runs
 them with its audits on, keeps its tiers at 200 or less and times nothing. The background is
-480 m streets in rows 96 m apart east of the grid, both sides of each zoned with houses on open
+480 m streets in rows 96 m apart east of x 1,100, both sides of each zoned with houses on open
 land; the houses stand on its free parcels through growth's placement, one housed agent a home,
 the sites published after each street (`LOCALITY_SETUP` gives `roads_s`, `book_s`, `bulldoze_s`,
 `zoning_s`, `placement_s`, `publication_s`). Every tier lays the streets of the run's largest
 tier and bulldozes those it does not use before any house, so every tier starts the edits with
 the same node ids: the cut of free land follows them ([parcels.md](parcels.md) 3.9). The rows
 recorded above are the cells' builds'.
+
+The background's west edge is x 1,100 (800 until the release record): an edit of a street with
+zoned open land marks the parcel store's 512 m cells out to the line at x 1,024, and the zoned
+window matches every whole entry whose land meets them ([parcels.md](parcels.md) 20.32). With
+the edge at 800 the 30,000 tier's rows beside the neighbourhood gave the widening and the
+narrowing 28 more matched blocks (`kept` 29 against 1) and the test's own equality failed; a
+background inside that reach is not remote. With the edge at 1,100 every product and count is
+equal at every tier.
+
+**Release record on parcels (2026-12-16, fresh, one quiet session, eight workers on the
+P-cores).** All five tests pass; products and book counts are equal across tiers. Setup:
+`background_s` 2.8, 4.3, 31.8 and 99.7 s at 0, 1,000, 10,000 and 30,000 houses (bar: 120 s at
+30,000); `placement_s` a house 0.66, 1.17 and 1.33 ms and `publication_s` a house 1.10, 1.31
+and 1.33 ms at 1,000, 10,000 and 30,000 (bar: 10,000 at most twice 1,000). The cells' column
+is the last cells' build in the same session (`$CONTROL_TEST_BINARY`), not like for like: its
+background is one-cell sites and its neighbourhood another grid, so it shows only which growth
+the cells had too.
+
+| Row (ms) | 0 | 1,000 | 10,000 | 30,000 | Cells' build, 0 and 30,000 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Stroke `commit_ms`, three strokes | 48.9, 42.5, 54.3 | 44.1, 42.8, 58.4 | 50.1, 48.3, 61.9 | 60.1, 51.9, 70.3 | 21.2, 25.9, 28.4 and 32.7, 31.5, 35.1 |
+| Book `job_ms`, three strokes | 7.9, 1.8, 1.9 | 1.4, 4.4, 1.7 | 6.6, 5.3, 7.9 | 7.1, 7.7, 8.8 | no such row |
+| Widening `edit_ms` | 63.4 | 66.8 | 78.6 | 104.4 | 66.4 and 69.8 |
+| Widening `publish_ms` | 20.2 | 21.9 | 40.2 | 87.6 | 13.1 and 19.8 |
+| Narrowing `edit_ms`, `publish_ms` | 2.3, 19.8 | 2.2, 21.4 | 2.6, 40.0 | 3.1, 86.9 | 45.1, 11.6 and 43.7, 19.8 |
+| Pocket `edit_ms`, `publish_ms` | 6.1, 24.8 | 6.2, 25.4 | 7.8, 43.2 | 10.4, 81.4 | 46.8, 13.5 and 52.0, 20.5 |
+| Ring `edit_ms`, `publish_ms` | 19.3, 26.8 | 20.1, 29.2 | 22.6, 45.9 | 29.8, 82.7 | 52.3, 10.9 and 59.5, 18.9 |
+| `placement_ms` service on open land | 10.8 | 12.6 | 29.7 | 68.1 | 2.8 and 11.3 |
+| `placement_ms` service | 12.8 | 14.4 | 31.2 | 68.6 | 10.6 and 23.1 |
+| `placement_ms` farm | 13.7 | 15.3 | 31.8 | 69.1 | 7.0 and 19.4 |
+| `placement_ms` mine | 14.5 | 15.7 | 32.4 | 70.9 | 7.1 and 19.7 |
+| `placement_ms` field resize | 9.3 | 8.2 | 9.0 | 11.4 | 6.1 and 8.7 |
+| `placement_ms` area | 9.9 | 10.0 | 11.7 | 14.1 | 6.1 and 8.7 |
+| Lot edges `demolish_ms` | 18.1 | not run | 132.8 | 176.7 | 2.2 and 15.7 (11.1 at 10,000) |
+| Parking `per_lot_ms` | 0.27 | 0.25 | 0.24 | not run | 0.25 and 0.25 (10,000) |
+| Batch `ramp_commit_ms` | 9.2 | 8.8 | 8.4 | 8.7 | 8.6 and 8.5 |
+| Hover `preview_ms` p50, first stroke | 11.7 | not run | 11.2 | 11.3 | no control (its ring hover is refused) |
+
+Level with the background: the parking rebuild, the batch, the hovers (the ring's p50 2.8 to
+3.5 ms and a stale lot's 0.10 to 0.31 ms at 30,000), the in-place edits' own `edit_ms` apart
+from the widening. Not level, and the planning cost therefore does not yet follow the affected
+neighbourhood alone on parcels: every in-place edit's `publish_ms` (3.1 to 4.3 times at 30,000), the
+service, farm and mine placements (5 to 6 times), the lot edge's demolition (9.8 times), the
+widening's `edit_ms` (1.6 times) and the strokes' `commit_ms` (1.2 to 1.3 times). The cells'
+build grew too (publication 1.5 times, placements 2 to 4 times, the lot edge's demolition 7
+times) from lower starts. Not attributed yet: `PARCEL-64`.
 
 ```bash
 METRUM_COMMIT_PREVIEW=1 RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
