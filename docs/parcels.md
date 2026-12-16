@@ -27069,3 +27069,6 @@ above 0 panics naming D-LOC-2; name, signature and callers kept), the reads of c
 `land_release_ms`, and `CellStore::digests_by`. The test build runs the five without the timing mode
 (`locality_mode`), audits on. Left for D-LOC-2: the background on parcels (`roads.md` "Commit locality").
 Checks: each of the five run twice at tier 0 in the test build, products and counts equal; the commit benchmark's undo check counts its record by group (the grid's strokes fill the undo history); debug suite 4064 run, all passed, 355 skipped (list unchanged); clippy 9 library and 16 library-test warnings, unchanged.
+
+**As built: round M1b (2026-12-16).** Test code only (`PARCEL-12`). `the_tap_tells_what_an_edit_touches_in_a_town_of_any_size` (bar G1c-3) stands on explicit houses: `tap_town` registers a copy of `HOUSE_LEFT` made explicit and places each house through `street_scene::place_explicit` (now `pub(crate)`); `make_explicit` moved to `street_scene`. Gone: `spawn_on_lot`, the last user of the rectangle lots. Recorded rows, unchanged assertions: street 200 m, 8 buildings, removal (1, 1, 0), undo (1, 1, 0), field (1, 1, 0); street 400 m, 16 buildings, the same three.
+Checks: debug suite 4064 run, all passed, 355 skipped (list count unchanged); clippy 9 library and 16 library-test warnings, unchanged.
