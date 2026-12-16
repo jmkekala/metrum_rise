@@ -60,8 +60,13 @@ pub(super) const WORLD_M: f32 = 12_288.0;
 pub(super) const NEIGHBOURHOOD_SIDE_M: f32 = 800.0;
 // Everything west of this x is the neighbourhood (the grid, its trunk and the branches).
 const LOCAL_MAX_X: f32 = 700.0;
-// The background lies east of this x; homes west of it are the neighbourhood's.
-const STREET_WEST_X: f32 = 800.0;
+// The background lies east of this x; homes west of it are the neighbourhood's. Past the 512 m
+// cell line at x 1,024: an edit of a street with zoned open land (the widening of the last row)
+// marks the store's cells out to that line, and the zoned window then matches every whole entry
+// whose land meets them (`docs/parcels.md` 20.32), so a background west of the line is not
+// remote: at x 800 the 30,000 tier's rows beside the neighbourhood gave the widening 28 more
+// matched blocks (`kept` 29 against 1; `PARCEL-12` round D-LOC, the release record).
+const STREET_WEST_X: f32 = 1_100.0;
 // The background's streets (`add_background`): 480 m blocks, nine a row, rows 96 m apart (two
 // 40 m strips back to back) from z -4,000.
 const STREET_FIRST_Z: f32 = -4_000.0;
