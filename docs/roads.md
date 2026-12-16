@@ -11494,7 +11494,12 @@ neighbourhood alone on parcels: every in-place edit's `publish_ms` (3.1 to 4.3 t
 service, farm and mine placements (5 to 6 times), the lot edge's demolition (9.8 times), the
 widening's `edit_ms` (1.6 times) and the strokes' `commit_ms` (1.2 to 1.3 times). The cells'
 build grew too (publication 1.5 times, placements 2 to 4 times, the lot edge's demolition 7
-times) from lower starts. Not attributed yet: `PARCEL-64`.
+times) from lower starts. Attributed the same day (`PARCEL-64`): the whole-city attachment
+pass of every entrance rebuild (`PARCEL-65`), the index repair a taken building (`PARCEL-67`),
+the zoned window's ground (`PARCEL-66`), the yard readings' tile lookups (`TERRAIN-98`), and the
+benchmark's own part (`TOOLS-64`): the setup left every yard pending, so the lot edge's
+demolition and the first stroke above include an all-sites yard resolve (`ALLOC-07`). Since
+round DLT the setup ends with a publication; those rows are owed again.
 
 ```bash
 METRUM_COMMIT_PREVIEW=1 RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \
