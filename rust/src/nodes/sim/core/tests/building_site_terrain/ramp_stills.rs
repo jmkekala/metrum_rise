@@ -10,8 +10,6 @@ use super::ramps::{slope, straight, street_on, worst_departure};
 use super::*;
 use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::buildings::allocator::SiteRamps;
-use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-use crate::simulation::zoning::cells::CellSelectionShape;
 
 // House 1's lod0 bounds as Godot's import measures them (`write_the_yard_still_save`).
 const HOUSE_BOUNDS: [[f32; 3]; 2] = [[-5.35, 0.0, -7.04], [5.35, 9.56, 7.04]];
@@ -41,74 +39,6 @@ fn place(core: &mut SimCore, asset: &str, at: &[(f32, f32)]) -> Vec<usize> {
     placed
 }
 
-// The corner scene: a T across an 8 % slope, the side street from the south climbing it, the
-// corner asset grown on the two corner lots by demand (as round R2's bar 4).
-fn corner_scene(assets: &std::path::Path) -> (SimCore, Vec<usize>) {
-    let mut core = test_core();
-    core.benchmark_mode = false;
-    core.treasury.balance = 1.0e9;
-    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
-        .expect("blank world");
-    slope(&mut core, Vector2::new(0.0, 1.0), 20.48);
-    register_house(&mut core, assets, "building.residential.house_1_level_2_r3corner");
-    for ends in [
-        [Vector2::new(-150.0, 0.0), Vector2::new(150.0, 0.0)],
-        [Vector2::new(0.0, -70.0), Vector2::new(0.0, 0.0)],
-    ] {
-        let points: Vec<_> = ends
-            .iter()
-            .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
-            .collect();
-        crate::nodes::sim::core::tests::graded_stage::commit(&mut core, &points, None);
-        core.adopt_pending_cell_lots();
-    }
-    let cell_m = f64::from(core.config.zone_cell_m);
-    let path = [
-        glam::DVec2::new(-60.0, -(5.0 + cell_m)),
-        glam::DVec2::new(60.0, -(5.0 + cell_m)),
-    ];
-    let brush = CellSelectionShape::Brush {
-        radius_m: 0.6 * cell_m,
-    };
-    let selection = core.preview_cell_selection_internal(brush, &path);
-    assert!(core.apply_cell_selection_internal(&selection, 1));
-    core.prepare_cell_lots_internal();
-    let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
-        &core.zoning,
-        &core.region_graph,
-        core.demand.runtime_catalog(),
-        &[],
-        BuildingSiteEnvironment {
-            road_surface: &core.transit_network.roadbed,
-            terrain: &core.heightmap,
-            parcels: None,
-        },
-    );
-    eprintln!(
-        "R3_STILL corner: {} residential candidates",
-        candidates.residential.len()
-    );
-    let mut grown = Vec::new();
-    for candidate in &candidates.residential {
-        match core.allocator.execute_demand_spawn_action(
-            &candidate.action,
-            &mut core.zoning,
-            &core.region_graph,
-            &core.transit_network.roadbed,
-            &core.heightmap,
-            core.demand.runtime_catalog(),
-            core.demand.runtime_tuning(),
-        ) {
-            Ok(index) => grown.push(index),
-            Err(error) => eprintln!("R3_STILL corner refused {:?}: {error:?}", candidate.action),
-        }
-    }
-    core.rebuild_building_entrances_internal();
-    core.prepare_site_queries();
-    core.publish_pending_building_site_changes();
-    (core, grown)
-}
-
 // One scene's city and its houses.
 fn scene(name: &str, assets: &std::path::Path) -> (SimCore, Vec<usize>) {
     let house = "building.residential.house_1_level_2";
@@ -132,7 +62,6 @@ fn scene(name: &str, assets: &std::path::Path) -> (SimCore, Vec<usize>) {
             "building.residential.house_1_level_2_r3landing",
             &both,
         ),
-        "corner" => return corner_scene(assets),
         _ => panic!("unknown scene {name}"),
     };
     let asset = register_house(&mut core, assets, asset);
@@ -142,11 +71,11 @@ fn scene(name: &str, assets: &std::path::Path) -> (SimCore, Vec<usize>) {
 
 // The rendered stills' streets (`TERRAIN-78` round R3). `METRUM_R3_ASSETS` names a copy of the
 // kuopio pack's `assets` folder holding house 1 and its `_r3landing` (entrance landing in the
-// front strip, no drive) and `_r3corner` (20 m lot, side street on the right) variants;
+// front strip, no drive) variant;
 // `METRUM_R3_OUT` the output folder, `METRUM_R3_SCENES` a comma list of scenes (default all):
 // `flat` (three houses on one side), `across` (10 % across, both sides), `climb` (climbing 8 %),
 // `skew` (5.2 degrees off the lattice), `landing` (20 % across, as analysis F4's item 3, the
-// landing houses) and `corner` (a T across 8 %, corner houses). Writes `<scene>.sqlite` and
+// landing houses). Writes `<scene>.sqlite` and
 // `<scene>.json`: each house's pad centre and its ramps' middle rulings, and the scene's
 // departures. The asset variants are the round's local copies, not shipped assets: a save loads
 // only with a pack holding them.
@@ -158,7 +87,7 @@ fn write_the_ramp_still_saves() {
     let (assets, out) = (std::path::Path::new(&assets), std::path::Path::new(&out));
     std::fs::create_dir_all(out).unwrap();
     let scenes = std::env::var("METRUM_R3_SCENES")
-        .unwrap_or_else(|_| "flat,across,climb,skew,landing,corner".to_owned());
+        .unwrap_or_else(|_| "flat,across,climb,skew,landing".to_owned());
     for name in scenes.split(',') {
         let (mut core, houses) = scene(name, assets);
         assert!(!houses.is_empty(), "{name}: no house placed");

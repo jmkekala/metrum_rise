@@ -1,18 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Plotted placements over zoned land (`ZONE-11`, round RZ11b, PLAN-RZ 11.6 test 6): on a street
-## lined with houses (`METRUM_PLACEMENT_DEMOLITION_FIXTURE`, written by the Rust recorder
-## `record_placement_demolition_fixture`, with the houses' front line and the pointers in
-## `<fixture>.json`), the service tool's hover over the houses names (its old cell lots are no
-## longer outlined, `PARCEL-12`) the buildings in its price label, and the click
-## demolishes them; with the core held by the simulation thread the hover answers at once and the
-## tool keeps its last preview. The field editor's drag over a placed lot shows the refusal in its
-## hint; its drag over houses names them, and the release takes them. The
+## lined with houses on built parcels (`METRUM_PLACEMENT_DEMOLITION_FIXTURE`, written by the Rust
+## recorder `record_placement_demolition_fixture`, with the houses' front line and the pointers in
+## `<fixture>.json`; on parcels since `PARCEL-12` round DF), the service tool's hover over the
+## houses names the buildings in its price label and outlines their parcels as Rust triangulated
+## them, and the click demolishes them; with the core held by the simulation thread the hover
+## answers at once and the tool keeps its last preview. The field editor's drag over a placed lot
+## shows the refusal in its hint; its drag over houses names them, and the release takes them. The
 ## industry tool's extraction area closed over houses does the same. Each part loads the fixture
 ## afresh. A top-down orthographic camera is moved so the pointer's ray meets the point a step
-## needs, so the tools resolve the pointer as they do in the game. In the parcel town beside it
-## (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) the parking lot's hover over houses on
-## built parcels outlines those parcels as Rust triangulated them, and the click takes them.
+## needs, so the tools resolve the pointer as they do in the game.
 extends SceneTree
 
 const ServiceTool := preload("res://scripts/tools/service_building_tool.gd")
@@ -63,7 +61,6 @@ func _run() -> void:
 	await _test_service(scene)
 	await _test_field(scene)
 	await _test_extraction_area(scene)
-	await _test_service_over_parcels(scene)
 	_finish(scene)
 
 func _finish(scene: Node) -> void:
@@ -76,9 +73,8 @@ func _finish(scene: Node) -> void:
 func _point(value: Array) -> Vector2:
 	return Vector2(value[0], value[1])
 
-# A fresh simulation on the fixture (or `save`), under `scene` with the stubs and camera the
-# tools look up.
-func _load(scene: Node3D, save := "") -> void:
+# A fresh simulation on the fixture, under `scene` with the stubs and camera the tools look up.
+func _load(scene: Node3D) -> void:
 	for child in scene.get_children():
 		child.free()
 	simulation = SimulationNode.new()
@@ -86,7 +82,7 @@ func _load(scene: Node3D, save := "") -> void:
 	scene.add_child(simulation)
 	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking"]))
 	_expect(warnings.is_empty(), "the packs load: " + warnings)
-	_expect(simulation.load_game(save if not save.is_empty() else _fixture), "the fixture must load: %s" % save)
+	_expect(simulation.load_game(_fixture), "the fixture must load")
 	simulation.set_simulation_speed(0.0)
 	var terrain := TerrainStub.new()
 	terrain.name = "Terrain"
@@ -164,10 +160,14 @@ func _test_service(scene: Node3D) -> void:
 	_expect(count > 0 and count == int(_spec["lot_demolishes"]), "the hover names the houses the Rust hover took: %d" % count)
 	_expect(tool._price_label.text.contains("demolishes %d building" % count), "the price label names the demolition: '%s'" % tool._price_label.text)
 	var payload: Dictionary = await _settled(func() -> Dictionary: return simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y))
-	var lots: PackedVector3Array = payload.get("demolish_lots", PackedVector3Array())
-	_expect(lots.size() == 4 * count, "four corners per taken lot: %d" % lots.size())
-	for corner in lots:
-		_expect(Vector2(corner.x - pointer.x, corner.z - pointer.y).length() < 40.0, "the outline lies at the lot: %s" % corner)
+	var fill: PackedVector3Array = payload.get("demolish_parcels", PackedVector3Array())
+	_expect(fill.size() >= 3 * int(_spec["lot_parcels"]) and fill.size() % 3 == 0, "the parcels as a triangle list: %d" % fill.size())
+	var mesh: Mesh = tool._demolish_mesh.mesh
+	_expect(tool._demolish_mesh.visible and mesh != null, "the taken parcels are outlined")
+	if mesh != null:
+		var drawn: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		# The fill surface is Rust's triangles of the parcels, as handed.
+		_expect(drawn == fill, "the drawn parcel triangles are Rust's: %d" % drawn.size())
 
 	# The simulation thread holds the core: the hover answers at once and the tool keeps its
 	# last preview, the core still held after both.
@@ -288,43 +288,4 @@ func _test_extraction_area(scene: Node3D) -> void:
 	_expect(tool._mode == tool.Mode.PLACE_BUILDING, "the close commits the area")
 	_expect(_buildings() == before - count, "the close demolishes what the quote showed: %d -> %d" % [before, _buildings()])
 	_expect(not tool._area_demolish_mesh.visible, "the outline goes with the commit")
-	tool.active = false
-
-# The parking lot's hover over the parcel town's houses: its outline holds their parcels, drawn
-# as Rust triangulated them; the click takes what the hover showed.
-func _test_service_over_parcels(scene: Node3D) -> void:
-	var spec = JSON.parse_string(FileAccess.get_file_as_string(_fixture + ".parcels.json"))
-	_expect(spec is Dictionary and spec.has("lot_pointer"), "the parcel town's spec must load")
-	if not spec is Dictionary:
-		return
-	_load(scene, _fixture + ".parcels.sqlite")
-	var tool: Node3D = ServiceTool.new()
-	tool.name = "ServiceTool"
-	scene.add_child(tool)
-	tool.set_process(false)
-	tool.active = true
-	var asset := str(spec["lot_asset"])
-	tool.select_asset(asset)
-	var pointer := _point(spec["lot_pointer"])
-	_point_at(pointer)
-	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
-	while not tool._preview_cache_valid and Time.get_ticks_msec() < deadline:
-		tool._update_preview()
-		if not tool._preview_cache_valid:
-			await process_frame
-	var count: int = tool._preview_cache_demolish_count
-	_expect(tool._preview_cache_placeable, "the lot over the houses on parcels is valid: '%s'" % tool._preview_cache_error)
-	_expect(count > 0 and count == int(spec["lot_demolishes"]), "the hover names what the Rust hover took: %d" % count)
-	var payload: Dictionary = await _settled(func() -> Dictionary: return simulation.get_service_building_placement_preview(asset, pointer.x, pointer.y))
-	var fill: PackedVector3Array = payload.get("demolish_parcels", PackedVector3Array())
-	_expect(fill.size() >= 3 * int(spec["lot_parcels"]) and fill.size() % 3 == 0, "the parcels as a triangle list: %d" % fill.size())
-	var mesh: Mesh = tool._demolish_mesh.mesh
-	_expect(tool._demolish_mesh.visible and mesh != null, "the taken parcels are outlined")
-	if mesh != null:
-		var drawn: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		# The fill surface is Rust's triangles of the parcels, as handed.
-		_expect(drawn == fill, "the drawn parcel triangles are Rust's: %d" % drawn.size())
-	var before := _buildings()
-	tool._unhandled_input(_left_click())
-	_expect(_buildings() == before - count + 1, "the click takes what the hover showed: %d -> %d" % [before, _buildings()])
 	tool.active = false

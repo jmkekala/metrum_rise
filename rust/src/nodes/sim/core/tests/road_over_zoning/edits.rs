@@ -194,18 +194,38 @@ fn a_field_refuses_a_bridge_brought_to_the_ground() {
     assert_eq!((parcel_land_state(&mut core), graph_digest(&core)), state);
 }
 
+// The T with the frozen test pack's houses (`TOOLS-57` TP2) grown on built parcels after it, on
+// the south curb of both arms of the street from the side street's corners to x -60 and 60, a
+// family of two in each: houses stand at the junction, in a ring's reach (grown before the side
+// street, as `t_with_parcel_houses`'s are, those nearest it go with it and the ring takes none).
+fn t_with_frozen_parcel_houses() -> (SimCore, u32) {
+    let (core, _) = street_registered(|_| {}, |core| {
+        register_frozen_houses(core);
+    });
+    let (mut core, node) = t_on((core, Vec::new()));
+    let west = west_arm(&core, node);
+    let east = arm_towards(&core, node, Vector3::new(150.0, 0.0, 0.0));
+    // each stretch from its far end: a point by the corner lies nearer the side street's curb
+    for (arm, xs) in [(west, [-60.0, -8.0]), (east, [60.0, 8.0])] {
+        for house in grow_on_parcels(&mut core, arm, -1.0, xs) {
+            move_in(&mut core, house);
+        }
+    }
+    (core, node)
+}
+
 // The Godot road edit demolition test's fixture (`godot/tests/road_edit_demolition_test.gd`,
-// PLAN-RZ 10.5 test 9): the T with the frozen test pack's houses (`TOOLS-57` TP2), saved to
-// `METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, and
-// beside it, in `<save>.json`, the junction and a point on its west arm, by position (a save
-// compacts the ids). The ring and the widening each take houses here. And the parcel town
-// (`write_parcel_town_fixture`), whose south street's widening takes houses on built parcels.
+// PLAN-RZ 10.5 test 9): the T with houses on built parcels (`t_with_frozen_parcel_houses`,
+// `PARCEL-12` round DF), saved to `METRUM_ROAD_EDIT_DEMOLITION_FIXTURE`, and beside it,
+// in `<save>.json`, the junction and a point on its west arm, by position (a save compacts the
+// ids). The ring and the widening each take houses on built parcels here, the widening's undone
+// with the road.
 #[test]
 #[ignore = "writes the Godot road edit demolition test's fixture"]
 fn record_road_edit_demolition_fixture() {
     let path = std::env::var("METRUM_ROAD_EDIT_DEMOLITION_FIXTURE")
         .expect("METRUM_ROAD_EDIT_DEMOLITION_FIXTURE: path of the fixture save to write");
-    let (mut core, node) = t_on(street_with_frozen_houses());
+    let (mut core, node) = t_with_frozen_parcel_houses();
     let ring_take = core.preview_roundabout_internal(ring(node)).expect("the ring").take;
     let west = west_arm(&core, node);
     let attributes = RoadAttributes::of_edge(core.region_graph.edge(west));
@@ -213,9 +233,12 @@ fn record_road_edit_demolition_fixture() {
         .preview_edge_cross_section_internal(west as i32, 2, 2, None, RoadParking::NONE, attributes)
         .expect("the widening");
     assert!(
-        !ring_take.buildings.is_empty() && widening.buildings_removed > 0,
-        "each edit takes houses"
+        !ring_take.built.is_empty() && !widening.take.built.is_empty(),
+        "each edit takes houses on built parcels: ring {:?}, widening {:?}",
+        ring_take.built,
+        widening.take.built
     );
+    assert!(!widening.demolition_permanent, "the widening's demolition is undone with the road");
     let junction = core.region_graph.node(node).pos;
     core.save_game_settled_at(&path, None, 0).unwrap();
     let spec = serde_json::json!({
@@ -224,7 +247,6 @@ fn record_road_edit_demolition_fixture() {
         "ring_diameter_m": ring(node).diameter_m,
     });
     std::fs::write(format!("{path}.json"), spec.to_string()).unwrap();
-    super::preview::write_parcel_town_fixture(&path, |_, _| {});
     eprintln!(
         "ROAD_EDIT_DEMOLITION_FIXTURE {}",
         serde_json::json!({"path": path, "ring": ring_take.buildings.len(),

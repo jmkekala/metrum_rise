@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Roads over zoned land in the road tool (`ZONE-09`, PLAN-RZ test 9): on a street with one house
-## on its cell lot (`METRUM_ROAD_DEMOLITION_FIXTURE`, written by the Rust recorder
-## `record_road_demolition_fixture`, with the house stroke beside it in `<fixture>.json`), a
-## stroke over the house previews valid, names one demolished building in the HUD (its cell
-## lot is no longer outlined, `PARCEL-12`); the click commits and the house is gone. A stroke over a
-## placed parking lot previews its refusal and its click commits nothing. In the parcel town beside
-## it (`<fixture>.parcels.sqlite`, `PARCEL-10` round R1b) a stroke through the house block outlines
-## the built parcels it takes as Rust triangulated them, concave ones included (the scene's
-## triangles read back are Rust's and cover the parcels' area), and the outline clears when the
-## stroke moves off to a street that takes nothing.
+## Roads over zoned land in the road tool (`ZONE-09`, PLAN-RZ test 9), on the parcel town
+## (`METRUM_ROAD_DEMOLITION_FIXTURE`, written by the Rust recorder `record_road_demolition_fixture`,
+## with its spec beside it in `<fixture>.json`; `PARCEL-10` round R1b, its only save since
+## `PARCEL-12` round DF): the painted grid town with houses on built parcels of its house block. A
+## stroke through the house block previews valid and outlines the built parcels it takes as Rust
+## triangulated them, concave ones included (the scene's triangles read back are Rust's and cover
+## the parcels' area), and the outline clears when the stroke moves off to a street that takes
+## nothing. The stroke names its demolished buildings in the HUD (the count the recorder measured);
+## the click commits and the houses are gone. A stroke over a placed parking lot previews its
+## refusal and its click commits nothing.
 extends SceneTree
 
 const RoadToolScript := preload("res://scripts/tools/road_tool.gd")
@@ -32,7 +32,6 @@ class TerrainStub extends Node3D:
 
 var _failures := 0
 var simulation: SimulationNode
-var _fixture := ""
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -44,10 +43,9 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	var fixture := OS.get_environment("METRUM_ROAD_DEMOLITION_FIXTURE")
-	_fixture = fixture
-	_expect(FileAccess.file_exists(fixture), "METRUM_ROAD_DEMOLITION_FIXTURE must name the street save, got '%s'" % fixture)
-	var strokes = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".json"))
-	_expect(strokes is Dictionary and strokes.has("house_stroke"), "the fixture's strokes must load")
+	_expect(FileAccess.file_exists(fixture), "METRUM_ROAD_DEMOLITION_FIXTURE must name the parcel town's save, got '%s'" % fixture)
+	var spec = JSON.parse_string(FileAccess.get_file_as_string(fixture + ".json"))
+	_expect(spec is Dictionary and spec.has("parcel_stroke") and spec.has("parking_at"), "the parcel town's spec must load")
 	if _failures > 0:
 		_finish()
 		return
@@ -55,13 +53,13 @@ func _run() -> void:
 	root.add_child(simulation)
 	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking"]))
 	_expect(warnings.is_empty(), "the house and parking packs load: " + warnings)
-	_expect(simulation.load_game(fixture), "the street fixture must load")
+	_expect(simulation.load_game(fixture), "the parcel town must load")
 	simulation.set_simulation_speed(0.0)
 	var tool := _road_tool()
-	await _test_house(tool, _points(strokes["house_stroke"]))
-	await _test_parking_lot(tool)
+	await _test_parcels(tool, spec)
+	await _test_house(tool, _points(spec["parcel_stroke"]), int(spec["parcel_count"]))
+	await _test_parking_lot(tool, Vector2(spec["parking_at"][0], spec["parking_at"][1]))
 	tool.free()
-	await _test_parcels()
 	simulation.free()
 	_finish()
 
@@ -118,26 +116,24 @@ func _click(tool: Node3D, points: PackedVector3Array) -> bool:
 	_expect(tool._commit_request_id == 0, "the commit must answer")
 	return simulation.get_network_render_generation() > generation
 
-func _test_house(tool: Node3D, points: PackedVector3Array) -> void:
+# The stroke through the house block takes the `count` houses on built parcels the recorder's
+# hover took; the click takes them.
+func _test_house(tool: Node3D, points: PackedVector3Array, count: int) -> void:
 	var before: Dictionary = simulation.get_road_benchmark_state()
 	var preview := await _preview_until(tool, points, func(p: Dictionary) -> bool: return int(p.get("demolish_count", 0)) > 0)
-	_expect(preview.get("is_valid", false), "a stroke over a built lot is valid: %s" % preview.get("invalid_reason", ""))
-	_expect(int(preview.get("demolish_count", 0)) == 1, "the stroke demolishes the one house: %s" % preview.get("demolish_count", 0))
-	var lots: PackedVector3Array = preview.get("demolish_lots", PackedVector3Array())
-	_expect(lots.size() == 4, "one lot outline, four corners: %d" % lots.size())
-	_expect(tool.hud.text().contains("demolishes 1 building") and not tool.hud.text().contains("buildings"), "the HUD names the demolition: '%s'" % tool.hud.text())
-	# The lot lies under the stroke: every corner within a lot's reach of its line.
-	for corner in lots:
-		var along := Geometry3D.get_closest_point_to_segment(corner, points[0], points[-1])
-		_expect(Vector2(corner.x - along.x, corner.z - along.z).length() < 40.0, "the outline lies at the stroke: %s" % corner)
-	_expect(await _click(tool, points), "the stroke over the house commits")
+	_expect(preview.get("is_valid", false), "a stroke over built parcels is valid: %s" % preview.get("invalid_reason", ""))
+	_expect(count > 0 and int(preview.get("demolish_count", 0)) == count, "the stroke demolishes the houses: %s of %d" % [preview.get("demolish_count", 0), count])
+	var named := "demolishes %d building%s" % [count, "" if count == 1 else "s"]
+	_expect(tool.hud.text().contains(named) and (count != 1 or not tool.hud.text().contains("buildings")), "the HUD names the demolition: '%s'" % tool.hud.text())
+	_expect(await _click(tool, points), "the stroke over the houses commits")
 	var after: Dictionary = simulation.get_road_benchmark_state()
-	_expect(int(after["buildings"]) == int(before["buildings"]) - 1, "the house is gone: %d -> %d" % [before["buildings"], after["buildings"]])
+	_expect(int(after["buildings"]) == int(before["buildings"]) - count, "the houses are gone: %d -> %d" % [before["buildings"], after["buildings"]])
 	_expect(tool._demolish_mesh == null or not tool._demolish_mesh.visible, "the outline ends with the stroke")
 	tool.cancel_road()
 
-func _test_parking_lot(tool: Node3D) -> void:
-	var at := Vector2(100.0, 30.0)
+# `at`: the point beside a street of the town where the recorder placed the lot and saw a stroke
+# onto it refused.
+func _test_parking_lot(tool: Node3D, at: Vector2) -> void:
 	var placed := simulation.place_service_building(PARKING_LOT, at.x, at.y)
 	_expect(placed.is_empty(), "the parking lot places beside the street: " + placed)
 	var height := simulation.get_world_surface_height(at)
@@ -156,14 +152,7 @@ func _test_parking_lot(tool: Node3D) -> void:
 
 # The parcel town: the stroke through the house block outlines the built parcels it takes as
 # their polygons, then moved off to the side street it outlines nothing.
-func _test_parcels() -> void:
-	var spec = JSON.parse_string(FileAccess.get_file_as_string(_fixture + ".parcels.json"))
-	_expect(spec is Dictionary and spec.has("parcel_stroke"), "the parcel town's spec must load")
-	if not spec is Dictionary:
-		return
-	_expect(simulation.load_game(_fixture + ".parcels.sqlite"), "the parcel town must load")
-	simulation.set_simulation_speed(0.0)
-	var tool := _road_tool()
+func _test_parcels(tool: Node3D, spec: Dictionary) -> void:
 	var points := _points(spec["parcel_stroke"])
 	var count := int(spec["parcel_count"])
 	var preview := await _preview_until(tool, points, func(p: Dictionary) -> bool: return int(p.get("demolish_count", 0)) > 0)
@@ -192,7 +181,6 @@ func _test_parcels() -> void:
 	_expect(preview.get("is_valid", false) and int(preview.get("demolish_count", -1)) == 0, "the side street takes nothing: %s" % preview.get("demolish_count", -1))
 	_expect(tool._demolish_mesh == null or not tool._demolish_mesh.visible, "the outline clears when the stroke moves off")
 	tool.cancel_road()
-	tool.free()
 
 # The area of a triangle list on the ground plane, each triangle's taken whole.
 func _triangles_area(points: PackedVector3Array) -> float:
