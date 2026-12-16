@@ -37,38 +37,22 @@ fn t_at(core: &SimCore, x: f32) -> f32 {
 // both ends, the middle three empty. A Raise with "Roads follow" on the street in front of the
 // empty lots moves its profile between the third and fourth lots (a house's pad keeps the
 // ground in front of it, so the street follows only where no pad stands). Returns the city and
-// every parcel's fraction before the stroke, in storage order. With `cells` the lots are cell
-// lots (the test of class delete, until round Z1); else the houses stand at their stations on
-// parcels (`place_yard_at`) and the three empty lots are the stations' free parcels of the
-// houses' land use (`street_scene::zone_station`), and no fraction is returned (round p12-P1-1).
-fn followed_street(cells: bool) -> (SimCore, Vec<(u64, f32)>) {
+// every parcel's fraction before the stroke, in storage order. The houses stand at their stations
+// on parcels (`place_yard_at`) and the three empty lots are the stations' free parcels of the
+// houses' land use (`street_scene::zone_station`).
+fn followed_street() -> (SimCore, Vec<(u64, f32)>) {
     let street = ([Vector2::new(-ARM_M, 0.0), Vector2::new(ARM_M, 0.0)], 1);
     let mut core = committed_with(512.0, &[street], &[0], along);
     let asset = register_yard(&mut core);
     let t = t_at(&core, -40.0);
-    if cells {
-        place_yard_on_cell_lot(&mut core, 0, 1.0, t, &asset).expect("a house");
-        let first = &core.zoning.parcels()[0];
-        let (frontage, depth, z) = (first.frontage_m(), first.depth_m(), first.center().y);
-        let profile = first.zone_profile_runtime_id();
-        for x in [-20.0, 0.0, 20.0] {
-            core.zoning
-                .place_or_rezone_parcel_at(x, z, profile, frontage, depth, &core.region_graph)
-                .expect("an empty lot");
-        }
-        let t = t_at(&core, 40.0);
-        place_yard_on_cell_lot(&mut core, 0, 1.0, t, &asset).expect("a house");
-        assert_eq!(core.zoning.parcels().len(), 5);
-    } else {
-        use crate::nodes::sim::core::street_scene::{kind_land_use, zone_station};
-        place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
-        let land_use = kind_land_use(&core, &asset).unwrap();
-        for x in [-20.0, 0.0, 20.0] {
-            zone_station(&mut core, &asset, land_use, 0, x, 1.0).expect("an empty lot");
-        }
-        let t = t_at(&core, 40.0);
-        place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
+    use crate::nodes::sim::core::street_scene::{kind_land_use, zone_station};
+    place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
+    let land_use = kind_land_use(&core, &asset).unwrap();
+    for x in [-20.0, 0.0, 20.0] {
+        zone_station(&mut core, &asset, land_use, 0, x, 1.0).expect("an empty lot");
     }
+    let t = t_at(&core, 40.0);
+    place_yard_at(&mut core, 0, 1.0, t, &asset).expect("a house");
     assert_eq!(core.allocator.buildings.len(), 2);
     core.rebuild_building_entrances_internal();
     core.prepare_site_queries();
@@ -118,7 +102,7 @@ fn followed_street(cells: bool) -> (SimCore, Vec<(u64, f32)>) {
 // On parcels since round p12-P1-1: the asserts on the cell lots' fractions and corners went
 // (class split, `docs/parcels.md` 22.5); the undo and the redo stand.
 fn undo_and_redo_of_a_followed_street_restore_its_lots() {
-    let (mut core, _) = followed_street(false);
+    let (mut core, _) = followed_street();
     assert!(core.undo_action_internal());
     assert!(core.redo_terrain_action_internal());
     assert!(core.undo_action_internal());
@@ -132,7 +116,7 @@ fn undo_and_redo_of_a_followed_street_restore_its_lots() {
 // On parcels since round p12-P1-1: the asserts on the cell lots (their count, places and the old
 // reading's overlap) went (class split, `docs/parcels.md` 22.5).
 fn a_save_from_before_the_fix_loads_its_followed_street_without_quarantine() {
-    let (mut core, before) = followed_street(false);
+    let (mut core, before) = followed_street();
     let path = temp_save_path("followed_street_legacy");
     core.save_game_settled(path.to_str().unwrap(), None)
         .unwrap();

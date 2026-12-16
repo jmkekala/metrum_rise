@@ -48,19 +48,12 @@ struct Yards {
     lawn: Vector2,
 }
 
-// With `cells` the lots are cell lots (`place_yard_on_cell_lot`): the test left on the cell path
-// in round p12-P1-1, until round Z1; else the houses stand at their stations on parcels.
-fn yards(cells: bool) -> Yards {
+// The houses stand at their stations on parcels.
+fn yards() -> Yards {
     let (_, strokes, _) = road_reference_probe::reference_fixtures().swap_remove(0);
     let mut core = road_edit_order::committed(&strokes, &[0], true);
     let asset = register_lawn_yard(&mut core);
-    let place = |core: &mut SimCore, side| {
-        if cells {
-            place_yard_on_cell_lot(core, 0, side, 0.5, &asset).map_err(|e| format!("{e:?}"))
-        } else {
-            place_yard(core, 0, side, &asset)
-        }
-    };
+    let place = |core: &mut SimCore, side| place_yard(core, 0, side, &asset);
     let touched = place(&mut core, 1.0).expect("touched lawn yard");
     let untouched = place(&mut core, -1.0).expect("untouched lawn yard");
     publish_yards(&mut core);
@@ -169,7 +162,7 @@ fn a_gameplay_stroke_carries_the_yard_hedge_and_parked_car_with_the_ground() {
             touched,
             untouched,
             lawn,
-        } = yards(false);
+        } = yards();
         let y = core.get_world_surface_height_internal(lawn);
         core.parking.add_place(
             PlaceSource::Kerb {
@@ -256,7 +249,7 @@ fn a_held_flatten_levels_a_small_lot_up_to_its_pad_and_street() {
         touched,
         lawn,
         ..
-    } = yards(false);
+    } = yards();
     let site = core.allocator.building_sites[touched].clone();
     let support = site.support_height_m;
     let target = core.game_terrain_flatten_height_m(lawn);
@@ -360,7 +353,7 @@ fn a_strokes_live_change_holds_the_drawn_pad_and_carries_the_lawn() {
         touched,
         lawn,
         ..
-    } = yards(false);
+    } = yards();
     let site = core.allocator.building_sites[touched].clone();
     let (min_x, min_z, max_x, max_z) = site.bounds();
     let mut pad = Vec::new();
@@ -450,7 +443,7 @@ fn lawn_cars_and_paint_follow_a_stroke_and_pad_and_kerb_ones_hold() {
         touched,
         lawn,
         ..
-    } = yards(false);
+    } = yards();
     let pad = pad_centre(&core.allocator.building_sites[touched]);
     let lot = PlaceSource::Building {
         building: 0,
@@ -480,7 +473,7 @@ fn a_reshaped_yard_round_trips_through_a_save() {
         touched,
         lawn,
         ..
-    } = yards(false);
+    } = yards();
     core.begin_game_terrain_stroke(
         TerrainBrushMode::Raise,
         lawn,

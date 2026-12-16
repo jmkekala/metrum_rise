@@ -275,18 +275,7 @@ fn rows_of_every_kind_keep_the_neighbour_rule() {
 
 // The land a block's lots stand on: the free parcels of their stations' strokes (`PARCEL-12`
 // round p12-F3: stations as wide as their strokes, the rear lines the built parcels', street B
-// at twice A's rear line, B's stations at their default point), or cell lots as before (lots of
-// the cell lot's width, B's lot centres half a lot deep before the shared rear line), kept for
-// the tests whose statement does not hold on parcels until a decision.
-// A placement at a station of a street (`place_kind_at`'s arguments): the building or the refusal.
-type PlaceKind = fn(&mut SimCore, &str, usize, f32, f32, Option<f32>) -> Result<usize, String>;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Land {
-    Parcels,
-    CellLots,
-}
-
+// at twice A's rear line, B's stations at their default point).
 // The least and greatest z of building `idx`'s built parcel, metres: its land's rear line in the
 // back-to-back blocks.
 fn parcel_z_range(core: &SimCore, idx: usize) -> (f32, f32) {
@@ -305,9 +294,7 @@ fn parcel_z_range(core: &SimCore, idx: usize) -> (f32, f32) {
 fn built_block(
     asset_name: &str,
     across: f32,
-    land: Land,
 ) -> (SimCore, [usize; 2], Option<(f32, f32)>) {
-    use crate::nodes::sim::core::street_scene::place_kind_on_cell_lot;
     let mut core = street(0.0, across);
     // The wide kind is the setback machinery factory since `BUILD-07` removed the shipped design.
     let ids = register_every_kind(&mut core);
@@ -316,34 +303,18 @@ fn built_block(
         .find(|id| id.ends_with(asset_name))
         .unwrap()
         .clone();
-    let (width, depth) = {
-        let b = core.allocator.registry.get(&asset).unwrap().manifest.building.clone().unwrap();
-        let cell = core.config.zone_cell_m;
-        (b.lot_width_cells as f32 * cell, b.lot_depth_cells as f32 * cell)
-    };
-    let (width, place): (f32, PlaceKind) =
-        match land {
-            Land::Parcels => (station_width(&core, &asset), place_kind_at),
-            Land::CellLots => (width, place_kind_on_cell_lot),
-        };
-    // The rear line, least or greatest z, of building `idx`'s land: its built parcel or its lot.
-    let rear_of = |core: &SimCore, idx: usize, greatest: bool| match land {
-        Land::Parcels => {
-            let (lo, hi) = parcel_z_range(core, idx);
-            if greatest { hi } else { lo }
-        }
-        Land::CellLots => {
-            let lot = core.allocator.building_sites[idx].lot_footprint_world;
-            let z = lot.iter().map(|p| p.y);
-            if greatest { z.fold(f32::NEG_INFINITY, f32::max) } else { z.fold(f32::INFINITY, f32::min) }
-        }
+    let width = station_width(&core, &asset);
+    // The rear line, least or greatest z, of building `idx`'s built parcel.
+    let rear_of = |core: &SimCore, idx: usize, greatest: bool| {
+        let (lo, hi) = parcel_z_range(core, idx);
+        if greatest { hi } else { lo }
     };
     let label = format!("block {asset_name} across {:.0} %", across * 100.0);
     // A's lots on its +z side: the street runs along +x, so that is its left hand (side -1).
     let mut built_a = 0;
     let mut rear = f32::NEG_INFINITY;
     for k in [-1.0, 0.0, 1.0] {
-        let placed = place(&mut core, &asset, 0, k * (width + LOT_GAP_M), -1.0, None);
+        let placed = place_kind_at(&mut core, &asset, 0, k * (width + LOT_GAP_M), -1.0, None);
         if let Ok(idx) = placed {
             built_a += 1;
             rear = rear.max(rear_of(&core, idx, true));
@@ -370,13 +341,11 @@ fn built_block(
     // B's -z side: its right hand when it runs along +x.
     let tangent = BuildingAllocator::sample_tangent_on_edge(&core.region_graph, edge_b, 0.5);
     let side_b = if tangent.x > 0.0 { 1.0 } else { -1.0 };
-    // B's lot centres half a lot deep before the shared rear line; a station at its default point
-    let out = (land == Land::CellLots).then_some(z - rear - 0.5 * depth);
     let mut built_b = 0;
     let mut middle = None;
     for k in [-1.0, 0.0, 1.0] {
         let along = k * (width + LOT_GAP_M) * tangent.x.signum();
-        match place(&mut core, &asset, edge_b, along, side_b, out) {
+        match place_kind_at(&mut core, &asset, edge_b, along, side_b, None) {
             Ok(idx) => {
                 built_b += 1;
                 if k == 0.0 {
@@ -837,7 +806,7 @@ fn hillside_walls_draw_an_exact_edge() {
     // version's block on 3 % misses the bank bar at two points by 0.99 m (`TERRAIN-89`), so the
     // blocks here are the kiosks' and the barbers'.
     for asset in ["commercial.kiosk_1", "commercial.barber_1"] {
-        let (mut core, _, _) = built_block(asset, 0.04, Land::Parcels);
+        let (mut core, _, _) = built_block(asset, 0.04);
         measure(&mut core, &format!("block {asset} 4 %"), &[]);
     }
     for (level, total) in &totals {
