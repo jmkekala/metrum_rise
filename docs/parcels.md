@@ -27320,6 +27320,37 @@ on the P-cores, the control the landing before it.
 
 **As built: round Z2a2 (2026-12-16).** `PARCEL-12`, about 840 lines out (two commits; the second, kept apart, removes six zoning store items the first leaves without a caller). Gone from `allocator/lifecycle.rs`: the `Zoning` arms of `vacate_land` (its `zoning` and `lot` parameters go), `compatibility_expired`, `derive_transforms` and `resolve_demand_building_action`; the remap of a lot's claim at both swap-removes; the lot half of the attachment repair (`align_building_attachment_to_parcel`, `align_side_road`, `parcel_attachment_is_plausible`, `parcel_attachment_differs`), so `repair_road_attachment` repairs an explicit site's frontage only and a building on a built parcel is derived again by `rederive_parcel_attachments` as before. Gone elsewhere: the lot arm of `demand_site_entrance_reusing`; the yard's shared lot sides (`shared_lot_sides`, `fit_rows_to_shared_sides`, `SharedLotSide`: a built parcel's yards share a hedge by `YARD_SHARE_M`, on a curve too); the lot arms of the vegetation API's `yard_stands` and `replan_street_sides`; `vacate_parcel` and `clear_parcel_occupancy` (`zoning/system/occupancy.rs`), then `release_empty_cell_lot`, `clear_occupied_building`, `overlaps_existing_except`/`_unless`, `advance_build_generation` and `repair_parcel_attachment`. Every arm cut guards a case that cannot exist: round Z2a1's load guard refuses a save holding a zoning lot and nothing writes one. Seams kept for callers outside this round's files: `VacatedLot`, `remap_parcel_occupancy` (`undo.rs`), the parameters `_zoning` of `remove_incompatible_building`, `remove_cleared_building`, `remove_building_for_road`, `remove_building_for_bulldoze`, `resolve_demand_building_action` and `demand_site_entrance_reusing`, and `_lot` of the first; `core_lot_outlines` (the road tool's lot outlines, read through `RoadLandTake::lots`, which only zoning lots fill) stays for the round that removes `lots`. Tests deleted with their subjects: `repair_road_attachments_reprojects_stale_parcel_attachment` and the ignored `benchmark_rezone_maintenance`; `lot_front_gaps_measure_the_verge_a_curve_leaves_before_the_road` stays as it was (it reads no store, only a `ParcelGeometry` as a pose).
 
+**Landing record: rounds Z2a1, ZA3 and Z2a2 (2026-12-16).** One tree (3,313 lines out against the
+landing before it): the guard that refuses a save holding a retired lot row, the lot scan and lot
+spawn path, the lot arms of the allocator, the editor's old zoning controls. All runs fresh on the
+tree's release test binary, 8 workers on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 462 s; the digest against the
+  record reads 56 days, 56 the same. The fixture's key did not move: both sides read one snapshot.
+- **Level F with the K22 row and the economy contract** (`python3 tools/timing_session.py --level F
+  --k22 --contract --control $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`;
+  calibration passed against the control's rows of the landing before it, three hours old in the
+  same boot: -0.6 % mean, and the 1x control row is that session's):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.480 / 7.557 / 9.382 ms | 3.466 / 7.561 / 9.312 ms | level |
+| 30k 32x longest unpreempted frame | 10.93 ms | 10.99 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean / p99 / p99.9 | 1.178 / 2.289 / 2.991 ms | 1.178 / 2.276 / 2.952 ms | level |
+| 30k 1x longest unpreempted frame | 8.85 ms | 8.92 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.62 ms (2 preempted samples) | 8.21 ms (2 preempted samples) | inside the day's band of this row on equal code (8.23 to 8.69 ms); reported, no faster |
+| Economy contract, hour mean 10k / 30k | 1.0 / 2.7 ms | 1.0 / 2.6 ms | level |
+| Economy contract, work scaling | fiscal `cch_searches` 2,651 to 10,748 | the same numbers | fails on both sides alike, as at every landing of this section (`PERF-41`, `PERF-42`) |
+
+- **The contract's branch row was run twice.** The session runs the contract tool of the landed
+  tree, which still read the counter `spawn_parcels_scanned` this tree removes, and stopped on the
+  missing key after its measurements; the row was run again with this tree's tool (the same
+  command, the same pinning and locks). The counts of the two sides are equal but for
+  `cch_point_searches`, which differs by a few in 75,000 between two runs of one binary too.
+- **Reading.** The lot scan, the lot spawn path and the allocator's lot arms did no measurable work
+  on a parcel city: every mean is level to the third digit.
+
 **As built: round Z2b1 (2026-12-16).** `PARCEL-12`, production code, about 1,050 lines out. Whole files gone: `zoning/cells/store/alignment.rs` (the per-road alignment records, their refresh, restore and the stale-record check) and `zoning/system/cell_lots/dirty.rs` (the lot queue, `mark_cell_lots_for_roads`, `mark_cell_lots_for_road_edit`, `mark_cell_lots_dirty`, the saved queue and catalog accessors). `cells/store/chunks.rs` loses `has_cached_chunks` only (`mark_cell_chunk_changed` is live and stays); `cells/generation.rs` loses `straight_frame` and `junction_anchor`; `CellStore` loses `road_alignments`, `RoadAlignmentRecords` and `RoadCellAlignment` go; `ZoningSystem` loses `cell_lot_queue` and `cell_lot_sizes`. Call sites: the 18 road marks of the plan (editing, undo, roundabouts, cross section, zebra, road pockets, terrain brush, populated city, `network/mod.rs`, which keeps its `zoning` parameter for Z3b) and the three `mark_cell_lots_dirty` callers of `state.rs` plus the one of `undo.rs` lose the call; the road edit's undo records lose `alignments` (a field of the in-memory `SimulationSnapshot`, not serialized) and its restore. In `state.rs` the allocator's pending site bounds are still drained, into nothing.
 Save: the three tables (`zoning_cell_road_alignments`, `zoning_cell_lot_queue`, `zoning_cell_lot_catalog`) stay in the schema, empty, and `SAVE_VERSION` does not move; the save writes no row of them, the load reads none (`load_lot_queue`, the alignment loop and the debug check `unloadable_road_alignment` are gone). A save that holds rows in them still loads: the Kuopio reference save holds 70 alignment rows and loads in `kuopio_yards_bake_as_pads_with_the_partition_materials`.
 Scheduler slot: `SimSystem::CellLots` and `CELL_LOT_QUOTA` are gone. Checked by `rg`: `SimSystem` derives only `Clone, Copy, Debug, PartialEq, Eq`, is never cast or used as an index, and `Schedule` holds a `Vec` of declarations walked in declaration order; no saved scheduler state names a system. No other slot moves.
