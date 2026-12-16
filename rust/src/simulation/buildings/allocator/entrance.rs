@@ -646,12 +646,14 @@ impl BuildingAllocator {
 
     /// Reuses a prepared entrance only when its complete geometry inputs still match.
     /// Lookup and key construction allocate nothing; a miss projects onto frontage geometry.
+    /// `_zoning` no longer acts (`PARCEL-12` round Z2a2); callers outside this module still
+    /// pass it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn demand_site_entrance_reusing(
         &self,
         parcel_id: LandId,
         asset_id: &str,
-        zoning: &crate::simulation::zoning::ZoningSystem,
+        _zoning: &crate::simulation::zoning::ZoningSystem,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
@@ -667,7 +669,7 @@ impl BuildingAllocator {
         // attachment (`docs/parcels.md` section 18.2); it is found by handle. A free parcel
         // key's proposed site: the pose and street its plot gives the asset now (round G2),
         // none without the book.
-        let parcel = match parcel_id.kind() {
+        match parcel_id.kind() {
             super::LandKind::Built(id) => {
                 let index = (self.building_handles).resolve(*self.parcel_buildings.get(&id)?)?;
                 let building = self.buildings.get(index)?;
@@ -692,7 +694,7 @@ impl BuildingAllocator {
                     None => candidate,
                 };
                 let door = Self::site_door_position(center, building.facing_dir, Some(&candidate));
-                return Some(self.demand_site_entrance_at(
+                Some(self.demand_site_entrance_at(
                     door,
                     center,
                     building.facing_dir,
@@ -702,7 +704,7 @@ impl BuildingAllocator {
                     lanes,
                     topology,
                     previous,
-                ));
+                ))
             }
             super::LandKind::Free(key) => {
                 let (center, facing, road, drive) =
@@ -714,36 +716,14 @@ impl BuildingAllocator {
                     [authored.lot_width_cells, authored.lot_depth_cells],
                 );
                 let door = Self::site_door_position(center, facing, Some(&candidate));
-                return Some(self.demand_site_entrance_at(
+                Some(self.demand_site_entrance_at(
                     door, center, facing, road, &candidate, graph, lanes, topology, previous,
-                ));
+                ))
             }
-            super::LandKind::Zoning(_) | super::LandKind::None => {
-                // Zoning lookup: a zoning lot, or none, which finds no lot.
-                zoning.parcels.get(parcel_id.zoning_lot())?
-            }
-        };
-        // A zoning lot's building: a free lot has no plot since its slot resolve went
-        // (`PARCEL-12` round Z2a1), and no lot can exist in a loaded city (decision D3).
-        let building = self.buildings.get(parcel.occupied_building()?)?;
-        let (center, facing, road) = (
-            Vector2::new(building.center_x, building.center_y),
-            building.facing_dir,
-            (parcel.edge_idx(), parcel.side()),
-        );
-        let door = Self::site_door_position(center, facing, Some(&candidate));
-        // A corner asset's side-street door opens onto the side street its lot records
-        // (`ZONE-15`), as the placed building's will.
-        let road = authored
-            .corner_side
-            .filter(|_| {
-                candidate.main_entrance().is_some_and(|d| d.on_side_street())
-            })
-            .and_then(|hand| parcel.corner_roads().on(hand))
-            .map_or(road, |road| (road.edge_idx(), road.side()));
-        Some(self.demand_site_entrance_at(
-            door, center, facing, road, &candidate, graph, lanes, topology, previous,
-        ))
+            // No land has no proposed site, and no lot can exist in a loaded city (`PARCEL-12`
+            // decision D3, round Z2a1's load guard).
+            super::LandKind::Zoning(_) | super::LandKind::None => None,
+        }
     }
 
     // The proposed site's entrance at a door, a pose and a street: its walkers' way, the key the
