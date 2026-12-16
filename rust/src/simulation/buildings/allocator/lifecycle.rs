@@ -124,17 +124,6 @@ impl BuildingRemovalKind {
     }
 }
 
-/// What a building's removal did with its cell lot (`ZONE-22`). No building stands on a cell
-/// lot since `PARCEL-12` round Z2a1, so both give up the same land; callers outside this
-/// module still name one until a later round drops it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VacatedLot {
-    /// A player's demolition, the demand's clearance, an expired compatibility.
-    Release,
-    /// A road edit removing the building, which takes the land itself (`ZONE-09`..`ZONE-11`).
-    Keep,
-}
-
 impl BuildingAllocator {
     // Gives up the land `land` of a building being removed: a built parcel of the parcel book
     // is released (a road's take removes its building and releases its parcel in the same edit,
@@ -399,7 +388,6 @@ impl BuildingAllocator {
             households,
             logistics,
             treasury_balance,
-            VacatedLot::Keep,
         );
         true
     }
@@ -534,7 +522,6 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
-        _lot: VacatedLot,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;

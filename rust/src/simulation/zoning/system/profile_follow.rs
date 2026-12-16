@@ -50,7 +50,7 @@ impl ZoningSystem {
                 } else if t * edge.physical_length > edge.physical_length - half {
                     t = t.next_down();
                 }
-                let mut geometry = parcels::geometry_from_attachment(
+                let geometry = parcels::geometry_from_attachment(
                     graph,
                     edge_idx,
                     side,
@@ -58,7 +58,6 @@ impl ZoningSystem {
                     parcel.frontage_m(),
                     parcel.depth_m(),
                 );
-                geometry.corner_roads = parcel.corner_roads();
                 if geometry.frontage_center_t.to_bits() != parcel.frontage_center_t().to_bits()
                     || geometry.corners != parcel.corners()
                 {

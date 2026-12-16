@@ -2,59 +2,8 @@
 
 //! Core parcel identity, placement geometry, and placement error types.
 
-use crate::assets::CornerSide;
 use crate::simulation::zoning::cells::CellLot;
 use godot::prelude::Vector2;
-
-/// A road a cell lot fronts along one of its sides, beside its front road (`ZONE-15`). Eight
-/// bytes with its `None` (a 32-bit edge id and a nonzero side): every building carries one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SideRoad {
-    edge: u32,
-    side: std::num::NonZeroI8,
-}
-
-impl SideRoad {
-    /// The road `edge_idx` on road side `side`; `None` unless the side is `1` or `-1` and the
-    /// edge id fits 32 bits.
-    pub fn new(edge_idx: usize, side: i8) -> Option<Self> {
-        Some(Self {
-            edge: u32::try_from(edge_idx).ok()?,
-            side: std::num::NonZeroI8::new(side).filter(|side| side.get().abs() == 1)?,
-        })
-    }
-
-    /// Road edge index running along the lot side.
-    pub fn edge_idx(self) -> usize {
-        self.edge as usize
-    }
-
-    /// Road side the lot stands on: `1` or `-1`.
-    pub fn side(self) -> i8 {
-        self.side.get()
-    }
-}
-
-/// The roads along a cell lot's right and left sides, seen from its front road facing the lot
-/// (`ZONE-15` rule C1): a side has a road only when every cell of that side column holds whole,
-/// eligible frontage to it. Authored parcels have none.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CornerRoads {
-    /// Road along the lot's right side.
-    pub right: Option<SideRoad>,
-    /// Road along the lot's left side.
-    pub left: Option<SideRoad>,
-}
-
-impl CornerRoads {
-    /// The road along the side a corner asset of `hand` needs.
-    pub fn on(self, hand: CornerSide) -> Option<SideRoad> {
-        match hand {
-            CornerSide::Right => self.right,
-            CornerSide::Left => self.left,
-        }
-    }
-}
 
 /// Stable parcel identifier persisted in saves and referenced by buildings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -92,7 +41,6 @@ pub struct ZoningParcel {
     zone_profile_runtime_id: u16,
     occupied_building: Option<usize>,
     cell_lot: Option<CellLot>,
-    corner_roads: CornerRoads,
     // Times a building has been cleared from this parcel. Mixed into spawn asset and colour
     // scheme selection so redeveloping a plot can draw a different valid asset and colour
     // instead of repeating the one the player just demolished.
@@ -155,11 +103,6 @@ impl ZoningParcel {
     /// Returns the canonical coverage for a cell-derived lot; authored parcels have none.
     pub(crate) fn cell_lot(&self) -> Option<CellLot> {
         self.cell_lot
-    }
-
-    /// Returns the roads along a cell lot's sides (`ZONE-15`); none for an authored parcel.
-    pub fn corner_roads(&self) -> CornerRoads {
-        self.corner_roads
     }
 
     pub(super) fn set_cell_lot(&mut self, lot: CellLot) {
@@ -230,7 +173,6 @@ impl ZoningParcel {
         self.corners = geometry.corners;
         self.aabb_min = geometry.aabb_min;
         self.aabb_max = geometry.aabb_max;
-        self.corner_roads = geometry.corner_roads;
     }
 
     /// Constructs a detached parcel value, including for non-mutating feasibility checks.
@@ -249,7 +191,6 @@ impl ZoningParcel {
             zone_profile_runtime_id,
             occupied_building: None,
             cell_lot: None,
-            corner_roads: geometry.corner_roads,
             build_generation: 0,
             front_center: geometry.front_center,
             center: geometry.center,
@@ -289,8 +230,6 @@ pub struct ParcelGeometry {
     pub aabb_min: Vector2,
     /// Maximum XZ corner of the parcel AABB.
     pub aabb_max: Vector2,
-    /// Roads along a cell lot's sides (`ZONE-15`); none for an authored parcel.
-    pub corner_roads: CornerRoads,
 }
 
 /// Reason a parcel placement request was rejected.

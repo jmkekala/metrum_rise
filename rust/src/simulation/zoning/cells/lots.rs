@@ -122,7 +122,6 @@ impl CellLot {
             corners,
             aabb_min,
             aabb_max,
-            corner_roads: Default::default(),
         }
     }
 

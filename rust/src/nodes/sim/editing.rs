@@ -21,7 +21,6 @@ use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M}
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
     ExplicitPlacementKind, ExplicitServicePlacementPreview, ExplicitServicePlacementRejection,
-    VacatedLot,
 };
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
@@ -504,7 +503,6 @@ impl SimCore {
                         &mut self.households,
                         &mut self.logistics,
                         &mut self.treasury.balance,
-                        VacatedLot::Keep,
                     );
                 }
                 self.allocator.bump_building_ref_revision();

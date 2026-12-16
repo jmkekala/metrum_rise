@@ -43,17 +43,6 @@ pub(crate) struct LotProof {
     pub car_ways: Vec<(u32, DockRoute)>,
 }
 
-/// The street a Driveway serves: the front street, every Driveway's. Kept only for the
-/// `ZONE-19` kerb cut count (`populated_city/parking_supply.rs`), another round's file
-/// (`PARCEL-12` round ZA1b). O(1).
-#[cfg(test)]
-pub(crate) fn driveway_street(
-    _manifest: &crate::assets::AssetManifest,
-    _driveway: &Anchor,
-) -> crate::assets::AnchorStreet {
-    crate::assets::AnchorStreet::Front
-}
-
 /// Whether `driveway` of `site` obeys the junction rule, its kerb cut wholly between the
 /// junction mouths: every Driveway of a generated plot's site, whose drive its recipe lays
 /// (`PARCEL-47`, `ZONE-19`), and every freight Driveway, whose dock a truck cannot reach from the

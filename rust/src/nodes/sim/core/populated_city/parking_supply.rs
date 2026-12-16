@@ -292,7 +292,7 @@ impl SimCore {
     pub(crate) fn junction_kerb_cuts(&self) -> [usize; 3] {
         use crate::assets::AnchorType;
         use crate::simulation::buildings::allocator::{BuildingAllocator, building_local_xz_basis};
-        use crate::simulation::parking::{driveway_street, kerb_cut_clear_of_junctions};
+        use crate::simulation::parking::kerb_cut_clear_of_junctions;
         use godot::prelude::Vector2;
         let mut counts = [0; 3];
         for building in &self.allocator.buildings {
@@ -309,10 +309,9 @@ impl SimCore {
                 if anchor.anchor_type != AnchorType::Driveway {
                     continue;
                 }
-                let street = driveway_street(&asset.manifest, anchor);
-                let Some(edge) = building
-                    .street_road(street)
-                    .and_then(|(edge, _)| self.region_graph.get_edge(edge))
+                let Some(edge) = self
+                    .region_graph
+                    .get_edge(building.edge_idx)
                     .filter(|edge| !edge.deleted)
                 else {
                     continue;

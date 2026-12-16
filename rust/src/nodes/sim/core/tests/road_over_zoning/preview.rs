@@ -94,9 +94,6 @@ fn assert_takes_equal(
     let view = view_take(context, points);
     let live = commit_take(context, core, points);
     assert_eq!(view.plotted, live.plotted, "plotted land");
-    assert_eq!(view.cells, live.cells, "covered cells");
-    assert_eq!(view.lots, live.lots, "removed lots");
-    assert_eq!(view.lot_points, live.lot_points, "lot points");
     assert_eq!(
         view.buildings,
         handles(core, &live.buildings),

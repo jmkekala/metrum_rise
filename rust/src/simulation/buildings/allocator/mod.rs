@@ -53,7 +53,7 @@ pub(crate) use placement::ScanCounts;
 #[cfg(test)]
 pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use lifecycle::{
-    BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
+    BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow,
 };
 pub(crate) use placement::BuildingSiteEnvironment;
 pub(crate) use placement::FitNumbers;
@@ -839,14 +839,6 @@ impl LevelChangeLog {
 }
 
 impl Building {
-    /// The road `(edge, side)` an anchor reaches: the front road. Kept, with its unused street,
-    /// only for the `ZONE-19` kerb cut count (`populated_city/parking_supply.rs`), another
-    /// round's file (`PARCEL-12` round ZA1b); every other reader takes the front road. O(1).
-    #[cfg(test)]
-    pub(crate) fn street_road(&self, _street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
-        Some((self.edge_idx, self.side))
-    }
-
     /// Whether this building fronts one of `edges` by its front road. O(1).
     pub(crate) fn fronts_any(&self, edges: &std::collections::HashSet<usize>) -> bool {
         edges.contains(&self.edge_idx)

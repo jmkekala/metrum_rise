@@ -14,7 +14,7 @@ const ROAD_OVERLAP_QUERY_PAD_M: f32 = 128.0;
 
 pub use store::{ParcelStore, SharedParcelStore};
 pub use types::{
-    CornerRoads, ParcelGeometry, ParcelId, ParcelPlacementError, SideRoad, ZoningParcel,
+    ParcelGeometry, ParcelId, ParcelPlacementError, ZoningParcel,
 };
 
 pub(crate) use geometry::{

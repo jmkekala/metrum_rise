@@ -30,8 +30,6 @@ mod tests;
 
 use crate::simulation::core::handles::{Handle, HandleTable};
 pub(crate) use data::{Bay, DockRoute, DockWay, ParkingCost, Place, PlaceSource, Vehicle};
-#[cfg(test)]
-pub(crate) use lots::driveway_street;
 pub(crate) use lots::obeys_junction_rule;
 pub(crate) use validation::{KERB_CUT_IN_JUNCTION, kerb_cut_clear_of_junctions};
 use data::{Chunk, chunk_at};

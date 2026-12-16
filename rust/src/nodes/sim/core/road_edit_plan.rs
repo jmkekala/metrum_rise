@@ -407,15 +407,6 @@ pub(crate) struct RoadLandTake<B = usize> {
     /// area, then explicit site, then the extra footprints in order; the other fields are empty
     /// when it is set.
     pub(crate) plotted: Option<PlottedOverlap>,
-    // Always empty since `PARCEL-12` round Z2b2 (no cell, cell lot or authored parcel exists);
-    // test builds keep them only for the take comparison of `tests/road_over_zoning/preview.rs`,
-    // another round's file, and they go with its three assertions.
-    #[cfg(test)]
-    pub(crate) cells: Vec<(crate::simulation::zoning::cells::CellKey, u16)>,
-    #[cfg(test)]
-    pub(crate) lots: Vec<u64>,
-    #[cfg(test)]
-    pub(crate) lot_points: Vec<DVec2>,
     /// The built parcels of the parcel book the edit newly covers, ids ascending
     /// (`PARCEL-10`): each goes with its building, and its land is released.
     pub(crate) built: Vec<u64>,
@@ -431,12 +422,6 @@ impl<B> Default for RoadLandTake<B> {
     fn default() -> Self {
         Self {
             plotted: None,
-            #[cfg(test)]
-            cells: Vec::new(),
-            #[cfg(test)]
-            lots: Vec::new(),
-            #[cfg(test)]
-            lot_points: Vec::new(),
             built: Vec::new(),
             built_points: Vec::new(),
             buildings: Vec::new(),
