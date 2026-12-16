@@ -10,9 +10,10 @@
 //! running west to the border, in a world of fixed size; the commits are the breakdown's three
 //! 120 m branches off that trunk (`routing_benchmark::profile_commits`, which prints each
 //! sample's stages and frames). The background lies east of the grid, beyond every block and
-//! terrain patch the edits touch; on parcels it is round D-LOC-2's, so until it lands only the
-//! tier of no background runs (`add_background`). Each tier builds the neighbourhood and its
-//! background afresh, outside timing (`LOCALITY_SETUP`). Every place of an edit is named by a
+//! terrain patch the edits touch: streets of houses placed on their free parcels, every tier
+//! laying the largest tier's streets so node ids are equal (`add_background`, round D-LOC-2).
+//! Each tier builds the neighbourhood and its background afresh, outside timing
+//! (`LOCALITY_SETUP`, with the background's split). Every place of an edit is named by a
 //! row street's index (`rows`) and a cross street's x, never by a bare z.
 //!
 //! Ids of everything the commits create follow the background's in every store, so the local
@@ -61,6 +62,22 @@ pub(super) const NEIGHBOURHOOD_SIDE_M: f32 = 800.0;
 const LOCAL_MAX_X: f32 = 700.0;
 // The background lies east of this x; homes west of it are the neighbourhood's.
 const STREET_WEST_X: f32 = 800.0;
+// The background's streets (`add_background`): 480 m blocks, nine a row, rows 96 m apart (two
+// 40 m strips back to back) from z -4,000.
+const STREET_FIRST_Z: f32 = -4_000.0;
+const STREET_ROW_M: f32 = 96.0;
+const BLOCK_M: f32 = 480.0;
+const BLOCK_GAP_M: f32 = 24.0;
+const BLOCKS_PER_ROW: usize = 9;
+const HOUSES_PER_STREET: usize = 40;
+// Each side's zoned stretch 12 m off the centre line and 2 m inside the street's ends; a house
+// tried at a station every 6 m, 20 m off the centre line, on the band of houses.
+const ZONED_OFFSET_M: f32 = 12.0;
+const ZONED_INSET_M: f32 = 2.0;
+const STATION_M: f32 = 6.0;
+const STATION_OFFSET_M: f32 = 20.0;
+const BACKGROUND_BAND: usize = 8;
+const BACKGROUND_HOUSE: &str = "kuopio-test:building.residential.house_1";
 // The demolishing strokes: from x on the row street `row` to x + `DEMOLITION_RUN_M` on the next,
 // clear of the cross streets (x = -400, 0, 400) and of the parking lots at the row blocks'
 // middles; one for each kind of cut: row houses (band 2), industry's box split (band 1) and
@@ -174,18 +191,19 @@ fn benchmark_commit_locality() {
         })
         .unwrap_or_else(|_| vec![0, 1_000, 10_000, 30_000]);
     let mut reference = None;
-    for background in tiers {
+    for &background in &tiers {
         let started = Instant::now();
         let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
         let neighbourhood_s = started.elapsed().as_secs_f64();
         let started = Instant::now();
-        add_background(&mut core, background);
+        let split = add_background(&mut core, background, &tiers);
         let background_s = started.elapsed().as_secs_f64();
         let setup = serde_json::json!({"background": background,
             "neighbourhood_s": neighbourhood_s, "background_s": background_s,
             "buildings": core.allocator.buildings.len(), "agents": core.agents.len(),
             "edges": core.region_graph.edge_count()});
-        eprintln!("LOCALITY_SETUP {}", merged(setup, &book_census(&mut core)));
+        let setup = merged(merged(setup, &split), &book_census(&mut core));
+        eprintln!("LOCALITY_SETUP {setup}");
         // The breakdown turns the `economy_phases` channel off after its commits; the edits below
         // log on it when it was asked for.
         let phases = crate::debug::Channel::EconomyPhases.enabled();
@@ -213,15 +231,245 @@ fn benchmark_commit_locality() {
     }
 }
 
-// The remote background of `count` buildings east of the neighbourhood (`STREET_WEST_X`), with
-// the indices and the road and terrain state a loaded city has before its first commit. On
-// parcels it is round D-LOC-2's (`PARCEL-12`): until it lands, only the tier of no background
-// runs.
-pub(super) fn add_background(_core: &mut SimCore, count: usize) {
+// The remote background of `count` houses east of the neighbourhood (`STREET_WEST_X`), with the
+// indices and the road and terrain state a loaded city has before its first commit (`PARCEL-12`
+// round D-LOC-2, `docs/parcels.md` section 22): 480 m streets in rows 96 m apart, both sides of
+// each zoned with houses on open land, the houses placed on its free parcels as growth places
+// them, one housed agent a home. Every tier lays the streets of the run's largest tier
+// (`tiers`) and bulldozes those it does not use before the book is zoned: the cut of free land
+// follows node ids (`docs/parcels.md` 3.9), so every tier starts the edits with the same ids.
+// Returns the setup's split in seconds and what the book did. `O(count)` placements, each within
+// its street side's block; no pass over the city.
+pub(super) fn add_background(
+    core: &mut SimCore,
+    count: usize,
+    tiers: &[usize],
+) -> serde_json::Value {
+    use crate::simulation::buildings::allocator::LandId;
+    use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandSpawnAction};
+    use crate::simulation::parcels::frontage::LineValue;
+    let largest = tiers.iter().copied().max().unwrap_or(0).max(count);
+    let (used, laid) = (background_streets(count), background_streets(largest));
+    let mut split = serde_json::json!({"streets": used, "streets_laid": laid});
+    if laid == 0 {
+        return split;
+    }
+    let mut clock = Instant::now();
+    core.transit_network.bulk_load = true;
+    let mut streets = Vec::with_capacity(laid);
+    for street in 0..laid {
+        let z = STREET_FIRST_Z + (street / BLOCKS_PER_ROW) as f32 * STREET_ROW_M;
+        let west = STREET_WEST_X + (street % BLOCKS_PER_ROW) as f32 * (BLOCK_M + BLOCK_GAP_M);
+        let edge = core.region_graph.edge_count();
+        let outcome = core.add_road_internal(
+            vec![
+                Vector3::new(west, 0.0, z),
+                Vector3::new(west + BLOCK_M, 0.0, z),
+            ],
+            1,
+            1,
+        );
+        assert!(
+            outcome.committed,
+            "background street {street}: {}",
+            core.last_road_timing
+        );
+        assert_eq!(core.region_graph.edge_count(), edge + 1);
+        // The next street's plan needs a current roadbed.
+        core.transit_network
+            .roadbed
+            .compile_dirty(&core.region_graph);
+        streets.push((edge, west, z));
+    }
+    {
+        let core = &mut *core;
+        core.transit_network
+            .finalize_bulk_load(&mut core.region_graph, &mut core.allocator);
+    }
+    settle_background_roads(core);
+    split["roads_s"] = lap(&mut clock).into();
+    // The book told by the path of an edit that is no commit (one store update in place).
+    core.transit_network
+        .roadbed
+        .compile_dirty(&core.region_graph);
+    core.precompute_road_mesh_data();
+    assert!(core.publish_road_tool_view().is_some());
+    core.adopt_pending_cell_lots();
+    split["book_s"] = lap(&mut clock).into();
+    // The larger tiers' streets go, as the bulldoze tool removes them: only their ids stay used.
+    for &(edge, _, _) in &streets[used..] {
+        assert!(
+            core.bulldoze_road_edge_for_test(edge),
+            "bulldoze background edge {edge}"
+        );
+    }
+    core.adopt_pending_cell_lots();
+    core.finalize_network_render_products();
+    core.adopt_pending_cell_lots();
+    split["bulldoze_s"] = lap(&mut clock).into();
+    let land = core.parcels.land_counters();
+    let cuts = core.parcels.free_counters().cuts;
+    let value = LineValue::Land(super::band_district(BACKGROUND_BAND).land_use());
+    let mm = |x: f32, z: f32| [x, z].map(|v| (f64::from(v) * 1000.0) as i64);
+    core.allocator
+        .prepare_building_site_query_index(core.config.zone_cell_m);
+    let (mut zoning_s, mut placement_s, mut publication_s) = (0.0, 0.0, 0.0);
+    let mut placed = 0;
+    'streets: for &(_, west, z) in &streets[..used] {
+        for side in [1.0, -1.0] {
+            let at = z + side * ZONED_OFFSET_M;
+            let zoned = core.zone_stretch(
+                mm(west + ZONED_INSET_M, at),
+                mm(west + BLOCK_M - ZONED_INSET_M, at),
+                value,
+            );
+            assert_eq!(
+                zoned,
+                Some(Ok(1)),
+                "background street at ({west}, {z}) zoned"
+            );
+        }
+        core.adopt_pending_cell_lots();
+        zoning_s += lap(&mut clock);
+        // A house at each free station, as growth's placement places one on a free parcel.
+        for side in [1.0, -1.0] {
+            let stations = (0..).map(|n| west + (n as f32 + 0.5) * STATION_M);
+            for x in stations.take_while(|&x| x < west + BLOCK_M) {
+                let at = Vector2::new(x, z + side * STATION_OFFSET_M);
+                let Some(key) = super::super::street_scene::free_parcel_at(core, at) else {
+                    continue;
+                };
+                let mut plan = DemandBuildingActionPlan::default();
+                plan.residential.spawns.push(DemandSpawnAction {
+                    parcel_id: LandId::free(key),
+                    asset_id: BACKGROUND_HOUSE.to_owned(),
+                });
+                assert_eq!(
+                    super::place_on_parcels(core, &plan),
+                    1,
+                    "background house at {at:?} refused"
+                );
+                let home = core.allocator.buildings.len() - 1;
+                let building = &core.allocator.buildings[home];
+                let (x, z) = (building.center_x, building.center_y);
+                core.allocator.claim_vacancy(home);
+                core.agents.spawn_housed_agent(home, x, z);
+                placed += 1;
+                if placed == count {
+                    placement_s += lap(&mut clock);
+                    core.publish_pending_building_site_changes();
+                    publication_s += lap(&mut clock);
+                    break 'streets;
+                }
+            }
+        }
+        placement_s += lap(&mut clock);
+        // Each street's sites published before the next: one publication at the end rises a
+        // house with the city (design F3).
+        core.publish_pending_building_site_changes();
+        publication_s += lap(&mut clock);
+    }
     assert_eq!(
-        count, 0,
-        "the background on parcels is not built yet (round D-LOC-2): run METRUM_LOCALITY_TIERS=0"
+        placed, count,
+        "the background placed {placed} of {count} houses"
     );
+    core.allocator.complete_all_construction();
+    core.publish_parking_sites();
+    settle_background_roads(core);
+    publication_s += lap(&mut clock);
+    let after = core.parcels.land_counters();
+    split["zoning_s"] = zoning_s.into();
+    split["placement_s"] = placement_s.into();
+    split["publication_s"] = publication_s.into();
+    split["houses"] = placed.into();
+    split["lots"] = (after.lots - land.lots).into();
+    split["lots_refused"] = (after.lots_refused - land.lots_refused).into();
+    split["cuts"] = (core.parcels.free_counters().cuts - cuts).into();
+    split
+}
+
+// The background's streets for `count` houses: about 40 stand on a street's two sides, and two
+// more streets spare; none without houses.
+fn background_streets(count: usize) -> usize {
+    if count == 0 {
+        0
+    } else {
+        count.div_ceil(HOUSES_PER_STREET) + 2
+    }
+}
+
+// As the street grid leaves a bulk build: routing installed, lanes on the surface and the graded
+// terrain reset once, a world-scale road change (`ROAD-68-D` part 6).
+fn settle_background_roads(core: &mut SimCore) {
+    core.transit_network.settle_cch();
+    core.fit_lanes_to_road_surface();
+    core.subsume_world_scale_road_changes();
+    core.bump_global_terrain_payload_generation();
+}
+
+// Seconds since `clock`, which restarts.
+fn lap(clock: &mut Instant) -> f64 {
+    let seconds = clock.elapsed().as_secs_f64();
+    *clock = Instant::now();
+    seconds
+}
+
+// Test builds: a road commit pauses the parking audit (`PARK-46`); after it, as the next frame,
+// the book's adoption and the publication of the frontages the commit deferred, then every door
+// against a rebuild from scratch, so the audit loses nothing. Nothing in a release build, whose
+// timing it would change.
+pub(super) fn audit_after_commit(core: &mut SimCore) {
+    if cfg!(debug_assertions) {
+        core.adopt_pending_cell_lots();
+        core.publish_deferred_parking_frontages();
+        core.audit_every_parking_catchment();
+    }
+}
+
+// `PARK-46` (`PARCEL-12` round D-LOC-2): the stroke that splits the industry band's row street
+// (`DEMOLITIONS`' second) commits with the parking audit paused; once its book job is adopted
+// and the frame has published the frontages it deferred, every door's list equals a rebuild
+// from scratch.
+#[test]
+fn every_door_matches_a_rebuild_after_a_stroke_and_its_frame() {
+    use crate::nodes::sim::core::RoadCommitRequest;
+    let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
+    core.benchmark_mode = false;
+    core.precompute_road_mesh_data();
+    assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
+    assert!(core.publish_road_tool_view().is_some());
+    core.adopt_pending_cell_lots();
+    house_residents(&mut core);
+    let row_z = rows();
+    let (x, row) = DEMOLITIONS[1];
+    let points = [(x, row_z[row]), (x + DEMOLITION_RUN_M, row_z[row + 1])]
+        .map(|(x, z)| Vector3::new(x, core.heightmap.sample_height_world(x, z), z));
+    let buildings = core.allocator.buildings.len();
+    let book = book_before(&core);
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points: points.to_vec(),
+            fwd_lanes: 1,
+            bkw_lanes: 1,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.committed, "{}", outcome.rejection_reason);
+    assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
+    book_work(&mut core, &book);
+    assert!(
+        core.allocator.buildings.len() < buildings,
+        "the stroke takes built parcels"
+    );
+    core.publish_deferred_parking_frontages();
+    core.audit_every_parking_catchment();
 }
 
 // The demolishing strokes (`DEMOLITIONS`), committed and adopted without a frame between, so the
@@ -292,6 +540,7 @@ fn profile_demolitions(core: &mut SimCore, background: usize) -> serde_json::Val
         assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
         // The book's job adopted as the next frame adopts it (no frame runs between).
         let (counts, times) = book_work(core, &book);
+        audit_after_commit(core);
         let demolished = buildings - core.allocator.buildings.len();
         let m = &core.last_road_edit_metrics;
         let row = serde_json::json!({"background": background, "stroke": stroke,
@@ -854,10 +1103,10 @@ fn benchmark_parking_locality() {
         .collect();
     let mut reference = None;
     let mut candidate_reference = None;
-    for background in tiers {
+    for &background in &tiers {
         let start = Instant::now();
         let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
-        add_background(&mut core, background);
+        add_background(&mut core, background, &tiers);
         let id = super::SMALL_LOT.to_owned();
         let edge = core.region_graph.edge_count();
         assert!(
@@ -880,6 +1129,7 @@ fn benchmark_parking_locality() {
                 RoadEditMetrics::default(),
             ).committed
         );
+        audit_after_commit(&mut core);
         // Explicit placement validates the newly committed frontage's compiled surface.
         core.precompute_road_mesh_data();
         core.publish_road_tool_view();
@@ -1030,9 +1280,9 @@ fn benchmark_preview_locality() {
         })
         .unwrap_or_else(|_| vec![0, 10_000, 30_000]);
     let mut reference = None;
-    for background in tiers {
+    for &background in &tiers {
         let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
-        add_background(&mut core, background);
+        add_background(&mut core, background, &tiers);
         core.precompute_road_mesh_data();
         core.refresh_road_terrain_inputs();
         core.allocator

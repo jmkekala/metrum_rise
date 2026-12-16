@@ -11438,11 +11438,17 @@ adoption (`job_ms`, `wait_ms`, `adopt_ms`, `in_place_ms`); `COMMIT_BREAKDOWN` ad
 `book_job_ms`, `book_adopt_ms`, `book_in_place_ms`. The cells' fields (`erased_cells`,
 `inherited_cells`, the lot plan's adoption split, `land_release_ms`, `take_lots`, `take_cells`)
 are gone; the hovers (`PREVIEW_LOCALITY`) show a take's built parcels (`built`: count and a
-hash of their points). The background on parcels is round D-LOC-2's: until it lands a tier above
-0 panics, so the five locality tests (with `benchmark_parking_locality`,
-`benchmark_preview_locality`, `benchmark_batch_locality` and
-`lot_edge_locality_as_the_background_grows`) run at `METRUM_LOCALITY_TIERS=0`; a test build runs
-them with its audits on and times nothing. The rows recorded above are the cells' builds'.
+hash of their points). Since round D-LOC-2 (2026-12-16) tiers above 0 run again in the five
+locality tests (with `benchmark_parking_locality`, `benchmark_preview_locality`,
+`benchmark_batch_locality` and `lot_edge_locality_as_the_background_grows`); a test build runs
+them with its audits on, keeps its tiers at 200 or less and times nothing. The background is
+480 m streets in rows 96 m apart east of the grid, both sides of each zoned with houses on open
+land; the houses stand on its free parcels through growth's placement, one housed agent a home,
+the sites published after each street (`LOCALITY_SETUP` gives `roads_s`, `book_s`, `bulldoze_s`,
+`zoning_s`, `placement_s`, `publication_s`). Every tier lays the streets of the run's largest
+tier and bulldozes those it does not use before any house, so every tier starts the edits with
+the same node ids: the cut of free land follows them ([parcels.md](parcels.md) 3.9). The rows
+recorded above are the cells' builds'.
 
 ```bash
 METRUM_COMMIT_PREVIEW=1 RAYON_NUM_THREADS=8 METRUM_DEBUG=0 \

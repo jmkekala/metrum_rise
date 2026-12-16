@@ -145,6 +145,7 @@ fn batch(core: &mut SimCore) -> serde_json::Value {
     );
     let times = batch.times;
     settle(core, &published, batch.outcome.road_snapshot);
+    super::commit_locality::audit_after_commit(core);
     let dry = times.dry_parts;
     serde_json::json!({"batch_ms": batch_ms, "dry_run_ms": times.dry_run_ms,
         "core_ms": times.core_ms, "tail_ms": times.tail_ms, "reused": times.reused,
@@ -273,12 +274,12 @@ fn benchmark_batch_locality() {
         })
         .unwrap_or_else(|_| vec![0, 1_000, 10_000, 30_000]);
     let mut reference = None;
-    for background in tiers {
+    for &background in &tiers {
         let mut core = super::zoned_city_in_world(
             super::commit_locality::NEIGHBOURHOOD_SIDE_M,
             super::commit_locality::WORLD_M,
         );
-        super::commit_locality::add_background(&mut core, background);
+        super::commit_locality::add_background(&mut core, background, &tiers);
         let edges_before = core.region_graph.edge_count();
         let lines = branches(&core);
         let times = batch(&mut core);
