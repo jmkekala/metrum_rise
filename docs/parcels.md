@@ -27319,3 +27319,34 @@ on the P-cores, the control the landing before it.
 **As built: round ZA3 (2026-12-16).** `PARCEL-12`, decisions 3 and 6: the asset editor and `metrum-asset` lose the old zoning's controls; the manifest's fields and every game reader stay, so an old manifest still loads. Whole files gone: `assets/authoring/corner.rs` (the Street control's rule) and `asset_editor/street_panel.gd`. Cut: the Corner lot row and the footprint's Advanced group (the two minimum-size fields) in `task_panels.gd`, with their bindings in `authoring_session.gd`, `document_adapter.gd` and `asset_editor.gd`; the document command `street` (`asset_document/commands.rs`); the export's writing of `min_zone_width_cells`, `min_zone_depth_cells`, `corner_side` and an entrance's `street`, their load-JSON keys and the `> 0` check (`asset_export.rs`); `place_driveway` (policy and `metrum-asset`) now serves the front street only and no longer takes `corner_side` or `forward`; the plan and `explain` draw and test the front street only; the parcel page's site list and its door edit no longer name the corner side or the entrance's street. Tests: `round_trip_keeps_a_corner_assets_hand_and_door_street` and `_test_corner_streets` (Godot) went with their subjects; one added, `an_old_manifest_opens_and_exports_without_the_retired_keys`. `docs/asset_editor.md` keeps the side-edge warnings and the manifest reference. Left for later rounds: the game's readers of the three keys, `driveway_street_axis` and `driveway_to_other_street` (`assets/asset/geometry.rs`), and the lot check's `corner` payload in `parking/validation/editor.rs` with the preview's drawing of it.
 
 **As built: round Z2a2 (2026-12-16).** `PARCEL-12`, about 840 lines out (two commits; the second, kept apart, removes six zoning store items the first leaves without a caller). Gone from `allocator/lifecycle.rs`: the `Zoning` arms of `vacate_land` (its `zoning` and `lot` parameters go), `compatibility_expired`, `derive_transforms` and `resolve_demand_building_action`; the remap of a lot's claim at both swap-removes; the lot half of the attachment repair (`align_building_attachment_to_parcel`, `align_side_road`, `parcel_attachment_is_plausible`, `parcel_attachment_differs`), so `repair_road_attachment` repairs an explicit site's frontage only and a building on a built parcel is derived again by `rederive_parcel_attachments` as before. Gone elsewhere: the lot arm of `demand_site_entrance_reusing`; the yard's shared lot sides (`shared_lot_sides`, `fit_rows_to_shared_sides`, `SharedLotSide`: a built parcel's yards share a hedge by `YARD_SHARE_M`, on a curve too); the lot arms of the vegetation API's `yard_stands` and `replan_street_sides`; `vacate_parcel` and `clear_parcel_occupancy` (`zoning/system/occupancy.rs`), then `release_empty_cell_lot`, `clear_occupied_building`, `overlaps_existing_except`/`_unless`, `advance_build_generation` and `repair_parcel_attachment`. Every arm cut guards a case that cannot exist: round Z2a1's load guard refuses a save holding a zoning lot and nothing writes one. Seams kept for callers outside this round's files: `VacatedLot`, `remap_parcel_occupancy` (`undo.rs`), the parameters `_zoning` of `remove_incompatible_building`, `remove_cleared_building`, `remove_building_for_road`, `remove_building_for_bulldoze`, `resolve_demand_building_action` and `demand_site_entrance_reusing`, and `_lot` of the first; `core_lot_outlines` (the road tool's lot outlines, read through `RoadLandTake::lots`, which only zoning lots fill) stays for the round that removes `lots`. Tests deleted with their subjects: `repair_road_attachments_reprojects_stale_parcel_attachment` and the ignored `benchmark_rezone_maintenance`; `lot_front_gaps_measure_the_verge_a_curve_leaves_before_the_road` stays as it was (it reads no store, only a `ParcelGeometry` as a pose).
+
+**Landing record: rounds Z2a1, ZA3 and Z2a2 (2026-12-16).** One tree (3,313 lines out against the
+landing before it): the guard that refuses a save holding a retired lot row, the lot scan and lot
+spawn path, the lot arms of the allocator, the editor's old zoning controls. All runs fresh on the
+tree's release test binary, 8 workers on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 462 s; the digest against the
+  record reads 56 days, 56 the same. The fixture's key did not move: both sides read one snapshot.
+- **Level F with the K22 row and the economy contract** (`python3 tools/timing_session.py --level F
+  --k22 --contract --control $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`;
+  calibration passed against the control's rows of the landing before it, three hours old in the
+  same boot: -0.6 % mean, and the 1x control row is that session's):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.480 / 7.557 / 9.382 ms | 3.466 / 7.561 / 9.312 ms | level |
+| 30k 32x longest unpreempted frame | 10.93 ms | 10.99 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean / p99 / p99.9 | 1.178 / 2.289 / 2.991 ms | 1.178 / 2.276 / 2.952 ms | level |
+| 30k 1x longest unpreempted frame | 8.85 ms | 8.92 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.62 ms (2 preempted samples) | 8.21 ms (2 preempted samples) | inside the day's band of this row on equal code (8.23 to 8.69 ms); reported, no faster |
+| Economy contract, hour mean 10k / 30k | 1.0 / 2.7 ms | 1.0 / 2.6 ms | level |
+| Economy contract, work scaling | fiscal `cch_searches` 2,651 to 10,748 | the same numbers | fails on both sides alike, as at every landing of this section (`PERF-41`, `PERF-42`) |
+
+- **The contract's branch row was run twice.** The session runs the contract tool of the landed
+  tree, which still read the counter `spawn_parcels_scanned` this tree removes, and stopped on the
+  missing key after its measurements; the row was run again with this tree's tool (the same
+  command, the same pinning and locks). The counts of the two sides are equal but for
+  `cch_point_searches`, which differs by a few in 75,000 between two runs of one binary too.
+- **Reading.** The lot scan, the lot spawn path and the allocator's lot arms did no measurable work
+  on a parcel city: every mean is level to the third digit.
