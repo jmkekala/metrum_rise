@@ -1337,13 +1337,8 @@ impl SimCore {
         // Recheck current land owners before restoring either the lot or its larger field.
         if let Some((_, site)) = undo.sites.iter().find(|(idx, _)| *idx == undo.building_idx) {
             let footprint = PolygonFootprint::new(&site.lot_footprint_world);
-            let explicit_site = undo
-                .buildings
-                .iter()
-                .any(|(idx, building)| *idx == undo.building_idx && building.parcel_id.is_none());
             if self.allocator.field_clearance.overlaps(&footprint, None)
                 || self.allocator.extraction_clearance.overlaps(&footprint, None)
-                || (explicit_site && self.zoning.overlaps_reservation(&footprint))
             {
                 return false;
             }
@@ -1356,7 +1351,6 @@ impl SimCore {
             let footprint = PolygonFootprint::new(&field.polygon_world);
             if self.allocator.field_clearance.overlaps(&footprint, None)
                 || self.allocator.extraction_clearance.overlaps(&footprint, None)
-                || self.zoning.overlaps_reservation(&footprint)
             {
                 return false;
             }

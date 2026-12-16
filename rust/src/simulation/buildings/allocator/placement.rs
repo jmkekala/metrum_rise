@@ -921,30 +921,6 @@ impl BuildingAllocator {
         Ok(())
     }
 
-    /// Checks reserved explicit-building lots, including land outside their flat support surfaces.
-    // Tests' entry since `PARCEL-12` round Z1a: goes with its tests.
-    #[cfg(test)]
-    pub(crate) fn parcel_geometry_overlaps_explicit_site(
-        &self,
-        geometry: &crate::simulation::zoning::ParcelGeometry,
-        zone_cell_m: f32,
-    ) -> bool {
-        self.first_explicit_site_lot(
-            geometry.aabb_min,
-            geometry.aabb_max,
-            zone_cell_m,
-            None,
-            |lot| {
-                flat_support_footprints_overlap(
-                    &geometry.corners,
-                    lot,
-                    EXPLICIT_SERVICE_SITE_OVERLAP_EPS_M,
-                )
-            },
-        )
-        .is_some()
-    }
-
     /// The explicit cell sites' lots for the road tool's land view (`ROAD-68-G` part 7), as
     /// this allocator holds them now.
     /// Call it with the site query index prepared. O(explicit sites).

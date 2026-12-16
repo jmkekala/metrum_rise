@@ -11,11 +11,6 @@ use crate::simulation::zoning::cells::{
 use glam::DVec2;
 
 impl ZoningSystem {
-    /// Tests arbitrary (including concave) field/site footprints against both zoning workflows.
-    pub(crate) fn overlaps_reservation(&self, footprint: &PolygonFootprint) -> bool {
-        self.parcels.overlaps_polygon(footprint) || self.cells_overlap_footprint(footprint)
-    }
-
     /// Tests an external saved site against cell authority without changing legacy parcel policy.
     pub(crate) fn cells_overlap_site(&self, footprint: &PolygonFootprint) -> bool {
         self.cells_overlap_footprint(footprint)
