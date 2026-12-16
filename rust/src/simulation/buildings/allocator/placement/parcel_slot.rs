@@ -804,8 +804,8 @@ const PREMISE_TOLERANCE_M: f32 = 0.01;
 // Test builds, the premises of the attachment candidates (`PARCEL-65`, `docs/parcels.md`
 // section 18.2): P1, the front centre `front` lies in the bounding box of its built parcel
 // `polygon`; P2, the three points of the lot front its verges are measured at lie within
-// `ATTACHMENT_SEARCH_M` less the verges' search (`FRONT_GAP_SEARCH_M`) of it on each axis.
-// Together they make every road the derivation or the verges read lie within
+// `ATTACHMENT_SEARCH_M` less the verges' search (`FRONT_GAP_SEARCH_M`) of that box on each
+// axis. Together they make every road the derivation or the verges read lie within
 // `ATTACHMENT_SEARCH_M` of the parcel's box. O(v) for the polygon's vertices.
 #[cfg(test)]
 fn assert_attachment_premises(
@@ -828,13 +828,23 @@ fn assert_attachment_premises(
             && front.y <= hi[1] + tolerance,
         "P1: building {index}'s front centre {front:?} lies in its parcel's box {lo:?}..{hi:?}"
     );
+    // A verge reads the edges whose box meets the `FRONT_GAP_SEARCH_M` square about a front
+    // point, so a changed edge that can move a verge lies within `FRONT_GAP_SEARCH_M + d` of
+    // the parcel's box, `d` the point's distance from that box; the candidates' `in_box` finds
+    // the parcel within `ATTACHMENT_SEARCH_M`, so the proof needs `d` at most the difference.
+    // (A wide generated plot's front ends lie farther than that from its front centre, yet
+    // inside its parcel's box.)
     let reach =
         ATTACHMENT_SEARCH_M - super::super::geometry::FRONT_GAP_SEARCH_M + tolerance;
     for point in lot_front {
+        let off = [
+            (lo[0] - point.x).max(point.x - hi[0]),
+            (lo[1] - point.y).max(point.y - hi[1]),
+        ];
         assert!(
-            (point.x - front.x).abs() <= reach && (point.y - front.y).abs() <= reach,
+            off[0] <= reach && off[1] <= reach,
             "P2: building {index}'s lot front point {point:?} lies within {reach} m of its \
-             front centre {front:?}"
+             parcel's box {lo:?}..{hi:?}"
         );
     }
 }
@@ -950,7 +960,8 @@ impl BuildingAllocator {
     /// and new road both lie outside `edges` keeps its attachment; one whose new road is in
     /// `edges` has its front centre within the search of that road's box, and its front centre
     /// lies in its parcel's box (premise P1, asserted in test builds); a verge reads roads
-    /// within `FRONT_GAP_SEARCH_M` of three points no farther from the front centre (P2). The
+    /// within `FRONT_GAP_SEARCH_M` of three points no farther than `ATTACHMENT_SEARCH_M -
+    /// FRONT_GAP_SEARCH_M` from the parcel's box (P2). The
     /// buildings whose old road is in `edges` are the caller's (the repair's `fronts_any`).
     /// Ascending and distinct. No building chunk index is read, so a stale one does not widen
     /// the set. `O(|edges| x box cells x log n + k)` for the `k` parcels found.
