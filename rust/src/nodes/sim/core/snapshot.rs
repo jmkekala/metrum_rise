@@ -555,14 +555,6 @@ pub(crate) enum SimulationRuntimeSnapshot {
     /// The buildings and occupancy a turn pocket edit moved between its pair of edges
     /// (`ROAD-95`), restored after its graph checkpoint.
     RoadDependents(crate::simulation::network::pockets::PocketDependentsUndo),
-    /// The parcels a "Roads follow" move re-expressed on its roads' new profiles, with the
-    /// geometry each had (`SAVE-13`), restored after its graph checkpoint with their buildings.
-    ParcelGeometries(
-        Vec<(
-            crate::simulation::zoning::ParcelId,
-            crate::simulation::zoning::ParcelGeometry,
-        )>,
-    ),
     /// The old support heights of the buildings a "Roads follow" stroke re-seated
     /// (`TERRAIN-75`), by stable handle, restored between the stroke's terrain and its roads.
     BuildingSupports(Vec<(crate::nodes::sim::editing::BuildingHandle, f32)>),

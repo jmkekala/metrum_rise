@@ -931,10 +931,6 @@ impl SimCore {
                 SimulationRuntimeSnapshot::RoadDependents(dependents) => {
                     dependents.restore(&mut self.allocator);
                 }
-                // On the restored profiles; the buildings' doors follow below, as above.
-                SimulationRuntimeSnapshot::ParcelGeometries(rows) => {
-                    self.set_parcel_geometries(&rows);
-                }
                 // A paint gesture is its own group (`undo_action_in_pool`); taken back the same
                 // way should one ever share a group.
                 SimulationRuntimeSnapshot::ParcelPaint(step) => {

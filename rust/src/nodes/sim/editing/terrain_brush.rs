@@ -822,22 +822,13 @@ impl SimCore {
         if edges.is_empty() {
             return Ok(edges);
         }
-        // The parcels on the moved roads keep their plan place: their fractions of the roads'
-        // new 3D lengths are re-expressed, so a load rebuilds them where they stand (`SAVE-13`).
-        // The undo restores them after its graph checkpoint, the redo re-expresses them again.
-        let parcels = self
-            .zoning
-            .parcels_on_moved_profiles(&self.region_graph, edges.iter().copied());
-        let previous = self.set_parcel_geometries(&parcels);
         self.push_undo_snapshot(crate::nodes::sim::core::SimulationSnapshot {
             roadbed: None,
             graded: None,
             terrain: None,
             water: None,
             trans_graph: Some(checkpoint),
-            runtime: (!previous.is_empty()).then_some(
-                crate::nodes::sim::core::SimulationRuntimeSnapshot::ParcelGeometries(previous),
-            ),
+            runtime: None,
             group: 0,
             charged: 0.0,
             taken: Default::default(),
@@ -952,25 +943,6 @@ impl SimCore {
         self.allocator
             .set_support_heights(&heights, self.config.zone_cell_m);
         self.publish_pending_building_site_changes();
-    }
-
-    // Gives the parcels of `rows` their geometry there and moves their buildings with them
-    // (`SAVE-13`); returns the geometries they had. O(rows).
-    pub(in crate::nodes::sim) fn set_parcel_geometries(
-        &mut self,
-        rows: &[(
-            crate::simulation::zoning::ParcelId,
-            crate::simulation::zoning::ParcelGeometry,
-        )],
-    ) -> Vec<(
-        crate::simulation::zoning::ParcelId,
-        crate::simulation::zoning::ParcelGeometry,
-    )> {
-        let previous = self.zoning.set_parcel_geometries(rows);
-        let ids: Vec<_> = rows.iter().map(|&(id, _)| id).collect();
-        self.allocator
-            .follow_parcel_geometries(&ids, &self.region_graph, &self.zoning);
-        previous
     }
 
     /// Restores the rectangle captured by gameplay terrain history.

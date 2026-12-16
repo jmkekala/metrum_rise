@@ -7,7 +7,6 @@ mod cell_lots;
 mod occupancy;
 mod queries;
 mod reservations;
-mod profile_follow;
 mod restore;
 mod validation;
 
