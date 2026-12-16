@@ -184,13 +184,15 @@ fn explicit_transform_rebuild_uses_saved_frontage_on_graded_bend() {
     }
 }
 
-fn rezoning_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph) {
+// A 100 m street along +x with a registered house asset and no lots: its allocator, zoning, graph,
+// edge, asset id and the default residential profile.
+fn street_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph, usize, String, u16) {
     use crate::simulation::network::graph::Edge;
     use crate::simulation::network::types::NodeType;
 
     let mut allocator = BuildingAllocator::new();
     let asset = register_test_asset(&mut allocator, "test", "house", ZoneClass::Residential);
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zoning = ZoningSystem::new(&WorldConfig::default());
     let mut graph = RegionGraph::new();
     let points = vec![Vector3::ZERO, Vector3::new(100.0, 0.0, 0.0)];
     let start = graph.add_node(points[0], NodeType::Junction);
@@ -211,6 +213,11 @@ fn rezoning_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph) {
         .profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .unwrap();
+    (allocator, zoning, graph, edge, asset, profile)
+}
+
+fn rezoning_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph) {
+    let (mut allocator, mut zoning, graph, edge, asset, profile) = street_fixture();
     for (idx, x) in [25.0, 75.0].into_iter().enumerate() {
         let id = zoning
             .place_or_rezone_default_parcel_at(x, -20.0, profile, &graph)
@@ -242,12 +249,10 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
     use crate::simulation::economy::demand::DemandSpawnAction;
     use crate::simulation::economy::demand::tests::{free_land, parcel_book, zone_stretch_in};
     use crate::simulation::network::graph::SidewalkSides;
-    // On parcels (`PARCEL-12`, round p12-P1-4): `rezoning_fixture`'s street with its -z side
+    // On parcels (`PARCEL-12`, round p12-P1-4): `street_fixture`'s street with its -z side
     // zoned by a Street stroke, the house on the first free parcel that takes it, and the
     // spawn asked of another free parcel of that side.
-    let (mut allocator, mut zoning, mut graph) = rezoning_fixture();
-    let asset = allocator.buildings[0].asset_id.clone();
-    allocator.buildings.clear();
+    let (mut allocator, mut zoning, mut graph, _, asset, _) = street_fixture();
     give_structure_box(&mut allocator, &asset);
     let mut book = parcel_book(&graph);
     zone_stretch_in(&mut book, [0, -20_000], [100_000, -20_000], ZoneType::Residential);
