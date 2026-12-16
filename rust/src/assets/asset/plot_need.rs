@@ -9,7 +9,7 @@
 //! and the re-trim of the shipped assets are `PARCEL-12`'s (the user, 2026-12-06). Nothing in the
 //! running game reads this yet.
 
-use super::{AnchorStreet, AssetManifest};
+use super::AssetManifest;
 
 /// The zoning cell in whole millimetres: the validator's `ZONE_CELL_M` (10 m), the cell every lot
 /// is counted in.
@@ -60,7 +60,7 @@ impl PlotNeed {
 impl AssetManifest {
     /// The building's plot need (`PARCEL-07` part 1): its cell lot seen from its street.
     ///
-    /// The lot is the game's (`street_edge`, the validator's lot bounds): centred on the asset's
+    /// The lot is the game's (`front_edge`, the validator's lot bounds): centred on the asset's
     /// origin, `lot_width_cells` cells along asset X and `lot_depth_cells` along asset Z. Its
     /// street is the frontage edge, found by the rule the game's street edge uses
     /// (`building_frontage_forward` read as a cardinal axis within the anchor tolerance); that
@@ -71,8 +71,8 @@ impl AssetManifest {
     /// game has no lot edge facing such a street). Integers only after the frontage. O(1).
     pub(crate) fn plot_need(&self) -> Option<PlotNeed> {
         let building = self.building.as_ref()?;
-        let (outward, _) = self.street_edge(AnchorStreet::Front)?;
-        // `street_edge` gives each component as exactly -1, 0 or 1.
+        let (outward, _) = self.front_edge()?;
+        // `front_edge` gives each component as exactly -1, 0 or 1.
         let front = outward.map(|v| v as i8);
         let [fx, fz] = front.map(i64::from);
         let half = [

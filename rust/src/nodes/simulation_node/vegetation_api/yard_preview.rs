@@ -156,7 +156,6 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
                 .1
                 .map(|walls| Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),
             front_dir: Default::default(),
-            corner_side: None,
             ramps: Default::default(),
             yard: Default::default(),
             planting_world: planting

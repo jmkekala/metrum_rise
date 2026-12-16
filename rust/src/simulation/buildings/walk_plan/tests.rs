@@ -37,7 +37,6 @@ fn door(anchor: usize, pos: [f64; 2], forward: [f64; 2]) -> EntryPoint {
         forward,
         level: 0,
         kind: EntryKind::Door,
-        street: AnchorStreet::Front,
     }
 }
 
@@ -55,12 +54,11 @@ fn lot(
         bounds: walls.clone(),
         walls,
         entry_points: entries,
-        streets: vec![WalkStreet {
-            street: AnchorStreet::Front,
+        street: Some(WalkStreet {
             outward: [0.0, 1.0],
             edge: hz,
             half_along: hx,
-        }],
+        }),
         ..WalkInputs::default()
     }
 }
@@ -278,7 +276,7 @@ fn equal_ways_go_by_the_lower_node_and_the_lower_entry_point() {
         assert_eq!(owner.entry, 0);
         let first = inputs.entry_points[0].pos;
         close(&owner.way.points, &[[0.0, 5.0], first]);
-        let street = &plan.stops[0].street.as_ref().unwrap().1;
+        let street = plan.stops[0].street.as_ref().unwrap();
         close(&street.points, &[[0.0, 5.0], [0.0, 10.0]]);
     }
 }

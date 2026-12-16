@@ -347,7 +347,7 @@ impl BuildingAllocator {
                 for candidate in &candidates.candidates {
                     let asset = &candidate.qualified_id;
                     let need = (self.registry.get(asset))
-                        .filter(|_| candidate.params.corner_side.is_none())
+                        .filter(|_| !candidate.params.retired_corner_side)
                         .and_then(|e| parcel_slot::parcel_need(e, land_use));
                     let Some(placed) = need else {
                         continue;

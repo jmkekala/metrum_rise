@@ -276,7 +276,6 @@ impl BuildingAllocator {
             frontage_t: pose.frontage_t,
             side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
             front_gap_m: [0.0; 3],
-            side_road: None,
             plot_choice: pose.choice,
         }
     }
@@ -380,7 +379,7 @@ impl BuildingAllocator {
             zoning
                 .profiles
                 .asset_is_legal(id, params.zone_type, &params.density, &params.tags)
-                && params.corner_side.is_none();
+                && !params.retired_corner_side;
         legal.then_some(id).ok_or(ParcelSlotRejection::NotLegal)
     }
 

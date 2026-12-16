@@ -360,7 +360,7 @@ impl BuildingAllocator {
             let candidates = assets_by_profile.get(&profile);
             let assets: Vec<(usize, ParcelNeed<'_>, usize)> = (candidates.into_iter())
                 .flat_map(|c| c.candidates.iter().enumerate())
-                .filter(|(_, c)| c.params.corner_side.is_none())
+                .filter(|(_, c)| !c.params.retired_corner_side)
                 .filter_map(|(i, c)| {
                     let need = parcel_need(self.registry.get(&c.qualified_id)?, use_)?;
                     let priority = if zone_type == ZoneType::Commercial {
@@ -808,7 +808,7 @@ impl BuildingAllocator {
         let mut best = None;
         for (ci, candidate) in candidates.candidates.iter().enumerate() {
             let id = candidate.qualified_id.as_str();
-            if candidate.params.corner_side.is_some() || id == preferred.asset_id || !accepts(id) {
+            if candidate.params.retired_corner_side || id == preferred.asset_id || !accepts(id) {
                 continue;
             }
             let Some(need) = (self.registry.get(id)).and_then(|entry| parcel_need(entry, land_use))
@@ -964,7 +964,6 @@ fn parcel_placement(
         frontage_t: pose.frontage_t,
         side_offset_m: frontage_side_offset_m(graph.edge(pose.edge_idx), pose.side),
         front_gap_m: [0.0; 3],
-        side_road: None,
         plot_choice: pose.choice,
     }
 }

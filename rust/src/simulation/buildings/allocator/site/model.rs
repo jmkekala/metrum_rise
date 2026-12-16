@@ -47,10 +47,6 @@ pub(crate) struct BuildingSiteClient {
     /// Unit direction from the lot towards its street (the building's `facing_dir`): the
     /// direction of its ramps' rulings. Zero where the site has none to resolve.
     pub(crate) front_dir: Vector2,
-    /// A corner asset's side street hand (`ZONE-15`, the asset's `corner_side`): its side-street
-    /// strip's rulings run towards it ([`corner_side_dir`]). `None` for every other site. A byte,
-    /// so the client keeps its size (the graded gather's layout, round R1c).
-    pub(crate) corner_side: Option<crate::assets::CornerSide>,
     /// The ramps between the pad and the street (`TERRAIN-78`, `site/ramp.rs`): derived from the
     /// footprint, the lot and the roadbed's grounded outer chains, never saved. Empty until
     /// resolved; a site holds its previous ramps between a mutator and its publication.
@@ -305,7 +301,6 @@ pub(super) struct BuildingSiteTerrainClient {
     // preview resolves them against its pose's roadbed.
     pub(super) lot_footprint_world: [Vector2; 4],
     pub(super) front_dir: Vector2,
-    pub(super) corner_side: Option<crate::assets::CornerSide>,
 }
 
 impl BuildingSiteTerrainClient {
@@ -315,28 +310,9 @@ impl BuildingSiteTerrainClient {
             footprint: &self.footprint_world,
             lot: &self.lot_footprint_world,
             front_dir: self.front_dir,
-            side_dir: corner_side_dir(self.front_dir, self.corner_side),
             support_height_m: self.support_height_m,
             surfaces: &self.surfaces,
         }
-    }
-}
-
-/// The unit direction from a corner asset's lot facing `front_dir` towards its side street on
-/// `hand` (`ZONE-15`): the asset's +X for a +Z frontage on its right hand, as the walls' street
-/// corner cut turns it. Zero without a hand or a facing direction.
-pub(crate) fn corner_side_dir(
-    front_dir: Vector2,
-    hand: Option<crate::assets::CornerSide>,
-) -> Vector2 {
-    let Some(hand) = hand.filter(|_| front_dir.length_squared() > 1e-12) else {
-        return Vector2::ZERO;
-    };
-    let front = front_dir.normalized();
-    let right = Vector2::new(front.y, -front.x);
-    match hand {
-        crate::assets::CornerSide::Right => right,
-        crate::assets::CornerSide::Left => -right,
     }
 }
 
@@ -347,7 +323,6 @@ impl BuildingSiteClient {
             footprint: &self.footprint_world,
             lot: &self.lot_footprint_world,
             front_dir: self.front_dir,
-            side_dir: corner_side_dir(self.front_dir, self.corner_side),
             support_height_m: self.support_height_m,
             surfaces: &self.surfaces,
         }

@@ -6,10 +6,10 @@
 //! the lot check's params, so the two give the same plan for the same asset. O(the derivation),
 //! once per asset at registration.
 
-use super::document::{DEFAULT_PLACE_LENGTH_M, lot_streets, part_walls, unit};
+use super::document::{DEFAULT_PLACE_LENGTH_M, lot_street, part_walls, unit};
 use super::{EntryKind, EntryPoint, WalkArea, WalkInputs, WalkStop, derive};
 use crate::assets::asset::validation::ZONE_CELL_M;
-use crate::assets::{AnchorStreet, AnchorType, AssetManifest, SiteSurfaceMaterial};
+use crate::assets::{AnchorType, AssetManifest, SiteSurfaceMaterial};
 
 fn xz(v: [f32; 3]) -> [f64; 2] {
     [f64::from(v[0]), f64::from(v[2])]
@@ -45,21 +45,15 @@ pub(crate) fn manifest_inputs(manifest: &AssetManifest) -> WalkInputs {
         f64::from(building.lot_depth_cells),
     ]
     .map(|cells| cells * f64::from(ZONE_CELL_M) * 0.5);
-    if let Some(front) = unit(xz(manifest.building_frontage_forward())) {
-        inputs.streets = lot_streets(half, front, building.corner_side);
-    }
+    inputs.street =
+        unit(xz(manifest.building_frontage_forward())).map(|front| lot_street(half, front));
     let anchors = &manifest.anchors;
     let mains: Vec<usize> = (0..anchors.len())
         .filter(|&i| anchors[i].anchor_type == AnchorType::Entrance && anchors[i].name == "main")
         .collect();
     if let [index] = mains[..] {
         let anchor = &anchors[index];
-        let front = inputs.streets.first().map_or([0.0, 1.0], |s| s.outward);
-        let street = if anchor.on_side_street() && inputs.streets.len() > 1 {
-            AnchorStreet::Side
-        } else {
-            AnchorStreet::Front
-        };
+        let front = inputs.street.map_or([0.0, 1.0], |s| s.outward);
         inputs.entry_points.push(EntryPoint {
             anchor: index,
             name: "main".into(),
@@ -69,7 +63,6 @@ pub(crate) fn manifest_inputs(manifest: &AssetManifest) -> WalkInputs {
             forward: unit(xz(anchor.forward)).unwrap_or(front),
             level: 0,
             kind: EntryKind::Door,
-            street,
         });
     }
     for (index, anchor) in anchors.iter().enumerate() {

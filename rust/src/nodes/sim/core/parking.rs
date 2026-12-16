@@ -104,8 +104,7 @@ impl SimCore {
         let mut points = Vec::new();
         let mut kerb_edges = edges.clone();
         for (handle, lot, blockers) in lots {
-            let LotProof { bays, issues, docks, dock_issues, dock_ways, tail_in, car_ways, side_street } =
-                lot;
+            let LotProof { bays, issues, docks, dock_issues, dock_ways, tail_in, car_ways } = lot;
             self.parking
                 .set_kerb_blockers(handle.to_bits(), blockers, &mut kerb_edges);
             points.extend(self.parking.source_points(handle.to_bits()));
@@ -118,7 +117,7 @@ impl SimCore {
                 self.parking.remove_destination_candidates(handle.to_bits());
             }
             self.parking
-                .replace_building(handle.to_bits(), &bays, &car_ways, &side_street);
+                .replace_building(handle.to_bits(), &bays, &car_ways);
             if issues.is_empty() {
                 self.parking.diagnostics.remove(&handle.to_bits());
             } else {
@@ -129,7 +128,6 @@ impl SimCore {
                 &docks,
                 &dock_ways,
                 &tail_in,
-                &side_street,
                 dock_issues,
             );
         }
@@ -194,8 +192,7 @@ impl SimCore {
             &self.region_graph,
             &self.transit_network.roadbed,
         );
-        let blockers =
-            kerb_blockers(&self.allocator, index, &self.region_graph, &lot.bays, &lot.side_street);
+        let blockers = kerb_blockers(&self.allocator, index, &self.region_graph, &lot.bays);
         if !self.holds_parking(index) {
             lot.bays.clear();
             lot.car_ways.clear();
@@ -215,7 +212,6 @@ impl SimCore {
         docks: &[(u32, Bay)],
         ways: &[(u32, DockWay)],
         tail_in: &[u32],
-        side_street: &[u32],
         issues: Vec<String>,
     ) {
         // A carrier that has left a dock does not clear its holder (`PARK-20`): clear those
@@ -223,7 +219,7 @@ impl SimCore {
         let agents = &self.agents;
         self.parking
             .clear_left_dock_holders(handle, |holder, dock| agents.holds_freight_dock(holder, dock));
-        self.parking.replace_docks(handle, docks, ways, tail_in, side_street);
+        self.parking.replace_docks(handle, docks, ways, tail_in);
         if issues.is_empty() {
             self.parking.dock_diagnostics.remove(&handle);
         } else {
@@ -291,13 +287,10 @@ impl SimCore {
         let kerbs = first.and_then(|dock| {
             Some((self.parking.dock_kerb(dock)?, self.parking.dock_departure_kerb(dock)?))
         });
-        // Each gate on its own Driveway's street (`ZONE-15`): a corner building's truck may
-        // arrive from one street and leave by the other.
-        let streets = first.and_then(|dock| self.parking.dock_streets(dock, &self.allocator));
-        let gate = building.zip(kerbs).zip(streets).and_then(|((b, (arrive, leave)), streets)| {
+        let gate = building.zip(kerbs).and_then(|(b, (arrive, leave))| {
             let door = self.allocator.entrances.get(b)?.door_pos;
             let building = &self.allocator.buildings[b];
-            let roads = (building.street_road(streets.0)?, building.street_road(streets.1)?);
+            let road = (building.edge_idx, building.side);
             let access = |[x, z]: [f32; 2], (edge, side): (usize, i8)| {
                 crate::simulation::buildings::allocator::BuildingAllocator::parking_access_at(
                     door,
@@ -317,8 +310,8 @@ impl SimCore {
                 .map(|dock| dock.to_bits())
                 .collect();
             Some(crate::simulation::buildings::allocator::FreightGate {
-                arrive: access(arrive, roads.0),
-                leave: access(leave, roads.1),
+                arrive: access(arrive, road),
+                leave: access(leave, road),
                 elsewhere,
             })
         });
@@ -551,8 +544,7 @@ impl SimCore {
         let mut hosts = Vec::with_capacity(lots.len());
         let mut kerb_edges = BTreeSet::new();
         for (handle, lot, blockers) in lots {
-            let LotProof { bays, issues, docks, dock_issues, dock_ways, tail_in, car_ways, side_street } =
-                lot;
+            let LotProof { bays, issues, docks, dock_issues, dock_ways, tail_in, car_ways } = lot;
             hosts.push(handle.to_bits());
             self.parking
                 .set_kerb_blockers(handle.to_bits(), blockers, &mut kerb_edges);
@@ -566,7 +558,7 @@ impl SimCore {
                 self.parking.remove_destination_candidates(handle.to_bits());
             }
             self.parking
-                .replace_building(handle.to_bits(), &bays, &car_ways, &side_street);
+                .replace_building(handle.to_bits(), &bays, &car_ways);
             if issues.is_empty() {
                 self.parking.diagnostics.remove(&handle.to_bits());
             } else {
@@ -577,7 +569,6 @@ impl SimCore {
                 &docks,
                 &dock_ways,
                 &tail_in,
-                &side_street,
                 dock_issues,
             );
         }

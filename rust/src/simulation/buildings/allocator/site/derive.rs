@@ -344,10 +344,6 @@ impl BuildingAllocator {
             walls,
             planting_world,
             front_dir: building.facing_dir,
-            corner_side: site
-                .as_ref()
-                .and_then(|site| site.asset.manifest.building.as_ref())
-                .and_then(|data| data.corner_side),
             ramps: Default::default(),
             yard: Default::default(),
         }
@@ -441,7 +437,6 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
     let same = old.footprint_world == new.footprint_world
         && old.lot_footprint_world == new.lot_footprint_world
         && old.front_dir == new.front_dir
-        && old.corner_side == new.corner_side
         && old.support_height_m == new.support_height_m
         && setbacks(old).eq(setbacks(new));
     if same {
