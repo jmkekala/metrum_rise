@@ -421,6 +421,27 @@ impl<'a> SiteSource<'a> {
         }
     }
 
+    /// The three points of `building`'s lot front [`Self::front_gaps_of`] measures its verges at
+    /// (`geometry::lot_front_points`), for the test builds' premises of the attachment
+    /// candidates (`PARCEL-65`). O(1).
+    #[cfg(test)]
+    pub(crate) fn front_points_of(
+        self,
+        building: &Building,
+        zone_cell_m: f32,
+    ) -> [godot::prelude::Vector2; 3] {
+        let center = godot::prelude::Vector2::new(building.center_x, building.center_y);
+        let facing = building.facing_dir;
+        let (centre, [half_width, half_depth]) = match self.site_of(building) {
+            Some(site) => {
+                let front = site.world_front(zone_cell_m, center, facing);
+                (front.centre, [front.half_width, front.half_depth])
+            }
+            None => (center, self.lot_of(building, zone_cell_m).half_size()),
+        };
+        super::geometry::lot_front_points(centre, facing, half_width, half_depth)
+    }
+
     /// The site of `building`: its asset's own on its lot of `width_cells` x `depth_cells`;
     /// `None` when its asset is not registered. O(1) (one registry lookup), no allocation.
     ///

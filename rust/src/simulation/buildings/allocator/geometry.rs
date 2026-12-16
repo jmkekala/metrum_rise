@@ -279,6 +279,23 @@ pub(crate) const MAX_FRONT_GAP_M: f32 = 4.0;
 // A gap below this is rounding: the lot line stands on the road's edge.
 const MIN_FRONT_GAP_M: f32 = 0.01;
 
+/// How far from each of its points [`lot_front_gaps`] looks for roads, on each axis: the edges
+/// whose boxes meet that square are the ones a verge reads (`PARCEL-65`).
+pub(crate) const FRONT_GAP_SEARCH_M: f32 = MAX_FRONT_GAP_M + 16.0;
+
+/// The three points of a lot front [`lot_front_gaps`] measures at, in its order: the front
+/// line's two ends and its centre. O(1).
+pub(crate) fn lot_front_points(
+    center: Vector2,
+    facing_dir: Vector2,
+    half_width_m: f32,
+    half_depth_m: f32,
+) -> [Vector2; 3] {
+    let front = center + facing_dir * half_depth_m;
+    let lateral = facing_dir.orthogonal();
+    [-1.0, 0.0, 1.0].map(|s| front + lateral * (s * half_width_m))
+}
+
 /// How far the outer edge of the road in front of a lot (its sidewalk, as `side_offset` counts
 /// it) stands off the lot's front line, at the line's two ends and its centre, in the order
 /// `-1, 0, 1` along `facing_dir.orthogonal()`. `facing_dir` points from the lot to the road.
@@ -293,11 +310,8 @@ pub(crate) fn lot_front_gaps(
     half_width_m: f32,
     half_depth_m: f32,
 ) -> [f32; 3] {
-    let front = center + facing_dir * half_depth_m;
-    let lateral = facing_dir.orthogonal();
-    [-1.0, 0.0, 1.0].map(|s| {
-        let point = front + lateral * (s * half_width_m);
-        let reach = MAX_FRONT_GAP_M + 16.0;
+    lot_front_points(center, facing_dir, half_width_m, half_depth_m).map(|point| {
+        let reach = FRONT_GAP_SEARCH_M;
         let mut gap = f32::INFINITY;
         graph.visit_edges_near_aabb(
             Vector3::new(point.x - reach, 0.0, point.y - reach),

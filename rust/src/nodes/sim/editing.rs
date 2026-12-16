@@ -907,6 +907,11 @@ impl SimCore {
     pub(crate) fn rebuild_building_entrances_internal(&mut self) {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
         self.adopt_pending_cell_lots();
+        // The whole passes, for the tests of the edits that repair on candidates (`PARCEL-65`).
+        #[cfg(test)]
+        {
+            self.allocator.work_for_test[3] += 1;
+        }
         // Godot's main thread runs this after its network edits; the lot refresh, attachment
         // repair and entrance rebuild are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| {
@@ -1487,7 +1492,8 @@ impl SimCore {
         // (`PARK-14`).
         self.transit_network
             .sync_new_lane_heights(&self.region_graph);
-        self.rebuild_building_entrances_internal();
+        // The buildings the removed edge and its ends' arms can reach (`PARCEL-65`).
+        self.repair_entrances_after_edit(&affected_edges, &[]);
         // The buildings the repair could not reattach go with their road (`SAVE-07`): those
         // within a lot's reach of it, through the 512 m chunk index (the city when stale); those
         // on built parcels as a take, on the removal's undo record (`PARCEL-31`).
@@ -1713,7 +1719,8 @@ impl SimCore {
             self.zoning.remove_parcels_attached_to_edge(edge_idx);
         }
         self.allocator.dirty = true;
-        self.rebuild_building_entrances_internal();
+        // The buildings the edge's sides can reach (`PARCEL-65`).
+        self.repair_entrances_after_edit(&HashSet::from([edge_idx]), &[]);
     }
 
     /// Sets the frontage-access policy of an edge by integer enum code.
@@ -1734,7 +1741,8 @@ impl SimCore {
             .edge_mut(edge_idx as usize)
             .vehicle_frontage_access = access;
         self.allocator.dirty = true;
-        self.rebuild_building_entrances_internal();
+        // The buildings the edge can reach (`PARCEL-65`).
+        self.repair_entrances_after_edit(&HashSet::from([edge_idx as usize]), &[]);
     }
 
     /// Sets the classification of an edge by integer class code (0 Standard, 1 Bridge, 2 Tunnel).
@@ -1870,25 +1878,28 @@ impl SimCore {
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_for_nodes(&self.region_graph, &affected_nodes);
+        // The changed records and the arms of the nodes beyond (`ROAD-145`).
+        let edges: HashSet<usize> = beyond
+            .iter()
+            .flat_map(|&node| self.region_graph.node_adjacency(node).iter().copied())
+            .filter(|&edge| !self.region_graph.edge(edge).deleted)
+            .chain(changed.iter().copied())
+            .collect();
         if !beyond.is_empty() {
             self.transit_network
                 .mark_surface_dirty_from_sets(&changed, &HashSet::new());
             // The arms of the nodes beyond may have moved their mouths: their lanes, the cars on
             // them and the entrances fronting them, as an undo restores them. Godot's main
             // thread runs this edit, and the passes are parallel: shared pool (CODE-17).
-            let edges: HashSet<usize> = beyond
-                .iter()
-                .flat_map(|&node| self.region_graph.node_adjacency(node).iter().copied())
-                .filter(|&edge| !self.region_graph.edge(edge).deleted)
-                .chain(changed.iter().copied())
-                .collect();
             crate::thread_pools::install(|| self.restore_lanes_locally(&edges, &beyond));
         }
         // A new render generation, so the renderer fetches the closure's chunks once their pieces
         // publish (`ROAD-121`).
         self.mark_local_network_render_dirty();
 
-        self.rebuild_building_entrances_internal();
+        // The buildings the changed records can reach (`PARCEL-65`); the publication repairs
+        // again from the owners the change rebuilt, after their lift.
+        self.repair_entrances_after_edit(&edges, &[]);
         // Deferred like a commit's (D7, `ROAD-68-G`); it supersedes a pending one.
         self.schedule_cch_rebuild_of_live_graph();
         if erased_paint {
@@ -2986,7 +2997,12 @@ impl SimCore {
             &self.transit_network.lane_system,
             &self.region_graph,
         );
-        self.rebuild_building_entrances_internal();
+        // The rebuilt lanes stand on the roadbed, which the rule changed nowhere, before the
+        // entrances fronting them sample their kerbs (`PARK-14`), as a road bulldoze's do; the
+        // publication then finds no rebuilt owner (`PARCEL-65`).
+        self.transit_network
+            .sync_new_lane_heights(&self.region_graph);
+        self.repair_entrances_after_edit(&affected, &[]);
         if crate::debug::Channel::Traffic.enabled()
             && (node_id as usize) < self.region_graph.node_count()
         {
@@ -3056,7 +3072,12 @@ impl SimCore {
             &self.transit_network.lane_system,
             &self.region_graph,
         );
-        self.rebuild_building_entrances_internal();
+        // The rebuilt lanes stand on the roadbed, which the rule changed nowhere, before the
+        // entrances fronting them sample their kerbs (`PARK-14`), as a road bulldoze's do; the
+        // publication then finds no rebuilt owner (`PARCEL-65`).
+        self.transit_network
+            .sync_new_lane_heights(&self.region_graph);
+        self.repair_entrances_after_edit(&affected, &[]);
         // Deferred like a commit's (D7, `ROAD-68-G`); its graph copy holds this edit.
         self.schedule_cch_rebuild_of_live_graph();
         self.transit_network.flow_fields.mark_all_dirty();
@@ -3094,7 +3115,12 @@ impl SimCore {
             &self.transit_network.lane_system,
             &self.region_graph,
         );
-        self.rebuild_building_entrances_internal();
+        // The rebuilt lanes stand on the roadbed, which the rule changed nowhere, before the
+        // entrances fronting them sample their kerbs (`PARK-14`), as a road bulldoze's do; the
+        // publication then finds no rebuilt owner (`PARCEL-65`).
+        self.transit_network
+            .sync_new_lane_heights(&self.region_graph);
+        self.repair_entrances_after_edit(&affected, &[]);
         // Deferred like a commit's (D7, `ROAD-68-G`); its graph copy holds this edit.
         self.schedule_cch_rebuild_of_live_graph();
         self.transit_network.flow_fields.mark_all_dirty();
@@ -3249,6 +3275,27 @@ impl SimCore {
         self.publish_network_surface(rebuild_entrances, None).0
     }
 
+    // The publication's entrance repair (`PARCEL-65`, `docs/parcels.md` section 18.2): on the
+    // edges the roadbed rebuilt since the road tool's view last took its owners and the live
+    // arms of the nodes it rebuilt, which hold every edge record an in-place edit changed;
+    // the whole pass when every owner counts as rebuilt (a cleared roadbed: a dense terrain
+    // undo, a terrain sync, the first compile). With no owner, only a cache that is not current
+    // is rebuilt. `O(owners + local repair)`, against the whole pass's `O(B)`.
+    fn repair_entrances_of_rebuilt_owners(&mut self) {
+        let rebuilt = self.transit_network.roadbed.rebuilt_owners();
+        if rebuilt.all {
+            self.rebuild_building_entrances_internal();
+            return;
+        }
+        let graph = &self.region_graph;
+        let arms = (rebuilt.nodes.iter())
+            .filter(|&&node| (node as usize) < graph.node_adjacency_count())
+            .flat_map(|&node| graph.node_adjacency(node).iter().copied())
+            .filter(|&edge| !graph.edge(edge).deleted);
+        let edges: HashSet<usize> = rebuilt.edges.iter().copied().chain(arms).collect();
+        self.repair_entrances_after_edit(&edges, &[]);
+    }
+
     /// Publishes the roadbed and dirties the terrain patches its changed pieces touch. Installs
     /// `delta` (a preview's pieces, `ROAD-68-E`) when the roadbed still stands where it was
     /// compiled, otherwise compiles the dirty closure. Returns the dirtied patches, what the
@@ -3299,7 +3346,7 @@ impl SimCore {
         let entrances_start = road_debug.then(Instant::now);
         if rebuild_entrances {
             // On the lanes lifted above (`PARK-16`).
-            self.rebuild_building_entrances_internal();
+            self.repair_entrances_of_rebuilt_owners();
         }
         let entrances_ms = entrances_start
             .map(|start| start.elapsed().as_secs_f64() * 1000.0)
