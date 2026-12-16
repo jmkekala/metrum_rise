@@ -125,40 +125,30 @@ impl BuildingRemovalKind {
     }
 }
 
-/// What a building's removal does with its cell lot (`ZONE-22`).
+/// What a building's removal did with its cell lot (`ZONE-22`). No building stands on a cell
+/// lot since `PARCEL-12` round Z2a1, so both give up the same land; callers outside this
+/// module still name one until a later round drops it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VacatedLot {
-    /// The lot returns to free paint and is cut again with the free cells beside it
-    /// ([`ZoningSystem::vacate_parcel`]): a player's demolition, the demand's clearance, an
-    /// expired compatibility.
+    /// A player's demolition, the demand's clearance, an expired compatibility.
     Release,
-    /// The lot stays for the road edit removing the building, which takes or retires the land
-    /// itself (`ZONE-09`..`ZONE-11`, [`ZoningSystem::clear_parcel_occupancy`]).
+    /// A road edit removing the building, which takes the land itself (`ZONE-09`..`ZONE-11`).
     Keep,
 }
 
 impl BuildingAllocator {
-    // Gives up the land `land` of a building being removed, as `lot` says: a zoning lot's
-    // claim is cleared; a built parcel of the parcel book is released whatever `lot` says (a
-    // road's take removes its building and releases its parcel in the same edit, section
-    // 19.3; `PARCEL-10` takes the land), through the book's outbox, which the core empties at
-    // the book's next adoption (`tell_book`). No land gives up nothing. `O(log n)`.
-    fn vacate_land(&mut self, lot: VacatedLot, zoning: &mut ZoningSystem, land: LandId) {
-        match land.kind() {
-            LandKind::Zoning(parcel_id) => {
-                match lot {
-                    VacatedLot::Release => zoning.vacate_parcel(parcel_id.raw()),
-                    VacatedLot::Keep => zoning.clear_parcel_occupancy(parcel_id.raw()),
-                };
-            }
-            LandKind::Built(id) => {
-                self.parcel_buildings.remove(&id);
-                self.note_land_for_yards(id);
-                self.parcel_lands.remove(&id);
-                self.released_parcels.push(id);
-            }
-            // a free key names no building's land: nothing was claimed
-            LandKind::None | LandKind::Free(_) => {}
+    // Gives up the land `land` of a building being removed: a built parcel of the parcel book
+    // is released (a road's take removes its building and releases its parcel in the same edit,
+    // section 19.3; `PARCEL-10` takes the land), through the book's outbox, which the core
+    // empties at the book's next adoption (`tell_book`). No land, or a free key, which names no
+    // building's land, gives up nothing; no building stands on a zoning lot (round Z2a1's load
+    // guard, and no writer). `O(log n)`.
+    fn vacate_land(&mut self, land: LandId) {
+        if let LandKind::Built(id) = land.kind() {
+            self.parcel_buildings.remove(&id);
+            self.note_land_for_yards(id);
+            self.parcel_lands.remove(&id);
+            self.released_parcels.push(id);
         }
     }
 }
@@ -494,37 +484,9 @@ impl BuildingAllocator {
                                             })
                                     }))
                                 }
-                                (Some(asset_zone_class), Some(asset_density)) => {
-                                    // Zoning lookup: a zoning lot, or none (a building of a
-                                    // zoned asset placed by the player), which finds no lot
-                                    // and loses its compatibility, as for a lot that went.
-                                    if let Some(parcel) =
-                                        zoning.parcels.get(b.parcel_id.zoning_lot())
-                                    {
-                                        if parcel.edge_idx() != b.edge_idx {
-                                            None
-                                        } else {
-                                            let expected_zone_type =
-                                                zone_class_to_zone_type(asset_zone_class);
-                                            let width_m =
-                                                b.width_cells as f32 * zoning.config.zone_cell_m;
-                                            let depth_m =
-                                                b.depth_cells as f32 * zoning.config.zone_cell_m;
-                                            let compatible = width_m
-                                                <= parcel.frontage_m() + f32::EPSILON
-                                                && depth_m <= parcel.depth_m() + f32::EPSILON
-                                                && zoning.profiles.asset_is_legal(
-                                                    parcel.zone_profile_runtime_id(),
-                                                    expected_zone_type,
-                                                    asset_density,
-                                                    &entry.manifest.tags,
-                                                );
-                                            Some(compatible)
-                                        }
-                                    } else {
-                                        None
-                                    }
-                                }
+                                // A zoned asset on no land of its own (placed by the player)
+                                // has no lot and loses its compatibility, as for a lot that
+                                // went; no building stands on a zoning lot (round Z2a1).
                                 _ => None,
                             }
                         }
@@ -567,19 +529,20 @@ impl BuildingAllocator {
     }
 
     /// Swap-removes building `i`, whose compatibility expired ([`Self::compatibility_expired`]),
-    /// with every reference repair of a removal, its lot as `lot` says. The caller bumps the
-    /// building revision and repairs the derived caches once. O(1) plus the removal's parallel
+    /// with every reference repair of a removal. The caller bumps the building revision and
+    /// repairs the derived caches once. `_zoning` and `_lot` no longer act (`PARCEL-12` round
+    /// Z2a2); callers outside this module still pass them. O(1) plus the removal's parallel
     /// O(A + H) remaps.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn remove_incompatible_building(
         &mut self,
         i: usize,
-        zoning: &mut ZoningSystem,
+        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
-        lot: VacatedLot,
+        _lot: VacatedLot,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;
@@ -589,7 +552,7 @@ impl BuildingAllocator {
         if let Some(zone_idx) = baseline_private_zone_slot(b_zone) {
             self.dirty_zones[zone_idx] = true;
         }
-        self.vacate_land(lot, zoning, b_parcel_id);
+        self.vacate_land(b_parcel_id);
 
         let referencing = agents.agents_referencing_buildings(i, i);
         agents.evict_building_unhousing_arrivals(i, &referencing, households, self);
@@ -606,12 +569,9 @@ impl BuildingAllocator {
             mapping.insert(last_idx, i);
             agents.remap_building_indices(&mapping);
             households.remap_building_indices(&mapping);
+            // Land of the parcel system has no claim to remap: its building is found by
+            // handle (`parcel_buildings`).
             logistics.remap_building_indices(&mapping);
-            // A zoning lot's claim follows the moved building; land of the parcel system has no
-            // claim to remap (its building is found by handle, `parcel_buildings`).
-            if let Some(lot) = self.buildings[last_idx].parcel_id.zoning() {
-                zoning.remap_parcel_occupancy(lot.raw(), last_idx, i);
-            }
         }
 
         self.remap_field_clearance(i, last_idx);
@@ -870,7 +830,7 @@ impl BuildingAllocator {
     pub(crate) fn remove_cleared_building(
         &mut self,
         building_idx: usize,
-        zoning: &mut ZoningSystem,
+        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -883,7 +843,6 @@ impl BuildingAllocator {
         }
         self.remove_evacuated_building(
             building_idx,
-            zoning,
             agents,
             households,
             logistics,
@@ -903,7 +862,6 @@ impl BuildingAllocator {
     fn remove_evacuated_building(
         &mut self,
         building_idx: usize,
-        zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -919,14 +877,12 @@ impl BuildingAllocator {
         agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph);
         self.remove_building_at_index(
             building_idx,
-            zoning,
             agents,
             households,
             logistics,
             treasury_balance,
             Some(&candidates),
             None,
-            VacatedLot::Release,
         )
     }
 
@@ -1068,20 +1024,11 @@ impl BuildingAllocator {
                     building.facing_dir * -1.0,
                     frontage_side_offset_m(edge, building.side),
                 )
-            } else if !building.parcel_id.is_none() {
-                // Zoning lookup: a zoning lot (a free parcel key names no building's land).
-                let Some(parcel) = zoning.parcels.get(building.parcel_id.zoning_lot()) else {
-                    return Err(format!("building parcel {} missing", building.parcel_id));
-                };
-                let depth_m = depth_cells * zone_cell_m;
-                (
-                    parcel.front_center() + parcel.normal() * (depth_m * 0.5),
-                    parcel.normal(),
-                    frontage_side_offset_m(edge, building.side),
-                )
             } else {
                 // Explicit placement has no frontage grid cell. Its saved normalized
-                // attachment is the center of the frontage, including on curved roads.
+                // attachment is the center of the frontage, including on curved roads. No
+                // building stands on a zoning lot (`PARCEL-12` round Z2a1's load guard) and a
+                // free parcel key names no building's land.
                 Self::explicit_frontage_transform(
                     graph,
                     building.edge_idx,
@@ -1702,16 +1649,20 @@ impl BuildingAllocator {
         Some(candidates)
     }
 
-    // One building's repair visit; true when it counts as a repair.
+    // One building's repair visit; true when it counts as a repair. Only an explicit site's
+    // frontage is repaired here: a building on a built parcel follows no lot, its attachment
+    // derived again from its pose after a road edit (`docs/parcels.md` section 18.2, rebuild
+    // path 2, round R1; `rederive_parcel_attachments`), and no building stands on a zoning lot
+    // (`PARCEL-12` round Z2a1) or a free parcel key.
     fn repair_road_attachment(
         &mut self,
         building_idx: usize,
         graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
+        zoning: &ZoningSystem,
     ) -> bool {
         let zone_cell_m = zoning.config.zone_cell_m;
         if !self.buildings[building_idx].parcel_id.is_none() {
-            return self.align_building_attachment_to_parcel(building_idx, graph, zoning);
+            return false;
         }
 
         let frontage_center = building_frontage_center(&self.buildings[building_idx], zone_cell_m);
@@ -1747,9 +1698,8 @@ impl BuildingAllocator {
         true
     }
 
-    // False only when `repair_road_attachment` would change and count nothing: a plausible
-    // non-parcel attachment, or a parcel building already on its parcel's frontage that the
-    // alignment keeps (a missing parcel or edge leaves the building as it is).
+    // False only when `repair_road_attachment` would change and count nothing: a building on
+    // land of its own (see there), or a plausible explicit attachment.
     fn attachment_repair_may_act(
         &self,
         building_idx: usize,
@@ -1757,56 +1707,12 @@ impl BuildingAllocator {
         zoning: &ZoningSystem,
     ) -> bool {
         let building = &self.buildings[building_idx];
+        if !building.parcel_id.is_none() {
+            return false;
+        }
         let zone_cell_m = zoning.config.zone_cell_m;
         let frontage_center = building_frontage_center(building, zone_cell_m);
-        if building.parcel_id.is_none() {
-            return !self.frontage_attachment_is_plausible(
-                building,
-                graph,
-                frontage_center,
-                zone_cell_m,
-            );
-        }
-        // A building on a built parcel follows no lot: its attachment is derived again from
-        // its pose after a road edit (`docs/parcels.md` section 18.2, rebuild path 2, round
-        // R1), never repaired toward a lot.
-        let Some(lot) = building.parcel_id.zoning() else {
-            return false;
-        };
-        let Some(parcel) = zoning.parcels.get(lot) else {
-            return false;
-        };
-        // A corner building whose side street an edit took away (an undo of its split, say)
-        // takes its lot's road on that side again, or goes with the street (`ZONE-15`).
-        if building
-            .side_road
-            .is_some_and(|road| graph.get_edge(road.edge_idx()).is_none_or(|edge| edge.deleted))
-        {
-            return true;
-        }
-        let cell_lot = parcel.cell_lot().is_some();
-        if !cell_lot
-            && !self.parcel_attachment_is_plausible(
-                graph,
-                parcel.edge_idx(),
-                parcel.side(),
-                parcel.frontage_center_t(),
-                frontage_center,
-                zone_cell_m,
-            )
-        {
-            return true;
-        }
-        graph.get_edge(parcel.edge_idx()).is_some_and(|edge| {
-            parcel_attachment_differs(
-                building,
-                parcel.edge_idx(),
-                parcel.side(),
-                parcel.frontage_center_t(),
-                cell_lot,
-                edge,
-            )
-        })
+        !self.frontage_attachment_is_plausible(building, graph, frontage_center, zone_cell_m)
     }
 
     fn finish_attachment_repair(&mut self, repaired: usize) {
@@ -1863,150 +1769,6 @@ impl BuildingAllocator {
             self.dirty = true;
             self.record_building_changes(moved);
         }
-    }
-
-    fn align_building_attachment_to_parcel(
-        &mut self,
-        building_idx: usize,
-        graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
-    ) -> bool {
-        // A building on a built parcel has no lot to align to (section 18.2: its attachment
-        // is derived from its pose, round R1).
-        let Some(lot) = self.buildings[building_idx].parcel_id.zoning() else {
-            return false;
-        };
-        let parcel_id = lot.raw();
-        let Some(parcel) = zoning.parcel_by_raw_id(parcel_id) else {
-            return false;
-        };
-        let parcel_edge_idx = parcel.edge_idx();
-        let parcel_side = parcel.side();
-        let parcel_frontage_t = parcel.frontage_center_t();
-        let parcel_frontage_m = parcel.frontage_m();
-        let parcel_depth_m = parcel.depth_m();
-        let cell_lot = parcel.cell_lot().is_some();
-        let corner_roads = parcel.corner_roads();
-        let frontage_center =
-            building_frontage_center(&self.buildings[building_idx], zoning.config.zone_cell_m);
-
-        let mut target_edge_idx = parcel_edge_idx;
-        let mut target_side = parcel_side;
-        let mut target_frontage_t = parcel_frontage_t;
-        let mut repaired_parcel = false;
-
-        // Cell lots receive exact current suppliers from local zoning refresh. A nearby road
-        // is not a substitute for missing frontage, and one lot may span several split edges.
-        if !cell_lot
-            && !self.parcel_attachment_is_plausible(
-                graph,
-                parcel_edge_idx,
-                parcel_side,
-                parcel_frontage_t,
-                frontage_center,
-                zoning.config.zone_cell_m,
-            )
-        {
-            let Some(projection) = self.closest_repair_frontage(
-                frontage_center,
-                parcel_frontage_m,
-                parcel_depth_m,
-                graph,
-            ) else {
-                return false;
-            };
-            if zoning
-                .repair_parcel_attachment(
-                    parcel_id,
-                    projection.edge_idx,
-                    projection.side,
-                    projection.t,
-                    graph,
-                )
-                .is_err()
-            {
-                return false;
-            }
-            target_edge_idx = projection.edge_idx;
-            target_side = projection.side;
-            target_frontage_t = projection.t;
-            repaired_parcel = true;
-        };
-
-        let Some(edge) = graph.get_edge(target_edge_idx) else {
-            return false;
-        };
-
-        let side_road_changed = self.align_side_road(building_idx, corner_roads);
-        if !parcel_attachment_differs(
-            &self.buildings[building_idx],
-            target_edge_idx,
-            target_side,
-            target_frontage_t,
-            cell_lot,
-            edge,
-        ) {
-            return repaired_parcel || side_road_changed;
-        }
-        let building = &mut self.buildings[building_idx];
-        building.edge_idx = target_edge_idx;
-        building.side = target_side;
-        building.frontage_t = target_frontage_t;
-        building.side_offset = frontage_side_offset_m(edge, target_side);
-        let zone_cell_m = zoning.config.zone_cell_m;
-        let front_gap_m =
-            super::SiteSource::new(&self.registry).front_gaps_of(building, graph, zone_cell_m);
-        if building.front_gap_m != front_gap_m {
-            building.front_gap_m = front_gap_m;
-            let old_site = self.site_change(building_idx);
-            self.rebuild_building_site_client(building_idx, zone_cell_m);
-            self.record_building_site_change(building_idx, old_site);
-            self.record_building_site_change(building_idx, self.site_change(building_idx));
-        }
-        true
-    }
-
-    // A corner building takes its lot's road on its asset's hand (`ZONE-15`). A lot that lost
-    // that road leaves the building's record as it is, as a lost front road leaves the front:
-    // a removed side street then removes the building. Returns whether the record changed.
-    // O(1).
-    fn align_side_road(
-        &mut self,
-        building_idx: usize,
-        roads: crate::simulation::zoning::CornerRoads,
-    ) -> bool {
-        let building = &self.buildings[building_idx];
-        let Some(road) = self
-            .registry
-            .get(&building.asset_id)
-            .and_then(|entry| entry.manifest.building.as_ref())
-            .and_then(|asset| asset.corner_side)
-            .and_then(|hand| roads.on(hand))
-        else {
-            return false;
-        };
-        let building = &mut self.buildings[building_idx];
-        let changed = building.side_road != Some(road);
-        building.side_road = Some(road);
-        changed
-    }
-
-    fn parcel_attachment_is_plausible(
-        &self,
-        graph: &RegionGraph,
-        edge_idx: usize,
-        side: i8,
-        frontage_t: f32,
-        frontage_center: Vector2,
-        zone_cell_m: f32,
-    ) -> bool {
-        let Some(connection_pos) =
-            Self::road_side_connection_pos(graph, edge_idx, side, frontage_t)
-        else {
-            return false;
-        };
-        let tolerance_m = (zone_cell_m * 2.0).max(FRONTAGE_ATTACHMENT_VALID_MIN_DISTANCE_M);
-        connection_pos.distance_squared_to(frontage_center) <= tolerance_m * tolerance_m
     }
 
     fn frontage_attachment_is_plausible(
@@ -2205,23 +1967,24 @@ impl BuildingAllocator {
 }
 
 impl BuildingAllocator {
-    /// The building a planned action names, when it still stands as planned. Expected O(1).
+    /// The building a planned action names, when it still stands as planned. `_zoning` no
+    /// longer acts (`PARCEL-12` round Z2a2); callers outside this module still pass it.
+    /// `O(log n)`.
     pub(crate) fn resolve_demand_building_action(
         &self,
         action: &DemandBuildingActionKey,
-        zoning: &ZoningSystem,
+        _zoning: &ZoningSystem,
     ) -> Option<usize> {
         // Stable parcel ownership already follows swap-remove and level changes. Reuse it
-        // for expected O(1) lookup instead of cloning a city-wide action-key table. A built
-        // parcel's building is found by its handle (`parcel_buildings`, `O(log n)`); a free
-        // key names no building.
-        let building_idx = match action.parcel_id.kind() {
-            LandKind::Built(id) => self
-                .building_handles
-                .resolve(*self.parcel_buildings.get(&id)?)?,
-            LandKind::Zoning(lot) => zoning.parcels.get(lot)?.occupied_building()?,
-            LandKind::None | LandKind::Free(_) => return None,
+        // instead of cloning a city-wide action-key table. A built parcel's building is found
+        // by its handle (`parcel_buildings`, `O(log n)`); a free key or no land names no
+        // building, and no building stands on a zoning lot (round Z2a1).
+        let LandKind::Built(id) = action.parcel_id.kind() else {
+            return None;
         };
+        let building_idx = self
+            .building_handles
+            .resolve(*self.parcel_buildings.get(&id)?)?;
         action
             .matches_building(self.buildings.get(building_idx)?)
             .then_some(building_idx)
@@ -2447,19 +2210,17 @@ impl BuildingAllocator {
     // else changed agents' references; eviction and the agent remap then visit them alone,
     // unless a cancelled shipment removed a carrier meanwhile (the remap then scans every
     // agent). The households are then `households_among`, found as the agents were, or found
-    // here by `HouseholdSystem::households_referencing_buildings`. Its lot goes as `lot` says.
+    // here by `HouseholdSystem::households_referencing_buildings`. Its land goes too.
     #[allow(clippy::too_many_arguments)]
     fn remove_building_at_index(
         &mut self,
         building_idx: usize,
-        zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         candidates: Option<&[usize]>,
         households_among: Option<&[usize]>,
-        lot: VacatedLot,
     ) -> bool {
         let Some((parcel_id, zone_type)) = self
             .buildings
@@ -2472,7 +2233,7 @@ impl BuildingAllocator {
         // its own building, the network and the asset registry alone (`SIM-02-K`).
         let entrances_clean = !self.entrances_dirty && self.entrances.len() == self.buildings.len();
         self.record_building_site_change(building_idx, self.site_change(building_idx));
-        self.vacate_land(lot, zoning, parcel_id);
+        self.vacate_land(parcel_id);
 
         let last_idx = self.buildings.len().saturating_sub(1);
         // The households naming either building, found as the agents were: the invalidation
@@ -2533,12 +2294,9 @@ impl BuildingAllocator {
                 }
                 None => households.remap_building_indices(&mapping),
             }
+            // Land of the parcel system has no claim to remap: its building is found by
+            // handle (`parcel_buildings`).
             logistics.remap_building_indices(&mapping);
-            // A zoning lot's claim follows the moved building; land of the parcel system has no
-            // claim to remap (its building is found by handle, `parcel_buildings`).
-            if let Some(lot) = moved_building.parcel_id.zoning() {
-                zoning.remap_parcel_occupancy(lot.raw(), last_idx, building_idx);
-            }
         }
 
         self.remap_field_clearance(building_idx, last_idx);
@@ -2584,7 +2342,7 @@ impl BuildingAllocator {
     pub(crate) fn remove_building_for_road(
         &mut self,
         building_idx: usize,
-        zoning: &mut ZoningSystem,
+        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -2594,23 +2352,22 @@ impl BuildingAllocator {
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
-            zoning,
             agents,
             households,
             logistics,
             treasury_balance,
             Some(candidates),
             Some(households_among),
-            VacatedLot::Keep,
         )
     }
 
     /// Removes one building through the normal lifecycle hooks used by demand redevelopment;
-    /// its cell lot returns to free paint (`ZONE-22`).
+    /// a built parcel's land is released. `_zoning` no longer acts (`PARCEL-12` round Z2a2);
+    /// callers outside this module still pass it.
     pub(crate) fn remove_building_for_bulldoze(
         &mut self,
         building_idx: usize,
-        zoning: &mut ZoningSystem,
+        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -2618,37 +2375,14 @@ impl BuildingAllocator {
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
-            zoning,
             agents,
             households,
             logistics,
             treasury_balance,
             None,
             None,
-            VacatedLot::Release,
         )
     }
-}
-
-// Whether aligning `building` to a parcel frontage on `edge_idx` would move it: a cell lot
-// takes the frontage exactly, with the side offset of `edge` on `side`; another parcel
-// tolerates a millimetre of `t`.
-fn parcel_attachment_differs(
-    building: &crate::simulation::buildings::allocator::Building,
-    edge_idx: usize,
-    side: i8,
-    frontage_t: f32,
-    cell_lot: bool,
-    edge: &crate::simulation::network::graph::Edge,
-) -> bool {
-    building.edge_idx != edge_idx
-        || building.side != side
-        || if cell_lot {
-            building.frontage_t != frontage_t
-                || building.side_offset != frontage_side_offset_m(edge, side)
-        } else {
-            (building.frontage_t - frontage_t).abs() > 0.001
-        }
 }
 
 #[cfg(test)]

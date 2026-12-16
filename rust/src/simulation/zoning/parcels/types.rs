@@ -218,10 +218,6 @@ impl ZoningParcel {
         self.occupied_building = building_idx;
     }
 
-    pub(crate) fn advance_build_generation(&mut self) {
-        self.build_generation = self.build_generation.wrapping_add(1);
-    }
-
     pub(crate) fn set_build_generation(&mut self, generation: u32) {
         self.build_generation = generation;
     }

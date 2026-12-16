@@ -168,24 +168,4 @@ impl ZoningSystem {
         self.bump_overlay_revision();
         Ok(())
     }
-
-    /// Releases a lot whose paint is gone after the occupant is cleared; with `release`, a lot
-    /// whose paint is intact is released too (`ZONE-22`).
-    pub(super) fn release_empty_cell_lot(&mut self, id: ParcelId, release: bool) {
-        let Some(parcel) = self.parcels.get(id) else {
-            return;
-        };
-        let Some(lot) = parcel.cell_lot() else {
-            return;
-        };
-        if !parcel.is_available() {
-            return;
-        }
-        let painted = self.cells.lot_profile(lot).is_some();
-        let released = (release || !painted) && self.cells.release_lot(lot, id.raw());
-        if released {
-            self.parcels.remove_local(id);
-            self.bump_overlay_revision();
-        }
-    }
 }

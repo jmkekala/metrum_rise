@@ -432,32 +432,6 @@ impl ParcelStore {
         self.overlaps_existing_with_scratch(geometry, &mut visited)
     }
 
-    /// [`Self::overlaps_existing`] that ignores the parcels `skip` names.
-    pub(crate) fn overlaps_existing_unless(
-        &self,
-        geometry: &ParcelGeometry,
-        skip: impl Fn(ParcelId) -> bool,
-    ) -> bool {
-        let mut visited = HashSet::new();
-        for chunk in chunks_for_aabb(geometry.aabb_min, geometry.aabb_max) {
-            let Some(ids) = self.chunk_index.get(&chunk) else {
-                continue;
-            };
-            for &id in ids {
-                if skip(id) || !visited.insert(id) {
-                    continue;
-                }
-                let Some(parcel) = self.get(id) else {
-                    continue;
-                };
-                if rectangles_overlap_geometry(geometry, parcel) {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     /// Visits local parcel AABB candidates once without allocating a duplicate-id set.
     pub(crate) fn visit_in_bounds(
         &self,
@@ -530,14 +504,6 @@ impl ParcelStore {
         false
     }
 
-    pub(crate) fn overlaps_existing_except(
-        &self,
-        geometry: &ParcelGeometry,
-        ignored_id: ParcelId,
-    ) -> bool {
-        self.overlaps_existing_unless(geometry, |id| id == ignored_id)
-    }
-
     pub(crate) fn set_occupied_building(&mut self, id: ParcelId, building_idx: usize) -> bool {
         let Some(parcel) = self.get_mut(id) else {
             return false;
@@ -546,22 +512,6 @@ impl ParcelStore {
             return false;
         }
         parcel.set_occupied_building(Some(building_idx));
-        let bounds = (parcel.aabb_min(), parcel.aabb_max());
-        self.mark_overlay_bounds(bounds.0, bounds.1);
-        true
-    }
-
-    pub(crate) fn clear_occupied_building(&mut self, id: ParcelId) -> bool {
-        let Some(parcel) = self.get_mut(id) else {
-            return false;
-        };
-        if parcel.occupied_building().is_none() {
-            return false;
-        }
-        parcel.set_occupied_building(None);
-        // Demolition only. A world reset clears every claim through `clear_all_occupancy`,
-        // which must not advance the counter or loading a save would recolour the city.
-        parcel.advance_build_generation();
         let bounds = (parcel.aabb_min(), parcel.aabb_max());
         self.mark_overlay_bounds(bounds.0, bounds.1);
         true
