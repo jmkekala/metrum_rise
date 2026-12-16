@@ -26,8 +26,5 @@ pub use profiles::{
     ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,
 };
 pub use system::ZoningSystem;
-pub(crate) use system::{
-    RoadContact, footprint_newly_covers, respace_legacy_followed_attachments,
-    road_piece_newly_covers,
-};
+pub(crate) use system::respace_legacy_followed_attachments;
 pub use zone_type::ZoneType;

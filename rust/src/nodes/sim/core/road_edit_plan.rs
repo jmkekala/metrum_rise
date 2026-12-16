@@ -17,7 +17,7 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::{RoadContact, footprint_newly_covers, road_piece_newly_covers};
+use crate::simulation::zoning::cells::{cell_road_contact_interior, road_contact_interior};
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -693,6 +693,82 @@ fn piece_covers(mesh: &PieceMesh, polygon: &PolygonFootprint) -> bool {
             .triangle_points(triangle)
             .map(|point| [point.x, point.z]);
         polygon.overlaps_precise_points(&points)
+    })
+}
+
+/// Which road-contact interior a four-cornered footprint tests roads against (`ZONE-16`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RoadContact {
+    /// A zoning cell or a cell lot: [`cell_road_contact_interior`], the interior less its corner
+    /// cuts, so a junction's sidewalk rounding the corner does not meet it. The uncut square is
+    /// tested first and the cut interior only when the square is met: a footprint clear of
+    /// roads costs one test, as before the cuts.
+    Cell,
+    /// An authored parcel (`ZONE-01`) or an explicit site's lot: the uncut
+    /// [`road_contact_interior`] (a 4 m parcel would lose most of itself to the cuts).
+    Plot,
+}
+
+// Whether `meets` holds for the footprint's road-contact interior under `contact`, and that
+// interior's points (the square's in the first four for a plot). O(1) beside `meets`.
+fn contact_interior(
+    corners: &[DVec2; 4],
+    contact: RoadContact,
+    mut meets: impl FnMut(&[[f64; 2]]) -> bool,
+) -> Option<([[f64; 2]; 8], usize)> {
+    let square = road_contact_interior(corners).map(|p| [p.x, p.y]);
+    if !meets(&square) {
+        return None;
+    }
+    match contact {
+        RoadContact::Plot => {
+            let mut points = [[0.0; 2]; 8];
+            points[..4].copy_from_slice(&square);
+            Some((points, 4))
+        }
+        RoadContact::Cell => {
+            let cut = cell_road_contact_interior(corners);
+            meets(&cut).then_some((cut, 8))
+        }
+    }
+}
+
+/// Whether one of an edit's road pieces newly covers a four-cornered footprint (a cell, a lot or
+/// a parcel): its top triangles overlap the footprint's road-contact interior under `contact`
+/// and those of no piece in `before`, the pieces the edit replaces, do. A footprint that only
+/// touches the road along its frontage, or a cell only inside a corner cut, is not covered.
+/// O(top triangles of `mesh` and `before` in the footprint's bounds).
+pub(crate) fn road_piece_newly_covers(
+    mesh: &PieceMesh,
+    before: &[&PieceMesh],
+    corners: &[DVec2; 4],
+    contact: RoadContact,
+) -> bool {
+    contact_interior(corners, contact, |points| {
+        piece_covers(mesh, &PolygonFootprint::from_precise_slice(points))
+    })
+    .is_some_and(|(points, len)| {
+        let interior = PolygonFootprint::from_precise_slice(&points[..len]);
+        !before.iter().any(|old| piece_covers(old, &interior))
+    })
+}
+
+/// [`road_piece_newly_covers`] for land an edit takes beyond its pieces (`ZONE-10`, a
+/// roundabout's island): `footprint` overlaps the four-cornered footprint's road-contact interior
+/// under `contact` with positive area and no piece in `before` covers it. O(`footprint` vertices
+/// + top triangles of `before` in the footprint's bounds).
+pub(crate) fn footprint_newly_covers(
+    footprint: &PolygonFootprint,
+    before: &[&PieceMesh],
+    corners: &[DVec2; 4],
+    contact: RoadContact,
+) -> bool {
+    contact_interior(corners, contact, |points| {
+        footprint.overlaps_precise_points(points)
+    })
+    .is_some_and(|(points, len)| {
+        let interior = PolygonFootprint::from_precise_slice(&points[..len]);
+        !before.iter().any(|old| piece_covers(old, &interior))
     })
 }
 

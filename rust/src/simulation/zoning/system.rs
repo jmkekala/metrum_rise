@@ -19,7 +19,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 pub(crate) use restore::respace_legacy_followed_attachments;
-pub(crate) use reservations::{RoadContact, footprint_newly_covers, road_piece_newly_covers};
 
 /// Road-aligned parcel zoning system.
 #[derive(Clone)]
