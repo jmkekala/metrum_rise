@@ -200,7 +200,7 @@ fn the_curb_read_follows_the_pointer_and_the_side_not_the_background() {
 
 // The book as a save keeps it and loads it again: the lines, the built parcels and their
 // release counts, cut on load.
-fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeBlock>) {
+pub(super) fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeBlock>) {
     let book = &core.parcels;
     let built = (book.built().iter())
         .map(|(id, record)| SavedBuilt {
@@ -227,7 +227,7 @@ fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap<u64, FreeB
 }
 
 // The book's entries, closed and open, by key.
-fn entries(book: &ParcelBook) -> std::collections::BTreeMap<u64, FreeBlock> {
+pub(super) fn entries(book: &ParcelBook) -> std::collections::BTreeMap<u64, FreeBlock> {
     book.painted_blocks()
         .map(|(key, entry)| (key, entry.clone()))
         .collect()

@@ -35,7 +35,8 @@
 //! from its own curb.
 
 use super::super::geom::{
-    Place, cross, dot, is_simple, isqrt, len2, point_in_polygon, round_inward, sub, twice_area,
+    Place, cross, dot, is_simple, isqrt, len2, point_in_polygon, round_inward, round_len, sub,
+    twice_area,
 };
 use super::super::hash::mix;
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
@@ -47,6 +48,7 @@ use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, fold, large_block_key, line_key, node_key, visit};
 use super::loops::{Loop, LoopClass, Traced, bounds_of, thin_run};
 use super::overlay::{Shape, difference, intersection};
+use super::zoned::COVER_TOLERANCE_MM;
 use super::{
     APRON_DEPTH_MM, BlockLand, Defect, DefectCause, REAR_SAG_MM, RoadBlock, WORLD_CELL_MM,
     WorldFrame,
@@ -1524,19 +1526,61 @@ pub(in crate::simulation::parcels) fn needles_dropped(outline: &[Point], land: &
         .collect()
 }
 
+// Round P74-B1's report-only count of the holes `Part::read` drops, over the process (test
+// builds only): those no wider than the overlay's rounding, and those the rear sag thins to
+// nothing (wider than the rounding, as the first are not read). The records print it.
+#[cfg(test)]
+static HOLES_DROPPED: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+#[cfg(test)]
+fn count_hole_dropped(thinned: bool) {
+    HOLES_DROPPED[usize::from(thinned)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Test only: the holes [`Part::read`] dropped in this process so far, as no wider than the
+/// overlay's rounding and as thinned to nothing by the rear sag (round P74-B1, report only).
+#[cfg(test)]
+pub(crate) fn holes_dropped() -> [u64; 2] {
+    HOLES_DROPPED.each_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+// Whether a hole is the integer overlay's rounding (round P74-B1): its mean width, twice its
+// area over its perimeter, is at most `COVER_TOLERANCE_MM` (the perimeter summed from the
+// edges' lengths rounded to the millimetre, as rule PF1-b's sliver measures it). Integers only.
+// `O(n)` for its `n` vertices.
+fn rounding_hole(hole: &[Point]) -> bool {
+    let perimeter: i128 = (0..hole.len())
+        .map(|i| i128::from(round_len(len2(sub(hole[(i + 1) % hole.len()], hole[i])))))
+        .sum();
+    twice_area(hole).abs() <= i128::from(COVER_TOLERANCE_MM) * perimeter
+}
+
 impl Part {
+    // Round P74-B1 (`docs/parcels.md` section 3.6): a hole of the overlay's rounding is no
+    // hole. A hole no wider on average than the cover tolerance (`rounding_hole`) is not read,
+    // and one that the rear sag and the needle drop thin to fewer than three points or to no
+    // area is dropped, so the part is its outer ring and its other holes. Besides the rings
+    // read, `O(n_h)` for each hole's `n_h` vertices; no allocation added.
     pub(super) fn read(shape: &Shape, pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
-        Part {
-            rings: std::iter::once(&shape.outer)
-                .chain(&shape.holes)
-                .map(|outline| {
-                    let mut ring = PartRing::read(outline, pieces, lookup, q);
-                    ring.drop_needles();
-                    ring
-                })
-                .collect(),
-            q,
+        let mut rings = Vec::with_capacity(1 + shape.holes.len());
+        for (i, outline) in std::iter::once(&shape.outer).chain(&shape.holes).enumerate() {
+            let hole = i > 0;
+            if hole && rounding_hole(outline) {
+                #[cfg(test)]
+                count_hole_dropped(false);
+                continue;
+            }
+            let mut ring = PartRing::read(outline, pieces, lookup, q);
+            ring.drop_needles();
+            if hole && (ring.points.len() < 3 || twice_area(&ring.points) == 0) {
+                #[cfg(test)]
+                count_hole_dropped(true);
+                continue;
+            }
+            rings.push(ring);
         }
+        Part { rings, q }
     }
 
     pub(super) fn has_street(&self, read: &Read) -> bool {

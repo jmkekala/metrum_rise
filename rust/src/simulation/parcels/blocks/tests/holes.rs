@@ -858,3 +858,26 @@ fn the_order_of_work_does_not_matter_for_large_land_with_a_hole() {
     assert_eq!(want.blocks.len(), 3);
     assert_eq!(ring_road(true).blocks_in(&world), want);
 }
+
+// Round P74-B1 (`PARCEL-74`): the hole the integer overlay left on the inner side of a curve of
+// 60 m zoned node to node (round P74's case: three vertices, 90 mm2, mean width 0.16 mm) is the
+// overlay's rounding and is not read; a hole of 1 m2 is land the part goes round and stays.
+#[test]
+fn a_hole_of_the_overlays_rounding_is_no_hole() {
+    use super::super::large::{Lookup, Part};
+    use super::super::overlay::Shape;
+    let everywhere = [i64::MIN, i64::MIN, i64::MAX, i64::MAX];
+    let lookup = Lookup::new([0, 0], &[]);
+    let outer = vec![[40_000, -50_000], [60_000, -50_000], [60_000, -40_000], [40_000, -40_000]];
+    let sliver = vec![[47_936, -45_885], [48_493, -45_775], [48_444, -45_785]];
+    let square = vec![[45_000, -46_000], [45_000, -45_000], [46_000, -45_000], [46_000, -46_000]];
+    assert_eq!((twice_area(&sliver), twice_area(&square)), (-180, -2_000_000), "both clockwise");
+    let read = |holes: Vec<Vec<Point>>| {
+        let part = Part::read(&Shape { outer: outer.clone(), holes }, &[], &lookup, everywhere);
+        part.rings.iter().map(|r| r.points.len()).collect::<Vec<_>>()
+    };
+    assert_eq!(read(vec![]), [4]);
+    assert_eq!(read(vec![sliver.clone()]), [4], "the sliver is no hole");
+    assert_eq!(read(vec![square.clone()]), [4, 4], "a hole of 1 m2 stays a ring");
+    assert_eq!(read(vec![square, sliver]), [4, 4], "only the sliver goes");
+}

@@ -46,6 +46,8 @@ use std::sync::Arc;
 #[cfg(test)]
 mod curb_tests;
 #[cfg(test)]
+mod curve_tests;
+#[cfg(test)]
 mod empty_tests;
 #[cfg(test)]
 mod face_tests;

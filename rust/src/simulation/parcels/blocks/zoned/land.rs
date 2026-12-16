@@ -424,8 +424,9 @@ fn by_cells(world: &WorldFrame, shapes: &[Laid]) -> BTreeMap<Cell, Vec<usize>> {
 /// outside the zoned curb's shapes whose mean width (twice its area over its perimeter) is at
 /// most this many millimetres is no land of its own. Section 20.4 lets a free parcel's corners
 /// be rounded points within 2 mm of its block, so a parcel cut of the zoned land can leave the
-/// overlay's land by that much.
-pub(super) const COVER_TOLERANCE_MM: i64 = 2;
+/// overlay's land by that much. Round P74-B1: a hole of a part no wider on average than this is
+/// the overlay's rounding, not a hole (`large::Part::read`).
+pub(in super::super) const COVER_TOLERANCE_MM: i64 = 2;
 
 // Whether two closed polygons share a point: an edge of one meets an edge of the other, or a
 // vertex of one lies in the other. Exact integer tests, `O(n m)`.

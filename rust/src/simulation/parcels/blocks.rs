@@ -65,6 +65,8 @@ pub use reach::{split_blocks, split_input, split_road_block};
 pub(super) use keys::closed_block_key;
 pub(super) use reach::{Given, Taken, claim_shapes, frontage_land, nearest_edge};
 #[cfg(test)]
+pub(crate) use large::holes_dropped;
+#[cfg(test)]
 pub(super) use large::needles_dropped;
 pub(super) use reach::TAKE_OUT_SEAM_MM;
 #[cfg(test)]

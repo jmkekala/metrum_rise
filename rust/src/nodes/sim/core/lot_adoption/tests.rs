@@ -546,6 +546,8 @@ fn parcel_book_record_on_the_benchmark_city() {
         started.elapsed().as_secs_f64()
     );
     core.adopt_pending_cell_lots();
+    // round P74-B1: the holes of the overlay's rounding dropped by the city's making
+    eprintln!("P74_HOLES_DROPPED city {:?}", crate::simulation::parcels::blocks::holes_dropped());
     let world = *core.parcels.world();
 
     // W1-3: a simulated day of the populated city with no road edit.
@@ -686,6 +688,7 @@ fn parcel_book_record_on_the_benchmark_city() {
         }
         break;
     }
+    eprintln!("P74_HOLES_DROPPED end {:?}", crate::simulation::parcels::blocks::holes_dropped());
 }
 
 // A copy of `core`'s roads with a bridge `length` metres long between the middles of two new
