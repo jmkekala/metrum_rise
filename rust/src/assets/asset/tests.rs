@@ -251,6 +251,28 @@ fn an_old_manifests_anchor_street_loads_and_is_read_by_nothing() {
     assert_eq!(read(&old), read(&plain));
 }
 
+// The building's retired keys (`PARCEL-12`): `min_zone_*` and `corner_side` are parsed and read by
+// no check, so a zero minimum and a corner side on an explicit building load, as any value does.
+#[test]
+fn a_buildings_retired_keys_are_checked_by_nothing() {
+    let base = BUILDING_TOML.parse::<AssetManifest>().unwrap();
+    let mut zoned = base.clone();
+    let building = zoned.building.as_mut().unwrap();
+    building.min_zone_width_cells = Some(0);
+    building.min_zone_depth_cells = Some(0);
+    building.corner_side = Some(crate::assets::CornerSide::Left);
+    zoned.validate().expect("a zoned building with the retired keys loads");
+
+    let mut explicit = base;
+    let building = explicit.building.as_mut().unwrap();
+    building.placement_mode = PlacementMode::Explicit;
+    building.zone_type = None;
+    building.density = None;
+    explicit.validate().expect("the explicit building loads without the key");
+    explicit.building.as_mut().unwrap().corner_side = Some(crate::assets::CornerSide::Right);
+    explicit.validate().expect("and with it");
+}
+
 #[test]
 fn building_rejects_unknown_site_surface_field() {
     let toml = BUILDING_TOML.replace("y_m = 0.01", "y_m = 0.01\nwidth_m = 1.4");

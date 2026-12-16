@@ -108,12 +108,6 @@ impl AssetManifest {
                 validate_building_frontage_forward(&self.asset_id, frontage_forward)?;
             }
             let frontage_forward = self.building_frontage_forward();
-            if b.effective_min_zone_width_cells() == 0 || b.effective_min_zone_depth_cells() == 0 {
-                return Err(ManifestError::Validation(format!(
-                    "asset_id '{}': min_zone_width_cells and min_zone_depth_cells must be > 0",
-                    self.asset_id
-                )));
-            }
             match b.placement_mode {
                 PlacementMode::ZonedPrivate => {
                     if b.extractor.is_some() || b.field.is_some() {
@@ -172,12 +166,6 @@ impl AssetManifest {
                     }
                 }
                 PlacementMode::Explicit => {
-                    if b.corner_side.is_some() {
-                        return Err(ManifestError::Validation(format!(
-                            "asset_id '{}': corner_side is for zoned_private buildings only",
-                            self.asset_id
-                        )));
-                    }
                     if b.zone_type.is_some() || b.density.is_some() {
                         return Err(ManifestError::Validation(format!(
                             "asset_id '{}': explicit buildings must not declare zone_type or density",

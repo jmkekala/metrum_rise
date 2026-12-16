@@ -67,9 +67,11 @@ pub struct BuildingData {
     /// the legacy frontage direction.
     #[serde(default)]
     pub frontage_forward: Option<[f32; 3]>,
-    /// Minimum zoned width accepted for this building. Defaults to `lot_width_cells`.
+    /// A retired key of the old zoning (`PARCEL-12`): parsed so older manifests load, read by
+    /// nothing.
     pub min_zone_width_cells: Option<u16>,
-    /// Minimum zoned depth accepted for this building. Defaults to `lot_depth_cells`.
+    /// A retired key of the old zoning (`PARCEL-12`): parsed so older manifests load, read by
+    /// nothing.
     pub min_zone_depth_cells: Option<u16>,
     /// Growth tier within the asset family identified by `asset_set`.
     /// `1` = base tier (default). Buildings without `asset_set` ignore this field.
@@ -97,10 +99,10 @@ pub struct BuildingData {
     /// Lawn areas a spawned building plants with trees or shrubs; none when omitted.
     #[serde(default)]
     pub yard_planting: Vec<super::YardPlanting>,
-    /// The lot side fronting a side street when this is a corner asset (`ZONE-15`): seen from
-    /// the front street facing the building, `right` is asset +X when the frontage is +Z.
-    /// Absent for an ordinary asset; zoned-private only. A corner asset grows only on a corner
-    /// lot of exactly its size with a road on that side; it is never mirrored.
+    /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
+    /// fronted a corner asset's side street. Parsed so older manifests load and read only where
+    /// the asset is registered, to keep such an asset out of growth
+    /// (`AssetEntry::retired_corner_side`).
     #[serde(default)]
     pub corner_side: Option<CornerSide>,
 }
@@ -125,14 +127,6 @@ impl CornerSide {
         }
     }
 
-    /// The side named `name` (`"right"` or `"left"`), or `None`.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "right" => Some(Self::Right),
-            "left" => Some(Self::Left),
-            _ => None,
-        }
-    }
 
     /// The outward axis of this side's lot edge for a front street whose outward axis is
     /// `front` (`[x, z]`): the frontage turned a quarter right, `[f.z, -f.x]`, for `right`.
@@ -218,16 +212,6 @@ impl BuildingData {
     /// Returns the authored zoning density key when present.
     pub fn density_key(&self) -> Option<&str> {
         self.density.as_deref()
-    }
-
-    /// Returns the minimum zoned width for this building.
-    pub fn effective_min_zone_width_cells(&self) -> u16 {
-        self.min_zone_width_cells.unwrap_or(self.lot_width_cells)
-    }
-
-    /// Returns the minimum zoned depth for this building.
-    pub fn effective_min_zone_depth_cells(&self) -> u16 {
-        self.min_zone_depth_cells.unwrap_or(self.lot_depth_cells)
     }
 }
 
