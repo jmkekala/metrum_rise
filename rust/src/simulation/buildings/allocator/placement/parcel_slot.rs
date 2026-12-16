@@ -735,19 +735,7 @@ fn street_attachment(
     rect: &crate::simulation::parcels::rect::FoundRect,
     graph: &RegionGraph,
 ) -> Option<(usize, i8, f32)> {
-    // the front centre in the block's frame: `anchor + (t dir + h left(dir)) / |dir|^2` at
-    // `t = along + width / 2`, `h = across`, in f64, then world metres (the projection is a
-    // float search, as every attachment's is)
-    let (ax, ay) = (rect.anchor[0] as f64, rect.anchor[1] as f64);
-    let (ux, uy) = (rect.dir[0] as f64, rect.dir[1] as f64);
-    let l2 = ux * ux + uy * uy;
-    let t = rect.along as f64 + rect.width as f64 * 0.5;
-    let h = rect.across as f64;
-    let metres = |mm: f64| (mm / 1000.0) as f32;
-    let front = Vector2::new(
-        metres(ax + (t * ux - h * uy) / l2 + origin[0] as f64),
-        metres(ay + (t * uy + h * ux) / l2 + origin[1] as f64),
-    );
+    let front = front_centre(origin, rect);
     let r = ATTACHMENT_SEARCH_M;
     let mut best: Option<(f32, usize, i8, f32)> = None;
     // the R-tree's visiting order is unspecified: the least distance wins, ties by edge id
@@ -783,6 +771,72 @@ fn street_attachment(
         },
     );
     best.map(|(_, edge_idx, side, t)| (edge_idx, side, t))
+}
+
+// The front centre of a rectangle placed in a block whose origin is `origin`, in world metres
+// `(x, z)`: the point [`street_attachment`] searches about. O(1).
+fn front_centre(
+    origin: crate::simulation::parcels::types::Point,
+    rect: &crate::simulation::parcels::rect::FoundRect,
+) -> Vector2 {
+    // the front centre in the block's frame: `anchor + (t dir + h left(dir)) / |dir|^2` at
+    // `t = along + width / 2`, `h = across`, in f64, then world metres (the projection is a
+    // float search, as every attachment's is)
+    let (ax, ay) = (rect.anchor[0] as f64, rect.anchor[1] as f64);
+    let (ux, uy) = (rect.dir[0] as f64, rect.dir[1] as f64);
+    let l2 = ux * ux + uy * uy;
+    let t = rect.along as f64 + rect.width as f64 * 0.5;
+    let h = rect.across as f64;
+    let metres = |mm: f64| (mm / 1000.0) as f32;
+    Vector2::new(
+        metres(ax + (t * ux - h * uy) / l2 + origin[0] as f64),
+        metres(ay + (t * uy + h * ux) / l2 + origin[1] as f64),
+    )
+}
+
+// How far past `ATTACHMENT_SEARCH_M` the candidates' box reaches (`PARCEL-65`): the world's
+// f32 metres against the book's millimetres, and the premises' tolerance below, with room.
+const CANDIDATE_MARGIN_M: f32 = 0.1;
+// The premises' tolerance in test builds: f32 rounding of world metres, far below the margin.
+#[cfg(test)]
+const PREMISE_TOLERANCE_M: f32 = 0.01;
+
+// Test builds, the premises of the attachment candidates (`PARCEL-65`, `docs/parcels.md`
+// section 18.2): P1, the front centre `front` lies in the bounding box of its built parcel
+// `polygon`; P2, the three points of the lot front its verges are measured at lie within
+// `ATTACHMENT_SEARCH_M` less the verges' search (`FRONT_GAP_SEARCH_M`) of it on each axis.
+// Together they make every road the derivation or the verges read lie within
+// `ATTACHMENT_SEARCH_M` of the parcel's box. O(v) for the polygon's vertices.
+#[cfg(test)]
+fn assert_attachment_premises(
+    index: usize,
+    front: Vector2,
+    polygon: &[crate::simulation::parcels::types::Point],
+    lot_front: [Vector2; 3],
+) {
+    let tolerance = PREMISE_TOLERANCE_M;
+    let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    for p in polygon {
+        let p = [p[0] as f32 / 1000.0, p[1] as f32 / 1000.0];
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    assert!(
+        front.x >= lo[0] - tolerance
+            && front.x <= hi[0] + tolerance
+            && front.y >= lo[1] - tolerance
+            && front.y <= hi[1] + tolerance,
+        "P1: building {index}'s front centre {front:?} lies in its parcel's box {lo:?}..{hi:?}"
+    );
+    let reach =
+        ATTACHMENT_SEARCH_M - super::super::geometry::FRONT_GAP_SEARCH_M + tolerance;
+    for point in lot_front {
+        assert!(
+            (point.x - front.x).abs() <= reach && (point.y - front.y).abs() <= reach,
+            "P2: building {index}'s lot front point {point:?} lies within {reach} m of its \
+             front centre {front:?}"
+        );
+    }
 }
 
 impl BuildingAllocator {
@@ -832,8 +886,19 @@ impl BuildingAllocator {
                 continue;
             };
             let need = super::super::placed_need(building, &self.registry);
-            let Some((edge_idx, side, frontage_t)) =
-                street_attachment(site.block_origin, &site.rect(&need), graph)
+            let rect = site.rect(&need);
+            #[cfg(test)]
+            if crate::debug::work::city_checks()
+                && let Some(record) = book.built().get(id)
+            {
+                assert_attachment_premises(
+                    index,
+                    front_centre(site.block_origin, &rect),
+                    &record.polygon,
+                    self.sites().front_points_of(building, zone_cell_m),
+                );
+            }
+            let Some((edge_idx, side, frontage_t)) = street_attachment(site.block_origin, &rect, graph)
                     .filter(|&(edge, side, _)| graph.takes_buildings(edge, side))
             else {
                 continue;
@@ -875,6 +940,64 @@ impl BuildingAllocator {
             self.bump_building_ref_revision();
         }
         changed
+    }
+
+    /// The buildings on built parcels whose street attachment or front verges an edit can
+    /// change, when `edges` holds every edge record it changed and the live edges at their
+    /// nodes (the lane rebuild closure, `PARCEL-65`, `docs/parcels.md` section 18.2): those on
+    /// the built parcels the book finds ([`BuiltParcels::in_box`]) for each edge's centreline box
+    /// (the road-edge R-tree's envelope) grown by `ATTACHMENT_SEARCH_M`. A building whose old
+    /// and new road both lie outside `edges` keeps its attachment; one whose new road is in
+    /// `edges` has its front centre within the search of that road's box, and its front centre
+    /// lies in its parcel's box (premise P1, asserted in test builds); a verge reads roads
+    /// within `FRONT_GAP_SEARCH_M` of three points no farther from the front centre (P2). The
+    /// buildings whose old road is in `edges` are the caller's (the repair's `fronts_any`).
+    /// Ascending and distinct. No building chunk index is read, so a stale one does not widen
+    /// the set. `O(|edges| x box cells x log n + k)` for the `k` parcels found.
+    ///
+    /// [`BuiltParcels::in_box`]: crate::simulation::parcels::book::BuiltParcels::in_box
+    pub(crate) fn parcel_attachment_candidates(
+        &self,
+        book: &ParcelBook,
+        graph: &RegionGraph,
+        edges: &std::collections::HashSet<usize>,
+    ) -> Vec<usize> {
+        let reach = ATTACHMENT_SEARCH_M + CANDIDATE_MARGIN_M;
+        let millimetres = |m: f32| (m as f64 * 1000.0).floor() as i64;
+        let (mut ids, mut out) = (Vec::new(), Vec::new());
+        for &edge_idx in edges {
+            let Some(edge) = graph.get_edge(edge_idx) else {
+                continue;
+            };
+            // the R-tree's envelope: the physical geometry's box; an edge without one, its ends'
+            let ends;
+            let points: &[godot::prelude::Vector3] = if edge.physical_geometry.is_empty() {
+                ends = [graph.node(edge.start_node).pos, graph.node(edge.end_node).pos];
+                &ends
+            } else {
+                &edge.physical_geometry
+            };
+            let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+            for p in points {
+                lo = [lo[0].min(p.x), lo[1].min(p.z)];
+                hi = [hi[0].max(p.x), hi[1].max(p.z)];
+            }
+            let b = [
+                millimetres(lo[0] - reach),
+                millimetres(lo[1] - reach),
+                millimetres(hi[0] + reach) + 1,
+                millimetres(hi[1] + reach) + 1,
+            ];
+            book.built().in_box(book.world(), b, &mut ids);
+            out.extend(
+                (ids.iter())
+                    .filter_map(|id| self.parcel_buildings.get(id))
+                    .filter_map(|&handle| self.building_handles.resolve(handle)),
+            );
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 }
 

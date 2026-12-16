@@ -15,7 +15,8 @@ use std::time::Instant;
 // The allocator's test counters: whole entrance rebuilds, entrances derived by a list, zone
 // index rebuilds.
 fn work(core: &SimCore) -> [u64; 3] {
-    core.allocator.work_for_test
+    let [whole, listed, index, _] = core.allocator.work_for_test;
+    [whole, listed, index]
 }
 
 fn since(after: [u64; 3], before: [u64; 3]) -> [u64; 3] {

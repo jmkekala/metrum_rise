@@ -344,6 +344,17 @@ impl SimCore {
                     },
                 )
                 .is_some();
+            if applied && !self.parcels.in_job() {
+                // A building on a built parcel takes the attachment its new layout's rectangle
+                // projects onto, so it stands at its derivation for the next edit's repair on
+                // candidates (`PARCEL-65`, premise P3). One derivation.
+                self.allocator.rederive_parcel_attachments(
+                    &self.parcels,
+                    &self.region_graph,
+                    Some(&[building_idx]),
+                    cell_m,
+                );
+            }
             if !applied {
                 debug_log!(
                     "economy",

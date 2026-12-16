@@ -421,6 +421,10 @@ impl DemandSystem {
                     },
                 )
                 .is_some();
+            if applied && !parcels.in_job() {
+                // its own attachment, as the game's level change derives it (`PARCEL-65`)
+                allocator.rederive_parcel_attachments(parcels, graph, Some(&[building_idx]), cell_m);
+            }
             if applied && entrances_clean {
                 allocator.rebuild_entrances_of(&[building_idx], graph, &network.lane_system);
             }

@@ -778,9 +778,10 @@ pub struct BuildingAllocator {
     // ([`Self::prepare_site_query_chunks`], `ZONE-11`); derived, never saved.
     site_chunks_current: bool,
     // Test builds: the whole entrance cache rebuilds, the entrances derived by a list and the
-    // zone index rebuilds, for the counters of a road edit's take (`PARCEL-10`).
+    // zone index rebuilds, for the counters of a road edit's take (`PARCEL-10`); the whole
+    // attachment passes (`SimCore::rebuild_building_entrances_internal`, `PARCEL-65`).
     #[cfg(test)]
-    pub(crate) work_for_test: [u64; 3],
+    pub(crate) work_for_test: [u64; 4],
     /// Registry of all loaded pack assets.
     pub registry: AssetRegistry,
 }
@@ -1248,7 +1249,7 @@ impl BuildingAllocator {
             kept_index: Default::default(),
             site_chunks_current: false,
             #[cfg(test)]
-            work_for_test: [0; 3],
+            work_for_test: [0; 4],
             registry: AssetRegistry::new(),
         }
     }

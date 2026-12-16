@@ -269,6 +269,8 @@ impl SimCore {
     // plus the local work: `O(local)`, independent of the city's size, except while the
     // building chunk index is stale, when the test is the whole city's `O(B / P)`. An undo's
     // `fronting` adds the buildings of edges that no longer exist, which no live edge reaches.
+    // [`Self::repair_entrances_near`] with the removal of the buildings left on removed roads
+    // between its two halves.
     pub(in crate::nodes::sim) fn repair_commit_entrances(
         &mut self,
         dirty: &HashSet<usize>,
@@ -276,41 +278,11 @@ impl SimCore {
         lots: &CellLotGeneration,
         fronting: &[usize],
     ) {
-        let closure =
-            crate::simulation::network::lanes::LaneSystem::incremental_rebuild_edge_closure(
-                &self.region_graph,
-                dirty,
-            );
-        // The repair tests the buildings the edit can reach (`ROAD-68-G` part 9).
-        let parcels = &self.zoning.parcels;
-        let candidates = self.allocator.attachment_repair_candidates(
-            &self.region_graph,
-            &closure,
-            lots.reattached
-                .iter()
-                .filter_map(|&parcel| parcels.get(parcel)?.occupied_building())
-                .chain(fronting.iter().copied()),
-            self.config.zone_cell_m,
-        );
-        let mut changed = self.allocator.repair_road_attachments_that_may_act(
-            &self.region_graph,
-            &mut self.zoning,
-            candidates.as_deref(),
-            |building| building.fronts_any(&closure),
-        );
-        // The buildings on built parcels among them take the road their rectangle projects
-        // onto (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`).
-        let rederived = self.allocator.rederive_parcel_attachments(
-            &self.parcels,
-            &self.region_graph,
-            candidates.as_deref(),
-            self.config.zone_cell_m,
-        );
-        if !rederived.is_empty() {
-            changed.extend(rederived);
-            changed.sort_unstable();
-            changed.dedup();
-        }
+        // A commit always derives its listed entrances, an empty list included, as it did.
+        let Some(changed) = self.repair_attachments_near(dirty, lots, fronting) else {
+            self.update_entrances_after_repair(Vec::new(), cache_current, lots, true);
+            return;
+        };
         // The visited buildings hold every one of an edge the edit removed (the closure holds
         // the edit's edges), with an undo's `fronting` those of edges it took away; those the
         // repair left on it go now (`SAVE-07`), and their removal rebuilt every entrance.
@@ -324,23 +296,175 @@ impl SimCore {
             self.remove_buildings_of_removed_roads(Some(&candidates), false)
         };
         if removed {
+            #[cfg(test)]
+            self.check_attachments_after_repair();
             return;
         }
+        self.update_entrances_after_repair(changed, cache_current, lots, true);
+    }
+
+    // The entrance repair after an edit that changed the edge records `dirty` (a removed edge
+    // keeps its record) and named the buildings `fronting` (`PARCEL-65`, `docs/parcels.md`
+    // section 18.2): the attachment repair and the rederive of the buildings on built parcels
+    // on the candidates alone (`repair_attachments_near`), then the entrances of the buildings
+    // they changed and the lots the plan reattached, or the whole cache when it was not
+    // current before the edit (`cache_current`). With no edge, no named building and no
+    // reattached lot it only rebuilds a cache that is not current. Removes nothing.
+    // `O(|K| x box cells x log n + k)` for the rederive's candidates and `O(candidates / P)`
+    // for the repair's test (the city's `O(B / P)` while the chunk index is stale and edges are
+    // named), then `k` derivations, against the whole pass's `O(B)`.
+    pub(in crate::nodes::sim) fn repair_entrances_near(
+        &mut self,
+        dirty: &HashSet<usize>,
+        cache_current: bool,
+        lots: &CellLotGeneration,
+        fronting: &[usize],
+    ) {
+        let changed = self.repair_attachments_near(dirty, lots, fronting);
+        let any = changed.is_some();
+        self.update_entrances_after_repair(changed.unwrap_or_default(), cache_current, lots, any);
+    }
+
+    // `rebuild_building_entrances_for_commit` without the removal step, for the in-place edits
+    // and the publication (`PARCEL-65`): the cache state, the lot refresh and
+    // [`Self::repair_entrances_near`] for the edit's changed edge records `edges` and its named
+    // buildings `fronting`.
+    pub(in crate::nodes::sim) fn repair_entrances_after_edit(
+        &mut self,
+        edges: &HashSet<usize>,
+        fronting: &[usize],
+    ) {
+        // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
+        self.adopt_pending_cell_lots();
+        crate::thread_pools::install(|| {
+            let cache_current = self.entrance_cache_current();
+            let lots = self.prepare_cell_lots_internal();
+            self.repair_entrances_near(edges, cache_current, &lots, fronting);
+        });
+    }
+
+    // The attachment half of the repair: the closure of `dirty`, the repair of the buildings
+    // the edit can reach and the rederive of the buildings on built parcels among the
+    // candidates (`PARCEL-65`: those near the closure by the book, those the repair admits,
+    // `fronting`). The buildings the repair admitted and those the rederive changed, ascending
+    // and distinct; `None` when there was nothing to repair (no edge, nothing named).
+    fn repair_attachments_near(
+        &mut self,
+        dirty: &HashSet<usize>,
+        lots: &CellLotGeneration,
+        fronting: &[usize],
+    ) -> Option<Vec<usize>> {
+        let closure =
+            crate::simulation::network::lanes::LaneSystem::incremental_rebuild_edge_closure(
+                &self.region_graph,
+                dirty,
+            );
+        let parcels = &self.zoning.parcels;
+        let len = self.allocator.buildings.len();
+        let named = lots
+            .reattached
+            .iter()
+            .filter_map(|&parcel| parcels.get(parcel)?.occupied_building())
+            .chain(fronting.iter().copied());
+        // The repair tests the buildings the edit can reach (`ROAD-68-G` part 9); with no edge,
+        // the named ones alone, without the chunk index.
+        let candidates = if closure.is_empty() {
+            let mut named: Vec<usize> = named.filter(|&index| index < len).collect();
+            if named.is_empty() {
+                return None;
+            }
+            named.sort_unstable();
+            named.dedup();
+            Some(named)
+        } else {
+            self.allocator.attachment_repair_candidates(
+                &self.region_graph,
+                &closure,
+                named,
+                self.config.zone_cell_m,
+            )
+        };
+        let mut changed = self.allocator.repair_road_attachments_that_may_act(
+            &self.region_graph,
+            &mut self.zoning,
+            candidates.as_deref(),
+            |building| building.fronts_any(&closure),
+        );
+        // The buildings on built parcels among them take the road their rectangle projects
+        // onto (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`): those the edit
+        // can reach (`PARCEL-65`).
+        let mut on_parcels = self.allocator.parcel_attachment_candidates(
+            &self.parcels,
+            &self.region_graph,
+            &closure,
+        );
+        on_parcels.extend_from_slice(&changed);
+        on_parcels.extend(fronting.iter().copied().filter(|&index| index < len));
+        on_parcels.sort_unstable();
+        on_parcels.dedup();
+        let rederived = self.allocator.rederive_parcel_attachments(
+            &self.parcels,
+            &self.region_graph,
+            Some(&on_parcels),
+            self.config.zone_cell_m,
+        );
+        if !rederived.is_empty() {
+            changed.extend(rederived);
+            changed.sort_unstable();
+            changed.dedup();
+        }
+        Some(changed)
+    }
+
+    // The entrance half of the repair: the whole cache when it was not current before the
+    // edit, else the entrances of `changed` and the lots the plan reattached; with nothing
+    // repaired (`repaired` false) a current cache stays. Test builds then check the repair.
+    fn update_entrances_after_repair(
+        &mut self,
+        mut changed: Vec<usize>,
+        cache_current: bool,
+        lots: &CellLotGeneration,
+        repaired: bool,
+    ) {
         let lanes = &self.transit_network.lane_system;
         if !cache_current {
             self.allocator
                 .rebuild_entrance_cache(&self.region_graph, lanes);
+        } else if repaired || !lots.reattached.is_empty() {
+            let buildings = &self.allocator.buildings;
+            changed.extend(lots.reattached.iter().filter_map(|&parcel| {
+                let index = self.zoning.parcels.get(parcel)?.occupied_building()?;
+                (index < buildings.len()).then_some(index)
+            }));
+            changed.sort_unstable();
+            changed.dedup();
+            self.allocator
+                .rebuild_entrances_of(&changed, &self.region_graph, lanes);
+        }
+        #[cfg(test)]
+        self.check_attachments_after_repair();
+    }
+
+    // Test builds, at the end of every entrance repair on candidates (`PARCEL-65`, the claim of
+    // `docs/parcels.md` section 18.2): deriving every building on a built parcel again changes
+    // none, and every cached entrance equals its derivation. Not in timing runs.
+    #[cfg(test)]
+    fn check_attachments_after_repair(&mut self) {
+        if !crate::debug::work::city_checks() {
             return;
         }
-        let buildings = &self.allocator.buildings;
-        changed.extend(lots.reattached.iter().filter_map(|&parcel| {
-            let index = self.zoning.parcels.get(parcel)?.occupied_building()?;
-            (index < buildings.len()).then_some(index)
-        }));
-        changed.sort_unstable();
-        changed.dedup();
+        let again = self.allocator.rederive_parcel_attachments(
+            &self.parcels,
+            &self.region_graph,
+            None,
+            self.config.zone_cell_m,
+        );
+        assert!(
+            again.is_empty(),
+            "the repair on candidates left these buildings off their derivation: {again:?}"
+        );
         self.allocator
-            .rebuild_entrances_of(&changed, &self.region_graph, lanes);
+            .assert_entrances_derived(&self.region_graph, &self.transit_network.lane_system);
     }
 }
 
