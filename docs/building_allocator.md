@@ -242,9 +242,8 @@ exception; compatible assets are ranked deterministically within each parcel.
 4. that `ZoneProfile` accepts the candidate asset's baseline `zone_type`, `density`, and authored
    tag filters
 5. the asset footprint fits inside the parcel frontage and depth
-6. a corner asset (`corner_side`, `ZONE-15`) only on a cell lot of exactly its size whose parcel
-   records a road on its hand, and with every Driveway's kerb cut between its road's junction
-   mouths (`DrivewayAtJunction`); an authored parcel never takes one
+6. an asset that declares the retired `corner_side` key grows on no parcel (`PARCEL-12`; corner
+   assets and their side street went with the cell lots, [`zoning.md`](zoning.md))
 7. the asset's plot (`ZONE-21`): on a cell lot larger than the asset's `lot_width_cells` x
    `lot_depth_cells`, the placement stands on that plot of the lot, flush to the end with no free
    paint of the lot's profile beside it, and its road, frontage parameter and pose are the
