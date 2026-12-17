@@ -552,8 +552,14 @@ fn supports(land: &[[i64; 2]], i: usize) -> bool {
         q: a,
         d: [b[0] - a[0], b[1] - a[1]],
     };
-    land.iter().all(|&p| side_of_line(line, p) >= 0)
+    let length2 = i128::from(line.d[0]).pow(2) + i128::from(line.d[1]).pow(2);
+    land.iter().all(|&p| {
+        let side = side_of_line(line, p);
+        side >= 0 || side * side <= SUPPORT_SLACK_MM * SUPPORT_SLACK_MM * length2
+    })
 }
+
+const SUPPORT_SLACK_MM: i128 = 10;
 
 // Where `line` meets the line through `a` and `b`, rounded as [`cut`] rounds a crossing (from `a`
 // along `b - a`; beyond the segment as well); `None` when the two are parallel.
