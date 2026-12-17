@@ -13612,6 +13612,11 @@ for this land use in the enabled packs"):
 | Keep empty | Keep empty: 284 m of this block's curb (whole: Keep empty: the whole block, 344 m) | Kept 284 m empty (whole: Kept the whole block empty) | As before |
 | Erase | Erase: 284 m of this block's curb (whole: Erase: the whole block, 344 m) | Unzoned 284 m (whole: Unzoned the whole block; nothing to clear: Nothing changed here) | As before |
 
+A Block release of a land use that gives no parcel says why in the words of the drag's release
+(`PARCEL-72`, round PT-B2): "Shops: the whole block zoned, but the land behind it is too narrow or
+too shallow for a parcel (at least 23 m wide and 33 m deep)", "Shops: 284 m zoned, but the land
+behind it is taken by buildings or other zoning"; on open land the street side in place of the block.
+
 Before F7 the status named the sides ("Shops: 4 sides of this block") and the release "Shops: 4
 sides zoned, 12 parcels"; a Block erase said "Unzoned 0 m" (the stretch's length, 0 for Block),
 now the metres. The Block control's tooltip says what it zones; the Street control's ends "Hold
@@ -27473,3 +27478,5 @@ binary, 8 workers on the P-cores, the control the landing before it.
   `PERF-42`; the planning cost's growth with the background in `PARCEL-64`, `PARCEL-66`,
   `PARCEL-69` and `TERRAIN-98`). Left of the removal: the subsystem documents' cell wording
   (`DOC-02`) and the reference save recorder's replay (`TOOLS-65`).
+
+**As built: round PT-B2 (2026-12-17).** `PARCEL-72`, the Block release's reason: a Block click of a land use that writes lines and gives no parcel says why, in the words of the drag's release ("Shops: the whole block zoned, but ...", a part "Shops: 284 m zoned, but ..."), where it said "0 parcels". `ZoningDrag::commit` asks `empty_stretch` of the entry of the closed block pressed, or on open land of the open entries whose boxes meet the lines' area (the drag's own rule there); `release_words` gives the Block arms the drag's clause. One lookup of the block at the press (`block_at`, among the blocks of its world cell) beside the release's existing cost; at a release only, no new state. Test: `a_block_click_that_gives_no_parcel_says_why` (too small with the least parcel, taken, and a click with parcels counted as before). With it the row `PARCEL-72` is done; the maker's defect is `PARCEL-74`.
