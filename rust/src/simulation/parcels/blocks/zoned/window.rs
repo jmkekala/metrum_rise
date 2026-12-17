@@ -745,6 +745,25 @@ impl OpenBlocks {
         }
     }
 
+    /// Puts into `out` (cleared first) the place and cause of each defect listed in a world
+    /// cell the box `b` (world millimetres) touches, by place (a defect listed in several of
+    /// those cells once a cell): what a line step compares before and after it (`PARCEL-74`
+    /// fix (ii)). `O(c log B + d log d)` for the box's `c` cells and the `d` defects listed
+    /// there; no allocation with none.
+    pub fn defects_in(&self, b: [i64; 4], out: &mut Vec<(Point, DefectCause)>) {
+        out.clear();
+        for cell in cells_of(&self.world, b, 0) {
+            let from = (cell, Held::Defect(0));
+            for &(_, held) in self.by_cell.range(from..).take_while(|(at, _)| *at == cell) {
+                if let Held::Defect(n) = held {
+                    let defect = &self.defects[&n].defect;
+                    out.push((defect.at, defect.cause));
+                }
+            }
+        }
+        out.sort_unstable_by_key(|d| d.0);
+    }
+
     /// A copy of the entries (blocks and defects) listed in a world cell the box `b` (world
     /// millimetres) touches, each with all its listings: what the zoning tool's live preview
     /// gives the window rule off the core (section 20.32, round U2b). Equal to the whole for

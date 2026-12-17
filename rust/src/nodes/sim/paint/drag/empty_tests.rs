@@ -172,6 +172,58 @@ fn a_stretch_against_a_shallow_strip_says_it_is_too_small() {
     says(&mut core, &shops, &why, (-100.0, -147.0));
 }
 
+// A Block click at `at` as the bridge drives it: the release's line, without the stock note, and
+// the parcels it counted.
+fn block_click(core: &mut SimCore, value: LineValue, at: (f64, f64)) -> (String, usize) {
+    core.adopt_book_and_seal_take();
+    let mut drag = ZoningDrag::default();
+    let press = ZoningDrag::press(core, DragControl::Block, value, mm(at.0, at.1));
+    drag.begin(press.expect("in a block"));
+    let committed = drag.commit(core, mm(at.0, at.1));
+    assert!(committed.written > 0, "{committed:?}");
+    let (said, gave) = drag.said();
+    let note = format!("; {}", words::NO_STOCK);
+    (said.strip_suffix(note.as_str()).unwrap_or(said).to_owned(), gave)
+}
+
+/// `PARCEL-72`, the Block release: a Block click that gives no parcel says why, in the words of
+/// the drag's release. The shallow strip of the too-small case zoned whole with shops says so
+/// with the least parcel; the block whose land houses took, its unzoned curb filled with shops,
+/// says the land is taken. A click that gives parcels counts them as before.
+#[test]
+fn a_block_click_that_gives_no_parcel_says_why() {
+    let why = format!(
+        "{} (at least 23 m wide and 33 m deep)",
+        words::NO_PARCEL_TOO_SMALL
+    );
+    let mut core = grid_city();
+    road(&mut core, (-150.0, -130.0), (-50.0, -130.0));
+    core.adopt_book_and_seal_take();
+    let name = words::value_name(&core, SHOPS);
+    let (said, gave) = block_click(&mut core, SHOPS, (-100.0, -138.0));
+    assert_eq!(gave, 0, "{said}");
+    assert_eq!(said, format!("{name}: the whole block zoned, but {why}"));
+    plain(&said);
+    // the block north of the strip gives parcels: the count, as before
+    let (said, gave) = block_click(&mut core, SHOPS, (-100.0, -100.0));
+    assert!(gave > 0, "{said}");
+    assert_eq!(said, format!("{name}: the whole block zoned, {gave} parcels"));
+
+    let mut core = grid_city();
+    road(&mut core, (-150.0, -110.0), (-50.0, -110.0));
+    core.adopt_book_and_seal_take();
+    let houses = drag_along(&mut core, HOUSES, (-140.0, -113.0), (-60.0, -113.0));
+    assert!(houses.gave > 0, "{}", houses.said);
+    let (said, gave) = block_click(&mut core, SHOPS, (-100.0, -143.0));
+    assert_eq!(gave, 0, "{said}");
+    assert!(
+        said.starts_with(&format!("{name}: "))
+            && said.ends_with(&format!(" m zoned, but {}", words::NO_PARCEL_TAKEN)),
+        "{said}"
+    );
+    plain(&said);
+}
+
 /// F6-1, the words of each reason (a fault has no test hook to inject: its words here), and the
 /// lines that keep their words: a short stretch, a stretch with parcels.
 #[test]

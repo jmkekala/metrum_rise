@@ -28,8 +28,10 @@
 //! nearest the press, never zoned frontage; with erase every run not kept empty) as one step, or
 //! nothing with [`words::BLOCK_ZONED`] when that place is zoned. A
 //! gesture whose blocks or lines changed under it (a road edit, an undo or a load while the
-//! pointer was down) writes nothing ([`CHANGED`]).
+//! pointer was down) writes nothing ([`CHANGED`]); a step that would make a defect of open land
+//! is taken back and says [`words::NOT_ZONABLE`] (`PARCEL-74` fix (ii)).
 
+use super::StepRefused;
 use super::run::{BlockPick, Run, frontage_parts, snap};
 use super::words;
 use crate::nodes::sim::core::SimCore;
@@ -513,13 +515,21 @@ impl ZoningDrag {
             0
         };
         // why a land use's stretch gave no parcel, from the cache's entries of the blocks it zones
-        let empty = match (&g.run, g.value.land_use()) {
-            (Some(run), Some(u)) if outcome.0 > 0 && !click && self.gave == 0 => {
+        let empty = match g.value.land_use() {
+            Some(u) if outcome.0 > 0 && !click && self.gave == 0 => {
                 let book = &core.parcels;
-                let mut keys = StretchKeys::along(run, g.stretch).closed;
+                // a Block release has no run: it zoned the closed block pressed, or a street
+                // side of open land
+                let (mut keys, open) = match &g.run {
+                    Some(run) => (
+                        StretchKeys::along(run, g.stretch).closed,
+                        run.pieces.iter().any(|p| p.block.is_none()),
+                    ),
+                    None if g.block_open => (Vec::new(), true),
+                    None => (book.block_at(g.press).map(|(k, _)| k).into_iter().collect(), false),
+                };
                 // on open land the open entries whose boxes meet the lines' area
-                if run.pieces.iter().any(|p| p.block.is_none())
-                    && let Some(area) = lines_area(g.lines.iter().map(|(_, l)| l.as_slice()))
+                if open && let Some(area) = lines_area(g.lines.iter().map(|(_, l)| l.as_slice()))
                 {
                     keys.extend((book.entries_meeting(area).into_iter())
                         .filter(|&k| book.free_block(k).is_some_and(|e| e.open)));
@@ -728,7 +738,8 @@ fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
     }
     match core.zone_lines(g.lines.clone()) {
         Ok(written) => (written, None),
-        Err(_) => (0, Some(CHANGED)),
+        Err(StepRefused::Defect(..)) => (0, Some(words::NOT_ZONABLE)),
+        Err(StepRefused::Line(_)) => (0, Some(CHANGED)),
     }
 }
 
@@ -769,6 +780,7 @@ fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&
     }
     match core.zone_lines(lines) {
         Ok(written) => (written, None),
-        Err(_) => (0, None),
+        Err(StepRefused::Defect(..)) => (0, Some(words::NOT_ZONABLE)),
+        Err(StepRefused::Line(_)) => (0, None),
     }
 }

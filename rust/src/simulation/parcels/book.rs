@@ -1298,6 +1298,23 @@ impl ParcelBook {
         &self.contents().open
     }
 
+    /// The place and cause of each defect of open land listed in a world cell the box `area`
+    /// (world millimetres) touches, into `out` ([`OpenBlocks::defects_in`]): what a line step
+    /// compares before and after it (`PARCEL-74` fix (ii)). Open blocks that wait to be made
+    /// from nothing (a new book's, before its first line step) are made first, as the step
+    /// would make them, so a defect that stood before the step is read as standing. Adopt
+    /// first. [`OpenBlocks::defects_in`]'s cost; once a book, the window over the world.
+    pub fn open_defects_in(
+        &mut self,
+        area: [i64; 4],
+        out: &mut Vec<(Point, super::blocks::DefectCause)>,
+    ) {
+        let world = self.world;
+        let contents = self.contents_mut();
+        contents.open_catch_up(&world);
+        contents.open.defects_in(area, out);
+    }
+
     /// What the window rule of zoned open land did since the book was made, summed (section
     /// 20.32, round U2b's cost by counts).
     pub fn zoned_counters(&self) -> ZonedCounters {

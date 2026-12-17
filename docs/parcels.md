@@ -1031,7 +1031,10 @@ no hole: it is land of the root ([3.10](#310-deep-blocks-under-the-box-split)) a
 Since round P74-B1 (`PARCEL-74`, `large::Part::read`, for large and zoned land alike) a hole no
 wider on average than the cover tolerance (twice its area at most 2 mm times its perimeter), or
 one the rear sag thins to fewer than three points or to no area, is the overlay's rounding, not
-a hole: the part is read without it.
+a hole: the part is read without it. Since round P74-B2 (`PARCEL-74` fix (ii)) a zoning gesture
+whose line step makes a defect of open land that was not there before is refused: the step is
+taken back, nothing is written, and the tool tells the player (section 20.6) and names the
+defect on the debug channel.
 
 **Built parcels (round F1b, `holes::cut_holes_keeping`).** A root of the reach rule
 ([3.10](#310-deep-blocks-under-the-box-split)) may hold built parcels, and no cut may run
@@ -13609,8 +13612,14 @@ for this land use in the enabled packs"):
 | Nothing zoned: the whole block | Shops: the whole block, 344 m | Shops: the whole block zoned, 4 parcels | The parcel under the pointer, as before |
 | A part | Shops: 284 m of this block's curb | Shops: 284 m zoned, 2 parcels | As before |
 | The nearest place zoned (any value but erase) | The nearest curb is zoned already: drag along the street to rezone it | The same | The same |
+| The step would make a defect of open land (any control, round P74-B2) | As above | This street side cannot be zoned here (reported) | As above |
 | Keep empty | Keep empty: 284 m of this block's curb (whole: Keep empty: the whole block, 344 m) | Kept 284 m empty (whole: Kept the whole block empty) | As before |
 | Erase | Erase: 284 m of this block's curb (whole: Erase: the whole block, 344 m) | Unzoned 284 m (whole: Unzoned the whole block; nothing to clear: Nothing changed here) | As before |
+
+A Block release of a land use that gives no parcel says why in the words of the drag's release
+(`PARCEL-72`, round PT-B2): "Shops: the whole block zoned, but the land behind it is too narrow or
+too shallow for a parcel (at least 23 m wide and 33 m deep)", "Shops: 284 m zoned, but the land
+behind it is taken by buildings or other zoning"; on open land the street side in place of the block.
 
 Before F7 the status named the sides ("Shops: 4 sides of this block") and the release "Shops: 4
 sides zoned, 12 parcels"; a Block erase said "Unzoned 0 m" (the stretch's length, 0 for Block),
@@ -27473,3 +27482,24 @@ binary, 8 workers on the P-cores, the control the landing before it.
   `PERF-42`; the planning cost's growth with the background in `PARCEL-64`, `PARCEL-66`,
   `PARCEL-69` and `TERRAIN-98`). Left of the removal: the subsystem documents' cell wording
   (`DOC-02`) and the reference save recorder's replay (`TOOLS-65`).
+
+**As built: round P74-B2 (2026-12-17).** `PARCEL-74` fix (ii): a line step that makes a defect is refused at the gesture (section 3.6). `SimCore::zone_lines` (`nodes/sim/paint.rs`) reads the place and cause of the open defects listed in the world cells of the step's area (the box of the gesture's lines grown by the line tolerance; `OpenBlocks::defects_in` on the cell list the open blocks keep, through `ParcelBook::open_defects_in`, which first makes open blocks that still wait, as the step would) before and after `write_lines`. A defect after it that was not there before, by place and cause, takes the step back by `apply_lines(step, false)` (the undo's path), puts nothing on the undo stack, tells the vegetation, names the defect on the `events` debug channel and returns `StepRefused::Defect`; a line the set refuses is `StepRefused::Line`. The release says "This street side cannot be zoned here (reported)" (`words::NOT_ZONABLE`). A defect that stood before the gesture refuses nothing, and an erase that removes one is written. Cost: `O(c log B + d log d)` for the area's `c` cells and their `d` defects (none normally, no allocation then); on a refusal the step's cost once more; not on the road-edit path; no save format step.
+- Test `a_line_step_that_makes_a_defect_is_refused` (fix (i) off by the test switch `read_every_hole`, one worker): of round P74's five hit cases the two with no block (60 m and 70 m radius, 172 degrees) are refused (0 lines, the undo stack as before, lines, open blocks, defects and entries as before, a second click refused the same way, not as zoned); the three parted in two write their line. The id counter moves as after an undo. Open: the drawn form of a line no block holds after a road edit (the user's choice).
+
+**As built: round PT-B2 (2026-12-17).** `PARCEL-72`, the Block release's reason: a Block click of a land use that writes lines and gives no parcel says why, in the words of the drag's release ("Shops: the whole block zoned, but ...", a part "Shops: 284 m zoned, but ..."), where it said "0 parcels". `ZoningDrag::commit` asks `empty_stretch` of the entry of the closed block pressed, or on open land of the open entries whose boxes meet the lines' area (the drag's own rule there); `release_words` gives the Block arms the drag's clause. One lookup of the block at the press (`block_at`, among the blocks of its world cell) beside the release's existing cost; at a release only, no new state. Test: `a_block_click_that_gives_no_parcel_says_why` (too small with the least parcel, taken, and a click with parcels counted as before). With it the row `PARCEL-72` is done; the maker's defect is `PARCEL-74`.
+
+**As built: `PARCEL-75` (2026-12-17).** The ignored record test `the_benchmark_citys_blocks_from_nothing` failed at its round C1 assertions because the benchmark city moved under their fixed points, not because land is lost: since the city's cross streets changed (2026-12-15) its west edge street stands at x = -3000, and the old point x = -2465 lies inside a closed block. Measured on the city as built (release, fresh): the edge street's west curb at x = -3007.5 stands half a metre east of the cell line x = -3008 and its land reaches the full 60.5 m across the line, to x = -3068 and no further, at all eight stations; the road running west along z = -480 has its land 60.5 m to both sides, to z = -545.5 and across the cell line z = -448 to z = -414.5. The assertions are restated on those values; the test passes in release (782 blocks, no defect, no failing outline, no overlap, 83 s).
+
+**Landing record: rounds P74-B2 and PT-B2 with `PARCEL-75` (2026-12-17).** One tree: the refusal of a line step that makes a defect (`PARCEL-74` fix (ii)), the Block release's reason (`PARCEL-72`, done), the record test's restated assertions (`PARCEL-75`, done); the game CLI's zone row words the defect refusal and keeps its text for a refused line. All runs fresh on the tree's release test binary, 8 workers on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 440 s; the digest against the record reads 56 days, 56 the same.
+- **Level R with the K22 row** (`python3 tools/timing_session.py --level R --k22 --control $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.449 / 7.576 / 9.386 ms | 3.435 / 7.473 / 9.281 ms | level |
+| 30k 32x longest unpreempted frame | 10.67 ms | 10.75 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.31 ms | 8.31 ms | level |
+
+- **The gesture's own cost: not measured.** The release record of the zoning drag on the benchmark city (`drag_record_on_the_benchmark_city`) needs the file of the city's roads (`PARCEL_CITY_ROADS`), which is not at hand; it stops at once on both binaries. The refusal's check is stated by its bound: two reads of the defects listed in the world cells of the step's lines, `O(c log B + d log d)`, with no defect (the normal case) no allocation. Owed: the record on both binaries once the file is made again.
+
