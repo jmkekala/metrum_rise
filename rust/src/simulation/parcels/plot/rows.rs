@@ -45,7 +45,10 @@ pub use plot::RowPlot;
 pub use site::RowSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room_longest};
+use super::super::rect::RectScratch;
+#[cfg(doc)]
+use super::super::rect::rect_fit_room_longest;
+use super::first_taken;
 use super::{DoorFace, drive_side};
 
 /// The land behind the row's box, millimetres: the pad's tie-in inset (`site/derive.rs`
@@ -129,16 +132,30 @@ pub fn plot_row_on(
     row: &RowInputs,
     scratch: &mut RectScratch,
 ) -> Result<RowOnLand, RowRefusal> {
-    let (w, d) = row.recipe_size();
-    let (mut rect, room) =
-        rect_fit_room_longest(plot.polygon, plot.front, w, d, scratch).ok_or(RowRefusal::NoFit)?;
-    rect.along += (room - rect.along) / 2;
-    let end = drive_side(DoorFace::Front, plot, &rect, key, generation);
-    let layout = RowLayout::make(row, end);
-    let saved = SavedSite::of(plot.origin, &rect);
-    let pose = saved.pose(&layout.need());
-    Ok(RowOnLand {
-        layout,
-        placed: PlacedSite { rect, saved, pose },
-    })
+    plot_row_on_where(plot, key, generation, row, |_| true, scratch)
+}
+
+/// [`plot_row_on`] with the pose's next place (section 21.3 step 1, round P77-L1): each place
+/// the fit finds, in its order, with its court's end, offered to `accept`; the first it takes,
+/// else the first found (`super::plot_on_where`'s rule). Its cost for each place offered; no
+/// allocation once `scratch` has grown.
+pub fn plot_row_on_where(
+    plot: &Plot<'_>,
+    key: u64,
+    generation: u32,
+    row: &RowInputs,
+    accept: impl FnMut(&RowOnLand) -> bool,
+    scratch: &mut RectScratch,
+) -> Result<RowOnLand, RowRefusal> {
+    let make = |rect| {
+        let end = drive_side(DoorFace::Front, plot, &rect, key, generation);
+        let layout = RowLayout::make(row, end);
+        let saved = SavedSite::of(plot.origin, &rect);
+        let pose = saved.pose(&layout.need());
+        RowOnLand {
+            layout,
+            placed: PlacedSite { rect, saved, pose },
+        }
+    };
+    first_taken(plot, row.recipe_size(), make, accept, scratch).ok_or(RowRefusal::NoFit)
 }
