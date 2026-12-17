@@ -17,9 +17,16 @@
 //! will do).
 //!
 //! **The next joined plot** (round NP2, `docs/parcels.md` 19.21 step 1). An asset walks its
-//! need's plots in that order and is offered on the first whose plot, pose and site solve stand
-//! for it; one its plot, its pose or the site solve refuses passes it to the next, until the
-//! order ends. Each plot is placed once a scan and need; the site solves are the shared cache's.
+//! need's plots and is offered on the first whose plot, pose and site solve stand for it; one its
+//! plot, its pose or the site solve refuses passes it to the next, until the plots end. Each plot
+//! of the order is placed once a scan and need; the site solves are the shared cache's.
+//!
+//! **The land taken** (`PARCEL-77`, `docs/parcels.md` section 10.1). The walk goes by the land
+//! each plot offers, least first, equal lands in the order: a joined plot of the box split its
+//! lot where the lot stands and the pose stands on it, else the plot whole. The order gives its
+//! plots by area, least first, so with no lot among them the walk is the order's, as before.
+//! The plot's name is still what the candidate names, so the landing and the preview find the
+//! plot the walk took (`free_land_plot`) and cut the same lot of it (`landing_plot`).
 //!
 //! **The plot of a land at a later read** ([`free_land_plot`]): the parcel, when the asset's
 //! need fits it by its placement's own fit; else the plot of the parcel's block that the land
@@ -60,10 +67,11 @@ use crate::simulation::economy::demand::{
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::RoadBlock;
-use crate::simulation::parcels::book::free::{OrderedPlot, PlotOrder};
+use crate::simulation::parcels::book::free::OrderedPlot;
 use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::frontage::Cut;
+use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::lot::{LotScratch, landing_lot};
@@ -127,18 +135,33 @@ pub(crate) fn landing_plot(
 ) -> Option<PlotToBuild> {
     let mut plot = free_land_plot(book, key, need, scratch)?;
     let one = plot.key == key && plot.parcels.len() == 1;
-    if !(one || lot_on_node(&plot)) {
-        return Some(plot);
+    if one || lot_on_node(&plot) {
+        cut_to_lot(book, &mut plot, need, graph, lot, scratch);
     }
+    Some(plot)
+}
+
+/// `plot` cut to the lot [`landing_pose`] cuts of it for `need`, with the rest it leaves
+/// (`PlotToBuild::rest`), when the pose stands on the lot; else left whole: what a landing does to
+/// a free parcel or a joined plot of the box split ([`landing_plot`]) and what the lot query's
+/// rows of joined plots read (`PARCEL-77`). Adopt first. [`landing_pose`]'s cost and the copy of
+/// the block's normal form.
+pub(crate) fn cut_to_lot(
+    book: &ParcelBook,
+    plot: &mut PlotToBuild,
+    need: &ParcelNeed<'_>,
+    graph: &RegionGraph,
+    lot: &mut LotScratch,
+    scratch: &mut RectScratch,
+) {
     let Some(block) = book.block(plot.block) else {
-        return Some(plot);
+        return;
     };
     let Ok(whole) = Block::new(&block.input) else {
-        return Some(plot);
+        return;
     };
     // the pose is the placement's to stand again on the plot as cut
-    let _ = pose_on_lot(book, &mut plot, need, (block, &whole), graph, lot, scratch);
-    Some(plot)
+    let _ = pose_on_lot(book, plot, need, (block, &whole), graph, lot, scratch);
 }
 
 /// Whether a landing on `plot` may take a lot of it beyond one free parcel: a joined plot of the
@@ -296,10 +319,11 @@ impl BuildingAllocator {
     ///
     /// Bound: `O(F x N + J)` placements for the `F` free parcels of the painted blocks, the `N`
     /// distinct needs of their land uses' assets and the `J` joined plots walked (per block and
-    /// distinct need at most the plots of its order, each placed once; round NP2), each one
-    /// fit, the attachment and a cached site solve per asset tried on it (an asset on a joined
-    /// plot at most one a plot of its need's order); `O(B / p)` over the `B` painted blocks. With
-    /// nothing painted: `O(1)`.
+    /// distinct need, for the needs that fit no single free parcel, every plot of its order,
+    /// each placed once: one lot function and at most two poses, and the walk's sort by land
+    /// `O(J log J)`; rounds NP2 and P77-L4), each one fit, the attachment and a cached site solve
+    /// per asset tried on it (an asset on a joined plot at most one a plot of its need's order);
+    /// `O(B / p)` over the `B` painted blocks. With nothing painted: `O(1)`.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::simulation::buildings::allocator::placement) fn collect_parcel_spawn_candidates(
         &self,
@@ -541,8 +565,9 @@ impl BuildingAllocator {
             }
         }
         // Joined plots, for the assets whose need fits no single free parcel of their land use:
-        // each walks its need's plots in the picking rule's order and is offered on the first it
-        // stands on, at that plot's name (module documentation, the next joined plot).
+        // each walks its need's plots by the land each offers, least first and equal lands in the
+        // picking rule's order, and is offered on the first it stands on, at that plot's name
+        // (module documentation, the next joined plot and the land taken).
         for use_ in LandUse::ALL {
             if !uses[use_.id() as usize] {
                 continue;
@@ -555,8 +580,9 @@ impl BuildingAllocator {
             };
             // by land: the best asset and its plot's parcels
             let mut joined: Vec<(u64, Best, Vec<u32>)> = Vec::new();
-            // per distinct need: its order and the plots walked, each placed once
-            let mut asked: Vec<(NeedKey, Option<PlotOrder<'_>>, Vec<Walked>)> = Vec::new();
+            // per distinct need: every plot of its order walked, each placed once, and the places
+            // of those with a name that stand, least land first
+            let mut asked: Vec<(NeedKey, Vec<Walked>, Vec<u32>)> = Vec::new();
             for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
                 if s.fits[ua.offset + k] {
                     continue;
@@ -566,23 +592,24 @@ impl BuildingAllocator {
                     Some(at) => at,
                     None => {
                         let order = book.plot_order(key, &joined_request(&need, key), use_);
-                        asked.push((need_key, order, Vec::new()));
+                        let to = (key, use_, road_block, &whole);
+                        let walked: Vec<Walked> = (order.into_iter().flatten())
+                            .map(|next| {
+                                let scratches = (&mut s.lot, &mut s.rect);
+                                Walked::of(book, next, to, &need, graph, scratches)
+                            })
+                            .collect();
+                        let least = least_land_first(&walked);
+                        asked.push((need_key, walked, least));
                         asked.len() - 1
                     }
                 };
-                for j in 0.. {
-                    let (_, order, walked) = &mut asked[at];
-                    if j == walked.len() {
-                        let Some(next) = order.as_mut().and_then(Iterator::next) else {
-                            break;
-                        };
-                        let to = (key, use_, road_block, &whole);
-                        let scratches = (&mut s.lot, &mut s.rect);
-                        walked.push(Walked::of(book, next, to, &need, graph, scratches));
-                    }
-                    let (Some(name), Some((plot, pose))) = (walked[j].name, &walked[j].placed)
+                let (_, walked, least) = &asked[at];
+                // a plot with no name, or refused by its plot or its pose, is not in `least`
+                for &j in least {
+                    let (Some(name), Some((plot, pose, _))) =
+                        (walked[j as usize].name, &walked[j as usize].placed)
                     else {
-                        // no land, or refused by its plot or its pose: the next plot
                         continue;
                     };
                     // one parcel is taken when one will do: a single parcel's candidate stands
@@ -950,17 +977,18 @@ impl BuildingAllocator {
 }
 
 // One plot of a need's order as the scan walked it: its name, and the plot to build with the
-// need's pose on it when both stand (`None`: refused by its plot or its pose, or no name).
+// need's pose on it and the land it offers (twice its area, mm2) when both stand (`None`:
+// refused by its plot or its pose, or no name).
 struct Walked {
     name: Option<u32>,
-    placed: Option<(PlotToBuild, ParcelPose)>,
+    placed: Option<(PlotToBuild, ParcelPose, i128)>,
 }
 
 impl Walked {
     // `ordered` of the block `key` zoned `land_use` (its road block `road_block`) with `need`'s
     // pose: the plot to build with its frontage, and one pose, as the landing reads them.
     // A joined plot of the box split is posed as a landing poses it: on its lot when the lot
-    // stands, else whole (`pose_on_lot`, `PARCEL-77`).
+    // stands, else whole (`pose_on_lot`, `PARCEL-77`); the land it offers is then the lot's.
     fn of(
         book: &ParcelBook,
         ordered: OrderedPlot,
@@ -979,13 +1007,34 @@ impl Walked {
                 let land = (plot.key, plot.generation);
                 parcel_pose(need, &plot_of(&plot), land, road_block, graph, scratch)
             };
-            Some((plot, pose.ok()?))
+            let land = twice_area(&plot.polygon);
+            Some((plot, pose.ok()?, land))
         });
         Walked {
             name: ordered.name,
             placed,
         }
     }
+}
+
+// The places in `walked` (a need's order of plots as the scan walked it) of the plots with a name
+// that stand, by the land each offers, least first, equal lands in the order (`docs/parcels.md`
+// section 10.1, the land taken, `PARCEL-77`): its lot where the lot stands, else the plot whole.
+// The order gives its plots by area, least first, so with no lot among them this is the order
+// itself and the walk's first standing plot is the order's, as before the rule (checked in
+// debug builds). `O(J log J)` for the `J` plots walked; one list of `J` places.
+fn least_land_first(walked: &[Walked]) -> Vec<u32> {
+    let land = |j: u32| walked[j as usize].placed.as_ref().map_or(0, |p| p.2);
+    let mut least: Vec<u32> = (0..walked.len() as u32)
+        .filter(|&j| walked[j as usize].name.is_some() && walked[j as usize].placed.is_some())
+        .collect();
+    least.sort_by_key(|&j| (land(j), j));
+    debug_assert!(
+        (walked.iter()).any(|w| w.placed.as_ref().is_some_and(|p| p.0.rest.is_some()))
+            || least.is_sorted(),
+        "with no lot the least land is the order's first standing plot"
+    );
+    least
 }
 
 // Today's selection tuple of the candidate `ci` of `tried` with commercial priority `priority`
@@ -1088,7 +1137,8 @@ pub(crate) struct ScanCounts {
     /// Of those, poses placed on the lot cut (the rest go to the whole parcel).
     pub(crate) on_lots: u64,
     /// Joined plots walked (round NP2): plots of a need's order the scan placed, each one plot
-    /// to build and one pose, once a scan and need.
+    /// to build and its pose (on its lot where one stands), once a scan and need; since round
+    /// P77-L4 every plot of the order of a need that fits no single free parcel.
     pub(crate) joined: u64,
     /// Lots asked that the early test refused before any fit (round UN3); the others each ran
     /// the cut rectangle's fit.

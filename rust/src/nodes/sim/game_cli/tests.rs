@@ -920,6 +920,116 @@ fn plot_tree_report_of_a_save() {
     assert!(lines > 0, "no tree of block {block} for {asset}");
 }
 
+// Round P77-L4's acceptance (`PARCEL-77`, the least land): on the save of
+// `plot_tree_report_of_a_save` (the same variables), the lot query's joined rows of the block
+// for the asset (`join_verdicts`: the land each plot offers, the one offered), the growth scan's
+// candidates of the asset on the block, and the first of them landed: its built parcel's area
+// and the block's free parcels' areas after, then the building bulldozed and the free cut
+// compared with the one before.
+#[test]
+#[ignore = "reads a save named by PLOT_TREE_SAVE"]
+fn least_land_landing_of_a_save() {
+    use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, LandKind};
+    use crate::simulation::parcels::geom::twice_area;
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+    let cwd = std::env::current_dir().unwrap();
+    let save = PathBuf::from(var("PLOT_TREE_SAVE"));
+    let (entries, _) = load_packs(&[var("PLOT_TREE_PACKS")], &cwd).unwrap();
+    let mut core = query::load_save(&save, &entries).unwrap();
+    let mut clock = query::save_clock(&save);
+    let mut bulldoze: Vec<usize> = (std::env::var("PLOT_TREE_BULLDOZE").unwrap_or_default())
+        .split(',')
+        .filter_map(|i| i.trim().parse().ok())
+        .collect();
+    bulldoze.sort_unstable_by(|a, b| b.cmp(a));
+    let ops: Vec<serde_json::Value> = bulldoze.iter().map(|i| format!("bulldoze:{i}").into()).collect();
+    let mut report = Vec::new();
+    stage::Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops).unwrap();
+    core.adopt_book_and_seal_take();
+    core.transit_network.roadbed.compile_dirty(&core.region_graph);
+    let block: u64 = var("PLOT_TREE_BLOCK").parse().unwrap();
+    let asset = var("PLOT_TREE_ASSET");
+    let m2 = |twice: i128| (twice as f64 / 2.0e5).round() / 10.0;
+    let free = |core: &crate::nodes::sim::core::SimCore| -> Vec<(f64, Vec<[i64; 2]>)> {
+        (core.parcels.free_block(block).map(|e| e.free_parcels().to_vec()).unwrap_or_default())
+            .into_iter()
+            .map(|p| (m2(twice_area(&p.polygon)), p.polygon))
+            .collect()
+    };
+    let before = free(&core);
+    eprintln!("P77L4 free before {:?}", before.iter().map(|p| p.0).collect::<Vec<_>>());
+    let catalog = core.demand.shared_runtime_catalog();
+    let env = BuildingSiteEnvironment {
+        road_surface: &core.transit_network.roadbed,
+        terrain: &core.heightmap,
+        parcels: Some(&core.parcels),
+    };
+    let joins = core.allocator.join_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
+    for j in joins.iter().filter(|j| j.block == block && j.asset == asset) {
+        eprintln!(
+            "P77L4 join order={:?} parcels={} land_m2={:.1} lot={} offered={} verdict={:?}",
+            j.order, j.parcels.len(), j.land_twice_mm2 as f64 / 2.0e6, j.lot, j.offered, j.refusal
+        );
+    }
+    let found = core.allocator.collect_demand_spawn_candidates_by_use(
+        core.config.zone_cell_m,
+        &core.zone_profiles,
+        &core.region_graph,
+        &catalog,
+        &[],
+        env,
+    );
+    let mine: Vec<_> = [&found.residential, &found.commercial, &found.industrial]
+        .into_iter()
+        .flatten()
+        .filter(|c| c.action.asset_id == asset)
+        .filter(|c| match c.action.parcel_id.kind() {
+            LandKind::Free(key) => core.parcels.free_parcel(key).is_some_and(|f| f.block == block),
+            _ => false,
+        })
+        .map(|c| c.action.clone())
+        .collect();
+    eprintln!("P77L4 candidates on the block {}", mine.len());
+    let action = mine.first().expect("a candidate of the asset on the block");
+    let land = core.parcels.land_counters();
+    let idx = core
+        .allocator
+        .execute_parcel_spawn(
+            &mut core.parcels,
+            action,
+            Some(action.parcel_id.raw()),
+            core.config.zone_cell_m,
+            &core.zone_profiles,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        )
+        .expect("the landing");
+    core.rebuild_building_entrances_internal();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.complete_construction_site(idx);
+    core.adopt_book_and_seal_take();
+    let now = core.parcels.land_counters();
+    let LandKind::Built(id) = core.allocator.buildings[idx].parcel_id.kind() else {
+        panic!("a building on a built parcel");
+    };
+    let built = m2(twice_area(&core.parcels.built().get(id).unwrap().polygon));
+    let after: Vec<f64> = free(&core).iter().map(|p| p.0).collect();
+    eprintln!(
+        "P77L4 landed built_m2={built} lots={} joined_lots={} kept_lots={} lots_refused={} free after {after:?}",
+        now.lots - land.lots,
+        now.joined_lots - land.joined_lots,
+        now.kept_lots - land.kept_lots,
+        now.lots_refused - land.lots_refused,
+    );
+    assert!(core.bulldoze_building(idx));
+    core.adopt_book_and_seal_take();
+    eprintln!("P77L4 bulldozed: free cut back {}", free(&core) == before);
+}
+
 // Round P77-D's prototype record (`PARCEL-77`): on the save of `plot_tree_report_of_a_save`
 // (the same variables), what the lot function reads on each plot of the block's order with the
 // fit's leg switch off and on (`p77_lot_rows`); with `P77_SWEEP` set, the sweep of every free

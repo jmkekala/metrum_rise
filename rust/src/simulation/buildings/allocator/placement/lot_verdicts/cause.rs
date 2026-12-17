@@ -27,6 +27,7 @@ use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::lot::LotScratch;
 use crate::simulation::parcels::rect::{RectScratch, rect_any, rect_fit, rect_fit_room};
 use crate::simulation::parcels::types::Point;
 
@@ -294,18 +295,28 @@ pub(crate) struct JoinVerdict {
     /// The free key of the parcel that names it in the order (`OrderedPlot::name`): the land
     /// growth offers it as; `None` when it is in no order or no parcel names it.
     pub(crate) name: Option<u64>,
-    /// Whether growth offers the asset this plot (round NP2): the first plot of the order with a
-    /// name on which the asset stands, when the need fits no single free parcel of the block's
-    /// land use alone. Its name's parcel may still hold a candidate of its own (one parcel is
-    /// taken when one will do), which the query does not read.
+    /// Whether growth offers the asset this plot (round NP2): of the plots of the order with a
+    /// name on which the asset stands, the one that offers the least land ([`Self::land_twice_mm2`]),
+    /// equal lands by the order (`docs/parcels.md` section 10.1, the land taken, `PARCEL-77`),
+    /// when the need fits no single free parcel of the block's land use alone. Its name's
+    /// parcel may still hold a candidate of its own (one parcel is taken when one will do),
+    /// which the query does not read.
     pub(crate) offered: bool,
+    /// The land a landing on it takes, twice its area in square millimetres (as the scan's walk
+    /// compares it, exactly): the lot the lot function cuts of a joined plot of the box split
+    /// where the asset's pose stands on the lot (`PARCEL-77`; the land the kept land may add at
+    /// the landing not counted), else the plot's.
+    pub(crate) land_twice_mm2: i128,
+    /// Whether that land is a lot cut of the plot; the verdict is then the placement's on the
+    /// lot.
+    pub(crate) lot: bool,
     /// The placement's verdict on it, were it picked: `None` when the asset stands, else the
     /// refusal by name; `norect` where the rectangle does not fit, `unsound` where the tests
     /// fail, and nothing is placed.
     pub(crate) refusal: Option<String>,
     /// The refusing step, as [`LotCause::step`]; `join_fit` for `norect`, empty when it stands.
     pub(crate) step: &'static str,
-    /// What the plot offers the wanted rectangle.
+    /// What the plot offers the wanted rectangle, the plot whole.
     pub(crate) fit: FitNumbers,
 }
 
@@ -313,8 +324,9 @@ impl BuildingAllocator {
     /// Every joined plot of every zoned block for every legal asset with a need of the land
     /// uses its free parcels are zoned with (the scan's assets: no corner variants), by block,
     /// land use, asset in selection order and plot (`ParcelBook::joined_pieces`), each with the
-    /// placement's verdict on it. `O(B x A x J)` placements and fit numbers for the `J` joined
-    /// plots a block: the tool's cost.
+    /// placement's verdict on it as a landing reads it (on its lot where one is cut,
+    /// `parcel_slot::cut_to_lot`). `O(B x A x J)` lot functions, placements and fit numbers for
+    /// the `J` joined plots a block: the tool's cost.
     pub(crate) fn join_verdicts(
         &self,
         zone_cell_m: f32,
@@ -329,6 +341,7 @@ impl BuildingAllocator {
         let by_profile = self.spawn_asset_candidates_by_profile(profiles, catalog);
         let mut out = Vec::new();
         let mut scratch = RectScratch::default();
+        let mut lot = LotScratch::default();
         for (block_key, entry) in book.painted_blocks() {
             let Some(block) = book.block(block_key) else {
                 continue;
@@ -366,15 +379,22 @@ impl BuildingAllocator {
                         .collect();
                     let first = out.len();
                     for piece in book.joined_pieces(block_key, &request, land_use) {
-                        let Some(plot) = book.plot_to_build(block_key, &piece.plot, land_use)
+                        let Some(mut plot) = book.plot_to_build(block_key, &piece.plot, land_use)
                         else {
                             continue;
                         };
+                        let fit = FitNumbers::of(&plot.polygon, &plot.front, want, &mut scratch);
                         let (refusal, step) = if !piece.fits {
                             (Some("norect".to_owned()), "join_fit")
                         } else if !piece.sound {
                             (Some("unsound".to_owned()), "unsound")
                         } else {
+                            // the plot as a landing reads it: a joined plot of the box split on
+                            // its lot where the pose stands on one
+                            if parcel_slot::lot_on_node(&plot) {
+                                let (lot, rect) = (&mut lot, &mut scratch);
+                                parcel_slot::cut_to_lot(book, &mut plot, &placed, graph, lot, rect);
+                            }
                             let slot = self.resolve_parcel_slot(
                                 asset,
                                 &plot,
@@ -407,14 +427,16 @@ impl BuildingAllocator {
                             order: at.map(|at| at as u32),
                             name,
                             offered: false,
+                            land_twice_mm2: twice_area(&plot.polygon),
+                            lot: plot.rest.is_some(),
                             refusal,
                             step,
-                            fit: FitNumbers::of(&plot.polygon, &plot.front, want, &mut scratch),
+                            fit,
                         });
                     }
-                    // the first of the order with a name that stands is offered, unless the
-                    // need fits a single free parcel of the land use alone: growth then asks no
-                    // joined plot for it (19.21, step 1)
+                    // of the order's plots with a name that stand, the least land is offered,
+                    // equal lands by the order (10.1), unless the need fits a single free parcel
+                    // of the land use alone: growth then asks no joined plot for it (19.21, step 1)
                     let alone = (entry.keys.iter().enumerate()).any(|(i, &free_key)| {
                         free[i] == Some(land_use)
                             && book.free_parcel_to_build(free_key).is_some_and(|single| {
@@ -429,7 +451,7 @@ impl BuildingAllocator {
                     });
                     let offered = (out[first..].iter_mut())
                         .filter(|j| j.order.is_some() && j.name.is_some() && j.refusal.is_none())
-                        .min_by_key(|j| j.order);
+                        .min_by_key(|j| (j.land_twice_mm2, j.order));
                     if let Some(join) = offered.filter(|_| !alone) {
                         join.offered = true;
                     }
@@ -548,30 +570,40 @@ impl BuildingAllocator {
                 Ok(pose) => format!(" pose=ok centre_m=[{:.3},{:.3}]", pose.center.x, pose.center.y),
                 Err(e) => format!(" pose={e:?}"),
             };
+            // where the rectangle stands: the place the pose took (the fit's next place where the
+            // guard refused its first, round P77-L1), else the fit's first place, which the guard
+            // refused as every other
+            let found = match (&need, &pose) {
+                (parcel_slot::ParcelNeed::Generated(_), Ok(pose)) => {
+                    pose.choice.map(|choice| (pose.placed.rect, choice))
+                }
+                (parcel_slot::ParcelNeed::Generated(plots), Err(_)) => (plots)
+                    .plot_on(&on, &block.input, plot.key, plot.generation, &mut scratch)
+                    .map(|found| (found.placed.rect, found.choice)),
+                _ => None,
+            };
             if let parcel_slot::ParcelNeed::Generated(plots) = &need
-                && let Some(found) =
-                    plots.plot_on(&on, &block.input, plot.key, plot.generation, &mut scratch)
+                && let Some((rect, choice)) = found
             {
-                let rect = found.placed.rect;
                 let len = (len2(rect.dir) as f64).sqrt();
                 let ([cx, cy], den) = rect.centre();
                 let gap = |choice| match (plots.site(choice), plots.layout_need(choice)) {
                     (Some(site), Some(layout)) => Some(street_end_gap(&on, &rect, &layout, site)),
                     _ => None,
                 };
-                let other = plots.other_side(found.choice);
+                let other = plots.other_side(choice);
                 line += &format!(
                     " choice={:?} rect_centre_m=[{:.3},{:.3}] rect_dir=[{:.4},{:.4}] along_mm={:.0} \
                      across_mm={:.0} street_end_gap_mm={:?} other_side={other:?} other_gap_mm={:?} \
                      reach_mm={STREET_END_REACH_MM}",
-                    found.choice,
+                    choice,
                     (cx as f64 / den as f64 + plot.origin[0] as f64) / 1000.0,
                     (cy as f64 / den as f64 + plot.origin[1] as f64) / 1000.0,
                     rect.dir[0] as f64 / len,
                     rect.dir[1] as f64 / len,
                     rect.along as f64 / len,
                     rect.across as f64 / len,
-                    gap(found.choice),
+                    gap(choice),
                     other.and_then(gap),
                 );
                 // the plot edge the rectangle's frame lies along, and how much of the

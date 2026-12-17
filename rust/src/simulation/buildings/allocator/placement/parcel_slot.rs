@@ -66,6 +66,8 @@ mod lot_open_tests;
 #[cfg(test)]
 mod joined_lot_tests;
 #[cfg(test)]
+mod least_land_tests;
+#[cfg(test)]
 mod next_plot_tests;
 #[cfg(test)]
 pub(crate) mod p77_proto;
@@ -78,7 +80,7 @@ pub(crate) mod shop_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) use growth::{free_land_available, free_land_plot, joined_request};
+pub(crate) use growth::{cut_to_lot, free_land_available, free_land_plot, joined_request, lot_on_node};
 #[cfg(test)]
 pub(crate) use growth::ScanCounts;
 
