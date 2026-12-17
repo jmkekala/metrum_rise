@@ -202,7 +202,8 @@ pub(crate) fn block_status(
 /// its block whole (round F7: a part is said in metres, never as the block), or on open land
 /// (`open`, round U4) its street side whole, said as the street side; `reason` is
 /// the drag's reason when nothing was written; `click` a recolouring click; `empty` why a land
-/// use's stretch gave no parcel ([`no_parcel_words`], [`NO_PARCEL_FITS`] without one); `stocked`
+/// use's stretch or Block click gave no parcel ([`no_parcel_words`], [`NO_PARCEL_FITS`] without
+/// one; `PARCEL-72`: the Block release says it as the drag does); `stocked`
 /// false for a land use no enabled pack builds, which the line then says, as the tile's tooltip
 /// does.
 #[allow(clippy::too_many_arguments)]
@@ -282,22 +283,26 @@ fn release_words(
             format!("Kept the whole {what} empty")
         }
         (LineValue::KeepEmpty, _) => format!("Kept {} m empty", metres(length)),
+        // a Block release that gave no parcel says why, as the drag does (`PARCEL-72`)
+        (_, DragControl::Block) if whole && parcels == 0 => {
+            format!("{name}: the whole {what} zoned, but {}", empty.unwrap_or(NO_PARCEL_FITS))
+        }
         (_, DragControl::Block) if whole => format!(
             "{name}: the whole {what} zoned, {}",
             plural(parcels, "parcel", "parcels")
         ),
-        (_, DragControl::Block) => format!(
-            "{name}: {} m zoned, {}",
-            metres(length),
-            plural(parcels, "parcel", "parcels")
-        ),
-        (_, DragControl::Street) if parcels == 0 => {
+        (_, DragControl::Block | DragControl::Street) if parcels == 0 => {
             format!(
                 "{name}: {} m zoned, but {}",
                 metres(length),
                 empty.unwrap_or(NO_PARCEL_FITS)
             )
         }
+        (_, DragControl::Block) => format!(
+            "{name}: {} m zoned, {}",
+            metres(length),
+            plural(parcels, "parcel", "parcels")
+        ),
         (_, DragControl::Street) => format!(
             "{name}: {} on {} m",
             plural(parcels, "parcel", "parcels"),

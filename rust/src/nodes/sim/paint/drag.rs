@@ -515,13 +515,21 @@ impl ZoningDrag {
             0
         };
         // why a land use's stretch gave no parcel, from the cache's entries of the blocks it zones
-        let empty = match (&g.run, g.value.land_use()) {
-            (Some(run), Some(u)) if outcome.0 > 0 && !click && self.gave == 0 => {
+        let empty = match g.value.land_use() {
+            Some(u) if outcome.0 > 0 && !click && self.gave == 0 => {
                 let book = &core.parcels;
-                let mut keys = StretchKeys::along(run, g.stretch).closed;
+                // a Block release has no run: it zoned the closed block pressed, or a street
+                // side of open land
+                let (mut keys, open) = match &g.run {
+                    Some(run) => (
+                        StretchKeys::along(run, g.stretch).closed,
+                        run.pieces.iter().any(|p| p.block.is_none()),
+                    ),
+                    None if g.block_open => (Vec::new(), true),
+                    None => (book.block_at(g.press).map(|(k, _)| k).into_iter().collect(), false),
+                };
                 // on open land the open entries whose boxes meet the lines' area
-                if run.pieces.iter().any(|p| p.block.is_none())
-                    && let Some(area) = lines_area(g.lines.iter().map(|(_, l)| l.as_slice()))
+                if open && let Some(area) = lines_area(g.lines.iter().map(|(_, l)| l.as_slice()))
                 {
                     keys.extend((book.entries_meeting(area).into_iter())
                         .filter(|&k| book.free_block(k).is_some_and(|e| e.open)));

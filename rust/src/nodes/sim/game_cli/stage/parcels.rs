@@ -14,7 +14,9 @@
 use super::{Outcome, known};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::street_scene::{free_parcel_at, place_on_free_land};
-use crate::nodes::sim::paint::{DragControl, Hover, ZoningDrag, stray_free_parcels, words};
+use crate::nodes::sim::paint::{
+    DragControl, Hover, StepRefused, ZoningDrag, stray_free_parcels, words,
+};
 use crate::nodes::sim::render::paint_mask::{ChunkParcels, parcels_in_chunk};
 use crate::simulation::buildings::allocator::LandKind;
 use crate::simulation::parcels::frontage::LineValue;
@@ -165,9 +167,15 @@ pub(super) fn zone(core: &mut SimCore, zoning: &Zoning) -> Value {
             row["held"] = core.parcels.lines().len().into();
             row["zoned_blocks"] = core.parcels.painted_block_count().into();
         }
-        Some(Err(e)) => {
+        Some(Err(StepRefused::Line(e))) => {
             row["verdict"] = "refused".into();
             row["reason"] = format!("{e:?}").into();
+        }
+        // `PARCEL-74` fix (ii): the step was taken back
+        Some(Err(StepRefused::Defect(at, cause))) => {
+            row["verdict"] = "refused".into();
+            row["reason"] =
+                format!("the step makes a defect of open land ({cause:?} at {at:?})").into();
         }
         None => {
             row["verdict"] = "refused".into();
