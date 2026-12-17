@@ -30,7 +30,7 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
-use crate::simulation::parcels::blocks::{BlockLand, RoadBlock};
+use crate::simulation::parcels::blocks::{BlockLand, DefectCause, RoadBlock};
 use crate::simulation::parcels::book::{LineStep, stretch_line};
 use crate::simulation::parcels::frontage::{LineError, LineValue};
 use crate::simulation::parcels::paint::holds;
@@ -44,6 +44,7 @@ pub(crate) mod words;
 mod tests;
 
 pub(crate) use drag::{Committed, DragControl, ZoningDrag, preview_empty, stray_free_parcels};
+use drag::lines_area;
 pub(crate) use hover::{Hover, PreviewAsk, ask_preview, preview_stamp, takes_over};
 pub(crate) use run::{open_curbs, zoned_curbs};
 use run::{BlockPick, open_stretch_line};
@@ -57,6 +58,23 @@ impl PaintStep {
     pub(crate) fn lines(&self) -> &LineStep {
         &self.0
     }
+}
+
+/// Why a line step ([`SimCore::zone_lines`]) wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StepRefused {
+    /// The set refused a line.
+    Line(LineError),
+    /// The step made a defect of open land in its area that was not there before
+    /// (`PARCEL-74` fix (ii)): its place (world millimetres) and cause. The step was taken back.
+    Defect(Point, DefectCause),
+}
+
+// Whether the defect `d` (place and cause) is among `before` (sorted by place). `O(log d + k)`
+// for the `d` defects and the `k` of `d`'s place.
+fn stood(before: &[(Point, DefectCause)], d: &(Point, DefectCause)) -> bool {
+    let from = before.partition_point(|b| b.0 < d.0);
+    before[from..].iter().take_while(|b| b.0 == d.0).any(|b| b.1 == d.1)
 }
 
 /// The zoned free parcel under a point and why it stays empty (round X1).
@@ -134,14 +152,39 @@ impl SimCore {
     /// Writes the lines `new` (each a value and its points, world millimetres) as one line step
     /// of the parcel book (`docs/parcels.md` section 20.2), pushes its undo record on the shared
     /// stack when it changed a line, and bumps the vegetation patches whose zoned land came or
-    /// went. Returns the lines the step kept, or the reason a line was refused (nothing is
-    /// written then). Adopts first. The book's `write_lines`.
+    /// went. Returns the lines the step kept, or why nothing was written: a line the set
+    /// refused, or a defect of open land the step made (`PARCEL-74` fix (ii), section 3): one
+    /// listed after the write in a world cell of the step's area (the box of `new`'s lines
+    /// grown by the line tolerance, `drag::lines_area`) that was not there before it, by place
+    /// and cause. Such a step is taken back by the book's `apply_lines` (the undo's own path),
+    /// goes on no stack, and its defect goes to the `events` debug channel. Adopts first. The
+    /// book's `write_lines`, plus `O(c log B + d log d)` for the `c` cells of the area and the
+    /// `d` defects listed there (none normally, and then no allocation); on a refusal the
+    /// step's cost once more.
     pub(crate) fn zone_lines(
         &mut self,
         new: Vec<(LineValue, Vec<Point>)>,
-    ) -> Result<usize, LineError> {
+    ) -> Result<usize, StepRefused> {
         self.adopt_book_and_seal_take();
-        let step = self.parcels.write_lines(new)?;
+        let area = lines_area(new.iter().map(|(_, points)| points.as_slice()));
+        let mut before = Vec::new();
+        if let Some(area) = area {
+            self.parcels.open_defects_in(area, &mut before);
+        }
+        let step = self.parcels.write_lines(new).map_err(StepRefused::Line)?;
+        if let Some(area) = area {
+            let mut after = Vec::new();
+            self.parcels.open_defects_in(area, &mut after);
+            if let Some(&(at, cause)) = after.iter().find(|d| !stood(&before, d)) {
+                self.parcels.apply_lines(&step, false);
+                self.tell_vegetation_of_zoned_land();
+                crate::debug_log!(
+                    "events",
+                    "zoning: a line step made a defect of open land ({cause:?} at {at:?}): refused, nothing written"
+                );
+                return Err(StepRefused::Defect(at, cause));
+            }
+        }
         self.tell_vegetation_of_zoned_land();
         let added = step.added.len();
         if !step.is_empty() {
@@ -163,7 +206,7 @@ impl SimCore {
         from: Point,
         to: Point,
         value: LineValue,
-    ) -> Option<Result<usize, LineError>> {
+    ) -> Option<Result<usize, StepRefused>> {
         self.adopt_book_and_seal_take();
         let book = &self.parcels;
         let store = book.store();
@@ -199,7 +242,7 @@ impl SimCore {
         &mut self,
         at: Point,
         value: LineValue,
-    ) -> Option<Result<usize, LineError>> {
+    ) -> Option<Result<usize, StepRefused>> {
         self.adopt_book_and_seal_take();
         let book = &self.parcels;
         let fill = BlockPick::at(book.store(), book.world(), at)?.fill(book.lines(), value, at);

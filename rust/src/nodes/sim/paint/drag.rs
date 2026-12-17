@@ -28,8 +28,10 @@
 //! nearest the press, never zoned frontage; with erase every run not kept empty) as one step, or
 //! nothing with [`words::BLOCK_ZONED`] when that place is zoned. A
 //! gesture whose blocks or lines changed under it (a road edit, an undo or a load while the
-//! pointer was down) writes nothing ([`CHANGED`]).
+//! pointer was down) writes nothing ([`CHANGED`]); a step that would make a defect of open land
+//! is taken back and says [`words::NOT_ZONABLE`] (`PARCEL-74` fix (ii)).
 
+use super::StepRefused;
 use super::run::{BlockPick, Run, frontage_parts, snap};
 use super::words;
 use crate::nodes::sim::core::SimCore;
@@ -728,7 +730,8 @@ fn drag(core: &mut SimCore, g: &Gesture) -> (usize, Option<&'static str>) {
     }
     match core.zone_lines(g.lines.clone()) {
         Ok(written) => (written, None),
-        Err(_) => (0, Some(CHANGED)),
+        Err(StepRefused::Defect(..)) => (0, Some(words::NOT_ZONABLE)),
+        Err(StepRefused::Line(_)) => (0, Some(CHANGED)),
     }
 }
 
@@ -769,6 +772,7 @@ fn recolour(core: &mut SimCore, value: LineValue, at: Point) -> (usize, Option<&
     }
     match core.zone_lines(lines) {
         Ok(written) => (written, None),
-        Err(_) => (0, None),
+        Err(StepRefused::Defect(..)) => (0, Some(words::NOT_ZONABLE)),
+        Err(StepRefused::Line(_)) => (0, None),
     }
 }

@@ -181,3 +181,59 @@ fn a_zoned_inner_side_is_the_same_after_a_load() {
     assert_eq!(zoned, core.parcels.open_blocks().zoned());
     assert_eq!(again, entries(&core.parcels));
 }
+
+/// P74-B2, test 5 (`PARCEL-74` fix (ii)): with round P74-B1's fix (i) off (`read_every_hole`,
+/// on the one worker that makes every block of the step), a Block click on a hit case whose
+/// side gives a defect writes nothing: no line, no block, no entry, nothing on the undo stack,
+/// the release says why, and a second click is refused the same way, not as zoned.
+#[test]
+fn a_line_step_that_makes_a_defect_is_refused() {
+    use crate::simulation::parcels::blocks::read_every_hole;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("a worker pool");
+    let refused = pool.install(|| {
+        let mut refused = Vec::new();
+        for (r, turn) in [
+            (60.0, 90.0),
+            (60.0, 172.0),
+            (70.0, 172.0),
+            (90.0, 172.0),
+            (110.0, 90.0),
+        ] {
+            let curve = Curve::turning(r, turn);
+            let mut core = curve.world();
+            read_every_hole(true);
+            let state = |core: &SimCore| {
+                let lines: Vec<_> = core.parcels.lines().iter().cloned().collect();
+                (lines, core.parcels.open_blocks().zoned(), entries(&core.parcels))
+            };
+            let (before, depth) = (state(&core), core.undo_stack.len());
+            let at = curve.inner_middle();
+            let click = block_click(&mut core, at);
+            if click.reason != Some(words::NOT_ZONABLE) {
+                // a side the overlay parts in two: one line, no defect
+                assert_eq!(click.written, 1, "r {r} turn {turn}");
+                read_every_hole(false);
+                continue;
+            }
+            refused.push((r, turn));
+            assert_eq!(click.written, 0, "r {r} turn {turn}");
+            assert_eq!(core.undo_stack.len(), depth, "r {r} turn {turn}");
+            assert!(state(&core) == before, "r {r} turn {turn}: the book as before");
+            assert_eq!(counts(&core), (0, 0, 0, 0), "r {r} turn {turn}");
+            let again = block_click(&mut core, at);
+            assert_eq!(
+                (again.written, again.reason),
+                (0, Some(words::NOT_ZONABLE)),
+                "r {r} turn {turn}"
+            );
+            assert_eq!(core.undo_stack.len(), depth, "r {r} turn {turn}");
+            read_every_hole(false);
+        }
+        refused
+    });
+    // round P74's two cases with no block; the three parted in two make no defect
+    assert_eq!(refused, [(60.0, 172.0), (70.0, 172.0)]);
+}

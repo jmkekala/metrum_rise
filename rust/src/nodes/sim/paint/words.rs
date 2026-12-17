@@ -20,6 +20,9 @@ pub(crate) const NOT_IN_BLOCK: &str = "No block here: click inside a block, near
 /// nothing (round F7), and the drag rezones.
 pub(crate) const BLOCK_ZONED: &str =
     "The nearest curb is zoned already: drag along the street to rezone it";
+/// A gesture whose line step made a defect of open land (`PARCEL-74` fix (ii)): nothing was
+/// written, and the defect went to the `events` debug channel (the user's wording).
+pub(crate) const NOT_ZONABLE: &str = "This street side cannot be zoned here (reported)";
 /// A click on no parcel.
 pub(crate) const CLICK_NOTHING: &str =
     "Drag along a street to zone it; click a parcel to recolour it";

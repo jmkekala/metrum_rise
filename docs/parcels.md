@@ -1031,7 +1031,10 @@ no hole: it is land of the root ([3.10](#310-deep-blocks-under-the-box-split)) a
 Since round P74-B1 (`PARCEL-74`, `large::Part::read`, for large and zoned land alike) a hole no
 wider on average than the cover tolerance (twice its area at most 2 mm times its perimeter), or
 one the rear sag thins to fewer than three points or to no area, is the overlay's rounding, not
-a hole: the part is read without it.
+a hole: the part is read without it. Since round P74-B2 (`PARCEL-74` fix (ii)) a zoning gesture
+whose line step makes a defect of open land that was not there before is refused: the step is
+taken back, nothing is written, and the tool tells the player (section 20.6) and names the
+defect on the debug channel.
 
 **Built parcels (round F1b, `holes::cut_holes_keeping`).** A root of the reach rule
 ([3.10](#310-deep-blocks-under-the-box-split)) may hold built parcels, and no cut may run
@@ -13609,6 +13612,7 @@ for this land use in the enabled packs"):
 | Nothing zoned: the whole block | Shops: the whole block, 344 m | Shops: the whole block zoned, 4 parcels | The parcel under the pointer, as before |
 | A part | Shops: 284 m of this block's curb | Shops: 284 m zoned, 2 parcels | As before |
 | The nearest place zoned (any value but erase) | The nearest curb is zoned already: drag along the street to rezone it | The same | The same |
+| The step would make a defect of open land (any control, round P74-B2) | As above | This street side cannot be zoned here (reported) | As above |
 | Keep empty | Keep empty: 284 m of this block's curb (whole: Keep empty: the whole block, 344 m) | Kept 284 m empty (whole: Kept the whole block empty) | As before |
 | Erase | Erase: 284 m of this block's curb (whole: Erase: the whole block, 344 m) | Unzoned 284 m (whole: Unzoned the whole block; nothing to clear: Nothing changed here) | As before |
 
@@ -27473,3 +27477,6 @@ binary, 8 workers on the P-cores, the control the landing before it.
   `PERF-42`; the planning cost's growth with the background in `PARCEL-64`, `PARCEL-66`,
   `PARCEL-69` and `TERRAIN-98`). Left of the removal: the subsystem documents' cell wording
   (`DOC-02`) and the reference save recorder's replay (`TOOLS-65`).
+
+**As built: round P74-B2 (2026-12-17).** `PARCEL-74` fix (ii): a line step that makes a defect is refused at the gesture (section 3.6). `SimCore::zone_lines` (`nodes/sim/paint.rs`) reads the place and cause of the open defects listed in the world cells of the step's area (the box of the gesture's lines grown by the line tolerance; `OpenBlocks::defects_in` on the cell list the open blocks keep, through `ParcelBook::open_defects_in`, which first makes open blocks that still wait, as the step would) before and after `write_lines`. A defect after it that was not there before, by place and cause, takes the step back by `apply_lines(step, false)` (the undo's path), puts nothing on the undo stack, tells the vegetation, names the defect on the `events` debug channel and returns `StepRefused::Defect`; a line the set refuses is `StepRefused::Line`. The release says "This street side cannot be zoned here (reported)" (`words::NOT_ZONABLE`). A defect that stood before the gesture refuses nothing, and an erase that removes one is written. Cost: `O(c log B + d log d)` for the area's `c` cells and their `d` defects (none normally, no allocation then); on a refusal the step's cost once more; not on the road-edit path; no save format step.
+- Test `a_line_step_that_makes_a_defect_is_refused` (fix (i) off by the test switch `read_every_hole`, one worker): of round P74's five hit cases the two with no block (60 m and 70 m radius, 172 degrees) are refused (0 lines, the undo stack as before, lines, open blocks, defects and entries as before, a second click refused the same way, not as zoned); the three parted in two write their line. The id counter moves as after an undo. Open: the drawn form of a line no block holds after a road edit (the user's choice).

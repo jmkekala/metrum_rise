@@ -1545,6 +1545,20 @@ pub(crate) fn holes_dropped() -> [u64; 2] {
     HOLES_DROPPED.each_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+#[cfg(test)]
+thread_local! {
+    // A test's switch: `Part::read` reads every hole as before round P74-B1 (fix (i) off), so
+    // that a gesture on a case it mends makes its defect again (round P74-B2's refusal).
+    static EVERY_HOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test only: with `on`, [`Part::read`] on this thread reads every hole, as before round
+/// P74-B1 (its fix (i) off), so that the cases it mends make their defects again.
+#[cfg(test)]
+pub(crate) fn read_every_hole(on: bool) {
+    EVERY_HOLE.with(|k| k.set(on));
+}
+
 // Whether a hole is the integer overlay's rounding (round P74-B1): its mean width, twice its
 // area over its perimeter, is at most `COVER_TOLERANCE_MM` (the perimeter summed from the
 // edges' lengths rounded to the millimetre, as rule PF1-b's sliver measures it). Integers only.
@@ -1564,8 +1578,12 @@ impl Part {
     // read, `O(n_h)` for each hole's `n_h` vertices; no allocation added.
     pub(super) fn read(shape: &Shape, pieces: &[Piece], lookup: &Lookup, q: [i64; 4]) -> Part {
         let mut rings = Vec::with_capacity(1 + shape.holes.len());
+        #[cfg(test)]
+        let every_hole = EVERY_HOLE.with(|k| k.get());
+        #[cfg(not(test))]
+        let every_hole = false;
         for (i, outline) in std::iter::once(&shape.outer).chain(&shape.holes).enumerate() {
-            let hole = i > 0;
+            let hole = i > 0 && !every_hole;
             if hole && rounding_hole(outline) {
                 #[cfg(test)]
                 count_hole_dropped(false);
