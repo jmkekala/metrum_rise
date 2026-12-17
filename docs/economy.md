@@ -945,7 +945,7 @@ Since `ZONE-11` zoned land no longer refuses a field: a new or resized field tak
 cells, cell lots and authored parcels under it, demolishing their buildings, and the erased paint
 is final (fields have no undo, `ZONE-12`). An extraction area follows the same rules and also
 refuses roads and building footprints, its own mine's included
-([`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
+([`zoning.md`](archive/zoning_cells_2026-12-17.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
 
 Clearance uses exact polygon intersection over the existing 512 m chunk layout. Each vertex
 release in the inspector's **Edit Field** mode validates and commits atomically; a rejected move
@@ -3055,7 +3055,7 @@ household claims 57.8×; site preparation grows 50–71×.
 - *Changed-owner site rows.* Proposed supplier and buyer rows are regenerated only for the
   buildings named by the allocator's building log and the parcels named by zoning's occupancy
   log (see [`building_allocator.md`](building_allocator.md#allocator-owned-indices-and-caches)
-  and [`zoning.md`](zoning.md#6-allocator-interaction)). Other rows move unchanged; parcel owners
+  and [`zoning.md`](archive/zoning_cells_2026-12-17.md#6-allocator-interaction)). Other rows move unchanged; parcel owners
   shift with the building count; owner/key order is preserved. Registry, overlay, parcel-layout,
   lane and CCH changes still rebuild all rows. Rows cache their door chunk and components.
 - *Separate proposed-site index.* Business site ports keep their own bucket index after the

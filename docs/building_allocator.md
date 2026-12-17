@@ -148,7 +148,7 @@ invalidate building references, swap-removed building IDs are remapped through d
 site terrain bounds are marked dirty, and entrance caches are rebuilt.
 
 A removal's cell lot goes as the caller's `VacatedLot` says (`ZONE-22`,
-[`zoning.md`](zoning.md#released-lots-zone-22)): the bulldoze, the demand's clearance and an
+[`zoning.md`](archive/zoning_cells_2026-12-17.md#released-lots-zone-22)): the bulldoze, the demand's clearance and an
 expired compatibility in the `building removals` queue release it to free paint
 (`ZoningSystem::vacate_parcel`), to be cut again with the free cells beside it at the next lot
 service; a road edit's demolitions keep it for the edit's own take.
@@ -169,7 +169,7 @@ building footprint need not contain the logical lot center.
 
 **Roads, road edits and explicit placements as callers** (`ZONE-09`-`ZONE-11`, branch
 `roads-over-zoning`; rules in
-[`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
+[`zoning.md`](archive/zoning_cells_2026-12-17.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
 A road stroke, a graph edit or an explicit placement (building, field, extraction area) that takes
 zoned land demolishes the growable buildings on the lots it removes through
 `SimCore::demolish_for_road` (`nodes/sim/editing.rs`), with no undo record (road undo returns the
@@ -278,7 +278,7 @@ bulldoze queries retain their support-footprint bounds. Both use the same buildi
 
 Committing placement first trims a cell lot larger than the asset's plot to the plot
 (`ZoningSystem::trim_cell_lot`: the other cells return to free paint and their lot service is
-queued, [zoning.md](zoning.md#building-plots-zone-21)), then appends the building and derived
+queued, [zoning.md](archive/zoning_cells_2026-12-17.md#building-plots-zone-21)), then appends the building and derived
 site, marks `dirty`, `dirty_index`, `entrances_dirty` and the relevant `dirty_zones` entry, and
 claims parcel occupancy in `ZoningSystem`. The site support cache's hourly prune keeps a pose
 only while it is the pose `building_plot` answers for its lot, and the demand pass's free-lot

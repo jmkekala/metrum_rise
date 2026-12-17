@@ -950,7 +950,7 @@ geometry segment; it does not reconstruct position from the rounded `segment + t
 An endpoint already on a straight centreline therefore retains its representable coordinates.
 The native orthogonal zoning-block fixture caught the earlier sideways drift at `(30, -150)`;
 that drift changed the road's tangent and produced incompatible zoning frames. Verification is
-recorded with the [zoning references](../zoning.md#native-road-transactions-and-rendered-references).
+recorded with the [zoning references](zoning_cells_2026-12-17.md#native-road-transactions-and-rendered-references).
 
 Splitting an edge at a junction merges any control knot within 5 cm of the junction, the
 intersection node capture distance, into the junction on either side (`ROAD-51`, fixed
@@ -976,7 +976,7 @@ segment. Regressions: `split_next_to_a_knot_leaves_no_sub_millimetre_segment` an
 Road insertion, node movement, rollback and undo also refresh the zoning system's recorded
 straight-road grid choices from the affected edge set. Node movement invalidates both old and
 new corridors. These choices belong to zoning, use one local adjacency ring, and survive save
-remapping; see [persistent alignment](../zoning.md#persistent-straight-road-alignment-checkpoint).
+remapping; see [persistent alignment](zoning_cells_2026-12-17.md#persistent-straight-road-alignment-checkpoint).
 
 The graph is not the final visible road surface, final terrain clip carrier, final earthwork
 boundary, or final node polygon carrier.
@@ -1000,10 +1000,10 @@ a temporary sorted key table, O(P log P + E log P) for P loop points and E sourc
 vertex normals reuse one winding computation per loop. The node-move reservation guard stages
 exact span checks before expensive node solving and uses the existing exact artifact-reuse checks
 for current live-node candidates. Geometry contracts and evidence are recorded in
-[zoning validation costs](../zoning.md#staged-node-validation-and-boundary-lookup-cost).
+[zoning validation costs](zoning_cells_2026-12-17.md#staged-node-validation-and-boundary-lookup-cost).
 Node ownership cleanup also shares immutable source-point and rail-path preparation between its
 passes, scoped to one borrowed rail set and keyed by exact source and policy. Contour work and
-error predicates remain unchanged; see [source preparation reuse](../zoning.md#reuse-of-immutable-ring-source-preparation).
+error predicates remain unchanged; see [source preparation reuse](zoning_cells_2026-12-17.md#reuse-of-immutable-ring-source-preparation).
 
 ### TerrainSystem
 
@@ -1651,7 +1651,7 @@ query predicates and owner ordering are unchanged. Cached node inputs and revers
 lists also share map roots and immutable records, including inputs held by preview certificates
 and bounded undo entries. Other graph/surface snapshot fields still copy, so this does not
 establish whole-edit locality. The dependency rationale and matched evidence are owned by
-[ZONE-04](../zoning.md#shared-compiler-inputs-and-reverse-coverage).
+[ZONE-04](zoning_cells_2026-12-17.md#shared-compiler-inputs-and-reverse-coverage).
 
 Mouse motion performs no curve baking, validation, or mesh upload in the input-event handler.
 The tool resolves the current pointer once per frame, then coalesces changed position/settings into
@@ -1666,7 +1666,7 @@ checkbox controls zoning-grid snapping. The Shift shortcut and old 15-degree / f
 snap are removed. Road connections stay enabled. Zoning snap uses persistent curb alignment,
 selected road width and configured cell size. It captures directions only within 5 degrees and
 half a cell of lateral displacement. Other angles stay free. The placement
-and complexity contract is owned by [ZONE-04](../zoning.md#11-road-generated-cell-zoning--zone-04).
+and complexity contract is owned by [ZONE-04](zoning_cells_2026-12-17.md#11-road-generated-cell-zoning--zone-04).
 
 The moving and fallback stroke previews render asphalt, lane dividers, curbs, and sidewalks rather than a
 uniform blue ribbon. They share committed-road texture resources and Rust's lateral band widths;

@@ -293,7 +293,7 @@ reason):
 
 The raster must not change between a gesture's begin and its commit. Which events cancel
 (escape, right-click, a change of tool or setting, a release over the interface) stays the
-bridge's matter, as today ([`zoning.md`](zoning.md#tool-undo-and-visible-chunk-checkpoint)).
+bridge's matter, as today ([`zoning.md`](archive/zoning_cells_2026-12-17.md#tool-undo-and-visible-chunk-checkpoint)).
 
 **Constants left to be tuned in play:** the dead band, `DEAD_BAND_MM` = 5 m (the middle of the
 4 to 6 m allowed); the brush's radii, 5 to 100 m and 20 m to start (today's); the stroke's
@@ -502,7 +502,7 @@ Constants of this section:
 | --- | --- | --- |
 | closed-block limit | 512 m: a ring whose bounding box is at most this on both axes is a closed block | The world's chunk span. It bounds every trace, and a larger ring is country between roads, not a city block. |
 | world cell | 512 m, the roadbed's chunk grid | An existing world-fixed grid; no edit moves its lines. |
-| reach | 60 m from a street edge (aprons are half a metre deeper, [3.5](#35-large-land)) | Today's zoning depth, six rows of 10 m cells ([`zoning.md`](zoning.md#goal-and-confirmed-requirements)); deeper than the strips' 40 m; half of the 106 to 120 m the research measured across industry and shop blocks. |
+| reach | 60 m from a street edge (aprons are half a metre deeper, [3.5](#35-large-land)) | Today's zoning depth, six rows of 10 m cells ([`zoning.md`](archive/zoning_cells_2026-12-17.md#goal-and-confirmed-requirements)); deeper than the strips' 40 m; half of the 106 to 120 m the research measured across industry and shop blocks. |
 | curb sag | 50 mm | The road's own flattening sag (`flatten.rs` `FLATTEN_MAX_SAG_M`). |
 | rear sag | 250 mm | Rear edges are no street; thinning them only gives land up. |
 
@@ -710,7 +710,7 @@ the cells it parts, and the whole maker stays as the tests' reference (`blocks_w
    `v, v + r1, v + r2` fills the gap between their aprons. Land edges have no apron. The half
    metre closes land that is exactly twice the reach across (120 m between curbs, a spacing
    today's road snap produces: whole cells between facing curbs,
-   [`zoning.md`](zoning.md#geometry-and-identity)) without a seam.
+   [`zoning.md`](archive/zoning_cells_2026-12-17.md#geometry-and-identity)) without a seam.
 
    **The end of a frontage (round C1; the user's decision of 2026-12-06, with the detail
    decided for review).** A street side's frontage stops where the curb goes on in a land
@@ -1088,7 +1088,7 @@ touched.
 | The map's border | Every cell is clipped to the world's rectangle; the clip edges are land edges. A closed block needs no clip: its roads lie in the world. | Land outside the world is no land. |
 | Water | No part. | Today's zoning reads no water (nothing under `zoning/` names it), and growth's site solver refuses what cannot be built ([section 17](#17-what-the-old-system-does-and-where-it-goes), terrain row). |
 | Terrain | No part. | The split reads no terrain (the same row). |
-| Bridges and tunnels | No part: they are not grounded, so the land under a deck and over a bore is one land with its surroundings. A grounded piece closes its outline across a structure's mouth with a wall run, a land edge; in large land the ground beside a mouth is covered only as far as the aprons of the streets there reach ([3.14](#314-decided-for-review-and-open), open). | Today's rule: decks and bores take no land ([`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11), rule 3; "land over a bore is free"). |
+| Bridges and tunnels | No part: they are not grounded, so the land under a deck and over a bore is one land with its surroundings. A grounded piece closes its outline across a structure's mouth with a wall run, a land edge; in large land the ground beside a mouth is covered only as far as the aprons of the streets there reach ([3.14](#314-decided-for-review-and-open), open). | Today's rule: decks and bores take no land ([`zoning.md`](archive/zoning_cells_2026-12-17.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11), rule 3; "land over a bore is free"). |
 | Footpaths | A footpath is a grounded piece: its chains bound blocks as land edges. | Nothing is built on a path; it gives no street edge ([3.8](#38-edge-kinds)). |
 | Built parcels, explicit sites, fields | No part of the outline: they are built land inside a block ([section 9](#9-built-parcels)). | As the split expects. |
 
@@ -1103,7 +1103,7 @@ rules, unchanged:
 | Rule | Today's code |
 | --- | --- |
 | The side is walked: it has a sidewalk (`ROAD-109`). | `network/graph/data.rs` `Edge::walked_on_side`, `Edge::zones_side` |
-| The road is not closed to buildings. A road type's zoning flag is this same flag; a roundabout's ring is always closed. | `Edge::no_building_spawn`, `Edge::zones_side`; [`zoning.md`](zoning.md#8-road-no-build-flag); `network/roundabouts.rs` `ring_edge` |
+| The road is not closed to buildings. A road type's zoning flag is this same flag; a roundabout's ring is always closed. | `Edge::no_building_spawn`, `Edge::zones_side`; [`zoning.md`](zoning.md#road-no-build-flag); `network/roundabouts.rs` `ring_edge` |
 | It is a car road, not a walkway. | `zoning/cells/generation.rs` `edge_candidates` (`primary_type != TransitType::Road` makes no cells) |
 | It fronts the ground: a live standard edge that is no tunnel's approach. A bridge, a tunnel and the whole approach span of a tunnel give no frontage. | `network/graph/data.rs` `RegionGraph::fronts_ground`; `network/roadbed/arms.rs` `is_tunnel_approach` |
 
@@ -1573,7 +1573,7 @@ benchmark city never get there; a bridge whose two mouths meet does (the roadbed
 
 **Where it runs** (the design; built in round W1, [19.13](#1913-as-built-round-w1): the job owns
 the store, as decision 1 of 19.11 says). Like today's lot plan after a road commit
-([`zoning.md`](zoning.md#automatic-lot-derivation-and-demand-integration-checkpoint),
+([`zoning.md`](archive/zoning_cells_2026-12-17.md#automatic-lot-derivation-and-demand-integration-checkpoint),
 [`simulation.md`](simulation.md#pure-jobs)): the commit starts a pure job on copies of the graph
 and the roadbed; its result is adopted on the next frame, or before the next edit, save, growth
 hour or paint preview that reads blocks, whichever comes first. The result is the same bytes as
@@ -1663,7 +1663,7 @@ cell's own aprons reach, the seam, the clip of each cell's piece) is the pure fu
 
 ### 3.12 Performance contract
 
-It replaces the cell system's ([`zoning.md`](zoning.md#9-performance-contract)) and has the same
+It replaces the cell system's ([`zoning.md`](archive/zoning_cells_2026-12-17.md#9-performance-contract)) and has the same
 form. The ceilings are first values from this design; round B5 measured them (the last column
 and the record under the table), and a miss is reported, not relaxed.
 
@@ -6622,8 +6622,8 @@ publication; the pick preview answers busy. So nothing saved depends on when a j
 
 | Fact | Read from |
 | --- | --- |
-| Cells, lots and the paint preview tint the receiving ground: per 512 m chunk a 2 m index mask and rows of exact rectangles, built in Rust, resident on a 2 km ring, uploaded by GDScript through two global samplers, two chunks a frame; base, graded, site and grass ground call it, so it takes the cloud shadow. | [`zoning.md`](zoning.md#ground-mask-rendering); `nodes/sim/render/zoning_mask.rs` `build_mask`, `MaskRectangle`; `nodes/simulation_node/cell_zoning_api.rs`; `nodes/sim/render/stream/layers/zoning.rs` `ZoningRing`; `godot/scripts/shaders/zoning_ground.gdshaderinc` `apply_zoning_ground`; `godot/scripts/renderers/zoning_ground_masks.gd` |
-| Its budgets, measured in round `Z1`: build p50 0.31 ms (300 cells) to 1.18 ms (2,500), a 0.21 to 0.24 ms floor a chunk; polling 120 to 157 us a frame shown, 7 to 12 us hidden; GPU +1.0 to 2.0 % shown at the overview pose; the samplers count against the Compatibility renderer's 16 (`TERRAIN-16`). | [`zoning.md`](zoning.md#ground-mask-rendering) |
+| Cells, lots and the paint preview tint the receiving ground: per 512 m chunk a 2 m index mask and rows of exact rectangles, built in Rust, resident on a 2 km ring, uploaded by GDScript through two global samplers, two chunks a frame; base, graded, site and grass ground call it, so it takes the cloud shadow. | [`zoning.md`](archive/zoning_cells_2026-12-17.md#ground-mask-rendering); `nodes/sim/render/zoning_mask.rs` `build_mask`, `MaskRectangle`; `nodes/simulation_node/cell_zoning_api.rs`; `nodes/sim/render/stream/layers/zoning.rs` `ZoningRing`; `godot/scripts/shaders/zoning_ground.gdshaderinc` `apply_zoning_ground`; `godot/scripts/renderers/zoning_ground_masks.gd` |
+| Its budgets, measured in round `Z1`: build p50 0.31 ms (300 cells) to 1.18 ms (2,500), a 0.21 to 0.24 ms floor a chunk; polling 120 to 157 us a frame shown, 7 to 12 us hidden; GPU +1.0 to 2.0 % shown at the overview pose; the samplers count against the Compatibility renderer's 16 (`TERRAIN-16`). | [`zoning.md`](archive/zoning_cells_2026-12-17.md#ground-mask-rendering) |
 | Demolition previews outline four-corner lots: Rust packs the corners, `highlight_mesh.gd` fans each polygon from its first point, right for convex polygons only. | `nodes/simulation_node/network_api/road_tool/batch.rs` (`demolish_lots`); `godot/scripts/renderers/highlight_mesh.gd` `polygons` |
 | A glowing band around an outline (building inspector, junction hover); a constrained triangulation of rings. | `godot/scripts/renderers/footprint_halo.gd`; `network/roadbed/geometry.rs` `triangulate_constrained_rings_xz` |
 

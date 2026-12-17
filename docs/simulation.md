@@ -2082,7 +2082,7 @@ Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
 ### The city change of `ZONE-27` and the stock's LOD0 bounds
 
 The benchmark cities moved once more on 2026-12-03 (branch `zone-27`, for review; the user's
-decisions of that morning): the zoning fix of [`ZONE-27`](zoning.md#paint-a-present-road-generates-pins-nothing-zone-27)
+decisions of that morning): the zoning fix of [`ZONE-27`](archive/zoning_cells_2026-12-17.md#paint-a-present-road-generates-pins-nothing-zone-27)
 lets each street of a band keep its rows to the middle (TP3's fixture painted each band's
 southern strip first, so the northern street had lost rows to the southern street's grid, at
 block corners too), and the stock's parts carry their LOD0 bounds from
