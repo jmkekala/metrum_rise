@@ -28,11 +28,11 @@
 //! front and back lines, so no two overlap and a corner square is the front's or the back's.
 //!
 //! **The pavable land** (rounds YD3 and P76) is the land less the strip along each line with an
-//! inset. A half-plane is that strip only when the edge's line supports the land (the whole land
-//! on its inner side): such an edge cuts the land by its moved line. An edge whose line the land
-//! crosses (the fronts and the rounding of a land wrapping a reflex street corner) is moved along
-//! itself, joined to its neighbours where the moved lines meet, so the land keeps both legs. A
-//! convex land has only supporting edges.
+//! inset. The half-plane cut by an edge's moved line takes the land beyond that line: where the
+//! land beyond the edge's own line is no deeper than the strip (a convex land, a seam's step, a
+//! jog of millimetres) that is the strip, and such an edge cuts. Where it is deeper (a leg behind
+//! a reflex street corner) the half-plane would take the leg, so the edge is moved along itself,
+//! joined to its neighbours where the moved lines meet, and the land keeps both legs.
 //!
 //! Cost: `O(A / 0.25)` lattice points for the land's bounding box `A`, each tested against the
 //! land's `v` sides (`O(v)`), the ones of a live test read once through
@@ -504,13 +504,13 @@ pub(crate) fn side_facing(inputs: &YardInputs, point: Vector2) -> u8 {
 // names ([`YardInputs::insets`]: the hedge's `GROUND_STRIP_MM`, a fenced street row's 750 mm),
 // into `out`. A line with no border, or a fence on it, is not moved: the paving reaches it.
 //
-// Two cases (round P76): a half-plane is the strip only when the edge's line supports the land
-// (every vertex on it or inside). Such an edge cuts the land by its line moved in (its inner side
-// kept), as round YD3 did; a land that is convex has only such edges, and on it this is round
-// YD3's function statement for statement. An inset edge whose line the land crosses (the two
-// fronts and the rounding of a land wrapping a reflex street corner) would cut away the land
-// beyond its line, the other leg whole; it is moved along itself instead ([`mitre`]), first, and
-// the supporting edges' cuts follow on the result. `false` when the mitre fails its checks, a
+// Two cases (round P76): the half-plane cut by an edge's moved line takes the land beyond it. Where
+// the land beyond the edge's own line is no deeper than the inset (a convex land, a seam's step, a
+// jog of millimetres) that is the strip the standing rule draws: the edge cuts the land by its
+// line moved in (its inner side kept), as round YD3 did, and with no other edge this is round
+// YD3's function statement for statement. Where it is deeper ([`mitred`]: the fronts and the
+// rounding of a land wrapping a reflex street corner) the half-plane would take a leg whole; the
+// edge is moved along itself instead ([`mitre`]), first, and the other edges' cuts follow. `false` when the mitre fails its checks, a
 // cut crosses the outline more than twice or nothing is left: the pad's outline alone. `O(h v)`
 // for the `h` lines moved.
 fn pavable(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spare: &mut Vec<[i64; 2]>) -> bool {
@@ -519,10 +519,10 @@ fn pavable(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spare: &mut Vec<[i64; 2
     out.extend_from_slice(land);
     let n = land.len();
     let moved = || inputs.insets.iter().enumerate().take(n).filter(|&(_, &d)| d > 0);
-    if moved().any(|(i, _)| !supports(land, i)) && !mitre(inputs, out, spare) {
+    if moved().any(|(i, &inset)| mitred(land, i, inset)) && !mitre(inputs, out, spare) {
         return false;
     }
-    for (i, &inset) in moved().filter(|&(i, _)| supports(land, i)) {
+    for (i, &inset) in moved().filter(|&(i, &inset)| !mitred(land, i, inset)) {
         let (a, b) = (land[i], land[(i + 1) % n]);
         let d = [b[0] - a[0], b[1] - a[1]];
         let length = (d[0] as f64).hypot(d[1] as f64);
@@ -545,21 +545,21 @@ fn moved_in(a: [i64; 2], d: [i64; 2], inset: i64) -> [i64; 2] {
     [a[0] + (-(d[1] as f64) * strip).round() as i64, a[1] + (d[0] as f64 * strip).round() as i64]
 }
 
-// Whether edge `i`'s line supports `land`: every vertex on it or on its inner side. Exact. `O(v)`.
-fn supports(land: &[[i64; 2]], i: usize) -> bool {
+// Whether edge `i` with `inset` is moved along itself (round P76): some vertex of `land` lies on the
+// outer side of the edge's line farther from it than the inset. Exact. `O(v)`.
+fn mitred(land: &[[i64; 2]], i: usize, inset: i64) -> bool {
     let (a, b) = (land[i], land[(i + 1) % land.len()]);
     let line = Line {
         q: a,
         d: [b[0] - a[0], b[1] - a[1]],
     };
-    let length2 = i128::from(line.d[0]).pow(2) + i128::from(line.d[1]).pow(2);
-    land.iter().all(|&p| {
+    // `side` is the distance times the edge's length
+    let reach = i128::from(inset).pow(2) * (i128::from(line.d[0]).pow(2) + i128::from(line.d[1]).pow(2));
+    land.iter().any(|&p| {
         let side = side_of_line(line, p);
-        side >= 0 || side * side <= SUPPORT_SLACK_MM * SUPPORT_SLACK_MM * length2
+        side < 0 && side * side > reach
     })
 }
-
-const SUPPORT_SLACK_MM: i128 = 10;
 
 // Where `line` meets the line through `a` and `b`, rounded as [`cut`] rounds a crossing (from `a`
 // along `b - a`; beyond the segment as well); `None` when the two are parallel.
@@ -572,7 +572,7 @@ fn meeting(line: Line, a: [i64; 2], b: [i64; 2]) -> Option<[i64; 2]> {
     })
 }
 
-// The land with each inset edge whose line does not support it moved in along itself (round P76),
+// The land with each [`mitred`] inset edge moved in along itself (round P76),
 // in place in `out` (the land's polygon); every other edge stays on its line. New vertex `i` is
 // where the lines of edges `i - 1` and `i` meet, rounded as a cut's crossing on the current
 // segment beside it (in edge order, so a convex stretch rounds as the cuts would). Two
@@ -581,7 +581,7 @@ fn meeting(line: Line, a: [i64; 2], b: [i64; 2]) -> Option<[i64; 2]> {
 // when the insets differ. `false` when an edge turns round or loses its length to its
 // neighbours' insets, the lines of a vertex are parallel or less than a triangle is left; `out`
 // is then not a land. `spans` is scratch: per vertex its inset edge's inset and its first point
-// in `out`. `O(h v)` for the supports' tests, `O(v)` after.
+// in `out`. `O(h v)` for the depth tests, `O(v)` after.
 fn mitre(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spans: &mut Vec<[i64; 2]>) -> bool {
     let land = inputs.land;
     let n = land.len();
@@ -600,7 +600,7 @@ fn mitre(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spans: &mut Vec<[i64; 2]>
     spans.clear();
     spans.extend((0..n).map(|i| {
         let inset = inputs.insets.get(i).copied().unwrap_or(0);
-        [if inset > 0 && !supports(land, i) { inset } else { 0 }, 0]
+        [if inset > 0 && mitred(land, i, inset) { inset } else { 0 }, 0]
     }));
     let at = |p: [i64; 2], d: [i64; 2], h: i64| if h > 0 { moved_in(p, d, h) } else { p };
     out.clear();
@@ -1045,7 +1045,8 @@ mod tests {
     fn a_reflex_street_corner_keeps_both_legs_paved() {
         // the land, its frontage chain, the legs' far corners (each leg's street corner and the
         // one behind it) and the area round YD3's cuts kept (the cone behind the corner)
-        let cases: [(&[[i64; 2]], std::ops::RangeInclusive<usize>, [usize; 4], f64); 2] = [
+        type Corner = (&'static [[i64; 2]], std::ops::RangeInclusive<usize>, [usize; 4], f64);
+        let cases: [Corner; 2] = [
             (&MACHINERY_FACTORY_19, 11..=28, [10, 11, 29, 30], 2_914.4),
             (&FOOD_FACTORY_10, 15..=41, [14, 15, 41, 0], 1_469.2),
         ];
@@ -1099,7 +1100,7 @@ mod tests {
             cases.push((KIOSK_12.to_vec(), insets_on(9, 0..=6, h)));
         }
         for (land, insets) in &cases {
-            assert!((0..land.len()).all(|i| supports(land, i)), "a convex land has only supporting edges");
+            assert!((0..land.len()).all(|i| !mitred(land, i, insets[i])), "a convex land mitres no edge");
             let (paved, cuts) = (pavable_of(land, insets), half_plane_cuts(land, insets));
             assert!(paved.is_some());
             assert_eq!(paved, cuts, "{insets:?}");
@@ -1114,7 +1115,7 @@ mod tests {
             [0, 0], [30_000, 0], [30_000, 20_000], [20_000, 20_000], [20_000, 10_000],
             [8_000, 10_000], [8_000, 14_000], [5_000, 14_000], [5_000, 10_000], [0, 10_000],
         ];
-        assert!([5, 6, 7].iter().all(|&i| !supports(&land, i)));
+        assert!([(5, 2_000), (6, 750), (7, 2_000)].iter().all(|&(i, inset)| mitred(&land, i, inset)));
         assert!(pavable_of(&land, &[0, 0, 0, 0, 0, 2_000, 750, 2_000, 0, 0]).is_none());
         // 750 on all three leaves the tab's top 1.5 m long
         let paved = pavable_of(&land, &[0, 0, 0, 0, 0, 750, 750, 750, 0, 0]).unwrap();
@@ -1127,7 +1128,7 @@ mod tests {
         let fronts = insets_on(land.len(), 11..=28, STREET_INSET_MM);
         let mut insets = fronts.clone();
         insets[9] = 2_000;
-        assert!(supports(land, 9));
+        assert!(!mitred(land, 9, 2_000));
         let (front_only, paved) = (pavable_of(land, &fronts).unwrap(), pavable_of(land, &insets).unwrap());
         // the rear strip off: every vertex 2 m inside edge 9's line
         let (a, b) = (land[9], land[10]);
