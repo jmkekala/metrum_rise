@@ -27423,3 +27423,53 @@ Cascade: the road commit's and the preview's corridor test against rectangle par
 Tests: `insert_populated_site` (the populated-map locality benchmarks) seeds a hand-made built parcel of the book, the same square, bound by `index_built_land`, and the records' `"parcels"` read the book's built count (new `populated_sites_stand_on_built_parcels_of_the_book`); deleted `a_save_from_before_the_fix_loads_its_followed_street_without_quarantine` (its save rows gone) and `land_of_the_parcel_system_at_a_zoning_lookup_fails_a_debug_build` (`zoning_lot` gone); the guard's test is now `a_building_on_a_retired_zoning_lot_is_refused_by_name` (D5); `loaded_runtime_preserves_saved_road_grade_and_frontage` keeps its road part as `loaded_runtime_preserves_saved_road_grade`; the record test's cell-lot tap went. The Kuopio reference save is re-saved at format 138 ([`simulation.md`](simulation.md), "Save format 138"); `stream_pond_*_v138.sqlite` and the benchmark cities (their key hashes the version) are made again on demand.
 
 **As built: round Z3b (2026-12-17).** `PARCEL-12`, `ZoningSystem` and `zoning/system.rs` are gone. `SimCore.zoning` became `SimCore.zone_profiles` (an `Arc<ZoningProfileRegistry>`, the same process-wide registry as before); the world configuration is `SimCore.config`. A function that took the type now takes `zone_cell_m: f32` (read only `config.zone_cell_m`), `config: &WorldConfig`, `profiles: &ZoningProfileRegistry`, `zone_cell_m` then `profiles` (read both), or nothing (read neither: its `_zoning`, and `door_road`'s `_sites`, went). The save no longer carries the type: `SaveGameView` lost its `zoning` field and `LoadedSimulation` holds `zone_profiles`; no table, no `SAVE_VERSION` step. A world reset keeps the registry (it never varied). Tests and benches build the registry with `load_builtin_profile_registry()` and keep the `WorldConfig` they already had.
+
+**Landing record: rounds Z3a, Z3b and DOC (2026-12-17); `PARCEL-12` is done.** One tree (4,564
+lines out of `rust`, `godot` and `tools` against the landing before it): the old zoning's stores,
+ids and ten save tables with `SAVE_VERSION` 138, the `ZoningSystem` type and its parameter, the
+two refusal wordings no code produced any more, the building preview's corner drawing, and the
+documents ([`zoning.md`](zoning.md) reduced to the profiles and the road no-build flag, the old
+contract in [`archive/zoning_cells_2026-12-17.md`](archive/zoning_cells_2026-12-17.md), the open
+`ZONE-` rows closed, superseded or carried over). All runs fresh on the tree's release test
+binary, 8 workers on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 441 s (the save format moved,
+  so the cities were made again); the digest against the record reads 56 days, 56 the same.
+- **Level L** (`python3 tools/timing_session.py --level L --k22 --contract --control
+  $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`; each side on its own
+  snapshot key; calibration passed, -1.6 % mean against the control's rows of the landing before
+  it; the control's 1x and K22 rows are that session's, an hour and a half old in the same boot;
+  the control's contract row was timed right after the session):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.457 / 7.616 / 9.395 ms | 3.473 / 7.553 / 9.354 ms | level |
+| 30k 32x longest unpreempted frame | 10.73 ms | 10.83 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean / p99 / p99.9 | 1.183 / 2.299 / 2.968 ms | 1.166 / 2.241 / 2.999 ms | level |
+| 30k 1x longest unpreempted frame | 8.68 ms | 9.03 ms (8.86, 9.20) | level (+4.0 % in a tolerance of 7.3 %); acceptance fails on both sides alike: `PERF-38` |
+| 30k load, `load_s` (1x rows) | 3.796 s | 3.802 s | level; reported, not a bar |
+| K22 commit, 30k | 8.76 ms | 8.68 ms | level |
+| Economy contract, hour mean at 10k / 30k | 1.0 / 2.6 ms | 1.0 / 2.6 ms | level; the contract fails on both sides alike on the fiscal city's `cch_searches` (2,651 to 10,750 and 10,751, limit 3.605x): `PERF-41`, `PERF-42` |
+
+- **Populated-map locality** (the five tests of [roads.md](roads.md) "Commit locality", each
+  `$TEST_BINARY <name> --exact --ignored --nocapture`, one process each, the same pinning, after
+  the session): all five pass, so the neighbourhood's products and the book's counts are equal at
+  0, 1,000, 10,000 and 30,000 background houses. Times at 0 and 30,000, with the landing before
+  it beside them:
+
+| Row (ms) | 0 | 30,000 | The landing before it, 30,000 |
+| --- | ---: | ---: | --- |
+| Stroke `commit_ms`, three strokes | 42.5, 51.3, 56.9 | 58.1, 48.4, 66.6 | 53.3, 47.8, 65.5 |
+| Widening `edit_ms`, `publish_ms` | 62.4, 20.6 | 71.2, 33.8 | 74.0, 33.2 |
+| Narrowing `publish_ms` | 18.4 | 33.8 | 33.4 |
+| Pocket and ring `publish_ms` | 29.9, 25.3 | 26.1, 29.0 | 25.0, 31.2 |
+| Service, farm and mine `placement_ms` | 10.3 to 12.9 | 14.4 to 15.6 | 15.1 to 18.0 |
+| Lot edges `demolish_ms` | 3.2 | 10.3 | 10.7 |
+
+- **Reading.** Every row is level with the landing before it, as at each landing of the removal:
+  the old zoning was idle on a parcel city, so taking it out moved no frame, commit or hour. The
+  open misses are the ones the parcel city had before the removal (`PERF-38`, `PERF-41`,
+  `PERF-42`; the planning cost's growth with the background in `PARCEL-64`, `PARCEL-66`,
+  `PARCEL-69` and `TERRAIN-98`). Left of the removal: the subsystem documents' cell wording
+  (`DOC-02`) and the reference save recorder's replay (`TOOLS-65`).
