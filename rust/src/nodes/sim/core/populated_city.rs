@@ -545,7 +545,7 @@ fn stroke_districts(core: &mut SimCore, row_z: &[f32], half_x: f32) {
             }
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 /// Builds the street grid of a `side_m` square city and its border connections, unzoned: one row
@@ -633,9 +633,6 @@ fn street_grid_in_world(
         let core = &mut core;
         core.transit_network
             .finalize_bulk_load(&mut core.region_graph, &mut core.allocator);
-        // Their width is in the curb frames' source, as an in-place edit refreshes it.
-        core.zoning
-            .mark_cell_lots_for_roads(&core.region_graph, parked.iter().copied());
     }
     for (k, &row) in trunk_rows.iter().enumerate() {
         let (x, z) = (if k % 2 == 0 { -edge_x } else { edge_x }, row_z[row]);
@@ -660,7 +657,7 @@ fn street_grid_in_world(
     publish_kerbside_bays(&mut core, parked);
     // The bulk load lays the roads without a publication, so the parcel book has no blocks:
     // it is made from the roads as a load makes it, before anything stands on the land.
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let world = WorldFrame::of_world(&core.config);
     core.parcels = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     (core, row_z, half_x)
@@ -872,7 +869,7 @@ fn add_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32), lane
 // places nothing; nothing in a pass is quadratic in buildings.
 fn fill_lots(core: &mut SimCore, residents: u32) {
     loop {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.allocator
             .prepare_building_site_query_index(core.config.zone_cell_m);
         core.transit_network

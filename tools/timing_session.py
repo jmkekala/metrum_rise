@@ -58,7 +58,7 @@ def _modules(parent, names):
 
 
 PER_FRAME = (
-    *_modules("rust/src/nodes/sim/core", ("frame", "thread", "snapshot", "parking", "lot_adoption",
+    *_modules("rust/src/nodes/sim/core", ("frame", "thread", "snapshot", "parking", "book_adoption",
                                          "turnstile", "trips", "budget")),
     "rust/src/nodes/sim/render/*", "rust/src/simulation/economy/agents/*",
     "rust/src/simulation/network/*", "rust/src/simulation/pathing/*",

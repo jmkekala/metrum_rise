@@ -302,12 +302,10 @@ fn sample(core: &SimCore, index: usize, outline: &[P2]) -> (Areas, [Rough; 3], S
         .collect();
     let mut walls: Vec<Vec<P2>> = Vec::new();
     let lot = site.lot_footprint_world;
-    let lot_m = Vector2::new(lot[0].distance_to(lot[3]), lot[0].distance_to(lot[1]));
     core.allocator.any_wall_world(
         &building.asset_id,
         Vector2::new(building.center_x, building.center_y),
         building.facing_dir,
-        lot_m,
         |wall| {
             walls.push(wall.to_vec());
             false
@@ -584,7 +582,7 @@ fn neighbours(core: &SimCore, pads: &[Vec<P2>], index: usize) -> Value {
 /// The rows and the summary (module documentation): a row per building on a generated plot's
 /// built parcel, the summary per class the areas summed and each zone's ground at its worst.
 pub(super) fn paving(core: &mut SimCore) -> (Vec<Value>, Value) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut rows = Vec::new();
     let mut yards = Vec::new();
     let mut sums: BTreeMap<&'static str, (usize, Areas, [Rough; 3])> = BTreeMap::new();

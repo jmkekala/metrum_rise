@@ -272,7 +272,6 @@ impl SimulationNode {
                     "facing_dir": preview.facing_dir,
                     "part_transforms": part_transforms,
                     "demolish_count": hover.take.buildings.len() as i64,
-                    "demolish_lots": road_tool::core_lot_outlines(&core, &hover.take),
                     "demolish_parcels": parcels,
                     "demolish_parcel_lines": lines,
                 }
@@ -404,8 +403,8 @@ impl SimulationNode {
     }
 
     /// Returns a road-frontage snapped footprint preview for one service building asset, with
-    /// `demolish_count` and `demolish_lots` (four corners per lot, as the road preview's) for the
-    /// zoned land a valid placement takes (`ZONE-11`). A hover: `{"pending": true}` at once
+    /// `demolish_count`, `demolish_parcels` and `demolish_parcel_lines` (as the road preview's)
+    /// for the zoned land a valid placement takes (`ZONE-11`). A hover: `{"pending": true}` at once
     /// while the simulation thread holds the core, and the tool keeps its last preview
     /// (`CODE-25`).
     #[func]
@@ -617,9 +616,9 @@ impl SimulationNode {
     }
 
     /// Quotes area construction and imported daily utilities without committing the polygon,
-    /// validated as its commit will validate it, with `demolish_count` and `demolish_lots` for
-    /// the zoned land it takes (`ZONE-11`). A hover: `{"pending": true}` while the simulation
-    /// thread holds the core.
+    /// validated as its commit will validate it, with `demolish_count`, `demolish_parcels` and
+    /// `demolish_parcel_lines` for the zoned land it takes (`ZONE-11`). A hover:
+    /// `{"pending": true}` while the simulation thread holds the core.
     #[func]
     pub fn get_industry_area_quote(
         &self,
@@ -674,7 +673,6 @@ impl SimulationNode {
                     "build_cost": cost,
                     "imported_utilities_per_day": f64::from(utilities),
                     "demolish_count": preview.take.buildings.len() as i64,
-                    "demolish_lots": road_tool::core_lot_outlines(core, &preview.take),
                     "demolish_parcels": parcels,
                     "demolish_parcel_lines": lines,
                 }

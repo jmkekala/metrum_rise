@@ -166,7 +166,7 @@ fn move_in(core: &mut SimCore, home: usize) {
 // and every household and agent names a standing house or none.
 fn assert_references_consistent_on_parcels(core: &mut SimCore, what: &str) {
     use crate::simulation::buildings::allocator::LandKind;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     for (index, building) in core.allocator.buildings.iter().enumerate() {
         if let LandKind::Built(id) = building.parcel_id.kind() {
             assert!(
@@ -214,7 +214,7 @@ fn undo_is_refused_while_a_field_holds_restored_land() {
         .collect();
     let undo_depth = core.undo_stack.len();
     assert_eq!(commit(&mut core, &SIDE), "");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let field = (lots.iter())
         .find(|(id, _)| core.parcels.built().get(*id).is_none())
         .map(|&(_, lot)| lot)
@@ -237,7 +237,7 @@ fn a_road_over_a_plotted_building_is_refused_and_changes_nothing() {
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
     // the fixture's road reaches the book at a publication
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let state = parcel_land_state(&mut core);
     let lot = core.allocator.building_sites[farm].lot_footprint_world;
@@ -263,7 +263,7 @@ fn an_extraction_area_refuses_the_road() {
     ];
     core.allocator.extraction_clearance_mut().set(farm, &area);
     // the fixture's road reaches the book at a publication
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let state = parcel_land_state(&mut core);
     let stroke = [
@@ -335,7 +335,6 @@ fn a_bridge_deck_over_a_field_is_no_field_overlap() {
 }
 
 mod batch;
-mod corner_lots;
 mod edits;
 mod placements;
 mod preview;

@@ -42,7 +42,7 @@ fn street(width: f32) -> SimCore {
         RoadEditMetrics::default(),
     );
     assert!(outcome.committed, "{}", outcome.rejection);
-    c.adopt_pending_cell_lots();
+    c.adopt_book_and_seal_take();
     c.transit_network.settle_cch();
     c.publish_deferred_parking_frontages();
     c

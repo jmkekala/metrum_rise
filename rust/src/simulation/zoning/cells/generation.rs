@@ -1,115 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the roads' cell generation left after `PARCEL-12` round Z1h: the straight curb frame of
-//! a road's alignment record (the road edits' alignment refresh, which the saved records follow)
-//! and the road corridor test of a saved cell lot's restore.
+//! What the roads' cell generation left after `PARCEL-12` rounds Z1h and Z2b1: the road corridor
+//! test of a saved cell lot's restore.
 
-use super::frontage_line::FrontageLine;
 use super::geometry::interiors_overlap;
-use super::{CellBounds, GridFrame};
+use super::CellBounds;
 use crate::simulation::network::graph::{Edge, RegionGraph};
-use crate::simulation::network::types::{EdgeClass, TransitType};
+use crate::simulation::network::types::EdgeClass;
 use glam::DVec2;
 use godot::prelude::Vector3;
 
 // Existing parcel/road-query contract bounds the maximum corridor half-width by 128 m.
 const ROAD_QUERY_PAD_M: f64 = 128.0;
-
-// The first perpendicular road at the ends of `line`, start first: the curb phase it gives a
-// side of `line` (the neighbour's curb across it) and whether it leaves on that side. The
-// neighbour's curb is its base road's, and a pocketed base road is ordered among a node's arms
-// by its lowest piece id, so a pocket edit moves no anchor (`ROAD-95` round R5d1).
-fn junction_anchor(
-    graph: &RegionGraph,
-    line: &FrontageLine,
-    tangent: DVec2,
-    normal: DVec2,
-    half_width: f64,
-) -> Option<(DVec2, bool)> {
-    for (node_id, inward) in [(line.ends[0], tangent), (line.ends[1], -tangent)] {
-        let mut neighbors: Vec<_> = graph
-            .node_adjacency(graph.get_valid_node(node_id))
-            .iter()
-            .copied()
-            .filter(|&id| !line.contains(id))
-            .map(|id| {
-                (
-                    FrontageLine::of(graph, id).map_or(id, |line| line.key()),
-                    id,
-                )
-            })
-            .collect();
-        neighbors.sort_unstable();
-        for (_, id) in neighbors {
-            let neighbor = graph.edge(id);
-            if neighbor.deleted
-                || neighbor.physical_geometry.len() < 2
-                || neighbor.primary_type != TransitType::Road
-            {
-                continue;
-            }
-            let other_node =
-                if graph.get_valid_node(neighbor.start_node) == graph.get_valid_node(node_id) {
-                    neighbor.end_node
-                } else {
-                    neighbor.start_node
-                };
-            let node = graph.node(graph.get_valid_node(node_id)).pos;
-            let other = graph.node(graph.get_valid_node(other_node)).pos;
-            let node = DVec2::new(f64::from(node.x), f64::from(node.z));
-            let other = DVec2::new(f64::from(other.x), f64::from(other.z));
-            let direction = other - node;
-            let precision =
-                super::geometry::road_source_precision(CellBounds::from_points([node, other]))
-                    .max(1e-6 * direction.length());
-            if direction.length_squared() == 0.0 || direction.dot(tangent).abs() > precision {
-                continue;
-            }
-            let neighbor_width = f64::from(neighbor.base_width_m()) * 0.5
-                + f64::from(
-                    neighbor
-                        .sidewalk_widths
-                        .on_building_side(super::frontage_line::side_towards(neighbor, inward)),
-                );
-            return Some((
-                node + normal * half_width + inward * neighbor_width,
-                direction.dot(normal) > 0.0,
-            ));
-        }
-    }
-    None
-}
-
-/// Computes a straight curb's junction phase in an already selected common basis, on the
-/// road's frontage line: a pocket piece's is its base road's (`ROAD-95` round R5d1), whose
-/// frame its curbs read moved by their kerbs' moves. The boolean identifies a corner on this
-/// curb's side, rather than across the road.
-pub(super) fn straight_frame(
-    graph: &RegionGraph,
-    line: &FrontageLine,
-    basis: GridFrame,
-    side: f64,
-) -> (GridFrame, bool) {
-    let start = line.first;
-    let direction = line.last - start;
-    let (u, v) = basis.axes();
-    let tangent = if direction.dot(u).abs() > direction.dot(v).abs() {
-        u * direction.dot(u).signum()
-    } else {
-        v * direction.dot(v).signum()
-    };
-    let normal = DVec2::new(tangent.y, -tangent.x) * side;
-    let half_width = line.half_width_m(side as i8);
-    let mut origin = start + normal * half_width;
-    let anchor = junction_anchor(graph, line, tangent, normal, half_width);
-    if let Some((anchor, _)) = anchor {
-        origin += tangent * tangent.dot(anchor - origin);
-    }
-    (
-        basis.at_origin(origin),
-        anchor.is_some_and(|(_, same_side)| same_side),
-    )
-}
 
 /// Tests canonical rectangles against every local standard road, including the supplying edge.
 pub(crate) fn overlaps_road_corridors(graph: &RegionGraph, corners: &[DVec2; 4]) -> bool {

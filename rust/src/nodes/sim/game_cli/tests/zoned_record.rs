@@ -1323,11 +1323,11 @@ fn industry_hour_record() {
         }
         // the removals free their built parcels at the book's next adoption (`docs/parcels.md`
         // 19.2; the cell lots' plan before `PARCEL-12` round p12-P1-7)
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.build_snapshot();
         let mut hours = Vec::new();
         for _ in 0..16 {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             let catalog = core.demand.shared_runtime_catalog();
             let assets =
                 (core.allocator).collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
@@ -1349,7 +1349,7 @@ fn industry_hour_record() {
             let lots = core.parcels.land_counters().lots;
             let mut placed = 0;
             for candidate in &found.industrial {
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 let result = core.allocator.execute_parcel_spawn(
                     &mut core.parcels,
                     &candidate.action,
@@ -1384,7 +1384,7 @@ fn industry_hour_record() {
                 break;
             }
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         eprintln!("UN2_HOURS {name}: {} hours: {}", hours.len(), hours.join(" "));
     }
 }

@@ -125,8 +125,6 @@ pub(crate) struct RampInputs<'a> {
     pub(crate) lot: &'a [Vector2; 4],
     /// Unit direction towards the street, zero for none.
     pub(crate) front_dir: Vector2,
-    /// Unit direction towards a corner asset's side street, zero for none.
-    pub(crate) side_dir: Vector2,
     /// The pad's height: a ruling steeper than 1:2 ends no ramp (`TERRAIN-82`).
     pub(crate) support_height_m: f32,
     /// World-space site surfaces: each marked `setback` gets an eased ramp (`BUILD-05`).
@@ -166,10 +164,9 @@ fn f64v(p: Vector2) -> [f64; 2] {
 }
 
 /// The ramps of a site (`inputs`) against the grounded outer chains of `roadbed`
-/// (`TERRAIN-78`): the front strip's ramps, then a corner asset's side-street strip's
-/// ([`resolve_strip`] along each direction), then each setback surface's eased ramp
-/// (`BUILD-05`, `setback_rulings`). Allocation-free once `scratch` is warm unless the set is
-/// not the usual single short ramp ([`SiteRamps::from_parts`]).
+/// (`TERRAIN-78`): the front strip's ramps ([`resolve_strip`]), then each setback surface's
+/// eased ramp (`BUILD-05`, `setback_rulings`). Allocation-free once `scratch` is warm unless the
+/// set is not the usual single short ramp ([`SiteRamps::from_parts`]).
 pub(crate) fn resolve_ramps(
     inputs: RampInputs,
     roadbed: &RoadbedSystem,
@@ -177,9 +174,7 @@ pub(crate) fn resolve_ramps(
 ) -> SiteRamps {
     scratch.out.clear();
     scratch.out_rulings.clear();
-    for facing in [inputs.front_dir, inputs.side_dir] {
-        resolve_strip(inputs, facing, roadbed, scratch);
-    }
+    resolve_strip(inputs, inputs.front_dir, roadbed, scratch);
     for surface in inputs.surfaces.iter().filter(|surface| surface.setback) {
         if let Some((frame, _)) = setback_rulings(inputs, &surface.vertices_world, roadbed, scratch)
         {
@@ -266,7 +261,6 @@ pub(crate) fn placement_setback_band(
         footprint,
         lot,
         front_dir: facing_dir,
-        side_dir: Vector2::ZERO,
         support_height_m: 0.0,
         surfaces: &surfaces,
     };

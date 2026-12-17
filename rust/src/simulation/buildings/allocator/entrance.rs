@@ -402,18 +402,15 @@ impl BuildingAllocator {
 
     // `ROAD-109`, in test builds: every building on a live road stands on a side walked to. A
     // bulldozed road's buildings are not the rule's case. O(buildings).
-    // A corner building's side-street door is walked to as well (`ZONE-15`).
     #[cfg(debug_assertions)]
     fn check_doors_are_walked(&self, graph: &RegionGraph) {
         for (index, building) in self.buildings.iter().enumerate() {
-            let door = door_road(building, self.sites());
-            for (edge_idx, side) in [(building.edge_idx, building.side), door] {
-                if let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) {
-                    assert!(
-                        edge.walked_on_side(side),
-                        "building {index} stands on side {side} of edge {edge_idx}, which has no sidewalk",
-                    );
-                }
+            let (edge_idx, side) = (building.edge_idx, building.side);
+            if let Some(edge) = graph.get_edge(edge_idx).filter(|edge| !edge.deleted) {
+                assert!(
+                    edge.walked_on_side(side),
+                    "building {index} stands on side {side} of edge {edge_idx}, which has no sidewalk",
+                );
             }
         }
     }
@@ -615,7 +612,7 @@ impl BuildingAllocator {
         sites: SiteSource<'_>,
     ) -> BuildingEntrance {
         let site = sites.site_of(building);
-        let (edge_idx, side) = door_road(building, sites);
+        let (edge_idx, side) = (building.edge_idx, building.side);
         Self::derive_site_entrance(
             Vector2::new(building.center_x, building.center_y),
             building.facing_dir,
@@ -1146,15 +1143,11 @@ fn entrance_has_foot_access_debug(entrance: &BuildingEntrance) -> bool {
     entrance.foot_lane_fwd != INVALID_LANE_ID || entrance.foot_lane_bkw != INVALID_LANE_ID
 }
 
-/// The road `(edge, side)` building's door opens onto: a corner asset's side street when its main
-/// entrance says `street = "side"` and the building records one (`ZONE-15`), else its front road.
-/// O(the asset's anchors).
-pub(crate) fn door_road(building: &Building, sites: SiteSource<'_>) -> (usize, i8) {
-    sites
-        .site_of(building)
-        .filter(|site| site.main_entrance().is_some_and(|door| door.on_side_street()))
-        .and(building.side_road)
-        .map_or((building.edge_idx, building.side), |road| (road.edge_idx(), road.side()))
+/// The road `(edge, side)` building's door opens onto: its front road, since no building records
+/// a side street (`PARCEL-12` round ZA1a). `_sites` stays for the road tool's caller
+/// (`nodes/sim/cross_section.rs`) until a round that owns it drops it. O(1).
+pub(crate) fn door_road(building: &Building, _sites: SiteSource<'_>) -> (usize, i8) {
+    (building.edge_idx, building.side)
 }
 
 pub(crate) fn main_entrance_anchor(

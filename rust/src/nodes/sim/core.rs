@@ -16,7 +16,7 @@ mod frame;
 mod graded_edits;
 mod graded_stage;
 mod household_requests;
-mod lot_adoption;
+mod book_adoption;
 pub(crate) mod lot_edges;
 pub(crate) mod lot_fences;
 mod parking;

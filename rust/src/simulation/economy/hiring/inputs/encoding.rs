@@ -189,8 +189,6 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         budget_distress,
         edge_idx,
         side,
-        // The census reads no side street (`ZONE-15`); the copy's buildings have none.
-        side_road: _,
         plot_choice,
         cell_x,
         cell_y,
@@ -437,7 +435,6 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         budget_distress,
         edge_idx,
         side,
-        side_road: None,
         plot_choice,
         cell_x,
         cell_y,

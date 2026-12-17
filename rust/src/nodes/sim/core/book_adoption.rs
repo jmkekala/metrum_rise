@@ -3,37 +3,27 @@
 //! The parcel book's adoption and the entrance repair after a road edit (`PARCEL-06` round W1,
 //! `docs/parcels.md` section 19.3).
 //!
-//! A road commit's job holds the parcel book; [`SimCore::adopt_pending_cell_lots`] takes it back
+//! A road commit's job holds the parcel book; [`SimCore::adopt_book_and_seal_take`] takes it back
 //! and seals the edit's road take, at every point where an editor path reads or writes the
-//! parcels or building attachments. A commit's deferred cell-lot plan (`ROAD-68-G` part 7) was
-//! adopted at the same points until `PARCEL-12` round Z1h took the cells' lot plan away; the
-//! name stays until round Z2a.
+//! parcels or building attachments.
 
 use std::collections::HashSet;
 
-use super::road_tool_context::RoadToolPublication;
 use super::state::SimCore;
 use crate::simulation::core::pure_job::JobCompletion;
 use crate::simulation::parcels::book::BookAdoption;
-
-/// What the adoption did, for the frame report.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct CellLotAdoption {
-    /// The parcel book's adoption.
-    pub(crate) parcels: BookAdoption,
-}
 
 impl SimCore {
     /// Adopts the parcel book's job ([`Self::adopt_parcel_book`]) and seals the road edit's
     /// taken buildings as it has left the city so far (`PARCEL-10`). Waits for a late job: call
     /// it outside the extension's pools, or after [`Self::parcel_book_completion`] finished it.
     /// O(1) without a job.
-    pub(crate) fn adopt_pending_cell_lots(&mut self) -> CellLotAdoption {
+    pub(crate) fn adopt_book_and_seal_take(&mut self) -> BookAdoption {
         // Every reader and writer of the book calls this (`docs/parcels.md` section 19.2, the
         // rule of access).
         let parcels = self.adopt_parcel_book();
         self.seal_road_take();
-        CellLotAdoption { parcels }
+        parcels
     }
 
     /// Takes the parcel book's contents back from a road commit's job, waiting for a late one
@@ -59,11 +49,6 @@ impl SimCore {
     /// extension's pools (and the sim thread without the core lock) before adopting it. O(1).
     pub(crate) fn parcel_book_completion(&self) -> Option<JobCompletion> {
         self.parcels.completion()
-    }
-
-    /// The road tool view an adoption published, for the caller to hand to the road tool.
-    pub(crate) fn take_adopted_road_tool_view(&mut self) -> Option<RoadToolPublication> {
-        self.adopted_road_tool_view.take()
     }
 
     // Whether the entrance cache covers every building and nothing marked it dirty.
@@ -144,7 +129,7 @@ impl SimCore {
         fronting: &[usize],
     ) {
         // The parcel book first: this edit reads or writes it.
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         crate::thread_pools::install(|| {
             let cache_current = self.entrance_cache_current();
             self.repair_entrances_near(edges, cache_current, fronting);

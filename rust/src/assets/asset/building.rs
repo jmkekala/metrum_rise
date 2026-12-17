@@ -2,7 +2,7 @@
 
 //! Building asset schema and frontage compatibility rules.
 
-use super::{AnchorStreet, AnchorType, AssetManifest};
+use super::{AnchorType, AssetManifest};
 use serde::{Deserialize, Serialize};
 
 const ANCHOR_FORWARD_UNIT_EPS: f32 = 0.02;
@@ -67,9 +67,11 @@ pub struct BuildingData {
     /// the legacy frontage direction.
     #[serde(default)]
     pub frontage_forward: Option<[f32; 3]>,
-    /// Minimum zoned width accepted for this building. Defaults to `lot_width_cells`.
+    /// A retired key of the old zoning (`PARCEL-12`): parsed so older manifests load, read by
+    /// nothing.
     pub min_zone_width_cells: Option<u16>,
-    /// Minimum zoned depth accepted for this building. Defaults to `lot_depth_cells`.
+    /// A retired key of the old zoning (`PARCEL-12`): parsed so older manifests load, read by
+    /// nothing.
     pub min_zone_depth_cells: Option<u16>,
     /// Growth tier within the asset family identified by `asset_set`.
     /// `1` = base tier (default). Buildings without `asset_set` ignore this field.
@@ -97,10 +99,10 @@ pub struct BuildingData {
     /// Lawn areas a spawned building plants with trees or shrubs; none when omitted.
     #[serde(default)]
     pub yard_planting: Vec<super::YardPlanting>,
-    /// The lot side fronting a side street when this is a corner asset (`ZONE-15`): seen from
-    /// the front street facing the building, `right` is asset +X when the frontage is +Z.
-    /// Absent for an ordinary asset; zoned-private only. A corner asset grows only on a corner
-    /// lot of exactly its size with a road on that side; it is never mirrored.
+    /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
+    /// fronted a corner asset's side street. Parsed so older manifests load and read only where
+    /// the asset is registered, to keep such an asset out of growth
+    /// (`AssetEntry::retired_corner_side`).
     #[serde(default)]
     pub corner_side: Option<CornerSide>,
 }
@@ -125,14 +127,6 @@ impl CornerSide {
         }
     }
 
-    /// The side named `name` (`"right"` or `"left"`), or `None`.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "right" => Some(Self::Right),
-            "left" => Some(Self::Left),
-            _ => None,
-        }
-    }
 
     /// The outward axis of this side's lot edge for a front street whose outward axis is
     /// `front` (`[x, z]`): the frontage turned a quarter right, `[f.z, -f.x]`, for `right`.
@@ -219,16 +213,6 @@ impl BuildingData {
     pub fn density_key(&self) -> Option<&str> {
         self.density.as_deref()
     }
-
-    /// Returns the minimum zoned width for this building.
-    pub fn effective_min_zone_width_cells(&self) -> u16 {
-        self.min_zone_width_cells.unwrap_or(self.lot_width_cells)
-    }
-
-    /// Returns the minimum zoned depth for this building.
-    pub fn effective_min_zone_depth_cells(&self) -> u16 {
-        self.min_zone_depth_cells.unwrap_or(self.lot_depth_cells)
-    }
 }
 
 impl AssetManifest {
@@ -261,12 +245,10 @@ impl AssetManifest {
             })
     }
 
-    /// The lot edge facing `street` (`ZONE-15`), in asset-local `[x, z]`: its outward unit
-    /// normal and its distance from the lot centre. The front street's edge is the frontage
-    /// edge; a corner asset's side street's edge is the lot side on its `corner_side` (the
-    /// frontage turned a quarter right, `[f.z, -f.x]`, for `right`). `None` for a side street
-    /// of an ordinary asset, for a non-building and for a frontage that is not cardinal. O(1).
-    pub(crate) fn street_edge(&self, street: AnchorStreet) -> Option<([f32; 2], f32)> {
+    /// The lot's front edge, facing the street, in asset-local `[x, z]`: its outward unit
+    /// normal (the frontage) and its distance from the lot centre. `None` for a non-building and
+    /// for a frontage that is not cardinal. O(1).
+    pub(crate) fn front_edge(&self) -> Option<([f32; 2], f32)> {
         let building = self.building.as_ref()?;
         let [x, _, z] = self.building_frontage_forward();
         let cardinal = |v: f32| {
@@ -279,10 +261,7 @@ impl AssetManifest {
             }
         };
         let front = [cardinal(x)?, cardinal(z)?];
-        let outward = match street {
-            AnchorStreet::Front => front,
-            AnchorStreet::Side => building.corner_side?.side_axis(front),
-        };
+        let outward = front;
         let half = [
             f32::from(building.lot_width_cells) * 5.0,
             f32::from(building.lot_depth_cells) * 5.0,
@@ -290,15 +269,11 @@ impl AssetManifest {
         Some((outward, outward[0].abs() * half[0] + outward[1].abs() * half[1]))
     }
 
-    /// The street whose lot edge `position` lies on (`ZONE-15`), within `eps` metres: the front
-    /// street first, then a corner asset's side street. `None` off both edges. O(1).
-    pub(crate) fn lot_edge_street(&self, position: [f32; 3], eps: f32) -> Option<AnchorStreet> {
-        [AnchorStreet::Front, AnchorStreet::Side]
-            .into_iter()
-            .find(|&street| {
-                self.street_edge(street).is_some_and(|(n, d)| {
-                    (n[0] * position[0] + n[1] * position[2] - d).abs() <= eps
-                })
-            })
+    /// Whether `position` lies on the lot's front edge ([`Self::front_edge`]), within `eps`
+    /// metres. O(1).
+    pub(crate) fn on_front_edge(&self, position: [f32; 3], eps: f32) -> bool {
+        self.front_edge().is_some_and(|(n, d)| {
+            (n[0] * position[0] + n[1] * position[2] - d).abs() <= eps
+        })
     }
 }

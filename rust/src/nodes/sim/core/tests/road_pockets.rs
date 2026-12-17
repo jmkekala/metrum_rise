@@ -1068,7 +1068,7 @@ fn assert_pocket_take(roles: (bool, bool), z: f32, taken: bool) {
         "",
         "parcel at z {z}"
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(core.parcels.built().get(parcel).is_none(), taken, "parcel at z {z}");
     assert_eq!(
         core.allocator.buildings.len(),

@@ -73,7 +73,7 @@ impl Bridge {
 #[test]
 fn the_hover_cuts_once_per_lines_and_value() {
     let mut core = grid_city();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut bridge = Bridge::default();
     let block = DragControl::Block;
     let first = bridge.hover(&core, block, SHOPS, (0.0, -40.0));
@@ -104,7 +104,7 @@ fn the_hover_cuts_once_per_lines_and_value() {
 
     // a zoning step on the middle block: the hovered place's run is now the rest of the block
     assert!(zone(&mut core, HOUSES, (-30.0, -40.0), (30.0, -40.0)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let refused = bridge.hover(&core, block, SHOPS, (0.0, -40.0));
     assert!(
         refused.refusal.is_some() && bridge.key().is_none(),
@@ -123,7 +123,7 @@ fn the_hover_cuts_once_per_lines_and_value() {
     // F8-3: a zoning step elsewhere moves the stamp (the lines here stay): the preview is cut again
     let key = bridge.key();
     assert!(zone(&mut core, SHOPS, (70.0, -40.0), (130.0, -40.0)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     bridge.hover(&core, block, SHOPS, (0.0, 40.0));
     assert_eq!(
         bridge.cuts, 5,
@@ -132,13 +132,13 @@ fn the_hover_cuts_once_per_lines_and_value() {
     assert_ne!(bridge.key(), key);
     // an undo moves it too, and gives the lines of before
     assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let undone = bridge.hover(&core, block, SHOPS, (0.0, 40.0));
     assert_eq!(bridge.cuts, 6, "an undo cuts the hovered preview again");
     assert_eq!(undone.click_lines(SHOPS), rest.click_lines(SHOPS));
     // the undo of the houses' step: the block is empty again, its whole curb
     assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let whole = bridge.hover(&core, block, SHOPS, (0.0, 40.0));
     assert_eq!(whole.click_lines(SHOPS), first.click_lines(SHOPS));
     assert_eq!(bridge.cuts, 7);
@@ -153,7 +153,7 @@ fn the_hover_cuts_once_per_lines_and_value() {
 fn a_block_press_takes_the_hover_preview_over_and_commits_it() {
     let mut core = grid_city();
     assert!(zone(&mut core, HOUSES, (-30.0, -40.0), (30.0, -40.0)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     for (value, at, name) in [
         (SHOPS, (0.0, 40.0), "the rest of a block beside houses"),
         (HOUSES, (100.0, 0.0), "an empty block whole"),
@@ -233,7 +233,7 @@ fn a_block_press_takes_the_hover_preview_over_and_commits_it() {
         );
         let committed = drag.commit(&mut core, mm(at.0, at.1));
         assert!(committed.written > 0, "{name}: {committed:?}");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         assert!(!preview.entries.is_empty(), "{name}: blocks touched");
         for (block, entry) in &preview.entries {
             assert_eq!(

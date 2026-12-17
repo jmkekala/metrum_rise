@@ -183,7 +183,7 @@ impl ZoningDrag {
         value: LineValue,
         at: Point,
     ) -> Option<Press> {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let mut press = Self::press_on(&core.parcels, control, value, at)?;
         press.name = words::value_name(core, value);
         Some(press)
@@ -492,7 +492,7 @@ impl ZoningDrag {
                 reason: None,
             };
         };
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let click = g.control == DragControl::Street
             && dist2(at, g.press) <= i128::from(CLICK_MM) * i128::from(CLICK_MM);
         let mut g = g;

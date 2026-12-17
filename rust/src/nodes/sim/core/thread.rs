@@ -447,7 +447,6 @@ pub(crate) fn run_sim_thread(
         let agent_count: i32;
         let pathfind_count: u32;
         let crash_frame_summary: Option<CrashSimSnapshot>;
-        let adopted_view;
         let road_tool_land;
 
         // Tick and build snapshot inside one lock acquisition.
@@ -490,7 +489,6 @@ pub(crate) fn run_sim_thread(
                 step = core.step_frame(FRAME_DT_S);
                 adoption_completion = core.transit_network.cch_adoption_completion();
             }
-            adopted_view = core.take_adopted_road_tool_view();
             // The land the road tool's hover preview takes, when the frame or an edit changed
             // it (`ZONE-09`).
             road_tool_land = core.refresh_road_tool_land();
@@ -510,11 +508,6 @@ pub(crate) fn run_sim_thread(
             snapshot
         };
 
-        // The road tool's view of adopted cell lots, published outside the core lock; an edit's
-        // newer view published since supersedes it.
-        if let Some(publication) = adopted_view {
-            road_tool.publish(publication);
-        }
         if let Some(land) = road_tool_land {
             road_tool.publish_land(land);
         }

@@ -7,23 +7,17 @@ mod cell_lots;
 mod occupancy;
 mod queries;
 mod reservations;
-mod profile_follow;
 mod restore;
 mod validation;
 
 use super::profiles::{ZoningProfileRegistry, load_builtin_profile_registry};
-use super::{SharedParcelStore, ZoningParcel};
+use super::SharedParcelStore;
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::network::graph::SidewalkSides;
 use godot::prelude::Vector3;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(crate) use cell_lots::CellLotRemovalUndo;
 pub(crate) use restore::respace_legacy_followed_attachments;
-pub(crate) use reservations::{
-    RoadContact, footprint_newly_covers, road_piece_newly_covers, road_piece_newly_meets,
-};
 
 /// Road-aligned parcel zoning system.
 #[derive(Clone)]
@@ -34,27 +28,10 @@ pub struct ZoningSystem {
     pub parcels: SharedParcelStore,
     /// Road-generated cell paint and derived lot coverage; unpainted cells reserve no land.
     pub(crate) cells: super::cells::CellStore,
-    // Pending dirty lot regions as a loaded save left them; nothing serves them since
-    // `PARCEL-12` round Z1h.
-    cell_lot_queue: cell_lots::CellLotQueue,
-    /// Cached compatible footprints, invalidated by the asset registry's explicit refresh hook.
-    pub(crate) cell_lot_sizes: Option<Vec<super::cells::CellLotSize>>,
     /// World configuration used for parcel bounds validation.
     pub config: WorldConfig,
     overlay_revision: u64,
     overlay_occupancy_revision: u64,
-}
-
-/// Operation-local parcel records removed by one road bulldoze.
-pub(crate) struct ZoningParcelRemovalUndo {
-    original_parcel_count: usize,
-    parcels: Vec<(usize, ZoningParcel)>,
-}
-
-impl ZoningParcelRemovalUndo {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.parcels.is_empty()
-    }
 }
 
 impl ZoningSystem {
@@ -66,8 +43,6 @@ impl ZoningSystem {
             profiles,
             parcels: SharedParcelStore::default(),
             cells: super::cells::CellStore::default(),
-            cell_lot_queue: Default::default(),
-            cell_lot_sizes: None,
             config: *config,
             overlay_revision: 0,
             overlay_occupancy_revision: 0,
@@ -79,33 +54,9 @@ impl ZoningSystem {
         let had_parcels = !self.parcels.parcels().is_empty();
         self.parcels.clear();
         self.cells.clear();
-        self.cell_lot_queue.clear();
-        self.cell_lot_sizes = None;
         if had_parcels {
             self.bump_overlay_revision();
         }
-    }
-
-    pub(crate) fn remove_parcels_attached_to_edge(&mut self, edge_idx: usize) -> usize {
-        self.remove_parcels_attached_to_edge_on_sides(edge_idx, SidewalkSides::BOTH)
-    }
-
-    /// [`Self::remove_parcels_attached_to_edge`] for the parcels on `sides` of the road only.
-    pub(crate) fn remove_parcels_attached_to_edge_on_sides(
-        &mut self,
-        edge_idx: usize,
-        sides: SidewalkSides,
-    ) -> usize {
-        let cells = &mut self.cells;
-        let removed = self.parcels.remove_attached_to_edge(edge_idx, sides, |parcel| {
-            if let Some(lot) = parcel.cell_lot() {
-                cells.release_lot(lot, parcel.id().raw());
-            }
-        });
-        if removed > 0 {
-            self.bump_overlay_revision();
-        }
-        removed
     }
 
     pub(crate) fn remove_parcels_by_raw_ids(&mut self, raw_ids: &HashSet<u64>) -> usize {
@@ -125,30 +76,6 @@ impl ZoningSystem {
         removed
     }
 
-    /// Removes the parcels `raw_ids` (ascending) a road stroke takes (`ZONE-09`), after their
-    /// buildings were demolished: a cell lot releases its claim and keeps its cells' paint, as
-    /// [`Self::remove_parcels_by_raw_ids`] does, but each record is removed locally instead of
-    /// rebuilding the parcel indices. Returns how many were removed. O(ids * their chunks).
-    pub(crate) fn remove_parcels_under_road(&mut self, raw_ids: &[u64]) -> usize {
-        let mut removed = 0;
-        for &raw in raw_ids {
-            let id = crate::simulation::zoning::ParcelId::from_raw(raw);
-            let Some(parcel) = self.parcels.get(id) else {
-                continue;
-            };
-            debug_assert!(parcel.is_available(), "its building was demolished first");
-            if let Some(lot) = parcel.cell_lot() {
-                self.cells.release_lot(lot, raw);
-            }
-            self.parcels.remove_local(id);
-            removed += 1;
-        }
-        if removed > 0 {
-            self.bump_overlay_revision();
-        }
-        removed
-    }
-
     pub(crate) fn parcel_ids_overlapping_road_corridor(
         &self,
         points: &[Vector3],
@@ -159,53 +86,6 @@ impl ZoningSystem {
             .into_iter()
             .map(|id| id.raw())
             .collect()
-    }
-
-    pub(crate) fn capture_parcel_removal_undo(&self, edge_idx: usize) -> ZoningParcelRemovalUndo {
-        self.capture_parcel_removal_undo_on_sides(edge_idx, SidewalkSides::BOTH)
-    }
-
-    /// [`Self::capture_parcel_removal_undo`] for the parcels on `sides` of the road only.
-    pub(crate) fn capture_parcel_removal_undo_on_sides(
-        &self,
-        edge_idx: usize,
-        sides: SidewalkSides,
-    ) -> ZoningParcelRemovalUndo {
-        ZoningParcelRemovalUndo {
-            original_parcel_count: self.parcels.parcels().len(),
-            parcels: self.parcels.capture_attached_to_edge(edge_idx, sides),
-        }
-    }
-
-    /// Whether `undo` restores onto the current parcels once `removed_first` of them are
-    /// removed (`ZONE-16`).
-    pub(crate) fn can_restore_parcel_removal_undo(
-        &self,
-        undo: &ZoningParcelRemovalUndo,
-        removed_first: usize,
-    ) -> bool {
-        self.parcels.can_restore_removed_after(
-            undo.original_parcel_count,
-            &undo.parcels,
-            removed_first,
-        ) && undo.parcels.iter().all(|(_, parcel)| {
-            parcel
-                .cell_lot()
-                .is_none_or(|lot| self.cells.can_restore_lot(lot))
-        })
-    }
-
-    pub(crate) fn restore_parcel_removal_undo(&mut self, undo: ZoningParcelRemovalUndo) {
-        debug_assert!(self.can_restore_parcel_removal_undo(&undo, 0));
-        for (_, parcel) in &undo.parcels {
-            if let Some(lot) = parcel.cell_lot() {
-                let restored = self.cells.restore_lot(lot, parcel.id().raw());
-                debug_assert!(restored);
-            }
-        }
-        self.parcels
-            .restore_removed(undo.original_parcel_count, undo.parcels);
-        self.bump_overlay_revision();
     }
 
     pub(crate) fn overlay_revision(&self) -> u64 {

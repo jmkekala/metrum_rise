@@ -198,8 +198,9 @@ pub struct Anchor {
     /// How a truck stands in a loading bay (`PARK-23`). Absent: `nose_in`.
     #[serde(default)]
     pub stand: Option<BayStand>,
-    /// The street a corner asset's main entrance opens onto (`ZONE-15`). Absent: the front
-    /// street. Only the main entrance carries it; a Driveway's street is the lot edge it lies on.
+    /// A retired key (`PARCEL-12` round ZA1b): the street a corner asset's main entrance opened
+    /// onto (`ZONE-15`). Still parsed, so packs written before its removal keep loading, and
+    /// read by nothing: every anchor serves the front street.
     #[serde(default)]
     pub street: Option<AnchorStreet>,
 }
@@ -209,16 +210,10 @@ impl Anchor {
     pub fn backs_in(&self) -> bool {
         self.stand == Some(BayStand::TailIn)
     }
-
-    /// Whether this anchor names the side street (`ZONE-15`): a corner asset's main entrance
-    /// with `street = "side"`.
-    pub fn on_side_street(&self) -> bool {
-        self.street == Some(AnchorStreet::Side)
-    }
 }
 
-/// One of a corner lot's two streets (`ZONE-15`): the front street a building faces, or the side
-/// street along its lot side (`corner_side`).
+/// The values of an anchor's retired `street` key (`ZONE-15`, retired by `PARCEL-12` round
+/// ZA1b): the front street a building faces, or a corner lot's side street.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AnchorStreet {
@@ -226,16 +221,6 @@ pub enum AnchorStreet {
     Front,
     /// The side street of a corner asset.
     Side,
-}
-
-impl AnchorStreet {
-    /// The manifest's key for this street, `"front"` or `"side"`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Front => "front",
-            Self::Side => "side",
-        }
-    }
 }
 
 /// How a truck stands in a loading bay (`PARK-23`). Either way it travels the same proven way in

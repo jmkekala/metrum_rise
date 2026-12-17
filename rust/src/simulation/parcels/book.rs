@@ -26,7 +26,7 @@
 //! back ([`ParcelBook::adopt`]) and applies the marks noted while they were away.
 //!
 //! **Rule of access.** Every routine that reads or writes the book's contents adopts first, as
-//! it adopts a commit's cell lots (`SimCore::adopt_pending_cell_lots` adopts both). Reading the
+//! it adopts a commit's cell lots (`SimCore::adopt_book_and_seal_take` adopts both). Reading the
 //! contents while a job holds them is a bug and panics.
 //!
 //! **Free parcels** (section 19.4). Every update of the store cuts the zoned blocks it reports
@@ -1416,13 +1416,13 @@ impl ParcelBook {
     fn contents(&self) -> &Contents {
         self.contents
             .as_ref()
-            .expect("the book is read after its job is adopted (adopt_pending_cell_lots)")
+            .expect("the book is read after its job is adopted (adopt_book_and_seal_take)")
     }
 
     fn contents_mut(&mut self) -> &mut Contents {
         self.contents
             .as_mut()
-            .expect("the book is written after its job is adopted (adopt_pending_cell_lots)")
+            .expect("the book is written after its job is adopted (adopt_book_and_seal_take)")
     }
 }
 

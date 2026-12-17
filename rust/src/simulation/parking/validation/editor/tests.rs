@@ -445,70 +445,6 @@ fn an_own_route_is_drawn_whole_and_its_arc_bends_under_thirty_degrees() {
     assert_eq!(rejected["route"].as_array().unwrap().len(), 4);
 }
 
-// The trial corner grocery's lot (`ZONE-15`, `building.commercial.grocery_store_1_corner`):
-// `grocery_store_1`'s 40 m lot facing +z with its paving, bays and gate, plus a 4 m car Driveway
-// on the right-hand side street's edge (x 20) at z 11.5, the aisle, with the paving run out to it.
-fn corner_grocery(corner_side: Option<&str>) -> Value {
-    let mut anchors = vec![
-        json!({"anchor_type":"driveway", "name":"gate", "position":[-10.75,0,20],
-            "forward":[0,0,-1], "width_m":6.0, "vehicle_class":"freight"}),
-        json!({"anchor_type":"driveway", "name":"side", "position":[20,0,11.5],
-            "forward":[-1,0,0], "width_m":4.0, "vehicle_class":"car"}),
-        json!({"anchor_type":"parking", "position":[-16,0,11], "forward":[0,0,-1],
-            "width_m":3.5, "length_m":6.0, "vehicle_class":"car"}),
-    ];
-    for i in 0..8 {
-        anchors.push(json!({"anchor_type":"parking", "position":[-7.5 + 2.5 * i as f32,0,8.05],
-            "forward":[0,0,-1], "width_m":2.5, "length_m":5.0, "vehicle_class":"car"}));
-        anchors.push(json!({"anchor_type":"parking", "position":[-5.0 + 2.5 * i as f32,0,15],
-            "forward":[0,0,1], "width_m":2.5, "length_m":5.0, "vehicle_class":"car"}));
-    }
-    json!({"frontage_forward":[0,0,1], "lot_half_extents":[20,20], "corner_side": corner_side,
-        "anchors": anchors,
-        "site_surfaces":[{"material":"asphalt", "vertices":[[-14.5,-16.75],[18,-16.75],[18,1],
-            [16.5,2.5],[16.5,9.5],[20,9.5],[20,13.5],[16.5,13.5],[16.5,20],[-19,20],[-19,3],
-            [-14.5,3]]}]})
-}
-
-#[test]
-fn the_corner_grocerys_side_driveway_reaches_every_spot_and_the_preview_draws_its_corner() {
-    let payload = editor_lot_payload(&corner_grocery(Some("right")), &[]);
-    assert_eq!(payload["rejected"], json!([]));
-    assert_eq!(payload["spots"].as_array().unwrap().len(), 17);
-    let from_side = payload["spots"].as_array().unwrap().iter().filter(|spot| {
-        spot["route"][0][0].as_f64().is_some_and(|x| x > 19.9)
-    });
-    assert!(from_side.count() > 0, "the side Driveway serves spots: {}", payload["spots"]);
-    let corner = &payload["corner"];
-    // The lot's street corner, then the rounding's arc from the side edge to the front edge.
-    assert_eq!(corner["rounding"][0], json!([20.0, 20.0]));
-    assert_eq!(corner["rounding"][1], json!([20.0, 18.0]));
-    assert_eq!(corner["rounding"][9], json!([18.0, 20.0]));
-    // The junction stretch: 5 m back from the corner along each edge, beyond it.
-    assert_eq!(corner["junction"][0][1], json!([15.0, 20.0]));
-    assert_eq!(corner["junction"][1][1], json!([20.0, 15.0]));
-    let near = |p: &Value, x: f64, z: f64| {
-        (p[0].as_f64().unwrap() - x).abs() < 1e-4 && (p[1].as_f64().unwrap() - z).abs() < 1e-4
-    };
-    // Every hatch line lies in the rounding (inside the lot, outside the arc's disc) or in a
-    // stretch (beyond an edge, within 5 m of the corner).
-    let hatch = corner["hatch"].as_array().unwrap();
-    assert!(hatch.len() > 20);
-    for line in hatch {
-        for p in line.as_array().unwrap() {
-            let (x, z) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
-            let rounding = x <= 20.0 + 1e-4 && z <= 20.0 + 1e-4
-                && (x - 18.0).hypot(z - 18.0) >= 2.0 - 1e-3;
-            let stretch = (x >= 15.0 - 1e-4 && z >= 20.0 - 1e-4) || (z >= 15.0 - 1e-4 && x >= 20.0 - 1e-4);
-            assert!(rounding || stretch, "hatch point {p}");
-        }
-    }
-    assert!(corner["street"].as_array().unwrap().iter().any(|p| near(p, 28.0, -20.0)));
-    // Without the corner lot the side Driveway serves nothing and the preview has no corner.
-    let ordinary = editor_lot_payload(&corner_grocery(None), &[]);
-    assert!(ordinary.get("corner").is_none());
-}
-
 // An ordinary 50 m lot facing +z (the right side at x 25, seen from the street) with one 6 m
 // freight Driveway named `gate` on the street edge at `x` (`TOOLS-50`).
 fn freight_gate_lot(x: f32) -> Value {
@@ -581,23 +517,6 @@ fn a_freight_driveway_by_a_side_edge_is_warned_of_by_band_on_both_sides() {
     assert!(side_notes(&car).is_empty());
     let params = freight_gate_lot(19.0);
     assert_eq!(editor_payload(&params, &[])["rejected"], json!([]));
-}
-
-#[test]
-fn a_corner_assets_driveway_at_its_street_corner_is_rejected_once_and_not_warned_of() {
-    let mut params = corner_grocery(Some("right"));
-    // The freight gate 2 m from the street corner: the existing rejection, nothing more.
-    params["anchors"][0]["position"] = json!([15.0, 0, 20]);
-    let rejected = editor_lot_payload(&params, &[])["rejected"].clone();
-    let gate: Vec<_> = rejected.as_array().unwrap().iter().filter(|e| e["anchor"] == 0).collect();
-    assert_eq!(gate.len(), 1, "{rejected}");
-    assert_eq!(gate[0]["reason"], KERB_CUT_IN_JUNCTION);
-    assert!(gate[0].get("blocks").is_none() && gate[0].get("level").is_none(), "{rejected}");
-    // The same lot as an ordinary asset: the gate is warned of at its right side instead.
-    params["corner_side"] = Value::Null;
-    let notes = side_notes(&params);
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!((notes[0].0, notes[0].1.as_str()), (0, "warning"));
 }
 
 // The Kuopio `machinery_factory_1`'s lot (from a copy of the installed pack, 2026-11-27): five

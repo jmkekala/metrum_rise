@@ -200,7 +200,7 @@ fn town(east: f32) -> SimCore {
         .unwrap();
         x += 120.0;
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     prepare_sites(&mut core);
     core
 }

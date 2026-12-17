@@ -194,14 +194,14 @@ fn a_refused_pick_passes_the_factory_to_the_next_joined_plot() {
     // its removal gives the parcels back, its undo takes them again
     let count = core.allocator.buildings.len();
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         free_keys(&core, block),
         free_before,
         "the removal gives the parcels back"
     );
     assert!(core.undo_action_internal());
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(core.allocator.buildings.len(), count);
     assert_eq!(
         free_keys(&core, block),
@@ -216,7 +216,7 @@ fn one_block_town() -> (SimCore, u64) {
     let mut core = grid_city();
     install_stock(&mut core);
     fill(&mut core, LineValue::Land(LAND), 0.0, -100.0);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let block = block_at(&core, 0.0, -100.0);
     (core, block)
 }

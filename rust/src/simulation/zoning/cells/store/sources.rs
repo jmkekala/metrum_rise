@@ -25,11 +25,9 @@ impl<M: CellMaps> CellStore<M> {
         if !self.curve_sources.contains_key(&key) {
             for chunk in chunks_for_bounds(key.bounds()) {
                 self.chunks.entry_or_default(chunk).sources.push(key);
-                self.journal.chunks.push(chunk);
             }
         }
         self.curve_sources.insert(key, source);
-        self.journal.sources.push(key);
     }
 
     /// Serializes only authoritative groups; unpainted, unclaimed guides remain rebuildable.

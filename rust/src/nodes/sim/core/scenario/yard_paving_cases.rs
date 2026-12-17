@@ -56,7 +56,7 @@ fn yards(core: &SimCore) -> Vec<Yard> {
 // the next frame does): no yard differs from a fresh resolve, the allocator's lands are the
 // book's.
 fn assert_current(core: &mut SimCore, name: &str) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let stale = core.stale_yards();
     assert!(stale.is_empty(), "{name}: stale yards {stale:?}");
     assert_eq!(core.allocator.built_land_drift(&core.parcels), None, "{name}: the lands");
@@ -203,7 +203,7 @@ fn grown_street(gradient: Vector2) -> SimCore {
     let mut core = blank_world(|core| plane(core, gradient));
     crate::simulation::buildings::allocator::parcel_slot_tests::install_stock(&mut core);
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).expect("the street");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     for (land_use, from, to, z) in [
         (LandUse::CommercialLow, -75.0, -2.0, 12.0),
         (LandUse::IndustrialLow, 2.0, 75.0, 12.0),
@@ -214,7 +214,7 @@ fn grown_street(gradient: Vector2) -> SimCore {
         let done = core.zone_stretch(at(from), at(to), LineValue::Land(land_use));
         assert!(matches!(done, Some(Ok(_))), "{land_use:?}: {done:?}");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let (placed, _) = grow_full(&mut core);
     assert!(placed >= 4, "the street grows: {placed}");
     core
@@ -350,7 +350,7 @@ fn a_yard_is_resolved_again_by_its_neighbours_roads_and_terrain() {
     // a neighbour released: its land free again, the others' yards current
     let first = before[0].building;
     assert!(core.bulldoze_building(first));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_current(&mut core, "released");
     assert_load_alike(&mut core, "yd2_released");
     assert!(core.undo_action_internal(), "the release undone");

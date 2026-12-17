@@ -265,11 +265,11 @@ pub(super) fn town(hours: u32, yard: bool) -> (GrowthScenario, Vec<u64>) {
         hours,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             hashes.push(hour_hash(core));
         },
     );
-    town.core.adopt_pending_cell_lots();
+    town.core.adopt_book_and_seal_take();
     town.core.publish_pending_building_site_changes();
     (town, hashes)
 }
@@ -300,7 +300,7 @@ fn the_painted_town_lays_its_yard_props_and_rebuilds_them_on_every_path() {
     let path = std::env::temp_dir().join(format!("metrum-p13x-yard-{}.sqlite", std::process::id()));
     let mut loaded = save_and_load(core, &path);
     std::fs::remove_file(&path).unwrap();
-    loaded.adopt_pending_cell_lots();
+    loaded.adopt_book_and_seal_take();
     loaded.publish_pending_building_site_changes();
     assert_eq!(props(&loaded), before, "the load");
     assert_eq!(prop_rows(&mut loaded), rows, "the load's rows");
@@ -314,7 +314,7 @@ fn the_painted_town_lays_its_yard_props_and_rebuilds_them_on_every_path() {
     let rest = others(core);
     let plan = core.lot_fences.yards[&key].plan;
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     assert!(
         !core.lot_fences.yards.contains_key(&key),
@@ -322,7 +322,7 @@ fn the_painted_town_lays_its_yard_props_and_rebuilds_them_on_every_path() {
     );
     assert_eq!(others(core), rest, "a neighbour's removal");
     assert!(core.undo_action_internal(), "the undo");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     let back = core.lot_fences.yards.get(&key).map(|y| y.plan);
     assert_eq!(back, Some(plan), "the undo gives its props back");
@@ -393,14 +393,14 @@ fn hillside(slope: Vector2) -> (usize, YardCounts, f32) {
         let (a, b): ((f32, f32), (f32, f32)) = (corners[k], corners[(k + 1) % 4]);
         add_street(&mut core, &[Vector2::new(a.0, a.1), Vector2::new(b.0, b.1)]).expect("a street");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     crate::simulation::parcels::book::tests::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
         0.0,
         0.0,
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     with_yard_props(&mut core);
     let mut built = 0;
     for _ in 0..40 {
@@ -413,7 +413,7 @@ fn hillside(slope: Vector2) -> (usize, YardCounts, f32) {
             core.demand.runtime_catalog(),
             core.demand.runtime_tuning(),
         );
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.publish_pending_building_site_changes();
         built += 1;
     }
@@ -529,10 +529,10 @@ fn the_pack_copy_lays_the_same_yard_props_in_the_painted_town() {
         24,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
-    town.core.adopt_pending_cell_lots();
+    town.core.adopt_book_and_seal_take();
     town.core.publish_pending_building_site_changes();
     let counts = yard_counts(&mut town.core);
     eprintln!("P13X pack copy: {counts:?}");

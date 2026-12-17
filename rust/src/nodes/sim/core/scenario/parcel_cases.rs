@@ -174,7 +174,7 @@ fn run_painted_town(checks: bool) -> Run {
         }
     };
     run_hours(&mut scenario, HOURS, &mut joined_of, |core, hour| {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         if checks && hour % 6 == 0 {
             // the book's cache against cutting from nothing, and both kernel checks
             check(core, &format!("hour {hour}"));

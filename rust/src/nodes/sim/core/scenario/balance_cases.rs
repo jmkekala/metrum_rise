@@ -349,7 +349,7 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     };
     // The game's per-frame publication brings the book up to the roads.
     let publish = |core: &mut SimCore| {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.finalize_network_render_products();
     };
     publish(core);
@@ -2568,7 +2568,7 @@ fn residential_rich_town_housing_balance() {
     core.set_border_connection_internal(border as i32);
     // Zoned by Street strokes on both sides of each street (`PARCEL-12` round p12-P1-6), over
     // the stretches the cells' brush painted.
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let reach = CROSS_STREET_HALF_LENGTH_M - ZONE_BRUSH_RADIUS_M as f32;
     let clear = JUNCTION_CLEARANCE_M as f32;
     let east = CROSS_STREET_X_M[2];
@@ -2590,7 +2590,7 @@ fn residential_rich_town_housing_balance() {
         let done = core.zone_stretch(mm(from), mm(to), LineValue::Land(land_use));
         assert!(matches!(done, Some(Ok(_))), "{land_use:?} {from:?}: {done:?}");
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
     let mut scenario = GrowthScenario {
         core,

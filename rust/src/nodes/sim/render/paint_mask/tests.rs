@@ -55,7 +55,7 @@ fn town(hills: &[(f32, f32, f32, f32)]) -> SimCore {
             commit(&mut core, (x, pair[0]), (x, pair[1]));
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -80,7 +80,7 @@ fn commit(core: &mut SimCore, from: (f32, f32), to: (f32, f32)) {
         Default::default(),
     );
     assert!(outcome.committed, "{}", outcome.rejection);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // Metres to world millimetres, as the bridge rounds a point.
@@ -93,14 +93,14 @@ fn mm((x, z): (f32, f32)) -> [i64; 2] {
 fn zone(core: &mut SimCore, value: LineValue, from: (f32, f32), to: (f32, f32)) {
     let done = core.zone_stretch(mm(from), mm(to), value);
     assert!(matches!(done, Some(Ok(_))), "{done:?}");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // The block gesture: every street side of the block at `(x, z)` zoned `value`.
 pub(super) fn fill(core: &mut SimCore, value: LandUse, x: f32, z: f32) {
     let done = core.zone_block_at(mm((x, z)), LineValue::Land(value));
     assert!(matches!(done, Some(Ok(_))), "{done:?}");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // The four render chunks of the town.
@@ -266,7 +266,7 @@ fn revisions_move_only_for_the_chunks_that_changed() {
 
     // with nothing changed the gates stand (the bridge then reads nothing), and so would every
     // revision
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(epochs(&core), after_fills);
     assert_eq!(parcel_revisions(&core), parcels);
 
@@ -508,7 +508,7 @@ fn drawing_record_on_the_benchmark_city() {
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
     let (mut core, _) = PopulatedCity::build(30_000).into_core();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     // the city's builder lays its roads without a publication: its book is made as a load makes
     // it, as round W1's record does
     let world = *core.parcels.world();

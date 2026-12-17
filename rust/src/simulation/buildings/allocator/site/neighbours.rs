@@ -144,7 +144,6 @@ mod tests {
         super::super::BuildingSiteClient {
             walls: None,
             front_dir: Default::default(),
-            corner_side: None,
             ramps: Default::default(),
             yard: Default::default(),
             planting_world: Vec::new(),

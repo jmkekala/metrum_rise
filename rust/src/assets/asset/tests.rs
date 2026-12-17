@@ -230,6 +230,49 @@ fn building_rejects_unknown_anchor_field() {
     );
 }
 
+// An anchor's `street`, retired with the corner lot's side street (`PARCEL-12` round ZA1b), still
+// parses on any anchor, `"side"` without a `corner_side` included, and changes nothing: the
+// anchors and the walk plan read as the same manifest's without the key.
+#[test]
+fn an_old_manifests_anchor_street_loads_and_is_read_by_nothing() {
+    let plain = AssetManifest::from_str(BUILDING_TOML).unwrap();
+    let toml = BUILDING_TOML
+        .replacen("name = \"main\"\n", "name = \"main\"\nstreet = \"side\"\n", 1)
+        .replace("vehicle_class = \"car\"", "vehicle_class = \"car\"\nstreet = \"front\"");
+    let old = AssetManifest::from_str(&toml).expect("an old manifest's anchor street loads");
+    let streets: Vec<_> = old.anchors.iter().map(|a| a.street).collect();
+    assert_eq!(streets, [Some(AnchorStreet::Side), Some(AnchorStreet::Front)]);
+    let read = |m: &AssetManifest| {
+        let anchors: Vec<_> = (m.anchors.iter())
+            .map(|a| format!("{:?}", Anchor { street: None, ..a.clone() }))
+            .collect();
+        (anchors, format!("{:?}", crate::simulation::buildings::walk_plan::asset_ways(m)))
+    };
+    assert_eq!(read(&old), read(&plain));
+}
+
+// The building's retired keys (`PARCEL-12`): `min_zone_*` and `corner_side` are parsed and read by
+// no check, so a zero minimum and a corner side on an explicit building load, as any value does.
+#[test]
+fn a_buildings_retired_keys_are_checked_by_nothing() {
+    let base = BUILDING_TOML.parse::<AssetManifest>().unwrap();
+    let mut zoned = base.clone();
+    let building = zoned.building.as_mut().unwrap();
+    building.min_zone_width_cells = Some(0);
+    building.min_zone_depth_cells = Some(0);
+    building.corner_side = Some(crate::assets::CornerSide::Left);
+    zoned.validate().expect("a zoned building with the retired keys loads");
+
+    let mut explicit = base;
+    let building = explicit.building.as_mut().unwrap();
+    building.placement_mode = PlacementMode::Explicit;
+    building.zone_type = None;
+    building.density = None;
+    explicit.validate().expect("the explicit building loads without the key");
+    explicit.building.as_mut().unwrap().corner_side = Some(crate::assets::CornerSide::Right);
+    explicit.validate().expect("and with it");
+}
+
 #[test]
 fn building_rejects_unknown_site_surface_field() {
     let toml = BUILDING_TOML.replace("y_m = 0.01", "y_m = 0.01\nwidth_m = 1.4");

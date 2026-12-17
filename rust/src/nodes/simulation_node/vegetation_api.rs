@@ -191,7 +191,7 @@ impl SimulationNode {
         }
         let mut core = self.lock_core();
         // The generator reads the paint: the book adopted first (`docs/parcels.md` 18.4).
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.prepare_site_queries();
         let margin = STAND_RADIUS_TEXELS as f32 * land_cover::TEXEL_M;
         land_cover::Coverage::build(&*core, origin - Vector2::splat(margin), span + 2.0 * margin)
@@ -253,7 +253,7 @@ impl SimulationNode {
         }
         let mut core = self.lock_core();
         // The generator reads the paint: the book adopted first (`docs/parcels.md` 18.4).
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.prepare_site_queries();
         PackedFloat32Array::from(
             decorative_tree_patch(&*core, origin, span, include_understory).as_slice(),
@@ -679,7 +679,7 @@ fn prepare_sites(core: &mut SimCore) {
 // What an edit of the vegetation readies first: the parcel book adopted, since the generator
 // reads the paint (`docs/parcels.md` section 18.4, the book's rule of access), then the sites.
 fn prepare_edit(core: &mut SimCore) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     prepare_sites(core);
 }
 

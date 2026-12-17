@@ -152,7 +152,7 @@ impl SimCore {
     /// cost is charged outside `benchmark_mode`.
     pub(crate) fn place_roundabout_internal(&mut self, request: RoundaboutRequest) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -188,9 +188,6 @@ impl SimCore {
             .chain(applied.ring.iter().copied())
             .chain(applied.arms.iter().copied())
             .collect();
-        // The frontage moves with the cut: the arms' curb frames and their neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land under the ring and its island, before the trimmed arms' dependents move (no
         // building is left on the land a cut drops) and before the lanes rebuild (`ZONE-10`).
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
@@ -235,7 +232,7 @@ impl SimCore {
         &mut self,
         request: RoundaboutRequest,
     ) -> Result<RoundaboutVerdict, RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.road_edit_site()
             .try_roundabout_edit(request)
             .map(|tried| tried.verdict)
@@ -307,12 +304,10 @@ impl SimCore {
             &mut changed,
         );
         debug_assert!(changed.is_subset(&edges));
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, edges.iter().copied());
         // The zoned land the arms' new ends newly cover (`ZONE-10`), before the lanes rebuild.
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);
-        self.push_network_undo_delta(checkpoint, None);
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);

@@ -81,7 +81,7 @@ impl SimCore {
         attributes: RoadAttributes,
     ) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -121,12 +121,8 @@ impl SimCore {
             .into_iter()
             .chain(changed.iter().copied())
             .collect();
-        // The frontage moves with the width: the edited road's curb frames and its neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the wider pieces cover, before the lanes rebuild (its buildings' agents leave
-        // by the lanes they hold) and before the zoning-off parcels are captured, so that undo
-        // never restores a lot the take removed (`ZONE-10`).
+        // by the lanes they hold, `ZONE-10`).
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);
         self.transit_network
@@ -137,25 +133,16 @@ impl SimCore {
         // an undo restores them: local, where the entrance cache rebuild would scan the city.
         // Godot's main thread runs this edit, and the passes are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| self.restore_lanes_locally(&affected, &nodes));
-        // The checkbox's side effects (`DESIGN-RB3` B.2): the road's buildings go now and its
-        // parcels with them; other roads' buildings keep their rezone grace. The undo record
-        // also restores the parcels, emptied (buildings stay demolished, as the checkbox's).
-        let mut parcels = None;
+        // The checkbox's side effects (`DESIGN-RB3` B.2): the road's buildings go now; other
+        // roads' buildings keep their rezone grace. A side that lost its sidewalk zones no more
+        // (`ROAD-109`): no door is left on it.
         if zoning_off {
             self.run_building_allocator_maintenance_internal();
-            parcels = Some(self.zoning.capture_parcel_removal_undo(edge))
-                .filter(|parcels| !parcels.is_empty());
-            self.zoning.remove_parcels_attached_to_edge(edge);
             self.allocator.dirty = true;
         } else if lost.any() {
-            // A side that lost its sidewalk zones no more (`ROAD-109`): no door is left on it,
-            // so what remains there are empty lots. The undo record restores them.
-            parcels = Some(self.zoning.capture_parcel_removal_undo_on_sides(edge, lost))
-                .filter(|parcels| !parcels.is_empty());
-            self.zoning.remove_parcels_attached_to_edge_on_sides(edge, lost);
             self.allocator.dirty = true;
         }
-        self.push_network_undo_delta(checkpoint, parcels);
+        self.push_network_undo_delta(checkpoint);
         self.keep_taken_buildings(taken);
         // The record keeps the charge, which undo refunds (U5).
         if verdict.cost_delta > 0.0 {
@@ -181,7 +168,7 @@ impl SimCore {
         parking: RoadParking,
         attributes: RoadAttributes,
     ) -> Result<CrossSectionVerdict, RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.try_cross_section_edit(edge_id, fwd, bkw, median, parking, attributes)
             .map(|(_, _, verdict)| verdict)
     }

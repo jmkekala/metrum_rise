@@ -481,7 +481,7 @@ fn a_trimmed_arms_dependents_move_and_return() {
     let (_, parcel) = house_fronting(&mut core, arm, (40.0, -12.0));
     let buildings = core.allocator.buildings.len();
     assert_eq!(ring_edit(&mut core, junction(node, 60.0)), "");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert!(core.parcels.built().get(parcel).is_none(), "the built parcel is taken");
     assert_eq!(core.allocator.buildings.len(), buildings - 1, "its house is demolished");
 }

@@ -103,7 +103,7 @@ fn shops_town(over: bool) -> SimCore {
     }
     let industry = LineValue::Land(LandUse::IndustrialLow);
     assert!(zone(&mut core, industry, (200.0, NORTH_Z), (450.0, NORTH_Z)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     check(&mut core, "painted");
     core
 }
@@ -158,7 +158,7 @@ fn a_kiosk_lands_on_a_lot_cut_of_a_free_parcel_of_open_land() {
         for handle in order {
             let index = core.allocator.building_handles.resolve(*handle).unwrap();
             assert!(core.bulldoze_building(index), "removed");
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             check(&mut core, "a lot released");
         }
         assert_eq!(free(&core), before, "over {over}, reverse {reverse}: the free cut given back");
@@ -203,7 +203,7 @@ fn industry_town() -> SimCore {
     install_stock(&mut core);
     let industry = LineValue::Land(LandUse::IndustrialLow);
     assert!(zone(&mut core, industry, (-750.0, NORTH_Z), (-150.0, NORTH_Z)));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     check(&mut core, "painted");
     core
 }
@@ -275,7 +275,7 @@ fn two_factories_land_side_by_side_on_lots_of_the_industry_grain() {
         for (handle, _) in order {
             let index = core.allocator.building_handles.resolve(*handle).unwrap();
             assert!(core.bulldoze_building(index), "removed");
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             check(&mut core, "a factory's land released");
         }
         assert_eq!(free(&core), before, "{asset}, reverse {reverse}: the free cut given back");
@@ -346,7 +346,7 @@ fn class_of(land_use: LandUse) -> (&'static str, usize) {
 // One step of the seeded sequence on the open town with stock; returns its name and whether it
 // placed or released a building by growth.
 fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let x = -700.0 + rng.next(1400) as f32;
     let z = if rng.next(2) == 0 { NORTH_Z } else { 92.0 };
     if std::mem::take(&mut kept.drawn) {
@@ -522,7 +522,7 @@ fn painted_sequence() -> [u32; 4] {
     let start = core.parcels.land_counters();
     let mut names = Vec::new();
     for r in 0..200 {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let x = CENTRES[rng.next(3) as usize];
         let z = CENTRES[rng.next(3) as usize];
         let name = match rng.next(9) {
@@ -598,7 +598,7 @@ fn a_street_through_built_parcels_keeps_the_raster_from_nothing() {
         check(&mut core, "a parcel built whole");
     }
     assert_eq!(try_commit(&mut core, (-79.0, -150.0), (-79.0, -50.0)), None, "the street");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     check(&mut core, "the street");
     let book = &core.parcels;
     let blocks = |id| book.blocks_of_built(&book.built().get(id).unwrap().polygon).len();

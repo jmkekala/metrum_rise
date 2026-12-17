@@ -164,7 +164,7 @@ fn run(hours: u32, save_at: u32) -> Run {
         save_at,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             hashes.push(hour_hash(core));
             houses = generated_houses(core);
             parked = parked.max(parked_on(core, &houses));
@@ -180,7 +180,7 @@ fn run(hours: u32, save_at: u32) -> Run {
     // the hedges on the borders of the houses on generated plots (round P13d): the same in the
     // loaded game run on as in the running one, and each border whole
     for core in [&mut town.core, &mut loaded] {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.publish_pending_building_site_changes();
     }
     assert_hedges_equal(&town.core, &loaded, "p13d town");
@@ -251,7 +251,7 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
         24,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
     let before = drives(&town.core);
@@ -263,7 +263,7 @@ fn a_road_edit_beside_generated_plots_moves_no_standing_drive() {
     }
     commit_road(&mut town.core, (-200.0, -100.0), (-320.0, -100.0));
     let core = &mut town.core;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     core.publish_parking_sites();
@@ -373,7 +373,7 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
         24,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
     let core = &mut town.core;
@@ -417,10 +417,10 @@ fn an_asset_reload_and_a_removal_rebuild_a_generated_plot() {
     };
     let count = core.allocator.buildings.len();
     assert!(core.bulldoze_building(index));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(core.allocator.buildings.len(), count - 1, "the removal");
     assert!(core.undo_action_internal(), "the undo");
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     core.rebuild_building_entrances_internal();
     let back = (core.allocator.buildings.iter())
@@ -473,7 +473,7 @@ fn a_junction_beside_a_standing_house_refuses_its_places_and_flips_nothing() {
     };
     let v = godot::prelude::Vector2::new;
     add_street(&mut core, &[v(T_STEM.0, 0.0), v(T_STEM.1, T_STEM.2)]).unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let laid = refused(&mut core, "the stem laid");
     let mut loaded = saved_and_loaded(&mut core, "p47-stem");
     assert_eq!(refused(&mut loaded, "loaded"), laid, "the reasons through the load");
@@ -488,7 +488,7 @@ fn a_junction_beside_a_standing_house_refuses_its_places_and_flips_nothing() {
         })
         .expect("the stem's edge");
     assert!(loaded.bulldoze_road_edge_for_test(stem));
-    loaded.adopt_pending_cell_lots();
+    loaded.adopt_book_and_seal_take();
     loaded.publish_deferred_parking_frontages();
     loaded.publish_pending_building_site_changes();
     loaded.rebuild_building_entrances_internal();

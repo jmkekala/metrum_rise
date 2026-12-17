@@ -87,7 +87,7 @@ pub(in crate::nodes::sim::core::tests) fn grow(
     use crate::simulation::parcels::land_use::LandUse;
     use crate::simulation::zoning::profiles::ZoneDensity;
     // the game's per-frame publication brings the book up to the roads the test laid
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
     let road = core.region_graph.edge(edge).clone();
     let (_, outer) = curb(&road, Vector2::new(xs[0], sign * 10.0));

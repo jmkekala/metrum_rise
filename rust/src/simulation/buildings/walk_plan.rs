@@ -9,8 +9,8 @@
 //! **Inputs**, named so later rounds only add to them: `areas` (the paved surfaces), `walls` (the
 //! parts' footprints, or their plan boxes, less their passages: `BUILD-06`), `bounds` (the parts'
 //! plan boxes, uncut), `entry_points` (today one: the main entrance, owned by
-//! the building, no tenant), `stops` (the parking places), `streets` (the lot lines a way may end
-//! on) and `connectors` (between levels; none today). Everything is on level 0 today.
+//! the building, no tenant), `stops` (the parking places), `street` (the front street's lot line
+//! a way may end on) and `connectors` (between levels; none today). Everything is on level 0 today.
 //!
 //! **Derivation**, once per asset:
 //! 1. The areas' union, less the walls' union shrunk by [`WALL_INSET_M`], so paving drawn up to
@@ -22,13 +22,13 @@
 //!    between a model's wall and its box). Where it does is the entry point's foot, and the link
 //!    is the first leg of every way from that door. Where the walls are the boxes the two reaches
 //!    are one.
-//! 3. Each street's portals: where the free area meets the street's lot line, at least
+//! 3. The street's portals: where the free area meets the street's lot line, at least
 //!    [`MIN_PORTAL_M`] long.
 //! 4. Nodes: the free area's reflex corners (shape, contour and vertex order; a shortest way bends
 //!    only there), then the feet (entry order), then the stops (stop order); a point within 1 mm
 //!    of an earlier node is that node. Two nodes are joined when the segment between them stays
 //!    in the free area. A node reaches a street at the nearest point of each portal it sees.
-//! 5. One Dijkstra from each street and one from each foot, lengths in whole millimetres. Ties
+//! 5. One Dijkstra from the street and one from each foot, lengths in whole millimetres. Ties
 //!    go to the lower predecessor (the street or foot before every node, then by node index),
 //!    then to the lower entry-point index: `PARK-24`'s rule for car routes.
 //! 6. Ways: the points, those a way passes straight through dropped. A way of more than
@@ -52,7 +52,6 @@ pub(crate) use manifest::{AssetStopWays, asset_ways};
 #[cfg(test)]
 pub(crate) use manifest::door_way;
 
-use crate::assets::AnchorStreet;
 use geometry::{Free, distance};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -125,8 +124,6 @@ pub(crate) struct EntryPoint {
     pub(crate) level: u8,
     /// What it is.
     pub(crate) kind: EntryKind,
-    /// The street its way leaves the plot by (a corner asset's main entrance may name the side).
-    pub(crate) street: AnchorStreet,
 }
 
 /// A parking place a walker starts or ends at.
@@ -143,8 +140,6 @@ pub(crate) struct WalkStop {
 /// A street's lot line: `outward · p = edge`, `half_along` either side of the lot's axis.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WalkStreet {
-    /// Which street.
-    pub(crate) street: AnchorStreet,
     /// The lot axis pointing at the street.
     pub(crate) outward: [f64; 2],
     /// The lot line's distance from the lot centre.
@@ -179,8 +174,8 @@ pub(crate) struct WalkInputs {
     pub(crate) entry_points: Vec<EntryPoint>,
     /// The parking places, in anchor order.
     pub(crate) stops: Vec<WalkStop>,
-    /// The streets a way may end on: the front street first.
-    pub(crate) streets: Vec<WalkStreet>,
+    /// The front street, the one a way may end on; `None` for a frontage that is no direction.
+    pub(crate) street: Option<WalkStreet>,
     /// The connectors between levels.
     pub(crate) connectors: Vec<Connector>,
 }
@@ -234,8 +229,8 @@ pub(crate) struct OwnerWay {
 /// A stop's ways.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct StopWays {
-    /// The way to the nearest street's lot line, and that street.
-    pub(crate) street: Option<(AnchorStreet, Way)>,
+    /// The way to the street's lot line.
+    pub(crate) street: Option<Way>,
     /// The way to each owner's best entry point, by owner.
     pub(crate) owners: Vec<OwnerWay>,
 }
@@ -243,8 +238,6 @@ pub(crate) struct StopWays {
 /// A stretch of a street's lot line the free area meets.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Portal {
-    /// Its street.
-    pub(crate) street: AnchorStreet,
     /// Its ends along the lot line.
     pub(crate) ends: [[f32; 2]; 2],
 }
@@ -252,7 +245,7 @@ pub(crate) struct Portal {
 /// One plot's derived ways.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct WalkPlan {
-    /// Every street's portals, streets in input order.
+    /// The street's portals.
     pub(crate) portals: Vec<Portal>,
     /// One per entry point, in input order.
     pub(crate) entries: Vec<EntryWay>,
@@ -376,41 +369,26 @@ pub(crate) fn derive(inputs: &WalkInputs) -> WalkPlan {
         .collect();
 
     let adjacency = visibility_graph(&free, &nodes);
-    let portals: Vec<(AnchorStreet, [[f64; 2]; 2])> = inputs
-        .streets
+    let portals: Vec<[[f64; 2]; 2]> = inputs
+        .street
         .iter()
-        .flat_map(|street| free.portals(street).into_iter().map(|p| (street.street, p)))
+        .flat_map(|street| free.portals(street))
         .collect();
-    // Per street: each node's nearest visible portal point and the search from that street.
-    let street_runs: Vec<(Vec<Option<Link>>, Search)> = inputs
-        .streets
-        .iter()
-        .map(|street| {
-            let links: Vec<Option<Link>> = nodes
+    // The street's run: each node's nearest visible portal point and the search from the street.
+    let street_run: Option<(Vec<Option<Link>>, Search)> = inputs.street.as_ref().map(|_| {
+        let links: Vec<Option<Link>> = nodes
+            .iter()
+            .map(|&p| portal_link(&free, p, portals.iter()))
+            .collect();
+        let search = Search::run(
+            &adjacency,
+            links
                 .iter()
-                .map(|&p| {
-                    portal_link(
-                        &free,
-                        p,
-                        portals
-                            .iter()
-                            .filter(|(s, _)| *s == street.street)
-                            .map(|(_, e)| e),
-                    )
-                })
-                .collect();
-            let search = Search::run(
-                &adjacency,
-                links
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, l)| l.map(|(mm, _)| (i, mm))),
-            );
-            (links, search)
-        })
-        .collect();
-    let street_index =
-        |street: AnchorStreet| inputs.streets.iter().position(|s| s.street == street);
+                .enumerate()
+                .filter_map(|(i, l)| l.map(|(mm, _)| (i, mm))),
+        );
+        (links, search)
+    });
 
     let entries: Vec<EntryWay> = inputs
         .entry_points
@@ -418,14 +396,15 @@ pub(crate) fn derive(inputs: &WalkInputs) -> WalkPlan {
         .zip(&foot_nodes)
         .zip(&feet)
         .map(|((entry, &foot_node), foot)| {
-            let station = street_index(entry.street)
-                .map(|i| station(&inputs.streets[i], entry.pos))
+            let station = inputs
+                .street
+                .as_ref()
+                .map(|street| station(street, entry.pos))
                 .unwrap_or(entry.pos);
             let straight_m = distance(entry.pos, station);
             let way = foot.and_then(|_| {
                 let foot_node = foot_node.expect("a foot has a node");
-                let (links, search) =
-                    &street_runs[street_index(entry.street).ok_or(NoWay::ShortOfStreet)?];
+                let (links, search) = street_run.as_ref().ok_or(NoWay::ShortOfStreet)?;
                 let path = search.path(foot_node).ok_or(NoWay::ShortOfStreet)?;
                 let last = *path.last().expect("a path has its node");
                 let end = links[last].expect("a seed has its link").1;
@@ -461,20 +440,15 @@ pub(crate) fn derive(inputs: &WalkInputs) -> WalkPlan {
             let Some(node) = node else {
                 return StopWays::default();
             };
-            // The nearest street; ties to the earlier street.
-            let street = street_runs
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, search))| search.dist[node] != u64::MAX)
-                .min_by_key(|(i, (_, search))| (search.dist[node], *i))
-                .and_then(|(i, (links, search))| {
+            let street = street_run
+                .as_ref()
+                .filter(|(_, search)| search.dist[node] != u64::MAX)
+                .and_then(|(links, search)| {
                     let path = search.path(node)?;
                     let end = links[*path.last()?]?.1;
                     let mut points: Vec<[f64; 2]> = path.iter().map(|&k| nodes[k]).collect();
                     points.push(end);
-                    finish(points)
-                        .ok()
-                        .map(|way| (inputs.streets[i].street, way))
+                    finish(points).ok()
                 });
             let owners = owners
                 .iter()
@@ -508,8 +482,7 @@ pub(crate) fn derive(inputs: &WalkInputs) -> WalkPlan {
     WalkPlan {
         portals: portals
             .iter()
-            .map(|&(street, [a, b])| Portal {
-                street,
+            .map(|&[a, b]| Portal {
                 ends: [f32_point(a), f32_point(b)],
             })
             .collect(),

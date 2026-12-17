@@ -29,7 +29,6 @@ use crate::simulation::pathing::cch::CchCostsFrom;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoneType;
 use crate::simulation::zoning::ZoningSystem;
-use crate::simulation::zoning::{SideRoad, parcels::project_point_to_edge};
 use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
@@ -37,11 +36,11 @@ use super::geometry::frontage_side_offset_m;
 use super::parcel_land::painted_land_use;
 
 /// One building's attachment before a road edit moved it, for the edit's undo: index, edge,
-/// leading cell, frontage parameter and side street (`ZONE-15`).
-pub(crate) type FrontageRow = (usize, usize, usize, f32, Option<SideRoad>);
+/// leading cell and frontage parameter.
+pub(crate) type FrontageRow = (usize, usize, usize, f32);
 
 /// [`FrontageRow`] with the building's road side, for a dissolve that may turn it.
-pub(crate) type DissolveRow = (usize, usize, usize, f32, i8, Option<SideRoad>);
+pub(crate) type DissolveRow = (usize, usize, usize, f32, i8);
 
 const REZONE_GRACE_DAYS: u8 = 3;
 const FRONTAGE_ATTACHMENT_REPAIR_MIN_SEARCH_M: f32 = 50.0;
@@ -123,17 +122,6 @@ impl BuildingRemovalKind {
             _ => None,
         }
     }
-}
-
-/// What a building's removal did with its cell lot (`ZONE-22`). No building stands on a cell
-/// lot since `PARCEL-12` round Z2a1, so both give up the same land; callers outside this
-/// module still name one until a later round drops it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VacatedLot {
-    /// A player's demolition, the demand's clearance, an expired compatibility.
-    Release,
-    /// A road edit removing the building, which takes the land itself (`ZONE-09`..`ZONE-11`).
-    Keep,
 }
 
 impl BuildingAllocator {
@@ -348,7 +336,7 @@ impl BuildingAllocator {
     }
 
     /// The buildings among `candidates` (the whole city with `None`) whose road is gone: their
-    /// edge, or a corner building's side street (`ZONE-15`), is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
+    /// edge is deleted or no longer exists, the attachment [`Self::compatibility_expired`] removes
     /// a building for with no grace (`SAVE-07`). Ascending when `candidates` is.
     /// `O(candidates / P)`, `O(B / P)` for the whole city.
     pub(crate) fn buildings_on_removed_roads(
@@ -356,13 +344,9 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         candidates: Option<&[usize]>,
     ) -> Vec<usize> {
-        // A corner building's side street counts as its front road does (`ZONE-15`).
         let removed = |edge_idx: usize| graph.get_edge(edge_idx).is_none_or(|edge| edge.deleted);
         let gone = |&index: &usize| {
-            self.buildings.get(index).is_some_and(|building| {
-                removed(building.edge_idx)
-                    || building.side_road.is_some_and(|road| removed(road.edge_idx()))
-            })
+            (self.buildings.get(index)).is_some_and(|building| removed(building.edge_idx))
         };
         crate::thread_pools::install(|| match candidates {
             Some(candidates) => candidates.par_iter().copied().filter(gone).collect(),
@@ -404,7 +388,6 @@ impl BuildingAllocator {
             households,
             logistics,
             treasury_balance,
-            VacatedLot::Keep,
         );
         true
     }
@@ -436,10 +419,7 @@ impl BuildingAllocator {
             let live = |edge_idx: usize| {
                 edge_idx < graph.edge_count() && !graph.edge(edge_idx).deleted
             };
-            // A corner building's side street counts as its front road does (`ZONE-15`).
-            let edge_ok =
-                live(b.edge_idx) && b.side_road.is_none_or(|road| live(road.edge_idx()));
-            if !edge_ok || !graph.takes_buildings(b.edge_idx, b.side) {
+            if !live(b.edge_idx) || !graph.takes_buildings(b.edge_idx, b.side) {
                 None
             } else if b.broken && matches!(b.parcel_id.kind(), LandKind::Built(_)) {
                 // a generated plot that no longer stands at a load or an asset reload (21.2's
@@ -542,7 +522,6 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
-        _lot: VacatedLot,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;
@@ -1081,9 +1060,8 @@ impl BuildingAllocator {
         for building_idx in fronting {
             let b = &self.buildings[building_idx];
             if let Some(undo) = undo.as_deref_mut() {
-                undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
+                undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
             }
-            self.remap_side_road(building_idx, graph, &split_edge, &[edge_id, new_edge_id]);
             let b = &mut self.buildings[building_idx];
             if b.edge_idx != edge_id {
                 moved.push(building_idx);
@@ -1166,8 +1144,7 @@ impl BuildingAllocator {
         let second_length_m = graph.edge(second).physical_length;
         for &building_idx in &fronting {
             let b = &self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
-            self.remap_side_road(building_idx, graph, &edges, &[first]);
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
             let b = &mut self.buildings[building_idx];
             if !edges.contains(&b.edge_idx) {
                 continue;
@@ -1216,21 +1193,13 @@ impl BuildingAllocator {
         let (from, into) = (dissolve.from, dissolve.into);
         let edges = std::collections::HashSet::from([from, into]);
         let fronting = self.buildings_fronting("dissolve", graph, &edges, &edges, cell_m);
-        // A side street on the piece goes to the edge that took it; one beyond a trimmed piece
-        // may stay on the rest of its road.
-        let side_targets: &[usize] = if dissolve.trim {
-            &[into, from]
-        } else {
-            &[into]
-        };
         let cells = |metres: f32| (metres / cell_m).floor() as usize;
         let piece_cells = cells(dissolve.piece_m);
         let joined_m = dissolve.into_length_m + dissolve.piece_m;
         let rest_m = dissolve.from_length_m - dissolve.piece_m;
         for &building_idx in &fronting {
             let b = &self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side, b.side_road));
-            self.remap_side_road(building_idx, graph, &edges, side_targets);
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side));
             let b = &mut self.buildings[building_idx];
             if !edges.contains(&b.edge_idx) {
                 continue;
@@ -1310,7 +1279,7 @@ impl BuildingAllocator {
         let rest_m = from_length_m - stub_m;
         for &building_idx in &fronting {
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
             let station_m = b.frontage_t * from_length_m;
             b.cell_x = b.cell_x.saturating_sub(stub_cells);
             b.frontage_t = ((station_m - stub_m) / rest_m.max(0.001)).max(0.0);
@@ -1355,46 +1324,15 @@ impl BuildingAllocator {
         fronting
     }
 
-    // Moves a corner building's side street off an edit's `from` edges (`ZONE-15`), the one
-    // shared remap of every edit that renumbers a building's road: it takes the edge of `to`
-    // nearest the building's centre (ties to the first), on the side the centre stands. A
-    // building whose side street is elsewhere keeps it. O(|to| × edge vertices).
-    fn remap_side_road(
-        &mut self,
-        building_idx: usize,
-        graph: &RegionGraph,
-        from: &std::collections::HashSet<usize>,
-        to: &[usize],
-    ) {
-        let building = &self.buildings[building_idx];
-        let Some(road) = building.side_road.filter(|road| from.contains(&road.edge_idx())) else {
-            return;
-        };
-        let centre = Vector2::new(building.center_x, building.center_y);
-        let mut nearest: Option<(f32, SideRoad)> = None;
-        for &edge in to {
-            let Some(point) = project_point_to_edge(graph, edge, centre) else {
-                continue;
-            };
-            if nearest.is_none_or(|(dist_m, _)| point.dist_m < dist_m)
-                && let Some(road) = SideRoad::new(point.edge_idx, point.side)
-            {
-                nearest = Some((point.dist_m, road));
-            }
-        }
-        self.buildings[building_idx].side_road = Some(nearest.map_or(road, |(_, road)| road));
-    }
-
     /// Puts back the rows [`Self::migrate_dissolve_frontages`] moved, from its `undo` entries,
     /// and records them. O(rows).
     pub(crate) fn restore_dissolve_frontages(&mut self, rows: &[DissolveRow]) {
-        for &(index, edge_idx, cell_x, frontage_t, side, side_road) in rows {
+        for &(index, edge_idx, cell_x, frontage_t, side) in rows {
             let building = &mut self.buildings[index];
             building.edge_idx = edge_idx;
             building.cell_x = cell_x;
             building.frontage_t = frontage_t;
             building.side = side;
-            building.side_road = side_road;
         }
         if !rows.is_empty() {
             self.record_building_changes(rows.iter().map(|row| row.0));
@@ -1428,7 +1366,7 @@ impl BuildingAllocator {
             };
         for &building_idx in &fronting {
             let b = &mut self.buildings[building_idx];
-            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t, b.side_road));
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
             b.cell_x = b.cell_x.saturating_sub(dropped_cells);
             let half_cells = b.width_cells as f32 * 0.5;
             b.frontage_t = (b.cell_x as f32 + half_cells) * cell_m / length_m.max(0.001);
@@ -1441,12 +1379,11 @@ impl BuildingAllocator {
     /// Puts back the rows [`Self::migrate_split_frontages`] moved, from its `undo` entries,
     /// and records them. O(rows).
     pub(crate) fn restore_split_frontages(&mut self, rows: &[FrontageRow]) {
-        for &(index, edge_idx, cell_x, frontage_t, side_road) in rows {
+        for &(index, edge_idx, cell_x, frontage_t) in rows {
             let building = &mut self.buildings[index];
             building.edge_idx = edge_idx;
             building.cell_x = cell_x;
             building.frontage_t = frontage_t;
-            building.side_road = side_road;
         }
         if !rows.is_empty() {
             self.record_building_changes(rows.iter().map(|row| row.0));
@@ -1725,49 +1662,6 @@ impl BuildingAllocator {
                 "frontage_attachment_repair repaired={}",
                 repaired
             );
-        }
-    }
-
-    /// Moves the buildings on `parcels` to their parcels' geometry, as a load derives them
-    /// (`recompute_derived_transforms`): centre, facing, frontage parameter and front gaps,
-    /// with each site's change recorded (`SAVE-13`: a road profile moved under them). Their
-    /// doors are the caller's: the moved roads' local entrance rebuild covers them. O(parcels).
-    pub(crate) fn follow_parcel_geometries(
-        &mut self,
-        parcels: &[crate::simulation::zoning::ParcelId],
-        graph: &RegionGraph,
-        zoning: &ZoningSystem,
-    ) {
-        let zone_cell_m = zoning.config.zone_cell_m;
-        let mut moved = Vec::new();
-        for &id in parcels {
-            let Some((parcel, index)) = zoning.parcels.get(id).and_then(|parcel| {
-                let index = parcel.occupied_building()?;
-                Some((parcel, index))
-            }) else {
-                continue;
-            };
-            let building = &mut self.buildings[index];
-            if building.parcel_id != LandId::from(id) {
-                continue;
-            }
-            let depth_m = f32::from(building.depth_cells) * zone_cell_m;
-            let center_2d = parcel.front_center() + parcel.normal() * (depth_m * 0.5);
-            building.center_x = center_2d.x;
-            building.center_y = center_2d.y;
-            building.facing_dir = parcel.normal() * -1.0;
-            building.frontage_t = parcel.frontage_center_t();
-            building.front_gap_m =
-                super::SiteSource::new(&self.registry).front_gaps_of(building, graph, zone_cell_m);
-            let old_site = self.site_change(index);
-            self.rebuild_building_site_client(index, zone_cell_m);
-            self.record_building_site_change(index, old_site);
-            self.record_building_site_change(index, self.site_change(index));
-            moved.push(index);
-        }
-        if !moved.is_empty() {
-            self.dirty = true;
-            self.record_building_changes(moved);
         }
     }
 

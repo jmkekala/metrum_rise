@@ -70,7 +70,7 @@ fn force_in(
     land_use: LandUse,
     form: Option<(crate::simulation::parcels::plot::Walk, u8)>,
 ) -> usize {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let need = (core.allocator.registry.get(asset))
         .and_then(|entry| Some(entry.plots.as_ref()?.as_ref().ok()?.need()))
         .expect("an asset a recipe serves");
@@ -120,7 +120,7 @@ fn force_in(
             core.demand.runtime_catalog(),
             core.demand.runtime_tuning(),
         );
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         return index;
     }
     panic!("{asset}: no land of {land_use:?} takes it");
@@ -176,7 +176,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
         12,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
     for asset in SHOPS {
@@ -215,7 +215,7 @@ fn run(observed: u32, after: u32, joined: Option<u8>) -> Run {
         let now = hour_of(core);
         if now != hour {
             (hour, passed) = (now, passed + 1);
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             hashes.push(hour_hash(core));
             let [_, shops, ..] = generated(core);
             parked = parked.max(parked_on(core, &shops));
@@ -362,7 +362,7 @@ fn the_border_closes_its_corners_at_a_short_back_edge() {
     for asset in [SHOPS[3], SHOPS[2]] {
         force_in(core, asset, LandUse::CommercialLow, form);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
     super::border_cases::check_borders(core, "one gate");
     super::border_cases::reload(core);

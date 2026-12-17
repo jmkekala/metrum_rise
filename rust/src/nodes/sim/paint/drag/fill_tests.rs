@@ -41,7 +41,7 @@ struct Clicked {
 }
 
 fn click(core: &mut SimCore, value: LineValue, (x, z): (f64, f64)) -> Clicked {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let at = mm(x, z);
     let hover = Hover::at(&core.parcels, DragControl::Block, value, at);
     let mut drag = ZoningDrag::default();
@@ -63,7 +63,7 @@ fn click(core: &mut SimCore, value: LineValue, (x, z): (f64, f64)) -> Clicked {
     let before: Vec<FrontageLine> = core.parcels.lines().iter().cloned().collect();
     let committed = drag.commit(core, at);
     let said = drag.said().0.to_owned();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let after: Vec<FrontageLine> = core.parcels.lines().iter().cloned().collect();
     Clicked {
         committed,
@@ -236,11 +236,11 @@ fn one_stretch_leaves_the_rest_of_the_block_and_a_click_on_it_writes_nothing() {
     // (g): one undo step, exactly; the redo writes the same lines again
     let after = clicked.after.clone();
     assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let undone: Vec<FrontageLine> = core.parcels.lines().iter().cloned().collect();
     assert_eq!(undone, clicked.before);
     assert_eq!(core.redo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let redone: Vec<FrontageLine> = core.parcels.lines().iter().cloned().collect();
     assert_eq!(redone, after);
     check(&mut core, "undo and redo");
@@ -257,7 +257,7 @@ fn one_stretch_leaves_the_rest_of_the_block_and_a_click_on_it_writes_nothing() {
     }
     // nothing went on the undo stack: the undo takes back the redone click
     assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let undone: Vec<FrontageLine> = core.parcels.lines().iter().cloned().collect();
     assert_eq!(undone, clicked.before);
 }
@@ -342,7 +342,7 @@ fn a_block_click_on_a_lone_street_zones_the_side_between_its_road_ends() {
                 let lines: Vec<Vec<Point>> = drag.lines().iter().map(|(_, l)| l.clone()).collect();
                 assert_eq!(hover.block.as_ref(), Some(&lines), "hover is press: {case}");
                 drag.commit(&mut core, at);
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 let book: Vec<Vec<Point>> = core.parcels.lines().iter().map(|l| l.points.clone()).collect();
                 assert_eq!(book, lines, "press is release: {case}");
                 assert_eq!(book.len(), 1, "one line: {case}");

@@ -67,9 +67,9 @@ impl SimulationNode {
 
     /// The commit's verdict on a ring of `diameter_m` at `point` ([`Self::place_roundabout`]):
     /// `is_valid`, `ring` (its centreline as one closed polyline), and when valid `arms` (each
-    /// `edge` with its `cut` point), `cost`, `demolish_count` and `demolish_lots` (the zoned land
-    /// the ring and its island take, `ZONE-10`: its buildings, and four corners per lot as the
-    /// road preview's), else `invalid_reason` (stable key) and `detail`. The check is the
+    /// `edge` with its `cut` point), `cost`, `demolish_count`, `demolish_parcels` and
+    /// `demolish_parcel_lines` (the zoned land the ring and its island take, `ZONE-10`: its
+    /// buildings and built parcels, as the road preview's), else `invalid_reason` (stable key) and `detail`. The check is the
     /// commit's ([`RoadEditSite`](crate::nodes::sim::core::RoadEditSite)), run on the road
     /// tool's context, the published graph and land, and put back: a hover, no core lock
     /// (`CODE-25`); the click asks the core again. A refused ring's outline is its circle.
@@ -103,7 +103,6 @@ impl SimulationNode {
                     "arms": arms,
                     "cost": verdict.cost,
                     "demolish_count": verdict.take.buildings.len() as i64,
-                    "demolish_lots": road_tool::view_lot_outlines(&context, &verdict.take),
                     "demolish_parcels": parcels,
                     "demolish_parcel_lines": lines,
                 }

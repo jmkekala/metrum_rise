@@ -81,7 +81,7 @@ fn town_of(houses: u64, over: bool, far: bool) -> (SimCore, Vec<u64>) {
             break;
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     (core, built)
 }
 
@@ -157,9 +157,9 @@ fn a_takes_undo_with_houses_runs_no_window_of_the_world() {
 fn as_whole_rebuild(core: &mut SimCore, edit: impl FnOnce(&mut SimCore)) {
     core.transit_network.roadbed.note_full_rebuild();
     edit(core);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 /// Bar PF3-2: a rebuild of the store from nothing marks the cells whose curb or rings came out
@@ -280,7 +280,7 @@ fn a_sequence_of_takes_undos_and_strokes_keeps_the_book_from_nothing() {
             2 => {
                 let done = core.redo_terrain_action_internal();
                 core.finalize_network_render_products();
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 format!("{r}: redo ({done})")
             }
             3 | 4 => {
@@ -368,7 +368,7 @@ fn a_take_in_a_closed_block_runs_no_window_for_its_houses() {
         take_windows(&mut core, &THROUGH, &polygons, "the house block");
     // the same stroke with no house standing: the road's own windows
     let mut bare = painted_town_of(WORLD_M);
-    bare.adopt_pending_cell_lots();
+    bare.adopt_book_and_seal_take();
     let (_, bare_committed, bare_undone, _) = take_windows(&mut bare, &THROUGH, &[], "no houses");
     eprintln!(
         "PA44b take in the closed block: {taken} houses, commit {committed:?}, undo {undone:?}, \
@@ -392,7 +392,7 @@ fn a_take_in_a_closed_block_runs_no_window_for_its_houses() {
             west += 1;
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let (taken, committed, undone, _) =
         take_windows(&mut core, &[(-185.0, -150.0), (-185.0, -50.0)], &[], "the west land");
     eprintln!("PA44b take on zoned open land: {west} placed, {taken} taken, commit {committed:?}, undo {undone:?}");

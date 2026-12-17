@@ -118,7 +118,7 @@ fn place_yard_site_at(
         "zoned placement must publish its own site change, just like explicit placement"
     );
     core.publish_pending_building_site_changes();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     Ok(building)
 }
 

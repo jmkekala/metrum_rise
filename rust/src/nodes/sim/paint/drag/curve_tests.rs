@@ -63,7 +63,7 @@ impl Curve {
             })
             .collect();
         add_street(&mut core, &points).expect("the street");
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.finalize_network_render_products();
         core
     }
@@ -75,7 +75,7 @@ fn block_click(core: &mut SimCore, at: Point) -> Committed {
     let press = ZoningDrag::press(core, DragControl::Block, HOUSES, at).expect("a press");
     drag.begin(press);
     let committed = drag.commit(core, at);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     committed
 }
 

@@ -94,9 +94,6 @@ fn assert_takes_equal(
     let view = view_take(context, points);
     let live = commit_take(context, core, points);
     assert_eq!(view.plotted, live.plotted, "plotted land");
-    assert_eq!(view.cells, live.cells, "covered cells");
-    assert_eq!(view.lots, live.lots, "removed lots");
-    assert_eq!(view.lot_points, live.lot_points, "lot points");
     assert_eq!(
         view.buildings,
         handles(core, &live.buildings),
@@ -185,7 +182,7 @@ fn record_road_demolition_fixture() {
     let placed = (0..10)
         .filter(|&key| place_at(&mut core, HOUSE, (-100.0, -100.0), key).is_ok())
         .count();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let ground = |core: &SimCore, x: f32, z: f32| {
         Vector3::new(x, core.get_world_surface_height_internal(Vector2::new(x, z)), z)
     };

@@ -20,7 +20,7 @@ use std::borrow::Cow;
 use super::Building;
 use crate::assets::asset::{YardHedge, YardPlanting};
 use crate::assets::registry::AssetEntry;
-use crate::assets::{Anchor, AnchorStreet, AssetRegistry, SiteSurface};
+use crate::assets::{Anchor, AssetRegistry, SiteSurface};
 use crate::simulation::parcels::plot::PlotChoice;
 
 /// A lot rectangle in asset-local metres `[x, z]`, by its two corners, `min` below `max` on both
@@ -338,36 +338,6 @@ impl<'a> Site<'a> {
     /// more than one. O(anchors).
     pub(crate) fn main_entrance(&self) -> Option<&Anchor> {
         super::main_entrance_anchor(&self.anchors)
-    }
-
-    /// The lot edge facing `street` (`ZONE-15`), asset-local: its outward unit normal and its
-    /// distance from the lot's centre; what [`crate::assets::AssetManifest::street_edge`] gives
-    /// for the asset's own lot. O(1).
-    ///
-    /// A generated site has one street, the front: its edge is the recipe rectangle's street
-    /// line, at the rectangle's reach along the frontage from the asset's origin; no side
-    /// street (corner assets grow on no parcel).
-    pub(crate) fn street_edge(&self, street: AnchorStreet) -> Option<([f32; 2], f32)> {
-        match (self.lot, street) {
-            (SiteLot::Cells(_), _) => self.asset.manifest.street_edge(street),
-            (SiteLot::Stated(lot), AnchorStreet::Front) => {
-                let [x, _, z] = self.asset.manifest.building_frontage_forward();
-                let front = [x.round(), z.round()];
-                Some((front, lot.reach(front)))
-            }
-            (SiteLot::Stated(_), AnchorStreet::Side) => None,
-        }
-    }
-
-    /// The street a Driveway `driveway` of this site lies on (`ZONE-15`): the front for every
-    /// Driveway of a generated site. O(1).
-    pub(crate) fn driveway_street(&self, driveway: &Anchor) -> AnchorStreet {
-        match self.lot {
-            SiteLot::Cells(_) => {
-                crate::simulation::parking::driveway_street(&self.asset.manifest, driveway)
-            }
-            SiteLot::Stated(_) => AnchorStreet::Front,
-        }
     }
 }
 

@@ -52,7 +52,7 @@ fn doors_street(land_use: LandUse) -> SimCore {
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
     )
     .unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     fill(&mut core, LineValue::Land(land_use), 40.0, 30.0);
     core
 }
@@ -202,7 +202,7 @@ fn the_pack_copy_grows_with_a_path_to_every_door() {
             all.extend(entries.iter().cloned());
             core.replace_asset_registry(all);
             add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             fill(&mut core, LineValue::Land(land_use), 40.0, 30.0);
             core
         };
@@ -270,7 +270,7 @@ fn record_on_slope(
         entries.extend(record_pack().iter().cloned());
         core.replace_asset_registry(entries);
         add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         fill(&mut core, LineValue::Land(land_use), 40.0, 30.0);
         let index = place_generated(&mut core, asset, land_use, force)?;
         Ok(check_generated_plot(&core, index, asset))

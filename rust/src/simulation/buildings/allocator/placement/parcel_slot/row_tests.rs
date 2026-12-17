@@ -52,7 +52,7 @@ fn row_street(gradient: Vector2) -> SimCore {
         &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)],
     )
     .unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialMedium),

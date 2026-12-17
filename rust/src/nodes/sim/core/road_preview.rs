@@ -76,8 +76,6 @@ pub(crate) struct RoadCorridorClearance {
     /// Whether the corridor overlaps the lot of an explicitly placed building
     /// (`plotted_building_overlap`).
     pub(crate) plotted_overlap: bool,
-    /// Zoning overlay revision the parcel query read.
-    pub(crate) zoning_revision: u64,
     /// Agriculture field revision the field query read.
     pub(crate) field_revision: u64,
 }
@@ -134,7 +132,6 @@ impl RoadCorridorClearance {
             field_overlap,
             extraction_overlap,
             plotted_overlap,
-            zoning_revision: core.zoning.overlay_revision(),
             field_revision: core.agriculture.visual_revision(),
         }
     }
@@ -266,11 +263,6 @@ pub(crate) struct RoadToolQuerySnapshot {
     /// What the road-touched graded terrain reads besides the heightmap, per render patch;
     /// shared in `O(1)` (`ROAD-68-E`).
     pub(crate) terrain_inputs: RoadTerrainInputs,
-    /// A persistent copy of the zoning cell store, shared in `O(1)` and brought up to date at
-    /// each publication from the live store's write journal (open question 32): the preview
-    /// tests its pieces against its reserved cells as the commit does (open question 25).
-    pub(crate) cells:
-        crate::simulation::zoning::cells::CellStore<crate::simulation::zoning::cells::SharedMaps>,
     pub(crate) surface_generation: u64,
     /// The simulation's graded query index as of this publication, shared in `O(1)`
     /// (`ROAD-112` round HU3): the view's graded queries read it as the simulation's do, with
@@ -350,7 +342,6 @@ pub(crate) fn road_tool_snapshot_from_core(core: &SimCore) -> Option<RoadToolQue
         road_mesh_generation: core.road_mesh_lane_generation,
         road_mesh_surface_generation: core.cached_road_mesh_generation,
         terrain_inputs: core.road_terrain_inputs.current(),
-        cells: crate::simulation::zoning::cells::CellStore::copy_of(&core.zoning.cells),
         surface_generation: core.road_tool_surface_generation,
         terrain_query_index: core.terrain_query_index.clone(),
     })
@@ -425,8 +416,8 @@ pub(crate) struct RoadPreviewPieces {
     /// what the road tool's draw module shows. `Some` exactly when `chunks` is.
     pub(crate) overlay: Option<Arc<PreviewOverlay>>,
     /// The land the delta's pieces take (`ZONE-09`), by the commit's own rules against the
-    /// view's cells and the road tool's land: a plotted reservation refuses the stroke, else the
-    /// lots it removes and the buildings (by handle) it demolishes.
+    /// road tool's land: a plotted reservation refuses the stroke, else the built parcels it
+    /// removes and the buildings (by handle) it demolishes.
     pub(crate) take: RoadLandTake<u64>,
 }
 
@@ -694,10 +685,7 @@ impl RoadPreviewContext {
                 &pose.roadbed,
                 &self.view.terrain,
                 &self.view.water,
-                ViewLand {
-                    land: &self.land,
-                    cells: &self.view.cells,
-                },
+                ViewLand { land: &self.land },
             );
             let Ok(tried) = site.try_pocket_edit(request) else {
                 continue;
@@ -844,11 +832,7 @@ impl PoseStages<'_> {
         // The commit's land take on the same installed and replaced pieces.
         let before: Vec<_> = self.restore.replaced_pieces().collect();
         let installed: Vec<_> = roadbed.installed_pieces(self.restore).collect();
-        let take = ViewLand {
-            land: self.land,
-            cells: &view.cells,
-        }
-        .take(&installed, &before);
+        let take = ViewLand { land: self.land }.take(&installed, &before);
         times.roadbed_ms = take_start.elapsed().as_secs_f64() * 1000.0;
         let terrain_changes = roadbed.take_terrain_changes();
         let graded_start = Instant::now();

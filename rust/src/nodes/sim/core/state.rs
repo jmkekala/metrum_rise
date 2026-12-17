@@ -202,7 +202,7 @@ pub struct SimCore {
     pub zoning: ZoningSystem,
     /// The parcel system's state beside the zoning (`PARCEL-06` round W1, `docs/parcels.md`
     /// section 19.2): the block store, the paint and the built parcels. A road commit's job
-    /// holds its contents until the next adoption (`adopt_pending_cell_lots`); derived
+    /// holds its contents until the next adoption (`adopt_book_and_seal_take`); derived
     /// and unsaved in W1.
     pub parcels: crate::simulation::parcels::book::ParcelBook,
     /// Pollution diffusion grid.
@@ -391,8 +391,6 @@ pub struct SimCore {
     pub(crate) road_tool_surface_generation: u64,
     /// What the road tool's context last received (`ROAD-68-E`); derived, never saved.
     pub(crate) road_tool_publisher: super::RoadToolPublisher,
-    /// The road tool view an adoption published, until the simulation thread hands it over.
-    pub(crate) adopted_road_tool_view: Option<super::road_tool_context::RoadToolPublication>,
     /// The rectangles (world metres, grown by their reach) of ground changes made while a road
     /// commit's job held the parcel book, whose yards are marked when the book is adopted
     /// (round YD2, `yard_paving.rs`); a load drops them.
@@ -543,7 +541,6 @@ impl SimCore {
             road_mesh_lane_generation: None,
             road_tool_surface_generation: 1,
             road_tool_publisher: Default::default(),
-            adopted_road_tool_view: None,
             held_yard_marks: Vec::new(),
             road_terrain_inputs: Default::default(),
             frame_queries: Default::default(),
@@ -2006,29 +2003,12 @@ impl SimCore {
         self.publish_parking_sites();
         self.publish_pending_production_site_removals();
         crate::nodes::simulation_node::vegetation_api::publish_yards(self);
-        while let Some(bounds) = self.allocator.pop_pending_cell_site_dirty_bounds() {
-            self.zoning
-                .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                    min: glam::DVec2::new(f64::from(bounds.0), f64::from(bounds.1)),
-                    max: glam::DVec2::new(f64::from(bounds.2), f64::from(bounds.3)),
-                });
-        }
     }
 
     /// Keeps saved production polygons aligned with allocator swap removals before further use.
     pub(crate) fn publish_pending_production_site_removals(&mut self) {
         for (removed, last) in self.allocator.pending_production_site_removals.drain(..) {
-            // The allocator has already dropped clearance. Release cached cells over the
-            // entire removed field before its saved polygon is removed or swap-remapped.
-            if let Some(site) = self.agriculture.site_for_building(removed) {
-                self.zoning.mark_cell_lots_dirty(
-                    crate::simulation::zoning::cells::CellBounds::from_points(
-                        site.polygon_world
-                            .iter()
-                            .map(|p| glam::DVec2::new(f64::from(p.x), f64::from(p.y))),
-                    ),
-                );
-            }
+            // The allocator has already dropped clearance.
             self.agriculture
                 .remove_building_after_swap_remove(removed, last);
             self.resource_extraction
@@ -2037,11 +2017,6 @@ impl SimCore {
     }
 
     pub(crate) fn mark_building_site_terrain_dirty_bounds(&mut self, bounds: (f32, f32, f32, f32)) {
-        self.zoning
-            .mark_cell_lots_dirty(crate::simulation::zoning::cells::CellBounds {
-                min: glam::DVec2::new(f64::from(bounds.0), f64::from(bounds.1)),
-                max: glam::DVec2::new(f64::from(bounds.2), f64::from(bounds.3)),
-            });
         self.mark_building_site_terrain_only_boxes(&[bounds], true);
     }
 

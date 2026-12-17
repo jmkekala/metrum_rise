@@ -163,7 +163,7 @@ impl SimCore {
         batch: Option<&mut HashSet<usize>>,
     ) -> bool {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.
         self.allocator
             .prepare_building_site_query_index(self.config.zone_cell_m);
@@ -195,9 +195,6 @@ impl SimCore {
             .chain(changed.iter().copied())
             .chain(applied.edges())
             .collect();
-        // The frontage moves with the split: the pair's curb frames and its neighbours'.
-        self.zoning
-            .mark_cell_lots_for_roads(&self.region_graph, affected.iter().copied());
         // The land the pocket covers, before the dependents move (its journal then holds only
         // the buildings that stay) and before the lanes rebuild (`ZONE-10`).
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
@@ -246,7 +243,7 @@ impl SimCore {
         &mut self,
         request: PocketRequest,
     ) -> Result<PocketVerdict, RoadRejection> {
-        self.adopt_pending_cell_lots();
+        self.adopt_book_and_seal_take();
         self.try_pocket_edit(request).map(|tried| tried.verdict)
     }
 
@@ -273,8 +270,6 @@ impl SimCore {
             terrain: None,
             water: None,
             trans_graph: Some(checkpoint),
-            zoning: None,
-            alignments: None,
             runtime: Some(SimulationRuntimeSnapshot::RoadDependents(dependents)),
             group: 0,
             charged: 0.0,

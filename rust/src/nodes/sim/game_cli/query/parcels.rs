@@ -69,7 +69,7 @@ pub(in super::super) fn parcels(
     area: Option<[f32; 4]>,
     all_blocks: bool,
 ) -> (Vec<Value>, Value) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let allocator = &core.allocator;
     let building = |id: u64| {
         (allocator.parcel_buildings.get(&id))

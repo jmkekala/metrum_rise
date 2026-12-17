@@ -175,7 +175,7 @@ fn starting_a_town(e: &mut Entries) -> SimCore {
     });
     e.run("parcel paint", || {
         // the publication brings the book up to the roads
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.finalize_network_render_products();
         for (x, zone_type) in CROSS_STREETS_X_M.into_iter().zip([
             ZoneType::Residential,

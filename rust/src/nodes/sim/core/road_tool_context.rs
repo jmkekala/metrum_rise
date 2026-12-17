@@ -95,7 +95,7 @@ impl SimCore {
     /// routing rebuild ([`RoadToolPublisher::offer_graph`]) and copies the live graph otherwise.
     /// Terrain and water are copied only when their keys changed (as the published surface keys
     /// them, `ROAD-115`, `ROAD-114`), shared with that surface's copies. Cost:
-    /// `O(rebuilt owners' records + journaled cell entries * log entries)` plus those copies.
+    /// `O(rebuilt owners' records)` plus those copies.
     pub(crate) fn publish_road_tool_view(&mut self) -> Option<RoadToolPublication> {
         self.publish_road_tool_view_with(false)
     }
@@ -179,8 +179,7 @@ impl SimCore {
                     };
                     let region_graph = match offered {
                         Some(graph) => graph,
-                        // The commit's copy, on the pool beside the cell follow (`ROAD-68-G`
-                        // part 7).
+                        // The commit's copy, on the pool (`ROAD-68-G` part 7).
                         None if copy_graph => Arc::new(graph.clone_on_pool()),
                         None => Arc::clone(&previous.view.region_graph),
                     };
@@ -194,23 +193,13 @@ impl SimCore {
                     };
                     (replica, region_graph, Arc::new(roadbed.snapshot()), terrain, water)
                 };
-                // The view's cell copy follows the live store's journal.
-                let mut cells = previous.view.cells.clone();
-                let live_cells = &mut self.zoning.cells;
-                let mut follow = || cells.follow(live_cells);
-                // A copy of city-sized state takes longer than the follow, which then runs
-                // beside it on the shared pool and costs the publication nothing (`ROAD-68-E`
-                // round 7). Neither side waits for a pure job. Without a copy both are short and
-                // run here, as entering the pool from outside it would cost more.
-                let ((replica, region_graph, roadbed, terrain, water), ()) =
-                    if copy_graph || terrain_changed || water_changed {
-                        crate::thread_pools::install(|| rayon::join(shared, follow))
-                    } else {
-                        (shared(), follow())
-                    };
-                // Debug tests check that the copy is exact at every publication.
-                #[cfg(all(test, debug_assertions))]
-                assert_eq!(cells.state_digest(), self.zoning.cells.state_digest());
+                // The graph's copy runs on the shared pool; without one entering the pool from
+                // outside it would cost more than the `Arc` shares.
+                let (replica, region_graph, roadbed, terrain, water) = if copy_graph {
+                    crate::thread_pools::install(shared)
+                } else {
+                    shared()
+                };
                 let view = RoadToolQuerySnapshot {
                     terrain,
                     region_graph,
@@ -220,7 +209,6 @@ impl SimCore {
                     road_mesh_generation: self.road_mesh_lane_generation,
                     road_mesh_surface_generation: self.cached_road_mesh_generation,
                     terrain_inputs,
-                    cells,
                     surface_generation: self.road_tool_surface_generation,
                     terrain_query_index: self.terrain_query_index.clone(),
                 };
@@ -228,9 +216,8 @@ impl SimCore {
             }
             _ => {
                 let mut view = road_tool_snapshot_from_core(self)?;
-                // The view took a whole copy of the cell store, and of the graph, which a
-                // committed edit's caller shares.
-                self.zoning.cells.clear_journal();
+                // The view took a whole copy of the graph, which a committed edit's caller
+                // shares.
                 if let Some(graph) = offered {
                     view.region_graph = graph;
                 }

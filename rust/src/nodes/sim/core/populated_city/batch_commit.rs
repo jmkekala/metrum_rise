@@ -82,9 +82,6 @@ fn settle(
     assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
     loop {
         let frame = core.step_frame(FRAME_DT_S);
-        if let Some(publication) = core.take_adopted_road_tool_view() {
-            published.publish(publication);
-        }
         if !frame.routing_held {
             break;
         }
@@ -155,9 +152,8 @@ fn batch(core: &mut SimCore) -> serde_json::Value {
         "core_parts": times.core_parts, "tail_parts": times.tail_parts})
 }
 
-// The network products the strokes leave: live edges' ends and geometry, the roadbed's pieces,
-// the cells and the parcels.
-fn network_products(core: &SimCore, edges_before: usize, nodes_before: u32) -> [u64; 4] {
+// The network products the strokes leave: live edges' ends and geometry, the roadbed's pieces.
+fn network_products(core: &SimCore, edges_before: usize, nodes_before: u32) -> [u64; 2] {
     let edges: Vec<_> = core
         .region_graph
         .edges()
@@ -182,8 +178,6 @@ fn network_products(core: &SimCore, edges_before: usize, nodes_before: u32) -> [
     [
         debug_hash(&edges),
         debug_hash(&(spans, nodes)),
-        core.zoning.cells.state_digest(),
-        debug_hash(core.zoning.parcels()),
     ]
 }
 

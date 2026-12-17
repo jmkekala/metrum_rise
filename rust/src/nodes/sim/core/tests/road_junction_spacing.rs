@@ -437,9 +437,9 @@ fn a_dissolved_joint_is_a_hole_live_and_loaded() {
         // the loaded book's curbs are the running game's (`PARCEL-12` round p12-P1-5: the
         // block store's state where the cells' road grid alignments stood)
         for game in [&mut core, &mut loaded] {
-            game.adopt_pending_cell_lots();
+            game.adopt_book_and_seal_take();
             game.finalize_network_render_products();
-            game.adopt_pending_cell_lots();
+            game.adopt_book_and_seal_take();
         }
         assert_eq!(
             loaded.parcels.store().state(),

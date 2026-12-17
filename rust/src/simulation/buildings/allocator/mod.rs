@@ -53,7 +53,7 @@ pub(crate) use placement::ScanCounts;
 #[cfg(test)]
 pub(crate) use placement::{DOORS_ROW, ROW_2, ROWS, check_row, row_entries};
 pub(crate) use lifecycle::{
-    BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow, VacatedLot,
+    BuildingRemovalKind, BuildingRemovalRequest, DissolveRow, FrontageRow,
 };
 pub(crate) use placement::BuildingSiteEnvironment;
 pub(crate) use placement::FitNumbers;
@@ -263,10 +263,6 @@ pub struct Building {
     pub edge_idx: usize,
     /// Road side: `1` = left, `-1` = right.
     pub side: i8,
-    /// A corner asset's side street (`ZONE-15`): the road its lot records on the asset's
-    /// `corner_side`, copied at placement and on lot reattachment; `None` for every other
-    /// building. Removing it removes the building, as removing [`Self::edge_idx`] does. Saved.
-    pub side_road: Option<crate::simulation::zoning::SideRoad>,
     /// The one byte a building standing on a generated plot keeps of its layout (`PARCEL-13`
     /// rounds P13c, P13e2 and P13s, `docs/parcels.md` sections 21.12, 21.16 and 21.18): a
     /// house's plot form (its drive side, walk's form and front gap), 0 for a shop. Set at
@@ -764,9 +760,6 @@ pub struct BuildingAllocator {
     /// site publication (round YD3, [`Self::note_land_for_yards`]): the yards whose land shares
     /// a line with one resolve at that publication, as the core marks them.
     pub(crate) yard_land_marks: Vec<[f64; 4]>,
-    /// Separate explicit-site exclusion edits; ordinary parcel buildings do not block cells.
-    /// Keeping envelopes separate avoids treating untouched land between sites as edited.
-    pub(crate) cell_site_dirty_bounds: Vec<(f32, f32, f32, f32)>,
     // Geometry-only feasibility, independent of demand and dropped on allocator snapshots.
     site_feasibility: placement::SiteFeasibilityCache,
     // Admission's border arrival sweeps, kept per routing revision; derived, never saved.
@@ -846,24 +839,9 @@ impl LevelChangeLog {
 }
 
 impl Building {
-    /// The road `(edge, side)` an anchor on `street` reaches (`ZONE-15`): the front road, or a
-    /// corner building's recorded side street; `None` for a side street it does not record. O(1).
-    pub(crate) fn street_road(&self, street: crate::assets::AnchorStreet) -> Option<(usize, i8)> {
-        match street {
-            crate::assets::AnchorStreet::Front => Some((self.edge_idx, self.side)),
-            crate::assets::AnchorStreet::Side => {
-                self.side_road.map(|road| (road.edge_idx(), road.side()))
-            }
-        }
-    }
-
-    /// Whether this building fronts one of `edges`, by its front road or, for a corner
-    /// building, its side street (`ZONE-15`). O(1).
+    /// Whether this building fronts one of `edges` by its front road. O(1).
     pub(crate) fn fronts_any(&self, edges: &std::collections::HashSet<usize>) -> bool {
         edges.contains(&self.edge_idx)
-            || self
-                .side_road
-                .is_some_and(|road| edges.contains(&road.edge_idx()))
     }
 
     /// Stable key selecting this instance's authored colour scheme.
@@ -1248,7 +1226,6 @@ impl BuildingAllocator {
             yard_pending: Vec::new(),
             yards_all_pending: false,
             yard_land_marks: Vec::new(),
-            cell_site_dirty_bounds: Vec::new(),
             site_feasibility: Default::default(),
             border_arrival: Default::default(),
             index_scratch: Default::default(),
@@ -1528,7 +1505,6 @@ impl BuildingAllocator {
         self.yard_pending.clear();
         self.yards_all_pending = false;
         self.yard_land_marks.clear();
-        self.cell_site_dirty_bounds.clear();
         self.dirty = false;
         self.dirty_index = false;
         self.kept_index = Default::default();

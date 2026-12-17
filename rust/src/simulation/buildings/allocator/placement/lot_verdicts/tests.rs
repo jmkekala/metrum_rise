@@ -54,9 +54,9 @@ fn free_house_parcels(across: f32) -> Vec<LotVerdict> {
         ],
     )
     .unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     fill(&mut core, LineValue::Land(LandUse::ResidentialLow), 40.0, 30.0);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let catalog = core.demand.shared_runtime_catalog();
     let env = BuildingSiteEnvironment {
         road_surface: &core.transit_network.roadbed,

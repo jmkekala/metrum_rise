@@ -141,7 +141,7 @@ fn book_work(core: &mut SimCore, before: &BookBefore) -> (serde_json::Value, ser
     }
     let wait_ms = start.elapsed().as_secs_f64() * 1e3;
     let start = Instant::now();
-    let book = core.adopt_pending_cell_lots().parcels;
+    let book = core.adopt_book_and_seal_take();
     let adoption_ms = start.elapsed().as_secs_f64() * 1e3;
     let after = book_before(core);
     let counts = serde_json::json!({
@@ -165,7 +165,7 @@ fn book_work(core: &mut SimCore, before: &BookBefore) -> (serde_json::Value, ser
 // The neighbourhood's land on the book, for the setup row: built parcels, free parcels, painted
 // blocks and frontage lines.
 fn book_census(core: &mut SimCore) -> serde_json::Value {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let free: usize = book
         .painted_blocks()
@@ -299,7 +299,7 @@ pub(super) fn add_background(
         .compile_dirty(&core.region_graph);
     core.precompute_road_mesh_data();
     assert!(core.publish_road_tool_view().is_some());
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     split["book_s"] = lap(&mut clock).into();
     // The larger tiers' streets go, as the bulldoze tool removes them: only their ids stay used.
     for &(edge, _, _) in &streets[used..] {
@@ -308,9 +308,9 @@ pub(super) fn add_background(
             "bulldoze background edge {edge}"
         );
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     split["bulldoze_s"] = lap(&mut clock).into();
     let land = core.parcels.land_counters();
     let cuts = core.parcels.free_counters().cuts;
@@ -334,7 +334,7 @@ pub(super) fn add_background(
                 "background street at ({west}, {z}) zoned"
             );
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         zoning_s += lap(&mut clock);
         // A house at each free station, as growth's placement places one on a free parcel.
         for side in [1.0, -1.0] {
@@ -429,7 +429,7 @@ fn lap(clock: &mut Instant) -> f64 {
 // timing it would change.
 pub(super) fn audit_after_commit(core: &mut SimCore) {
     if cfg!(debug_assertions) {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.publish_deferred_parking_frontages();
         core.audit_every_parking_catchment();
     }
@@ -447,7 +447,7 @@ fn every_door_matches_a_rebuild_after_a_stroke_and_its_frame() {
     core.precompute_road_mesh_data();
     assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
     assert!(core.publish_road_tool_view().is_some());
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     house_residents(&mut core);
     let row_z = rows();
     let (x, row) = DEMOLITIONS[1];
@@ -1015,7 +1015,7 @@ fn house_residents(core: &mut SimCore) {
 fn local_products(core: &mut SimCore, samples: &serde_json::Value) -> serde_json::Value {
     let hash =
         |value: &dyn std::fmt::Debug| format!("{:016x}", crate::debug::work::debug_hash(value));
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     // West of `LOCAL_MAX_X` by a polygon's first point, in world millimetres.
     let local = |points: &[[i64; 2]]| points[0][0] < (f64::from(LOCAL_MAX_X) * 1000.0) as i64;
     let book = &core.parcels;
@@ -1526,7 +1526,7 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
         add_background(&mut core, background, &tiers);
         // the road tool's view taken, as the game's first frame takes it
         core.finalize_network_render_products();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let z = rows()[rows().len() - 1];
         let node_at = |core: &SimCore, x: f32| {
             let y = core.heightmap.sample_height_world(x, z);
@@ -1558,7 +1558,7 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
             core.last_road_rejection
         );
         core.finalize_network_render_products();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let after = core.allocator.work_for_test;
         let work: Vec<u64> = (0..4).map(|i| after[i] - before[i]).collect();
         let closure =

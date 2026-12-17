@@ -1841,9 +1841,9 @@ fn assert_orthogonal_block(
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
     let u = glam::DVec2::new(angle.cos(), angle.sin());
     let v = u.perp();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mm = |p: glam::DVec2| [(p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64];
     let (key, block) = (core.parcels.block_at(mm(glam::DVec2::ZERO)))
         .map(|(key, block)| (key, block.clone()))

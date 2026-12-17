@@ -19,16 +19,12 @@ pub use constants::{
     MAX_PARCEL_GAP_M, MIN_PARCEL_DEPTH_M, MIN_PARCEL_FRONTAGE_M, MIN_PARCEL_GAP_M,
 };
 pub use parcels::{
-    CornerRoads, ParcelGeometry, ParcelId, ParcelPlacementError, ParcelStore, SharedParcelStore,
-    SideRoad, ZoningParcel,
+    ParcelGeometry, ParcelId, ParcelPlacementError, ParcelStore, SharedParcelStore,
+    ZoningParcel,
 };
 pub use profiles::{
     ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,
 };
 pub use system::ZoningSystem;
-pub(crate) use system::{
-    CellLotRemovalUndo, RoadContact, ZoningParcelRemovalUndo, footprint_newly_covers,
-    respace_legacy_followed_attachments, road_piece_newly_covers, road_piece_newly_meets,
-};
+pub(crate) use system::respace_legacy_followed_attachments;
 pub use zone_type::ZoneType;
-pub(crate) use cells::RoadAlignmentRecords;

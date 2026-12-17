@@ -347,7 +347,7 @@ impl BuildingAllocator {
                 for candidate in &candidates.candidates {
                     let asset = &candidate.qualified_id;
                     let need = (self.registry.get(asset))
-                        .filter(|_| candidate.params.corner_side.is_none())
+                        .filter(|_| !candidate.params.retired_corner_side)
                         .and_then(|e| parcel_slot::parcel_need(e, land_use));
                     let Some(placed) = need else {
                         continue;
@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn a_refused_candidate_carries_its_step_and_its_numbers() {
         let mut core = painted_town();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         (core.transit_network.roadbed).compile_dirty(&core.region_graph);
         let catalog = core.demand.shared_runtime_catalog();
         let env = BuildingSiteEnvironment {

@@ -29,7 +29,6 @@ use crate::simulation::network::lanes::{Lane, LaneType};
 use crate::simulation::network::render::NetworkMeshData;
 use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, SurfaceChunkKey};
 use crate::simulation::vegetation::edits::{CellEdit, VegetationCell};
-use crate::simulation::zoning::ZoningParcelRemovalUndo;
 use godot::prelude::{Vector2, Vector3};
 
 const AGENT_SURFACE_CLEARANCE_M: f32 = 0.02;
@@ -556,14 +555,6 @@ pub(crate) enum SimulationRuntimeSnapshot {
     /// The buildings and occupancy a turn pocket edit moved between its pair of edges
     /// (`ROAD-95`), restored after its graph checkpoint.
     RoadDependents(crate::simulation::network::pockets::PocketDependentsUndo),
-    /// The parcels a "Roads follow" move re-expressed on its roads' new profiles, with the
-    /// geometry each had (`SAVE-13`), restored after its graph checkpoint with their buildings.
-    ParcelGeometries(
-        Vec<(
-            crate::simulation::zoning::ParcelId,
-            crate::simulation::zoning::ParcelGeometry,
-        )>,
-    ),
     /// The old support heights of the buildings a "Roads follow" stroke re-seated
     /// (`TERRAIN-75`), by stable handle, restored between the stroke's terrain and its roads.
     BuildingSupports(Vec<(crate::nodes::sim::editing::BuildingHandle, f32)>),
@@ -649,8 +640,6 @@ impl VegetationEditUndo {
 
 /// Bounded inverse journal for one building deletion.
 pub(crate) struct BuildingRemovalUndo {
-    /// Cell-derived parcel released by this deletion, including paint-independent grace claims.
-    pub(crate) cell_lot: Option<crate::simulation::zoning::CellLotRemovalUndo>,
     /// Freight refunds and final utility payments posted by deletion, reversed on undo.
     pub(crate) treasury_refund: f64,
     /// Fiscal day of the journal; closed utility bills cannot be reopened by later undo.
@@ -697,12 +686,6 @@ pub(crate) struct SimulationSnapshot {
     pub(crate) roadbed: Option<crate::simulation::network::roadbed::RoadbedRestore>,
     /// The graded tiles the edit replaced; undo adopts those still current (`TERRAIN-07-E`).
     pub(crate) graded: Option<super::GradedUndo>,
-    /// Parcels removed by one road bulldoze.
-    pub(crate) zoning: Option<ZoningParcelRemovalUndo>,
-    /// The roads' curb frames as they stood before a road edit (`ROAD-118` round JS5c): undo puts
-    /// the restored roads' records back before refreshing them, so a road an edit grew and
-    /// rephased reads its old frames again. A persistent map: one `O(1)` shared clone.
-    pub(crate) alignments: Option<crate::simulation::zoning::RoadAlignmentRecords>,
     /// Building/economy runtime state.
     pub(crate) runtime: Option<SimulationRuntimeSnapshot>,
     /// The undo group (`ROAD-112` round F): one undo restores every record of the newest group,

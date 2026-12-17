@@ -684,10 +684,10 @@ fn parking_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
         .map(|&h| {
             let graph = &core.region_graph;
             let lot = lot_proof(&core.allocator, h, graph, &core.transit_network.roadbed);
-            let blockers = kerb_blockers(&core.allocator, h, graph, &lot.bays, &lot.side_street);
+            let blockers = kerb_blockers(&core.allocator, h, graph, &lot.bays);
             let handle = core.allocator.building_handles.handle(h).to_bits();
             format!(
-                "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {blockers:?} {:?}",
+                "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {blockers:?} {:?}",
                 lot.bays,
                 lot.issues,
                 lot.docks,
@@ -695,7 +695,6 @@ fn parking_products(core: &SimCore, houses: &[usize]) -> Vec<String> {
                 lot.dock_ways,
                 lot.tail_in,
                 lot.car_ways,
-                lot.side_street,
                 core.parking.candidate_products(handle),
             )
         })

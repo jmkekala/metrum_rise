@@ -53,9 +53,9 @@ fn pieces(core: &SimCore, arm: usize, end: EdgeEnd) -> (usize, usize) {
 // `docs/parcels.md`), after the road tool's publication (the game's per-frame one) and an
 // adoption.
 fn book_land(core: &mut SimCore) -> String {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.parcels.store().state()
 }
 

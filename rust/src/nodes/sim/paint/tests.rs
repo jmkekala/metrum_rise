@@ -37,7 +37,7 @@ fn town() -> SimCore {
     }
     core.benchmark_mode = false;
     // the last commit's job: adopted outside the pools, as the frame adopts it
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -58,7 +58,7 @@ fn verdict_town(across: f32) -> SimCore {
     let mut core: SimCore = blank_world(|core| plane(core, Vector2::new(0.0, across)));
     core.replace_asset_registry(town_entries_with_kiosk().unwrap_or_else(|e| panic!("{e}")));
     add_street(&mut core, &[Vector2::new(-80.0, 0.0), Vector2::new(80.0, 0.0)]).unwrap();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     crate::simulation::parcels::book::tests::fill(
         &mut core,
         LineValue::Land(LandUse::ResidentialLow),
@@ -75,7 +75,7 @@ fn verdict_town(across: f32) -> SimCore {
         40.0,
         -30.0,
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 
@@ -101,7 +101,7 @@ fn sidewalk_town(sides: crate::simulation::network::graph::SidewalkSides) -> Sim
     let parking = Default::default();
     assert!(core.set_edge_cross_section_internal(edge as i32, 1, 1, None, parking, attributes));
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core
 }
 

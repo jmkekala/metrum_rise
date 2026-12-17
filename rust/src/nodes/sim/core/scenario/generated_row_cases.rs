@@ -56,7 +56,7 @@ fn run(observed: u32, after: u32) -> Run {
         12,
         |_| {},
         |core, _| {
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         },
     );
     let grown: Vec<String> = (rows(&town.core).into_iter())
@@ -79,7 +79,7 @@ fn run(observed: u32, after: u32) -> Run {
         let now = hour_of(core);
         if now != hour {
             (hour, passed) = (now, passed + 1);
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
             hashes.push(hour_hash(core));
             // bar P13r2-1 at every hour: a generated site exactly where a recipe serves
             let [.., on_plots] = generated(core);
@@ -317,7 +317,7 @@ fn row_and_house_unchecked(core: &mut SimCore, row_first: bool) -> [u64; 2] {
             core.demand.runtime_tuning(),
         );
         let handle = core.allocator.building_handles.handle(index).to_bits();
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         core.publish_pending_building_site_changes();
         core.rebuild_building_entrances_internal();
         handle

@@ -153,7 +153,7 @@ fn the_plain_case_answers_the_grid_citys_parcels() {
             fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
         }
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let book = &core.parcels;
     let store = book.store();
     let (mut total, mut inside, mut plain) = (0usize, 0usize, 0usize);

@@ -33,7 +33,7 @@ const THROUGH: [(f32, f32); 2] = [(-100.0, -150.0), (-100.0, -50.0)];
 
 fn run_days(core: &mut SimCore, days: u64) {
     core.run_slots_through_for_test(core.time.absolute_slot() + days * SLOTS_PER_DAY);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 fn handle_bits(core: &SimCore, index: usize) -> u64 {
@@ -60,7 +60,7 @@ fn parcel_town(houses: u64) -> (SimCore, Vec<u64>) {
         };
         built.push(id);
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     run_days(&mut core, 2);
     // a family of two in every house, so a taken house has residents to give back
     let homes: Vec<usize> = built
@@ -122,7 +122,7 @@ fn zoned_land_hash(core: &SimCore) -> u64 {
 // The book's built parcels as bar R1-2 compares them: ids, polygons, rectangles, generations,
 // the release counts, the counter, and supply's owner slots of free land by key.
 fn book_hash(core: &mut SimCore) -> String {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let built = core.parcels.built();
     let records: Vec<_> = (built.iter())
         .map(|(id, record)| (id, record.clone(), built.site(id).copied()))
@@ -144,7 +144,7 @@ fn book_hash(core: &mut SimCore) -> String {
 // index, the entrances, the sites, the book's built parcels, taken land and free parcels), the
 // yards laid, the book's hash and the raster's hash.
 fn city(core: &mut SimCore) -> Vec<String> {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let base = format!("{:?}", left_behind(core));
     let edits = &core.vegetation_edits;
     let yards: Vec<(u64, u32)> = (edits.yard_hedges().chain(edits.yard_planting()))
@@ -200,7 +200,7 @@ fn request(surface_generation: u64, points: &[Vector3]) -> RoadPreviewRequest {
 
 // The road tool's context as the simulation publishes it: the view and the land it takes.
 fn tool_context(core: &mut SimCore) -> RoadPreviewContext {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.precompute_road_mesh_data();
     core.refresh_road_terrain_inputs();
     core.allocator
@@ -238,9 +238,9 @@ fn commit(core: &mut SimCore, points: &[Vector3]) -> String {
         std::time::Instant::now(),
         Default::default(),
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     outcome.rejection_reason
 }
 
@@ -248,7 +248,7 @@ fn commit(core: &mut SimCore, points: &[Vector3]) -> String {
 fn undo(core: &mut SimCore) -> bool {
     let undone = core.undo_action_internal();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     undone
 }
 
@@ -408,7 +408,7 @@ fn widen(core: &mut SimCore, edge: usize, lanes: u8) -> bool {
         attributes,
     );
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     applied
 }
 
@@ -490,7 +490,7 @@ fn a_widening_takes_the_built_parcels_it_covers_and_its_undo_gives_them_back() {
 // both ends of its road from the town's far corner.
 fn assert_attached(core: &mut SimCore, when: &str) {
     use crate::simulation::network::types::TransitFlags;
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let again = core.allocator.rederive_parcel_attachments(
         &core.parcels,
         &core.region_graph,
@@ -613,7 +613,7 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
         "the side street bulldozed"
     );
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(
         parcel_buildings(&core),
         built.iter().copied().collect(),
@@ -639,7 +639,7 @@ fn buildings_on_parcels_follow_their_road_through_split_merge_and_reversal() {
         "the south street bulldozed"
     );
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let kept = parcel_buildings(&core).len();
     assert_attached(&mut core, "after the street's removal");
     let reversed = stroke(&core, &[(-50.0, -150.0), (-150.0, -150.0)]);
@@ -691,7 +691,7 @@ fn paint_under_a_road_stays_and_counts_again_when_the_road_goes() {
     );
     assert!(core.bulldoze_road_edge_for_test(road), "the road removed");
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     assert_eq!(raster_hash(&core), paint, "the removal wrote no line");
     crate::simulation::parcels::book::tests::check(&mut core, "the road removed");
     check_cuts(&core.parcels);
@@ -727,7 +727,7 @@ fn a_strokes_take_reads_the_built_parcels_near_its_pieces() {
                 placed += 1;
             }
         }
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         let points = stroke(&core, &THROUGH);
         let mut context = tool_context(&mut core);
         let plan = RoadEditPlan::compile_from(
@@ -817,7 +817,7 @@ fn the_no_build_flag_takes_no_land_and_its_road_sides_buildings_go_as_a_lots() {
         .collect();
     core.set_no_building_spawn_internal(south as i32, true);
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let standing = parcel_buildings(&core);
     let gone: BTreeSet<u64> = built
         .iter()

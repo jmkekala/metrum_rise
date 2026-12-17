@@ -94,6 +94,26 @@ fn preview_with(
     })
 }
 
+// `PARCEL-12` round Z2b2: a hover preview takes the land the simulation last published, which
+// follows the book's built parcels (`ParcelBook::built_revision`): a parcel built under a stroke
+// after its first preview is taken by the next preview of the same stroke, with no road edit
+// between them.
+#[test]
+fn a_preview_takes_a_built_parcel_published_after_it() {
+    let mut core = committed(&[THROUGH], &[0], false);
+    let points = stroke(&core, [Vector2::new(-40.0, 30.0), Vector2::new(40.0, 30.0)]);
+    let mut context = context(&mut core);
+    context.land = core.current_road_tool_land();
+    let first = preview(&mut context, &points).pieces.expect("the stroke compiles").take;
+    assert!(first.built.is_empty(), "no built parcel yet");
+    let sequence = context.land.sequence();
+    let parcel = super::road_in_place::add_built_square(&mut core, (-2.0, 2.0), 28.0, 4.0);
+    context.land = core.current_road_tool_land();
+    assert!(context.land.sequence() > sequence, "the land is published again");
+    let second = preview(&mut context, &points).pieces.expect("the stroke compiles").take;
+    assert_eq!(second.built, [parcel], "the next preview takes it");
+}
+
 pub(super) fn commit(
     core: &mut SimCore,
     points: &[Vector3],

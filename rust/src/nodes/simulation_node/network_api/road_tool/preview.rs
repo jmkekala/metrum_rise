@@ -449,7 +449,6 @@ impl SimulationNode {
             origin,
             graded_epoch,
             road_mesh_generation,
-            demolish_lots,
             (demolish_parcels, demolish_parcel_lines),
         ) = {
             let mut context = self
@@ -490,11 +489,6 @@ impl SimulationNode {
                         .flat_map(|tile| [tile.x, tile.z]),
                 );
             }
-            let demolish_lots = preview
-                .pieces
-                .as_ref()
-                .map(|pieces| Self::demolish_lot_outlines(&context, &pieces.take))
-                .unwrap_or_default();
             // The built parcels it takes, as polygons (`PARCEL-10`, `docs/parcels.md` 18.5).
             let demolish_parcels = (preview.pieces.as_ref())
                 .map(|pieces| view_parcel_highlight(&context, &pieces.take))
@@ -507,7 +501,6 @@ impl SimulationNode {
                 (origin_x, origin_z),
                 context.graded.epoch(),
                 context.view.road_mesh_surface_generation,
-                demolish_lots,
                 demolish_parcels,
             )
         };
@@ -600,25 +593,13 @@ impl SimulationNode {
         );
         dict.set("has_pieces", preview.pieces.is_some());
         dict.set("changed_chunks", chunks);
-        // What the stroke takes (`ZONE-09`): the buildings it demolishes and the outlines of
-        // the lots it removes, four corners each.
+        // What the stroke takes (`ZONE-09`): the buildings it demolishes.
         dict.set("demolish_count", demolish_count);
-        dict.set("demolish_lots", demolish_lots);
         // The built parcels the stroke takes (`PARCEL-10`): a triangle list of their fill and
         // their outlines as line pairs, for `highlight_mesh.gd` `triangles`.
         dict.set("demolish_parcels", demolish_parcels);
         dict.set("demolish_parcel_lines", demolish_parcel_lines);
         dict
-    }
-
-    // The outlines of the lots a preview's take removes, on the view's graded ground
-    // ([`lot_outlines`]). A lot the land does not hold (published a frame apart from the cells)
-    // has none.
-    fn demolish_lot_outlines(
-        context: &crate::nodes::sim::core::RoadPreviewContext,
-        take: &crate::nodes::sim::core::RoadLandTake<u64>,
-    ) -> PackedVector3Array {
-        view_lot_outlines(context, take)
     }
 
     /// One frame of the road preview's graded terrain without a new pose (`TERRAIN-14`,
@@ -884,10 +865,6 @@ impl SimulationNode {
             dict.set("is_valid", false);
             dict.set("invalid_reason", reason);
         }
-        dict.set(
-            "zoning_revision",
-            i64::try_from(clearance.zoning_revision).unwrap_or(i64::MAX),
-        );
         dict.set("field_revision", clearance.field_revision as i64);
         if let Some(first) = clearance.first_overlapping_parcel {
             dict.set(
@@ -1127,45 +1104,6 @@ impl SimulationNode {
     }
 }
 
-// The outlines of the lots a take removes (`ZONE-09`, `ZONE-10`), one packer for every verdict
-// that shows them: four corners per lot, front-left, front-right, rear-right, rear-left, on
-// `surface`'s graded ground a little above it, as the bulldoze highlight lies. `corners` finds
-// a lot by its id and a point inside it; a lot it does not find has none. O(lots * ground
-// queries).
-fn lot_outlines<B>(
-    surface: &crate::simulation::terrain::graded::GradedSurface<'_>,
-    scratch: &mut crate::simulation::terrain::graded::QueryScratch,
-    take: &crate::nodes::sim::core::RoadLandTake<B>,
-    corners: impl Fn(u64, glam::DVec2) -> Option<[Vector2; 4]>,
-) -> PackedVector3Array {
-    let mut outlines = PackedVector3Array::new();
-    for (&lot, &at) in take.lots.iter().zip(&take.lot_points) {
-        let Some(corners) = corners(lot, at) else {
-            continue;
-        };
-        for corner in corners {
-            let ground = surface.ground_height_at(f64::from(corner.x), f64::from(corner.y), scratch);
-            outlines.push(Vector3::new(
-                corner.x,
-                ground as f32 + crate::nodes::sim::editing::BULLDOZE_HIGHLIGHT_Y_OFFSET_M,
-                corner.y,
-            ));
-        }
-    }
-    outlines
-}
-
-/// [`lot_outlines`] on the road tool's context: the view's graded ground and the published land's
-/// parcels. No core lock.
-pub(crate) fn view_lot_outlines<B>(
-    context: &crate::nodes::sim::core::RoadPreviewContext,
-    take: &crate::nodes::sim::core::RoadLandTake<B>,
-) -> PackedVector3Array {
-    context.view.with_graded_surface(|surface, scratch| {
-        lot_outlines(surface, scratch, take, |lot, at| context.land.lot_corners(lot, at))
-    })
-}
-
 /// The highlight of a built parcel (`PARCEL-10`, `docs/parcels.md` section 18.5): its polygon
 /// (world millimetres, counter-clockwise, concave or not) triangulated in Rust by the roadbed's
 /// constrained triangulation of rings, each vertex at `height`, as a triangle list, and its
@@ -1201,7 +1139,7 @@ pub(crate) fn parcel_highlight(
 }
 
 /// [`parcel_highlight`] of every built parcel a take removes, on the road tool's context: the
-/// view's graded ground a little above it, as the lots' outlines lie, and the published land's
+/// view's graded ground a little above it, as the bulldoze highlight lies, and the published land's
 /// built parcels. A built parcel the land does not hold (published a frame apart) has none.
 /// O(parcels * (v log v + ground queries)).
 pub(crate) fn view_parcel_highlight<B>(
@@ -1259,18 +1197,6 @@ fn parcels_highlight<B>(
         PackedVector3Array::from(fill.as_slice()),
         PackedVector3Array::from(lines.as_slice()),
     )
-}
-
-/// [`lot_outlines`] on the live core, before the take: its graded ground and its parcels.
-pub(crate) fn core_lot_outlines(
-    core: &SimCore,
-    take: &crate::nodes::sim::core::RoadLandTake,
-) -> PackedVector3Array {
-    core.with_graded_surface(|surface, scratch| {
-        lot_outlines(surface, scratch, take, |lot, _| {
-            Some(core.zoning.parcel_by_raw_id(lot)?.corners())
-        })
-    })
 }
 
 impl SimulationNode {

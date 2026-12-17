@@ -155,9 +155,9 @@ fn push_lines(out: &mut Curbs, key: u64, lines: ValuedLines) {
 fn assert_curbs(core: &mut SimCore, step: &str) -> usize {
     // a road commit's job is finished by its owner before the publication (which adopts on the
     // pool); a road undo tells the book only at the publication
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let mut drawn = 0;
     for chunk in CHUNKS {
         let (have, want) = (cached(core, chunk), from_nothing(core, chunk));
@@ -186,7 +186,7 @@ fn gesture(
     let last = points[points.len() - 1];
     let committed = drag.commit(core, mm(last.0, last.1));
     if committed.written > 0 && !committed.click {
-        core.adopt_pending_cell_lots();
+        core.adopt_book_and_seal_take();
         for chunk in &preview.chunks {
             assert_eq!(
                 curbs_of(&chunk.parcels),
@@ -387,7 +387,7 @@ fn the_hover_is_the_press() {
         LineValue::KeepEmpty,
         &[(EAST_X, -110.0), (EAST_X, -100.0)],
     );
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let (mut runs, mut blocks, mut none) = (0, 0, 0);
     for i in 0..15 {
         for j in 0..15 {

@@ -59,9 +59,9 @@ type State = (
 
 fn state(core: &mut SimCore) -> State {
     // a commit's job adopted outside the pools first, as the frame adopts it
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let _ = core.finalize_network_render_products();
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let free = (core.parcels.painted_blocks())
         .map(|(k, e)| (k, e.clone()))
         .collect();
@@ -75,7 +75,7 @@ fn state(core: &mut SimCore) -> State {
 // The parcel of the zoned block holding `(x, z)` in the middle of its free parcels: a point
 // inside it, in metres (the vertex mean; the grid's parcels are convex).
 fn middle_parcel(core: &mut SimCore, x: f32, z: f32) -> (f64, f64) {
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let entry = core.parcels.free_block(block_at(core, x, z)).unwrap();
     let parcels = entry.free_parcels();
     let polygon = &parcels[parcels.len() / 2].polygon;
@@ -300,7 +300,7 @@ fn every_gesture_undoes_and_redoes_among_road_edits_and_buildings() {
             }
             // a building's parcel on the third round's zoned block: its first zoned free parcel
             2 => {
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 let key = block_at(&core, -100.0, 100.0);
                 let book = &mut core.parcels;
                 let entry = book.free_block(key).unwrap();

@@ -71,7 +71,7 @@ const GRACE_RUN_DAYS: u64 = 5;
 
 fn run_days(core: &mut SimCore, days: u64) {
     core.run_slots_through_for_test(core.time.absolute_slot() + days * SLOTS_PER_DAY);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
 }
 
 // What a removed building could leave behind beyond round G1b's comparison: the yards laid
@@ -125,7 +125,7 @@ fn town(build: bool) -> (SimCore, Option<u64>) {
         let parcel = place_at(&mut core, HOUSE, (-100.0, -100.0), 0).expect("a parcel house");
         handles = Some(core.allocator.building_handles.handle(parcel).to_bits());
     }
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     run_days(&mut core, SETTLE_DAYS);
     (core, handles)
 }
@@ -177,7 +177,7 @@ fn reload_with(
     result.map(|_| {
         // the loaded game runs at the saved game's speed, as round S1's comparisons set it
         loaded.time.speed_multiplier = core.time.speed_multiplier;
-        loaded.adopt_pending_cell_lots();
+        loaded.adopt_book_and_seal_take();
         loaded
     })
 }
@@ -196,7 +196,7 @@ fn apply(
                 let index = index_of(&core, bits).unwrap();
                 assert!(core.bulldoze_building(index));
             }
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         }
         Cause::Clearance => {
             if let Some(bits) = handles {
@@ -213,7 +213,7 @@ fn apply(
                 core.queue_hour_clearances(&plan, slot);
                 core.serve_building_removal_queue(usize::MAX, &mut ());
             }
-            core.adopt_pending_cell_lots();
+            core.adopt_book_and_seal_take();
         }
         Cause::Expired => {
             // the parcel house's frontage zoned residential medium by a line step (round F2: one
@@ -369,7 +369,7 @@ fn living_town() -> (Vec<u64>, String) {
             24,
             |_| {},
             |core, hour| {
-                core.adopt_pending_cell_lots();
+                core.adopt_book_and_seal_take();
                 if hour % 6 == 0 {
                     check(core, &format!("day {day} hour {hour}"));
                     check_cuts(&core.parcels);
@@ -518,7 +518,7 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
     // authored sites (round P13r2: residential medium, the row houses' block, has the row-house
     // recipe)
     fill(&mut core, LineValue::Land(LandUse::ResidentialHigh), 0.0, 100.0);
-    core.adopt_pending_cell_lots();
+    core.adopt_book_and_seal_take();
     let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, 100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
     // the tool's point names the parcel it lies in: each parcel's vertex mean (they are convex)
@@ -536,7 +536,7 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
             let outcome = match place_on_free_parcel(&mut core, &asset, key) {
                 Ok(index) => {
                     assert!(core.bulldoze_building(index));
-                    core.adopt_pending_cell_lots();
+                    core.adopt_book_and_seal_take();
                     "built".to_owned()
                 }
                 Err(reason) => reason,
