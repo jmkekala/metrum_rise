@@ -272,7 +272,6 @@ impl TransitNetwork {
     /// Clears the entire network and the building allocations.
     pub fn clear(
         &mut self,
-        _zoning: &mut crate::simulation::zoning::ZoningSystem,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) {
         self.cch_graph = CchGraph::new(0);
@@ -322,7 +321,7 @@ impl TransitNetwork {
         fwd_lanes: u8,
         bkw_lanes: u8,
         class: EdgeClass,
-        zoning: &mut crate::simulation::zoning::ZoningSystem,
+        zone_cell_m: f32,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) {
         let grade = topology::StrokeGrade::of_class(class);
@@ -334,7 +333,7 @@ impl TransitNetwork {
             (None, RoadParking::NONE, road_types::RoadAttributes::DEFAULT),
             class,
             grade,
-            zoning,
+            zone_cell_m,
             allocator,
         );
     }
@@ -353,7 +352,7 @@ impl TransitNetwork {
         (median, parking, attributes): (Option<RoadMedian>, RoadParking, road_types::RoadAttributes),
         class: EdgeClass,
         grade: topology::StrokeGrade,
-        zoning: &mut crate::simulation::zoning::ZoningSystem,
+        zone_cell_m: f32,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) -> Vec<usize> {
         let mut physical_points = points;
@@ -395,7 +394,7 @@ impl TransitNetwork {
                 (median, parking, attributes),
                 class,
                 grade,
-                zoning,
+                zone_cell_m,
                 allocator,
             );
         }
@@ -429,7 +428,7 @@ impl TransitNetwork {
         (median, parking, attributes): (Option<RoadMedian>, RoadParking, road_types::RoadAttributes),
         class: EdgeClass,
         grade: topology::StrokeGrade,
-        zoning: &mut crate::simulation::zoning::ZoningSystem,
+        zone_cell_m: f32,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) {
         if start == end {
@@ -467,7 +466,7 @@ impl TransitNetwork {
             edge_id,
             grade,
             &[],
-            zoning,
+            zone_cell_m,
             allocator,
         );
 

@@ -42,7 +42,7 @@ impl SimCore {
                 if self.allocator.compatibility_expired(
                     building_idx,
                     1,
-                    &self.zoning,
+                    &self.zone_profiles,
                     &self.region_graph,
                     (!self.parcels.in_job()).then_some(&self.parcels),
                 ) {
@@ -75,7 +75,7 @@ impl SimCore {
     // Derived state after a slot removed buildings, as the daily maintenance repaired it.
     pub(super) fn finish_building_removals(&mut self, observer: &mut impl EconomyObserver) {
         self.allocator.finish_phase_removals(
-            &self.zoning,
+            self.config.zone_cell_m,
             &mut self.transit_network,
             &mut self.region_graph,
         );

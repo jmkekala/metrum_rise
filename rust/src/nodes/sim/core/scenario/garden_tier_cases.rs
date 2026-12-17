@@ -421,7 +421,7 @@ fn the_far_tier_follows_a_removal_its_undo_and_a_players_tree() {
     // the player plants an old apple tree at the first free place along the town's diagonal,
     // then cuts it
     core.allocator
-        .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
+        .prepare_building_site_query_index(core.config.zone_cell_m);
     let (lo, hi) = parcels_box(&core);
     let seen = revisions(&core, &undone);
     let at = (0..400)
@@ -432,7 +432,7 @@ fn the_far_tier_follows_a_removal_its_undo_and_a_players_tree() {
     dirty(&core, &seen, &undone, &planted, "the planting");
     let seen = revisions(&core, &planted);
     core.allocator
-        .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
+        .prepare_building_site_query_index(core.config.zone_cell_m);
     let (target, _) = plant_at(&core, at).expect("the player's tree");
     assert!(remove_target(&mut core, target), "the player cuts it");
     let cut = products(&core, true);

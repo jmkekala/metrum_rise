@@ -2,6 +2,7 @@
 
 //! Opt-in economic experiments using ordinary placement, production, freight and settlement.
 
+use crate::simulation::core::config::WorldConfig;
 use super::*;
 use crate::simulation::economy::demand::PlanningSlot;
 
@@ -391,7 +392,8 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     );
     let catalog = load_runtime_economy_catalog().unwrap();
     let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &catalog,
         &[],
@@ -672,7 +674,6 @@ fn service_placement_and_undo_register_fiscal_capacity_before_the_hourly_census(
         let before = core.treasury.balance;
         assert!(core.allocator.remove_building_for_bulldoze(
             plant,
-            &mut core.zoning,
             &mut core.agents,
             &mut core.households,
             &mut core.logistics,
@@ -715,7 +716,6 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
     assert!(core.push_building_removal_undo(plant));
     assert!(core.allocator.remove_building_for_bulldoze(
         plant,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -744,7 +744,6 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
     assert!(core.push_building_removal_undo(plant));
     assert!(core.allocator.remove_building_for_bulldoze(
         plant,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -2058,7 +2057,6 @@ fn electricity_save_continuation_preserves_bills_and_removed_meters() {
             let core = &mut source.core;
             assert!(core.allocator.remove_building_for_bulldoze(
                 plant,
-                &mut core.zoning,
                 &mut core.agents,
                 &mut core.households,
                 &mut core.logistics,
@@ -2668,7 +2666,6 @@ fn the_flow_field_drain_rebuilds_a_stale_zone_index_first() {
     );
     assert!(core.allocator.remove_building_for_bulldoze(
         target,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,

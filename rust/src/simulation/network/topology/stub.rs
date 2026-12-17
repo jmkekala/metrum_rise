@@ -130,14 +130,14 @@ pub(crate) fn remove_stub_graph(
 pub(in crate::simulation::network) fn migrate_stub_dependents(
     graph: &RegionGraph,
     removal: &StubRemoval,
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     journal: &mut Option<Vec<RoadSplitDependentsUndo>>,
 ) {
     if !removal.trim {
         return;
     }
-    let cell_m = zoning.config.zone_cell_m;
+    let cell_m = zone_cell_m;
     let edge = removal.from;
     let occupancy = allocator.edge_occupancy.get(&edge).cloned();
     let mut buildings = Vec::new();

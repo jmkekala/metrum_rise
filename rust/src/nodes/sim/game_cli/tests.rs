@@ -173,7 +173,7 @@ fn a_street_scene_saves_the_same_bytes_and_answers_its_queries() {
     for row in &lots_free {
         let key = row["lot"].as_u64().unwrap();
         let land_use = core.parcels.free_parcel(key).and_then(|p| p.land_use).expect("a zoned free parcel");
-        let refusal = core.allocator.free_parcel_refusal(key, land_use, &core.zoning, &core.region_graph,
+        let refusal = core.allocator.free_parcel_refusal(key, land_use, core.config.zone_cell_m, &core.zone_profiles, &core.region_graph,
             core.demand.runtime_catalog(), env);
         assert_eq!(row["lot_verdict"], refusal.unwrap_or_else(|| "ok".into()).as_str(), "{row}");
     }
@@ -855,7 +855,8 @@ fn next_plot_save_record() {
     let hour = || {
         let solves = core.allocator.site_feasibility_solve_count();
         let found = core.allocator.collect_demand_spawn_candidates_by_use(
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &catalog,
             &[],

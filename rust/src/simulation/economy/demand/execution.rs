@@ -12,6 +12,7 @@
 //! epoch, which closes, restoring the books, before any despawn swap-removes a building. No
 //! census runs outside the census window and its publication.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::actions::DemandSpawnAction;
 use super::snapshot::{DailyDemandSnapshot, SweepInputs, connected_road_border_count};
 use super::spawn_need::{OutputAbsorptionContext, candidate_economy_profile};
@@ -28,7 +29,7 @@ use crate::simulation::economy::logistics::{
 };
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use std::sync::Arc;
 
 mod level_change;
@@ -222,7 +223,7 @@ impl DemandSystem {
         &mut self,
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
@@ -249,7 +250,7 @@ impl DemandSystem {
             return false;
         }
         self.lend_construction_epoch(
-            allocator, households, zoning, parcels, graph, network, logistics, policy, treasury,
+            allocator, households, profiles, parcels, graph, network, logistics, policy, treasury,
             now,
         );
         true
@@ -261,7 +262,7 @@ impl DemandSystem {
         &mut self,
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
@@ -321,7 +322,7 @@ impl DemandSystem {
             &mut execution.book,
             &mut execution.reservations,
             allocator,
-            zoning,
+            profiles,
             parcels,
             network,
             graph,
@@ -431,7 +432,6 @@ impl DemandSystem {
         action: &DemandSpawnAction,
         permit: SpawnPermit,
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
@@ -459,7 +459,6 @@ impl DemandSystem {
         let entrance = allocator.demand_site_entrance(
             action.parcel_id,
             &action.asset_id,
-            zoning,
             parcels,
             graph,
             &network.lane_system,
@@ -493,7 +492,7 @@ impl DemandSystem {
         queue: &[(ZoneType, &DemandSpawnAction)],
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
@@ -503,7 +502,7 @@ impl DemandSystem {
         now: u64,
     ) -> Vec<Option<ConstructionPermit>> {
         let permits = self.open_permits_for_test(
-            queue, allocator, households, zoning, parcels, graph, network, logistics, policy,
+            queue, allocator, households, profiles, parcels, graph, network, logistics, policy,
             treasury, now,
         );
         self.close_construction_epoch(households, allocator, graph);
@@ -518,7 +517,7 @@ impl DemandSystem {
         queue: &[(ZoneType, &DemandSpawnAction)],
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         network: &TransitNetwork,
@@ -538,7 +537,6 @@ impl DemandSystem {
                 allocator.demand_site_entrance(
                     action.parcel_id,
                     &action.asset_id,
-                    zoning,
                     parcels,
                     graph,
                     &network.lane_system,
@@ -554,7 +552,7 @@ impl DemandSystem {
         );
         // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
         self.lend_construction_epoch(
-            allocator, households, zoning, parcels, graph, network, logistics, policy, treasury,
+            allocator, households, profiles, parcels, graph, network, logistics, policy, treasury,
             now,
         );
         queue

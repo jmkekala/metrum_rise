@@ -50,7 +50,9 @@ use crate::simulation::terrain::{TerrainSystem, terrain_local_sample_margin_m};
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use crate::simulation::water::WaterSystem;
 use crate::simulation::world_definition::{AuthoredLakeFill, AuthoredOpenWaterFill};
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{
+    ZoneType, ZoningProfileRegistry, load_builtin_profile_registry,
+};
 use godot::prelude::{Vector2, Vector3};
 
 const MINUTES_PER_DAY_U64: u64 = 24 * 60;
@@ -198,8 +200,8 @@ pub struct SimCore {
     pub region_graph: crate::simulation::network::graph::RegionGraph,
     /// Lane system, CCH pathfinder, and road mutation helpers.
     pub transit_network: TransitNetwork,
-    /// Road-aligned parcel zoning.
-    pub zoning: ZoningSystem,
+    /// Validated built-in zoning-profile registry shared by the parcel tool, allocator, and saves.
+    pub zone_profiles: Arc<ZoningProfileRegistry>,
     /// The parcel system's state beside the zoning (`PARCEL-06` round W1, `docs/parcels.md`
     /// section 19.2): the block store, the paint and the built parcels. A road commit's job
     /// holds its contents until the next adoption (`adopt_book_and_seal_take`); derived
@@ -456,7 +458,8 @@ impl SimCore {
             watermap: WaterSystem::from_world_config(&config),
             region_graph: crate::simulation::network::graph::RegionGraph::new(),
             transit_network: TransitNetwork::new_for_world(&config),
-            zoning: ZoningSystem::new(&config),
+            zone_profiles: load_builtin_profile_registry()
+                .unwrap_or_else(|err| panic!("could not load built-in zoning profiles: {err}")),
             parcels: crate::simulation::parcels::book::ParcelBook::new(
                 crate::simulation::parcels::blocks::WorldFrame::of_world(&config),
             ),
@@ -847,7 +850,6 @@ impl SimCore {
                 self.allocator.demand_site_entrance(
                     action.parcel_id,
                     &action.asset_id,
-                    &self.zoning,
                     parcels,
                     &self.region_graph,
                     &self.transit_network.lane_system,
@@ -888,7 +890,7 @@ impl SimCore {
             && self.demand.open_construction_epoch(
                 &self.allocator,
                 &mut self.households,
-                &self.zoning,
+                &self.zone_profiles,
                 (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.region_graph,
                 &self.transit_network,
@@ -1206,7 +1208,8 @@ impl SimCore {
             plan,
             absolute_slot(day_index, minute_of_day, 0),
             &mut self.allocator,
-            &self.zoning,
+            self.config.zone_cell_m,
+            &self.zone_profiles,
             &mut self.households,
             &mut self.logistics,
             self.treasury.balance,
@@ -1306,7 +1309,6 @@ impl SimCore {
             &pending.action,
             pending.permit,
             &self.allocator,
-            &self.zoning,
             (!self.parcels.in_job()).then_some(&self.parcels),
             &self.region_graph,
             &self.transit_network,
@@ -1351,7 +1353,8 @@ impl SimCore {
             &pending.action,
             Some(pending.action.parcel_id.raw()),
             parcels,
-            &mut self.zoning,
+            self.config.zone_cell_m,
+            &self.zone_profiles,
             &self.region_graph,
             &self.transit_network.lane_system,
             &self.transit_network.roadbed,
@@ -1529,7 +1532,7 @@ impl SimCore {
             key,
             &self.allocator,
             &self.region_graph,
-            &self.zoning,
+            &self.zone_profiles,
             (!self.parcels.in_job()).then_some(&self.parcels),
             &self.fiscal_policy,
             &self.transit_network,
@@ -1549,7 +1552,7 @@ impl SimCore {
                 key,
                 &self.allocator,
                 &self.region_graph,
-                &self.zoning,
+                &self.zone_profiles,
                 (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.fiscal_policy,
                 &self.transit_network,
@@ -1564,7 +1567,7 @@ impl SimCore {
                 key,
                 &self.allocator,
                 &self.region_graph,
-                &self.zoning,
+                &self.zone_profiles,
                 (!self.parcels.in_job()).then_some(&self.parcels),
                 &self.fiscal_policy,
                 &self.transit_network,
@@ -1608,7 +1611,7 @@ impl SimCore {
             key,
             &self.allocator,
             &self.region_graph,
-            &self.zoning,
+            &self.zone_profiles,
             (!self.parcels.in_job()).then_some(&self.parcels),
             &self.fiscal_policy,
             &self.transit_network,
@@ -1703,7 +1706,8 @@ impl SimCore {
             &self.allocator,
             &self.households,
             &self.region_graph,
-            &self.zoning,
+            self.config.zone_cell_m,
+            &self.zone_profiles,
             self.treasury.balance,
             &self.fiscal_policy,
             &self.transit_network,
@@ -1754,7 +1758,8 @@ impl SimCore {
             &self.allocator,
             &mut self.households,
             &self.region_graph,
-            &self.zoning,
+            self.config.zone_cell_m,
+            &self.zone_profiles,
             self.treasury.balance,
             &self.fiscal_policy,
             &self.transit_network,
@@ -1855,7 +1860,8 @@ impl SimCore {
                 &immediate_building_plan,
                 actions_slot,
                 &mut self.allocator,
-                &self.zoning,
+                self.config.zone_cell_m,
+                &self.zone_profiles,
                 &mut self.households,
                 &mut self.logistics,
                 self.treasury.balance,

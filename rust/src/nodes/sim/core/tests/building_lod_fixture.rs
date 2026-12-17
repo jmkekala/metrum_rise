@@ -58,7 +58,7 @@ fn generate_building_lod_fixtures() {
         .lane_system
         .rebuild(&mut core.region_graph);
     core.allocator
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .unwrap();
     core.allocator.rebuild_zone_index();
     let save = |core: &SimCore, name: &str| {

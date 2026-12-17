@@ -2,6 +2,7 @@
 
 //! Economic permits around allocator-owned physical level changes.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::supply::ProjectSupply;
 use super::*;
 use crate::simulation::core::handles::Handle;
@@ -23,7 +24,7 @@ pub(crate) trait DemandLevelChangeGuard {
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
         logistics: &mut ShipmentSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         treasury: f64,
     ) -> Option<Self::Permit>;
     /// Commits a placed operation or restores the entire rejected proposal.
@@ -43,7 +44,7 @@ impl DemandLevelChangeGuard for () {
         _: &BuildingAllocator,
         _: &HouseholdSystem,
         _: &mut ShipmentSystem,
-        _: &ZoningSystem,
+        _: &ZoningProfileRegistry,
         _: f64,
     ) -> Option<()> {
         Some(())
@@ -84,7 +85,7 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
         logistics: &mut ShipmentSystem,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         _: f64,
     ) -> Option<LevelChangePermit> {
         let building = &allocator.buildings[owner];
@@ -132,7 +133,7 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
             &mut execution.book,
             &mut execution.reservations,
             allocator,
-            zoning,
+            profiles,
             self.parcels,
             self.network,
             self.graph,
@@ -242,7 +243,8 @@ impl DemandSystem {
         plan: &DemandBuildingActionPlan,
         slot: u64,
         allocator: &mut BuildingAllocator,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury: f64,
@@ -272,7 +274,8 @@ impl DemandSystem {
         };
         allocator.prove_demand_level_changes(
             plan,
-            zoning,
+            zone_cell_m,
+            profiles,
             households,
             logistics,
             treasury,
@@ -344,7 +347,8 @@ impl DemandSystem {
         &mut self,
         plan: &DemandBuildingActionPlan,
         allocator: &mut BuildingAllocator,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury: f64,
@@ -369,7 +373,7 @@ impl DemandSystem {
         self.lend_construction_epoch(
             allocator,
             households,
-            zoning,
+            profiles,
             Some(parcels),
             graph,
             network,
@@ -382,7 +386,8 @@ impl DemandSystem {
             plan,
             now,
             allocator,
-            zoning,
+            zone_cell_m,
+            profiles,
             households,
             logistics,
             treasury,
@@ -395,7 +400,7 @@ impl DemandSystem {
         );
         self.close_construction_epoch(households, allocator, graph);
 
-        let cell_m = zoning.config.zone_cell_m;
+        let cell_m = zone_cell_m;
         allocator.prepare_building_site_query_index(cell_m);
         let catalog = Arc::clone(&self.runtime_catalog);
         let entrances_clean =

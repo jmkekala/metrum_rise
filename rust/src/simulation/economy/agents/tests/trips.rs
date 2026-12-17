@@ -2,6 +2,7 @@
 
 //! Trip planning, access, and arrival lifecycle tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 
@@ -681,7 +682,7 @@ fn test_border_spawn_movement() {
     let mut graph = RegionGraph::new();
     let n1 = graph.add_node(Vector3::new(100.0, 0.0, 0.0), NodeType::Border);
     graph.add_node(Vector3::ZERO, NodeType::Junction);
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     let asset_id = register_test_asset(
         &mut allocator,
@@ -695,7 +696,7 @@ fn test_border_spawn_movement() {
         1,
         1,
         EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     network.cch_graph = CchGraph::build(&graph);
@@ -833,7 +834,7 @@ fn test_pedestrian_crosses_junction() {
     let n0 = graph.add_node(Vector3::new(-100.0, 0.0, 0.0), NodeType::Junction);
     graph.add_node(Vector3::new(0.0, 0.0, 0.0), NodeType::Junction);
     graph.add_node(Vector3::new(100.0, 0.0, 0.0), NodeType::Junction);
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     network.add_road(
         &mut graph,
@@ -841,7 +842,7 @@ fn test_pedestrian_crosses_junction() {
         1,
         1,
         EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     network.add_road(
@@ -850,7 +851,7 @@ fn test_pedestrian_crosses_junction() {
         1,
         1,
         EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     network.lane_system.rebuild(&mut graph);

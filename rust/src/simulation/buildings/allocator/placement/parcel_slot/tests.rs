@@ -70,7 +70,8 @@ pub(crate) fn place_at(
         asset,
         &plot,
         &road_block,
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &core.transit_network.roadbed,
         &core.heightmap,
@@ -834,7 +835,8 @@ fn parcel_placement_record_on_the_benchmark_city() {
             HOUSE,
             &plot,
             &road_block,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &core.transit_network.roadbed,
             &core.heightmap,
@@ -1229,7 +1231,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
         assert!(!(core.allocator).compatibility_expired(
             i,
             1,
-            &core.zoning,
+            &core.zone_profiles,
             &core.region_graph,
             Some(&core.parcels)
         ));
@@ -1238,7 +1240,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let key = demand_building_action_key(&core.allocator.buildings[second]);
     assert_eq!(
         core.allocator
-            .resolve_demand_building_action(&key, &core.zoning),
+            .resolve_demand_building_action(&key),
         Some(second)
     );
     // a proposed site's door on a built parcel is the building's own (item 1)
@@ -1246,7 +1248,6 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
         .demand_site_entrance(
             LandId::built(b),
             HOUSE_RIGHT,
-            &core.zoning,
             None,
             &core.region_graph,
             &core.transit_network.lane_system,
@@ -1261,7 +1262,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let poses = |core: &SimCore| placed(core);
     let before = poses(&core);
     (core.allocator)
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .expect("the transforms");
     assert_eq!(poses(&core), before);
     // removing the first moves the second into its place: no lot is remapped (item 4), and the
@@ -1272,7 +1273,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let key = demand_building_action_key(&core.allocator.buildings[first]);
     assert_eq!(
         core.allocator
-            .resolve_demand_building_action(&key, &core.zoning),
+            .resolve_demand_building_action(&key),
         Some(first)
     );
     assert!(

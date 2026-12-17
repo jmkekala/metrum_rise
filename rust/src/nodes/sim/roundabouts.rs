@@ -372,7 +372,7 @@ impl SimCore {
     // Moves the buildings and occupancy of the trimmed arms by what the cuts took off them,
     // journaled. `O(the arms' buildings + occupancy cells)`.
     fn migrate_trimmed_arms(&mut self, trims: &[ArmTrim]) -> PocketDependentsUndo {
-        migrate_arm_trims(&self.region_graph, trims, &self.zoning, &mut self.allocator)
+        migrate_arm_trims(&self.region_graph, trims, self.config.zone_cell_m, &mut self.allocator)
     }
 }
 

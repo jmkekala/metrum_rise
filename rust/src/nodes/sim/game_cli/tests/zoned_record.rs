@@ -1330,10 +1330,11 @@ fn industry_hour_record() {
             core.adopt_book_and_seal_take();
             let catalog = core.demand.shared_runtime_catalog();
             let assets =
-                (core.allocator).collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+                (core.allocator).collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
             ScanCounts::start();
             let found = core.allocator.collect_demand_spawn_candidates_from_assets(
-                &core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &catalog,
                 &[],
@@ -1354,7 +1355,8 @@ fn industry_hour_record() {
                     &mut core.parcels,
                     &candidate.action,
                     Some(candidate.action.parcel_id.raw()),
-                    &core.zoning,
+                    core.config.zone_cell_m,
+                    &core.zone_profiles,
                     &core.region_graph,
                     &core.transit_network.roadbed,
                     &core.heightmap,

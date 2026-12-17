@@ -77,6 +77,7 @@ pub(crate) use site::edging;
 pub(crate) use site_source::{LotRect, Site, SiteSource};
 pub(crate) use site::{SETBACK_SHOULDER_M, SetbackLayout, required_flat_support_footprint_local, setback_layout};
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use crate::assets::{AssetEntry, AssetRegistry, ZoneClass};
 use crate::debug_log;
 use crate::simulation::agriculture::FieldClearanceIndex;
@@ -89,7 +90,7 @@ use crate::simulation::economy::households::physical_worker_capacity_for_profile
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::VehicleFrontageAccess;
 use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
 use std::collections::{HashMap, VecDeque};
 
@@ -1246,7 +1247,8 @@ impl BuildingAllocator {
     pub fn maintain(
         &mut self,
         elapsed_days: u8,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         agents: &mut crate::simulation::economy::agents::AgentSystem,
         households: &mut crate::simulation::economy::households::HouseholdSystem,
         logistics: &mut crate::simulation::economy::logistics::ShipmentSystem,
@@ -1257,7 +1259,7 @@ impl BuildingAllocator {
         // 1. Stale building cleanup.
         self.cleanup_stale_buildings(
             elapsed_days,
-            zoning,
+            profiles,
             agents,
             households,
             logistics,
@@ -1266,7 +1268,7 @@ impl BuildingAllocator {
             &network.lane_system,
         );
 
-        self.repair_derived_caches(zoning, network, graph);
+        self.repair_derived_caches(zone_cell_m, network, graph);
         self.dirty = false;
     }
 
@@ -1275,18 +1277,18 @@ impl BuildingAllocator {
     /// removed one.
     pub(crate) fn finish_phase_removals(
         &mut self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         network: &mut crate::simulation::network::TransitNetwork,
         graph: &mut RegionGraph,
     ) {
         self.bump_building_ref_revision();
         self.entrances_dirty = true;
-        self.repair_derived_caches(zoning, network, graph);
+        self.repair_derived_caches(zone_cell_m, network, graph);
     }
 
     fn repair_derived_caches(
         &mut self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         network: &mut crate::simulation::network::TransitNetwork,
         graph: &mut RegionGraph,
     ) {
@@ -1296,7 +1298,7 @@ impl BuildingAllocator {
             self.rebuild_entrance_cache(graph, &network.lane_system);
         }
         if self.building_sites.len() != self.buildings.len() {
-            self.rebuild_building_site_clients(zoning.config.zone_cell_m);
+            self.rebuild_building_site_clients(zone_cell_m);
         }
 
         if self.dirty_index {
@@ -1360,7 +1362,6 @@ impl BuildingAllocator {
     /// does, claiming each accepted family's home, without launching carriers: each decision
     /// joins `admitted` as `(home, size, composition, border)` for the admission queue, which
     /// creates the carriers over the hour (`SIM-02-J`). Returns how many were admitted.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decide_demand_household_admission(
         &mut self,
         households_to_admit_today: u32,

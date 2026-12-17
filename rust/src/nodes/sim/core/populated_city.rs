@@ -876,7 +876,8 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
             .roadbed
             .compile_dirty(&core.region_graph);
         let candidates = core.allocator.collect_demand_spawn_candidates_by_use(
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             core.demand.runtime_catalog(),
             &[],
@@ -896,7 +897,7 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
         }
         retain_setup_store_spawns(
             &core.allocator,
-            &core.zoning,
+            &core.zone_profiles,
             core.demand.runtime_catalog(),
             residents,
             &mut plan.commercial.spawns,
@@ -926,7 +927,8 @@ fn place_on_parcels(core: &mut SimCore, plan: &DemandBuildingActionPlan) -> usiz
                 action,
                 None,
                 Some(&mut core.parcels),
-                &mut core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &core.transit_network.lane_system,
                 &core.transit_network.roadbed,

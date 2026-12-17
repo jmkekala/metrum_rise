@@ -17,7 +17,6 @@ use crate::simulation::buildings::allocator::{
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::zoning::ZoningSystem;
 use std::collections::HashMap;
 
 /// Each free parcel's proposed doors with their freight access, under the revisions they follow.
@@ -46,13 +45,11 @@ impl SiteDoors {
     /// or none, is returned without deriving or projecting: O(assets on the lot) after one
     /// parcel lookup. Otherwise the door is derived and its lanes projected, and a free lot's
     /// answer is kept, which alone allocates.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::simulation::economy::demand) fn door(
         &mut self,
         parcel: LandId,
         asset: &str,
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
         parcels: Option<&ParcelBook>,
         network: &TransitNetwork,
         graph: &RegionGraph,
@@ -79,7 +76,7 @@ impl SiteDoors {
             return kept.door.clone();
         }
         let door = allocator
-            .demand_site_entrance(parcel, asset, zoning, parcels, graph, &network.lane_system)
+            .demand_site_entrance(parcel, asset, parcels, graph, &network.lane_system)
             .map(|entrance| {
                 let access = FreightEntranceAccess::new(&entrance, network, graph);
                 (entrance, access)
@@ -104,18 +101,16 @@ impl crate::simulation::economy::demand::DemandSystem {
     /// Derives and keeps the door of `asset` on free land `parcel`, as a business plan's probe
     /// of it does (`PERF-38`).
     #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn keep_free_land_door_for_test(
         &mut self,
         parcel: LandId,
         asset: &str,
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
         parcels: &ParcelBook,
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) {
         let doors = &mut self.construction_execution.reservations.doors;
-        doors.door(parcel, asset, allocator, zoning, Some(parcels), network, graph);
+        doors.door(parcel, asset, allocator, Some(parcels), network, graph);
     }
 }

@@ -2,6 +2,7 @@
 
 //! Shared allocator fixtures, asset registration, and startup-demand setup.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
 
 pub(super) fn zone_bucket(zone: ZoneType) -> usize {
@@ -266,7 +267,8 @@ pub(super) fn give_structure_box(allocator: &mut BuildingAllocator, qualified_id
 pub(super) fn spawn_on_free_parcel(
     allocator: &mut BuildingAllocator,
     book: &mut crate::simulation::parcels::book::ParcelBook,
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
+    profiles: &ZoningProfileRegistry,
     network: &mut TransitNetwork,
     graph: &RegionGraph,
     zone_type: ZoneType,
@@ -285,7 +287,8 @@ pub(super) fn spawn_on_free_parcel(
         &action,
         None,
         Some(book),
-        zoning,
+        zone_cell_m,
+        profiles,
         graph,
         &network.lane_system,
         &network.roadbed,

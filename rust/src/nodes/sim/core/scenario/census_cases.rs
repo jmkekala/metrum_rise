@@ -178,7 +178,6 @@ fn the_input_copy_follows_building_and_household_removals() {
     let remove_building = |core: &mut SimCore, index: usize| {
         assert!(core.allocator.remove_building_for_bulldoze(
             index,
-            &mut core.zoning,
             &mut core.agents,
             &mut core.households,
             &mut core.logistics,

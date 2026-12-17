@@ -65,7 +65,7 @@ impl SimCore {
     fn reconcile_parking_supply(&mut self, edges: &BTreeSet<usize>) -> Vec<[f32; 2]> {
         if self.allocator.building_sites.len() != self.allocator.buildings.len() {
             self.allocator
-                .rebuild_building_site_clients(self.zoning.config.zone_cell_m);
+                .rebuild_building_site_clients(self.config.zone_cell_m);
         }
         // The site-cell index is maintained by site lifecycle helpers. Parking never rebuilds
         // the economy's zone/vacancy index, whose order affects admission.

@@ -515,7 +515,7 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
             };
             let catalog = core.demand.runtime_catalog();
             let (verdicts, causes) =
-                core.allocator.lot_causes(&core.zoning, &core.region_graph, catalog, env);
+                core.allocator.lot_causes(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, catalog, env);
             // the free land's rows follow the cell lots', a parcel's rows side by side
             let free = &verdicts[verdicts.len() - causes.len()..];
             (free.chunk_by(|a, b| a.parcel == b.parcel))
@@ -544,7 +544,8 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
                 &mut core.parcels,
                 &action,
                 Some(key),
-                &core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &core.transit_network.roadbed,
                 &core.heightmap,
@@ -608,7 +609,8 @@ pub(crate) fn place_on_free_land(
             asset,
             &plot,
             &block,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &core.transit_network.roadbed,
             &core.heightmap,

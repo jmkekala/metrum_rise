@@ -11,13 +11,12 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::EdgeClass;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{GradedSurface, NoSites, QueryScratch};
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::*;
 
 fn lights_for(roads: &[(&[Vector3], u8, u8)]) -> Vec<StreetLight> {
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     for (road, fwd, bkw) in roads {
         network.add_road(
@@ -26,7 +25,7 @@ fn lights_for(roads: &[(&[Vector3], u8, u8)]) -> Vec<StreetLight> {
             *fwd,
             *bkw,
             EdgeClass::Standard,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
     }

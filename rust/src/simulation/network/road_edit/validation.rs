@@ -39,7 +39,6 @@ use crate::simulation::network::{
     topology::StrokeGrade,
 };
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector3;
 use std::collections::{HashMap, HashSet};
 
@@ -1807,7 +1806,6 @@ fn build_validation_graph(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn candidate_existing_edge_ids(
     prepared_points: &[Vector3],
     (fwd_lanes, bkw_lanes, median, parking, attributes): (
@@ -1936,7 +1934,6 @@ fn process_validation_graph_intersections(
 > {
     let mut network = TransitNetwork::new();
     let world_config = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&world_config);
     let mut allocator = BuildingAllocator::new();
     let start_node = validation_graph.edge(new_edge_idx).start_node;
     let end_node = validation_graph.edge(new_edge_idx).end_node;
@@ -1954,7 +1951,7 @@ fn process_validation_graph_intersections(
         new_edge_idx,
         grade,
         portals.map_or(&[][..], |portals| &portals.splits),
-        &mut zoning,
+        world_config.zone_cell_m,
         &mut allocator,
     );
     if topology.has_unsplittable_piece {
@@ -1975,7 +1972,7 @@ fn process_validation_graph_intersections(
                 piece,
                 StrokeGrade::GROUND,
                 &[],
-                &mut zoning,
+                world_config.zone_cell_m,
                 &mut allocator,
             );
             if growth_topology.has_unsplittable_piece {

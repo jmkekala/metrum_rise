@@ -1181,12 +1181,8 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
             7.0,
         );
         households.record_pending_arrival(agents.pending_household_composition(carrier));
-        let mut zoning = crate::simulation::zoning::ZoningSystem::new(
-            &crate::simulation::core::config::WorldConfig::default(),
-        );
         assert!(allocator.remove_building_for_bulldoze(
             0,
-            &mut zoning,
             &mut agents,
             &mut households,
             &mut ShipmentSystem::new(),

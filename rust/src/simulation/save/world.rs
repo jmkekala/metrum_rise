@@ -41,7 +41,7 @@ use crate::simulation::resources::{
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
 use crate::simulation::work_area::initial_work_area_scale;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
 use rusqlite::{Connection, Transaction, params};
 
@@ -159,7 +159,6 @@ pub(super) fn save_world(
     terrain: &TerrainSystem,
     water: &WaterSystem,
     resource_deposits: &ResourceDepositSystem,
-    _zoning: &ZoningSystem,
     buildings: &BuildingAllocator,
     households: &HouseholdSystem,
     logistics: &ShipmentSystem,

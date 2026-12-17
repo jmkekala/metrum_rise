@@ -2,6 +2,7 @@
 
 //! Demand spawn, upgrade, and lifecycle action tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 
@@ -34,7 +35,8 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
             .runtime_id;
     allocator.buildings.push(employer);
     allocator.rebuild_zone_index();
-    let mut zoning = crate::simulation::zoning::ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut graph = RegionGraph::new();
     let mut network = crate::simulation::network::TransitNetwork::new();
     let mut logistics = ShipmentSystem::new();
@@ -46,7 +48,7 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
@@ -79,7 +81,7 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
             &mut demand,
             &allocator,
             &mut households,
-            (&graph, &zoning, &book),
+            (&graph, &profiles, &book),
             1_000.0,
         );
         if !demand.building_actions.residential.spawns.is_empty() {
@@ -95,7 +97,8 @@ fn test_demand_building_spawn_plan_executes_from_hourly_budget() {
         let _ = spawn_on_free_parcel(
             &mut allocator,
             &mut book,
-            &mut zoning,
+            zone_config.zone_cell_m,
+            &profiles,
             &mut network,
             &graph,
             ZoneType::Residential,
@@ -121,7 +124,8 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
     let mut allocator = BuildingAllocator::new();
     let commercial_asset =
         register_test_asset(&mut allocator, "base", "b.com.shop", ZoneClass::Commercial);
-    let mut zoning = crate::simulation::zoning::ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut graph = RegionGraph::new();
     let mut network = crate::simulation::network::TransitNetwork::new();
 
@@ -131,7 +135,7 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     // Shops on both sides of the street, zoned on parcels (`PARCEL-12`, round p12-P1-4); the
@@ -144,7 +148,8 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
         spawn_on_free_parcel(
             &mut allocator,
             &mut book,
-            &mut zoning,
+            zone_config.zone_cell_m,
+            &profiles,
             &mut network,
             &graph,
             ZoneType::Commercial,

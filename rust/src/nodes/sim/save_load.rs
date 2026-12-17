@@ -104,7 +104,6 @@ impl SimCore {
                 water: &self.watermap,
                 resource_deposits: &self.resource_deposits,
                 graph: &self.region_graph,
-                zoning: &self.zoning,
                 parcels: &self.parcels,
                 pollution: &self.pollution,
                 noise: &self.noise,
@@ -202,7 +201,7 @@ impl SimCore {
         self.region_graph = loaded.graph;
         self.parking = loaded.parking;
         self.transit_network = loaded.transit_network;
-        self.zoning = loaded.zoning;
+        self.zone_profiles = loaded.zone_profiles;
         // The parcel book of the loaded world, its block store made from nothing on the loaded
         // roads with the saved paint and built parcels in it (`docs/parcels.md` section 19.3);
         // the replaced book drops a running job with it. Its free parcels are cut below, once
@@ -220,12 +219,12 @@ impl SimCore {
         self.allocator.now_slot = self.time.absolute_slot();
         // Transforms and entrances were restored before agent lane references.
         self.allocator
-            .rebuild_building_site_clients(self.zoning.config.zone_cell_m);
+            .rebuild_building_site_clients(self.config.zone_cell_m);
         // Every building's land told to the loaded book (taken land; none is cut while no block
         // is), then every painted block cut once, before anything reads the free parcels
         // (`docs/parcels.md` section 19.3, "a load"): an explicit rebuild, not the next
         // adoption's.
-        (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        (self.allocator).tell_book(&mut self.parcels, self.config.zone_cell_m);
         self.parcels.cut_loaded();
         self.households = loaded.households;
         self.logistics = loaded.logistics;

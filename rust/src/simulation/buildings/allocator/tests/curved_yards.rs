@@ -3,10 +3,10 @@
 //! Yards on a curved street: the verge a rigid lot's paving crosses to the road, and the hedge
 //! two neighbouring parcels share down the line between them.
 
+use crate::simulation::core::config::WorldConfig;
 use super::*;
 use crate::simulation::buildings::allocator::geometry::{front_gap_at, lot_front_gaps};
 use crate::simulation::vegetation::edits::AuthoredPlant;
-use crate::simulation::zoning::ZoningSystem;
 
 const RADIUS_M: f32 = 60.0;
 // Road half-width plus sidewalk for one lane each way.
@@ -14,7 +14,7 @@ const OUTER_M: f32 = 3.5 + crate::config::SIDEWALK_WIDTH;
 
 // A road bending round the origin at `RADIUS_M`, from -40 to 40 degrees about +X.
 fn curved_road() -> RegionGraph {
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
@@ -30,7 +30,7 @@ fn curved_road() -> RegionGraph {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     assert_eq!(

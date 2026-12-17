@@ -65,7 +65,7 @@ fn free_house_parcels(across: f32) -> Vec<LotVerdict> {
     };
     let rows = core
         .allocator
-        .lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        .lot_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
     (rows.into_iter())
         .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
         .collect()

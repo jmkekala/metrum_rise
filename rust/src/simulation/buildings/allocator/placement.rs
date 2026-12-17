@@ -54,7 +54,7 @@ use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::work_area::{
     explicit_work_area_startup_budget, initial_work_area_scale, minimum_work_area_workers,
 };
-use crate::simulation::zoning::{ZoneType, ZoningProfileRegistry, ZoningSystem};
+use crate::simulation::zoning::{ZoneType, ZoningProfileRegistry};
 use godot::prelude::{Vector2, Vector3};
 use std::collections::{BTreeMap, HashMap};
 
@@ -70,16 +70,18 @@ impl BuildingAllocator {
     /// Collects one preferred legal asset per lot, before economic reservations.
     pub(crate) fn collect_demand_spawn_candidates_by_use(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         commercial_spawn_resource_priorities: &[(ResourceRuntimeId, f32)],
         environment: BuildingSiteEnvironment<'_>,
     ) -> DemandSpawnCandidatesByUse {
         let asset_candidates_by_profile =
-            self.collect_spawn_asset_candidates_by_profile(zoning, catalog);
+            self.collect_spawn_asset_candidates_by_profile(profiles, catalog);
         self.collect_demand_spawn_candidates_from_assets(
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             catalog,
             commercial_spawn_resource_priorities,
@@ -93,7 +95,8 @@ impl BuildingAllocator {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn collect_demand_spawn_candidates_from_assets(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         commercial_spawn_resource_priorities: &[(ResourceRuntimeId, f32)],
@@ -108,7 +111,8 @@ impl BuildingAllocator {
             Some(book) => {
                 let parcels = self.collect_parcel_spawn_candidates(
                     book,
-                    zoning,
+                    zone_cell_m,
+                    profiles,
                     graph,
                     catalog,
                     commercial_spawn_resource_priorities,
@@ -116,15 +120,14 @@ impl BuildingAllocator {
                     asset_candidates_by_profile,
                     only,
                 );
-                self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, zoning);
+                self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, profiles);
                 parcels
             }
             None => DemandSpawnCandidateSortBuckets::default(),
         }
         .finish();
         for (profile_id, assets) in asset_candidates_by_profile {
-            if let Some(index) = zoning
-                .profiles
+            if let Some(index) = profiles
                 .profile_by_runtime_id(*profile_id)
                 .and_then(|profile| private_zone_index(profile.zone_type))
             {
@@ -144,10 +147,10 @@ impl BuildingAllocator {
     /// Prepares legal authored assets once per planning pass, shared by all lots.
     pub(crate) fn collect_spawn_asset_candidates_by_profile(
         &self,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
     ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
-        self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog)
+        self.spawn_asset_candidates_by_profile(profiles, catalog)
     }
 
     /// The runtime ids, ascending, of the zoning profiles with at least one spawn candidate in
@@ -260,7 +263,8 @@ impl BuildingAllocator {
         &self,
         preferred: &DemandSpawnAction,
         assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         resource_priorities: &[(ResourceRuntimeId, f32)],
@@ -277,7 +281,8 @@ impl BuildingAllocator {
             key,
             environment.parcels?,
             assets,
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             catalog,
             resource_priorities,
@@ -353,7 +358,8 @@ impl BuildingAllocator {
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
         parcels: Option<&mut crate::simulation::parcels::book::ParcelBook>,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -371,7 +377,8 @@ impl BuildingAllocator {
             book,
             action,
             applicant_seed,
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             road_surface,
             terrain,
@@ -501,7 +508,7 @@ impl BuildingAllocator {
         &self,
         asset_id: &str,
         point: Vector2,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -511,7 +518,7 @@ impl BuildingAllocator {
             ExplicitPlacementKind::Service,
             asset_id,
             point,
-            zoning.config.zone_cell_m,
+            zone_cell_m,
             graph,
             road_surface,
             terrain,
@@ -528,7 +535,7 @@ impl BuildingAllocator {
         &mut self,
         asset_id: &str,
         point: Vector2,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -539,7 +546,7 @@ impl BuildingAllocator {
             ExplicitPlacementKind::Service,
             asset_id,
             point,
-            zoning.config.zone_cell_m,
+            zone_cell_m,
             graph,
             road_surface,
             terrain,

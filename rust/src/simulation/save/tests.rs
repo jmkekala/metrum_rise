@@ -48,7 +48,7 @@ use crate::simulation::vegetation::edits::{
     AuthoredPlant, VARIANT_FROM_SEED, VegetationCell, VegetationEdits, VegetationLayer,
 };
 use crate::simulation::water::WaterSystem;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use godot::prelude::{Vector2, Vector3};
 use std::collections::VecDeque;
 use std::fs;
@@ -502,9 +502,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let (mut graph, edge_id) = snapshot_test_graph();
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
-    let zoning = ZoningSystem::new(&config);
-    let residential_profile = zoning
-        .profiles
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
+    let residential_profile = profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .expect("residential runtime id");
     // The land on parcels (`PARCEL-12` round p12-P1-6): a Street stroke zones the street's north
@@ -578,7 +577,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     ));
     allocator.buildings[0].parcel_id = LandId::built(built_parcel);
     allocator
-        .recompute_derived_transforms(&graph, &zoning)
+        .recompute_derived_transforms(&graph, config.zone_cell_m)
         .expect("transforms");
     // An explicit site has no parcel/grid station; its fractional frontage owns placement.
     let mut explicit = allocator.buildings[0].clone();
@@ -1040,7 +1039,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 water: &water,
                 resource_deposits: &resource_deposits,
                 graph: &graph,
-                zoning: &zoning,
                 parcels: &parcels,
                 pollution: &pollution,
                 noise: &noise,
@@ -1747,9 +1745,8 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         roundabout: None,
     });
 
-    let zoning = ZoningSystem::new(&config);
-    let residential_profile = zoning
-        .profiles
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
+    let residential_profile = profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .expect("residential runtime id");
 
@@ -1852,7 +1849,6 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
             water: &water,
             resource_deposits: &resource_deposits,
             graph: &graph,
-            zoning: &zoning,
             parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
             pollution: &pollution,
             noise: &noise,

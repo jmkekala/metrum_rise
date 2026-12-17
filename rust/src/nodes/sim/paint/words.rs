@@ -94,9 +94,9 @@ pub(crate) fn land_use_stocked(core: &SimCore, land_use: LandUse) -> bool {
 /// The zoning profile of a land use's zone type and density, when one is loaded.
 pub(crate) fn land_use_profile(core: &SimCore, land_use: LandUse) -> Option<&ZoneProfileRuntime> {
     let (zone, density) = land_use.zoning();
-    (core.zoning.profiles)
+    (core.zone_profiles)
         .runtime_id_for_zone_density(zone, density)
-        .and_then(|id| core.zoning.profiles.profile_by_runtime_id(id))
+        .and_then(|id| core.zone_profiles.profile_by_runtime_id(id))
 }
 
 /// A value's name: a land use's is its zoning profile's (its Rust name when none is loaded).

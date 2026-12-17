@@ -484,7 +484,8 @@ fn a_moved_band_re_solves_its_lot_as_a_fresh_solve() {
         let mut lots: Vec<(u64, String)> = core
             .allocator
             .collect_demand_spawn_candidates_by_use(
-                &core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &catalog,
                 &[],

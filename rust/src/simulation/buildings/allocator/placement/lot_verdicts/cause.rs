@@ -21,6 +21,7 @@
 //! - `street`, `sidewalk`, `overlap`, `driveway`, `site`, `asset`: the placement's later
 //!   checks, as its refusal names them.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
@@ -316,7 +317,8 @@ impl BuildingAllocator {
     /// plots a block: the tool's cost.
     pub(crate) fn join_verdicts(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
@@ -324,7 +326,7 @@ impl BuildingAllocator {
         let Some(book) = env.parcels else {
             return Vec::new();
         };
-        let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
+        let by_profile = self.spawn_asset_candidates_by_profile(profiles, catalog);
         let mut out = Vec::new();
         let mut scratch = RectScratch::default();
         for (block_key, entry) in book.painted_blocks() {
@@ -337,7 +339,7 @@ impl BuildingAllocator {
                     continue;
                 }
                 let (zone_type, density) = land_use.zoning();
-                let Some(candidates) = (zoning.profiles)
+                let Some(candidates) = (profiles)
                     .runtime_id_for_zone_density(zone_type, density)
                     .and_then(|profile| by_profile.get(&profile))
                 else {
@@ -377,7 +379,8 @@ impl BuildingAllocator {
                                 asset,
                                 &plot,
                                 block,
-                                zoning,
+                                zone_cell_m,
+                                profiles,
                                 graph,
                                 env.road_surface,
                                 env.terrain,
@@ -506,8 +509,8 @@ mod tests {
             parcels: Some(&core.parcels),
         };
         let allocator = &core.allocator;
-        let plain = allocator.lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
-        let (rows, causes) = allocator.lot_causes(&core.zoning, &core.region_graph, &catalog, env);
+        let plain = allocator.lot_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
+        let (rows, causes) = allocator.lot_causes(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
         assert_eq!(rows, plain, "the causes change no verdict");
         let free: Vec<_> = (rows.iter())
             .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
@@ -549,7 +552,7 @@ mod tests {
             alone > 0 && joined > 0,
             "{alone} noplot rows, {joined} on joined plots"
         );
-        let joins = allocator.join_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        let joins = allocator.join_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
         assert!(joins.iter().any(|j| j.picked && j.refusal.is_none()));
         for join in &joins {
             assert!(join.parcels.len() > 1, "{join:?}");

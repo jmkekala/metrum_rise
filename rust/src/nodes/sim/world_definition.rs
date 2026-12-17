@@ -27,7 +27,6 @@ use crate::simulation::world_definition::{
     AuthoredLakeFill, AuthoredOpenWaterFill, LoadedWorldDefinition, WorldDefinitionView,
     load_world_definition_from_sqlite, save_world_definition_to_sqlite,
 };
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -573,7 +572,6 @@ impl SimCore {
         self.region_graph = crate::simulation::network::graph::RegionGraph::new();
         self.parking = Default::default();
         self.transit_network = TransitNetwork::new_for_world(&self.config);
-        self.zoning = ZoningSystem::new(&self.config);
         // The new world's parcel book; the replaced one drops a running job with it.
         self.parcels = crate::simulation::parcels::book::ParcelBook::from_roads(
             crate::simulation::parcels::blocks::WorldFrame::of_world(&self.config),

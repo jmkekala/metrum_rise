@@ -630,13 +630,12 @@ impl BuildingAllocator {
         &self,
         parcel_id: LandId,
         asset_id: &str,
-        zoning: &crate::simulation::zoning::ZoningSystem,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> Option<BuildingEntrance> {
         self.demand_site_entrance_reusing(
-            parcel_id, asset_id, zoning, parcels, graph, lanes, 0, None,
+            parcel_id, asset_id, parcels, graph, lanes, 0, None,
         )
         .map(|(_, entrance)| entrance)
     }
@@ -650,7 +649,6 @@ impl BuildingAllocator {
         &self,
         parcel_id: LandId,
         asset_id: &str,
-        _zoning: &crate::simulation::zoning::ZoningSystem,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
@@ -1144,9 +1142,8 @@ fn entrance_has_foot_access_debug(entrance: &BuildingEntrance) -> bool {
 }
 
 /// The road `(edge, side)` building's door opens onto: its front road, since no building records
-/// a side street (`PARCEL-12` round ZA1a). `_sites` stays for the road tool's caller
-/// (`nodes/sim/cross_section.rs`) until a round that owns it drops it. O(1).
-pub(crate) fn door_road(building: &Building, _sites: SiteSource<'_>) -> (usize, i8) {
+/// a side street (`PARCEL-12` round ZA1a). O(1).
+pub(crate) fn door_road(building: &Building) -> (usize, i8) {
     (building.edge_idx, building.side)
 }
 

@@ -663,10 +663,10 @@ impl PocketDependentsUndo {
 pub(crate) fn migrate_pocket_dependents(
     graph: &RegionGraph,
     applied: &PocketApplied,
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut BuildingAllocator,
 ) -> PocketDependentsUndo {
-    let cell_m = zoning.config.zone_cell_m;
+    let cell_m = zone_cell_m;
     let mut entries = Vec::new();
     if let Some(second) = applied.joined {
         entries.push(join_split_dependents(
@@ -686,7 +686,7 @@ pub(crate) fn migrate_pocket_dependents(
             (split.first_length_m / cell_m).floor() as usize,
             split.first_length_m,
             split.second_length_m,
-            zoning,
+            zone_cell_m,
             allocator,
             &mut journal,
         );
@@ -704,10 +704,10 @@ pub(crate) fn migrate_pocket_dependents(
 pub(crate) fn migrate_arm_trims(
     graph: &RegionGraph,
     trims: &[ArmTrim],
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut BuildingAllocator,
 ) -> PocketDependentsUndo {
-    let cell_m = zoning.config.zone_cell_m;
+    let cell_m = zone_cell_m;
     let entries = trims.iter().map(|trim| {
         let dropped_m = trim.old_length_m - trim.new_length_m;
         let dropped = if trim.at_start {

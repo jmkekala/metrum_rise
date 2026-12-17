@@ -35,6 +35,7 @@
 //! through it, so they agree. At the spawn's minute the book's trial decides
 //! (`ParcelBook::add_built_lot`): a refused lot is resolved again on the whole parcel.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::super::geometry::frontage_side_offset_m;
 use super::{
     NeedKey, ParcelNeed, ParcelPose, ParcelSlot, ParcelSlotRejection, climb, parcel_need,
@@ -68,7 +69,7 @@ use crate::simulation::parcels::place::Plot;
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::Block;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -268,7 +269,8 @@ impl BuildingAllocator {
     pub(in crate::simulation::buildings::allocator::placement) fn collect_parcel_spawn_candidates(
         &self,
         book: &ParcelBook,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         priorities: &[(ResourceRuntimeId, f32)],
@@ -279,7 +281,7 @@ impl BuildingAllocator {
         if book.painted_block_count() == 0 {
             return DemandSpawnCandidateSortBuckets::default();
         }
-        let table = self.use_assets(zoning, catalog, priorities, assets_by_profile, only);
+        let table = self.use_assets(profiles, catalog, priorities, assets_by_profile, only);
         let total = table
             .iter()
             .flatten()
@@ -301,7 +303,7 @@ impl BuildingAllocator {
                 book,
                 &table,
                 total,
-                zoning.config.zone_cell_m,
+                zone_cell_m,
                 graph,
                 environment,
                 assets_by_profile,
@@ -336,7 +338,7 @@ impl BuildingAllocator {
     // `O(9 A)` for the `A` assets of a profile.
     fn use_assets(
         &self,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
         priorities: &[(ResourceRuntimeId, f32)],
         assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
@@ -351,8 +353,7 @@ impl BuildingAllocator {
             }
             let (Some(zone_index), Some(profile)) = (
                 private_zone_index(zone_type),
-                zoning
-                    .profiles
+                profiles
                     .runtime_id_for_zone_density(zone_type, density),
             ) else {
                 continue;
@@ -697,7 +698,8 @@ impl BuildingAllocator {
         book: &mut ParcelBook,
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -716,7 +718,7 @@ impl BuildingAllocator {
         let mut scratch = RectScratch::default();
         let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
-        let ground = (zoning, graph, road_surface, terrain);
+        let ground = (zone_cell_m, profiles, graph, road_surface, terrain);
         let slot = self.spawn_slot(book, &plot, action, applicant_seed, ground, catalog);
         if plot.rest.is_none() {
             return Ok(self.place_on_parcel(book, slot?, catalog, tuning));
@@ -747,8 +749,9 @@ impl BuildingAllocator {
         plot: &PlotToBuild,
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
-        (zoning, graph, road_surface, terrain): (
-            &ZoningSystem,
+        (zone_cell_m, profiles, graph, road_surface, terrain): (
+            f32,
+            &ZoningProfileRegistry,
             &RegionGraph,
             &RoadbedSystem,
             &TerrainSystem,
@@ -762,7 +765,8 @@ impl BuildingAllocator {
                 &action.asset_id,
                 plot,
                 block,
-                zoning,
+                zone_cell_m,
+                profiles,
                 graph,
                 road_surface,
                 terrain,
@@ -786,7 +790,8 @@ impl BuildingAllocator {
         key: u64,
         book: &ParcelBook,
         assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         priorities: &[(ResourceRuntimeId, f32)],
@@ -796,8 +801,7 @@ impl BuildingAllocator {
         let found = book.free_parcel(key)?;
         let land_use = found.land_use?;
         let (zone_type, density) = land_use.zoning();
-        let profile = zoning
-            .profiles
+        let profile = profiles
             .runtime_id_for_zone_density(zone_type, density)?;
         let candidates = assets_by_profile.get(&profile)?;
         let generation = book.built().releases(found.block);
@@ -833,7 +837,7 @@ impl BuildingAllocator {
                 profile,
                 land: key,
                 generation,
-                zone_cell_m: zoning.config.zone_cell_m,
+                zone_cell_m,
             };
             self.try_parcel_asset(
                 &tried,

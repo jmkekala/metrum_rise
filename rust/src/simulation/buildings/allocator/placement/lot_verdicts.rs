@@ -11,6 +11,7 @@
 
 mod cause;
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
 pub(crate) use cause::FitNumbers;
 use cause::LotCause;
@@ -41,12 +42,13 @@ impl BuildingAllocator {
     #[cfg(test)]
     pub(crate) fn lot_verdicts(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
     ) -> Vec<LotVerdict> {
-        self.lot_verdicts_with(zoning, graph, catalog, env, None)
+        self.lot_verdicts_with(zone_cell_m, profiles, graph, catalog, env, None)
     }
 
     /// [`Self::lot_verdicts`], with each free-land row's cause (its plot's parcels and, refused,
@@ -55,20 +57,22 @@ impl BuildingAllocator {
     /// (`cause::FitNumbers`) where a fit refused.
     pub(crate) fn lot_causes(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
     ) -> (Vec<LotVerdict>, Vec<LotCause>) {
         let mut causes = Vec::new();
-        let verdicts = self.lot_verdicts_with(zoning, graph, catalog, env, Some(&mut causes));
+        let verdicts = self.lot_verdicts_with(zone_cell_m, profiles, graph, catalog, env, Some(&mut causes));
         (verdicts, causes)
     }
 
     // `lot_verdicts`, the free-land rows' causes written to `causes` when one is given.
     fn lot_verdicts_with(
         &self,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
@@ -77,10 +81,11 @@ impl BuildingAllocator {
         let Some(book) = env.parcels else {
             return Vec::new();
         };
-        let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
+        let by_profile = self.spawn_asset_candidates_by_profile(profiles, catalog);
         let rows_of = FreeParcelRows {
             book,
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             catalog,
             env,
@@ -118,20 +123,23 @@ impl BuildingAllocator {
     /// refusal in selection order (`noplot`, or the placement's refusal by name), `None` when
     /// some candidate of the land use stands on it or it has none. The same rows as
     /// [`Self::lot_verdicts`] for that parcel: `O(A)` placements for its `A` candidates.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn free_parcel_refusal(
         &self,
         key: u64,
         land_use: crate::simulation::parcels::land_use::LandUse,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
         env: BuildingSiteEnvironment<'_>,
     ) -> Option<String> {
         let book = env.parcels?;
-        let by_profile = self.spawn_asset_candidates_by_profile(&zoning.profiles, catalog);
+        let by_profile = self.spawn_asset_candidates_by_profile(profiles, catalog);
         let rows_of = FreeParcelRows {
             book,
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             catalog,
             env,
@@ -157,7 +165,7 @@ impl BuildingAllocator {
     ) {
         let book = of.book;
         let (zone_type, density) = land_use.zoning();
-        let Some(candidates) = (of.zoning.profiles)
+        let Some(candidates) = (of.profiles)
             .runtime_id_for_zone_density(zone_type, density)
             .and_then(|profile| of.by_profile.get(&profile))
         else {
@@ -205,7 +213,8 @@ impl BuildingAllocator {
                 &asset,
                 &plot,
                 block,
-                of.zoning,
+                of.zone_cell_m,
+                of.profiles,
                 of.graph,
                 of.env.road_surface,
                 of.env.terrain,
@@ -232,7 +241,8 @@ impl BuildingAllocator {
 // environment and the candidates by profile.
 struct FreeParcelRows<'a> {
     book: &'a crate::simulation::parcels::book::ParcelBook,
-    zoning: &'a ZoningSystem,
+    zone_cell_m: f32,
+    profiles: &'a ZoningProfileRegistry,
     graph: &'a RegionGraph,
     catalog: &'a RuntimeEconomyCatalog,
     env: BuildingSiteEnvironment<'a>,

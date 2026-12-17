@@ -851,7 +851,7 @@ fn apply_splits(
     all_splits: impl IntoIterator<Item = (usize, Vec<(f32, u32)>)>,
     network: &mut TransitNetwork,
     graph: &mut RegionGraph,
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     self_crossings: Option<(usize, &HashSet<u32>)>,
 ) -> Range<usize> {
@@ -921,7 +921,7 @@ fn apply_splits(
                 seg_idx,
                 sub_t,
                 valid_junction_id,
-                zoning,
+                zone_cell_m,
                 allocator,
             );
         }
@@ -941,7 +941,7 @@ pub(super) fn migrate_split_dependents(
     split_x: usize,
     new_len_first: f32,
     new_len_second: f32,
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     journal: &mut Option<Vec<RoadSplitDependentsUndo>>,
 ) {
@@ -964,7 +964,7 @@ pub(super) fn migrate_split_dependents(
         [edge_id, new_edge_id],
         split_x,
         [new_len_first, new_len_second],
-        zoning.config.zone_cell_m,
+        zone_cell_m,
         undo.as_mut().map(|(buildings, _)| buildings),
     );
 
@@ -1024,12 +1024,12 @@ pub(super) fn migrate_split_dependents(
 pub(super) fn migrate_dissolve_dependents(
     graph: &RegionGraph,
     dissolve: &JointDissolve,
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     journal: &mut Option<Vec<RoadSplitDependentsUndo>>,
 ) {
     use crate::simulation::buildings::allocator::EdgeOccupancy;
-    let cell_m = zoning.config.zone_cell_m;
+    let cell_m = zone_cell_m;
     let (from, into) = (dissolve.from, dissolve.into);
     let occupancy = [from, into].map(|edge| (edge, allocator.edge_occupancy.get(&edge).cloned()));
     let mut buildings = Vec::new();
@@ -1190,11 +1190,11 @@ pub fn process_intersections(
     network: &mut TransitNetwork,
     graph: &mut RegionGraph,
     edge_id: usize,
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
 ) {
     let grade = StrokeGrade::of_class(graph.edge(edge_id).class);
-    process_intersections_splitting_at(network, graph, edge_id, grade, &[], zoning, allocator);
+    process_intersections_splitting_at(network, graph, edge_id, grade, &[], zone_cell_m, allocator);
 }
 
 /// Local consequences of splitting a stroke at its intersections.
@@ -1223,7 +1223,7 @@ pub(super) fn process_intersections_splitting_at(
     edge_id: usize,
     grade: StrokeGrade,
     extra: &[(f32, u32)],
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
 ) -> IntersectionEdit {
     let t0 = std::time::Instant::now();
@@ -1304,7 +1304,7 @@ pub(super) fn process_intersections_splitting_at(
         all_splits,
         network,
         graph,
-        zoning,
+        zone_cell_m,
         allocator,
         Some((edge_id, &self_crossings)),
     );
@@ -1325,7 +1325,7 @@ pub(super) fn process_intersections_splitting_at(
         network,
         graph,
         &pieces,
-        zoning,
+        zone_cell_m,
         allocator,
         Some((edge_id, stroke_halves)),
         discard_direct,
@@ -1357,7 +1357,7 @@ fn resolve_conflicting_pieces(
     network: &mut TransitNetwork,
     graph: &mut RegionGraph,
     pieces: &[usize],
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     stroke: Option<(usize, Range<usize>)>,
     discard_direct: bool,
@@ -1409,7 +1409,7 @@ fn resolve_conflicting_pieces(
     let mut discarded = Vec::new();
     let mut has_unsplittable = false;
     for (id, closed, discard) in conflicts {
-        if !discard && separate_piece(network, graph, id, closed, zoning, allocator) {
+        if !discard && separate_piece(network, graph, id, closed, zone_cell_m, allocator) {
             continue;
         }
         if !discard {
@@ -1460,7 +1460,7 @@ fn separate_piece(
     graph: &mut RegionGraph,
     id: usize,
     closed: bool,
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
 ) -> bool {
     let points = &graph.edge(id).geometry;
@@ -1496,7 +1496,7 @@ fn separate_piece(
     }
     for (segment, t, point) in far.into_iter().chain([near]) {
         let node = graph.add_node(point, NodeType::Junction);
-        split_edge(network, graph, id, segment, t, node, zoning, allocator);
+        split_edge(network, graph, id, segment, t, node, zone_cell_m, allocator);
     }
     true
 }
@@ -1517,7 +1517,7 @@ pub fn split_edge(
     segment_idx: usize,
     t: f32,
     junction_node_id: u32,
-    zoning: &mut crate::simulation::zoning::ZoningSystem,
+    zone_cell_m: f32,
     allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
 ) {
     let split_pos = graph.node(junction_node_id).pos;
@@ -1552,7 +1552,7 @@ pub fn split_edge(
         graph.edge(edge_id).geometry.len(),
         graph.edge(new_edge_id).geometry.len(),
     );
-    let split_x = (new_len_first / zoning.config.zone_cell_m).floor() as usize;
+    let split_x = (new_len_first / zone_cell_m).floor() as usize;
 
     if let Some(splits) = &mut network.recorded_road_splits {
         splits.push(super::road_edit::PlannedRoadSplit {
@@ -1571,7 +1571,7 @@ pub fn split_edge(
         split_x,
         new_len_first,
         new_len_second,
-        zoning,
+        zone_cell_m,
         allocator,
         &mut network.road_edit_split_undo,
     );
@@ -2055,7 +2055,6 @@ mod tests {
     use crate::simulation::buildings::allocator::BuildingAllocator;
     use crate::simulation::core::config::WorldConfig;
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     fn register_test_asset(
@@ -2119,7 +2118,7 @@ mod tests {
         for split_x in [12.0, 18.0] {
             let mut graph = RegionGraph::new();
             let mut network = TransitNetwork::new();
-            let mut zoning = ZoningSystem::new(&WorldConfig::default());
+            let zone_config = WorldConfig::default();
             let mut allocator = BuildingAllocator::new();
             let start = graph.add_node(Vector3::ZERO, NodeType::Junction);
             let end_pos = Vector3::new(36.0, 7.2, 0.0);
@@ -2158,7 +2157,7 @@ mod tests {
                 2,
                 (split_x - 12.0) / 24.0,
                 junction,
-                &mut zoning,
+                zone_config.zone_cell_m,
                 &mut allocator,
             );
             let first = &graph.edge(edge_id).physical_geometry;
@@ -2213,13 +2212,13 @@ mod tests {
         graph.edge_mut(0).deleted = true;
         graph.rebuild_adjacency_list();
 
-        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let zone_config = WorldConfig::default();
         let mut allocator = BuildingAllocator::new();
         let (discarded, unsplittable) = resolve_conflicting_pieces(
             &mut network,
             &mut graph,
             &[1, 2],
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
             None,
             false,
@@ -2245,7 +2244,7 @@ mod tests {
         for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
             let mut graph = RegionGraph::new();
             let mut network = TransitNetwork::new();
-            let mut zoning = ZoningSystem::new(&WorldConfig::default());
+            let zone_config = WorldConfig::default();
             let mut allocator = BuildingAllocator::new();
             let mut junctions = Vec::new();
             for index in 0..3 {
@@ -2270,7 +2269,7 @@ mod tests {
                 order.map(|edge_id| (edge_id, vec![(0.5, junctions[edge_id])])),
                 &mut network,
                 &mut graph,
-                &mut zoning,
+                zone_config.zone_cell_m,
                 &mut allocator,
                 None,
             );
@@ -2297,7 +2296,7 @@ mod tests {
         ] {
             let mut graph = RegionGraph::new();
             let mut network = TransitNetwork::new();
-            let mut zoning = ZoningSystem::new(&WorldConfig::default());
+            let zone_config = WorldConfig::default();
             let mut allocator = BuildingAllocator::new();
             let points: Vec<_> = knots
                 .iter()
@@ -2326,7 +2325,7 @@ mod tests {
                 segment,
                 0.5,
                 junction,
-                &mut zoning,
+                zone_config.zone_cell_m,
                 &mut allocator,
             );
             for edge in [edge, graph.edge_count() - 1] {
@@ -2350,7 +2349,7 @@ mod tests {
         // shifted the row sideways after its crossing was placed on the original line.
         let mut graph = RegionGraph::new();
         let mut network = TransitNetwork::new();
-        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let zone_config = WorldConfig::default();
         let mut allocator = BuildingAllocator::new();
         for x in [-100.0, 0.0, 100.0] {
             let knots: Vec<_> = [-200.0, -80.97, -74.973, -68.97, 200.0]
@@ -2392,7 +2391,7 @@ mod tests {
             &mut network,
             &mut graph,
             row_edge,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         let row_edges: Vec<_> = (row_edge..graph.edge_count())
@@ -2465,7 +2464,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
         // straight road
         net.add_road(
@@ -2474,7 +2472,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -2485,7 +2483,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
     }
@@ -2494,7 +2492,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
 
         net.add_road(
@@ -2503,7 +2500,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
         let edge_id = graph.edges.len() - 1;
@@ -2598,7 +2595,7 @@ mod tests {
             0,
             0.5, // Used to interpolate inside split_edge (dummy)
             junction_id,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -2635,7 +2632,7 @@ mod tests {
         use crate::simulation::buildings::allocator::indexed_test_building;
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
-        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let zone_config = WorldConfig::default();
         let mut allocator = BuildingAllocator::new();
         net.add_road(
             &mut graph,
@@ -2643,7 +2640,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         let edge_id = graph.edges.len() - 1;
@@ -2680,7 +2677,7 @@ mod tests {
             0,
             0.5,
             junction_id,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         assert_ne!(rows(&allocator), before);

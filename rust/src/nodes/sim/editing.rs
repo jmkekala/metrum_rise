@@ -406,7 +406,6 @@ impl SimCore {
             );
             let removed = self.allocator.remove_building_for_road(
                 building_idx,
-                &mut self.zoning,
                 &mut self.agents,
                 &mut self.households,
                 &mut self.logistics,
@@ -498,7 +497,6 @@ impl SimCore {
                     // The edit takes or retires their lots itself (`ZONE-09`).
                     self.allocator.remove_incompatible_building(
                         building_idx,
-                        &mut self.zoning,
                         &mut self.agents,
                         &mut self.households,
                         &mut self.logistics,
@@ -817,7 +815,7 @@ impl SimCore {
         // entrance rebuild are parallel: shared pool (CODE-17).
         crate::thread_pools::install(|| {
             self.allocator
-                .repair_road_attachments_after_topology_edit(&self.region_graph, &mut self.zoning);
+                .repair_road_attachments_after_topology_edit(&self.region_graph, self.config.zone_cell_m);
             // The buildings on built parcels take the road their rectangle projects onto
             // (`docs/parcels.md` section 18.2, rebuild path 2, `PARCEL-10`).
             self.allocator.rederive_parcel_attachments(
@@ -838,7 +836,8 @@ impl SimCore {
         crate::thread_pools::install(|| {
             self.allocator.maintain(
                 0,
-                &mut self.zoning,
+                self.config.zone_cell_m,
+                &self.zone_profiles,
                 &mut self.agents,
                 &mut self.households,
                 &mut self.logistics,
@@ -913,7 +912,7 @@ impl SimCore {
 
     fn prepare_bulldoze_target_indices(&mut self) {
         self.allocator
-            .prepare_building_site_query_index(self.zoning.config.zone_cell_m);
+            .prepare_building_site_query_index(self.config.zone_cell_m);
     }
 
     fn resolve_bulldoze_target(&self, world_x: f32, world_z: f32) -> Option<BulldozeTarget> {
@@ -1218,7 +1217,6 @@ impl SimCore {
         let treasury_before = self.treasury.balance;
         let removed = self.allocator.remove_building_for_bulldoze(
             building_idx,
-            &mut self.zoning,
             &mut self.agents,
             &mut self.households,
             &mut self.logistics,
@@ -2065,7 +2063,7 @@ impl SimCore {
                     .adopt_road_topology_plan(
                         &mut self.region_graph,
                         plan,
-                        &self.zoning,
+                        self.config.zone_cell_m,
                         &mut self.allocator,
                     )
                     .expect("plan source identities checked under the same simulation lock"),
@@ -2084,7 +2082,7 @@ impl SimCore {
                 ),
                 prepared_input.class,
                 prepared_input.grade(None),
-                &mut self.zoning,
+                self.config.zone_cell_m,
                 &mut self.allocator,
             );
             None
@@ -2447,7 +2445,7 @@ impl SimCore {
         if !self.transit_network.roadbed.is_current() {
             return Err("road surfaces are updating; try again shortly".to_owned());
         }
-        let cell_m = self.zoning.config.zone_cell_m;
+        let cell_m = self.config.zone_cell_m;
         if hover {
             self.allocator.prepare_site_query_chunks(cell_m);
         } else {
@@ -2491,7 +2489,7 @@ impl SimCore {
                 building_idx,
                 polygon_world,
                 &self.allocator,
-                &self.zoning,
+                &self.config,
                 &self.transit_network.roadbed,
                 land_test,
             )?
@@ -2569,7 +2567,7 @@ impl SimCore {
             building_idx,
             &polygon_world,
             &self.allocator,
-            &self.zoning,
+            &self.config,
             &self.transit_network.roadbed,
             |footprint| {
                 let take = work_area_take(&land, footprint, building_idx, true)?;
@@ -2598,7 +2596,7 @@ impl SimCore {
                 building_idx,
                 polygon_world,
                 &mut self.allocator,
-                &self.zoning,
+                &self.config,
                 &self.transit_network.roadbed,
                 |_| Ok(Vec::new()),
             )
@@ -3532,7 +3530,7 @@ mod tests {
         assert!(!core.allocator.compatibility_expired(
             1,
             1,
-            &core.zoning,
+            &core.zone_profiles,
             &core.region_graph,
             Some(&core.parcels)
         ));
@@ -3564,7 +3562,8 @@ mod tests {
         }
         core.allocator.maintain(
             1,
-            &mut core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &mut core.agents,
             &mut core.households,
             &mut core.logistics,
@@ -3577,7 +3576,7 @@ mod tests {
         assert!(!core.allocator.compatibility_expired(
             0,
             1,
-            &core.zoning,
+            &core.zone_profiles,
             &core.region_graph,
             Some(&core.parcels)
         ));

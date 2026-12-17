@@ -800,14 +800,13 @@ mod tests {
     use crate::simulation::network::roadbed::fixtures::{self, converted_ring};
     use crate::simulation::network::types::EdgeClass;
     use crate::simulation::terrain::TerrainSystem;
-    use crate::simulation::zoning::ZoningSystem;
 
     // The lateral offsets of a straight 2 + 0 road's markings along +X, so lateral is world Z;
     // each line's two long edges are averaged by rounding |z| to the decimetre.
     fn marking_offsets(parking: RoadParking) -> Vec<f32> {
         let mut network = TransitNetwork::new();
         let mut graph = RegionGraph::new();
-        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let zone_config = WorldConfig::default();
         let mut allocator = BuildingAllocator::new();
         let points = vec![Vector3::new(-60.0, 0.0, 0.0), Vector3::new(60.0, 0.0, 0.0)];
         network.add_road(
@@ -816,7 +815,7 @@ mod tests {
             2,
             0,
             EdgeClass::Standard,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         let edge = graph.edge_mut(0);

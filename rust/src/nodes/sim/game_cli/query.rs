@@ -220,8 +220,8 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
     };
     let catalog = core.demand.runtime_catalog();
     let (verdicts, causes) =
-        core.allocator.lot_causes(&core.zoning, &core.region_graph, catalog, env);
-    let joins = core.allocator.join_verdicts(&core.zoning, &core.region_graph, catalog, env);
+        core.allocator.lot_causes(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, catalog, env);
+    let joins = core.allocator.join_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, catalog, env);
     // one cause for each free-land row, in the rows' order (round NP1)
     let lots: std::collections::BTreeSet<u64> = verdicts.iter().map(|v| v.parcel).collect();
     let ok = verdicts.iter().filter(|v| v.refusal.is_none()).count();

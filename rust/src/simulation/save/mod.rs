@@ -31,9 +31,10 @@ use crate::simulation::resources::ResourceDepositSystem;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, edits::VegetationEdits};
 use crate::simulation::water::WaterSystem;
-use crate::simulation::zoning::ZoningSystem;
+use crate::simulation::zoning::ZoningProfileRegistry;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::fmt::{Display, Formatter};
 use std::path::Path;
 
@@ -87,7 +88,6 @@ pub(crate) struct SaveGameView<'a> {
     pub water: &'a WaterSystem,
     pub resource_deposits: &'a ResourceDepositSystem,
     pub graph: &'a RegionGraph,
-    pub zoning: &'a ZoningSystem,
     /// The parcel system's book (`docs/parcels.md` section 19.6): its paint and built parcels;
     /// no job may hold it.
     pub parcels: &'a ParcelBook,
@@ -130,7 +130,8 @@ pub(crate) struct LoadedSimulation {
     pub resource_deposits: ResourceDepositSystem,
     pub graph: RegionGraph,
     pub transit_network: TransitNetwork,
-    pub zoning: ZoningSystem,
+    /// The built-in zoning-profile registry the loaded buildings were checked against.
+    pub zone_profiles: Arc<ZoningProfileRegistry>,
     /// The parcel book: its store made from the loaded roads, the saved paint and built parcels
     /// back in it. Its free parcels are cut once the buildings' land is told
     /// (`SimCore::apply_loaded_simulation`).
@@ -495,7 +496,6 @@ fn write_snapshot(
         view.terrain,
         view.water,
         view.resource_deposits,
-        view.zoning,
         view.allocator,
         view.households,
         view.logistics,
@@ -734,8 +734,9 @@ pub(crate) fn load_from_sqlite(
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
     let mut graph = network::load_graph(&conn)?;
-    let zoning = ZoningSystem::new(&config);
-    let mut allocator = world::load_buildings(&conn, registry, &zoning.profiles)?;
+    let zone_profiles = crate::simulation::zoning::load_builtin_profile_registry()
+        .unwrap_or_else(|err| panic!("could not load built-in zoning profiles: {err}"));
+    let mut allocator = world::load_buildings(&conn, registry, &zone_profiles)?;
     parcels::refuse_retired_lot_land(&allocator)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
@@ -866,7 +867,7 @@ pub(crate) fn load_from_sqlite(
     // The loaded store's own registry is empty until the load hands the live one over: the
     // verges are measured on the live catalogue's sites (`PARCEL-52`).
     let sites = crate::simulation::buildings::allocator::SiteSource::new(registry);
-    allocator.recompute_loaded_transforms(&graph, &zoning, sites)?;
+    allocator.recompute_loaded_transforms(&graph, config.zone_cell_m, sites)?;
     allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, sites);
     let lane_remap = agents::restore_lane_references(
         &conn,
@@ -936,7 +937,7 @@ pub(crate) fn load_from_sqlite(
         resource_deposits,
         graph,
         transit_network,
-        zoning,
+        zone_profiles,
         parcels: parcel_book,
         pollution,
         noise,

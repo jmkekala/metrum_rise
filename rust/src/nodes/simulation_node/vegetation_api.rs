@@ -673,7 +673,7 @@ impl PatchLayout {
 // readers; the vegetation queries Godot asks ready only its site part (`ALLOC-05`).
 fn prepare_sites(core: &mut SimCore) {
     core.allocator
-        .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
+        .prepare_building_site_query_index(core.config.zone_cell_m);
 }
 
 // What an edit of the vegetation readies first: the parcel book adopted, since the generator

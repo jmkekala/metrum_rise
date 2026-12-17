@@ -2,6 +2,7 @@
 
 //! Private building growth, level-change, and despawn planning.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::actions::{
     DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction, DemandSpawnCandidate,
     PlanningSlot, SpawnSiteAvailability, demand_building_action_key,
@@ -35,7 +36,7 @@ use crate::simulation::economy::households::{
 };
 use crate::simulation::economy::operation::OperationPrices;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -523,7 +524,8 @@ impl DemandSystem {
         slot: PlanningSlot,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         snapshot: &DailyDemandSnapshot,
         funded_jobs: &JobFunding,
         catalog: &RuntimeEconomyCatalog,
@@ -551,7 +553,7 @@ impl DemandSystem {
         let commercial_spawn_resource_priorities = commercial_spawn_priorities(snapshot, catalog);
         let zone = slot.zone();
         let spawn_assets = if zone.is_some() {
-            allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog)
+            allocator.collect_spawn_asset_candidates_by_profile(profiles, catalog)
         } else {
             Default::default()
         };
@@ -581,7 +583,8 @@ impl DemandSystem {
                 slot,
                 allocator,
                 graph,
-                zoning,
+                zone_cell_m,
+                profiles,
                 catalog,
                 economy_tuning,
                 residential_occupants,
@@ -693,7 +696,7 @@ impl DemandSystem {
                     // A building no longer standing as planned holds no claims, and slot 3
                     // skips it as it does now.
                     let Some(building_idx) =
-                        allocator.resolve_demand_building_action(&action.building, zoning)
+                        allocator.resolve_demand_building_action(&action.building)
                     else {
                         return true;
                     };
@@ -809,7 +812,8 @@ impl DemandSystem {
                             let alternative = allocator.select_demand_spawn_alternative(
                                 &candidate.action,
                                 &spawn_assets,
-                                zoning,
+                                zone_cell_m,
+                                profiles,
                                 graph,
                                 catalog,
                                 &commercial_spawn_resource_priorities,
@@ -1115,7 +1119,8 @@ impl DemandSystem {
         slot: PlanningSlot,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         snapshot: &DailyDemandSnapshot,
         catalog: &RuntimeEconomyCatalog,
         economy_tuning: &RuntimeEconomyTuning,
@@ -1124,7 +1129,7 @@ impl DemandSystem {
     ) -> PlanningScans {
         let priorities = commercial_spawn_priorities(snapshot, catalog);
         let spawn_assets = if slot.zone().is_some() {
-            allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog)
+            allocator.collect_spawn_asset_candidates_by_profile(profiles, catalog)
         } else {
             Default::default()
         };
@@ -1132,7 +1137,8 @@ impl DemandSystem {
             slot,
             allocator,
             graph,
-            zoning,
+            zone_cell_m,
+            profiles,
             catalog,
             economy_tuning,
             residential_occupants,
@@ -1148,7 +1154,8 @@ impl DemandSystem {
         slot: PlanningSlot,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
         economy_tuning: &RuntimeEconomyTuning,
         residential_occupants: &ResidentialOccupantSnapshot,
@@ -1165,7 +1172,8 @@ impl DemandSystem {
                     rayon::join(
                         || {
                             allocator.collect_demand_spawn_candidates_from_assets(
-                                zoning,
+                                zone_cell_m,
+                                profiles,
                                 graph,
                                 catalog,
                                 priorities,
@@ -1210,7 +1218,8 @@ impl DemandSystem {
         &mut self,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         snapshot: &DailyDemandSnapshot,
         funded_jobs: &JobFunding,
         catalog: &RuntimeEconomyCatalog,
@@ -1226,7 +1235,8 @@ impl DemandSystem {
                 slot,
                 allocator,
                 graph,
-                zoning,
+                zone_cell_m,
+                profiles,
                 snapshot,
                 funded_jobs,
                 catalog,

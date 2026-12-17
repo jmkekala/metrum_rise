@@ -65,7 +65,7 @@ pub(in crate::nodes::sim::core) fn farm_fixture_with(
         1,
         1,
         EdgeClass::Standard,
-        &mut core.zoning,
+        core.config.zone_cell_m,
         &mut core.allocator,
     );
     core.transit_network
@@ -309,7 +309,7 @@ fn field_attachment_uses_the_authored_rotated_farm_lot() {
     core.allocator.buildings[farm].width_cells = 2;
     core.allocator.buildings[farm].depth_cells = 12;
     core.allocator
-        .rebuild_building_site_clients(core.zoning.config.zone_cell_m);
+        .rebuild_building_site_clients(core.config.zone_cell_m);
     core.allocator.rebuild_zone_index();
     let site = &core.allocator.building_sites[farm];
     let max_x = site
@@ -430,7 +430,6 @@ fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
     assert!(core.push_building_removal_undo(first));
     assert!(core.allocator.remove_building_for_bulldoze(
         first,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -476,7 +475,6 @@ fn demolition_undo_rechecks_another_fields_later_expansion() {
     assert!(core.push_building_removal_undo(farm));
     assert!(core.allocator.remove_building_for_bulldoze(
         farm,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -533,7 +531,6 @@ fn building_removal_keeps_a_clean_entrance_cache_equal_to_a_rebuild() {
     let revision = core.allocator.entrance_ref_revision();
     assert!(core.allocator.remove_building_for_bulldoze(
         first,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -563,7 +560,6 @@ fn ordinary_building_removal_remaps_saved_field_owner_and_reservation() {
     let household = add_farm_household(&mut core, farm);
     assert!(core.allocator.remove_building_for_bulldoze(
         first,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -590,7 +586,6 @@ fn ordinary_building_removal_remaps_saved_field_owner_and_reservation() {
     );
     assert!(core.allocator.remove_building_for_bulldoze(
         first,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -666,7 +661,6 @@ fn demolition_undo_restores_field_land_and_area() {
     assert!(core.push_building_removal_undo(farm));
     assert!(core.allocator.remove_building_for_bulldoze(
         farm,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,

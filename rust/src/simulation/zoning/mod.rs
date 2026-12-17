@@ -8,11 +8,9 @@
 //! families.
 
 pub mod profiles;
-mod system;
 mod zone_type;
 
 pub use profiles::{
     ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,
 };
-pub use system::ZoningSystem;
 pub use zone_type::ZoneType;
