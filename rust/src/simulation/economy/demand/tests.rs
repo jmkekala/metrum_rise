@@ -11,6 +11,8 @@ use super::spawn_need::{
 };
 use super::types::DemandUse;
 use super::*;
+use crate::simulation::zoning::ZoningProfileRegistry;
+use std::sync::Arc;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{Anchor, AnchorType, BuildingData, MeshPart, PlacementMode, ZoneClass};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
@@ -27,7 +29,6 @@ use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{
     EdgeClass, TransitFlags, TransitType, VehicleFrontageAccess,
 };
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::{Vector2, Vector3};
 use crate::simulation::buildings::allocator::LandId;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -524,16 +525,16 @@ fn publish_census(
     }
 }
 
-fn empty_zoning() -> ZoningSystem {
-    ZoningSystem::new(&WorldConfig::default())
+fn empty_zoning() -> Arc<ZoningProfileRegistry> {
+    crate::simulation::zoning::load_builtin_profile_registry().unwrap()
 }
 
 // The parcels' twin of `zoning_run` (`PARCEL-12`, round p12-P1-2), below `SimCore`: a parcel
 // book over `graph` with one Street stroke of `zone_type` (its low density) along the side
 // `zoning_run` zones, the whole 50 m street (its 30 m run cuts one parcel where the cells made
-// two lots; the whole side cuts two for houses and shops, one for industry), and a zoning
+// two lots; the whole side cuts two for houses and shops, one for industry), and a profiles
 // system that holds only the profiles. The planner reads the book where it takes `parcels`.
-pub(crate) fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
+pub(crate) fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (Arc<ZoningProfileRegistry>, ParcelBook) {
     let mut book = parcel_book(graph);
     zone_stretch_in(&mut book, [0, -20_000], [50_000, -20_000], zone_type);
     assert!(!free_land(&book, zone_type).is_empty(), "the stroke cuts free parcels");
@@ -543,10 +544,10 @@ pub(crate) fn parcel_run(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSys
 // `parcel_run` with both sides of the 50 m street zoned (round p12-P1-2b): one side holds one
 // parcel wide enough for the six-household test house (need 25,500 mm, rule 21.3), both sides
 // hold two (28,165 mm and 27,227 mm), and two for the default shop; industry cuts one a side.
-pub(crate) fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (ZoningSystem, ParcelBook) {
-    let (zoning, mut book) = parcel_run(graph, zone_type);
+pub(crate) fn parcel_run_both_sides(graph: &RegionGraph, zone_type: ZoneType) -> (Arc<ZoningProfileRegistry>, ParcelBook) {
+    let (profiles, mut book) = parcel_run(graph, zone_type);
     zone_stretch_in(&mut book, [0, 20_000], [50_000, 20_000], zone_type);
-    (zoning, book)
+    (profiles, book)
 }
 
 // The parcel book of `graph`'s roads, unpainted, made as a load makes it: `parcel_run`'s first
@@ -608,7 +609,7 @@ pub(crate) fn run_hourly_pass_on(
     demand: &mut DemandSystem,
     allocator: &BuildingAllocator,
     households: &mut HouseholdSystem,
-    (graph, zoning, parcels): (&RegionGraph, &ZoningSystem, &ParcelBook),
+    (graph, profiles, parcels): (&RegionGraph, &ZoningProfileRegistry, &ParcelBook),
     treasury_balance: f64,
 ) {
     let fiscal_policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
@@ -624,7 +625,8 @@ pub(crate) fn run_hourly_pass_on(
         allocator,
         households,
         &routing_graph,
-        zoning,
+        WorldConfig::default().zone_cell_m,
+        profiles,
         treasury_balance,
         &fiscal_policy,
         &network,
@@ -864,14 +866,14 @@ fn commercial_spawn_requires_operating_income_before_housing_pull() {
         .push(housed_household(0, 5, 1_000.0, 3.0));
 
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Commercial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Commercial);
     let mut demand = DemandSystem::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let required_workers = allocator
         .worker_capacity_for_asset_with_catalog(&commercial_asset, catalog.as_ref())
         .expect("commercial economy profile must resolve");
 
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
 
     assert!(
         required_workers > 5,
@@ -917,13 +919,14 @@ fn commercial_spawn_candidate_prefers_asset_for_unmet_consumer_resource() {
         .resource_runtime_id_for_id("personal_services")
         .expect("personal_services resource");
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Commercial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Commercial);
 
     let terrain = crate::simulation::terrain::TerrainSystem::new(4, 4);
     let mut road_surface = crate::simulation::network::roadbed::RoadbedSystem::new(512.0);
     road_surface.compile_dirty(&graph);
     let candidates = allocator.collect_demand_spawn_candidates_by_use(
-        &zoning,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
         &graph,
         catalog.as_ref(),
         &[(personal_services, 1.0)],
@@ -1053,9 +1056,9 @@ fn displaced_households_plan_replacement_homes_without_new_jobs_or_arrivals() {
         if !connected {
             graph.set_node_type(0, NodeType::Junction);
         }
-        let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
+        let (profiles, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
         let mut demand = DemandSystem::new();
-        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
         assert_eq!(
             demand.last_admission_diagnostics.incoming_household_need,
             0.0
@@ -1085,7 +1088,7 @@ fn displaced_households_plan_replacement_homes_without_new_jobs_or_arrivals() {
                 .enumerate()
                 .map(|(i, home)| (i as u64 + 1, ZoneType::Residential, home)),
         );
-        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+        run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
         assert_eq!(
             demand
                 .last_building_action_diagnostics
@@ -1260,7 +1263,7 @@ fn hourly_pass_does_not_admit_without_external_connection() {
         &allocator,
         &mut households,
         &graph,
-        &empty_zoning(),
+        WorldConfig::default().zone_cell_m, &empty_zoning(),
         1_000.0,
     );
 
@@ -1274,7 +1277,7 @@ fn max_demand_cheat_survives_daily_and_hourly_recompute() {
     let allocator = BuildingAllocator::new();
     let mut households = HouseholdSystem::new();
     let graph = RegionGraph::new();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
     demand.enable_max_demand_cheat();
@@ -1283,7 +1286,7 @@ fn max_demand_cheat_survives_daily_and_hourly_recompute() {
     demand.run_daily_pass(&allocator, &households);
     assert!(demand.cheat_max_demands_enabled);
 
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, -100.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, -100.0);
     assert!(demand.cheat_max_demands_enabled);
 }
 
@@ -1293,11 +1296,11 @@ fn max_demand_cheat_plans_commercial_spawn_without_consumer_need() {
     register_test_asset(&mut allocator, "commercial", ZoneType::Commercial);
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Commercial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Commercial);
     let mut demand = DemandSystem::new();
 
     demand.enable_max_demand_cheat();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 1_000_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 1_000_000.0);
 
     assert_eq!(
         demand.building_actions.commercial.spawns.len(),
@@ -1321,9 +1324,9 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
     register_test_asset(&mut allocator, "industrial_labor", ZoneType::Industrial);
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Industrial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Industrial);
     let mut demand = DemandSystem::new();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(demand.building_actions.industrial.spawns.is_empty());
     assert!(
         demand
@@ -1338,7 +1341,7 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
         .buildings
         .push(building(ZoneType::Residential, 0.0, 0, 0, home.clone()));
     allocator.rebuild_zone_index();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
         demand.building_actions.industrial.spawns.is_empty(),
         "six homes cannot supply ten workers"
@@ -1349,14 +1352,14 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
     second_home.set_construction_hours_left(18);
     allocator.buildings.push(second_home);
     allocator.rebuild_zone_index();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
         demand.building_actions.industrial.spawns.is_empty(),
         "homes completing after the factory cannot supply its workers"
     );
 
     allocator.buildings[1].set_construction_hours_left(12);
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert_eq!(demand.building_actions.industrial.spawns.len(), 1);
 }
 
@@ -1381,9 +1384,9 @@ fn constructing_workplace_plans_homes_without_admission_income() {
     let mut network = crate::simulation::network::TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
+    let (profiles, book) = parcel_run_both_sides(&graph, ZoneType::Residential);
     let mut demand = DemandSystem::new();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     let slots: u32 = demand
         .building_actions
         .residential
@@ -1411,7 +1414,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
     let mut network = crate::simulation::network::TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let (zoning, mut book) = parcel_run_both_sides(&graph, ZoneType::Residential);
+    let (profiles, mut book) = parcel_run_both_sides(&graph, ZoneType::Residential);
     zone_stretch_in(
         &mut book,
         [0, 170_000],
@@ -1435,7 +1438,6 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
             allocator.demand_site_entrance(
                 action.parcel_id,
                 &action.asset_id,
-                &zoning,
                 Some(&book),
                 &graph,
                 &network.lane_system,
@@ -1453,7 +1455,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
         &mut demand,
         &allocator,
         &mut households,
-        (&graph, &zoning, &book),
+        (&graph, &profiles, &book),
         100_000.0,
     );
     let slots: u32 = demand
@@ -1491,7 +1493,6 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
             allocator.demand_site_entrance(
                 action.parcel_id,
                 &action.asset_id,
-                &zoning,
                 Some(&book),
                 &graph,
                 &network.lane_system,
@@ -1502,7 +1503,7 @@ fn queued_workplace_reserves_homes_without_admitting_households() {
         &mut demand,
         &allocator,
         &mut households,
-        (&graph, &zoning, &book),
+        (&graph, &profiles, &book),
         100_000.0,
     );
     assert!(demand.building_actions.residential.spawns.is_empty());
@@ -1533,7 +1534,7 @@ fn pension_arrivals_preserve_homes_for_constructing_workplaces() {
         &allocator,
         &mut households,
         &graph,
-        &empty_zoning(),
+        WorldConfig::default().zone_cell_m, &empty_zoning(),
         100_000.0,
     );
     assert_eq!(demand.last_admission_diagnostics.vacant_household_slots, 12);
@@ -1764,11 +1765,11 @@ fn max_demand_cheat_plans_industrial_spawn_without_input_need() {
     let mut households = HouseholdSystem::new();
     let mut graph = graph_with_connected_border();
     graph.set_node_type(0, NodeType::Junction);
-    let (zoning, book) = parcel_run(&graph, ZoneType::Industrial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Industrial);
     let mut demand = DemandSystem::new();
 
     demand.enable_max_demand_cheat();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 1_000_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 1_000_000.0);
 
     assert_eq!(
         demand.building_actions.industrial.spawns.len(),
@@ -1799,10 +1800,10 @@ fn residential_construction_bootstraps_before_vacant_homes_exist() {
     // This snapshot fixture supplies the already evaluated employment funding result.
     households.job_funding.capacities = vec![10];
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Residential);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Residential);
     let mut demand = DemandSystem::new();
 
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), 100_000.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
 
     assert!(
         !demand.building_actions.residential.spawns.is_empty(),
@@ -1829,10 +1830,10 @@ fn residential_construction_stops_when_existing_capacity_covers_live_opportunity
     let mut households = HouseholdSystem::new();
     households.households.push(housed_household(0, 1, 0.0, 3.0));
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Residential);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Residential);
     let mut demand = DemandSystem::new();
 
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &zoning, &book), -100.0);
+    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), -100.0);
 
     assert_eq!(demand.building_actions.residential.spawns.len(), 0);
     assert_eq!(demand.last_admission_diagnostics.move_in_job_slots, 0);
@@ -1862,10 +1863,10 @@ fn hourly_pass_produces_startup_household_admission_when_capacity_jobs_and_borde
 
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 1_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 1_000.0);
 
     assert!(demand.households_to_admit_today > 0);
 }
@@ -1888,11 +1889,11 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
     network.lane_system.rebuild(&mut graph);
     allocator.buildings.last_mut().unwrap().operating_budget = 100_000.0;
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
     let policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
     publish_census(&mut allocator, &mut households, &graph, 100_000.0);
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
     assert!(demand.households_to_admit_today > 0);
     assert!(!demand.claim_household_admission(
         HouseholdAgeComposition {
@@ -2126,11 +2127,11 @@ fn job_driven_admission_prefers_worker_candidate_over_workerless_front_candidate
     network.lane_system.rebuild(&mut graph);
     allocator.buildings.last_mut().unwrap().operating_budget = 100_000.0;
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
     publish_census(&mut allocator, &mut households, &graph, -20_000.0);
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, -20_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, -20_000.0);
 
     let diagnostics = demand.last_admission_diagnostics;
     assert!(diagnostics.open_job_slots > 0);
@@ -2271,11 +2272,11 @@ fn temporary_benefits_cannot_admit_households_without_live_jobs() {
         .households
         .push(housed_household(0, 2, 1_000.0, 3.0));
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
     for _ in 0..48 {
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+        demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
         if demand.households_to_admit_today > 0 {
             break;
         }
@@ -2317,11 +2318,11 @@ fn admission_requires_external_connection() {
         .households
         .push(housed_household(0, 2, 1_000.0, 3.0));
     let graph = RegionGraph::new();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
     for _ in 0..24 {
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+        demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
     }
 
     assert_eq!(demand.last_admission_diagnostics.connected_border_count, 0);
@@ -2351,10 +2352,10 @@ fn hourly_pass_sizes_large_vacant_home_from_starter_mix_not_full_capacity() {
 
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
 
     let candidate = allocator
         .next_household_admission_candidate_for_household(0, false)
@@ -2395,10 +2396,10 @@ fn actual_admission_requires_income_when_household_economy_is_failing() {
     }
 
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, -100.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, -100.0);
 
     let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(
         demand.runtime_tuning(),
@@ -2430,10 +2431,10 @@ fn household_admission_diagnostics_record_actual_opportunity() {
 
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
 
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 1_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 1_000.0);
     let diagnostics = demand.last_admission_diagnostics;
 
     assert_eq!(diagnostics.total_household_count, 0);
@@ -3429,14 +3430,14 @@ fn deserted_sites_recover_at_positive_demand_without_removing_healthy_capacity()
 
         let graph = graph_with_connected_border();
         let mut households = HouseholdSystem::new();
-        let zoning = empty_zoning();
+        let profiles = empty_zoning();
         let mut demand = DemandSystem::new();
         demand.cheat_max_demands_enabled = true;
         let mut selected = 0;
         // At the shipped half-per-day budget, a single failed site takes two
         // days of credit. Allow one extra hour for f32 accumulation rounding.
         for hour in 1..=49 {
-            demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 100_000.0);
+            demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
             assert!(demand.cheat_max_demands_enabled);
             let actions = &demand.building_actions.use_plan_mut(use_kind).despawns;
             assert!(actions.iter().all(|action| action.cell_x == 0));

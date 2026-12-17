@@ -122,7 +122,8 @@ impl SimCore {
         let refusal = self.allocator.free_parcel_refusal(
             key,
             land_use,
-            &self.zoning,
+            self.config.zone_cell_m,
+            &self.zone_profiles,
             &self.region_graph,
             self.demand.runtime_catalog(),
             env,

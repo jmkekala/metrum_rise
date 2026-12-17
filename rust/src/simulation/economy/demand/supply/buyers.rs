@@ -17,7 +17,7 @@ impl SiteSupply<'_> {
         match parcel.kind() {
             LandKind::Free(key) => (self.reservations.parcel_owners.slot(key))
                 .map(|slot| self.reservations.owner_base + slot),
-            LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => None,
+            LandKind::Built(_) | LandKind::None => None,
         }
     }
 

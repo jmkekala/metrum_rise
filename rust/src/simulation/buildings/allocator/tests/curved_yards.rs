@@ -3,10 +3,10 @@
 //! Yards on a curved street: the verge a rigid lot's paving crosses to the road, and the hedge
 //! two neighbouring parcels share down the line between them.
 
+use crate::simulation::core::config::WorldConfig;
 use super::*;
 use crate::simulation::buildings::allocator::geometry::{front_gap_at, lot_front_gaps};
 use crate::simulation::vegetation::edits::AuthoredPlant;
-use crate::simulation::zoning::{ParcelGeometry, ZoningSystem};
 
 const RADIUS_M: f32 = 60.0;
 // Road half-width plus sidewalk for one lane each way.
@@ -14,7 +14,7 @@ const OUTER_M: f32 = 3.5 + crate::config::SIDEWALK_WIDTH;
 
 // A road bending round the origin at `RADIUS_M`, from -40 to 40 degrees about +X.
 fn curved_road() -> RegionGraph {
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
@@ -30,7 +30,7 @@ fn curved_road() -> RegionGraph {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     assert_eq!(
@@ -41,46 +41,19 @@ fn curved_road() -> RegionGraph {
 }
 
 // A 20 x 30 m rigid lot on the outside of the curve whose front line touches the road's outer
-// edge at angle `deg`.
-fn outside_lot(deg: f32) -> ParcelGeometry {
+// edge at angle `deg`: its centre and its outward normal.
+fn outside_lot(deg: f32) -> (Vector2, Vector2) {
     let a = deg.to_radians();
     let normal = Vector2::new(a.cos(), a.sin());
-    let tangent = normal.orthogonal();
     let front_center = normal * (RADIUS_M + OUTER_M);
-    let (half, depth) = (10.0, 30.0);
-    let corners = [
-        front_center - tangent * half,
-        front_center + tangent * half,
-        front_center + tangent * half + normal * depth,
-        front_center - tangent * half + normal * depth,
-    ];
-    let min = corners
-        .iter()
-        .fold(Vector2::splat(f32::INFINITY), |m, c| m.coord_min(*c));
-    let max = corners
-        .iter()
-        .fold(Vector2::splat(f32::NEG_INFINITY), |m, c| m.coord_max(*c));
-    ParcelGeometry {
-        edge_idx: 0,
-        side: 1,
-        frontage_center_t: 0.5,
-        frontage_m: 2.0 * half,
-        depth_m: depth,
-        front_center,
-        center: front_center + normal * (depth * 0.5),
-        tangent,
-        normal,
-        corners,
-        aabb_min: min,
-        aabb_max: max,
-    }
+    (front_center + normal * 15.0, normal)
 }
 
 #[test]
 fn lot_front_gaps_measure_the_verge_a_curve_leaves_before_the_road() {
     let graph = curved_road();
-    let lot = outside_lot(0.0);
-    let gaps = lot_front_gaps(&graph, lot.center, -lot.normal, 10.0, 15.0);
+    let (center, normal) = outside_lot(0.0);
+    let gaps = lot_front_gaps(&graph, center, -normal, 10.0, 15.0);
     // A chord of 20 m on the road's 65 m outer edge clears it by sqrt(65^2 + 10^2) - 65 at its
     // ends and touches it in the middle; the polyline's 1 degree facets add under a centimetre.
     let end = ((RADIUS_M + OUTER_M).powi(2) + 100.0).sqrt() - (RADIUS_M + OUTER_M);
@@ -90,8 +63,8 @@ fn lot_front_gaps_measure_the_verge_a_curve_leaves_before_the_road() {
     let quarter = ((RADIUS_M + OUTER_M).powi(2) + 25.0).sqrt() - (RADIUS_M + OUTER_M);
     assert!((front_gap_at(gaps, 0.5) - quarter).abs() < 0.02);
     // Turned so its front line runs off the end of the road, a corner fronts nothing.
-    let past_end = outside_lot(46.0);
-    let gaps = lot_front_gaps(&graph, past_end.center, -past_end.normal, 10.0, 15.0);
+    let (center, normal) = outside_lot(46.0);
+    let gaps = lot_front_gaps(&graph, center, -normal, 10.0, 15.0);
     assert_eq!(gaps[2], 0.0, "{gaps:?}");
 }
 

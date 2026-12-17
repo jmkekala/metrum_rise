@@ -6,6 +6,7 @@
 //! the books, proves the queue and the earlier slots' plans again and decides on what the setup
 //! found. Each half then holds about half of the pass. Saves in between keep the setup.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::actions::{PLANNING_SETUP_LEAD, PlanningSlot};
 use super::building_actions::PlanningScans;
 use super::snapshot::{
@@ -17,7 +18,6 @@ use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::households::HouseholdSystem;
 use crate::simulation::economy::logistics::collect_connected_border_nodes;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
-use crate::simulation::zoning::ZoningSystem;
 use std::sync::Arc;
 
 /// What a planning slot's setup slot counted and scanned (`SIM-02-K`), for the plan at
@@ -51,7 +51,8 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &HouseholdSystem,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         treasury_balance: f64,
         fiscal_policy: &CityFiscalPolicy,
         network: &TransitNetwork,
@@ -108,7 +109,8 @@ impl DemandSystem {
                             slot,
                             allocator,
                             graph,
-                            zoning,
+                            zone_cell_m,
+                            profiles,
                             &compose(&WorkforceView::default()),
                             &catalog,
                             &tuning,

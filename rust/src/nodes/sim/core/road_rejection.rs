@@ -77,7 +77,7 @@ impl RoadAttempt<'_> {
 /// Why one stroke was refused.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RoadRejection {
-    /// Stable reason key, such as `bridge_clearance` or `parcel_overlap`.
+    /// Stable reason key, such as `bridge_clearance` or `field_overlap`.
     pub(crate) reason: String,
     /// The reason in words, with the numbers the check used.
     pub(crate) detail: String,
@@ -112,12 +112,6 @@ impl RoadRejection {
             at,
             ends: ends_text(validation),
         }
-    }
-
-    /// Adds a clause to the detail, such as a parcel count.
-    pub(crate) fn with_note(mut self, note: impl AsRef<str>) -> Self {
-        self.detail = format!("{}; {}", self.detail, note.as_ref());
-        self
     }
 
     /// Logs both lines on `events` and returns the attempt number that ties them together.
@@ -389,7 +383,6 @@ fn validation_detail(
                 .to_owned(),
             None,
         ),
-        "parcel_overlap" => ("the road corridor overlaps zoned parcels".to_owned(), None),
         "validation_unavailable" => (
             "the road check had no result for this stroke yet".to_owned(),
             None,
@@ -556,8 +549,7 @@ mod tests {
             Vector3::new(50.0, 6.0, -2.0),
             Vector3::new(100.0, 9.5, 1.0e-3),
         ];
-        let rejection = RoadRejection::from_validation("bridge_clearance", &validation(), &points)
-            .with_note("checked twice");
+        let rejection = RoadRejection::from_validation("bridge_clearance", &validation(), &points);
         let attempt = RoadAttempt {
             points: &points,
             fwd_lanes: 2,
@@ -573,7 +565,7 @@ mod tests {
         assert_eq!(
             why,
             "road rejected by commit: bridge_clearance: clearance 1.50 m at the middle of the \
-             road, needs 4.50 m; checked twice; at (50.0, -2.0). Stroke (0.1, -2.0) -> \
+             road, needs 4.50 m; at (50.0, -2.0). Stroke (0.1, -2.0) -> \
              (100.0, 0.0), 3 points, 100.2 m, lanes 2/1, snap on; start node 4, road y 3.00, \
              terrain y 3.00; end open terrain, road y 9.50, terrain y 2.25. Attempt 7."
         );
@@ -639,8 +631,8 @@ mod tests {
         let (detail, _) = validation_detail("stale_surface_generation", &validation(), &[]);
         assert_eq!(detail, "the stale_surface_generation check failed");
         let plain = RoadRejection::new(
-            "zoning_cell_overlap",
-            "the corridor overlaps painted zoning cells",
+            "field_overlap",
+            "the corridor overlaps a farm field",
         );
         let attempt = RoadAttempt {
             points: &[],
@@ -656,8 +648,8 @@ mod tests {
         let (why, _) = plain.lines(1, RejectedBy::Tool, attempt, 0);
         assert_eq!(
             why,
-            "road rejected by tool: zoning_cell_overlap: the corridor overlaps painted zoning \
-             cells. Stroke has no points. Attempt 1."
+            "road rejected by tool: field_overlap: the corridor overlaps a farm field. Stroke has \
+             no points. Attempt 1."
         );
     }
 
@@ -682,7 +674,7 @@ mod tests {
             attributes: RoadAttributes::DEFAULT,
             pockets: recorded,
         };
-        let (_, replay) = RoadRejection::new("parcel_overlap", "overlap").lines(
+        let (_, replay) = RoadRejection::new("field_overlap", "overlap").lines(
             3,
             RejectedBy::Tool,
             attempt,

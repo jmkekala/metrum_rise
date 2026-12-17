@@ -22,12 +22,10 @@
 //! above the counter, a slot at or above the slot count, a key held by two slots, a building on a
 //! free key or on a built parcel the save does not hold, two buildings on one built parcel, a
 //! built parcel the loaded roads put in no block or that overlaps one put back before it, a
-//! building on a built parcel with no rectangle: each refuses the load with its reason. The
-//! running game writes none of these. None is quarantined as a zoning lot the load cannot
-//! restore is ([`super::world::repair_quarantined_loaded_parcels`]): that repair removes the
-//! building before the parking is loaded, whose places of that building then fail the parking
-//! check, so the load would be refused anyway, with a reason that names the parking. A built
-//! parcel no building stands on is dropped (logged on the save channel): it names nothing.
+//! building on a built parcel with no rectangle, a building on land of the retired zoning lots
+//! (decision D5 of `PARCEL-12`): each refuses the load with its reason. The running game writes
+//! none of these, and nothing is quarantined or repaired. A built parcel no building stands on is
+//! dropped (logged on the save channel): it names nothing.
 //!
 //! **A pack changed under the save** (`BUILD-08`, `docs/parcels.md` section 19.24): a building
 //! on a built parcel whose asset is gone, or no longer gives the lot it was placed with, is no
@@ -333,6 +331,22 @@ fn load_owners(
     Ok(SavedParcelOwners { len, held })
 }
 
+/// Refuses a building whose saved land is in the retired zoning lots' range: non-zero and below
+/// [`LandId::BUILT_BIT`] (`PARCEL-12` round Z3a, decision D5). No game of format 138 writes one,
+/// and no system answers for such land, so it is refused by name rather than read as no land.
+/// Called right after the buildings are read. `O(B)`.
+pub(super) fn refuse_retired_lot_land(allocator: &BuildingAllocator) -> SaveLoadResult<()> {
+    for (index, building) in allocator.buildings.iter().enumerate() {
+        let raw = building.parcel_id.raw();
+        if raw != 0 && raw < LandId::BUILT_BIT {
+            return Err(SaveLoadError::custom(format!(
+                "building {index} stands on the retired zoning lot {raw}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Puts the saved lines and built parcels into `book`, a book just made from the loaded roads,
 /// after checking them against `allocator`'s buildings (module documentation); a bad one refuses
 /// the load. `O(B + n log n)` and the book's [`ParcelBook::restore_saved`].
@@ -365,7 +379,7 @@ pub(super) fn restore(
                     "building {index} names the free parcel {key:#x}"
                 )));
             }
-            LandKind::Zoning(_) | LandKind::None => {}
+            LandKind::None => {}
         }
     }
     let held: BTreeSet<u64> = built.iter().map(|saved| saved.id).collect();

@@ -7,6 +7,7 @@
 //! sidewalks are two walk networks, so a walker on the outer one cannot reach a door on the inner
 //! one; the editor would clear such routes, so these tests change the graph directly.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 use crate::config::AGENT_WALK_SPEED_MS;
@@ -1093,11 +1094,9 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
         &block.network,
         &block.graph,
     );
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     let mut logistics = crate::simulation::economy::logistics::ShipmentSystem::new();
     assert!(block.allocator.remove_building_for_road(
         0,
-        &mut zoning,
         &mut agents,
         &mut households,
         &mut logistics,
@@ -1254,7 +1253,7 @@ fn an_evacuee_of_a_road_edits_take_plans_its_trip_only_on_the_edits_routing() {
     agents.transit[shopper] = TRANSIT_IN_BUILDING;
     agents.transit_mode[shopper] = MODE_WALK;
     agents.speed[shopper] = AGENT_WALK_SPEED_MS;
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let middle = block
         .graph
         .add_node(Vector3::new(0.0, 0.0, 50.0), NodeType::Junction);
@@ -1265,7 +1264,7 @@ fn an_evacuee_of_a_road_edits_take_plans_its_trip_only_on_the_edits_routing() {
         0,
         0.5,
         middle,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut block.allocator,
     );
     assert_eq!(

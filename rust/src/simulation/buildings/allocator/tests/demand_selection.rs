@@ -2,6 +2,7 @@
 
 //! Startup demand family and variant selection tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::super::placement::stable_parcel_selection_hash;
 use super::support::*;
 use super::*;
@@ -18,7 +19,7 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
     give_structure_box(&mut allocator, &shop);
 
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut households = HouseholdSystem::new();
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
@@ -29,7 +30,7 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
@@ -65,7 +66,7 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
             &mut demand,
             &allocator,
             &mut households,
-            (&graph, &zoning, &book),
+            (&graph, &profiles, &book),
             1_000.0,
         );
         for action in demand.building_actions.residential.spawns.clone() {
@@ -75,7 +76,8 @@ fn startup_residential_selection(mut allocator: BuildingAllocator) -> (String, u
             if let Ok(index) = spawn_on_free_parcel(
                 &mut allocator,
                 &mut book,
-                &mut zoning,
+                map_cfg.zone_cell_m,
+                &profiles,
                 &mut network,
                 &graph,
                 ZoneType::Residential,

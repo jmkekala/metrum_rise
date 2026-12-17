@@ -2,13 +2,13 @@
 
 //! Building entrance derivation and authored-scale tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 
 #[test]
 fn test_rebuild_entrance_cache_derives_anchor_and_lane_access() {
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -20,7 +20,6 @@ fn test_rebuild_entrance_cache_derives_anchor_and_lane_access() {
     );
 
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
 
@@ -30,7 +29,7 @@ fn test_rebuild_entrance_cache_derives_anchor_and_lane_access() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     graph.edge_mut(0).vehicle_frontage_access = VehicleFrontageAccess::BothSides;
@@ -132,7 +131,6 @@ fn test_rebuild_entrance_cache_derives_anchor_and_lane_access() {
 #[test]
 fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale() {
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -190,7 +188,6 @@ fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale
     allocator.registry.register("base", manifest, String::new());
 
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
 
@@ -200,7 +197,7 @@ fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     network.lane_system.rebuild(&mut graph);

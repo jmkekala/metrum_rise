@@ -203,7 +203,7 @@ impl SimCore {
         let dependents = migrate_pocket_dependents(
             &self.region_graph,
             &applied,
-            &self.zoning,
+            self.config.zone_cell_m,
             &mut self.allocator,
         );
         self.transit_network

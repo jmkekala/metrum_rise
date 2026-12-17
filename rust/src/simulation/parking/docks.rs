@@ -129,7 +129,6 @@ impl ParkingSystem {
             path: bay.path,
             way: ways::NO_WAY,
             yard: ways::NO_WAY,
-            side_street: false,
             access: Default::default(),
             heading: bay.heading,
             width: bay.width,

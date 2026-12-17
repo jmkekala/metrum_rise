@@ -63,7 +63,8 @@ fn order_of(core: &SimCore, asset: &str, block: u64) -> Vec<Ordered> {
                     asset,
                     &plot,
                     road_block,
-                    &core.zoning,
+                    core.config.zone_cell_m,
+                    &core.zone_profiles,
                     &core.region_graph,
                     &core.transit_network.roadbed,
                     &core.heightmap,
@@ -155,7 +156,7 @@ fn a_refused_pick_passes_the_factory_to_the_next_joined_plot() {
         parcels: Some(&core.parcels),
     };
     let (rows, causes) =
-        (core.allocator).lot_causes(&core.zoning, &core.region_graph, &catalog, env);
+        (core.allocator).lot_causes(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
     let free =
         (rows.iter()).filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)));
     let (row, cause) = (free.zip(&causes))

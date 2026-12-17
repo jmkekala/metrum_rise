@@ -361,7 +361,7 @@ fn parcel_save_record_on_the_benchmark_city() {
             assert!(left_out.is_empty());
             let mut allocator = loaded.allocator.clone();
             let t = Instant::now();
-            allocator.tell_book(&mut book, loaded.zoning.config.zone_cell_m);
+            allocator.tell_book(&mut book, loaded.config.zone_cell_m);
             parts[3].push(ms(t));
             let t = Instant::now();
             book.cut_loaded();

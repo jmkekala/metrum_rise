@@ -68,11 +68,7 @@ pub(super) fn load(
     households: &mut HouseholdSystem,
     allocator: &BuildingAllocator,
     network: &TransitNetwork,
-    preserve: bool,
 ) -> SaveLoadResult<()> {
-    if !preserve {
-        return Ok(());
-    }
     let row = conn.query_row(
         "SELECT quote_blob, entrance_keys_json FROM workplace_route_cache WHERE singleton = 1",
         [],
@@ -348,7 +344,6 @@ mod tests {
             &mut restored,
             &restored_allocator,
             &restored_network,
-            true,
         )
         .unwrap();
         assert_eq!(
@@ -403,7 +398,6 @@ mod tests {
             &mut unrelated_households,
             &unrelated_change,
             &unrelated_network,
-            true,
         )
         .unwrap();
         assert_eq!(
@@ -422,7 +416,6 @@ mod tests {
             &mut changed_households,
             &changed_entrance,
             &changed_network,
-            true,
         )
         .unwrap();
         assert_eq!(
@@ -475,7 +468,7 @@ mod tests {
         let mut households = HouseholdSystem::new();
         let allocator = BuildingAllocator::new();
         let network = TransitNetwork::new();
-        assert!(load(&conn, &mut households, &allocator, &network, true,).is_err());
+        assert!(load(&conn, &mut households, &allocator, &network).is_err());
     }
 
     #[test]

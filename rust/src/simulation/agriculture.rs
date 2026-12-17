@@ -10,6 +10,7 @@
 mod clearance;
 pub(crate) use clearance::{FieldClearanceIndex, PolygonFootprint};
 
+use crate::simulation::core::config::WorldConfig;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, RuntimeEconomyCatalog, load_runtime_economy_catalog,
@@ -23,7 +24,6 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::work_area::{
     explicit_work_area_scale, remove_work_area_owner, top_up_explicit_work_area_startup_budget,
 };
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
 /// Maximum accepted gap from the farm footprint to its field polygon.
@@ -155,12 +155,12 @@ impl AgricultureSystem {
         building_idx: usize,
         polygon_world: Vec<Vector2>,
         allocator: &mut BuildingAllocator,
-        zoning: &ZoningSystem,
+        config: &WorldConfig,
         roads: &RoadbedSystem,
         land: impl FnOnce(&PolygonFootprint<'static>) -> Result<Vec<usize>, String>,
     ) -> Result<FieldSiteSummary, String> {
         let area_m2 =
-            self.validate_site(building_idx, &polygon_world, allocator, zoning, roads, land)?;
+            self.validate_site(building_idx, &polygon_world, allocator, config, roads, land)?;
         let building = allocator
             .buildings
             .get(building_idx)
@@ -211,7 +211,7 @@ impl AgricultureSystem {
         building_idx: usize,
         polygon_world: &[Vector2],
         allocator: &BuildingAllocator,
-        zoning: &ZoningSystem,
+        config: &WorldConfig,
         roads: &RoadbedSystem,
         land: impl FnOnce(&PolygonFootprint<'static>) -> Result<Vec<usize>, String>,
     ) -> Result<f32, String> {
@@ -237,10 +237,10 @@ impl AgricultureSystem {
             FIELD_POLYGON_LINK_DISTANCE_M,
         )?;
         let footprint = PolygonFootprint::new(polygon_world);
-        if footprint.min.x < -zoning.config.width_m * 0.5
-            || footprint.max.x > zoning.config.width_m * 0.5
-            || footprint.min.y < -zoning.config.height_m * 0.5
-            || footprint.max.y > zoning.config.height_m * 0.5
+        if footprint.min.x < -config.width_m * 0.5
+            || footprint.max.x > config.width_m * 0.5
+            || footprint.min.y < -config.height_m * 0.5
+            || footprint.max.y > config.height_m * 0.5
         {
             return Err("field must remain inside the world".to_owned());
         }

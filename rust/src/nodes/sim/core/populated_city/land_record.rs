@@ -207,7 +207,7 @@ fn city_census() {
         let class = if b.asset_id.ends_with("small_lot") {
             "parking_lot".to_owned()
         } else {
-            let density = core.zoning.profiles.density_for_runtime_id(b.zone_profile_runtime_id);
+            let density = core.zone_profiles.density_for_runtime_id(b.zone_profile_runtime_id);
             format!("{:?}_{}", b.zone_type, density.map_or("none", |d| d.as_str()))
         };
         *buildings.entry(class).or_default() += 1;

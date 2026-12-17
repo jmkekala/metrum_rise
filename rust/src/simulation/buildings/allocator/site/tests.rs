@@ -52,11 +52,10 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
 
 #[test]
 fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
-    use crate::simulation::core::config::WorldConfig;
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::economy::households::HouseholdSystem;
     use crate::simulation::economy::logistics::ShipmentSystem;
-    use crate::simulation::zoning::{ZoneType, ZoningSystem};
+    use crate::simulation::zoning::{ZoneType};
 
     let mut allocator = BuildingAllocator::new();
     for (x, width) in [(510.0, 1), (1_024.0, 4), (2_048.0, 2)] {
@@ -104,7 +103,6 @@ fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
             expected
         );
     }
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut logistics = ShipmentSystem::new();
@@ -112,7 +110,6 @@ fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
     for idx in [0, 1, 0] {
         assert!(allocator.remove_building_for_bulldoze(
             idx,
-            &mut zoning,
             &mut agents,
             &mut households,
             &mut logistics,
@@ -656,11 +653,10 @@ fn nearest_road_sample_on_a_road(sidewalks: bool) {
     use crate::simulation::core::config::WorldConfig;
     use crate::simulation::network::TransitNetwork;
     use crate::simulation::network::types::EdgeClass;
-    use crate::simulation::zoning::ZoningSystem;
 
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     network.add_road(
         &mut graph,
@@ -668,7 +664,7 @@ fn nearest_road_sample_on_a_road(sidewalks: bool) {
         1,
         1,
         EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     let edge_idx = graph.edge_count() - 1;

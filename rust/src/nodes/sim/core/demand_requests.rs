@@ -77,7 +77,7 @@ impl SimCore {
         for use_plan in [&plan.residential, &plan.commercial, &plan.industrial] {
             for action in &use_plan.despawns {
                 let Some(building_idx) =
-                    allocator.resolve_demand_building_action(action, &self.zoning)
+                    allocator.resolve_demand_building_action(action)
                 else {
                     continue;
                 };
@@ -218,7 +218,6 @@ impl SimCore {
                 BuildingRemovalKind::Clearance => {
                     cleared |= self.allocator.remove_cleared_building(
                         building_idx,
-                        &mut self.zoning,
                         &mut self.agents,
                         &mut self.households,
                         &mut self.logistics,
@@ -231,14 +230,13 @@ impl SimCore {
                     let expired = self.allocator.compatibility_expired(
                         building_idx,
                         0,
-                        &self.zoning,
+                        &self.zone_profiles,
                         &self.region_graph,
                         (!self.parcels.in_job()).then_some(&self.parcels),
                     );
                     if expired {
                         self.allocator.remove_incompatible_building(
                             building_idx,
-                            &mut self.zoning,
                             &mut self.agents,
                             &mut self.households,
                             &mut self.logistics,

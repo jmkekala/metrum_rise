@@ -33,7 +33,7 @@ impl SimCore {
         let adoption = (self.parcels).adopt(&self.region_graph, &self.transit_network.roadbed);
         // The buildings' land changed since the last adoption (`docs/parcels.md` section 19.5,
         // round G1b): `O(1)` with nothing noted.
-        (self.allocator).tell_book(&mut self.parcels, self.zoning.config.zone_cell_m);
+        (self.allocator).tell_book(&mut self.parcels, self.config.zone_cell_m);
         // The yards beside ground changed while a job held the book (round YD2): `O(1)` with
         // none held.
         self.publish_held_yards();
@@ -163,7 +163,7 @@ impl SimCore {
             named.sort_unstable();
             named.dedup();
             self.allocator
-                .repair_named_road_attachments(&self.region_graph, &mut self.zoning, &named)
+                .repair_named_road_attachments(&self.region_graph, self.config.zone_cell_m, &named)
         } else {
             let candidates = self.allocator.attachment_repair_candidates(
                 &self.region_graph,
@@ -173,7 +173,7 @@ impl SimCore {
             );
             self.allocator.repair_road_attachments_that_may_act(
                 &self.region_graph,
-                &mut self.zoning,
+                self.config.zone_cell_m,
                 candidates.as_deref(),
                 |building| building.fronts_any(&closure),
             )

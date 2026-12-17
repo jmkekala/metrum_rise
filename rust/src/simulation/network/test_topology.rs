@@ -14,7 +14,6 @@ mod tests {
     use crate::simulation::network::types::{
         EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
     };
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     fn register_test_asset(
@@ -127,7 +126,6 @@ mod tests {
         // long road with many segments (250m)
         let pts = vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(250.0, 0.0, 0.0)];
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
         net.add_road(
             &mut graph,
@@ -135,7 +133,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -146,7 +144,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -158,7 +156,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
         // straight road
         net.add_road(
@@ -170,7 +167,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -181,7 +178,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -193,7 +190,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
 
         net.add_road(
@@ -205,7 +201,7 @@ mod tests {
             1,
             1,
             EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -218,7 +214,7 @@ mod tests {
             1,
             1,
             EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -287,7 +283,6 @@ mod tests {
         ];
 
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
 
         for dir in dirs {
@@ -297,7 +292,7 @@ mod tests {
                 1,
                 1,
                 crate::simulation::network::types::EdgeClass::Standard,
-                &mut zoning,
+                config.zone_cell_m,
                 &mut allocator,
             );
         }
@@ -320,7 +315,6 @@ mod tests {
                     graph.find_or_add_node(Vector3::new(0.0, 0.0, 0.0), 0.1, NodeType::Junction);
 
                 let config = WorldConfig::default();
-                let mut zoning = ZoningSystem::new(&config);
                 let mut allocator = BuildingAllocator::new();
 
                 // Standard evenly spaced roads
@@ -337,7 +331,7 @@ mod tests {
                         1,
                         1,
                         crate::simulation::network::types::EdgeClass::Standard,
-                        &mut zoning,
+                        config.zone_cell_m,
                         &mut allocator,
                     );
                 }
@@ -351,7 +345,7 @@ mod tests {
                     1,
                     1,
                     crate::simulation::network::types::EdgeClass::Standard,
-                    &mut zoning,
+                    config.zone_cell_m,
                     &mut allocator,
                 );
 
@@ -383,7 +377,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
 
         // Add a 250m straight road
@@ -393,7 +386,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -412,7 +405,6 @@ mod tests {
         let mut net = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         let config = WorldConfig::default();
-        let mut zoning = ZoningSystem::new(&config);
         let mut allocator = BuildingAllocator::new();
 
         // 1. Add a 100m road.
@@ -422,7 +414,7 @@ mod tests {
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -514,7 +506,7 @@ mod tests {
             0,
             0.4,
             mid_id,
-            &mut zoning,
+            config.zone_cell_m,
             &mut allocator,
         );
 
@@ -531,7 +523,7 @@ mod tests {
     struct Graded {
         net: TransitNetwork,
         graph: RegionGraph,
-        zoning: ZoningSystem,
+        config: WorldConfig,
         allocator: BuildingAllocator,
     }
 
@@ -540,7 +532,7 @@ mod tests {
             Self {
                 net: TransitNetwork::new(),
                 graph: RegionGraph::new(),
-                zoning: ZoningSystem::new(&WorldConfig::default()),
+                config: WorldConfig::default(),
                 allocator: BuildingAllocator::new(),
             }
         }
@@ -568,7 +560,7 @@ mod tests {
                 ),
                 class,
                 grade,
-                &mut self.zoning,
+                self.config.zone_cell_m,
                 &mut self.allocator,
             );
             self
@@ -721,7 +713,7 @@ mod tests {
                 ),
                 EdgeClass::Tunnel,
                 StrokeGrade::tunnel(knots.len(), [2, 6]),
-                &mut graded.zoning,
+                graded.config.zone_cell_m,
                 &mut graded.allocator,
             );
             assert_eq!(

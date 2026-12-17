@@ -4,6 +4,8 @@
 
 use super::support::*;
 use super::*;
+use std::sync::Arc;
+use crate::simulation::zoning::ZoningProfileRegistry;
 
 #[test]
 fn explicit_transform_rebuild_uses_saved_frontage_on_graded_bend() {
@@ -11,7 +13,6 @@ fn explicit_transform_rebuild_uses_saved_frontage_on_graded_bend() {
     use crate::simulation::network::types::NodeType;
 
     let config = WorldConfig::new(1000.0, 1000.0, 10.0, 10.0);
-    let zoning = ZoningSystem::new(&config);
     let mut graph = RegionGraph::new();
     let points = vec![
         Vector3::ZERO,
@@ -47,7 +48,7 @@ fn explicit_transform_rebuild_uses_saved_frontage_on_graded_bend() {
         allocator.buildings.push(building);
     }
     allocator
-        .recompute_derived_transforms(&graph, &zoning)
+        .recompute_derived_transforms(&graph, config.zone_cell_m)
         .unwrap();
     for (idx, (_, _, center, facing)) in cases.into_iter().enumerate() {
         let building = &allocator.buildings[idx];
@@ -61,13 +62,14 @@ fn explicit_transform_rebuild_uses_saved_frontage_on_graded_bend() {
 
 // A 100 m street along +x with a registered house asset and no lots: its allocator, zoning, graph,
 // edge, asset id and the default residential profile.
-fn street_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph, usize, String, u16) {
+fn street_fixture() -> (BuildingAllocator, WorldConfig, Arc<ZoningProfileRegistry>, RegionGraph, usize, String, u16) {
     use crate::simulation::network::graph::Edge;
     use crate::simulation::network::types::NodeType;
 
     let mut allocator = BuildingAllocator::new();
     let asset = register_test_asset(&mut allocator, "test", "house", ZoneClass::Residential);
-    let zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut graph = RegionGraph::new();
     let points = vec![Vector3::ZERO, Vector3::new(100.0, 0.0, 0.0)];
     let start = graph.add_node(points[0], NodeType::Junction);
@@ -84,11 +86,10 @@ fn street_fixture() -> (BuildingAllocator, ZoningSystem, RegionGraph, usize, Str
         physical_geometry: points,
         ..Edge::default()
     });
-    let profile = zoning
-        .profiles
+    let profile = profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .unwrap();
-    (allocator, zoning, graph, edge, asset, profile)
+    (allocator, zone_config, profiles, graph, edge, asset, profile)
 }
 
 // `ROAD-109`: a lot on a side without a sidewalk takes no building, and a building found there
@@ -101,7 +102,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
     // On parcels (`PARCEL-12`, round p12-P1-4): `street_fixture`'s street with its -z side
     // zoned by a Street stroke, the house on the first free parcel that takes it, and the
     // spawn asked of another free parcel of that side.
-    let (mut allocator, mut zoning, mut graph, _, asset, _) = street_fixture();
+    let (mut allocator, zone_config, profiles, mut graph, _, asset, _) = street_fixture();
     give_structure_box(&mut allocator, &asset);
     let mut book = parcel_book(&graph);
     zone_stretch_in(&mut book, [0, -20_000], [100_000, -20_000], ZoneType::Residential);
@@ -111,7 +112,8 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         spawn_on_free_parcel(
             &mut allocator,
             &mut book,
-            &mut zoning,
+            zone_config.zone_cell_m,
+            &profiles,
             &mut network,
             &graph,
             ZoneType::Residential,
@@ -130,13 +132,14 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         parcel_id: other,
         asset_id: asset.clone(),
     };
-    assert!(!allocator.compatibility_expired(0, 1, &zoning, &graph, Some(&book)));
+    assert!(!allocator.compatibility_expired(0, 1, &profiles, &graph, Some(&book)));
     // The parcels stand on the left of a road running +x, at -z.
     graph.edge_mut(0).set_sidewalks(SidewalkSides::RIGHT);
     let refused = spawn_on_free_parcel(
         &mut allocator,
         &mut book,
-        &mut zoning,
+        zone_config.zone_cell_m,
+        &profiles,
         &mut network,
         &graph,
         ZoneType::Residential,
@@ -149,7 +152,7 @@ fn a_side_without_a_sidewalk_takes_no_zoned_building() {
         "the side without a sidewalk takes no building: {refused:?}"
     );
     assert_eq!(allocator.buildings.len(), 1);
-    assert!(allocator.compatibility_expired(0, 1, &zoning, &graph, Some(&book)));
+    assert!(allocator.compatibility_expired(0, 1, &profiles, &graph, Some(&book)));
 }
 
 // One vacant home on a residential lot by a road from a border node, maintained once.
@@ -167,7 +170,7 @@ fn immigration_town() -> ImmigrationTown {
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::network::TransitNetwork;
     use crate::simulation::network::graph::RegionGraph;
-    use crate::simulation::zoning::{ZoneType, ZoningSystem};
+    use crate::simulation::zoning::{ZoneType};
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -178,7 +181,7 @@ fn immigration_town() -> ImmigrationTown {
         ZoneClass::Residential,
     );
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut network = TransitNetwork::new();
@@ -191,7 +194,7 @@ fn immigration_town() -> ImmigrationTown {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
@@ -206,7 +209,8 @@ fn immigration_town() -> ImmigrationTown {
         spawn_on_free_parcel(
             &mut allocator,
             &mut book,
-            &mut zoning,
+            map_cfg.zone_cell_m,
+            &profiles,
             &mut network,
             &graph,
             ZoneType::Residential,
@@ -223,7 +227,8 @@ fn immigration_town() -> ImmigrationTown {
 
     allocator.maintain(
         1,
-        &mut zoning,
+        map_cfg.zone_cell_m,
+        &profiles,
         &mut agents,
         &mut households,
         &mut logistics,
@@ -433,7 +438,8 @@ fn test_hourly_startup_admission_avoids_zero_rounding() {
     let mut households = HouseholdSystem::new();
     let mut graph = RegionGraph::new();
 
-    let mut zoning = crate::simulation::zoning::ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut network = crate::simulation::network::TransitNetwork::new();
     network.add_road(
         &mut graph,
@@ -441,7 +447,7 @@ fn test_hourly_startup_admission_avoids_zero_rounding() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     let edge_id = graph.edge_count() - 1;
@@ -500,7 +506,7 @@ fn test_hourly_startup_admission_avoids_zero_rounding() {
 
     let mut demand = DemandSystem::new();
     for _ in 0..4 {
-        demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 1_000.0);
+        demand.run_hourly_pass(&allocator, &mut households, &graph, zone_config.zone_cell_m, &profiles, 1_000.0);
         if demand.households_to_admit_today > 0 {
             break;
         }

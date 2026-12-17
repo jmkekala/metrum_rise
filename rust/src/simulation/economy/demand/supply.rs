@@ -2,6 +2,7 @@
 
 //! Construction input quotations and transaction boundaries over the live residual market.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::spawn_need::{
     OutputAbsorptionContext, candidate_economy_profile, constructing_area_covers_operation,
 };
@@ -27,7 +28,6 @@ use crate::simulation::economy::operation::{
 };
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::zoning::ZoningSystem;
 use rayon::prelude::*;
 
 mod buyers;
@@ -235,7 +235,7 @@ impl ProjectReservations {
         use crate::simulation::buildings::allocator::LandKind;
         match parcel.kind() {
             LandKind::Free(key) => (self.parcel_owners.slot(key)).map(|slot| self.owner_base + slot),
-            LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => None,
+            LandKind::Built(_) | LandKind::None => None,
         }
     }
 
@@ -583,7 +583,6 @@ pub(super) struct SiteSupply<'a> {
     customer_quote: ProjectCustomers,
     replacement: Option<usize>,
     allocator: &'a BuildingAllocator,
-    zoning: &'a ZoningSystem,
     // The parcel book, adopted, when the pass reads painted land (round G2).
     parcels: Option<&'a ParcelBook>,
     network: &'a TransitNetwork,
@@ -610,7 +609,7 @@ impl<'a> SiteSupply<'a> {
         book: &'a mut RecurringSupply,
         reservations: &'a mut ProjectReservations,
         allocator: &'a BuildingAllocator,
-        zoning: &'a ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&'a ParcelBook>,
         network: &'a TransitNetwork,
         graph: &'a RegionGraph,
@@ -672,7 +671,6 @@ impl<'a> SiteSupply<'a> {
                 allocator.demand_site_entrance_reusing(
                     parcel,
                     asset,
-                    zoning,
                     parcels,
                     graph,
                     &network.lane_system,
@@ -762,7 +760,7 @@ impl<'a> SiteSupply<'a> {
                      old_owner: usize,
                      out: &mut Vec<PreparedBusinessSite>| {
                         let assets = assets.get_or_init(|| {
-                            allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog)
+                            allocator.collect_spawn_asset_candidates_by_profile(profiles, catalog)
                         });
                         // A free parcel's slot (round G2): every legal asset of its land use's
                         // profile; its door says whether the asset stands on the plot.
@@ -770,8 +768,7 @@ impl<'a> SiteSupply<'a> {
                             return;
                         };
                         let (zone_type, density) = land_use.zoning();
-                        let profile = zoning
-                            .profiles
+                        let profile = profiles
                             .runtime_id_for_zone_density(zone_type, density);
                         out.extend(
                             (profile.and_then(|profile| assets.get(&profile)).into_iter())
@@ -926,7 +923,6 @@ impl<'a> SiteSupply<'a> {
             customer_quote: ProjectCustomers::default(),
             replacement: None,
             allocator,
-            zoning,
             parcels,
             network,
             graph,
@@ -1141,7 +1137,6 @@ impl<'a> SiteSupply<'a> {
     }
 
     // Replays the constructing buildings `rows`, in building order.
-    #[allow(clippy::too_many_arguments)]
     fn reserve_constructing(
         &mut self,
         rows: &[usize],
@@ -1555,7 +1550,6 @@ impl ProjectSupply for SiteSupply<'_> {
                 parcel,
                 asset,
                 self.allocator,
-                self.zoning,
                 self.parcels,
                 self.network,
                 self.graph,
@@ -1569,7 +1563,6 @@ impl ProjectSupply for SiteSupply<'_> {
             let fresh = self.allocator.demand_site_entrance(
                 parcel,
                 asset,
-                self.zoning,
                 self.parcels,
                 self.graph,
                 &self.network.lane_system,

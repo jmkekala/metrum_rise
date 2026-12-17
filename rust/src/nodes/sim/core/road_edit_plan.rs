@@ -17,7 +17,6 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::cells::road_contact_interior;
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -687,6 +686,33 @@ pub(crate) enum RoadContact {
     /// An authored parcel (`ZONE-01`) or an explicit site's lot: the uncut
     /// [`road_contact_interior`] (a 4 m parcel would lose most of itself to the cuts).
     Plot,
+}
+
+// The certain interior of a four-cornered footprint for road contact: each corner moved inward
+// along both sides by the rounding bound of a road's representation over the footprint's extent
+// (vertices rounded to the micrometre, directions to 1e-12 of a unit, and the two `f32` stages of
+// road subdivision and surface construction), so a road that only meets the footprint's edge is
+// no contact. The arithmetic of the retired cells' `road_contact_interior`, moved here with its
+// last reader (`PARCEL-12` round Z3a). O(1).
+fn road_contact_interior(corners: &[DVec2; 4]) -> [DVec2; 4] {
+    const COORDINATE_SCALE: f64 = 1_000_000.0;
+    const DIRECTION_SCALE: f64 = 1_000_000_000_000.0;
+    let (min, max) = corners.iter().fold(
+        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
+        |(min, max), &point| (min.min(point), max.max(point)),
+    );
+    let magnitude = min.abs().max(max.abs()).max_element();
+    let contact = 4.0 / COORDINATE_SCALE + 2.0 * magnitude / DIRECTION_SCALE;
+    let precision =
+        contact + 2.0 * f64::from(f32::EPSILON) * magnitude.max((max - min).length());
+    let u = (corners[1] - corners[0]).normalize_or_zero() * precision;
+    let v = (corners[3] - corners[0]).normalize_or_zero() * precision;
+    [
+        corners[0] + u + v,
+        corners[1] - u + v,
+        corners[2] - u - v,
+        corners[3] + u - v,
+    ]
 }
 
 // Whether `meets` holds for the footprint's road-contact interior under `contact`, and that

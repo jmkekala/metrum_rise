@@ -678,7 +678,7 @@ fn measure_populated_road_plan_scaling(
                 },
                 serde_json::json!({
                     "remote_buildings": remote_buildings, "remote_roads": background_roads,
-                    "agents": core.agents.len(), "parcels": core.zoning.parcels().len(),
+                    "agents": core.agents.len(), "parcels": built_parcels(&mut core),
                     "snapshot_ms": snapshot_ms, "capture_ms": capture_ms,
                     "p50_ms": (samples[49] + samples[50]) * 0.5, "p95_ms": samples[94],
                     "samples": samples.len(), "identical_local_products": true,
@@ -757,7 +757,7 @@ fn measure_populated_road_plan_scaling(
                 "passing": measured == Measured::Passing,
                 "divided": measured == Measured::Divided,
                 "one_sided": measured == Measured::OneSided,
-                "agents": core.agents.len(), "parcels": core.zoning.parcels.parcels().len(),
+                "agents": core.agents.len(), "parcels": built_parcels(&mut core),
                 "rayon_threads": rayon::current_num_threads(), "samples": samples.len(),
                 "compile_p50_ms": (samples[49] + samples[50]) * 0.5, "compile_p95_ms": samples[94],
                 "readiness_p50_ms": (status_samples[49] + status_samples[50]) * 0.5, "readiness_p95_ms": status_samples[94],
@@ -833,7 +833,7 @@ fn measure_zebra(core: &mut SimCore, buildings: usize, roads: usize) -> String {
         "ZEBRA_SCALING {}",
         serde_json::json!({
             "remote_buildings": buildings, "remote_roads": roads,
-            "agents": core.agents.len(), "parcels": core.zoning.parcels().len(),
+            "agents": core.agents.len(), "parcels": built_parcels(core),
             "rayon_threads": rayon::current_num_threads(), "samples": 20,
             "add_plan_p50_ms": add_plan, "add_p50_ms": add,
             "remove_plan_p50_ms": remove_plan, "remove_p50_ms": remove
@@ -943,7 +943,7 @@ fn measure_lane_edit(
         "LANE_EDIT_SCALING {}",
         serde_json::json!({
             "remote_buildings": remote_buildings, "remote_roads": remote_roads,
-            "agents": core.agents.len(), "parcels": core.zoning.parcels.parcels().len(),
+            "agents": core.agents.len(), "parcels": built_parcels(core),
             "rayon_threads": rayon::current_num_threads(), "median": median.is_some(),
             "sidewalks": attributes.sidewalks.bits(), "speed_ms": attributes.speed_ms,
             "verdict_p50_ms": p50(&mut verdicts), "verdict_samples": verdicts.len(),
@@ -1054,7 +1054,7 @@ fn measure_pocket_edit(core: &mut SimCore, remote_buildings: usize, remote_roads
         "POCKET_EDIT_SCALING {}",
         serde_json::json!({
             "remote_buildings": remote_buildings, "remote_roads": remote_roads,
-            "agents": core.agents.len(), "parcels": core.zoning.parcels.parcels().len(),
+            "agents": core.agents.len(), "parcels": built_parcels(core),
             "rayon_threads": rayon::current_num_threads(),
             "verdict_p50_ms": p50(&mut verdicts), "verdict_samples": verdicts.len(),
             "commit_p50_ms": p50(&mut commits), "undo_p50_ms": p50(&mut undos),
@@ -1156,7 +1156,7 @@ fn measure_conversion(core: &mut SimCore, remote_buildings: usize, remote_roads:
         "ROUNDABOUT_CONVERSION_SCALING {}",
         serde_json::json!({
             "remote_buildings": remote_buildings, "remote_roads": remote_roads,
-            "agents": core.agents.len(), "parcels": core.zoning.parcels.parcels().len(),
+            "agents": core.agents.len(), "parcels": built_parcels(core),
             "rayon_threads": rayon::current_num_threads(),
             "verdict_p50_ms": p50(&mut verdicts), "verdict_samples": verdicts.len(),
             "commit_p50_ms": p50(&mut commits), "undo_p50_ms": p50(&mut undos),
@@ -1301,7 +1301,7 @@ fn measure_ring_join(core: &mut SimCore, remote_buildings: usize, remote_roads: 
         "RING_JOIN_SCALING {}",
         serde_json::json!({
             "remote_buildings": remote_buildings, "remote_roads": remote_roads,
-            "agents": core.agents.len(), "parcels": core.zoning.parcels.parcels().len(),
+            "agents": core.agents.len(), "parcels": built_parcels(core),
             "rayon_threads": rayon::current_num_threads(),
             "pose_p50_ms": p50(&mut poses), "plan_p50_ms": p50(&mut plans), "pose_samples": poses.len(),
             "commit_p50_ms": p50(&mut commits), "undo_p50_ms": p50(&mut undos),
@@ -1312,40 +1312,73 @@ fn measure_ring_join(core: &mut SimCore, remote_buildings: usize, remote_roads: 
     products
 }
 
+// A populated site: `building` on a hand-made built parcel of the parcel book, the square one
+// zoning cell wide centred on the building (`PARCEL-12` round Z3a: the rectangle store this
+// seeded is gone), and its residents. The building goes in where it is given and is bound to
+// its parcel as the allocator's placement binds one (`index_built_land`).
 fn insert_populated_site(core: &mut SimCore, mut building: Building) {
+    use crate::simulation::parcels::book::BuiltRecord;
+    use crate::simulation::parcels::land_use::LandUse;
     let p = Vector2::new(building.center_x, building.center_y);
     let half = core.config.zone_cell_m * 0.5;
-    building.parcel_id = LandId::from(core
-        .zoning
-        .parcels
-        .insert_new(
-            crate::simulation::zoning::ParcelGeometry {
-                edge_idx: building.edge_idx,
-                side: 1,
-                frontage_center_t: building.frontage_t,
-                frontage_m: half * 2.0,
-                depth_m: half * 2.0,
-                front_center: p - Vector2::new(0.0, half),
-                center: p,
-                tangent: Vector2::RIGHT,
-                normal: Vector2::DOWN,
-                corners: [
-                    p + Vector2::new(-half, -half),
-                    p + Vector2::new(half, -half),
-                    p + Vector2::new(half, half),
-                    p + Vector2::new(-half, half),
-                ],
-                aabb_min: p - Vector2::new(half, half),
-                aabb_max: p + Vector2::new(half, half),
-            },
-            building.zone_profile_runtime_id,
-        ));
-    let id = core.allocator.buildings.len();
-    assert!(core.zoning.restore_parcel_occupancy(building.parcel_id.raw(), id));
+    let mm = |m: f32| (f64::from(m) * 1000.0).round() as i64;
+    let ([x0, z0], [x1, z1]) = ([p.x - half, p.y - half].map(mm), [p.x + half, p.y + half].map(mm));
+    // counter-clockwise from the smallest vertex
+    let polygon = vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    core.adopt_parcel_book();
+    let id = core.parcels.add_built(BuiltRecord {
+        polygon: polygon.clone(),
+        land_use: LandUse::ResidentialLow,
+        build_generation: 0,
+    });
+    building.parcel_id = LandId::built(id);
+    let index = core.allocator.buildings.len();
     for _ in 0..building.occupancy {
-        core.agents.spawn_housed_agent(id, p.x, p.y);
+        core.agents.spawn_housed_agent(index, p.x, p.y);
     }
     core.allocator.buildings.push(building);
+    core.allocator.building_handles.register_appended(index + 1);
+    let handle = core.allocator.building_handles.handle(index);
+    core.allocator.index_built_land(id, handle, &polygon);
+}
+
+// The built parcels of the book, for the records' `"parcels"` value.
+fn built_parcels(core: &mut SimCore) -> usize {
+    core.adopt_parcel_book();
+    core.parcels.built().len()
+}
+
+// Two sites seeded by `insert_populated_site` stand on their own built parcels: each building
+// names a built parcel the book holds, and the allocator's parcel-building map resolves it to
+// that building.
+#[test]
+fn populated_sites_stand_on_built_parcels_of_the_book() {
+    use crate::simulation::buildings::allocator::LandKind;
+    let mut core = test_core();
+    road_terrain_plan::commit_ready(
+        &mut core,
+        vec![Vector3::new(-96.0, 0.0, 0.0), Vector3::new(96.0, 0.0, 0.0)],
+    );
+    let asset = register_test_asset(&mut core.allocator, "populated_site", ZoneType::Residential);
+    add_test_complete_building(&mut core, asset, ZoneType::Residential);
+    let template = core.allocator.buildings[0].clone();
+    core.allocator.buildings.clear();
+    for x in [-24.0, 24.0] {
+        let mut building = template.clone();
+        building.center_x = x;
+        building.center_y = 32.0;
+        insert_populated_site(&mut core, building);
+    }
+    assert_eq!(built_parcels(&mut core), 2);
+    for index in 0..2 {
+        let LandKind::Built(id) = core.allocator.buildings[index].parcel_id.kind() else {
+            panic!("building {index} stands on no built parcel");
+        };
+        assert!(core.parcels.built().get(id).is_some(), "the book holds parcel {id}");
+        let handle = core.allocator.parcel_buildings[&id];
+        assert_eq!(core.allocator.building_handles.resolve(handle), Some(index));
+    }
+    assert_eq!(core.allocator.built_land_drift(&core.parcels), None);
 }
 
 // The populated-map locality check of a gameplay terrain stroke's release, undo and redo

@@ -307,7 +307,8 @@ fn perf_contract_phase() {
             &core.allocator,
             &mut core.households,
             &core.region_graph,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             core.treasury.balance,
             &core.fiscal_policy,
             &core.transit_network,
@@ -327,7 +328,7 @@ fn perf_contract_phase() {
                 core.demand.open_construction_epoch(
                     &core.allocator,
                     &mut core.households,
-                    &core.zoning,
+                    &core.zone_profiles,
                     Some(&core.parcels),
                     &core.region_graph,
                     &core.transit_network,

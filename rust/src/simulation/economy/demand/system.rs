@@ -2,6 +2,7 @@
 
 //! Demand system state and pass orchestration.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::UseTuningF32;
 use super::actions::{DemandBuildingActionPlan, DemandSpawnAction, PlanningSlot};
 use super::admission::HouseholdAdmissionBudget;
@@ -28,7 +29,6 @@ use crate::simulation::economy::hiring::{CensusKey, JobFunding};
 use crate::simulation::economy::households::{HouseholdExitPolicy, HouseholdSystem};
 use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
-use crate::simulation::zoning::ZoningSystem;
 use std::sync::Arc;
 
 /// What one lending of a census book prepares for planning (`SIM-02-K`): the minute-58 and
@@ -223,7 +223,8 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         treasury_balance: f64,
     ) {
         let fiscal_policy = CityFiscalPolicy::from_runtime_tuning(self.runtime_tuning.as_ref());
@@ -241,7 +242,8 @@ impl DemandSystem {
             allocator,
             households,
             graph,
-            zoning,
+            zone_cell_m,
+            profiles,
             treasury_balance,
             &fiscal_policy,
             &network,
@@ -265,7 +267,8 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         households: &mut HouseholdSystem,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         treasury_balance: f64,
         fiscal_policy: &CityFiscalPolicy,
         network: &TransitNetwork,
@@ -289,7 +292,8 @@ impl DemandSystem {
                 allocator,
                 households,
                 graph,
-                zoning,
+                zone_cell_m,
+                profiles,
                 treasury_balance,
                 fiscal_policy,
                 network,
@@ -323,7 +327,8 @@ impl DemandSystem {
         allocator: &BuildingAllocator,
         live_households: &mut HouseholdSystem,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         treasury_balance: f64,
         fiscal_policy: &CityFiscalPolicy,
         network: &TransitNetwork,
@@ -474,7 +479,7 @@ impl DemandSystem {
                         &mut inputs,
                         &mut reservations,
                         allocator,
-                        zoning,
+                        profiles,
                         environment.parcels,
                         network,
                         graph,
@@ -514,7 +519,8 @@ impl DemandSystem {
             slot,
             allocator,
             graph,
-            zoning,
+            zone_cell_m,
+            profiles,
             &snapshot,
             funded_jobs,
             catalog.as_ref(),
@@ -581,7 +587,7 @@ impl DemandSystem {
         key: CensusKey,
         allocator: &BuildingAllocator,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         parcels: Option<&crate::simulation::parcels::book::ParcelBook>,
         fiscal_policy: &CityFiscalPolicy,
         network: &TransitNetwork,
@@ -625,7 +631,7 @@ impl DemandSystem {
                 &mut inputs,
                 &mut reservations,
                 allocator,
-                zoning,
+                profiles,
                 parcels,
                 network,
                 graph,

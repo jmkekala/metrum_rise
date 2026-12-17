@@ -1782,7 +1782,6 @@ fn orthogonal_zoning_block_at_angle(angle: f64) {
     core.heightmap = TerrainSystem::from_world_config(&core.config);
     core.watermap = WaterSystem::from_world_config(&core.config);
     core.transit_network = TransitNetwork::new_for_world(&core.config);
-    core.zoning = ZoningSystem::new(&core.config);
     core.pollution = PollutionSystem::new(&core.config);
     core.noise = NoiseSystem::new(&core.config);
     for segment in [

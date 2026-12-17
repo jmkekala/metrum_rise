@@ -24,7 +24,8 @@ pub(super) fn scan(core: &mut SimCore) -> DemandSpawnCandidatesByUse {
         .compile_dirty(&core.region_graph);
     let catalog = core.demand.shared_runtime_catalog();
     core.allocator.collect_demand_spawn_candidates_by_use(
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &catalog,
         &[],
@@ -95,7 +96,8 @@ pub(super) fn execute(
         &mut core.parcels,
         action,
         Some(action.parcel_id.raw()),
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &core.transit_network.roadbed,
         &core.heightmap,
@@ -251,7 +253,6 @@ fn the_zoning_lookups_give_free_lands_answer() {
     let door = core.allocator.demand_site_entrance(
         shop.parcel_id,
         &shop.asset_id,
-        &core.zoning,
         Some(&core.parcels),
         &core.region_graph,
         lanes,
@@ -270,7 +271,6 @@ fn the_zoning_lookups_give_free_lands_answer() {
     let none = core.allocator.demand_site_entrance(
         shop.parcel_id,
         &shop.asset_id,
-        &core.zoning,
         None,
         &core.region_graph,
         lanes,
@@ -280,7 +280,7 @@ fn the_zoning_lookups_give_free_lands_answer() {
     let catalog = core.demand.shared_runtime_catalog();
     let assets = core
         .allocator
-        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+        .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
     let environment = BuildingSiteEnvironment {
         road_surface: &core.transit_network.roadbed,
         terrain: &core.heightmap,
@@ -292,7 +292,8 @@ fn the_zoning_lookups_give_free_lands_answer() {
         core.allocator.select_demand_spawn_alternative(
             action,
             &assets,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &catalog,
             &[],
@@ -315,7 +316,8 @@ fn the_zoning_lookups_give_free_lands_answer() {
             .select_demand_spawn_alternative(
                 &with_other,
                 &assets,
-                &core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &catalog,
                 &[],
@@ -414,7 +416,7 @@ fn the_lot_query_gives_free_parcels_and_their_refusals() {
     };
     let rows = core
         .allocator
-        .lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        .lot_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
     let free: Vec<_> = rows
         .iter()
         .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
@@ -428,7 +430,8 @@ fn the_lot_query_gives_free_parcels_and_their_refusals() {
         "some are refused by name"
     );
     let without = core.allocator.lot_verdicts(
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &catalog,
         BuildingSiteEnvironment {
@@ -465,7 +468,7 @@ fn parcel_scan_record_on_the_benchmark_city() {
     let catalog = core.demand.shared_runtime_catalog();
     let assets = core
         .allocator
-        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+        .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
     let bare = ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     // every block of the city painted with houses
     // the blocks of the block maker with large land (the store's before round U4)
@@ -573,7 +576,8 @@ fn parcel_scan_record_on_the_benchmark_city() {
     let scan = |book: Option<&ParcelBook>, zone: ZoneType| {
         let t = Instant::now();
         let found = core.allocator.collect_demand_spawn_candidates_from_assets(
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &catalog,
             &[],
@@ -712,7 +716,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     let catalog = core.demand.shared_runtime_catalog();
     let assets = core
         .allocator
-        .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+        .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
     // the blocks of the block maker with large land (the store's before round U4)
     let points: Vec<(f32, f32)> = (crate::simulation::parcels::blocks::blocks_with_large_land(
         &core.region_graph,
@@ -732,7 +736,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         .sum();
     // the land use's assets: their distinct authored needs and generated keys
     let (zone_type, density) = land_use.zoning();
-    let profile = (core.zoning.profiles)
+    let profile = (core.zone_profiles)
         .runtime_id_for_zone_density(zone_type, density)
         .unwrap();
     let mut authored = Vec::new();
@@ -751,7 +755,8 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
     }
     ScanCounts::start();
     let found = core.allocator.collect_demand_spawn_candidates_from_assets(
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &catalog,
         &[],
@@ -826,11 +831,12 @@ fn landing_scan_timed_record_on_the_benchmark_city() {
         let catalog = core.demand.shared_runtime_catalog();
         let assets = core
             .allocator
-            .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+            .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
         let scan = || {
             let t = Instant::now();
             let found = core.allocator.collect_demand_spawn_candidates_from_assets(
-                &core.zoning,
+                core.config.zone_cell_m,
+                &core.zone_profiles,
                 &core.region_graph,
                 &catalog,
                 &[],
@@ -880,9 +886,9 @@ fn landing_lot_asks_on_the_benchmark_city() {
         let catalog = core.demand.shared_runtime_catalog();
         let assets = core
             .allocator
-            .collect_spawn_asset_candidates_by_profile(&core.zoning, &catalog);
+            .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
         let (zone_type, density) = land_use.zoning();
-        let profile_id = (core.zoning.profiles)
+        let profile_id = (core.zone_profiles)
             .runtime_id_for_zone_density(zone_type, density)
             .unwrap();
         let rects: Vec<(i64, i64)> = (assets[&profile_id].candidates.iter())
@@ -1005,7 +1011,7 @@ fn next_plot_record() {
             terrain: &core.heightmap,
             parcels: Some(&core.parcels),
         };
-        let rows = (core.allocator).lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+        let rows = (core.allocator).lot_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
         let free: Vec<_> = (rows.iter())
             .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
             .collect();

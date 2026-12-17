@@ -508,7 +508,7 @@ impl SimCore {
         let crate::nodes::sim::editing::TakenLand { buildings: taken } =
             self.take_land_for_edit(take);
         let dependents = topology.map(|edit| {
-            migrate_pocket_dependents(&self.region_graph, &edit, &self.zoning, &mut self.allocator)
+            migrate_pocket_dependents(&self.region_graph, &edit, self.config.zone_cell_m, &mut self.allocator)
         });
         self.push_zebra_undo(checkpoint, dependents);
         self.keep_taken_buildings(taken);

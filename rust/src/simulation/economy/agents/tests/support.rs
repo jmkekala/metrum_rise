@@ -2,6 +2,7 @@
 
 //! Shared agent movement fixtures and network builders.
 
+use crate::simulation::core::config::WorldConfig;
 use super::*;
 use crate::simulation::buildings::allocator::LandId;
 
@@ -176,7 +177,7 @@ pub(super) fn create_test_building(edge_idx: usize, side: i8) -> Building {
 pub(super) fn setup_straight_road() -> (TransitNetwork, RegionGraph, usize, usize) {
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     network.add_road(
         &mut graph,
@@ -184,7 +185,7 @@ pub(super) fn setup_straight_road() -> (TransitNetwork, RegionGraph, usize, usiz
         1,
         1,
         EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     network.cch_graph = CchGraph::build(&graph);

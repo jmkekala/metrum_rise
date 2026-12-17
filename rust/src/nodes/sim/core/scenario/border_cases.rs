@@ -485,7 +485,8 @@ fn slot_on(
             asset,
             &plot,
             road_block,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &core.transit_network.roadbed,
             &core.heightmap,
@@ -973,7 +974,7 @@ fn a_border_the_player_cut_stays_cut_when_it_is_laid_again() {
         })
         .expect("a side or rear row");
     core.allocator
-        .prepare_building_site_query_index(core.zoning.config.zone_cell_m);
+        .prepare_building_site_query_index(core.config.zone_cell_m);
     let (target, _) = plant_at(&core, Vector2::new(cut.x, cut.z)).expect("the module");
     assert_eq!(target.plant, cut, "the player picks the module");
     assert!(remove_target(&mut core, target), "the player cuts it");

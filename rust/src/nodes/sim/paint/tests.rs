@@ -135,7 +135,7 @@ fn a_resting_pointer_reads_why_a_free_parcel_stays_empty() {
             parcels: Some(&core.parcels),
         };
         let rows = (core.allocator)
-            .lot_verdicts(&core.zoning, &core.region_graph, &catalog, env);
+            .lot_verdicts(core.config.zone_cell_m, &core.zone_profiles, &core.region_graph, &catalog, env);
         let queried: BTreeMap<u64, Option<String>> = (rows.into_iter())
             .filter(|r| matches!(LandId::from_raw(r.parcel).kind(), LandKind::Free(_)))
             .map(|r| (r.parcel, r.lot_refusal))

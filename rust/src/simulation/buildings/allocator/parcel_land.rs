@@ -4,18 +4,16 @@
 //! [`super::Building::parcel_id`] and in every value copied from it (the demand plan and
 //! queue, the applicant seed, the yard tables, the selection hash).
 //!
-//! One `u64` with three ranges, decided by its two top bits: a zoning lot's `ParcelId` (a
-//! counter from 1; 0 is no land: a building placed by the player), a built parcel of the
-//! parcel book (`1 << 62` plus the book's counter), a free parcel's key (the top bit set, as
-//! `parcels::book::free_parcel_key` makes it). The raw value is what the save's `parcel_id`
-//! columns hold, so no column changes meaning. `PARCEL-12` drops the zoning range.
+//! One `u64`, decided by its two top bits: 0 is no land (a building placed by the player), a
+//! built parcel of the parcel book is `1 << 62` plus the book's counter, a free parcel's key has
+//! the top bit set (as `parcels::book::free_parcel_key` makes it). The raw value is what the
+//! save's `parcel_id` columns hold, so no column changes meaning. The old zoning lots' range
+//! (non-zero, below bit 62) is gone with them (`PARCEL-12` round Z3a): a building of a save that
+//! holds it is refused (`save/parcels.rs`), and [`LandId::kind`] reads it as no land.
 //!
 //! The readers say what they mean (section 19's audit of `parcel_id`): a name, seed or sort key
-//! takes [`LandId::raw`]; "placed by the player" asks [`LandId::is_none`]; a zoning lookup asks
-//! [`LandId::zoning_lot`]. A zoning lookup that can meet land of the parcel system (round G1b
-//! places buildings on parcels) asks [`LandId::zoning`] or [`LandId::kind`] and gives the
-//! parcel's answer; `zoning_lot` stays for the lookups that cannot (it asserts so in debug
-//! builds).
+//! takes [`LandId::raw`]; "placed by the player" asks [`LandId::is_none`]; which land asks
+//! [`LandId::kind`].
 //!
 //! **The parcel book told** ([`BuildingAllocator::tell_book`], round G1b). The allocator owns
 //! no part of the book; it keeps two outboxes, as the roadbed keeps its record of rebuilt
@@ -32,10 +30,8 @@ use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::SavedSite;
 use crate::simulation::parcels::types::Point;
-use crate::simulation::zoning::ParcelId;
 
-/// A building's land: a zoning lot, a built parcel, a free parcel's key, or none (section
-/// 19.5). Ordered and hashed by its raw value, so a sort or hash keyed on it is the one keyed
+/// A building's land: a built parcel, a free parcel's key, or none (section 19.5). Ordered and hashed by its raw value, so a sort or hash keyed on it is the one keyed
 /// on today's `u64`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LandId(u64);
@@ -45,8 +41,6 @@ pub struct LandId(u64);
 pub enum LandKind {
     /// No land of its own: a building placed by the player (an explicit site), or no building.
     None,
-    /// A lot of today's zoning.
-    Zoning(ParcelId),
     /// A built parcel of the parcel book, by the book's counter (`BuiltParcels` ids).
     Built(u64),
     /// A free parcel or joined plot, by its key as the book holds it, top bit included.
@@ -54,10 +48,11 @@ pub enum LandKind {
 }
 
 impl LandId {
-    /// No land: a building placed by the player. Every zoning lookup finds no lot for it.
+    /// No land: a building placed by the player.
     pub const NONE: Self = Self(0);
 
-    /// The bit of a built parcel's range (section 19.5); zoning ids stay below it.
+    /// The bit of a built parcel's range (section 19.5). No land id but 0 lies below it since
+    /// the zoning lots went (`PARCEL-12` round Z3a).
     pub const BUILT_BIT: u64 = 1 << 62;
 
     /// The top bit, set in every free parcel key and in nothing else.
@@ -97,48 +92,18 @@ impl LandId {
         self.0 == 0
     }
 
-    /// Which land this names. `O(1)`: two bit tests.
+    /// Which land this names. `O(1)`: two bit tests. A value of the retired zoning lots' range
+    /// (non-zero, below [`Self::BUILT_BIT`]) is no land a game makes, and a load refuses a
+    /// building on it (decision D5 of `PARCEL-12`); it reads as no land, as every reader of a
+    /// zoning lot's kind already answered for one.
     pub fn kind(self) -> LandKind {
         if self.0 & Self::FREE_BIT != 0 {
             LandKind::Free(self.0)
         } else if self.0 & Self::BUILT_BIT != 0 {
             LandKind::Built(self.0 & !Self::BUILT_BIT)
-        } else if self.0 == 0 {
-            LandKind::None
         } else {
-            LandKind::Zoning(ParcelId::from_raw(self.0))
+            LandKind::None
         }
-    }
-
-    /// The zoning lot this names; `None` for no land and for land of the parcel system.
-    pub fn zoning(self) -> Option<ParcelId> {
-        (self.0 != 0 && self.0 < Self::BUILT_BIT).then_some(ParcelId::from_raw(self.0))
-    }
-
-    /// The zoning lot a zoning lookup reads for this land: its own for a zoning lot,
-    /// [`ParcelId::NONE`] (which no lot holds) for no land.
-    ///
-    /// Land of the parcel system names no zoning lot. No building stands on it and no queued
-    /// spawn names it before round G1b, so every caller is unreachable with it today: debug
-    /// builds assert that. A release build answers [`ParcelId::NONE`], so the lookup finds no
-    /// lot and the caller takes its own "no lot" branch, which section 19's audit lists for
-    /// each caller and which round G1b replaces with the parcel's answer. `O(1)`, no branch in
-    /// a release build: one compare made a mask.
-    pub fn zoning_lot(self) -> ParcelId {
-        debug_assert!(
-            self.0 < Self::BUILT_BIT,
-            "land {self:?} of the parcel system reached a zoning lookup"
-        );
-        // All ones for a zoning id or none, all zeros for land of the parcel system.
-        let zoning = u64::from(self.0 < Self::BUILT_BIT).wrapping_neg();
-        ParcelId::from_raw(self.0 & zoning)
-    }
-}
-
-impl From<ParcelId> for LandId {
-    fn from(id: ParcelId) -> Self {
-        debug_assert!(id.raw() < Self::BUILT_BIT, "zoning ids stay below bit 62");
-        Self(id.raw())
     }
 }
 
@@ -406,7 +371,7 @@ mod tests {
     #[test]
     fn the_two_top_bits_decide_the_kind_and_the_raw_value_round_trips() {
         // The kinds that stay after the cells go (`PARCEL-12`, round p12-P1-4): none, built and
-        // free. The zoning lot's kind and the `zoning` lookups go with the cells (round Z1).
+        // free. The zoning lot's kind and the `zoning` lookups went in round Z3a.
         assert_eq!(LandId::NONE.kind(), LandKind::None);
         assert!(LandId::NONE.is_none() && LandId::default().is_none());
         let built = LandId::built(7);
@@ -422,13 +387,5 @@ mod tests {
         }
         // Ordered by the raw value: built parcels, then free parcels.
         assert!(built < free);
-    }
-
-    // The unreachable branch of every zoning lookup is asserted, not defaulted silently.
-    #[test]
-    #[cfg(debug_assertions)]
-    #[should_panic(expected = "reached a zoning lookup")]
-    fn land_of_the_parcel_system_at_a_zoning_lookup_fails_a_debug_build() {
-        let _ = LandId::built(3).zoning_lot();
     }
 }

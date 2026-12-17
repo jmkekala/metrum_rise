@@ -1020,7 +1020,7 @@ impl SimCore {
         if !restored.is_empty() {
             self.adopt_parcel_book();
             (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
-            let cell_m = self.zoning.config.zone_cell_m;
+            let cell_m = self.config.zone_cell_m;
             for handle in restored {
                 if let Some(index) = self.allocator.building_handles.resolve(handle) {
                     self.allocator.queue_border_again(index, cell_m);
@@ -1441,7 +1441,7 @@ impl SimCore {
         }
         if self.allocator.building_sites.len() != undo.original_site_count {
             self.allocator
-                .rebuild_building_site_clients(self.zoning.config.zone_cell_m);
+                .rebuild_building_site_clients(self.config.zone_cell_m);
         } else {
             self.allocator.recompute_max_site_radius_m();
         }
@@ -1563,7 +1563,7 @@ impl SimCore {
         // laid over its own record plans its rows against its own corners, a second row at
         // another pitch beside the first. With no record the removal does nothing.
         self.allocator
-            .queue_border_again(building_idx, self.zoning.config.zone_cell_m);
+            .queue_border_again(building_idx, self.config.zone_cell_m);
         // The yards beside its land first (round YD3): a shop's paving that reached the line
         // while it was gone stops short of its hedge before the hedge is laid.
         self.publish_pending_yards();

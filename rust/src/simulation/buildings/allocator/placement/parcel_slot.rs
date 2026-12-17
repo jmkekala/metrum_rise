@@ -30,6 +30,7 @@
 //!
 //! Nothing in the running game calls this module yet: growth reads parcels from round G2.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::geometry::{MAX_FRONT_GAP_M, frontage_side_offset_m};
 use super::{AssetPlacementParams, ResolvedPlacement};
 use crate::simulation::buildings::allocator::{
@@ -49,7 +50,6 @@ use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::{RectRule, RectScratch};
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector2;
 
 #[cfg(test)]
@@ -132,7 +132,8 @@ impl BuildingAllocator {
         asset_id: &str,
         plot: &PlotToBuild,
         block: &RoadBlock,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -142,7 +143,7 @@ impl BuildingAllocator {
             asset_id,
             plot,
             block,
-            (zoning, graph, road_surface, terrain),
+            (zone_cell_m, profiles, graph, road_surface, terrain),
             catalog,
             Forced::default(),
         )
@@ -158,7 +159,8 @@ impl BuildingAllocator {
         asset_id: &str,
         plot: &PlotToBuild,
         block: &RoadBlock,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
         terrain: &TerrainSystem,
@@ -173,7 +175,7 @@ impl BuildingAllocator {
             asset_id,
             plot,
             block,
-            (zoning, graph, road_surface, terrain),
+            (zone_cell_m, profiles, graph, road_surface, terrain),
             catalog,
             force,
         )
@@ -187,8 +189,9 @@ impl BuildingAllocator {
         asset_id: &str,
         plot: &PlotToBuild,
         block: &RoadBlock,
-        (zoning, graph, road_surface, terrain): (
-            &ZoningSystem,
+        (zone_cell_m, profiles, graph, road_surface, terrain): (
+            f32,
+            &ZoningProfileRegistry,
             &RegionGraph,
             &RoadbedSystem,
             &TerrainSystem,
@@ -203,7 +206,7 @@ impl BuildingAllocator {
             .registry
             .get(asset_id)
             .ok_or(ParcelSlotRejection::AssetUnavailable)?;
-        let profile_id = self.parcel_profile_id(&params, plot.land_use, zoning)?;
+        let profile_id = self.parcel_profile_id(&params, plot.land_use, profiles)?;
         let need = parcel_need(entry, plot.land_use).ok_or(ParcelSlotRejection::AssetUnavailable)?;
         let mut pose = parcel_pose(
             &need,
@@ -223,7 +226,7 @@ impl BuildingAllocator {
                 (&params, profile_id),
                 pose,
                 graph,
-                zoning.config.zone_cell_m,
+                zone_cell_m,
             );
             self.check_parcel_placement(&placement, graph)?;
             self.prepare_site_support(&mut placement, &[], graph, road_surface, terrain, &mut None)
@@ -369,15 +372,14 @@ impl BuildingAllocator {
         &self,
         params: &AssetPlacementParams,
         land_use: LandUse,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
     ) -> Result<u16, ParcelSlotRejection> {
         let (zone_type, density) = land_use.zoning();
-        let id = (zoning.profiles)
+        let id = (profiles)
             .runtime_id_for_zone_density(zone_type, density)
             .ok_or(ParcelSlotRejection::NotLegal)?;
         let legal =
-            zoning
-                .profiles
+            profiles
                 .asset_is_legal(id, params.zone_type, &params.density, &params.tags)
                 && !params.retired_corner_side;
         legal.then_some(id).ok_or(ParcelSlotRejection::NotLegal)

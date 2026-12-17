@@ -16,7 +16,7 @@ struct Fixture {
     graph: RegionGraph,
     network: TransitNetwork,
     terrain: TerrainSystem,
-    zoning: ZoningSystem,
+    config: WorldConfig,
     allocator: BuildingAllocator,
 }
 
@@ -37,7 +37,7 @@ impl Fixture {
             graph,
             network,
             terrain,
-            zoning: ZoningSystem::new(&WorldConfig::default()),
+            config: WorldConfig::default(),
             allocator: BuildingAllocator::new(),
         }
     }
@@ -72,7 +72,7 @@ impl Fixture {
             1,
             1,
             prepared.class,
-            &mut self.zoning,
+            self.config.zone_cell_m,
             &mut self.allocator,
         );
         self.network
@@ -87,7 +87,7 @@ impl Fixture {
         let old_edge_count = self.graph.edge_count();
         let result = self
             .network
-            .adopt_road_topology_plan(&mut self.graph, plan, &self.zoning, &mut self.allocator)
+            .adopt_road_topology_plan(&mut self.graph, plan, self.config.zone_cell_m, &mut self.allocator)
             .unwrap();
         assert_eq!((result.profile_us, result.clips_us), (0, 0));
         let mut next_node = old_node_count as u32;
@@ -322,7 +322,7 @@ fn adoption_preserves_remote_geometry_and_live_metadata_and_rejects_missing_sour
     assert!(
         fixture
             .network
-            .adopt_road_topology_plan(&mut stale, &plan, &fixture.zoning, &mut fixture.allocator)
+            .adopt_road_topology_plan(&mut stale, &plan, fixture.config.zone_cell_m, &mut fixture.allocator)
             .is_none()
     );
     assert_eq!(counts, (stale.node_count(), stale.edge_count()));
@@ -436,7 +436,7 @@ fn node_merge_adoption_clears_survivor_restrictions_and_rejects_open_frontier() 
     );
     fixture
         .network
-        .adopt_road_topology_plan(graph, &plan, &fixture.zoning, &mut fixture.allocator)
+        .adopt_road_topology_plan(graph, &plan, fixture.config.zone_cell_m, &mut fixture.allocator)
         .unwrap();
     assert_eq!(graph.get_valid_node(2), 1);
     assert!(graph.node(1).lane_connections.is_empty());

@@ -1724,9 +1724,8 @@ fn live_hiring_and_admission_keep_jobs_after_paid_stock_and_payroll() {
             // The demand snapshot reads the copies a published census leaves (`SIM-02-I`).
             households.publish_funded_job_capacities(allocator);
             let mut demand = crate::simulation::economy::demand::DemandSystem::new();
-            let zoning = crate::simulation::zoning::ZoningSystem::new(
-                &crate::simulation::core::config::WorldConfig::default(),
-            );
+            let zone_config = crate::simulation::core::config::WorldConfig::default();
+            let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
             let terrain = crate::simulation::terrain::TerrainSystem::new(4, 4);
             let mut surface = crate::simulation::network::roadbed::RoadbedSystem::new(512.0);
             surface.compile_dirty(&graph);
@@ -1744,7 +1743,8 @@ fn live_hiring_and_admission_keep_jobs_after_paid_stock_and_payroll() {
                 allocator,
                 &mut households,
                 &graph,
-                &zoning,
+                zone_config.zone_cell_m,
+                &profiles,
                 100_000.0,
                 &policy,
                 &network,

@@ -2,6 +2,7 @@
 
 //! Building removal, demand-owned household admission, and coordinate restoration.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, DemandSpawnPlacementRejection, LandId, LandKind, SiteChange,
@@ -28,7 +29,6 @@ use crate::simulation::network::types::{NodeType, TransitFlags, TransitType};
 use crate::simulation::pathing::cch::CchCostsFrom;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::ZoneType;
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
@@ -303,7 +303,7 @@ impl BuildingAllocator {
     pub(super) fn cleanup_stale_buildings(
         &mut self,
         elapsed_days: u8,
-        zoning: &mut ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -317,7 +317,7 @@ impl BuildingAllocator {
             if self.expire_incompatible_building(
                 i,
                 elapsed_days,
-                zoning,
+                profiles,
                 agents,
                 households,
                 logistics,
@@ -367,7 +367,7 @@ impl BuildingAllocator {
         &mut self,
         i: usize,
         elapsed_days: u8,
-        zoning: &mut ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -376,14 +376,13 @@ impl BuildingAllocator {
     ) -> bool {
         // Editing paths hold no book: a building on a built parcel keeps its grace state there,
         // and its building's daily phase reads the paint under it.
-        if !self.compatibility_expired(i, elapsed_days, zoning, graph, None) {
+        if !self.compatibility_expired(i, elapsed_days, profiles, graph, None) {
             return false;
         }
         // Editing paths' maintenance (the no-build and zoning-off road edits) take the land
         // themselves.
         self.remove_incompatible_building(
             i,
-            zoning,
             agents,
             households,
             logistics,
@@ -410,7 +409,7 @@ impl BuildingAllocator {
         &mut self,
         i: usize,
         elapsed_days: u8,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         parcels: Option<&ParcelBook>,
     ) -> bool {
@@ -452,10 +451,10 @@ impl BuildingAllocator {
                                         });
                                     Some(painted.is_some_and(|land_use| {
                                         let (zone_type, density) = land_use.zoning();
-                                        (zoning.profiles)
+                                        (profiles)
                                             .runtime_id_for_zone_density(zone_type, density)
                                             .is_some_and(|profile| {
-                                                zoning.profiles.asset_is_legal(
+                                                profiles.asset_is_legal(
                                                     profile,
                                                     zone_class_to_zone_type(asset_zone_class),
                                                     asset_density,
@@ -510,14 +509,10 @@ impl BuildingAllocator {
 
     /// Swap-removes building `i`, whose compatibility expired ([`Self::compatibility_expired`]),
     /// with every reference repair of a removal. The caller bumps the building revision and
-    /// repairs the derived caches once. `_zoning` and `_lot` no longer act (`PARCEL-12` round
-    /// Z2a2); callers outside this module still pass them. O(1) plus the removal's parallel
-    /// O(A + H) remaps.
-    #[allow(clippy::too_many_arguments)]
+    /// repairs the derived caches once. O(1) plus the removal's parallel O(A + H) remaps.
     pub(crate) fn remove_incompatible_building(
         &mut self,
         i: usize,
-        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -742,7 +737,8 @@ impl BuildingAllocator {
     pub(crate) fn prove_demand_level_changes<'a>(
         &mut self,
         plan: &'a DemandBuildingActionPlan,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: f64,
@@ -765,7 +761,7 @@ impl BuildingAllocator {
         for use_plan in uses {
             for action in use_plan.downgrades.iter().chain(&use_plan.upgrades) {
                 let Some(building_idx) =
-                    self.resolve_demand_building_action(&action.building, zoning)
+                    self.resolve_demand_building_action(&action.building)
                 else {
                     continue;
                 };
@@ -775,7 +771,7 @@ impl BuildingAllocator {
                     self,
                     households,
                     logistics,
-                    zoning,
+                    profiles,
                     treasury_balance,
                 ) else {
                     continue;
@@ -784,7 +780,7 @@ impl BuildingAllocator {
                     building_idx,
                     &action.target_asset_id,
                     catalog,
-                    zoning.config.zone_cell_m,
+                    zone_cell_m,
                     graph,
                     super::BuildingSiteEnvironment {
                         road_surface: &network.roadbed,
@@ -809,7 +805,6 @@ impl BuildingAllocator {
     pub(crate) fn remove_cleared_building(
         &mut self,
         building_idx: usize,
-        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -874,7 +869,8 @@ impl BuildingAllocator {
         action: &DemandSpawnAction,
         applicant_seed: Option<u64>,
         parcels: Option<&mut crate::simulation::parcels::book::ParcelBook>,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
+        profiles: &ZoningProfileRegistry,
         graph: &RegionGraph,
         lanes: &LaneSystem,
         road_surface: &RoadbedSystem,
@@ -892,7 +888,8 @@ impl BuildingAllocator {
             action,
             applicant_seed,
             parcels,
-            zoning,
+            zone_cell_m,
+            profiles,
             graph,
             road_surface,
             terrain,
@@ -926,11 +923,11 @@ impl BuildingAllocator {
     pub(crate) fn recompute_derived_transforms(
         &mut self,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
     ) -> Result<(), String> {
         let sites = super::SiteSource::new(&self.registry);
-        Self::derive_transforms(&mut self.buildings, sites, graph, zoning)?;
-        self.transforms_derived(zoning.config.zone_cell_m);
+        Self::derive_transforms(&mut self.buildings, sites, graph, zone_cell_m)?;
+        self.transforms_derived(zone_cell_m);
         Ok(())
     }
 
@@ -942,11 +939,11 @@ impl BuildingAllocator {
     pub(crate) fn recompute_loaded_transforms(
         &mut self,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         sites: super::SiteSource<'_>,
     ) -> Result<(), String> {
-        Self::derive_transforms(&mut self.buildings, sites, graph, zoning)?;
-        self.transforms_derived(zoning.config.zone_cell_m);
+        Self::derive_transforms(&mut self.buildings, sites, graph, zone_cell_m)?;
+        self.transforms_derived(zone_cell_m);
         Ok(())
     }
 
@@ -963,7 +960,7 @@ impl BuildingAllocator {
         buildings: &mut [super::Building],
         sites: super::SiteSource<'_>,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
     ) -> Result<(), String> {
         for building in buildings {
             // An explicitly placed site can outlive its driveway road. Its saved rigid pose
@@ -990,7 +987,6 @@ impl BuildingAllocator {
                 ));
             }
 
-            let zone_cell_m = zoning.config.zone_cell_m;
             let depth_cells = building.depth_cells as f32;
             let (center_2d, normal, side_offset) = if let LandKind::Built(_) =
                 building.parcel_id.kind()
@@ -1401,10 +1397,10 @@ impl BuildingAllocator {
     pub(crate) fn repair_road_attachments_after_topology_edit(
         &mut self,
         graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
     ) -> usize {
         let repaired = (0..self.buildings.len())
-            .filter(|&building_idx| self.repair_road_attachment(building_idx, graph, zoning))
+            .filter(|&building_idx| self.repair_road_attachment(building_idx, graph, zone_cell_m))
             .count();
         self.finish_attachment_repair(repaired);
         repaired
@@ -1421,25 +1417,25 @@ impl BuildingAllocator {
     pub(crate) fn repair_road_attachments_that_may_act(
         &mut self,
         graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
         candidates: Option<&[usize]>,
         also: impl Fn(&crate::simulation::buildings::allocator::Building) -> bool + Sync,
     ) -> Vec<usize> {
-        let tested = self.attachment_repair_admissions(graph, zoning, candidates, &also);
+        let tested = self.attachment_repair_admissions(graph, zone_cell_m, candidates, &also);
         // Test builds prove the local test admits what the whole city's admits (`ROAD-68-G`
         // part 9), except in timing runs.
         #[cfg(test)]
         if candidates.is_some() && crate::debug::work::city_checks() {
             assert_eq!(
                 tested,
-                self.attachment_repair_admissions(graph, zoning, None, &also),
+                self.attachment_repair_admissions(graph, zone_cell_m, None, &also),
                 "the attachment repair's candidates hold every building the whole city's test admits"
             );
         }
         let repaired = tested
             .iter()
             .filter(|&&(building_idx, visit)| {
-                visit && self.repair_road_attachment(building_idx, graph, zoning)
+                visit && self.repair_road_attachment(building_idx, graph, zone_cell_m)
             })
             .count();
         self.finish_attachment_repair(repaired);
@@ -1455,14 +1451,14 @@ impl BuildingAllocator {
     pub(crate) fn repair_named_road_attachments(
         &mut self,
         graph: &RegionGraph,
-        zoning: &mut ZoningSystem,
+        zone_cell_m: f32,
         named: &[usize],
     ) -> Vec<usize> {
-        let tested = self.attachment_repair_admissions(graph, zoning, Some(named), &|_| false);
+        let tested = self.attachment_repair_admissions(graph, zone_cell_m, Some(named), &|_| false);
         let repaired = tested
             .iter()
             .filter(|&&(building_idx, visit)| {
-                visit && self.repair_road_attachment(building_idx, graph, zoning)
+                visit && self.repair_road_attachment(building_idx, graph, zone_cell_m)
             })
             .count();
         self.finish_attachment_repair(repaired);
@@ -1470,11 +1466,11 @@ impl BuildingAllocator {
         #[cfg(test)]
         if crate::debug::work::city_checks() {
             for (building_idx, visit) in
-                self.attachment_repair_admissions(graph, zoning, None, &|_| false)
+                self.attachment_repair_admissions(graph, zone_cell_m, None, &|_| false)
             {
                 if visit && named.binary_search(&building_idx).is_err() {
                     assert!(
-                        !self.repair_road_attachment(building_idx, graph, zoning),
+                        !self.repair_road_attachment(building_idx, graph, zone_cell_m),
                         "a building outside the named ones has a visit that acts after an edit that changed no road"
                     );
                 }
@@ -1488,12 +1484,12 @@ impl BuildingAllocator {
     fn attachment_repair_admissions(
         &self,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         candidates: Option<&[usize]>,
         also: &(impl Fn(&crate::simulation::buildings::allocator::Building) -> bool + Sync),
     ) -> Vec<(usize, bool)> {
         let admit = |building_idx: usize| {
-            let visit = self.attachment_repair_may_act(building_idx, graph, zoning);
+            let visit = self.attachment_repair_may_act(building_idx, graph, zone_cell_m);
             (visit || also(&self.buildings[building_idx])).then_some((building_idx, visit))
         };
         crate::thread_pools::install(|| match candidates {
@@ -1595,9 +1591,8 @@ impl BuildingAllocator {
         &mut self,
         building_idx: usize,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
     ) -> bool {
-        let zone_cell_m = zoning.config.zone_cell_m;
         if !self.buildings[building_idx].parcel_id.is_none() {
             return false;
         }
@@ -1641,13 +1636,12 @@ impl BuildingAllocator {
         &self,
         building_idx: usize,
         graph: &RegionGraph,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
     ) -> bool {
         let building = &self.buildings[building_idx];
         if !building.parcel_id.is_none() {
             return false;
         }
-        let zone_cell_m = zoning.config.zone_cell_m;
         let frontage_center = building_frontage_center(building, zone_cell_m);
         !self.frontage_attachment_is_plausible(building, graph, frontage_center, zone_cell_m)
     }
@@ -1867,7 +1861,6 @@ impl BuildingAllocator {
     pub(crate) fn resolve_demand_building_action(
         &self,
         action: &DemandBuildingActionKey,
-        _zoning: &ZoningSystem,
     ) -> Option<usize> {
         // Stable parcel ownership already follows swap-remove and level changes. Reuse it
         // instead of cloning a city-wide action-key table. A built parcel's building is found
@@ -2236,7 +2229,6 @@ impl BuildingAllocator {
     pub(crate) fn remove_building_for_road(
         &mut self,
         building_idx: usize,
-        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -2261,7 +2253,6 @@ impl BuildingAllocator {
     pub(crate) fn remove_building_for_bulldoze(
         &mut self,
         building_idx: usize,
-        _zoning: &mut ZoningSystem,
         agents: &mut AgentSystem,
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
@@ -2328,7 +2319,7 @@ mod border_arrival_tests {
     #[test]
     fn kept_border_arrival_costs_follow_the_routing_revisions() {
         let mut allocator = BuildingAllocator::new();
-        let mut zoning = ZoningSystem::new(&WorldConfig::default());
+        let zone_config = WorldConfig::default();
         let mut network = TransitNetwork::new();
         let mut graph = RegionGraph::new();
         network.add_road(
@@ -2337,7 +2328,7 @@ mod border_arrival_tests {
             1,
             1,
             EdgeClass::Standard,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         graph.set_node_type(0, NodeType::Border);

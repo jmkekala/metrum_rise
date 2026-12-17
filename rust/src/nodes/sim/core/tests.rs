@@ -68,7 +68,7 @@ use crate::simulation::network::types::{
 use crate::simulation::network::{TransitNetwork, graph::Edge};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
-use crate::simulation::zoning::{ZoneType, ZoningSystem};
+use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector3;
 use std::collections::HashSet;
 use crate::simulation::buildings::allocator::LandId;
@@ -224,7 +224,7 @@ fn agent_commute_estimate_uses_active_world_clock() {
     core.allocator.buildings[0].frontage_t = 0.25;
     core.allocator.buildings[1].frontage_t = 0.75;
     core.allocator
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .unwrap();
     core.allocator
         .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
@@ -878,7 +878,7 @@ fn planned_topology_rejection_restores_split_dependents() {
     building.cell_x = 20;
     building.frontage_t = 0.85;
     core.allocator
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .unwrap();
     core.allocator
         .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
@@ -1025,9 +1025,7 @@ fn add_test_border_road(core: &mut SimCore) {
 
 fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: ZoneType) {
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
-    let zone_profile_runtime_id = core
-        .zoning
-        .profiles
+    let zone_profile_runtime_id = core.zone_profiles
         .default_runtime_id_for_zone_type(zone_type)
         .expect("test zone profile");
     core.allocator.buildings.push(Building {
@@ -1092,7 +1090,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         rezone_grace_days_remaining: 0,
     });
     core.allocator
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .expect("test building transforms");
     core.allocator
         .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
@@ -1202,7 +1200,7 @@ fn a_failed_departure_retries_on_its_saved_backoff_after_a_load() {
     }
     core.allocator.buildings[1].edge_idx = 1;
     core.allocator
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .unwrap();
     core.allocator
         .rebuild_entrance_cache(&core.region_graph, &core.transit_network.lane_system);
@@ -2165,7 +2163,6 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                 let before = core.allocator.demand_site_entrance(
                     factories[1].parcel_id,
                     &factories[1].asset_id,
-                    &core.zoning,
                     Some(&core.parcels),
                     &core.region_graph,
                     &core.transit_network.lane_system,
@@ -2176,7 +2173,6 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                     core.allocator.demand_site_entrance(
                         factories[1].parcel_id,
                         &factories[1].asset_id,
-                        &core.zoning,
                         Some(&core.parcels),
                         &core.region_graph,
                         &core.transit_network.lane_system
@@ -2189,7 +2185,6 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                     core.allocator.demand_site_entrance(
                         factories[1].parcel_id,
                         &factories[1].asset_id,
-                        &core.zoning,
                         Some(&core.parcels),
                         &core.region_graph,
                         &core.transit_network.lane_system,
@@ -2227,7 +2222,6 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
                         let entrance = core.allocator.demand_site_entrance(
                             action.parcel_id,
                             &action.asset_id,
-                            &core.zoning,
                             Some(&core.parcels),
                             &core.region_graph,
                             &core.transit_network.lane_system,
@@ -2696,7 +2690,6 @@ fn queued_permit_check(
         &factories[index],
         crate::simulation::economy::demand::SpawnPermit::Granted(permits[index]),
         &core.allocator,
-        &core.zoning,
         // The fixture's land is parcels (`PARCEL-12`, round p12-P1-3): the start reads the book,
         // as the game's start does.
         Some(&core.parcels),
@@ -2863,7 +2856,6 @@ fn queued_business_reprices_freight_before_owner_funding() {
         .demand_site_entrance(
             action.parcel_id,
             &action.asset_id,
-            &core.zoning,
             Some(&core.parcels),
             &core.region_graph,
             &core.transit_network.lane_system,
@@ -2885,7 +2877,6 @@ fn queued_business_reprices_freight_before_owner_funding() {
         .demand_site_entrance(
             action.parcel_id,
             &action.asset_id,
-            &core.zoning,
             Some(&core.parcels),
             &core.region_graph,
             &core.transit_network.lane_system,
@@ -2948,7 +2939,6 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
     assert!(core.pending_demand_spawns[0].permit.granted().is_some());
     assert!(core.allocator.remove_building_for_bulldoze(
         0,
-        &mut core.zoning,
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
@@ -3415,7 +3405,6 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                     shops[2].parcel_id,
                     &shop,
                     &core.allocator,
-                    &core.zoning,
                     &core.parcels,
                     &core.transit_network,
                     &core.region_graph,

@@ -595,9 +595,7 @@ impl SimulationNode {
         let mut missing = Vec::new();
         if query.is_empty() {
             let catalog = core.demand.runtime_catalog();
-            let zoned = core
-                .zoning
-                .profiles
+            let zoned = core.zone_profiles
                 .profiles()
                 .iter()
                 .filter_map(|profile| {

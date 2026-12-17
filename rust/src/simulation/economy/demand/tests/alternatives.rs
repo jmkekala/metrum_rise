@@ -2,6 +2,7 @@
 
 //! Viable business alternatives and shared reservations across lots and categories.
 
+use crate::simulation::core::config::WorldConfig;
 use super::*;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -207,7 +208,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
         let tuning = Arc::clone(&demand.runtime_tuning);
         let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
         let mut graph = graph_with_connected_border();
-        let (mut zoning, mut book) = two_parcels(&graph, ZoneType::Industrial);
+        let (profiles, mut book) = two_parcels(&graph, ZoneType::Industrial);
         let mut network = TransitNetwork::new();
         network.lane_system.rebuild(&mut graph);
         network.rebuild_cch_and_check(&graph);
@@ -292,7 +293,6 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                     allocator.demand_site_entrance(
                         action.parcel_id,
                         &action.asset_id,
-                        &zoning,
                         Some(&book),
                         &graph,
                         &network.lane_system,
@@ -317,7 +317,8 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             &allocator,
             &mut households,
             &graph,
-            &zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             100_000.0,
             &policy,
             &network,
@@ -334,7 +335,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
         let permits = |demand: &mut DemandSystem,
                        queue: &[&DemandSpawnAction],
                        allocator: &BuildingAllocator,
-                       (zoning, book): (&ZoningSystem, &ParcelBook),
+                       (profiles, book): (&ZoningProfileRegistry, &ParcelBook),
                        households: &mut HouseholdSystem,
                        logistics: &mut ShipmentSystem,
                        now: u64| {
@@ -343,7 +344,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                 .map(|&action| (ZoneType::Industrial, action))
                 .collect();
             let permits = demand.open_permits_for_test(
-                &queue, allocator, households, zoning, Some(book), &graph, &network, logistics,
+                &queue, allocator, households, profiles, Some(book), &graph, &network, logistics,
                 &policy, 100_000.0, now,
             );
             let purchases = demand.construction_execution.reservations.business.sales(
@@ -365,7 +366,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                         &mut demand,
                         &[&actions[0], &actions[1]],
                         &allocator,
-                        (&zoning, &book),
+                        (&profiles, &book),
                         &mut households,
                         &mut logistics,
                         1,
@@ -389,7 +390,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                     &mut demand,
                     &[&actions[1]],
                     &allocator,
-                    (&zoning, &book),
+                    (&profiles, &book),
                     &mut households,
                     &mut logistics,
                     1,
@@ -413,7 +414,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                 &mut demand,
                 &queue,
                 &allocator,
-                (&zoning, &book),
+                (&profiles, &book),
                 &mut households,
                 &mut logistics,
                 1,
@@ -424,7 +425,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             &mut demand,
             &[&chosen, other],
             &allocator,
-            (&zoning, &book),
+            (&profiles, &book),
             &mut households,
             &mut logistics,
             1,
@@ -449,7 +450,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                     &mut demand,
                     &[&chosen],
                     &allocator,
-                    (&zoning, &book),
+                    (&profiles, &book),
                     &mut households,
                     &mut logistics,
                     minute,
@@ -471,7 +472,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             &mut demand,
             &[&chosen],
             &allocator,
-            (&zoning, &book),
+            (&profiles, &book),
             &mut households,
             &mut logistics,
             1,
@@ -482,7 +483,8 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
             &chosen,
             None,
             Some(&mut book),
-            &mut zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &graph,
             &network.lane_system,
             &surface,
@@ -503,7 +505,7 @@ fn construction_shares_live_queued_and_placed_local_input_claims() {
                 &mut demand,
                 &[other],
                 &allocator,
-                (&zoning, &book),
+                (&profiles, &book),
                 &mut households,
                 &mut logistics,
                 now,
@@ -645,7 +647,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         network.rebuild_cch_and_check(&graph);
         // The factory's land: the street's -Z side industrial (one parcel); the queued grocery's,
         // the +Z side by a commercial Street stroke (round p12-P1-LO).
-        let (mut zoning, mut parcels) = parcel_run(&graph, ZoneType::Industrial);
+        let (profiles, mut parcels) = parcel_run(&graph, ZoneType::Industrial);
         if queued {
             zone_stretch_in(
                 &mut parcels,
@@ -683,7 +685,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             &action,
             None,
             Some(&mut parcels),
-            &mut zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &graph,
             &network.lane_system,
             &surface,
@@ -835,7 +838,6 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                     allocator.demand_site_entrance(
                         action.parcel_id,
                         &action.asset_id,
-                        &zoning,
                         Some(&parcels),
                         &graph,
                         &network.lane_system,
@@ -854,7 +856,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut projected,
                 &mut reservations,
                 &allocator,
-                &zoning,
+                &profiles,
                 Some(&parcels),
                 &network,
                 &graph,
@@ -1020,7 +1022,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut projected,
                 &mut reservations,
                 &allocator,
-                &zoning,
+                &profiles,
                 Some(&parcels),
                 &network,
                 &graph,
@@ -1162,7 +1164,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             demand.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut allocator,
-                &zoning,
+                WorldConfig::default().zone_cell_m,
+                &profiles,
                 &mut households,
                 &mut logistics,
                 0.0,
@@ -1192,7 +1195,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             demand.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut allocator,
-                &zoning,
+                WorldConfig::default().zone_cell_m,
+                &profiles,
                 &mut households,
                 &mut logistics,
                 0.0,
@@ -1206,7 +1210,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         demand.execute_level_changes_on_book_for_test(
             &plan,
             &mut allocator,
-            &zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &mut households,
             &mut logistics,
             0.0,
@@ -1245,7 +1250,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &[(ZoneType::Commercial, &queued_action)],
                 &allocator,
                 &mut households,
-                &zoning,
+                &profiles,
                 Some(&parcels),
                 &graph,
                 &network,
@@ -1264,7 +1269,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &queued_action,
                 None,
                 Some(&mut parcels),
-                &mut zoning,
+                WorldConfig::default().zone_cell_m,
+                &profiles,
                 &graph,
                 &network.lane_system,
                 &surface,
@@ -1357,7 +1363,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
             let mut network = TransitNetwork::new();
             network.lane_system.rebuild(&mut graph);
             network.rebuild_cch_and_check(&graph);
-            let (mut zoning, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
+            let (profiles, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
             let terrain = TerrainSystem::new(4, 4);
             network.roadbed.compile_dirty(&graph);
             let mut allocator = BuildingAllocator::new();
@@ -1404,7 +1410,8 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     action,
                     None,
                     Some(&mut parcels),
-                    &mut zoning,
+                    WorldConfig::default().zone_cell_m,
+                    &profiles,
                     &graph,
                     &network.lane_system,
                     &network.roadbed,
@@ -1562,7 +1569,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     &mut book,
                     &mut reservations,
                     &allocator,
-                    &zoning,
+                    &profiles,
                     Some(&parcels),
                     &network,
                     &graph,
@@ -1674,7 +1681,8 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 demand.execute_level_changes_on_book_for_test(
                     &plan,
                     &mut allocator,
-                    &zoning,
+                    WorldConfig::default().zone_cell_m,
+                    &profiles,
                     &mut households,
                     &mut logistics,
                     0.0,
@@ -1719,7 +1727,8 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
             reloaded.execute_level_changes_on_book_for_test(
                 &plan,
                 &mut cold.0,
-                &zoning,
+                WorldConfig::default().zone_cell_m,
+                &profiles,
                 &mut cold_households,
                 &mut cold.1,
                 0.0,
@@ -1750,7 +1759,7 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
     tuning.owa_import_price_multiplier = 2.0;
     let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
     let mut graph = graph_with_connected_border();
-    let (mut zoning, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
@@ -1806,7 +1815,8 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
             action,
             None,
             Some(&mut parcels),
-            &mut zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &graph,
             &network.lane_system,
             &surface,
@@ -1856,7 +1866,7 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
             &mut projected,
             &mut reservations,
             &allocator,
-            &zoning,
+            &profiles,
             Some(&parcels),
             &network,
             &graph,
@@ -1895,7 +1905,8 @@ fn live_local_inputs_can_fund_only_their_incumbents_upgrade() {
         demand.plan_hour_for_test(
             &allocator,
             &graph,
-            &zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &snapshot,
             &funding,
             &catalog,
@@ -1939,7 +1950,7 @@ fn constructing_areas_and_services_share_finite_inputs_with_actual_capital() {
     tuning.owa_import_price_multiplier = 2.0;
     let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
     let mut graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
@@ -2060,7 +2071,7 @@ fn constructing_areas_and_services_share_finite_inputs_with_actual_capital() {
             &mut book,
             &mut reservations,
             &allocator,
-            &zoning,
+            &profiles,
             None,
             &network,
             &graph,
@@ -2133,7 +2144,7 @@ fn constructing_shops_replay_inputs_in_admission_order() {
     tuning.owa_import_price_multiplier = 2.0;
     let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
     let mut graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
@@ -2229,7 +2240,7 @@ fn constructing_shops_replay_inputs_in_admission_order() {
         &mut book,
         &mut reservations,
         &allocator,
-        &zoning,
+        &profiles,
         None,
         &network,
         &graph,
@@ -2326,7 +2337,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
-    let (zoning, parcels) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Industrial);
     let mut allocator = BuildingAllocator::new();
     let home_asset = register_test_asset(
         &mut allocator,
@@ -2430,7 +2441,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             &mut book,
             &mut reservations,
             &allocator,
-            &zoning,
+            &profiles,
             Some(&parcels),
             &network,
             &graph,
@@ -2637,7 +2648,6 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             allocator.demand_site_entrance(
                 action.parcel_id,
                 &action.asset_id,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -2669,7 +2679,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             &mut book,
             &mut reservations,
             &allocator,
-            &zoning,
+            &profiles,
             Some(&parcels),
             &network,
             &graph,
@@ -2822,7 +2832,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
-    let (zoning, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
     let mut allocator = BuildingAllocator::new();
     let home_asset = register_test_asset(
         &mut allocator,
@@ -2903,7 +2913,6 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
             allocator.demand_site_entrance(
                 action.parcel_id,
                 &action.asset_id,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -2918,7 +2927,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         &mut funding.input_supply,
         &mut reservations,
         &allocator,
-        &zoning,
+        &profiles,
         Some(&parcels),
         &network,
         &graph,
@@ -3241,19 +3250,19 @@ fn housing_selection_uses_actual_capacity_and_leaves_other_offers_for_workplaces
 
 // `two_lots` on parcels (round p12-P1-2): `parcel_run`'s two free parcels; industry, which
 // cuts one parcel a side of the test street, has both sides zoned.
-fn two_parcels(graph: &RegionGraph, zone: ZoneType) -> (ZoningSystem, ParcelBook) {
+fn two_parcels(graph: &RegionGraph, zone: ZoneType) -> (Arc<ZoningProfileRegistry>, ParcelBook) {
     // the street's one industrial parcel a side: the other side too
-    let (zoning, book) = if zone == ZoneType::Industrial {
+    let (profiles, book) = if zone == ZoneType::Industrial {
         parcel_run_both_sides(graph, zone)
     } else {
         parcel_run(graph, zone)
     };
     assert_eq!(free_land(&book, zone).len(), 2);
-    (zoning, book)
+    (profiles, book)
 }
 
-// The land a plan reads: the zoning system, and the parcel book where the planner takes one.
-type PlanLand<'a> = (&'a ZoningSystem, Option<&'a ParcelBook>);
+// The land a plan reads: the profiles system, and the parcel book where the planner takes one.
+type PlanLand<'a> = (&'a ZoningProfileRegistry, Option<&'a ParcelBook>);
 
 fn plan(
     allocator: &BuildingAllocator,
@@ -3282,7 +3291,7 @@ fn plan_with_quote(
 fn plan_with_supply(
     allocator: &BuildingAllocator,
     graph: &RegionGraph,
-    (zoning, parcels): PlanLand<'_>,
+    (profiles, parcels): PlanLand<'_>,
     workers: u32,
     sales: &[(&str, f32)],
     supply: impl super::super::supply::ProjectSupply,
@@ -3297,7 +3306,8 @@ fn plan_with_supply(
     demand.plan_hour_for_test(
         allocator,
         graph,
-        zoning,
+        WorldConfig::default().zone_cell_m,
+        profiles,
         &snapshot,
         &Default::default(),
         &catalog,
@@ -3384,7 +3394,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
         register_test_asset(&mut allocator, id, ZoneType::Industrial);
     }
     let graph = graph_with_connected_border();
-    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, book) = two_parcels(&graph, ZoneType::Industrial);
     let catalog = load_runtime_economy_catalog().unwrap();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
@@ -3395,19 +3405,21 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
         parcels: Some(&book),
     };
     let candidates = allocator.collect_demand_spawn_candidates_by_use(
-        &zoning,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
         &graph,
         &catalog,
         &[],
         environment,
     );
     let preferred = &candidates.industrial[0].action;
-    let assets = allocator.collect_spawn_asset_candidates_by_profile(&zoning, &catalog);
+    let assets = allocator.collect_spawn_asset_candidates_by_profile(&profiles, &catalog);
     let mut order = Vec::new();
     allocator.select_demand_spawn_alternative(
         preferred,
         &assets,
-        &zoning,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
         &graph,
         &catalog,
         &[],
@@ -3423,7 +3435,7 @@ fn alternative_reservations_commit_the_winner_after_later_rejected_probes() {
     let demand = plan_with_supply(
         &allocator,
         &graph,
-        (&zoning, Some(&book)),
+        (&profiles, Some(&book)),
         10,
         &[],
         Probe {
@@ -3486,8 +3498,8 @@ fn project_supply_must_fit_opening_equity_without_counting_equity_as_sales() {
 fn growth_records_distinguish_missing_land_assets_and_unusable_sites() {
     let mut allocator = BuildingAllocator::new();
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Commercial);
-    let missing = plan(&allocator, &graph, (&zoning, Some(&book)), 8, &[]);
+    let (profiles, book) = parcel_run_both_sides(&graph, ZoneType::Commercial);
+    let missing = plan(&allocator, &graph, (&profiles, Some(&book)), 8, &[]);
     let record = missing.last_building_action_diagnostics.commercial;
     assert!(record.assessed);
     assert!(!record.sites.has_assets);
@@ -3502,15 +3514,15 @@ fn growth_records_distinguish_missing_land_assets_and_unusable_sites() {
     assert!(record.sites.has_assets);
     assert_eq!(record.sites.free_lots, 0);
 
-    // Stale road references are unavailable sites, not missing assets or missing zoning.
-    let no_road = plan(&allocator, &RegionGraph::new(), (&zoning, Some(&book)), 8, &[]);
+    // Stale road references are unavailable sites, not missing assets or missing profiles.
+    let no_road = plan(&allocator, &RegionGraph::new(), (&profiles, Some(&book)), 8, &[]);
     let record = no_road.last_building_action_diagnostics.commercial;
     assert_eq!(record.sites.free_lots, 3);
     assert_eq!(record.sites.unusable_lots, 3);
     assert_eq!(record.sites.missing_asset_lots, 0);
     assert_eq!(record.spawn_candidates, 0);
 
-    let market = plan(&allocator, &graph, (&zoning, Some(&book)), 8, &[]);
+    let market = plan(&allocator, &graph, (&profiles, Some(&book)), 8, &[]);
     let record = market.last_building_action_diagnostics.commercial;
     assert_eq!(record.sites.unusable_lots, 0);
     assert_eq!(record.spawn_candidates, 2);
@@ -3530,13 +3542,13 @@ fn losing_priority_category_does_not_hide_viable_service() {
         Some("personal_service_small"),
     );
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run_both_sides(&graph, ZoneType::Commercial);
+    let (profiles, book) = parcel_run_both_sides(&graph, ZoneType::Commercial);
     // Groceries rank first by unmet sales value (150 > 100), but six daily
     // customers cannot cover that store's inputs and first employee's wages.
     let demand = plan(
         &allocator,
         &graph,
-        (&zoning, Some(&book)),
+        (&profiles, Some(&book)),
         8,
         &[("household_supplies", 6.0), ("personal_services", 5.0)],
     );
@@ -3572,11 +3584,11 @@ fn selected_category_releases_other_lots_to_remaining_categories() {
         Some("health_essentials_small"),
     );
     let graph = graph_with_connected_border();
-    let (zoning, book) = two_parcels(&graph, ZoneType::Commercial);
+    let (profiles, book) = two_parcels(&graph, ZoneType::Commercial);
     let demand = plan(
         &allocator,
         &graph,
-        (&zoning, Some(&book)),
+        (&profiles, Some(&book)),
         9,
         &[("personal_services", 80.0), ("health_essentials", 100.0)],
     );
@@ -3593,13 +3605,14 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
     let a = register_test_asset(&mut allocator, "factory_a", ZoneType::Industrial);
     let b = register_test_asset(&mut allocator, "factory_b", ZoneType::Industrial);
     let graph = graph_with_connected_border();
-    let (zoning, book) = parcel_run(&graph, ZoneType::Industrial);
+    let (profiles, book) = parcel_run(&graph, ZoneType::Industrial);
     let catalog = load_runtime_economy_catalog().unwrap();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
     surface.compile_dirty(&graph);
     let candidates = allocator.collect_demand_spawn_candidates_by_use(
-        &zoning,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
         &graph,
         &catalog,
         &[],
@@ -3621,13 +3634,13 @@ fn scarce_workforce_can_select_smaller_factory_on_the_same_lot() {
         1,
         Some("machinery_factory_basic"),
     );
-    let demand = plan(&allocator, &graph, (&zoning, Some(&book)), 4, &[]);
+    let demand = plan(&allocator, &graph, (&profiles, Some(&book)), 4, &[]);
     let selected = &demand.building_actions.industrial.spawns;
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0].asset_id, *alternative_id);
     assert_eq!(selected[0].parcel_id, preferred.parcel_id);
     assert_eq!(
-        plan(&allocator, &graph, (&zoning, Some(&book)), 3, &[])
+        plan(&allocator, &graph, (&profiles, Some(&book)), 3, &[])
             .building_actions
             .industrial
             .spawns
@@ -3648,9 +3661,9 @@ fn export_openings_use_shared_labor_instead_of_one_project_quota() {
         Some("machinery_factory_basic"),
     );
     let graph = graph_with_connected_border();
-    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, book) = two_parcels(&graph, ZoneType::Industrial);
     for (workers, projects) in [(3, 0), (4, 1), (7, 1), (8, 2)] {
-        let demand = plan(&allocator, &graph, (&zoning, Some(&book)), workers, &[]);
+        let demand = plan(&allocator, &graph, (&profiles, Some(&book)), workers, &[]);
         assert_eq!(
             demand.building_actions.industrial.spawns.len(),
             projects,
@@ -3772,7 +3785,7 @@ fn upgrades_share_ready_workers_and_preserve_incumbent_job_reservations() {
         demand.plan_hour_for_test(
             &allocator,
             &graph,
-            &empty_zoning(),
+            WorldConfig::default().zone_cell_m, &empty_zoning(),
             &snapshot,
             &funding,
             &catalog,
@@ -4144,7 +4157,7 @@ fn business_downgrades_require_recovery_and_share_workers_and_customers() {
         demand.plan_hour_for_test(
             &allocator,
             &graph,
-            &empty_zoning(),
+            WorldConfig::default().zone_cell_m, &empty_zoning(),
             &snapshot,
             &funding,
             &catalog,
@@ -4235,7 +4248,7 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
         }
         allocator.seed_applicants_by_index_for_test();
         let graph = graph_with_connected_border();
-        let (zoning, book) = if matches!(kind, "queued" | "new") {
+        let (profiles, book) = if matches!(kind, "queued" | "new") {
             two_parcels(&graph, ZoneType::Industrial)
         } else {
             let world = WorldFrame::of_world(&WorldConfig::default());
@@ -4279,7 +4292,8 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
         demand.plan_hour_for_test(
             &allocator,
             &graph,
-            &zoning,
+            WorldConfig::default().zone_cell_m,
+            &profiles,
             &snapshot,
             &Default::default(),
             &catalog,
@@ -4363,7 +4377,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
     demand.plan_hour_for_test(
         &allocator,
         &graph,
-        &empty_zoning(),
+        WorldConfig::default().zone_cell_m, &empty_zoning(),
         &snapshot,
         &Default::default(),
         &catalog,
@@ -4391,7 +4405,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
     demand.plan_hour_for_test(
         &allocator,
         &graph,
-        &empty_zoning(),
+        WorldConfig::default().zone_cell_m, &empty_zoning(),
         &snapshot,
         &Default::default(),
         &catalog,
@@ -4464,7 +4478,7 @@ fn benchmark_active_level_change_planning() {
         ..Default::default()
     };
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
     surface.compile_dirty(&graph);
@@ -4560,7 +4574,8 @@ fn benchmark_active_level_change_planning() {
             demand.plan_hour_for_test(
                 black_box(&allocator),
                 &graph,
-                &zoning,
+                WorldConfig::default().zone_cell_m,
+                &profiles,
                 &snapshot,
                 &Default::default(),
                 &catalog,
@@ -4615,9 +4630,9 @@ fn an_unreachable_factory_does_not_block_other_sites() {
         Some("machinery_factory_basic"),
     );
     let graph = graph_with_connected_border();
-    let (zoning, book) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, book) = two_parcels(&graph, ZoneType::Industrial);
     let first = free_land(&book, ZoneType::Industrial).into_iter().min().unwrap();
-    let demand = plan_with_quote(&allocator, &graph, (&zoning, Some(&book)), 4, &[], |parcel, _| {
+    let demand = plan_with_quote(&allocator, &graph, (&profiles, Some(&book)), 4, &[], |parcel, _| {
         (parcel != first).then_some(4.0)
     });
     assert_eq!(demand.building_actions.industrial.spawns.len(), 1);
@@ -4642,7 +4657,7 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
     let mut allocator = BuildingAllocator::new();
     let asset = register_test_asset(&mut allocator, "retained_door", ZoneType::Industrial);
     let mut graph = graph_with_connected_border();
-    let (mut zoning, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
+    let (profiles, mut parcels) = two_parcels(&graph, ZoneType::Industrial);
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let terrain = TerrainSystem::new(4, 4);
@@ -4674,7 +4689,8 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
                     },
                     None,
                     Some(&mut parcels),
-                    &mut zoning,
+                    WorldConfig::default().zone_cell_m,
+                    &profiles,
                     &graph,
                     &network.lane_system,
                     &surface,
@@ -4702,7 +4718,6 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
             .demand_site_entrance_reusing(
                 parcel,
                 &asset,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -4714,7 +4729,6 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
             .demand_site_entrance_reusing(
                 parcel,
                 &asset,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -4738,7 +4752,6 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
             .demand_site_entrance_reusing(
                 parcel,
                 &asset,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -4749,13 +4762,12 @@ fn prepared_demand_entrances_match_fresh_geometry_across_input_changes() {
         assert_eq!(hit.1.entrance_s_m, -1234.0);
         previous = Some(fresh);
     }
-    // The largest zoning id, which no lot holds (`u64::MAX` before land ids had ranges).
+    // The largest profiles id, which no lot holds (`u64::MAX` before land ids had ranges).
     assert!(
         allocator
             .demand_site_entrance_reusing(
                 LandId::from_raw(LandId::BUILT_BIT - 1),
                 &asset,
-                &zoning,
                 Some(&parcels),
                 &graph,
                 &network.lane_system,
@@ -4777,7 +4789,7 @@ fn benchmark_demand_site_freight_quotes() {
     let mut allocator = BuildingAllocator::new();
     let asset = register_test_asset(&mut allocator, "site_quote", ZoneType::Industrial);
     let mut graph = graph_with_connected_border();
-    let (zoning, parcels) = two_parcels(&graph, ZoneType::Industrial);
+    let (_, parcels) = two_parcels(&graph, ZoneType::Industrial);
     let mut network = TransitNetwork::new();
     network.lane_system.rebuild(&mut graph);
     network.rebuild_cch_and_check(&graph);
@@ -4796,7 +4808,6 @@ fn benchmark_demand_site_freight_quotes() {
                     .demand_site_entrance(
                         black_box(lots[i % lots.len()]),
                         &asset,
-                        &zoning,
                         Some(&parcels),
                         &graph,
                         &network.lane_system,
@@ -4831,7 +4842,7 @@ fn plan_slot(
     workers: u32,
     sales: &[(&str, f32)],
 ) {
-    let (allocator, graph, (zoning, parcels)) = world;
+    let (allocator, graph, (profiles, parcels)) = world;
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let terrain = TerrainSystem::new(4, 4);
@@ -4842,7 +4853,8 @@ fn plan_slot(
         slot,
         allocator,
         graph,
-        zoning,
+        WorldConfig::default().zone_cell_m,
+        profiles,
         &planning_snapshot(workers, sales),
         &Default::default(),
         &catalog,
@@ -4893,7 +4905,7 @@ fn failed_reproofs_leave_the_plan_and_free_their_workers_for_later_slots() {
         Some("machinery_factory_basic"),
     );
     let graph = graph_with_connected_border();
-    let (mut zoning, mut parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let (profiles, mut parcels) = two_parcels(&graph, ZoneType::Commercial);
     zone_stretch_in(&mut parcels, [0, 20_000], [50_000, 20_000], ZoneType::Industrial);
     // A fully staffed level-one barber with service stock on the first commercial parcel,
     // placed there as a queued spawn's placement places it.
@@ -4913,7 +4925,8 @@ fn failed_reproofs_leave_the_plan_and_free_their_workers_for_later_slots() {
         },
         None,
         Some(&mut parcels),
-        &mut zoning,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
         &graph,
         &network.lane_system,
         &surface,
@@ -4935,7 +4948,7 @@ fn failed_reproofs_leave_the_plan_and_free_their_workers_for_later_slots() {
         .unwrap();
     shop.resource_inventory[services as usize - 1] = 10.0;
     let sales = [("personal_services", 600.0)];
-    let world = (&allocator, &graph, (&zoning, Some(&parcels)));
+    let world = (&allocator, &graph, (&*profiles, Some(&parcels)));
     let planned = || {
         let mut demand = DemandSystem::new();
         demand.upgrade_action_credit.commercial = 1.0;

@@ -588,7 +588,7 @@ fn a_whole_hour_pass_plans_on_the_current_city_instead_of_an_old_front() {
     let home = register_test_asset(&mut allocator, "rolling_vacant_home", ZoneType::Residential);
     let mut households = HouseholdSystem::new();
     let graph = graph_with_connected_border();
-    let zoning = empty_zoning();
+    let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
     let policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
     // A front swept over an hour of a city without homes.
@@ -601,7 +601,7 @@ fn a_whole_hour_pass_plans_on_the_current_city_instead_of_an_old_front() {
             .buildings
             .push(building(ZoneType::Residential, 0.0, 0, 0, home.clone()));
     }
-    demand.run_hourly_pass(&allocator, &mut households, &graph, &zoning, 1_000.0);
+    demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 1_000.0);
     let vacant = demand.last_admission_diagnostics.vacant_household_slots;
     assert!(vacant > 0);
     let config = load_builtin_demand_config().unwrap();

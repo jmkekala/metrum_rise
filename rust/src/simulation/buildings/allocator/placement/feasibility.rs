@@ -2,6 +2,7 @@
 
 //! Shared, bounded site feasibility for demand and non-mutating zoning checks.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::*;
 use crate::simulation::network::roadbed::PieceId;
 use crate::simulation::terrain::TerrainSourceCapture;
@@ -354,7 +355,7 @@ impl BuildingAllocator {
         &self,
         lands: &[u64],
         only: Option<crate::simulation::zoning::ZoneType>,
-        zoning: &ZoningSystem,
+        profiles: &ZoningProfileRegistry,
     ) {
         use std::sync::atomic::Ordering::Relaxed;
         if !self.site_feasibility.free_land.load(Relaxed) {
@@ -366,8 +367,7 @@ impl BuildingAllocator {
             let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() else {
                 return true;
             };
-            let zone = zoning
-                .profiles
+            let zone = profiles
                 .profile_by_runtime_id(key.profile)
                 .map(|profile| profile.zone_type);
             only.is_some_and(|only| zone != Some(only))

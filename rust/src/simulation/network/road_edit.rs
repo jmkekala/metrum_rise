@@ -9,7 +9,6 @@ use super::topology::{JointDissolve, StubRemoval};
 use super::{TransitNetwork, topology};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::zoning::ZoningSystem;
 use godot::prelude::Vector3;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -376,7 +375,7 @@ impl TransitNetwork {
         &mut self,
         graph: &mut RegionGraph,
         plan: &RoadTopologyPlan,
-        zoning: &ZoningSystem,
+        zone_cell_m: f32,
         allocator: &mut BuildingAllocator,
     ) -> Option<FinalizedRoadGeometry> {
         let applied = plan.apply_to_graph(graph)?;
@@ -388,10 +387,10 @@ impl TransitNetwork {
                 graph,
                 edge_ids[split.edge_id],
                 edge_ids[split.new_edge_id],
-                (split.first_length_m / zoning.config.zone_cell_m).floor() as usize,
+                (split.first_length_m / zone_cell_m).floor() as usize,
                 split.first_length_m,
                 split.second_length_m,
-                zoning,
+                zone_cell_m,
                 allocator,
                 &mut self.road_edit_split_undo,
             );
@@ -409,7 +408,7 @@ impl TransitNetwork {
             topology::migrate_dissolve_dependents(
                 graph,
                 &dissolve,
-                zoning,
+                zone_cell_m,
                 allocator,
                 &mut self.road_edit_split_undo,
             );
@@ -426,7 +425,7 @@ impl TransitNetwork {
             topology::migrate_stub_dependents(
                 graph,
                 &stub,
-                zoning,
+                zone_cell_m,
                 allocator,
                 &mut self.road_edit_split_undo,
             );

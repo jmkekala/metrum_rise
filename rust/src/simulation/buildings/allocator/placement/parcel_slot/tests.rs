@@ -70,7 +70,8 @@ pub(crate) fn place_at(
         asset,
         &plot,
         &road_block,
-        &core.zoning,
+        core.config.zone_cell_m,
+        &core.zone_profiles,
         &core.region_graph,
         &core.transit_network.roadbed,
         &core.heightmap,
@@ -756,8 +757,8 @@ impl Pf1Split {
 // large land round the city painted with houses, each removed again; the book's part (the
 // built parcel recorded with its block cut again; released with its block cut again) and the
 // allocator's part (the slot resolved, the building placed; the bulldoze), median and worst;
-// the first telling of every building's land (as after a load); and the tap on a cell-lot
-// removal and placement far from paint: its counters and time.
+// the first telling of every building's land (as after a load). The tap on a cell-lot removal
+// went with the zoning lots (`PARCEL-12` round Z3a).
 //
 // `$TEST_BINARY simulation::buildings::allocator::placement::parcel_slot::tests::parcel_placement_record_on_the_benchmark_city --exact --ignored --nocapture`,
 // release, eight workers on the performance cores.
@@ -834,7 +835,8 @@ fn parcel_placement_record_on_the_benchmark_city() {
             HOUSE,
             &plot,
             &road_block,
-            &core.zoning,
+            core.config.zone_cell_m,
+            &core.zone_profiles,
             &core.region_graph,
             &core.transit_network.roadbed,
             &core.heightmap,
@@ -931,43 +933,6 @@ fn parcel_placement_record_on_the_benchmark_city() {
         sum(true, 1),
         sum(false, 0),
         sum(false, 1)
-    );
-    // the tap on a cell-lot building far from paint: removed, then put back by undo (a cell
-    // building's placement by its other path), each adoption timed with the land counters; the
-    // city on parcels holds no cell lot, so the line goes with the cells (round p12-P1-4)
-    let Some(centre) = (0..core.allocator.buildings.len())
-        .filter(|&i| core.allocator.buildings[i].parcel_id.zoning().is_some())
-        .min_by(|&a, &b| {
-            let d = |i: usize| {
-                let b = &core.allocator.buildings[i];
-                b.center_x.hypot(b.center_y)
-            };
-            d(a).total_cmp(&d(b))
-        })
-    else {
-        eprintln!("RECORD tap on a cell-lot removal: no cell-lot building in the city");
-        return;
-    };
-    core.adopt_book_and_seal_take();
-    let before = core.parcels.land_counters();
-    assert!(core.bulldoze_building(centre));
-    let removed = core.parcels.land_counters();
-    let t = Instant::now();
-    core.adopt_book_and_seal_take();
-    let removal_ms = ms(t);
-    assert!(core.undo_action_internal());
-    let t = Instant::now();
-    core.adopt_book_and_seal_take();
-    let placement_ms = ms(t);
-    let after = core.parcels.land_counters();
-    eprintln!(
-        "RECORD tap on a cell-lot removal (told within it {}) then {:.4} ms, its undo {:.4} ms: told {} changed {} blocks cut {}",
-        removed.taken_told - before.taken_told,
-        removal_ms,
-        placement_ms,
-        after.taken_told - before.taken_told,
-        after.taken_changed - before.taken_changed,
-        after.blocks_cut - before.blocks_cut
     );
 }
 
@@ -1266,7 +1231,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
         assert!(!(core.allocator).compatibility_expired(
             i,
             1,
-            &core.zoning,
+            &core.zone_profiles,
             &core.region_graph,
             Some(&core.parcels)
         ));
@@ -1275,7 +1240,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let key = demand_building_action_key(&core.allocator.buildings[second]);
     assert_eq!(
         core.allocator
-            .resolve_demand_building_action(&key, &core.zoning),
+            .resolve_demand_building_action(&key),
         Some(second)
     );
     // a proposed site's door on a built parcel is the building's own (item 1)
@@ -1283,7 +1248,6 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
         .demand_site_entrance(
             LandId::built(b),
             HOUSE_RIGHT,
-            &core.zoning,
             None,
             &core.region_graph,
             &core.transit_network.lane_system,
@@ -1298,7 +1262,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let poses = |core: &SimCore| placed(core);
     let before = poses(&core);
     (core.allocator)
-        .recompute_derived_transforms(&core.region_graph, &core.zoning)
+        .recompute_derived_transforms(&core.region_graph, core.config.zone_cell_m)
         .expect("the transforms");
     assert_eq!(poses(&core), before);
     // removing the first moves the second into its place: no lot is remapped (item 4), and the
@@ -1309,7 +1273,7 @@ fn the_zoning_lookups_give_a_parcel_buildings_answer() {
     let key = demand_building_action_key(&core.allocator.buildings[first]);
     assert_eq!(
         core.allocator
-            .resolve_demand_building_action(&key, &core.zoning),
+            .resolve_demand_building_action(&key),
         Some(first)
     );
     assert!(

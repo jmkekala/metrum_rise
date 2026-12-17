@@ -518,11 +518,9 @@ fn rebuilt_chunk_lists_hold_each_chunks_buildings_in_building_order() {
 // building held, and the admission order.
 #[test]
 fn a_zone_index_kept_across_removals_equals_a_rebuild() {
-    use crate::simulation::core::config::WorldConfig;
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::economy::households::HouseholdSystem;
     use crate::simulation::economy::logistics::ShipmentSystem;
-    use crate::simulation::zoning::ZoningSystem;
 
     let mut allocator = BuildingAllocator::new();
     let residential = register_test_asset(
@@ -561,7 +559,6 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
     let slot = zone_bucket(ZoneType::Residential);
     assert!(!allocator.vacancy_index[slot].is_sorted());
 
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut logistics = ShipmentSystem::new();
@@ -569,7 +566,6 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
     for removed in [23, 5, 0, 4] {
         assert!(allocator.remove_building_for_bulldoze(
             removed,
-            &mut zoning,
             &mut agents,
             &mut households,
             &mut logistics,
@@ -604,11 +600,9 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
 // the order once, equal to a rebuild's.
 #[test]
 fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
-    use crate::simulation::core::config::WorldConfig;
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::economy::households::HouseholdSystem;
     use crate::simulation::economy::logistics::ShipmentSystem;
-    use crate::simulation::zoning::ZoningSystem;
 
     let mut allocator = BuildingAllocator::new();
     let residential = register_test_asset(
@@ -655,7 +649,6 @@ fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
         )
     };
 
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut logistics = ShipmentSystem::new();
@@ -677,7 +670,6 @@ fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
         }
         assert!(allocator.remove_building_for_bulldoze(
             removed,
-            &mut zoning,
             &mut agents,
             &mut households,
             &mut logistics,
@@ -709,11 +701,9 @@ fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
 // that moves anything else in the index (here the support) leaves it to a rebuild.
 #[test]
 fn a_zone_index_kept_across_level_changes_equals_a_rebuild() {
-    use crate::simulation::core::config::WorldConfig;
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::economy::households::HouseholdSystem;
     use crate::simulation::economy::logistics::ShipmentSystem;
-    use crate::simulation::zoning::ZoningSystem;
 
     let mut allocator = BuildingAllocator::new();
     // Six households a home, and four.
@@ -750,10 +740,8 @@ fn a_zone_index_kept_across_level_changes_equals_a_rebuild() {
     assert!(allocator.vacancy_index[slot].contains(&3), "four of six places: room");
     change(&mut allocator, 8, &four);
     assert!(allocator.vacancy_index[slot].contains(&8), "an empty home keeps its room");
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     assert!(allocator.remove_building_for_bulldoze(
         0,
-        &mut zoning,
         &mut AgentSystem::new(),
         &mut HouseholdSystem::new(),
         &mut ShipmentSystem::new(),
@@ -799,11 +787,9 @@ fn a_zone_index_kept_across_level_changes_equals_a_rebuild() {
 // next reader. A removal makes it due again, and the removals' repair still equals a rebuild.
 #[test]
 fn a_hovers_site_refresh_leaves_the_order_to_the_next_reader() {
-    use crate::simulation::core::config::WorldConfig;
     use crate::simulation::economy::agents::AgentSystem;
     use crate::simulation::economy::households::HouseholdSystem;
     use crate::simulation::economy::logistics::ShipmentSystem;
-    use crate::simulation::zoning::ZoningSystem;
 
     let mut allocator = BuildingAllocator::new();
     let residential = register_test_asset(
@@ -879,13 +865,11 @@ fn a_hovers_site_refresh_leaves_the_order_to_the_next_reader() {
         rebuilt.site_candidate_indices_for_bounds(bounds.0, bounds.1, bounds.2, bounds.3)
     );
 
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut logistics = ShipmentSystem::new();
     assert!(allocator.remove_building_for_bulldoze(
         5,
-        &mut zoning,
         &mut agents,
         &mut households,
         &mut logistics,

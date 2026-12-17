@@ -2,6 +2,7 @@
 
 //! Demand spawn-need accounting and hard spawn gates.
 
+use crate::simulation::zoning::ZoningProfileRegistry;
 use super::actions::{DemandSpawnAction, DemandSpawnCandidate};
 use super::admission::HouseholdAdmissionBudget;
 use super::snapshot::DailyDemandSnapshot;
@@ -595,12 +596,12 @@ impl StoreSizes {
 /// O(assets × sizes + B/p + spawns × sizes) when a good has several sizes.
 pub(crate) fn retain_setup_store_spawns(
     allocator: &BuildingAllocator,
-    zoning: &crate::simulation::zoning::ZoningSystem,
+    profiles: &ZoningProfileRegistry,
     catalog: &RuntimeEconomyCatalog,
     residents: u32,
     spawns: &mut Vec<DemandSpawnAction>,
 ) {
-    let assets = allocator.collect_spawn_asset_candidates_by_profile(zoning, catalog);
+    let assets = allocator.collect_spawn_asset_candidates_by_profile(profiles, catalog);
     let mut sizes = BuildingAllocator::spawn_store_sizes(&assets, catalog);
     if !sizes.has_choice() {
         return;

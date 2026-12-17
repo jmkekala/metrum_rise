@@ -140,16 +140,16 @@ impl SimCore {
             self.allocator.repose_generated_plots(
                 &self.parcels,
                 &self.region_graph,
-                self.zoning.config.zone_cell_m,
+                self.config.zone_cell_m,
             );
         }
         self.allocator
-            .refresh_building_sites_after_asset_reload(self.zoning.config.zone_cell_m);
+            .refresh_building_sites_after_asset_reload(self.config.zone_cell_m);
         self.rebuild_building_entrances_internal();
         self.publish_reloaded_building_site_changes();
         self.stocked_zone_profiles = self
             .allocator
-            .stocked_zone_profiles(&self.zoning.profiles, self.demand.runtime_catalog());
+            .stocked_zone_profiles(&self.zone_profiles, self.demand.runtime_catalog());
     }
 }
 

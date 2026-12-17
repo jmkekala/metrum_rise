@@ -38,7 +38,7 @@ impl SimulationNode {
     pub fn get_zone_profiles(&self) -> VarArray {
         let core = self.lock_core();
         let mut arr = VarArray::new();
-        for profile in core.zoning.profiles.profiles() {
+        for profile in core.zone_profiles.profiles() {
             let mut dict = VarDictionary::new();
             dict.set("id", GString::from(profile.id.as_str()));
             dict.set("runtime_id", i64::from(profile.runtime_id));

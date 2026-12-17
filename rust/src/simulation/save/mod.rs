@@ -31,9 +31,10 @@ use crate::simulation::resources::ResourceDepositSystem;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, edits::VegetationEdits};
 use crate::simulation::water::WaterSystem;
-use crate::simulation::zoning::ZoningSystem;
+use crate::simulation::zoning::ZoningProfileRegistry;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::fmt::{Display, Formatter};
 use std::path::Path;
 
@@ -46,7 +47,6 @@ const GAME_BUILD: &str = match option_env!("METRUM_VERSION") {
 
 pub mod agents;
 mod camera;
-mod cell_zoning;
 mod census_inputs;
 mod congestion;
 mod demand_queues;
@@ -88,7 +88,6 @@ pub(crate) struct SaveGameView<'a> {
     pub water: &'a WaterSystem,
     pub resource_deposits: &'a ResourceDepositSystem,
     pub graph: &'a RegionGraph,
-    pub zoning: &'a ZoningSystem,
     /// The parcel system's book (`docs/parcels.md` section 19.6): its paint and built parcels;
     /// no job may hold it.
     pub parcels: &'a ParcelBook,
@@ -131,7 +130,8 @@ pub(crate) struct LoadedSimulation {
     pub resource_deposits: ResourceDepositSystem,
     pub graph: RegionGraph,
     pub transit_network: TransitNetwork,
-    pub zoning: ZoningSystem,
+    /// The built-in zoning-profile registry the loaded buildings were checked against.
+    pub zone_profiles: Arc<ZoningProfileRegistry>,
     /// The parcel book: its store made from the loaded roads, the saved paint and built parcels
     /// back in it. Its free parcels are cut once the buildings' land is told
     /// (`SimCore::apply_loaded_simulation`).
@@ -496,7 +496,6 @@ fn write_snapshot(
         view.terrain,
         view.water,
         view.resource_deposits,
-        view.zoning,
         view.allocator,
         view.households,
         view.logistics,
@@ -726,7 +725,7 @@ pub(crate) fn load_from_sqlite(
             |r| r.get(0),
         )
         .optional()?;
-    let mut pending_demand_spawns = world::load_pending_demand_spawns(&conn)?;
+    let pending_demand_spawns = world::load_pending_demand_spawns(&conn)?;
     let scheduler = scheduler::load(&conn)?;
     demand
         .restore_snapshot_sweep(&scheduler.demand_snapshot)
@@ -735,8 +734,10 @@ pub(crate) fn load_from_sqlite(
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
     let mut graph = network::load_graph(&conn)?;
-    let (mut zoning, quarantined_parcels) = world::load_zoning(&conn, &config, &graph)?;
-    let mut allocator = world::load_buildings(&conn, registry, &zoning.profiles)?;
+    let zone_profiles = crate::simulation::zoning::load_builtin_profile_registry()
+        .unwrap_or_else(|err| panic!("could not load built-in zoning profiles: {err}"));
+    let mut allocator = world::load_buildings(&conn, registry, &zone_profiles)?;
+    parcels::refuse_retired_lot_land(&allocator)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     let mut logistics = world::load_shipments(&conn)?;
@@ -746,9 +747,9 @@ pub(crate) fn load_from_sqlite(
         ));
     }
     logistics.next_shipment_id = scheduler.logistics_next_shipment_id;
-    let mut resource_extraction =
+    let resource_extraction =
         world::load_resource_extraction(&conn, allocator.buildings.len())?;
-    let mut agriculture = world::load_agriculture(&conn, allocator.buildings.len())?;
+    let agriculture = world::load_agriculture(&conn, allocator.buildings.len())?;
     let mut agents = agents::load_agents(&conn, time_r.5)?;
     allocator.building_handles = handles::load(
         &conn,
@@ -813,7 +814,7 @@ pub(crate) fn load_from_sqlite(
             ))
         },
     )?;
-    let mut treasury = CityTreasury {
+    let treasury = CityTreasury {
         balance: treasury_row.0,
         lifetime_build_cost: treasury_row.1,
         lifetime_tax_revenue: treasury_row.2,
@@ -838,24 +839,9 @@ pub(crate) fn load_from_sqlite(
             })?,
     };
 
-    world::repair_quarantined_loaded_parcels(
-        &mut zoning,
-        &mut allocator,
-        &mut households,
-        &mut logistics,
-        &mut treasury.balance,
-        &mut resource_extraction,
-        &mut agriculture,
-        &mut agents,
-        &mut pending_demand_spawns,
-        &quarantined_parcels,
-    )?;
     resource_extraction.apply_work_area_scales(&mut allocator);
     agriculture.apply_work_area_scales(&mut allocator);
-    // A repaired load no longer matches the saved copy; its first census copies the city.
-    if quarantined_parcels.is_empty() {
-        (households.census_inputs, households.census_run) = census_inputs::load(&conn)?;
-    }
+    (households.census_inputs, households.census_run) = census_inputs::load(&conn)?;
 
     let mut transit_network = TransitNetwork::new_for_world(&config);
     network::rebuild_loaded_graph_runtime(&graph, &mut transit_network)?;
@@ -881,7 +867,7 @@ pub(crate) fn load_from_sqlite(
     // The loaded store's own registry is empty until the load hands the live one over: the
     // verges are measured on the live catalogue's sites (`PARCEL-52`).
     let sites = crate::simulation::buildings::allocator::SiteSource::new(registry);
-    allocator.recompute_loaded_transforms(&graph, &zoning, sites)?;
+    allocator.recompute_loaded_transforms(&graph, config.zone_cell_m, sites)?;
     allocator.rebuild_loaded_entrance_cache(&graph, &transit_network.lane_system, sites);
     let lane_remap = agents::restore_lane_references(
         &conn,
@@ -891,13 +877,6 @@ pub(crate) fn load_from_sqlite(
         placed_lanes,
     )?;
     gridlock::load(&conn, &mut agents, &lane_remap)?;
-    world::repaint_building_occupancy(&mut zoning, &allocator)?;
-    cell_zoning::validate_reservations(
-        &zoning,
-        &allocator,
-        &agriculture,
-        &transit_network.roadbed,
-    )?;
     allocator.rebuild_zone_index();
     allocator.dirty = true;
     transit_network.cch_graph = CchGraph::build(&graph);
@@ -909,7 +888,6 @@ pub(crate) fn load_from_sqlite(
         &mut households,
         &allocator,
         &transit_network,
-        quarantined_parcels.is_empty(),
     )?;
 
     // Desirability is a function of pollution and noise: the front of the fronts, and the back
@@ -959,7 +937,7 @@ pub(crate) fn load_from_sqlite(
         resource_deposits,
         graph,
         transit_network,
-        zoning,
+        zone_profiles,
         parcels: parcel_book,
         pollution,
         noise,

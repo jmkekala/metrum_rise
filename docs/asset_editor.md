@@ -219,7 +219,7 @@ Shipped design:
 - Without a building pack the zones stay empty, so the game says so: the zoning palette greys a
   profile no enabled pack has a building for, with a tooltip saying why, and the New Game dialog
   shows one line pointing to Options > Mods when no profile has one. Both answers come from Rust,
-  by the allocator's own spawn filter ([zoning API](zoning.md#4-public-runtime-api)).
+  by the allocator's own spawn filter ([zoning API](archive/zoning_cells_2026-12-17.md#4-public-runtime-api)).
 
 ```text
 user://mods/
@@ -1404,7 +1404,7 @@ lot geometry alone, so the preview and a spawned building lay the same rows:
 - Side and back rows run on the lot line, where an adjoining lot's hedge stands too; the front row
   stands `0.75 m` inside the lot, clear of the sidewalk. In the game a side or back that borders a
   road too (a corner lot's street side) stands inset the same, and the corner between two such
-  rows stays open ([`ZONE-16`](zoning.md#non-overlap-and-coexistence)); the editor's lot has no
+  rows stays open ([`ZONE-16`](archive/zoning_cells_2026-12-17.md#non-overlap-and-coexistence)); the editor's lot has no
   roads.
 - A row is cut where it would pass within `0.6 m` of a yard surface (driveway, walkway) or of a
   building's walls, and the front row is also cut `0.8 m` either side of the main entrance. Pieces

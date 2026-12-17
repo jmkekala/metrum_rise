@@ -2,6 +2,7 @@
 
 //! Explicit-site and zoning-overlap validation tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 
@@ -9,7 +10,7 @@ use super::*;
 fn sloped_frontage_projection_round_trips_the_shared_attachment() {
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     network.add_road(
         &mut graph,
@@ -22,7 +23,7 @@ fn sloped_frontage_projection_round_trips_the_shared_attachment() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        zone_config.zone_cell_m,
         &mut allocator,
     );
     for t in [0.1, 0.4, 0.6, 0.9] {
@@ -49,7 +50,6 @@ fn sloped_frontage_projection_round_trips_the_shared_attachment() {
 #[test]
 fn explicit_roadside_site_rejects_missing_surface_without_raw_terrain_fallback() {
     let config = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&config);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
     let mut allocator = BuildingAllocator::new();
@@ -60,7 +60,7 @@ fn explicit_roadside_site_rejects_missing_surface_without_raw_terrain_fallback()
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        config.zone_cell_m,
         &mut allocator,
     );
     let catalog = load_runtime_economy_catalog().unwrap();
@@ -70,7 +70,7 @@ fn explicit_roadside_site_rejects_missing_surface_without_raw_terrain_fallback()
     let result = allocator.execute_explicit_service_placement(
         &asset,
         Vector2::new(50.0, 20.0),
-        &zoning,
+        config.zone_cell_m,
         &graph,
         &network.roadbed,
         &terrain,
@@ -93,7 +93,6 @@ fn explicit_roadside_site_rejects_missing_surface_without_raw_terrain_fallback()
 fn explicit_placement_needs_a_sidewalk_on_its_side() {
     use crate::simulation::network::graph::SidewalkSides;
     let config = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&config);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
     let mut allocator = BuildingAllocator::new();
@@ -104,7 +103,7 @@ fn explicit_placement_needs_a_sidewalk_on_its_side() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        config.zone_cell_m,
         &mut allocator,
     );
     let terrain = compiled_flat_test_terrain(&mut network, &graph);
@@ -124,7 +123,7 @@ fn explicit_placement_needs_a_sidewalk_on_its_side() {
                 .preview_explicit_service_placement(
                     &asset_id,
                     point,
-                    &zoning,
+                    config.zone_cell_m,
                     &graph,
                     &network.roadbed,
                     &terrain,
@@ -139,7 +138,7 @@ fn explicit_placement_needs_a_sidewalk_on_its_side() {
                     allocator.execute_explicit_service_placement(
                         &asset_id,
                         point,
-                        &zoning,
+                        config.zone_cell_m,
                         &graph,
                         &network.roadbed,
                         &terrain,
@@ -157,7 +156,7 @@ fn explicit_placement_needs_a_sidewalk_on_its_side() {
         .execute_explicit_service_placement(
             &asset_id,
             Vector2::new(170.0, 8.0),
-            &zoning,
+            config.zone_cell_m,
             &graph,
             &network.roadbed,
             &terrain,
@@ -170,7 +169,6 @@ fn explicit_placement_needs_a_sidewalk_on_its_side() {
 #[test]
 fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
     let config = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&config);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
     let mut allocator = BuildingAllocator::new();
@@ -181,7 +179,7 @@ fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        config.zone_cell_m,
         &mut allocator,
     );
     let terrain = compiled_flat_test_terrain(&mut network, &graph);
@@ -193,7 +191,7 @@ fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
             .execute_explicit_service_placement(
                 &asset_id,
                 Vector2::new(170.0, z),
-                &zoning,
+                config.zone_cell_m,
                 &graph,
                 &network.roadbed,
                 &terrain,
@@ -215,7 +213,7 @@ fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
         building.side_offset = 0.0;
     }
     allocator
-        .recompute_derived_transforms(&graph, &zoning)
+        .recompute_derived_transforms(&graph, config.zone_cell_m)
         .unwrap();
     for (idx, expected) in placed.iter().enumerate() {
         let actual = &allocator.buildings[idx];
@@ -244,7 +242,6 @@ fn explicit_placement_survives_transform_rebuild_on_both_road_sides() {
 #[test]
 fn explicit_service_preview_rejects_site_overlapping_nearby_road() {
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
     let mut graph = RegionGraph::new();
     let mut network = TransitNetwork::new();
     let mut allocator = BuildingAllocator::new();
@@ -256,7 +253,7 @@ fn explicit_service_preview_rejects_site_overlapping_nearby_road() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     network.add_road(
@@ -265,7 +262,7 @@ fn explicit_service_preview_rejects_site_overlapping_nearby_road() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     let terrain = compiled_flat_test_terrain(&mut network, &graph);
@@ -275,7 +272,7 @@ fn explicit_service_preview_rejects_site_overlapping_nearby_road() {
         .preview_explicit_service_placement(
             &asset_id,
             Vector2::new(50.0, 8.0),
-            &zoning,
+            map_cfg.zone_cell_m,
             &graph,
             &network.roadbed,
             &terrain,

@@ -2,6 +2,7 @@
 
 //! Runtime accumulator, attachment repair, and allocator maintenance tests.
 
+use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 
@@ -84,7 +85,6 @@ fn reset_daily_accumulators_rolls_power_output_for_summaries() {
 #[test]
 fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -96,7 +96,7 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
     );
 
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut network = TransitNetwork::new();
@@ -109,7 +109,7 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     // The street's both sides zoned on parcels (`PARCEL-12`, round p12-P1-4): the book holds
@@ -120,7 +120,8 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
 
     allocator.maintain(
         1,
-        &mut zoning,
+        map_cfg.zone_cell_m,
+        &profiles,
         &mut agents,
         &mut households,
         &mut logistics,
@@ -143,7 +144,6 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
     let config = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&config);
     let mut allocator = BuildingAllocator::new();
 
     network.add_road(
@@ -152,7 +152,7 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        config.zone_cell_m,
         &mut allocator,
     );
     let near_edge = graph.edge_count() - 1;
@@ -162,12 +162,12 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        config.zone_cell_m,
         &mut allocator,
     );
     let far_edge = graph.edge_count() - 1;
 
-    let zone_cell_m = zoning.config.zone_cell_m;
+    let zone_cell_m = config.zone_cell_m;
     let side = -1;
     let depth_cells = 2;
     let frontage_t = 0.5;
@@ -240,7 +240,7 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         rezone_grace_days_remaining: 0,
     });
 
-    let repaired = allocator.repair_road_attachments_after_topology_edit(&graph, &mut zoning);
+    let repaired = allocator.repair_road_attachments_after_topology_edit(&graph, config.zone_cell_m);
 
     assert_eq!(repaired, 1);
     assert_eq!(allocator.buildings[0].edge_idx, near_edge);
@@ -249,12 +249,12 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
 }
 
 // Two 100 m roads 4 km apart, each with a building `attached` to the given road (0 or 1).
-fn two_distant_roads(attached: [usize; 2]) -> (RegionGraph, ZoningSystem, BuildingAllocator) {
+fn two_distant_roads(attached: [usize; 2]) -> (RegionGraph, WorldConfig, BuildingAllocator) {
     use godot::prelude::Vector3;
 
     let mut network = TransitNetwork::new();
     let mut graph = RegionGraph::new();
-    let mut zoning = ZoningSystem::new(&WorldConfig::default());
+    let zone_config = WorldConfig::default();
     let mut allocator = BuildingAllocator::new();
     let mut edges = Vec::new();
     for x in [0.0, 4096.0] {
@@ -264,7 +264,7 @@ fn two_distant_roads(attached: [usize; 2]) -> (RegionGraph, ZoningSystem, Buildi
             1,
             1,
             crate::simulation::network::types::EdgeClass::Standard,
-            &mut zoning,
+            zone_config.zone_cell_m,
             &mut allocator,
         );
         edges.push(graph.edge_count() - 1);
@@ -279,15 +279,15 @@ fn two_distant_roads(attached: [usize; 2]) -> (RegionGraph, ZoningSystem, Buildi
         allocator.buildings.push(building);
     }
     allocator.rebuild_zone_index();
-    (graph, zoning, allocator)
+    (graph, zone_config, allocator)
 }
 
 // The commit's attachment repair tests the buildings in the chunks its closure reaches, and the
 // whole city while the chunk index is stale (`ROAD-68-G` part 9).
 #[test]
 fn attachment_repair_candidates_follow_the_edited_edges() {
-    let (graph, zoning, mut allocator) = two_distant_roads([0, 1]);
-    let cell_m = zoning.config.zone_cell_m;
+    let (graph, zone_config, mut allocator) = two_distant_roads([0, 1]);
+    let cell_m = zone_config.zone_cell_m;
     let closure = std::collections::HashSet::from([0]);
     assert_eq!(
         allocator.attachment_repair_candidates(&graph, &closure, std::iter::empty(), cell_m),
@@ -309,12 +309,12 @@ fn attachment_repair_candidates_follow_the_edited_edges() {
 #[test]
 #[should_panic(expected = "the attachment repair's candidates hold every building")]
 fn attachment_repair_candidates_are_checked_against_the_whole_city() {
-    let (graph, mut zoning, mut allocator) = two_distant_roads([0, 0]);
+    let (graph, zone_config, mut allocator) = two_distant_roads([0, 0]);
     let closure = std::collections::HashSet::from([0]);
     let candidates = allocator
-        .attachment_repair_candidates(&graph, &closure, std::iter::empty(), zoning.config.zone_cell_m)
+        .attachment_repair_candidates(&graph, &closure, std::iter::empty(), zone_config.zone_cell_m)
         .unwrap();
-    allocator.repair_road_attachments_that_may_act(&graph, &mut zoning, Some(&candidates), |b| {
+    allocator.repair_road_attachments_that_may_act(&graph, zone_config.zone_cell_m, Some(&candidates), |b| {
         closure.contains(&b.edge_idx)
     });
 }
@@ -324,7 +324,7 @@ fn attachment_repair_candidates_are_checked_against_the_whole_city() {
 #[test]
 fn split_frontages_come_from_the_split_edges_chunks() {
     for stale in [false, true] {
-        let (graph, zoning, mut allocator) = two_distant_roads([0, 1]);
+        let (graph, zone_config, mut allocator) = two_distant_roads([0, 1]);
         allocator.dirty_index = stale;
         let edge = allocator.buildings[0].edge_idx;
         let far = allocator.buildings[1].frontage_t;
@@ -334,7 +334,7 @@ fn split_frontages_come_from_the_split_edges_chunks() {
             [edge, edge],
             usize::MAX,
             [100.0, 100.0],
-            zoning.config.zone_cell_m,
+            zone_config.zone_cell_m,
             Some(&mut undo),
         );
         assert_eq!(halves, [1, 0], "stale index {stale}");
@@ -349,14 +349,14 @@ fn split_frontages_come_from_the_split_edges_chunks() {
 #[test]
 #[should_panic(expected = "the split's chunk candidates hold every building fronting edge")]
 fn split_frontages_are_checked_against_the_whole_city() {
-    let (graph, zoning, mut allocator) = two_distant_roads([0, 0]);
+    let (graph, zone_config, mut allocator) = two_distant_roads([0, 0]);
     let edge = allocator.buildings[0].edge_idx;
     allocator.migrate_split_frontages(
         &graph,
         [edge, edge],
         usize::MAX,
         [100.0, 100.0],
-        zoning.config.zone_cell_m,
+        zone_config.zone_cell_m,
         None,
     );
 }
@@ -364,7 +364,6 @@ fn split_frontages_are_checked_against_the_whole_city() {
 #[test]
 fn test_allocator_tick_does_not_place_founding_buildings() {
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::zoning::ZoningSystem;
     use godot::prelude::Vector3;
 
     let mut allocator = BuildingAllocator::new();
@@ -376,7 +375,7 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
     );
     register_test_asset(&mut allocator, "base", "b.com.shop", ZoneClass::Commercial);
     let map_cfg = WorldConfig::default();
-    let mut zoning = ZoningSystem::new(&map_cfg);
+    let profiles = crate::simulation::zoning::load_builtin_profile_registry().unwrap();
     let mut agents = AgentSystem::new();
     let mut households = HouseholdSystem::new();
     let mut logistics = ShipmentSystem::new();
@@ -389,7 +388,7 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
         1,
         1,
         crate::simulation::network::types::EdgeClass::Standard,
-        &mut zoning,
+        map_cfg.zone_cell_m,
         &mut allocator,
     );
     graph.set_node_type(0, crate::simulation::network::types::NodeType::Border);
@@ -402,7 +401,8 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
 
     allocator.maintain(
         1,
-        &mut zoning,
+        map_cfg.zone_cell_m,
+        &profiles,
         &mut agents,
         &mut households,
         &mut logistics,
