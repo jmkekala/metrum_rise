@@ -25916,9 +25916,18 @@ What stands on a line is the border rule's own answer for the plots standing
 (`border_of_plot`: `border_stretches` or `fence_stretches` of the land and of every standing land
 within 10 mm of it, the land uses' 5 mm seam included): a stretch other than a street row whose
 ends lie within 10 mm of an edge and overlap it by more than 10 mm stands on that edge; a land
-that lays a street row marks its frontage edges. The pavable land is the book's polygon cut by
-each moved edge (exact integer half-plane cuts); the pieces are cut from it. A land not convex
-across a moved edge paves its pad alone.
+that lays a street row marks its frontage edges. The pavable land is the land less the strip
+along each moved edge, and the strip lies along the edge itself: a land not convex keeps its legs
+(round P76, `PARCEL-76`). Where the land beyond a moved edge's line is no deeper than its inset (a
+convex land, a seam's step, a jog of millimetres), the half-plane beyond the moved line is that
+strip, and the land is cut by it (exact integer half-plane cuts, as before). Where the land lies
+beyond the line deeper than the inset (a *strip edge*: the fronts and the rounding of a land
+wrapping a reflex street corner, a hedged line ending at a neighbour's corner), the half-plane
+would take a leg; the strip is taken out by the parcels' overlay instead, first: per strip edge
+the quad of its inset to each side, squared (run the inset beyond an end) where the neighbour is
+not a strip edge of an inset as large, joined by the mitre's kite at a reflex joint of equal
+strips. The overlay must leave one shape with no hole, else the pad alone is paved; the other
+moved edges' cuts follow. The pieces are cut from the pavable land.
 
 **When a yard is resolved again.** The verdict is a function of the land, the pad (outline,
 height, facing), the visible surface over the land and the neighbours' borders. A yard is resolved
@@ -27503,3 +27512,11 @@ binary, 8 workers on the P-cores, the control the landing before it.
 
 - **The gesture's own cost: not measured.** The release record of the zoning drag on the benchmark city (`drag_record_on_the_benchmark_city`) needs the file of the city's roads (`PARCEL_CITY_ROADS`), which is not at hand; it stops at once on both binaries. The refusal's check is stated by its bound: two reads of the defects listed in the world cells of the step's lines, `O(c log B + d log d)`, with no defect (the normal case) no allocation. Owed: the record on both binaries once the file is made again.
 
+**As built: round P76 (2026-12-17).** `PARCEL-76`: a yard on a land wrapping a reflex street corner
+paved only a cone behind the corner, because each front's half-plane took the other leg. The strip
+edges' strips now come off by one overlay call (`site/paving.rs` `strips_off`, `blocks/overlay.rs`
+`difference_of`); every other land's pavable land is unchanged, statement for statement. On the
+user's save the two corner factories go from 49.8 and 50.3 % paved to 99.2 and 99.1 %, every other
+row the same. In the painted town of `garden_tier_cases`, 4 factories' yards gain the land the cut
+left bare (about 547 m2 each); its products hash is recorded again. Cost: the overlay's
+`O((n + k) log n)` once per yard with a strip edge, at a publication or a load; `O(h v)` otherwise.

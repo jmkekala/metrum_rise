@@ -27,16 +27,25 @@
 //! lines: the front and back pieces the land's whole width, each side line's piece between the
 //! front and back lines, so no two overlap and a corner square is the front's or the back's.
 //!
+//! **The pavable land** (rounds YD3 and P76) is the land less the strip along each line with an
+//! inset. The half-plane cut by an edge's moved line takes the land beyond that line: where the
+//! land beyond the edge's own line is no deeper than the strip (a convex land, a seam's step, a
+//! jog of millimetres) that is the strip, and such an edge cuts. Where it is deeper (a leg behind
+//! a reflex street corner) the half-plane would take the leg, so the edge is moved along itself,
+//! joined to its neighbours where the moved lines meet, and the land keeps both legs.
+//!
 //! Cost: `O(A / 0.25)` lattice points for the land's bounding box `A`, each tested against the
 //! land's `v` sides (`O(v)`), the ones of a live test read once through
 //! [`GradedSurface::ground_at_lattice`] in 8 m blocks; a resolve stops at the first block row
-//! after every test has failed. The cuts are `O(v)`. Nothing per tick or frame.
+//! after every test has failed. The cuts are `O(v)`, the pavable land `O(h v)` for `h` inset
+//! edges. Nothing per tick or frame.
 
 use super::model::{BuildingSiteSurfaceClient, SiteYard};
 use super::query::site_footprint_contains;
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::buildings::allocator::{BuildingAllocator, LandKind};
 use crate::simulation::network::roadbed::RoadbedSystem;
+use crate::simulation::parcels::blocks::overlay::difference_of;
 use crate::simulation::parcels::plot::Recipe;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{
@@ -494,25 +503,36 @@ pub(crate) fn side_facing(inputs: &YardInputs, point: Vector2) -> u8 {
 
 // The land a yard may pave (round YD3): the land less the strip inside each line its inset
 // names ([`YardInputs::insets`]: the hedge's `GROUND_STRIP_MM`, a fenced street row's 750 mm),
-// as the cut of the land by each such line moved that far in (its inner side kept), into `out`;
-// `false` when a cut crosses the outline more than twice (a land not convex there) or nothing is
-// left. A line with no border, or a fence on it, is not moved: the paving reaches it. `O(h v)`
-// for the `h` lines moved.
+// into `out`. A line with no border, or a fence on it, is not moved: the paving reaches it.
+//
+// Two cases (round P76): the half-plane cut by an edge's moved line takes the land beyond it. Where
+// the land beyond the edge's own line is no deeper than the inset (a convex land, a seam's step, a
+// jog of millimetres) that is the strip the standing rule draws: the edge cuts the land by its
+// line moved in (its inner side kept), as round YD3 did, and with no other edge this is round
+// YD3's function statement for statement. Where it is deeper ([`strip_edge`]: the fronts and the
+// rounding of a land wrapping a reflex street corner, a hedged line ending at a neighbour's
+// corner) the half-plane would take a leg whole; the strip along the edge itself is taken out
+// instead ([`strips_off`]), first, and the other edges' cuts follow. `false` when the strips leave
+// other than one shape, a cut crosses the outline more than twice or nothing is left: the pad's
+// outline alone. `O(h v)` for the `h` lines moved, and the overlay's `O((n + k) log n)` once for
+// a land with a strip edge.
 fn pavable(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spare: &mut Vec<[i64; 2]>) -> bool {
     let land = inputs.land;
     out.clear();
     out.extend_from_slice(land);
     let n = land.len();
-    for (i, &inset) in inputs.insets.iter().enumerate().take(n).filter(|&(_, &d)| d > 0) {
+    let moved = || inputs.insets.iter().enumerate().take(n).filter(|&(_, &d)| d > 0);
+    if moved().any(|(i, &inset)| strip_edge(land, i, inset)) && !strips_off(inputs, out) {
+        return false;
+    }
+    for (i, &inset) in moved().filter(|&(i, &inset)| !strip_edge(land, i, inset)) {
         let (a, b) = (land[i], land[(i + 1) % n]);
         let d = [b[0] - a[0], b[1] - a[1]];
         let length = (d[0] as f64).hypot(d[1] as f64);
         if length <= 0.0 {
             continue;
         }
-        // the edge's left normal, the land's inside (counter-clockwise), times the inset
-        let strip = inset as f64 / length;
-        let q = [a[0] + (-(d[1] as f64) * strip).round() as i64, a[1] + (d[0] as f64 * strip).round() as i64];
+        let q = moved_in(a, d, inset);
         if !cut(out, Line { q, d }, spare) {
             return false;
         }
@@ -521,13 +541,115 @@ fn pavable(inputs: &YardInputs, out: &mut Vec<[i64; 2]>, spare: &mut Vec<[i64; 2
     out.len() >= 3 && twice_area(out) > 0
 }
 
+// `a` moved in by `inset` along the left normal of the edge direction `d` (the land's inside,
+// counter-clockwise), each coordinate rounded to the millimetre; `d` not zero.
+fn moved_in(a: [i64; 2], d: [i64; 2], inset: i64) -> [i64; 2] {
+    let strip = inset as f64 / (d[0] as f64).hypot(d[1] as f64);
+    [a[0] + (-(d[1] as f64) * strip).round() as i64, a[1] + (d[0] as f64 * strip).round() as i64]
+}
+
+// Whether edge `i` with `inset` is a strip edge (round P76): some vertex of `land` lies on the
+// outer side of the edge's line farther from it than the inset. Exact. `O(v)`.
+fn strip_edge(land: &[[i64; 2]], i: usize, inset: i64) -> bool {
+    let (a, b) = (land[i], land[(i + 1) % land.len()]);
+    let line = Line {
+        q: a,
+        d: [b[0] - a[0], b[1] - a[1]],
+    };
+    // `side` is the distance times the edge's length
+    let reach = i128::from(inset).pow(2) * (i128::from(line.d[0]).pow(2) + i128::from(line.d[1]).pow(2));
+    land.iter().any(|&p| {
+        let side = side_of_line(line, p);
+        side < 0 && side * side > reach
+    })
+}
+
+// The land in `out` less the strip along each strip edge, by the parcels' overlay (non-zero
+// winding, so the pieces are a union): per strip edge `a -> b` with inset `d`, the quad `d` to each
+// side of the segment (the outer half lies off the land or within the inset of the line), run `d`
+// beyond an end (squared) unless the neighbour there is a strip edge of an inset as large or
+// larger; at a reflex joint of two strip edges of one inset, the kite `V, V + d n_i, M, V + d n_j`
+// (`M` where the two moved lines meet) fills the wedge. So a strip is squared where it ends and
+// joined by the mitre inside a run of equal strips. Corners rounded to the millimetre, each piece
+// counter-clockwise. `false` unless one shape with no hole is left. `O((n + k) log n)` for the
+// overlay's `n` edges and `k` crossings; a publication or a load only.
+fn strips_off(inputs: &YardInputs, out: &mut Vec<[i64; 2]>) -> bool {
+    let land = inputs.land;
+    let n = land.len();
+    let inset = |i: usize| {
+        let i = i % n;
+        let d = inputs.insets.get(i).copied().unwrap_or(0);
+        if d > 0 && strip_edge(land, i, d) { d } else { 0 }
+    };
+    let insets: Vec<i64> = (0..n).map(inset).collect();
+    // the unit direction and the inner unit normal of edge `i`
+    let frame = |i: usize| {
+        let (a, b) = (land[i % n], land[(i + 1) % n]);
+        let d = [(b[0] - a[0]) as f64, (b[1] - a[1]) as f64];
+        let length = d[0].hypot(d[1]);
+        let u = [d[0] / length, d[1] / length];
+        (u, [-u[1], u[0]])
+    };
+    let at = |p: [i64; 2], k: [f64; 2]| [p[0] + k[0].round() as i64, p[1] + k[1].round() as i64];
+    let mut pieces: Vec<Vec<[i64; 2]>> = Vec::new();
+    for i in (0..n).filter(|&i| insets[i] > 0 && land[i] != land[(i + 1) % n]) {
+        let (d, (u, v)) = (insets[i] as f64, frame(i));
+        let (a, b) = (land[i], land[(i + 1) % n]);
+        let before = if insets[(i + n - 1) % n] >= insets[i] { 0.0 } else { d };
+        let after = if insets[(i + 1) % n] >= insets[i] { 0.0 } else { d };
+        let (s, e) = ([-u[0] * before, -u[1] * before], [u[0] * after, u[1] * after]);
+        pieces.push(vec![
+            at(a, [s[0] - v[0] * d, s[1] - v[1] * d]),
+            at(b, [e[0] - v[0] * d, e[1] - v[1] * d]),
+            at(b, [e[0] + v[0] * d, e[1] + v[1] * d]),
+            at(a, [s[0] + v[0] * d, s[1] + v[1] * d]),
+        ]);
+        // the wedge at a reflex joint with the previous edge's strip of the same inset
+        let j = (i + n - 1) % n;
+        let (p, w) = (land[j], land[i]);
+        let turn = i128::from(w[0] - p[0]) * i128::from(b[1] - w[1]) - i128::from(w[1] - p[1]) * i128::from(b[0] - w[0]);
+        if insets[j] == insets[i] && turn < 0 {
+            let (_, vj) = frame(j);
+            // the point at `d` from both lines: `V + d (n_j + n_i) / (1 + n_j . n_i)`
+            let k = d / (1.0 + vj[0] * v[0] + vj[1] * v[1]);
+            pieces.push(vec![
+                w,
+                at(w, [vj[0] * d, vj[1] * d]),
+                at(w, [(vj[0] + v[0]) * k, (vj[1] + v[1]) * k]),
+                at(w, [v[0] * d, v[1] * d]),
+            ]);
+        }
+    }
+    pieces.retain_mut(|piece| {
+        let area = twice_area(piece);
+        if area < 0 {
+            piece.reverse();
+        }
+        area != 0
+    });
+    let clip: Vec<&[[i64; 2]]> = pieces.iter().map(Vec::as_slice).collect();
+    let Some(shapes) = difference_of(land[0], &[land], &clip) else {
+        return false;
+    };
+    let [shape] = shapes.as_slice() else {
+        return false;
+    };
+    if !shape.holes.is_empty() || shape.outer.len() < 3 {
+        return false;
+    }
+    out.clear();
+    out.extend_from_slice(&shape.outer);
+    true
+}
+
 /// The surfaces a yard with the paved `sides` lays after its recipe's, and the sides they pave,
 /// on the land it may pave (the land less the strip inside each line [`YardInputs::insets`]
-/// names, round YD3): that land's polygon for [`WHOLE`] (the land's own polygon when no line is
+/// names, rounds YD3 and P76): that land's polygon for [`WHOLE`] (the land's own polygon when no line is
 /// moved); else the pad's outline, then the front, back and two side pieces
 /// present among `sides`, each cut from it (a piece that is empty, or whose cuts cross the
 /// outline more than twice, is not laid and its bit is dropped). When the pavable land cannot be
-/// cut (a land not convex across a moved line), the pad's outline alone. Asphalt, as the
+/// made (a cut crossing the outline more than twice, or a moved edge lost to its neighbours'
+/// insets), the pad's outline alone. Asphalt, as the
 /// recipe's paving. `O(v)` per piece and `O(h v)` for the `h` lines moved.
 pub(crate) fn yard_surfaces(inputs: &YardInputs, sides: u8) -> (SiteYard, Vec<BuildingSiteSurfaceClient>) {
     let Some(pad) = PadBox::of(inputs) else {
@@ -802,6 +924,7 @@ impl BuildingAllocator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::parcels::plot::border::STREET_INSET_MM;
 
     #[test]
     fn the_cut_is_exact_and_keeps_the_far_side() {
@@ -836,5 +959,223 @@ mod tests {
         assert!(near_land(&land, [10_500, 10_500]));
         assert!(!near_land(&land, [11_000, 10_500]));
         assert!(!near_land(&land, [-1_000, 5_000]));
+    }
+
+    // Built lands of the user's save of 2026-12-17 (`PARCEL-76`), world millimetres. The two
+    // factories on outer corners wrap a reflex street corner: their frontage edges are 11 to 28
+    // and 15 to 41. Building 4 (a corner factory) and the kiosk are convex, with a corner
+    // rounding of 0.59 m and 0.63 m edges on their frontage chains.
+    const MACHINERY_FACTORY_19: [[i64; 2]; 32] = [[-67862, -85733], [-67286, -92232], [-64822, -103127], [-62556, -109214], [-57247, -119142], [-53418, -124437], [-45654, -132591], [-40609, -136633], [-31004, -142410], [-22498, -145879], [40987, -166685], [59844, -109229], [-3632, -88396], [-4093, -88222], [-4537, -88006], [-4959, -87752], [-5358, -87461], [-5728, -87136], [-6068, -86778], [-6375, -86392], [-6645, -85980], [-6878, -85545], [-7071, -85091], [-7222, -84621], [-7330, -84140], [-7396, -83651], [-7417, -83158], [-7393, -82666], [-7326, -82177], [-936, -47390], [-60397, -36466], [-67333, -74453]];
+    const FOOD_FACTORY_10: [[i64; 2]; 42] = [[97698, -185270], [157314, -204809], [168239, -206853], [174567, -207186], [185658, -206299], [191815, -204974], [202354, -201191], [207926, -198311], [217018, -191974], [221770, -187621], [228896, -179091], [232210, -173862], [236945, -163597], [238768, -157694], [239503, -153344], [178701, -133417], [180225, -139939], [180315, -140416], [180362, -140899], [180366, -141384], [180328, -141867], [180247, -142346], [180124, -142815], [179961, -143272], [179758, -143712], [179516, -144133], [179239, -144531], [178928, -144903], [178585, -145247], [178213, -145558], [177815, -145836], [177395, -146077], [176954, -146281], [176498, -146445], [176028, -146568], [175550, -146649], [175066, -146688], [174581, -146684], [174098, -146637], [173622, -146548], [173154, -146417], [116547, -127839]];
+    const CORNER_FACTORY_4: [[i64; 2]; 9] = [[147241, 1673], [147259, 1080], [161835, -61271], [220724, -47539], [207882, 7533], [148603, 2917], [148406, 2889], [147863, 2653], [147453, 2226]];
+    const KIOSK_12: [[i64; 2]; 9] = [[112687, -114994], [164750, -132081], [165377, -132148], [165976, -131950], [166441, -131525], [166690, -130945], [166679, -130315], [151164, -63947], [131553, -57511]];
+
+    fn inputs<'a>(land: &'a [[i64; 2]], insets: &'a [i64]) -> YardInputs<'a> {
+        YardInputs {
+            land,
+            insets,
+            footprint: &[],
+            support_height_m: 0.0,
+            facing: Vector2::ZERO,
+        }
+    }
+
+    fn pavable_of(land: &[[i64; 2]], insets: &[i64]) -> Option<Vec<[i64; 2]>> {
+        let (mut out, mut spare) = (Vec::new(), Vec::new());
+        pavable(&inputs(land, insets), &mut out, &mut spare).then_some(out)
+    }
+
+    // Round YD3's pavable land, the reference: the land cut by every inset edge's moved line.
+    fn half_plane_cuts(land: &[[i64; 2]], insets: &[i64]) -> Option<Vec<[i64; 2]>> {
+        let (mut out, mut spare) = (land.to_vec(), Vec::new());
+        let n = land.len();
+        for (i, &inset) in insets.iter().enumerate().filter(|&(_, &d)| d > 0) {
+            let (a, b) = (land[i], land[(i + 1) % n]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            if !cut(&out, Line { q: moved_in(a, d, inset), d }, &mut spare) {
+                return None;
+            }
+            std::mem::swap(&mut out, &mut spare);
+        }
+        (out.len() >= 3 && twice_area(&out) > 0).then_some(out)
+    }
+
+    fn insets_on(n: usize, edges: impl IntoIterator<Item = usize>, inset: i64) -> Vec<i64> {
+        let mut insets = vec![0; n];
+        edges.into_iter().for_each(|i| insets[i] = inset);
+        insets
+    }
+
+    fn length(land: &[[i64; 2]], i: usize) -> f64 {
+        let (a, b) = (land[i], land[(i + 1) % land.len()]);
+        ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64)
+    }
+
+    fn area_m2(polygon: &[[i64; 2]]) -> f64 {
+        twice_area(polygon) as f64 / 2e6
+    }
+
+    // Inside the land (even-odd) or within 1 mm of its outline (a vertex rounded onto it).
+    fn on_or_inside(land: &[[i64; 2]], p: [i64; 2]) -> bool {
+        let n = land.len();
+        let mut inside = false;
+        for k in 0..n {
+            let (a, b) = (land[k], land[(k + 1) % n]);
+            let (ab, ap) = ([(b[0] - a[0]) as f64, (b[1] - a[1]) as f64], [(p[0] - a[0]) as f64, (p[1] - a[1]) as f64]);
+            let t = ((ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] * ab[0] + ab[1] * ab[1])).clamp(0.0, 1.0);
+            if (ap[0] - t * ab[0]).hypot(ap[1] - t * ab[1]) <= 1.0 {
+                return true;
+            }
+            if (a[1] > p[1]) != (b[1] > p[1]) {
+                let x = a[0] as f64 + (p[1] - a[1]) as f64 * ab[0] / ab[1];
+                inside ^= (p[0] as f64) < x;
+            }
+        }
+        inside
+    }
+
+    fn near_vertex(polygon: &[[i64; 2]], corner: [i64; 2], reach_mm: f64) -> bool {
+        polygon.iter().any(|p| ((p[0] - corner[0]) as f64).hypot((p[1] - corner[1]) as f64) <= reach_mm)
+    }
+
+    #[test]
+    fn a_reflex_street_corner_keeps_both_legs_paved() {
+        // the land, its frontage chain, the legs' far corners (each leg's street corner and the
+        // one behind it) and the area round YD3's cuts kept (the cone behind the corner)
+        type Corner = (&'static [[i64; 2]], std::ops::RangeInclusive<usize>, [usize; 4], f64);
+        let cases: [Corner; 2] = [
+            (&MACHINERY_FACTORY_19, 11..=28, [10, 11, 29, 30], 2_914.4),
+            (&FOOD_FACTORY_10, 15..=41, [14, 15, 41, 0], 1_469.2),
+        ];
+        let h = STREET_INSET_MM;
+        for (land, frontage, corners, cone) in cases {
+            let insets = insets_on(land.len(), frontage.clone(), h);
+            assert!((area_m2(&half_plane_cuts(land, &insets).unwrap()) - cone).abs() < 0.1);
+            let paved = pavable_of(land, &insets).expect("the corner land is pavable");
+            // the land less the strips: the corners of the strips (the mitres at the reflex
+            // rounding, the squared ends, the convex corner) differ from the strip lengths'
+            // rectangles by a few square metres
+            let strips = frontage.map(|i| length(land, i)).sum::<f64>() * h as f64 / 1e6;
+            let expected = area_m2(land) - strips;
+            assert!((area_m2(&paved) - expected).abs() <= 3.0, "{} against {expected}", area_m2(&paved));
+            assert!(paved.iter().all(|&p| on_or_inside(land, p)));
+            // each far corner keeps a pavable vertex within its strips' corner (h at an unmoved
+            // neighbour, h x sqrt(2) between two strips at a right angle)
+            for k in corners {
+                assert!(near_vertex(&paved, land[k], 1_100.0), "corner {k} lost");
+            }
+        }
+    }
+
+    #[test]
+    fn a_convex_lands_pavable_land_is_the_half_plane_cut() {
+        let rotated = |angle: f64| {
+            let (c, s) = (angle.cos(), angle.sin());
+            [[0.0, 0.0], [40_000.0, 0.0], [40_000.0, 60_000.0], [0.0, 60_000.0]]
+                .map(|[x, y]: [f64; 2]| [(1_500.0 + x * c - y * s).round() as i64, (-700.0 + x * s + y * c).round() as i64])
+                .to_vec()
+        };
+        // a convex arc land: a half circle of 16 edges and its chord
+        let arc: Vec<[i64; 2]> = (0..=16)
+            .map(|j| {
+                let t = 0.3 + std::f64::consts::PI * j as f64 / 16.0;
+                [1_234 + (30_000.0 * t.cos()).round() as i64, -5_678 + (30_000.0 * t.sin()).round() as i64]
+            })
+            .collect();
+        let mut cases: Vec<(Vec<[i64; 2]>, Vec<i64>)> = Vec::new();
+        for angle in [0.0, 0.3, 1.1] {
+            for insets in [[750, 0, 0, 0], [750, 2_000, 0, 2_000], [2_000; 4], [0, 750, 0, 750]] {
+                cases.push((rotated(angle), insets.to_vec()));
+            }
+        }
+        for (on_arc, on_chord) in [(750, 0), (2_000, 750), (0, 2_000)] {
+            cases.push((arc.clone(), (0..17).map(|j| if j < 16 { on_arc } else { on_chord }).collect()));
+        }
+        cases.push((arc.clone(), (0..17).map(|j| [0, 750, 2_000][j % 3]).collect()));
+        for h in [STREET_INSET_MM, 2_000] {
+            cases.push((CORNER_FACTORY_4.to_vec(), insets_on(9, [4, 5, 6, 7, 8, 0, 1], h)));
+            cases.push((KIOSK_12.to_vec(), insets_on(9, 0..=6, h)));
+        }
+        // the seam's step of 5 mm beside a house's hedge (`a_shop_stops_short_of_a_house_hedge_and_
+        // follows_the_house`): crossed 5 mm deep, less than the hedge's strip
+        cases.push((
+            vec![[0, 45_005], [5, 45_005], [5, 5_005], [5, 5_000], [37_675, 5_000], [37_675, 65_500], [0, 65_500]],
+            vec![0, 2_000, 0, 0, 0, 0, 0],
+        ));
+        for (land, insets) in &cases {
+            assert!((0..land.len()).all(|i| insets[i] == 0 || !strip_edge(land, i, insets[i])), "no strip edge");
+            let (paved, cuts) = (pavable_of(land, insets), half_plane_cuts(land, insets));
+            assert!(paved.is_some());
+            assert_eq!(paved, cuts, "{insets:?}");
+        }
+    }
+
+    #[test]
+    fn a_strip_that_parts_the_land_paves_the_pad_alone() {
+        // two squares joined by a neck 1 m wide: its sides are lines the land crosses 9.5 m deep
+        let land = [
+            [0, 0], [10_000, 0], [10_000, 9_500], [20_000, 9_500], [20_000, 0], [30_000, 0],
+            [30_000, 20_000], [20_000, 20_000], [20_000, 10_500], [10_000, 10_500], [10_000, 20_000], [0, 20_000],
+        ];
+        let mut insets = [0; 12];
+        insets[2] = STREET_INSET_MM;
+        assert!(strip_edge(&land, 2, insets[2]));
+        // one side's strip leaves the neck 0.25 m wide, both part the land
+        assert!(pavable_of(&land, &insets).is_some());
+        insets[8] = STREET_INSET_MM;
+        assert!(pavable_of(&land, &insets).is_none());
+    }
+
+    #[test]
+    fn a_strip_ending_at_a_reflex_corner_keeps_the_corner_clear() {
+        // a shop of the shops' town (`generated_shop_cases`) beside a house whose north-east
+        // corner (-155, -30) m is a reflex corner of the shop's land; the house's hedge on edges 5
+        // and 6, the shop's land running on north of the corner to an arc street
+        let land = [
+            [-163_860, -5_000], [-160_359, -10_000], [-157_412, -16_319], [-155_608, -23_054], [-155_001, -29_995],
+            [-154_995, -29_995], [-154_995, -56_259], [-154_995, -65_500], [-134_500, -65_500], [-69_240, -65_500],
+            [-69_240, -5_000],
+        ];
+        let insets = [0, 0, 0, 0, 0, 2_000, 2_000, 0, 0, 0, 0];
+        assert!(strip_edge(&land, 5, 2_000) && strip_edge(&land, 6, 2_000));
+        let paved = pavable_of(&land, &insets).unwrap();
+        let corner = [-155_000, -30_000];
+        assert!(!on_or_inside(&paved, corner));
+        let n = paved.len();
+        let clear = (0..n)
+            .map(|k| {
+                let (a, b) = (paved[k], paved[(k + 1) % n]);
+                let (ab, ap) = ([(b[0] - a[0]) as f64, (b[1] - a[1]) as f64], [(corner[0] - a[0]) as f64, (corner[1] - a[1]) as f64]);
+                let t = ((ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] * ab[0] + ab[1] * ab[1])).clamp(0.0, 1.0);
+                (ap[0] - t * ab[0]).hypot(ap[1] - t * ab[1])
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(clear >= 1_998.0, "{clear}");
+        // the part by the arc street north of the corner paved, which the half-plane took
+        assert!(paved.contains(&[-155_608, -23_054]));
+        assert!(!half_plane_cuts(&land, &insets).unwrap().contains(&[-155_608, -23_054]));
+    }
+
+    #[test]
+    fn a_supporting_rear_strip_and_a_front_strip_meet_on_one_land() {
+        let land = &MACHINERY_FACTORY_19;
+        let fronts = insets_on(land.len(), 11..=28, STREET_INSET_MM);
+        let mut insets = fronts.clone();
+        insets[9] = 2_000;
+        assert!(!strip_edge(land, 9, 2_000));
+        let (front_only, paved) = (pavable_of(land, &fronts).unwrap(), pavable_of(land, &insets).unwrap());
+        // the rear strip off: every vertex 2 m inside edge 9's line
+        let (a, b) = (land[9], land[10]);
+        let rear = Line {
+            q: a,
+            d: [b[0] - a[0], b[1] - a[1]],
+        };
+        assert!(paved.iter().all(|&p| side_of_line(rear, p) as f64 / length(land, 9) >= 1_999.0));
+        // at least the strip along edge 9 removed, at most the strips along it and its neighbours
+        let removed = area_m2(&front_only) - area_m2(&paved);
+        let strip = |i: usize| 2.0 * length(land, i) / 1_000.0;
+        assert!(removed >= strip(9) - 0.01 && removed <= strip(8) + strip(9) + strip(10), "{removed}");
+        // both legs' street corners kept
+        assert!(near_vertex(&paved, land[11], 1_100.0) && near_vertex(&paved, land[29], 1_100.0));
     }
 }

@@ -46,7 +46,7 @@ mod keys;
 mod large;
 mod loops;
 mod open_curb;
-pub(super) mod overlay;
+pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
 mod reach;
