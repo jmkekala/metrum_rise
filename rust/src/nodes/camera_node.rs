@@ -78,8 +78,11 @@ pub struct CameraNode {
     /// Minimum camera-position clearance above terrain in metres.
     #[export]
     terrain_camera_clearance_m: f32,
-    /// Whether to use orthographic projection for a classic "flat" look.
+    /// Whether to use orthographic projection for a classic "flat" look. Its accessors are named
+    /// apart from `Camera3D::set_orthogonal`, the name the default setter would take: Godot 4.8
+    /// refuses the duplicate member and the property would have no setter (`TOOLS-66`).
     #[export]
+    #[var(get = is_orthogonal_view, set = set_orthogonal_view)]
     orthogonal: bool,
 
     /// The focal point the camera is looking at.
@@ -155,6 +158,18 @@ impl ICamera3D for CameraNode {
 
 #[godot_api]
 impl CameraNode {
+    /// Getter of the exported `orthogonal` property.
+    #[func]
+    fn is_orthogonal_view(&self) -> bool {
+        self.orthogonal
+    }
+
+    /// Setter of the exported `orthogonal` property; the projection follows at the next update.
+    #[func]
+    fn set_orthogonal_view(&mut self, orthogonal: bool) {
+        self.orthogonal = orthogonal;
+    }
+
     /// Starts a new world at its centre without retaining the previous city's orbit.
     pub(crate) fn reset_for_world(&mut self, surface_height_m: f32) {
         self.restore_saved_state(SavedCameraState {

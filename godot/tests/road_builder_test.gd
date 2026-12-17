@@ -593,9 +593,11 @@ func _run() -> void:
 	_builder.speed_box.value = 80
 	_builder.speed_box._step_by(1)
 	_expect(_builder.speed_kmh == 100, "a step up from 80 km/h is 100: %d" % _builder.speed_kmh)
-	_builder.zoning_check.button_pressed = true
+	# The Zoning toggle is disabled without a sidewalk, and Godot 4.8 emits no `toggled` for a
+	# disabled toggle set from a script, so the window's own setter stands in (`TOOLS-66`).
+	_builder.set_zoning(true)
 	_expect(_builder.zoning and _builder.warning_label.text == _builder.NO_SIDEWALK_WARNING, "zoning on again warns")
-	_builder.zoning_check.button_pressed = false
+	_builder.set_zoning(false)
 	_builder.set_speed(90)
 	_expect(_builder.create_button.disabled and _builder.status_label.text == "Speed must be 20, 30, 40, 50, 60, 70, 80, 100 or 120 km/h",
 		"Rust refuses a speed that is not a posted limit: %s" % _builder.status_label.text)
