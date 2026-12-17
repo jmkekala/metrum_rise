@@ -44,8 +44,10 @@ const OLD_APPLE_PRESET: i64 = 27;
 // `0xb35470e1c848120a`), and by round P45 (`PARCEL-45`: the trial allows the take-out's seam, so
 // three factory lots refused before now land and the town grows otherwise; it was
 // `0xb2a1583d4b58ff75`), and by round p12-F1 (`PARCEL-12`: the starter town on parcels has cross
-// streets of 400 m half length, so it grows otherwise; it was `0xd53c1605e840e1c0`).
-const TOWN_WITHOUT_GARDENS: u64 = 0xa3ced15c24fca0ac;
+// streets of 400 m half length, so it grows otherwise; it was `0xd53c1605e840e1c0`), and by round
+// P76 (`PARCEL-76`: four factories' yards whose lines the land crosses deeper than their strip pave
+// the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x0eece4e301a8d329;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then

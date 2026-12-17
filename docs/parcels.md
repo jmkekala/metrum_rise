@@ -25916,9 +25916,18 @@ What stands on a line is the border rule's own answer for the plots standing
 (`border_of_plot`: `border_stretches` or `fence_stretches` of the land and of every standing land
 within 10 mm of it, the land uses' 5 mm seam included): a stretch other than a street row whose
 ends lie within 10 mm of an edge and overlap it by more than 10 mm stands on that edge; a land
-that lays a street row marks its frontage edges. The pavable land is the book's polygon cut by
-each moved edge (exact integer half-plane cuts); the pieces are cut from it. A land not convex
-across a moved edge paves its pad alone.
+that lays a street row marks its frontage edges. The pavable land is the land less the strip
+along each moved edge, and the strip lies along the edge itself: a land not convex keeps its legs
+(round P76, `PARCEL-76`). Where the land beyond a moved edge's line is no deeper than its inset (a
+convex land, a seam's step, a jog of millimetres), the half-plane beyond the moved line is that
+strip, and the land is cut by it (exact integer half-plane cuts, as before). Where the land lies
+beyond the line deeper than the inset (a *strip edge*: the fronts and the rounding of a land
+wrapping a reflex street corner, a hedged line ending at a neighbour's corner), the half-plane
+would take a leg; the strip is taken out by the parcels' overlay instead, first: per strip edge
+the quad of its inset to each side, squared (run the inset beyond an end) where the neighbour is
+not a strip edge of an inset as large, joined by the mitre's kite at a reflex joint of equal
+strips. The overlay must leave one shape with no hole, else the pad alone is paved; the other
+moved edges' cuts follow. The pieces are cut from the pavable land.
 
 **When a yard is resolved again.** The verdict is a function of the land, the pad (outline,
 height, facing), the visible surface over the land and the neighbours' borders. A yard is resolved
@@ -27503,3 +27512,31 @@ binary, 8 workers on the P-cores, the control the landing before it.
 
 - **The gesture's own cost: not measured.** The release record of the zoning drag on the benchmark city (`drag_record_on_the_benchmark_city`) needs the file of the city's roads (`PARCEL_CITY_ROADS`), which is not at hand; it stops at once on both binaries. The refusal's check is stated by its bound: two reads of the defects listed in the world cells of the step's lines, `O(c log B + d log d)`, with no defect (the normal case) no allocation. Owed: the record on both binaries once the file is made again.
 
+**As built: round P76 (2026-12-17).** `PARCEL-76`: a yard on a land wrapping a reflex street corner
+paved only a cone behind the corner, because each front's half-plane took the other leg. The strip
+edges' strips now come off by one overlay call (`site/paving.rs` `strips_off`, `blocks/overlay.rs`
+`difference_of`); every other land's pavable land is unchanged, statement for statement. On the
+user's save the two corner factories go from 49.8 and 50.3 % paved to 99.2 and 99.1 %, every other
+row the same. In the painted town of `garden_tier_cases`, 4 factories' yards gain the land the cut
+left bare (about 547 m2 each); its products hash is recorded again. Cost: the overlay's
+`O((n + k) log n)` once per yard with a strip edge, at a publication or a load; `O(h v)` otherwise.
+
+**Landing record: round P76 (2026-12-17).** `PARCEL-76` alone, on the landing of rounds P74-B2 and
+PT-B2. Fresh on the landing tree; the release rows on its release library test executable, 8 workers
+on the P-cores, the control the landing before it, timed in the same boot.
+
+- **Gate:** passes under Godot 4.7.2, the release workflow's pinned engine (Rust 5m04, Godot main
+  7m16, Godot vehicle 1m35, no script error); clippy 8 library and 15 library test warnings, as
+  before. Under the machine's Godot 4.8 two Godot tests fail on this tree and on the landing before
+  it alike, and a stage stops at its first failure: row `TOOLS-66`.
+- **The save's check:** the two corner factories' rows move (49.83 -> 99.20 % and 50.26 -> 99.10 %
+  paved), the other 20 building rows are the same field for field.
+- **Envelope and determinism:** pass (444 s); the digest's 56 days are the same.
+- **Timing (level R):**
+
+| Row | Control | This landing | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 | 3.497 / 7.651 / 9.366 ms | 3.480 / 7.547 / 9.559 ms | level |
+| 30k 32x longest unpreempted frame | 10.92 ms | 10.89 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.18 ms | 8.33 ms | one pass each; level with the landing before (8.31 ms) |
+| Load, 30k | 3.948 s | 3.801 s | reported |
