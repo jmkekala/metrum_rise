@@ -4739,11 +4739,9 @@ km.
   ground is the straight line from the pad's edge to the road's outer edge on every line along
   the lot's facing direction: `g = h_pad + v (h_road(u) - h_pad)`, `u` across between two
   rulings, `v` along the point's own line. Lawn and paving alike (the user's decision
-  2026-11-29). A corner asset (`ZONE-15`, `corner_side`) gets the same piece in its side-street
-  strip, its rulings towards the side street (round R2, the user's decision 4 of 2026-11-29): the
-  front strip's ramps first, then the side strip's, so where both held a point the front one
-  would win; the corner square between them stays graded ground in the cones of both ramps'
-  side lines, under the junction's rounded sidewalk where that reaches.
+  2026-11-29). Until `PARCEL-12` a corner asset (`ZONE-15`, `corner_side`) got the same piece in
+  its side-street strip; corner assets and their side street are gone, and a site has the front
+  strip's ramps only.
   - **Who owns it.** The allocator derives each site's ramps (`site/ramp.rs`, `resolve_ramps`): the
     pad's extent across where it reaches within 5 cm of the strip's inner line, a ruling at each
     end, at the pad's corners in the strip and at the road seams' ends between, each from the
@@ -24671,7 +24669,7 @@ Current deterministic rules:
   grass call `apply_zoning_ground()` from `zoning_ground.gdshaderinc` behind the global
   `zoning_mask_enabled` switch (no texture reads while zoning is hidden). Road materials do not,
   and reflection undersides and terrain debug views skip it. A new ground material that can hold
-  zone cells must call it too. See [ground mask rendering](zoning.md#ground-mask-rendering).
+  zone cells must call it too. See [ground mask rendering](archive/zoning_cells_2026-12-17.md#ground-mask-rendering).
 - `WATER-04` planar reflection buildings (2026-10-07): each building or scaffold batch gets one
   instance in the mirror world sharing its MultiMesh, materials and window schedules; no mesh,
   buffer or material is copied. It draws out to 1000 m from the mirrored camera (32 m margin),

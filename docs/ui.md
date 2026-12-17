@@ -69,7 +69,7 @@ Current deterministic rules:
   when no enabled pack has a building for any zoning profile, the dialog shows one line, "No
   building pack is enabled. Add one in Options > Mods.", and still starts the game (`TOOLS-32`).
   It asks Rust's static `SimulationNode.enabled_packs_stock_zones` at each opening, since the
-  menu has no simulation ([zoning API](zoning.md#4-public-runtime-api))
+  menu has no simulation ([zoning API](archive/zoning_cells_2026-12-17.md#4-public-runtime-api))
 - `Load Game` opens the save browser's save list (`user://saves/`)
 - selecting a world or save stores the request in the `LaunchState` autoload and then enters
   `Main.tscn`
@@ -400,7 +400,7 @@ A ring is one target (`ROAD-62`): the hover shows the whole ring and names it be
 "Roundabout, 4 arms".
 
 **Demolition previews** (`ZONE-09`-`ZONE-11`, branch `roads-over-zoning`; rules in
-[`zoning.md`](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
+[`zoning.md`](archive/zoning_cells_2026-12-17.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11)).
 Roads, road edits and explicit placements take the zoned land they cover. Every tool that can
 take land outlines the lots it would remove with the bulldoze hover's red fill and line
 (`scripts/renderers/highlight_mesh.gd`, extracted from `bulldoze_tool.gd`; unshaded, from Rust's

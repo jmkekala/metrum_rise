@@ -82,7 +82,7 @@ geometry segment; it does not reconstruct position from the rounded `segment + t
 An endpoint already on a straight centreline therefore retains its representable coordinates.
 The native orthogonal zoning-block fixture caught the earlier sideways drift at `(30, -150)`;
 that drift changed the road's tangent and produced incompatible zoning frames. Verification is
-recorded with the [zoning references](zoning.md#native-road-transactions-and-rendered-references).
+recorded with the [zoning references](archive/zoning_cells_2026-12-17.md#native-road-transactions-and-rendered-references).
 
 #### Crossing a road twice or crossing the stroke itself (`ROAD-147`)
 
@@ -165,7 +165,7 @@ segment. Regressions: `split_next_to_a_knot_leaves_no_sub_millimetre_segment` an
 
 Road insertion, rollback and undo also refresh the zoning system's recorded straight-road grid
 choices from the affected edge set. These choices belong to zoning, use one local adjacency ring,
-and survive save remapping; see [persistent alignment](zoning.md#persistent-straight-road-alignment-checkpoint).
+and survive save remapping; see [persistent alignment](archive/zoning_cells_2026-12-17.md#persistent-straight-road-alignment-checkpoint).
 
 The graph is not the final visible road surface, final terrain clip carrier, final earthwork
 boundary, or final node polygon carrier.
@@ -595,7 +595,7 @@ pocket, its Godot calls and its undo; the Road Properties section is round R5b2.
   reading them moved out by its kerb's move, so a pocket edit re-phases no grid, the curb no
   pocket moves keeps its cells through the transition, and a neighbouring road's junction
   anchor reads the base road's curb; end-column continuity, pinned frames and curve sources
-  read the pocket's curb and axis ([`zoning.md`](zoning.md#turn-pocket-pieces--road-95-round-r5d1)).
+  read the pocket's curb and axis ([`zoning.md`](archive/zoning_cells_2026-12-17.md#turn-pocket-pieces--road-95-round-r5d1)).
   Since round R5d3 the buildings on those lots do too: every building, lot, parcel and entrance
   reader takes each side's kerb from the carriageway axis (`Edge::frontage_half_width_m(side)`,
   `Edge::carriageway_segment` for segment tests): the side offset on placement, load, repair and
@@ -2154,7 +2154,7 @@ nothing: a save loads as saved or not at all (save compatibility is not required
 Built 2026-11-09/10 on branch `roads-over-zoning`, waiting for the user's in-game test. The rules
 (what is taken, what refuses, the release and re-lay of the painted land each edit regenerates
 (`ZONE-14`), inheritance, undo) are zoning's:
-[roads, road edits and placements over zoned land](zoning.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11).
+[roads, road edits and placements over zoned land](archive/zoning_cells_2026-12-17.md#roads-road-edits-and-placements-over-zoned-land-zone-09-zone-10-zone-11).
 This section is the road side. It supersedes [open questions 1 and 2](#road-68-open-questions)
 and the refusals `parcel_overlap` and `zoning_cell_overlap` wherever this document names them for
 a stroke or a graph edit; `parcel_overlap` remains only for unstaged bulk adds, which plan no
@@ -11916,7 +11916,7 @@ band (`widest_side_band_width_m`; since `ZONE-10` the parcel is taken instead of
 larger side does ([`ROAD-107`](#one-sided-sidewalks-road-107)). Walkers on a removed sidewalk go through the same reattach as cars: the
 nearest sidewalk lane within 30 m, else laneless on their road (`TRAFFIC-19`'s case); none is
 moved or lost. A sidewalk under a building's door stays: the edit is refused
-([`ROAD-109`](zoning.md#8-road-no-build-flag)). The closure's entrances are rebuilt, and the
+([`ROAD-109`](zoning.md#road-no-build-flag)). The closure's entrances are rebuilt, and the
 deferred routing rebuild takes the new speed and the walking topology.
 Zoning turned off does what the "No buildings" checkbox does: the allocator maintenance
 demolishes the road's buildings at once and its parcels are removed, other roads' buildings keep
@@ -12324,7 +12324,7 @@ independent of zoning; speed per type; costs by type; Road Properties changes al
   (`ROAD-107`; both or none until then); at an end without one the roadbed draws its 0.75 m
   shoulder (`layout_widths` counts it in the total). On a road with neither the corridor
   and parcel checks reach the shoulder. A side without a sidewalk takes no cells and no building
-  ([`ROAD-109`](zoning.md#8-road-no-build-flag), which replaced RB3a's "a road without sidewalks
+  ([`ROAD-109`](zoning.md#road-no-build-flag), which replaced RB3a's "a road without sidewalks
   may zone"), and the road builder warns "No sidewalks: nothing is built along this road". The
   walking proof checks only the edges walkers cross, so such a road keeps it (round RB3a; open
   question 17's evidence above).
@@ -12349,7 +12349,7 @@ independent of zoning; speed per type; costs by type; Road Properties changes al
   description and the type's tooltip say "no street lights"; the picker lines do not.
 - **The 80 km/h rules are gone** (D5): neither creation nor load sets `no_building_spawn` from
   the speed; 80 km/h is only the builder's once-only zoning suggestion
-  ([`zoning.md`](zoning.md#8-road-no-build-flag)).
+  ([`zoning.md`](zoning.md#road-no-build-flag)).
 - **Costs.** One rule weights build and upkeep per metre by lanes, speed, median, sidewalks,
   parking lanes (0.2 a side, D3) and structure, anchored at the 2-Lane Road's 15 / m and 0.1 / m / day; the table and the
   difference-charged, never-refunded type change are in
@@ -12403,7 +12403,7 @@ D1-D5, D22, D23).
   zebra, no toggle (`crossing_arm_eligible`) and no default degree-two crossing.
 - **Buildings and lots.** A building or lot on the sidewalk side fronts the sidewalk and its door
   has foot lanes. The shoulder side takes neither (`ROAD-109`, which replaced D1 per side;
-  [`zoning.md`](zoning.md#8-road-no-build-flag)).
+  [`zoning.md`](zoning.md#road-no-build-flag)).
 - **Save format 116**: `network_edges.sidewalks` (0-3); a load refuses a code outside 0-3,
   sidewalks on an edge without cars, and a car road whose mask disagrees with its `FOOT` flag.
   Every road built before is both or none, so every existing product is bitwise unchanged

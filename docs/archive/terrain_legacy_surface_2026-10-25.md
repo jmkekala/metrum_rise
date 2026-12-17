@@ -235,7 +235,7 @@ Deterministic terrain-render rules (refined terrain):
   road vertices onto a boundary. Discarding that intersection previously produced a nearly
   vertical terrain face beside a flat orthogonal road block. The focused clipping regression
   and native four-road preview/commit fixture cover this case; see the
-  [zoning reference verification](../zoning.md#native-road-transactions-and-rendered-references).
+  [zoning reference verification](zoning_cells_2026-12-17.md#native-road-transactions-and-rendered-references).
   Segment incidence tolerances are distances, never fractions of arbitrarily long segments.
   Noded-edge cleanup deduplicates canonical vertex IDs, not nearby segment parameters:
   even sub-millimetre intersections in distinct identity cells must remain on both incident
