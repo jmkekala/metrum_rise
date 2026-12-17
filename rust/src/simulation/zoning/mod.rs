@@ -1,30 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Road-aligned zoning parcels and built-in zoning-profile registry.
+//! The built-in zoning-profile registry and the broad land-use families.
 //!
-//! User-authored parcels are the zoning authority for private building spawn. Broad zoning-family
+//! The parcel book (`simulation::parcels`) is the zoning authority for private building spawn;
+//! the old rectangle parcels and zoning cells are gone (`PARCEL-12`). Broad zoning-family
 //! values remain derived helpers for systems that consume residential/commercial/industrial
-//! families. The simulation, demand, allocator, and saves consume stable parcel ids.
+//! families.
 
-/// Road-generated cell authority and selection, independent of building-lot allocation.
-pub(crate) mod cells;
-mod constants;
-pub mod parcels;
 pub mod profiles;
 mod system;
 mod zone_type;
 
-pub use constants::{
-    DEFAULT_PARCEL_DEPTH_M, DEFAULT_PARCEL_FRONTAGE_M, MAX_PARCEL_DEPTH_M, MAX_PARCEL_FRONTAGE_M,
-    MAX_PARCEL_GAP_M, MIN_PARCEL_DEPTH_M, MIN_PARCEL_FRONTAGE_M, MIN_PARCEL_GAP_M,
-};
-pub use parcels::{
-    ParcelGeometry, ParcelId, ParcelPlacementError, ParcelStore, SharedParcelStore,
-    ZoningParcel,
-};
 pub use profiles::{
     ZoneDensity, ZoneProfileRuntime, ZoningProfileRegistry, load_builtin_profile_registry,
 };
 pub use system::ZoningSystem;
-pub(crate) use system::respace_legacy_followed_attachments;
 pub use zone_type::ZoneType;

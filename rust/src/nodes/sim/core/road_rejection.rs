@@ -114,12 +114,6 @@ impl RoadRejection {
         }
     }
 
-    /// Adds a clause to the detail, such as a parcel count.
-    pub(crate) fn with_note(mut self, note: impl AsRef<str>) -> Self {
-        self.detail = format!("{}; {}", self.detail, note.as_ref());
-        self
-    }
-
     /// Logs both lines on `events` and returns the attempt number that ties them together.
     pub(crate) fn report(&self, by: RejectedBy, attempt: RoadAttempt<'_>, generation: u64) -> u64 {
         let number = NEXT_ATTEMPT.fetch_add(1, Ordering::Relaxed);
@@ -556,8 +550,7 @@ mod tests {
             Vector3::new(50.0, 6.0, -2.0),
             Vector3::new(100.0, 9.5, 1.0e-3),
         ];
-        let rejection = RoadRejection::from_validation("bridge_clearance", &validation(), &points)
-            .with_note("checked twice");
+        let rejection = RoadRejection::from_validation("bridge_clearance", &validation(), &points);
         let attempt = RoadAttempt {
             points: &points,
             fwd_lanes: 2,
@@ -573,7 +566,7 @@ mod tests {
         assert_eq!(
             why,
             "road rejected by commit: bridge_clearance: clearance 1.50 m at the middle of the \
-             road, needs 4.50 m; checked twice; at (50.0, -2.0). Stroke (0.1, -2.0) -> \
+             road, needs 4.50 m; at (50.0, -2.0). Stroke (0.1, -2.0) -> \
              (100.0, 0.0), 3 points, 100.2 m, lanes 2/1, snap on; start node 4, road y 3.00, \
              terrain y 3.00; end open terrain, road y 9.50, terrain y 2.25. Attempt 7."
         );

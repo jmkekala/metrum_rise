@@ -46,7 +46,6 @@ const GAME_BUILD: &str = match option_env!("METRUM_VERSION") {
 
 pub mod agents;
 mod camera;
-mod cell_zoning;
 mod census_inputs;
 mod congestion;
 mod demand_queues;
@@ -726,7 +725,7 @@ pub(crate) fn load_from_sqlite(
             |r| r.get(0),
         )
         .optional()?;
-    let mut pending_demand_spawns = world::load_pending_demand_spawns(&conn)?;
+    let pending_demand_spawns = world::load_pending_demand_spawns(&conn)?;
     let scheduler = scheduler::load(&conn)?;
     demand
         .restore_snapshot_sweep(&scheduler.demand_snapshot)
@@ -735,8 +734,9 @@ pub(crate) fn load_from_sqlite(
     let noise = world::load_grid_system::<NoiseSystem>(&conn, &config, "noise_state")?;
 
     let mut graph = network::load_graph(&conn)?;
-    let (mut zoning, quarantined_parcels) = world::load_zoning(&conn, &config, &graph)?;
+    let zoning = ZoningSystem::new(&config);
     let mut allocator = world::load_buildings(&conn, registry, &zoning.profiles)?;
+    parcels::refuse_retired_lot_land(&allocator)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
     let mut logistics = world::load_shipments(&conn)?;
@@ -746,9 +746,9 @@ pub(crate) fn load_from_sqlite(
         ));
     }
     logistics.next_shipment_id = scheduler.logistics_next_shipment_id;
-    let mut resource_extraction =
+    let resource_extraction =
         world::load_resource_extraction(&conn, allocator.buildings.len())?;
-    let mut agriculture = world::load_agriculture(&conn, allocator.buildings.len())?;
+    let agriculture = world::load_agriculture(&conn, allocator.buildings.len())?;
     let mut agents = agents::load_agents(&conn, time_r.5)?;
     allocator.building_handles = handles::load(
         &conn,
@@ -813,7 +813,7 @@ pub(crate) fn load_from_sqlite(
             ))
         },
     )?;
-    let mut treasury = CityTreasury {
+    let treasury = CityTreasury {
         balance: treasury_row.0,
         lifetime_build_cost: treasury_row.1,
         lifetime_tax_revenue: treasury_row.2,
@@ -838,24 +838,9 @@ pub(crate) fn load_from_sqlite(
             })?,
     };
 
-    world::repair_quarantined_loaded_parcels(
-        &mut zoning,
-        &mut allocator,
-        &mut households,
-        &mut logistics,
-        &mut treasury.balance,
-        &mut resource_extraction,
-        &mut agriculture,
-        &mut agents,
-        &mut pending_demand_spawns,
-        &quarantined_parcels,
-    )?;
     resource_extraction.apply_work_area_scales(&mut allocator);
     agriculture.apply_work_area_scales(&mut allocator);
-    // A repaired load no longer matches the saved copy; its first census copies the city.
-    if quarantined_parcels.is_empty() {
-        (households.census_inputs, households.census_run) = census_inputs::load(&conn)?;
-    }
+    (households.census_inputs, households.census_run) = census_inputs::load(&conn)?;
 
     let mut transit_network = TransitNetwork::new_for_world(&config);
     network::rebuild_loaded_graph_runtime(&graph, &mut transit_network)?;
@@ -891,13 +876,6 @@ pub(crate) fn load_from_sqlite(
         placed_lanes,
     )?;
     gridlock::load(&conn, &mut agents, &lane_remap)?;
-    world::repaint_building_occupancy(&mut zoning, &allocator)?;
-    cell_zoning::validate_reservations(
-        &zoning,
-        &allocator,
-        &agriculture,
-        &transit_network.roadbed,
-    )?;
     allocator.rebuild_zone_index();
     allocator.dirty = true;
     transit_network.cch_graph = CchGraph::build(&graph);
@@ -909,7 +887,6 @@ pub(crate) fn load_from_sqlite(
         &mut households,
         &allocator,
         &transit_network,
-        quarantined_parcels.is_empty(),
     )?;
 
     // Desirability is a function of pollution and noise: the front of the fronts, and the back

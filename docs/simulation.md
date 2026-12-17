@@ -566,6 +566,18 @@ its `save_meta` set to 137, then `record_kuopio_reference_save` with `KUOPIO_RES
 writes the same bytes; against the format-136 file only `save_meta` differs; `placements.json`
 re-pinned with `tools/road_terrain_replay.py --pin-reference`.
 
+Save format 138 (`PARCEL-12` round Z3a, 2026-12-17) removes the old zoning's ten tables, which no
+city of the parcel system writes a row to: `zoning_parcels`, `zoning_cell_frames`, `zoning_cells`,
+`zoning_cell_lots`, `zoning_cell_curve_sources`, `zoning_cell_road_alignments`,
+`zoning_cell_lot_queue`, `zoning_cell_lot_catalog`, `cell_lot_side_roads` and
+`building_side_roads` ([`parcels.md` 22](parcels.md#22-removing-the-old-zoning-parcel-12)), and a
+parking place's `side_street` key. Saves of format 137 and older are refused. A building whose
+saved `parcel_id` lies in the old zoning lots' range (non-zero, below bit 62) is refused by name.
+The Kuopio reference save is re-saved at format 138 as at 137: the ten tables dropped from the
+format-137 file and its `save_meta` set to 138, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; against the format-137 file only `save_meta` and the dropped tables differ;
+`placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -944,7 +956,8 @@ Rate caps such as the daily departure limit accrue per slot through the existing
 moves onto the timing wheel.
 
 **Implemented in `SIM-02-H`:** dirty cell-lot regions (`zoning/system/cell_lots/dirty.rs`,
-`nodes/sim/zoning.rs`).
+`nodes/sim/zoning.rs`). Retired with the zoning cells (`PARCEL-12`); its two save tables went
+with format 138. The notes below are history.
 
 - A region is one 512 m chunk, marked as today. Each slot the `cell lots` queue regenerates
   the generated cells and lots of at most one region, oldest first, and none while a road edit

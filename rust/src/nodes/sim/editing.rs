@@ -2014,47 +2014,6 @@ impl SimCore {
             return RoadAddOutcome::rejected();
         }
 
-        // A staged edit's pieces take the land under them, or a plotted reservation refuses
-        // them, in `validate_staged_road_render_installing` (`ZONE-09`). An unstaged caller
-        // (bulk setup) never takes land, so parcels in its corridor still refuse it.
-        let road_width_m = prepared_input.attributes.carriageway_width_m(
-            fwd_lanes_u8,
-            bkw_lanes_u8,
-            prepared_input.median,
-            prepared_input.parking,
-        );
-        let corridor_half_width_m = road_width_m * 0.5
-            + prepared_input
-                .attributes
-                .corridor_side_m(fwd_lanes_u8 == 0 && bkw_lanes_u8 == 0);
-        let overlapping_parcels = if self.transit_network.road_edit_is_staged() {
-            Vec::new()
-        } else {
-            self.zoning
-                .parcel_ids_overlapping_road_corridor(&fixed_points, corridor_half_width_m)
-        };
-        if !overlapping_parcels.is_empty() {
-            debug_log!(
-                "road",
-                "road_commit_rejected reason=parcel_overlap parcels={} first_parcel={}",
-                overlapping_parcels.len(),
-                overlapping_parcels[0]
-            );
-            self.last_road_timing = format!(
-                "rejected=parcel_overlap parcels={}",
-                overlapping_parcels.len()
-            );
-            self.last_road_rejection = Some(
-                RoadRejection::from_validation("parcel_overlap", &validation, &fixed_points)
-                    .with_note(format!(
-                        "{} parcels, first {}",
-                        overlapping_parcels.len(),
-                        overlapping_parcels[0]
-                    )),
-            );
-            return RoadAddOutcome::rejected();
-        }
-
         let t_undo = Instant::now();
         let topology_plan = edit_plan
             .filter(|_| planned_input.is_some())

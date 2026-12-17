@@ -235,7 +235,7 @@ impl ProjectReservations {
         use crate::simulation::buildings::allocator::LandKind;
         match parcel.kind() {
             LandKind::Free(key) => (self.parcel_owners.slot(key)).map(|slot| self.owner_base + slot),
-            LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => None,
+            LandKind::Built(_) | LandKind::None => None,
         }
     }
 

@@ -79,7 +79,7 @@ use std::collections::BTreeMap;
 pub(crate) fn free_land_available(land: LandId, parcels: Option<&ParcelBook>) -> bool {
     match land.kind() {
         LandKind::Free(key) => parcels.is_some_and(|book| book.free_parcel(key).is_some()),
-        LandKind::Zoning(_) | LandKind::Built(_) | LandKind::None => false,
+        LandKind::Built(_) | LandKind::None => false,
     }
 }
 

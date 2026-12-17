@@ -477,8 +477,8 @@ impl Edge {
     }
 
     /// Distance from the centreline to the carriageway's edge on the side a building or lot
-    /// fronts: `side` 1 left of the forward direction, -1 right (`Building::side`,
-    /// `ZoningParcel::side`). Half the width, moved by [`Self::kerb_shift_m`] on a pocket edge, so
+    /// fronts: `side` 1 left of the forward direction, -1 right (`Building::side`). Half the
+    /// width, moved by [`Self::kerb_shift_m`] on a pocket edge, so
     /// each side reaches its own kerb (`ROAD-95`, D17): a 1+1 road's right pocket gives 7.0 m on
     /// the right and 3.5 m on the left. Bit for bit `width / 2` without a pocket. `O(1)`.
     pub(crate) fn frontage_half_width_m(&self, side: i8) -> f32 {

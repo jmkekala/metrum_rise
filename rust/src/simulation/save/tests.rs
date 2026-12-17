@@ -139,7 +139,7 @@ fn register_test_asset(
 }
 
 #[test]
-fn loaded_runtime_preserves_saved_road_grade_and_frontage() {
+fn loaded_runtime_preserves_saved_road_grade() {
     let config = WorldConfig::new(256.0, 256.0, 10.0, 10.0);
     let mut graph = RegionGraph::new();
     let points = vec![Vector3::new(-40.0, 1.0, 0.0), Vector3::new(40.0, 3.0, 0.0)];
@@ -173,10 +173,6 @@ fn loaded_runtime_preserves_saved_road_grade_and_frontage() {
         sidewalks: crate::simulation::network::graph::SidewalkSides::BOTH,
         roundabout: None,
     });
-    let mut zoning = ZoningSystem::new(&config);
-    zoning
-        .restore_parcel_from_attachment(1, edge_idx, 1, 0.85, 20.0, 20.0, 0, &graph)
-        .unwrap();
     let mut network = TransitNetwork::new_for_world(&config);
     network::rebuild_loaded_graph_runtime(&graph, &mut network).unwrap();
     network.lane_system.rebuild(&mut graph);
@@ -186,21 +182,6 @@ fn loaded_runtime_preserves_saved_road_grade_and_frontage() {
     assert_eq!(graph.edge(edge_idx).physical_geometry, points);
     assert_eq!(graph.edge(edge_idx).physical_length, length);
     assert!(network.roadbed.sections(edge_idx).is_some());
-    let parcel = &zoning.parcels()[0];
-    let mut restored = ZoningSystem::new(&config);
-    restored
-        .restore_parcel_from_attachment(
-            1,
-            edge_idx,
-            parcel.side(),
-            parcel.frontage_center_t(),
-            parcel.frontage_m(),
-            parcel.depth_m(),
-            0,
-            &graph,
-        )
-        .unwrap();
-    assert_eq!(restored.parcels()[0].front_center(), parcel.front_center());
 }
 
 fn snapshot_test_graph() -> (RegionGraph, usize) {
@@ -521,7 +502,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     let (mut graph, edge_id) = snapshot_test_graph();
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
-    let mut zoning = ZoningSystem::new(&config);
+    let zoning = ZoningSystem::new(&config);
     let residential_profile = zoning
         .profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
@@ -610,7 +591,6 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     explicit.support_height_m = 17.25;
     explicit.occupancy = 0;
     allocator.buildings.push(explicit);
-    world::repaint_building_occupancy(&mut zoning, &allocator).expect("occupancy");
     allocator.rebuild_zone_index();
     let resource_extraction = ResourceExtractionSystem::from_sites(vec![ExtractorSite {
         building_idx: 0,
@@ -1723,11 +1703,11 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     );
 }
 
-// `PARCEL-12` round Z2a1, decision D3: a save holding a row of the retired lot store
-// (`zoning_parcels`, `zoning_cells`, `zoning_cell_lots`) is refused at load by the table's name,
-// with no format step; a parcel city's save holds none and loads (the round-trip tests).
+// `PARCEL-12` round Z3a, decision D5: a building whose saved land is in the retired zoning lots'
+// range (non-zero, below bit 62) is refused at load by name; the save's own writer never makes
+// one, so the test writes the old id into the saved row.
 #[test]
-fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
+fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
     let config = WorldConfig::new(256.0, 256.0, 10.0, 10.0);
     let time = TimeSystem::new();
     let terrain = TerrainSystem::from_world_config(&config);
@@ -1767,14 +1747,11 @@ fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
         roundabout: None,
     });
 
-    let mut zoning = ZoningSystem::new(&config);
+    let zoning = ZoningSystem::new(&config);
     let residential_profile = zoning
         .profiles
         .default_runtime_id_for_zone_type(ZoneType::Residential)
         .expect("residential runtime id");
-    zoning
-        .restore_parcel_from_attachment(1, edge_id, 1, 0.5, 20.0, 20.0, residential_profile, &graph)
-        .expect("initial parcel is valid before legacy road edit");
 
     let mut allocator = BuildingAllocator::new();
     let residential_asset = register_test_asset(
@@ -1792,7 +1769,7 @@ fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
         width_cells: 2,
         depth_cells: 2,
         zone_profile_runtime_id: residential_profile,
-        parcel_id: LandId::from_raw(1),
+        parcel_id: LandId::NONE,
         applicant_seed: 0,
         zone_type: ZoneType::Residential,
         facing_dir: Vector2::new(0.0, 1.0),
@@ -1845,7 +1822,6 @@ fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
         pending_redevelopment: false,
         rezone_grace_days_remaining: 0,
     });
-    world::repaint_building_occupancy(&mut zoning, &allocator).expect("occupancy");
 
     let households = HouseholdSystem::new();
     let logistics = ShipmentSystem::new();
@@ -1860,7 +1836,7 @@ fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
     let budget_history = VecDeque::new();
     let pending_demand_spawns = VecDeque::new();
 
-    let path = temp_path("retired_lot_rows");
+    let path = temp_path("retired_lot_land");
     save_to_sqlite(
         &path,
         SaveGameView {
@@ -1898,31 +1874,15 @@ fn a_save_holding_a_retired_lot_row_is_refused_by_the_tables_name() {
     )
     .expect("save");
 
-    // The rectangle parcel is saved in `zoning_parcels`: the load refuses it by that table's
-    // name, then each other retired table holding one row alone.
-    let refusal = |path: &std::path::Path| match load_from_sqlite(path, &allocator.registry) {
-        Ok(_) => panic!("a save holding a retired lot row loaded"),
-        Err(err) => err.to_string(),
-    };
     let conn = rusqlite::Connection::open(&path).expect("open saved sqlite");
-    let held: i64 = conn
-        .query_row("SELECT COUNT(*) FROM zoning_parcels", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(held, 1);
-    let expected = |table: &str| {
-        format!("the save holds rows in {table}, the retired zoning lot store, and would not load")
-    };
-    assert!(refusal(&path).contains(&expected("zoning_parcels")), "{}", refusal(&path));
-    for (table, row) in [
-        ("zoning_cells", "INSERT INTO zoning_cells VALUES (0, 0, 0, 1)"),
-        ("zoning_cell_lots", "INSERT INTO zoning_cell_lots VALUES (1, '{}')"),
-    ] {
-        conn.execute_batch(&format!(
-            "DELETE FROM zoning_parcels; DELETE FROM zoning_cells; DELETE FROM zoning_cell_lots; {row};"
-        ))
-        .unwrap();
-        let why = refusal(&path);
-        assert!(why.contains(&expected(table)), "{why}");
+    conn.execute("UPDATE buildings SET parcel_id = 1", []).unwrap();
+    match load_from_sqlite(&path, &allocator.registry) {
+        Ok(_) => panic!("a building on a retired zoning lot loaded"),
+        Err(err) => assert!(
+            err.to_string()
+                .contains("building 0 stands on the retired zoning lot 1"),
+            "{err}"
+        ),
     }
     drop(conn);
     fs::remove_file(&path).ok();
@@ -2742,7 +2702,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 137);
+    assert_eq!(SAVE_VERSION, 138);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

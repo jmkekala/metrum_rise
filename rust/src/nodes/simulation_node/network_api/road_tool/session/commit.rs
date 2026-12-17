@@ -247,7 +247,6 @@ impl SimulationNode {
                 reason,
                 numbers: outcome.report_numbers(),
                 prepared: &outcome.prepared,
-                overlapping_parcels: None,
                 surface_generation: outcome.surface_generation,
             },
             points,

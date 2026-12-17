@@ -21,13 +21,12 @@ fn lanes_u8(count: i32) -> u8 {
 }
 
 // What a refusal report says of a clicked stroke (`report_road_tool_rejection`): the reason, the
-// validation's numbers and the prepared points it locates them on, a corridor's overlapping
-// parcels (their count and the first's id) and the road tool's surface generation.
+// validation's numbers and the prepared points it locates them on and the road tool's surface
+// generation.
 pub(super) struct RejectionFacts<'a> {
     pub(super) reason: &'a str,
     pub(super) numbers: RoadPreviewValidation,
     pub(super) prepared: &'a [Vector3],
-    pub(super) overlapping_parcels: Option<(i64, i64)>,
     pub(super) surface_generation: i64,
 }
 
@@ -333,8 +332,6 @@ impl SimulationNode {
                 reason: &reason,
                 numbers: Self::road_preview_validation_from_dictionary(&validation),
                 prepared: &prepared,
-                overlapping_parcels: int("overlapping_parcel_count")
-                    .zip(int("first_overlapping_parcel_id")),
                 surface_generation: int("surface_generation").unwrap_or(0),
             },
             &points.to_vec(),
@@ -356,11 +353,8 @@ impl SimulationNode {
     ) -> i64 {
         use crate::nodes::sim::core::{RejectedBy, RoadAttempt, RoadRejection};
         let [fwd_lanes, bkw_lanes] = lanes;
-        let mut rejection =
+        let rejection =
             RoadRejection::from_validation(facts.reason, &facts.numbers, facts.prepared);
-        if let Some((count, first)) = facts.overlapping_parcels {
-            rejection = rejection.with_note(format!("{count} parcels, first {first}"));
-        }
         let spec = self.road_tool_spec();
         let attempt = rejection.report(
             RejectedBy::Tool,
@@ -858,24 +852,13 @@ impl SimulationNode {
         }
     }
 
-    // Plotted reservations refuse the stroke; parcels are reported only, since the commit
-    // takes zoned land (`ZONE-09`, decision D8).
+    // Plotted reservations refuse the stroke (`ZONE-09`).
     fn apply_corridor_clearance(dict: &mut VarDictionary, clearance: &RoadCorridorClearance) {
         if let Some(reason) = Self::corridor_refusal(clearance) {
             dict.set("is_valid", false);
             dict.set("invalid_reason", reason);
         }
         dict.set("field_revision", clearance.field_revision as i64);
-        if let Some(first) = clearance.first_overlapping_parcel {
-            dict.set(
-                "overlapping_parcel_count",
-                clearance.overlapping_parcels as i64,
-            );
-            dict.set(
-                "first_overlapping_parcel_id",
-                i64::try_from(first).unwrap_or(i64::MAX),
-            );
-        }
     }
 
     // The reservation a stroke's corridor overlaps, as its refusal key.

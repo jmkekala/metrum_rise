@@ -30,10 +30,6 @@ struct SavedPlace {
     // row saves as it did before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     tail_in: bool,
-    // A bay or dock reached from its corner building's side street (`ZONE-15`, format 132);
-    // written only when set, so every other row saves as it did before.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    side_street: bool,
 }
 // The two ways of a dock's drive, as their points; `route_out` absent when the dock has no exit.
 #[derive(Serialize, Deserialize)]
@@ -154,7 +150,6 @@ impl ParkingSystem {
                         }),
                     },
                     tail_in: self.dock_tail_in.contains(&self.place_handles.handle(p)),
-                    side_street: self.places.side_street[p],
                 })
                 .collect()
         });
@@ -311,7 +306,6 @@ impl ParkingSystem {
                 path: bay.path,
                 way: car_way,
                 yard: super::ways::NO_WAY,
-                side_street: place.side_street,
                 access: crate::simulation::buildings::allocator::BuildingEntrance {
                     side: place.access_side,
                     ..Default::default()

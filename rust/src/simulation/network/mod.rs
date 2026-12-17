@@ -269,10 +269,10 @@ impl TransitNetwork {
         dirty
     }
 
-    /// Clears the entire network, including zoning and building allocations.
+    /// Clears the entire network and the building allocations.
     pub fn clear(
         &mut self,
-        zoning: &mut crate::simulation::zoning::ZoningSystem,
+        _zoning: &mut crate::simulation::zoning::ZoningSystem,
         allocator: &mut crate::simulation::buildings::allocator::BuildingAllocator,
     ) {
         self.cch_graph = CchGraph::new(0);
@@ -284,7 +284,6 @@ impl TransitNetwork {
         self.frontage_delay_elapsed_s = 0.0;
         self.frontage_delay_revision = self.frontage_delay_revision.wrapping_add(1);
         self.roadbed.clear();
-        zoning.clear();
         allocator.clear();
     }
 

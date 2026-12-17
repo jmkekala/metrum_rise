@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 137;
+pub const SAVE_VERSION: i64 = 138;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -16,8 +16,6 @@ pub const NONE_REF: i64 = -1;
 pub const SCHEMA: &str = r#"
 CREATE TABLE building_detached_poses(building_id INTEGER PRIMARY KEY, center_x REAL NOT NULL, center_z REAL NOT NULL, facing_x REAL NOT NULL, facing_z REAL NOT NULL, side_offset REAL NOT NULL, gap_left REAL NOT NULL, gap_center REAL NOT NULL, gap_right REAL NOT NULL);
 CREATE TABLE parking_state(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), data TEXT NOT NULL);
-CREATE TABLE cell_lot_side_roads(parcel_id INTEGER NOT NULL, hand INTEGER NOT NULL, edge_id INTEGER NOT NULL, side INTEGER NOT NULL, PRIMARY KEY(parcel_id, hand));
-CREATE TABLE building_side_roads(building_id INTEGER PRIMARY KEY, edge_id INTEGER NOT NULL, side INTEGER NOT NULL);
 CREATE TABLE save_meta(
     version INTEGER NOT NULL,
     saved_at_unix INTEGER NOT NULL,
@@ -318,50 +316,6 @@ CREATE TABLE lane_connections(
     from_lane INTEGER NOT NULL,
     to_edge INTEGER NOT NULL,
     to_lane INTEGER NOT NULL
-);
-CREATE TABLE zoning_parcels(
-    parcel_id INTEGER PRIMARY KEY,
-    edge_id INTEGER NOT NULL,
-    side INTEGER NOT NULL,
-    frontage_t REAL NOT NULL,
-    frontage_m REAL NOT NULL,
-    depth_m REAL NOT NULL,
-    profile_runtime_id INTEGER NOT NULL,
-    build_generation INTEGER NOT NULL DEFAULT 0,
-    storage_index INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE zoning_cell_frames(
-    grid_id INTEGER PRIMARY KEY,
-    frame_json TEXT NOT NULL
-);
-CREATE TABLE zoning_cells(
-    grid_id INTEGER NOT NULL,
-    x INTEGER NOT NULL,
-    y INTEGER NOT NULL,
-    profile_runtime_id INTEGER NOT NULL,
-    PRIMARY KEY(grid_id, x, y)
-);
-CREATE TABLE zoning_cell_lots(
-    parcel_id INTEGER PRIMARY KEY,
-    coverage_json TEXT NOT NULL
-);
-CREATE TABLE zoning_cell_curve_sources(
-    source_id INTEGER PRIMARY KEY,
-    source_json TEXT NOT NULL
-);
-CREATE TABLE zoning_cell_road_alignments(
-    edge_id INTEGER PRIMARY KEY,
-    alignment_json TEXT NOT NULL
-);
-CREATE TABLE zoning_cell_lot_queue(
-    position INTEGER PRIMARY KEY,
-    chunk_x INTEGER NOT NULL,
-    chunk_y INTEGER NOT NULL,
-    queued INTEGER NOT NULL
-);
-CREATE TABLE zoning_cell_lot_catalog(
-    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    sizes_json TEXT NOT NULL
 );
 CREATE TABLE buildings(
     building_id INTEGER PRIMARY KEY,

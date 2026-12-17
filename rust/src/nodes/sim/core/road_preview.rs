@@ -61,14 +61,9 @@ pub(crate) struct RoadPreviewRequest {
     pub(crate) attributes: RoadAttributes,
 }
 
-/// Corridor clearance of a stroke against live parcels and plotted reservations.
+/// Corridor clearance of a stroke against plotted reservations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RoadCorridorClearance {
-    /// Parcels the corridor overlaps: informational, since a stroke takes zoned land
-    /// (`ZONE-09`, decision D8).
-    pub(crate) overlapping_parcels: usize,
-    /// Lowest overlapping parcel id, present when any parcel overlaps.
-    pub(crate) first_overlapping_parcel: Option<u64>,
     /// Whether the corridor overlaps a committed field reservation (`field_overlap`).
     pub(crate) field_overlap: bool,
     /// Whether the corridor overlaps a mine's extraction area (`extraction_area_overlap`).
@@ -85,12 +80,11 @@ pub(crate) struct RoadCorridorClearance {
 pub(crate) type StrokePieces<'a> = (&'a [&'a PieceMesh], &'a [&'a PieceMesh]);
 
 impl RoadCorridorClearance {
-    /// Queries the parcel chunk index along the corridor that the lanes, the `median` and the
-    /// sidewalks (or a road without them its shoulders, `attributes`) cover, and the plotted
-    /// land: with the stroke's `pieces` the commit's own test of them against the live fields,
-    /// extraction areas and explicit sites, so a bridge's deck refuses nothing its commit
-    /// accepts (`ZONE-09` decisions D2, D8); without (no complete plan on the view) the
-    /// corridor's. O(corridor segments × parcels in the touched chunks) plus O(pieces ×
+    /// Queries the plotted land under the corridor that the lanes, the `median` and the
+    /// sidewalks (or a road without them its shoulders, `attributes`) cover: with the stroke's
+    /// `pieces` the commit's own test of them against the live fields, extraction areas and
+    /// explicit sites, so a bridge's deck refuses nothing its commit accepts (`ZONE-09`
+    /// decisions D2, D8); without (no complete plan on the view) the corridor's. O(pieces ×
     /// reservations in their bounds), or the corridor's O(segments × polygons and sites in the
     /// touched chunks); every site is a candidate while the site query index is stale.
     pub(crate) fn evaluate(
@@ -104,9 +98,6 @@ impl RoadCorridorClearance {
         let (fwd, bkw) = (lanes(fwd_lanes), lanes(bkw_lanes));
         let half_width = attributes.carriageway_width_m(fwd, bkw, median, parking) * 0.5
             + attributes.corridor_side_m(fwd == 0 && bkw == 0);
-        let parcels = core
-            .zoning
-            .parcel_ids_overlapping_road_corridor(points, half_width);
         let (field_overlap, extraction_overlap, plotted_overlap) = match pieces {
             Some((installed, replaced)) => {
                 let plotted = first_plotted_overlap(&CoreLand::of(core), installed, replaced);
@@ -127,8 +118,6 @@ impl RoadCorridorClearance {
             ),
         };
         Self {
-            overlapping_parcels: parcels.len(),
-            first_overlapping_parcel: parcels.first().copied(),
             field_overlap,
             extraction_overlap,
             plotted_overlap,

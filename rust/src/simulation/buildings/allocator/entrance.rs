@@ -719,7 +719,7 @@ impl BuildingAllocator {
             }
             // No land has no proposed site, and no lot can exist in a loaded city (`PARCEL-12`
             // decision D3, round Z2a1's load guard).
-            super::LandKind::Zoning(_) | super::LandKind::None => None,
+            super::LandKind::None => None,
         }
     }
 

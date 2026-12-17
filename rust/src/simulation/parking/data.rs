@@ -43,10 +43,6 @@ pub(crate) struct Place {
     // across the plot to its building's door, the place first; `ways::NO_WAY` without one.
     // Derived with the place's access, never saved. A column, so it moves with the row.
     pub yard: u32,
-    // Whether a lot bay or dock was reached from its corner building's side street (`ZONE-15`),
-    // retired with the side street (`PARCEL-12` round ZA1b): set only by a save that holds it,
-    // read only by the save and the place hash. Saved, written only when set.
-    pub side_street: bool,
     pub access: crate::simulation::buildings::allocator::BuildingEntrance,
     pub heading: f32,
     pub width: f32,
