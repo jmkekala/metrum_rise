@@ -27372,6 +27372,50 @@ Tests: deleted `the_corner_grocerys_side_driveway_reaches_every_spot_and_the_pre
 
 **As built: round ZA2 (2026-12-17).** `PARCEL-12`, decisions D1 and D2: the retired manifest keys lose their last readers. The rule: a retired key (`min_zone_width_cells`, `min_zone_depth_cells`, `corner_side` of a building; `street` of an anchor) stays in its struct as the typed, parsed field it was, so an older manifest loads under `deny_unknown_fields`, and nothing reads it; the one exception is `corner_side`, read once where an asset is registered (`AssetEntry::retired_corner_side`) to keep such an asset out of growth, as before. Gone: `effective_min_zone_width_cells`, `effective_min_zone_depth_cells` and the "must be > 0" check; the "zoned-private only" check of `corner_side`; `CornerSide::from_name`; the corner cut of a corner asset's walls (`StreetCornerCut`, with the `lot_m` parameter of `any_wall_world`, which every standing asset passed with no cut); and, at the integration of rounds Z2b2, ZA1a and ZA1b, the side road types (`SideRoad`, `CornerRoads`, a rectangle parcel's `corner_roads`), the vacated lot's kind, the take's three always-empty test fields and the two test readers of an anchor's street. Test `a_buildings_retired_keys_are_checked_by_nothing`: a zero minimum and a corner side on an explicit building load. The manifest reference of `asset_editor.md` names the four keys as retired.
 
+**Landing record: rounds Z2a3, Z2b1, Z2b2, Z2b3, ZA1a, ZA1b and ZA2 (2026-12-17).** One tree
+(6,052 lines out against the landing before it): the adoption's new name, the road marks and
+alignment records, the take's cells and lots with the road tool's copy of the old stores and the
+lot removal undo, the last readers of the old stores outside the save, the corner lot's side
+road, an anchor's street and the retired manifest keys' readers. The two landings the plan named
+B and C went as one: one gate, one release build, one session. All runs fresh on the tree's
+release test binary, 8 workers on the P-cores, the control the landing before it.
+
+- **Envelope and determinism** (`python3 tools/sim02_gate.py --binary $TEST_BINARY --artifacts
+  $ARTIFACTS --cpus 0,2,4,6,8,10,12,14 envelope determinism`): pass, 516 s (the fixture's key
+  moved with the sources it hashes, so the cities were made again); the digest against the record
+  reads 56 days, 56 the same.
+- **Level F with the K22 row** (`python3 tools/timing_session.py --level F --k22 --control
+  $CONTROL_TEST_BINARY --branch $TEST_BINARY --artifacts $ARTIFACTS`; each side on its own
+  snapshot key; calibration passed, +1.0 % mean against the control's rows of the landing before
+  it, and the 1x control row is that session's, three and a half hours old in the same boot):
+
+| Row | Control | Branch | Reading |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 (C B B C) | 3.501 / 7.769 / 9.640 ms | 3.512 / 7.710 / 9.531 ms | level |
+| 30k 32x longest unpreempted frame | 10.84 ms | 10.98 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| 30k 1x mean / p99 / p99.9 | 1.178 / 2.276 / 2.952 ms | 1.183 / 2.299 / 2.968 ms | level |
+| 30k 1x longest unpreempted frame | 8.92 ms | 8.68 ms | level; acceptance fails on both sides alike: `PERF-38` |
+| K22 commit, 30k | 8.72 ms (2 preempted samples) | 8.76 ms | level; the marks and the store copy a commit no longer makes were work on nothing in a parcel city, so the row reads no faster |
+
+- **Populated-map locality** (the five tests of [roads.md](roads.md) "Commit locality", each
+  `$TEST_BINARY <name> --exact --ignored --nocapture`, one process each, the same pinning, after
+  the session): all five pass, so the neighbourhood's products and the book's counts are equal at
+  0, 1,000, 10,000 and 30,000 background houses. Times at 0 and 30,000, with the record of the
+  landing of `PARCEL-65` and `PARCEL-67` beside them:
+
+| Row (ms) | 0 | 30,000 | That landing's record, 30,000 |
+| --- | ---: | ---: | --- |
+| Stroke `commit_ms`, three strokes | 42.3, 42.6, 55.8 | 53.3, 47.8, 65.5 | 51 to 70 |
+| Widening `edit_ms`, `publish_ms` | 62.5, 18.4 | 74.0, 33.2 | publish 27 to 34 |
+| Narrowing `publish_ms` | 19.3 | 33.4 | 27 to 34 |
+| Pocket and ring `publish_ms` | 26.9, 25.5 | 25.0, 31.2 | 27 to 34 |
+| Service, farm and mine `placement_ms` | 10.1 to 13.5 | 15.1 to 18.0 | 14 |
+| Lot edges `demolish_ms` | 3.3 | 10.7 | 11 |
+
+- **Reading.** Every row is level with the landing before it: the removed code was idle on a
+  parcel city. The planning cost's growth with the background is what that landing recorded
+  (`PARCEL-64`, `PARCEL-66`, `PARCEL-69`, `TERRAIN-98` stay open); this landing adds none.
+
 **As built: round Z3a (2026-12-17).** `PARCEL-12`, the old zoning's stores, ids and save tables, about 4,500 lines out (production and tests). **Saves of format 137 and older are refused**: `SAVE_VERSION` is 138 and the old zoning's ten tables are gone from the schema (`zoning_parcels`, `zoning_cell_frames`, `zoning_cells`, `zoning_cell_lots`, `zoning_cell_curve_sources`, `zoning_cell_road_alignments`, `zoning_cell_lot_queue`, `zoning_cell_lot_catalog`, `cell_lot_side_roads`, `building_side_roads`), with a parking place's `side_street` key and its term of the place hash (set only by a save; no recorded value moved). No migration. Before the cut, the reference city saved by the branch point wrote no row to any of the ten tables.
 Gone whole: `zoning/cells.rs` with `cells/`, `zoning/parcels.rs` with `parcels/` (`ParcelStore`, `ZoningParcel`, `ParcelId`, `ParcelGeometry`), everything under `zoning/system/`, `zoning/constants.rs`, `save/cell_zoning.rs`. `ZoningSystem` holds `{ profiles, config }` and `new` (the type and its parameter go in round Z3b). In `save/world.rs`: the save of `zoning_parcels`, `load_zoning` (the load makes `ZoningSystem::new`), `repaint_building_occupancy`, `repair_quarantined_loaded_parcels` with its flag (the census copy and the workplace quotes now always load) and the guard of round Z2a1, whose case the version check now refuses. `LandId` loses the zoning range: `LandKind::Zoning`, `zoning`, `zoning_lot` and `From<ParcelId>` go; bit 62 stays built and bit 63 free, so no saved id, seed or sort key moves.
 Decision D5: a building whose saved `parcel_id` is non-zero and below bit 62 is refused at load by name (`save/parcels.rs`, `refuse_retired_lot_land`, right after the buildings are read; O(B)). `LandId::kind` reads such a value as no land, as every match on the zoning kind already did; its debug assertion (D5's second half) is held back: 14 tests label land with small raw ids as names and reach `kind`, an open point of the round.
