@@ -66,6 +66,8 @@ mod lot_open_tests;
 #[cfg(test)]
 mod next_plot_tests;
 #[cfg(test)]
+pub(crate) mod p77_proto;
+#[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
 pub(crate) mod row_tests;
@@ -715,7 +717,30 @@ pub(super) fn parcel_pose(
     let (placed, choice, (line, top, room)) = match need {
         ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
-            match plots.plot_on(plot, &block.input, key, generation, scratch) {
+            // prototype (round P77-D, test builds only): the fit's next place when the guard
+            // refuses one, until the fit has none left
+            #[cfg(test)]
+            let on = {
+                use crate::simulation::parcels::{lot::P77_NEXT, rect::P77_SKIP};
+                let mut on = plots.plot_on(plot, &block.input, key, generation, scratch);
+                let mut k = 0;
+                while P77_NEXT.with(|c| c.get())
+                    && k < 64
+                    && on.as_ref().is_some_and(|on| street_end_off(plots, plot, &on.placed.rect, on.choice))
+                {
+                    k += 1;
+                    P77_SKIP.with(|c| c.set(k));
+                    on = plots.plot_on(plot, &block.input, key, generation, scratch);
+                    P77_SKIP.with(|c| c.set(0));
+                    if on.is_none() {
+                        return Err(ParcelSlotRejection::DrivewayOffStreet);
+                    }
+                }
+                on
+            };
+            #[cfg(not(test))]
+            let on = plots.plot_on(plot, &block.input, key, generation, scratch);
+            match on {
                 Some(on) => {
                     // the guard (round P13u): every setback surface's street end at its street
                     // edge, so its paving runs on to the road and the border opens across it;

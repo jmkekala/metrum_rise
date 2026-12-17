@@ -33,6 +33,54 @@ const DEAD_END_EDGE_MM: i128 = 1_000;
 // 53.13 degrees always turns.
 const STRAIGHT_RUN: i128 = 2;
 
+// Round P77-D's prototype (`PARCEL-77`; test builds only, off unless a test sets it): with
+// `P77_LEG` set, an edge frame of a run that turns is searched over its own leg of the run
+// (`p77_leg`), not over the whole run's extent. `P77_EXTENT` hands the leg to `search_run`.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static P77_LEG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static P77_EXTENT: std::cell::Cell<Option<(usize, usize)>> =
+        const { std::cell::Cell::new(None) };
+    // prototype: how many places found the next fit passes over (the pose's next place when the
+    // street-end guard refuses one, `parcel_pose` under `lot::P77_NEXT`)
+    pub(crate) static P77_SKIP: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// Prototype (round P77-D): whether the place just found is passed over (`P77_SKIP`).
+fn p77_skip() -> bool {
+    #[cfg(test)]
+    {
+        let left = P77_SKIP.with(|c| c.get());
+        if left > 0 {
+            P77_SKIP.with(|c| c.set(left - 1));
+            return true;
+        }
+    }
+    false
+}
+
+// Prototype (round P77-D): the leg of the edge `j` (direction `u`) of the run of `len` edges
+// from vertex `s`, as (first vertex, edges): the edges before and after it, one after another,
+// up to the first that turns away from the land against `u` by more than the angle of
+// `STRAIGHT_RUN` (a reflex street corner: `cross < 0` going on, `cross > 0` going back). `O(len)`.
+#[cfg(test)]
+fn p77_leg(polygon: &[Point], s: usize, len: usize, j: usize, u: Point) -> (usize, usize) {
+    let m = polygon.len();
+    let edge = |k: usize| sub(polygon[(s + k + 1) % m], polygon[(s + k) % m]);
+    let away = |e: Point, sign: i128| {
+        let (k, c) = (dot(u, e), cross(u, e));
+        c * sign < 0 && (k <= 0 || STRAIGHT_RUN * c.abs() > k)
+    };
+    let (mut lo, mut hi) = (j, j);
+    while hi + 1 < len && !away(edge(hi + 1), 1) {
+        hi += 1;
+    }
+    while lo > 0 && !away(edge(lo - 1), -1) {
+        lo -= 1;
+    }
+    (s + lo, hi - lo + 1)
+}
+
 /// Which of the two tests at the street a building rectangle is tried with: the one its
 /// placement uses (`docs/parcels.md` section 10.1, round NP2), so a plot picked for a building
 /// is one it can stand on.
@@ -295,8 +343,13 @@ fn search_run(
     to_frame(polygon, anchor, u, &mut scratch.frame);
     let q = &scratch.frame;
     let (mut tlo, mut thi) = (i128::MAX, i128::MIN);
-    for j in 0..=len {
-        let t = q[(s + j) % m].0;
+    // prototype (round P77-D): the extent of the frame's leg when `fit_run` names one
+    #[cfg(test)]
+    let (es, elen) = P77_EXTENT.with(|c| c.get()).unwrap_or((s, len));
+    #[cfg(not(test))]
+    let (es, elen) = (s, len);
+    for j in 0..=elen {
+        let t = q[(es + j) % m].0;
         tlo = tlo.min(t);
         thi = thi.max(t);
     }
@@ -310,6 +363,7 @@ fn search_run(
     };
     match heights {
         Heights::Line => place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals)
+            .filter(|_| !p77_skip())
             .map(|(t0, room)| (found(t0, 0), room)),
         Heights::RunVertices { floor } => {
             let hs = &mut scratch.heights;
@@ -323,7 +377,9 @@ fn search_run(
             hs.sort_unstable();
             hs.dedup();
             for &h0 in hs.iter() {
-                if let Some((t0, room)) = place(q, wn, dn, h0, tlo, thi, &mut scratch.intervals) {
+                if let Some((t0, room)) = place(q, wn, dn, h0, tlo, thi, &mut scratch.intervals)
+                    && !p77_skip()
+                {
                     return Some((found(t0, h0), room));
                 }
             }
@@ -553,7 +609,14 @@ fn fit_run(
         } else {
             Heights::Line
         };
-        if let Some(r) = search_run(polygon, s, len, ea, u, heights, w, d, scratch) {
+        #[cfg(test)]
+        if one_street && P77_LEG.with(|c| c.get()) {
+            P77_EXTENT.with(|c| c.set(Some(p77_leg(polygon, s, len, j, u))));
+        }
+        let found = search_run(polygon, s, len, ea, u, heights, w, d, scratch);
+        #[cfg(test)]
+        P77_EXTENT.with(|c| c.set(None));
+        if let Some(r) = found {
             return Some(r);
         }
     }

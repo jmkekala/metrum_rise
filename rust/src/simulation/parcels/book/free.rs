@@ -552,6 +552,65 @@ impl FreeParcels {
         let cut = cut_block(&with, &entry.zoning)?;
         let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
         if !super::super::lot::lot_cut_stands(before, parcel, after, rest) {
+            // prototype (round P77-D, test builds only; `lot::P77_KEEP`): land of a joined
+            // plot that the cut with its lot leaves in no parcel stays with the building. The
+            // built parcel is then the cut's own leaf round the lot, and the block is cut
+            // once more with it
+            #[cfg(test)]
+            if super::super::lot::P77_JOIN.with(|c| c.get()) {
+                use super::super::lot::{P77_CUT_SET, P77_KEEP, P77_WIDENED};
+                let m2 = |p: &[Point]| twice_area(p) as f64 / 2.0e6;
+                let new: i128 = (after.iter())
+                    .filter(|p| !before.iter().any(|q| q.polygon == p.polygon))
+                    .map(|p| twice_area(&p.polygon))
+                    .sum();
+                eprintln!(
+                    "P77T trial refused: lot_m2={:.1} rest_m2={:.1} in new parcels_m2={:.1}",
+                    m2(lot),
+                    m2(rest),
+                    new as f64 / 2.0e6
+                );
+                let leaf = (cut.parts.iter())
+                    .filter_map(|p| p.tree.as_ref())
+                    .flat_map(|t| t.tree.iter())
+                    .filter(|n| n.leaf && !n.free && polygons_overlap(&n.polygon, lot))
+                    .min_by_key(|n| twice_area(&n.polygon))
+                    .map(|n| n.polygon.clone());
+                if let Some(leaf) = leaf.filter(|_| P77_KEEP.with(|c| c.get())) {
+                    let set = P77_CUT_SET.with(|s| s.borrow().clone());
+                    let plot: i128 = set.iter().map(|&j| twice_area(&before[j].polygon)).sum();
+                    let with = with_built_and(block, built, world, Some(&leaf));
+                    let cut = cut_block(&with, &entry.zoning)?;
+                    let after = &cut.parcels[..cut.free as usize];
+                    let others = (before.iter().enumerate())
+                        .filter(|(j, _)| !set.contains(j))
+                        .all(|(_, p)| after.iter().any(|q| q.polygon == p.polygon));
+                    let new: i128 = (after.iter())
+                        .filter(|p| !before.iter().any(|q| q.polygon == p.polygon))
+                        .map(|p| twice_area(&p.polygon))
+                        .sum();
+                    let lost = plot - twice_area(&leaf) - new;
+                    eprintln!(
+                        "P77T kept: built_m2={:.1} (lot {:.1}) others_same={others} rest_m2={:.1} \
+                         lost_m2={:.3}",
+                        m2(&leaf),
+                        m2(lot),
+                        new as f64 / 2.0e6,
+                        lost as f64 / 2.0e6
+                    );
+                    if others && lost.abs() <= 20_000_000 {
+                        P77_WIDENED.with(|w| *w.borrow_mut() = Some(leaf));
+                        let keys = after.iter().map(|p| parcel_key_in(block, &p.polygon)).collect();
+                        return Some(FreeBlock {
+                            origin: block.origin,
+                            zoning: entry.zoning.clone(),
+                            cut,
+                            keys,
+                            open: is_open(block),
+                        });
+                    }
+                }
+            }
             return None;
         }
         let keys = after.iter().map(|p| parcel_key_in(block, &p.polygon)).collect();

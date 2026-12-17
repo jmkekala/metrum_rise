@@ -919,3 +919,210 @@ fn plot_tree_report_of_a_save() {
     }
     assert!(lines > 0, "no tree of block {block} for {asset}");
 }
+
+// Round P77-D's prototype record (`PARCEL-77`): on the save of `plot_tree_report_of_a_save`
+// (the same variables), what the lot function reads on each plot of the block's order with the
+// fit's leg switch off and on (`p77_lot_rows`); with `P77_SWEEP` set, the sweep of every free
+// parcel's pose (`p77_pose_sweep`; `P77_FREE` bulldozes every building first); with `P77_LAND=N`,
+// up to `N` landings of the asset by the walk the round proposes, the joined plot's lot switch
+// on (`P77_VARIANT` the prototype's switches, `p77_set`'s bits), the block's free parcels after each, a save and a load after
+// landing `P77_RELOAD`, and at the end every building of it bulldozed and the free cut compared
+// with the first.
+#[test]
+#[ignore = "reads a save named by PLOT_TREE_SAVE"]
+fn p77_lot_on_a_join_of_a_save() {
+    use crate::simulation::buildings::allocator::{BuildingAllocator, LandId, LandKind};
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::parcels::lot::P77_JOIN;
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+    let opt = |name: &str| std::env::var(name).ok();
+    let cwd = std::env::current_dir().unwrap();
+    let save = PathBuf::from(var("PLOT_TREE_SAVE"));
+    let (entries, _) = load_packs(&[var("PLOT_TREE_PACKS")], &cwd).unwrap();
+    let mut core = query::load_save(&save, &entries).unwrap();
+    let mut clock = query::save_clock(&save);
+    let mut bulldoze: Vec<usize> = (opt("PLOT_TREE_BULLDOZE").unwrap_or_default())
+        .split(',')
+        .filter_map(|i| i.trim().parse().ok())
+        .collect();
+    bulldoze.sort_unstable_by(|a, b| b.cmp(a));
+    let mut ops: Vec<serde_json::Value> =
+        bulldoze.iter().map(|i| format!("bulldoze:{i}").into()).collect();
+    if opt("P77_FREE").is_some() {
+        ops = vec!["free_lots".into()];
+    }
+    use crate::simulation::parcels::box_split::{P77_AROUND, P77_STOP, P77_THROUGH, P77_TRACE};
+    use std::sync::atomic::Ordering::Relaxed;
+    let around = |what: &str| {
+        eprintln!(
+            "P77K {what}: candidates through a built parcel={} cuts taken after one={}",
+            P77_THROUGH.swap(0, Relaxed),
+            P77_AROUND.swap(0, Relaxed)
+        )
+    };
+    around("the load");
+    // `P77_STOP_DIFF`: the save loaded again with the kernel's stop switch on, and the free
+    // parcels of the two loads compared
+    if opt("P77_STOP_DIFF").is_some() {
+        let free = |core: &crate::nodes::sim::core::SimCore| -> std::collections::BTreeSet<Vec<[i64; 2]>> {
+            (core.parcels.painted_blocks())
+                .flat_map(|(key, e)| {
+                    let origin = core.parcels.block(key).map_or([0, 0], |b| b.origin);
+                    e.free_parcels().iter().map(move |p| {
+                        p.polygon.iter().map(|q| [q[0] + origin[0], q[1] + origin[1]]).collect()
+                    })
+                })
+                .collect()
+        };
+        core.adopt_book_and_seal_take();
+        let today = free(&core);
+        P77_STOP.store(true, Relaxed);
+        let mut stopped = query::load_save(&save, &entries).unwrap();
+        stopped.adopt_book_and_seal_take();
+        P77_STOP.store(false, Relaxed);
+        let with = free(&stopped);
+        let m2 = |set: &std::collections::BTreeSet<Vec<[i64; 2]>>, other: &std::collections::BTreeSet<Vec<[i64; 2]>>| {
+            let gone: Vec<_> = set.difference(other).collect();
+            let area: i128 = gone.iter().map(|p| crate::simulation::parcels::geom::twice_area(p)).sum();
+            (gone.len(), (area as f64 / 2.0e6).round())
+        };
+        let sum = |set: &std::collections::BTreeSet<Vec<[i64; 2]>>| {
+            (set.iter().map(|p| crate::simulation::parcels::geom::twice_area(p)).sum::<i128>() as f64 / 2.0e6).round()
+        };
+        eprintln!(
+            "P77K stop at the load: free parcels today={} ({} m2) with the stop={} ({} m2); only today (count, m2)={:?}; only with the stop={:?}",
+            today.len(), sum(&today), with.len(), sum(&with), m2(&today, &with), m2(&with, &today)
+        );
+        around("the load with the stop");
+    }
+    let mut report = Vec::new();
+    stage::Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops).unwrap();
+    core.adopt_book_and_seal_take();
+    around("the staging");
+    P77_STOP.store(opt("P77_STOP").is_some(), Relaxed);
+    crate::simulation::parcels::lot::P77_KEEP.with(|c| c.set(opt("P77_KEEP").is_some()));
+    P77_TRACE.store(opt("P77_TRACE").and_then(|n| n.parse().ok()).unwrap_or(0), Relaxed);
+    if opt("P77_SWEEP").is_some() {
+        let rows = core.allocator.p77_pose_sweep(
+            &core.parcels,
+            &core.region_graph,
+            &core.zone_profiles,
+            core.demand.runtime_catalog(),
+        );
+        rows.iter().for_each(|row| eprintln!("P77S {row}"));
+    }
+    let Some(block) = opt("PLOT_TREE_BLOCK").map(|b| b.parse::<u64>().unwrap()) else {
+        return;
+    };
+    let asset = var("PLOT_TREE_ASSET");
+    // the first land use of the block's free parcels that gives the asset an order of plots
+    let land_use = crate::simulation::parcels::land_use::LandUse::ALL
+        .into_iter()
+        .find(|&u| {
+            let zoned = (core.parcels.free_block(block))
+                .is_some_and(|e| e.cut.land_use[..e.cut.free as usize].contains(&Some(u)));
+            let rows = core.allocator.p77_lot_rows(&core.parcels, &core.region_graph, (block, u, &asset));
+            zoned && !rows.0.is_empty()
+        })
+        .expect("a land use of the block the asset has plots on");
+    for variant in [0u8, 1, 4, 2, 3] {
+        BuildingAllocator::p77_switches(variant);
+        let (rows, pick) =
+            core.allocator.p77_lot_rows(&core.parcels, &core.region_graph, (block, land_use, &asset));
+        BuildingAllocator::p77_switches(0);
+        rows.iter().for_each(|row| eprintln!("P77D variant={variant} {row}"));
+        eprintln!("P77D variant={variant} pick={pick:?}");
+    }
+    let lands: usize = opt("P77_LAND").and_then(|n| n.parse().ok()).unwrap_or(0);
+    if lands == 0 {
+        return;
+    }
+    let variant: u8 = opt("P77_VARIANT").and_then(|n| n.parse().ok()).unwrap_or(0);
+    let reload: Option<usize> = opt("P77_RELOAD").and_then(|n| n.parse().ok());
+    let (rows, first) = BuildingAllocator::p77_free_rows(&core.parcels, block);
+    rows.iter().for_each(|row| eprintln!("P77L first {row}"));
+    let before = core.allocator.buildings.len();
+    for n in 0..lands {
+        // `P77_PREFER_TIGHT`: a first walk with the tight test on; when it gives no lot, the
+        // walk again without it
+        let mut variant = variant;
+        P77_JOIN.with(|c| c.set(true));
+        core.adopt_book_and_seal_take();
+        let walk = |variant: u8| {
+            BuildingAllocator::p77_switches(variant);
+            let (rows, pick) = core.allocator.p77_lot_rows(
+                &core.parcels,
+                &core.region_graph,
+                (block, land_use, &asset),
+            );
+            rows.iter().for_each(|row| eprintln!("P77L landing={n} variant={variant} {row}"));
+            pick
+        };
+        let mut pick = None;
+        if opt("P77_PREFER_TIGHT").is_some() {
+            pick = walk(variant | 2).filter(|p| p.1);
+            if pick.is_some() {
+                variant |= 2;
+            }
+        }
+        let pick = pick.or_else(|| walk(variant));
+        BuildingAllocator::p77_switches(variant);
+        let result = pick.map(|(name, on_lot)| {
+            let action = DemandSpawnAction { parcel_id: LandId::free(name), asset_id: asset.clone() };
+            let lots = core.parcels.land_counters().lots;
+            let result = core.allocator.execute_parcel_spawn(
+                &mut core.parcels,
+                &action,
+                Some(name),
+                core.config.zone_cell_m,
+                &core.zone_profiles,
+                &core.region_graph,
+                &core.transit_network.roadbed,
+                &core.heightmap,
+                core.demand.runtime_catalog(),
+                core.demand.runtime_tuning(),
+            );
+            (name, on_lot, result, core.parcels.land_counters().lots - lots)
+        });
+        BuildingAllocator::p77_switches(0);
+        P77_JOIN.with(|c| c.set(false));
+        let Some((name, on_lot, Ok(idx), cut)) = result else {
+            eprintln!("P77L landing={n} none: {:?}", result.map(|r| (r.0, r.1, r.2.is_ok())));
+            break;
+        };
+        core.rebuild_building_entrances_internal();
+        core.prepare_site_queries();
+        core.publish_pending_building_site_changes();
+        core.complete_construction_site(idx);
+        core.adopt_book_and_seal_take();
+        let land = match core.allocator.buildings[idx].parcel_id.kind() {
+            LandKind::Built(id) => core.parcels.built().get(id).map(|r| {
+                (crate::simulation::parcels::geom::twice_area(&r.polygon) as f64 / 2.0e6, r.polygon.len())
+            }),
+            _ => None,
+        };
+        eprintln!(
+            "P77L landing={n} name={name} picked_lot={on_lot} lots_cut={cut} building={idx} \
+             land_m2_vertices={land:?}"
+        );
+        let (rows, cut_now) = BuildingAllocator::p77_free_rows(&core.parcels, block);
+        rows.iter().for_each(|row| eprintln!("P77L after={n} {row}"));
+        around("the landing");
+        if reload == Some(n) {
+            let path = scratch("p77-reload").join("town.sqlite");
+            core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+            core = query::load_save(&path, &entries).unwrap();
+            core.adopt_book_and_seal_take();
+            let (_, loaded) = BuildingAllocator::p77_free_rows(&core.parcels, block);
+            eprintln!("P77L after={n} save_and_load_same_free_cut={}", loaded == cut_now);
+        }
+    }
+    while core.allocator.buildings.len() > before {
+        let last = core.allocator.buildings.len() - 1;
+        assert!(core.bulldoze_building(last));
+    }
+    core.adopt_book_and_seal_take();
+    let (rows, last) = BuildingAllocator::p77_free_rows(&core.parcels, block);
+    rows.iter().for_each(|row| eprintln!("P77L end {row}"));
+    eprintln!("P77L first_cut_back_byte_for_byte={}", last == first);
+}

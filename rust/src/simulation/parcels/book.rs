@@ -892,13 +892,25 @@ impl ParcelBook {
         let refuse = self.hooks.refuse_lots;
         let contents = self.contents_mut();
         contents.open_catch_up(&world);
+        // prototype (round P77-D, test builds only): a lot of a joined plot goes to the trial
+        // too, every parcel of the plot left out of the parcels that must not move
+        #[cfg(test)]
+        let joined = super::lot::P77_JOIN.with(|c| c.get()) && plot.parcels.len() > 1;
+        #[cfg(not(test))]
+        let joined = false;
+        #[cfg(test)]
+        if joined {
+            super::lot::P77_CUT_SET
+                .with(|s| *s.borrow_mut() = plot.parcels.iter().map(|&p| p as usize).collect());
+        }
         let entry = match (&plot.rest, plot.parcels.as_slice()) {
-            (Some(rest), &[parcel]) => {
+            (Some(rest), &[parcel, ref more @ ..]) if more.is_empty() || joined => {
                 let mut keys = Vec::new();
                 free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
-                let held = (contents.free.block(plot.block))
-                    .and_then(|e| e.keys.get(parcel as usize))
-                    .is_some_and(|&key| key == plot.key);
+                let held = joined
+                    || (contents.free.block(plot.block))
+                        .and_then(|e| e.keys.get(parcel as usize))
+                        .is_some_and(|&key| key == plot.key);
                 (keys == [plot.block] && held)
                     .then(|| {
                         let lot = (plot.polygon.as_slice(), parcel as usize, rest.as_slice());
@@ -910,10 +922,24 @@ impl ParcelBook {
             _ => None,
         };
         #[cfg(test)]
+        super::lot::P77_CUT_SET.with(|s| s.borrow_mut().clear());
+        #[cfg(test)]
         let entry = entry.filter(|_| !refuse);
         let Some(entry) = entry else {
             self.land.lots_refused += 1;
             return None;
+        };
+        // prototype (round P77-D, test builds only): the built parcel the trial widened
+        #[cfg(test)]
+        let record = match super::lot::P77_WIDENED.with(|w| w.borrow_mut().take()) {
+            Some(leaf) => {
+                let origin = contents.land().block(plot.block).map_or([0, 0], |b| b.origin);
+                BuiltRecord {
+                    polygon: leaf.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect(),
+                    ..record
+                }
+            }
+            None => record,
         };
         let polygon = polygon_box(&record.polygon);
         let id = contents.built.insert(&world, record);

@@ -22,6 +22,26 @@ use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
 use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room, rect_fit_room_longest};
 use super::types::{Block, Parcel, Point, Profile};
 
+// Round P77-D's prototype (`PARCEL-77`; test builds only, off unless a test sets them):
+// `P77_JOIN` lets a landing on a joined plot take a lot of it (`landing_plot`,
+// `ParcelBook::add_built_lot`); `P77_CUT_SET` names the places of the joined plot's parcels
+// to `lot_cut_stands`, which then leaves all of them out of "every other free parcel".
+#[cfg(test)]
+thread_local! {
+    pub(crate) static P77_JOIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // an end fails when the lot runs a parcel's width or more beyond the rectangle along the frame
+    pub(crate) static P77_TIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // land a joined plot's lot leaves in no parcel stays with the building (`trial_lot`); the
+    // built parcel it then is, in the block's frame, for `add_built_lot`
+    pub(crate) static P77_KEEP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static P77_WIDENED: std::cell::RefCell<Option<Vec<Point>>> =
+        const { std::cell::RefCell::new(None) };
+    // the pose goes on to the fit's next place when the street-end guard refuses one
+    pub(crate) static P77_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static P77_CUT_SET: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 // The square of the tangent of 10 degrees in millionths (round S2's measure of "square").
 const SQUARE_TAN2_MILLIONTHS: i128 = 31_091;
 
@@ -253,6 +273,14 @@ fn lot_at_end(
     if left <= 0 || left * left < w as i128 * w as i128 * l2 {
         return Err(LotRefusal::NoRoom);
     }
+    // prototype (round P77-D): the lot holds no parcel's width beyond the rectangle
+    #[cfg(test)]
+    if P77_TIGHT.with(|c| c.get()) {
+        let beyond = if high { tmax - room - found.width } else { found.along - tmin };
+        if beyond > 0 && beyond * beyond >= w as i128 * w as i128 * l2 {
+            return Err(LotRefusal::NoRoom);
+        }
+    }
     let ring = std::slice::from_ref(&s.ring);
     if !cut_in_two(ring, &[], u, 0, line + base, &mut s.cut, &mut s.halves) {
         return Err(LotRefusal::NotTwoPieces);
@@ -374,8 +402,13 @@ pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
 /// and the take-out's seam). `O((F + G) log F)` for the `F` and `G` free
 /// parcels, one sorted list of references.
 pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[Point]) -> bool {
+    // prototype (round P77-D): a joined plot's parcels are all cut
+    #[cfg(test)]
+    let set = P77_CUT_SET.with(|s| s.borrow().clone());
+    #[cfg(not(test))]
+    let set: [usize; 0] = [];
     let mut old: Vec<&[Point]> = (before.iter().enumerate())
-        .filter(|&(j, _)| j != cut)
+        .filter(|&(j, _)| j != cut && !set.contains(&j))
         .map(|(_, p)| p.polygon.as_slice())
         .collect();
     old.sort_unstable();
