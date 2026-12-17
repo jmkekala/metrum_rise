@@ -881,3 +881,41 @@ fn next_plot_save_record() {
          {first:?}, next scan {next:?}"
     );
 }
+
+// Round P77-A's measurement: the split tree of one painted block of a save with what the
+// picking rule reads of each node for one asset, and the walk of the asset's plots
+// (`BuildingAllocator::plot_tree_report`), printed. The save and the packs lie outside the
+// repository: `PLOT_TREE_SAVE`, `PLOT_TREE_PACKS` (a folder), `PLOT_TREE_BLOCK` (a block key),
+// `PLOT_TREE_ASSET` (a qualified id) and, optionally, `PLOT_TREE_BULLDOZE` (building indices,
+// comma-separated) name them.
+#[test]
+#[ignore = "reads a save named by PLOT_TREE_SAVE"]
+fn plot_tree_report_of_a_save() {
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+    let cwd = std::env::current_dir().unwrap();
+    let save = PathBuf::from(var("PLOT_TREE_SAVE"));
+    let (entries, _) = load_packs(&[var("PLOT_TREE_PACKS")], &cwd).unwrap();
+    let mut core = query::load_save(&save, &entries).unwrap();
+    let mut clock = query::save_clock(&save);
+    let mut bulldoze: Vec<usize> = (std::env::var("PLOT_TREE_BULLDOZE").unwrap_or_default())
+        .split(',')
+        .filter_map(|i| i.trim().parse().ok())
+        .collect();
+    // highest first, so each index names the building it named in the save
+    bulldoze.sort_unstable_by(|a, b| b.cmp(a));
+    let ops: Vec<serde_json::Value> = bulldoze.iter().map(|i| format!("bulldoze:{i}").into()).collect();
+    let mut report = Vec::new();
+    stage::Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops).unwrap();
+    let block: u64 = var("PLOT_TREE_BLOCK").parse().unwrap();
+    let asset = var("PLOT_TREE_ASSET");
+    let mut lines = 0;
+    for land_use in crate::simulation::parcels::land_use::LandUse::ALL {
+        let rows = core.allocator.plot_tree_report(&core.parcels, &core.region_graph, (block, land_use, &asset));
+        if rows.len() > 1 {
+            eprintln!("P77 land_use={}", stage::land_use_name(land_use));
+            rows.iter().for_each(|row| eprintln!("P77 {row}"));
+            lines += rows.len();
+        }
+    }
+    assert!(lines > 0, "no tree of block {block} for {asset}");
+}

@@ -440,6 +440,187 @@ impl BuildingAllocator {
     }
 }
 
+// A measuring helper for the tests only (round P77-A): nothing in the game or the tool calls it.
+#[cfg(test)]
+impl BuildingAllocator {
+    /// The split tree of the cut of `land_use` in the painted block `block_key` and the walk of
+    /// `asset`'s plots in it, as text lines: the request (`parcel_slot::joined_request`); each
+    /// tree node with its parent, height, area and marks and what the picking rule reads of it
+    /// for the request (the free piece, the rectangle by both rules, the 0.8 area test, the
+    /// output's exact tests, the fit numbers); then the block's order of plots
+    /// (`ParcelBook::plot_order`), each with the pose's answer and, on a generated plot, where
+    /// the rectangle stands, the street-end guard's gap for the choice and its other side, how
+    /// much of the rectangle's street side lies off the plot edge of its frame, and the pose with
+    /// each street edge of at least the wanted width as the plot's only frontage.
+    /// Empty when the asset has no need on the land use or the block is not painted.
+    pub(crate) fn plot_tree_report(
+        &self,
+        book: &ParcelBook,
+        graph: &RegionGraph,
+        (block_key, land_use, asset): (u64, LandUse, &str),
+    ) -> Vec<String> {
+        use crate::simulation::parcels::check::frontage_flags;
+        use crate::simulation::parcels::frontage::Cut;
+        use crate::simulation::parcels::geom::len2;
+        use crate::simulation::parcels::joined::tree::{is_free_piece, node_is_sound};
+        use crate::simulation::parcels::place::Plot;
+        use crate::simulation::parcels::plot::{STREET_END_REACH_MM, street_end_gap};
+        use crate::simulation::parcels::rect::RectRule;
+        let mut out = Vec::new();
+        let need = (self.registry.get(asset)).and_then(|e| parcel_slot::parcel_need(e, land_use));
+        let (Some(need), Some(entry), Some(block)) =
+            (need, book.free_block(block_key), book.block(block_key))
+        else {
+            return out;
+        };
+        let rect = need.rect();
+        let want = (rect.width, rect.depth);
+        let request = parcel_slot::joined_request(&need, block_key);
+        out.push(format!(
+            "request asset={asset} width_mm={} depth_mm={} area_mm2={} least_area_m2={:.3} key={} rule={:?}",
+            request.rect_width,
+            request.rect_depth,
+            request.area,
+            request.area as f64 * 0.8 / 1.0e6,
+            request.key,
+            request.rule,
+        ));
+        let mut scratch = RectScratch::default();
+        let mut front = Vec::new();
+        for (r, part) in entry.cut.parts.iter().enumerate() {
+            let Some(split) = part.tree.as_ref().filter(|_| part.cut == Cut::of(land_use)) else {
+                continue;
+            };
+            for (i, node) in split.tree.iter().enumerate() {
+                frontage_flags(&part.block, &node.polygon, &mut front);
+                let twice = twice_area(&node.polygon);
+                let fit = FitNumbers::of(&node.polygon, &front, want, &mut scratch);
+                let street = RectRule::Street.fits(&node.polygon, &front, want.0, want.1, &mut scratch);
+                let one = RectRule::OneStreet.fits(&node.polygon, &front, want.0, want.1, &mut scratch);
+                let place = node.parcel.map(|p| (part.first + p) as usize);
+                out.push(format!(
+                    "node part={r} node={i} parent={:?} height={} leaf={} free={} parcel={:?} zoned={:?} \
+                     vertices={} area_m2={:.3} piece={} fits_street={street} fits_one_street={one} \
+                     area_ok={} sound={} widest_mm={} deepest_mm={} street_widest_mm={} \
+                     street_deepest_mm={} any_widest_mm={} runs={:?}",
+                    node.parent,
+                    node.height,
+                    node.leaf,
+                    node.free,
+                    place.and_then(|p| entry.keys.get(p).copied()),
+                    place.and_then(|p| entry.cut.land_use.get(p).copied().flatten()),
+                    node.polygon.len(),
+                    twice as f64 / 2.0e6,
+                    is_free_piece(node),
+                    5 * twice >= 8 * request.area as i128,
+                    node_is_sound(&part.block, node),
+                    fit.widest_mm,
+                    fit.deepest_mm,
+                    fit.street_widest_mm,
+                    fit.street_deepest_mm,
+                    fit.any_widest_mm,
+                    fit.runs,
+                ));
+            }
+        }
+        let Some(order) = book.plot_order(block_key, &request, land_use) else {
+            return out;
+        };
+        for (at, ordered) in order.enumerate() {
+            let mut line = format!(
+                "order={at} parcels={:?} name={:?} area_m2={:.3}",
+                keys_of(book, block_key, &ordered.plot.parcels),
+                ordered.name.and_then(|i| entry.keys.get(i as usize).copied()),
+                twice_area(&ordered.plot.polygon) as f64 / 2.0e6,
+            );
+            let Some(plot) = book.plot_to_build(block_key, &ordered.plot, land_use) else {
+                out.push(line + " plot_to_build=none");
+                continue;
+            };
+            let on = Plot {
+                origin: plot.origin,
+                polygon: &plot.polygon,
+                front: &plot.front,
+            };
+            let land = (plot.key, plot.generation);
+            let pose = parcel_slot::parcel_pose(&need, &on, land, block, graph, &mut scratch);
+            line += &match &pose {
+                Ok(pose) => format!(" pose=ok centre_m=[{:.3},{:.3}]", pose.center.x, pose.center.y),
+                Err(e) => format!(" pose={e:?}"),
+            };
+            if let parcel_slot::ParcelNeed::Generated(plots) = &need
+                && let Some(found) =
+                    plots.plot_on(&on, &block.input, plot.key, plot.generation, &mut scratch)
+            {
+                let rect = found.placed.rect;
+                let len = (len2(rect.dir) as f64).sqrt();
+                let ([cx, cy], den) = rect.centre();
+                let gap = |choice| match (plots.site(choice), plots.layout_need(choice)) {
+                    (Some(site), Some(layout)) => Some(street_end_gap(&on, &rect, &layout, site)),
+                    _ => None,
+                };
+                let other = plots.other_side(found.choice);
+                line += &format!(
+                    " choice={:?} rect_centre_m=[{:.3},{:.3}] rect_dir=[{:.4},{:.4}] along_mm={:.0} \
+                     across_mm={:.0} street_end_gap_mm={:?} other_side={other:?} other_gap_mm={:?} \
+                     reach_mm={STREET_END_REACH_MM}",
+                    found.choice,
+                    (cx as f64 / den as f64 + plot.origin[0] as f64) / 1000.0,
+                    (cy as f64 / den as f64 + plot.origin[1] as f64) / 1000.0,
+                    rect.dir[0] as f64 / len,
+                    rect.dir[1] as f64 / len,
+                    rect.along as f64 / len,
+                    rect.across as f64 / len,
+                    gap(found.choice),
+                    other.and_then(gap),
+                );
+                // the plot edge the rectangle's frame lies along, and how much of the
+                // rectangle's street side that edge carries
+                let n = plot.polygon.len();
+                let frame = (0..n).find(|&e| {
+                    let (a, b) = (plot.polygon[e], plot.polygon[(e + 1) % n]);
+                    a == rect.anchor && [b[0] - a[0], b[1] - a[1]] == rect.dir
+                });
+                if let Some(e) = frame {
+                    let edge = length_mm(plot.polygon[e], plot.polygon[(e + 1) % n]);
+                    let (lo, hi) = (rect.along as f64 / len, rect.along as f64 / len + want.0 as f64);
+                    line += &format!(
+                        " frame_edge={e} frame_edge_mm={edge} street_side_mm=[{lo:.0},{hi:.0}] \
+                         off_edge_mm={:.0}",
+                        (-lo).max(0.0) + (hi - edge as f64).max(0.0),
+                    );
+                }
+            }
+            // each street edge long enough to carry the rectangle's whole width, as the plot's
+            // only frontage: whether the pose stands with its street side on that edge alone
+            let n = plot.polygon.len();
+            for e in (0..n).filter(|&e| plot.front[e]) {
+                let edge = length_mm(plot.polygon[e], plot.polygon[(e + 1) % n]);
+                if edge < want.0 {
+                    continue;
+                }
+                let mut alone = vec![false; n];
+                alone[e] = true;
+                let on_edge = Plot {
+                    origin: plot.origin,
+                    polygon: &plot.polygon,
+                    front: &alone,
+                };
+                let pose = parcel_slot::parcel_pose(&need, &on_edge, land, block, graph, &mut scratch);
+                line += &match &pose {
+                    Ok(pose) => format!(
+                        " [edge={e} edge_mm={edge} alone=ok centre_m=[{:.3},{:.3}]]",
+                        pose.center.x, pose.center.y
+                    ),
+                    Err(refusal) => format!(" [edge={e} edge_mm={edge} alone={refusal:?}]"),
+                };
+            }
+            out.push(line);
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::super::parcel_slot_tests::painted_town;
