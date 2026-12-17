@@ -31,8 +31,8 @@
 //! inset. The half-plane cut by an edge's moved line takes the land beyond that line: where the
 //! land beyond the edge's own line is no deeper than the strip (a convex land, a seam's step, a
 //! jog of millimetres) that is the strip, and such an edge cuts. Where it is deeper (a leg behind
-//! a reflex street corner) the half-plane would take the leg, so the edge is moved along itself,
-//! joined to its neighbours where the moved lines meet, and the land keeps both legs.
+//! a reflex street corner) the half-plane would take the leg, so the strip along the edge itself
+//! is taken out by the parcels' overlay, and the land keeps both legs.
 //!
 //! Cost: `O(A / 0.25)` lattice points for the land's bounding box `A`, each tested against the
 //! land's `v` sides (`O(v)`), the ones of a live test read once through
@@ -648,8 +648,8 @@ fn strips_off(inputs: &YardInputs, out: &mut Vec<[i64; 2]>) -> bool {
 /// moved); else the pad's outline, then the front, back and two side pieces
 /// present among `sides`, each cut from it (a piece that is empty, or whose cuts cross the
 /// outline more than twice, is not laid and its bit is dropped). When the pavable land cannot be
-/// made (a cut crossing the outline more than twice, or a moved edge lost to its neighbours'
-/// insets), the pad's outline alone. Asphalt, as the
+/// made (a cut crossing the outline more than twice, or the strips leaving other than one shape
+/// with no hole), the pad's outline alone. Asphalt, as the
 /// recipe's paving. `O(v)` per piece and `O(h v)` for the `h` lines moved.
 pub(crate) fn yard_surfaces(inputs: &YardInputs, sides: u8) -> (SiteYard, Vec<BuildingSiteSurfaceClient>) {
     let Some(pad) = PadBox::of(inputs) else {
