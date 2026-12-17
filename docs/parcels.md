@@ -27520,3 +27520,23 @@ user's save the two corner factories go from 49.8 and 50.3 % paved to 99.2 and 9
 row the same. In the painted town of `garden_tier_cases`, 4 factories' yards gain the land the cut
 left bare (about 547 m2 each); its products hash is recorded again. Cost: the overlay's
 `O((n + k) log n)` once per yard with a strip edge, at a publication or a load; `O(h v)` otherwise.
+
+**Landing record: round P76 (2026-12-17).** `PARCEL-76` alone, on the landing of rounds P74-B2 and
+PT-B2. Fresh on the landing tree; the release rows on its release library test executable, 8 workers
+on the P-cores, the control the landing before it, timed in the same boot.
+
+- **Gate:** passes under Godot 4.7.2, the release workflow's pinned engine (Rust 5m04, Godot main
+  7m16, Godot vehicle 1m35, no script error); clippy 8 library and 15 library test warnings, as
+  before. Under the machine's Godot 4.8 two Godot tests fail on this tree and on the landing before
+  it alike, and a stage stops at its first failure: row `TOOLS-66`.
+- **The save's check:** the two corner factories' rows move (49.83 -> 99.20 % and 50.26 -> 99.10 %
+  paved), the other 20 building rows are the same field for field.
+- **Envelope and determinism:** pass (444 s); the digest's 56 days are the same.
+- **Timing (level R):**
+
+| Row | Control | This landing | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 | 3.497 / 7.651 / 9.366 ms | 3.480 / 7.547 / 9.559 ms | level |
+| 30k 32x longest unpreempted frame | 10.92 ms | 10.89 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.18 ms | 8.33 ms | one pass each; level with the landing before (8.31 ms) |
+| Load, 30k | 3.948 s | 3.801 s | reported |
