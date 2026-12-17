@@ -30,10 +30,13 @@
 //! UN3 of `PARCEL-42`, section 20.33). A building growth lands on one free parcel (a house, a row
 //! house, a shop, a factory, an authored site) stands on the lot `parcels::lot::landing_lot` cuts
 //! of it for its need's rectangle, when there is one and the pose stands on it
-//! ([`landing_pose`]); else on the whole parcel. The scan, the
-//! queued spawn's plot ([`landing_plot`]), the alternative and the proposed site's pose all go
-//! through it, so they agree. At the spawn's minute the book's trial decides
-//! (`ParcelBook::add_built_lot`): a refused lot is resolved again on the whole parcel.
+//! ([`landing_pose`]); else on the whole parcel. Since `PARCEL-77` (section 10 as amended) a
+//! building on a joined plot of the box split takes a lot of it the same way, the lot function's
+//! rules on the node's polygon as it stands ([`lot_on_node`]); a strips' group is taken whole.
+//! The scan (its walk of joined plots too), the queued spawn's plot ([`landing_plot`]), the
+//! alternative and the proposed site's pose all go through it, so they agree. At the spawn's
+//! minute the book's trial decides (`ParcelBook::add_built_lot`): a refused lot is resolved
+//! again on the whole plot.
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::super::geometry::frontage_side_offset_m;
@@ -67,7 +70,7 @@ use crate::simulation::parcels::lot::{LotScratch, landing_lot};
 use crate::simulation::parcels::plot::PlotChoice;
 use crate::simulation::parcels::place::Plot;
 use crate::simulation::parcels::rect::RectScratch;
-use crate::simulation::parcels::types::Block;
+use crate::simulation::parcels::types::{Block, SplitMethod};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
@@ -109,10 +112,11 @@ pub(crate) fn free_land_plot(
 }
 
 /// The plot a building with `need` lands on from the free land `key` (module documentation, a
-/// lot at a landing): the lot [`landing_pose`] cuts of the free parcel `key`, with the rest it
-/// leaves (`PlotToBuild::rest`), when the plot is that one parcel and the pose stands on the
-/// lot; else [`free_land_plot`]'s plot. Adopt first. [`free_land_plot`]'s cost, and on one
-/// parcel [`landing_pose`]'s.
+/// lot at a landing): [`free_land_plot`]'s plot, cut to the lot [`landing_pose`] cuts of it, with
+/// the rest it leaves (`PlotToBuild::rest`), when the plot is the one free parcel `key` or a
+/// joined plot of the box split ([`lot_on_node`], `PARCEL-77`) and the pose stands on the lot;
+/// else [`free_land_plot`]'s plot whole. Adopt first. [`free_land_plot`]'s cost, and on such a
+/// plot [`landing_pose`]'s.
 pub(crate) fn landing_plot(
     book: &ParcelBook,
     key: u64,
@@ -122,13 +126,8 @@ pub(crate) fn landing_plot(
     scratch: &mut RectScratch,
 ) -> Option<PlotToBuild> {
     let mut plot = free_land_plot(book, key, need, scratch)?;
-    // prototype (round P77-D, test builds only): a joined plot gets a lot too
-    #[cfg(test)]
-    let joined = crate::simulation::parcels::lot::P77_JOIN.with(|c| c.get())
-        && plot.parcels.len() > 1;
-    #[cfg(not(test))]
-    let joined = false;
-    if !joined && (plot.key != key || plot.parcels.len() != 1) {
+    let one = plot.key == key && plot.parcels.len() == 1;
+    if !(one || lot_on_node(&plot)) {
         return Some(plot);
     }
     let Some(block) = book.block(plot.block) else {
@@ -137,24 +136,54 @@ pub(crate) fn landing_plot(
     let Ok(whole) = Block::new(&block.input) else {
         return Some(plot);
     };
-    // the lot's and the rest's street flags against the block the parcel's cut was given, as
-    // the plot's own (round BG1)
+    // the pose is the placement's to stand again on the plot as cut
+    let _ = pose_on_lot(book, &mut plot, need, (block, &whole), graph, lot, scratch);
+    Some(plot)
+}
+
+/// Whether a landing on `plot` may take a lot of it beyond one free parcel: a joined plot of the
+/// box split (`docs/parcels.md` section 10 as amended by `PARCEL-77`), the lot function's rules
+/// on the node's polygon as it stands. A strips' group (10.2) is taken whole. `O(1)`.
+pub(crate) fn lot_on_node(plot: &PlotToBuild) -> bool {
+    // prototype (round P77-D, test builds only): `P77_JOIN` lets a strips' group take a lot too
+    #[cfg(test)]
+    if crate::simulation::parcels::lot::P77_JOIN.with(|c| c.get()) && plot.parcels.len() > 1 {
+        return true;
+    }
+    plot.parcels.len() > 1 && Cut::of(plot.land_use).profile().method == SplitMethod::BoxSplit
+}
+
+// The pose of `need` on `plot` of `road_block` (in normal form `whole`) as [`landing_pose`]
+// stands it, `plot` cut to the lot with its rest when the pose stands on the lot: what a landing
+// and the scan's walk of joined plots share, so they agree. The lot's and the rest's street
+// flags are read against the block the plot's parcels' cut was given, as the plot's own (round
+// BG1). [`landing_pose`]'s cost and the copy of the lot and its rest when it stands.
+fn pose_on_lot(
+    book: &ParcelBook,
+    plot: &mut PlotToBuild,
+    need: &ParcelNeed<'_>,
+    (road_block, whole): (&RoadBlock, &Block),
+    graph: &RegionGraph,
+    lot: &mut LotScratch,
+    scratch: &mut RectScratch,
+) -> Result<ParcelPose, ParcelSlotRejection> {
     let whole = (book.free_block(plot.block))
         .and_then(|entry| entry.cut.given_block(*plot.parcels.first()? as usize))
-        .unwrap_or(&whole);
+        .unwrap_or(whole);
     let on = Plot {
         origin: plot.origin,
         polygon: &plot.polygon,
         front: &plot.front,
     };
     let land = (plot.key, plot.generation);
-    let (on_lot, _) = landing_pose(need, &on, land, block, whole, plot.land_use, graph, lot, scratch);
+    let (on_lot, pose) =
+        landing_pose(need, &on, land, road_block, whole, plot.land_use, graph, lot, scratch);
     if on_lot {
         plot.polygon.clone_from(&lot.lot);
         plot.front.clone_from(&lot.lot_front);
         plot.rest = Some(lot.rest.clone());
     }
-    Some(plot)
+    pose
 }
 
 /// The pose of `need` on the free parcel `plot` (its whole polygon and street flags) of
@@ -547,8 +576,9 @@ impl BuildingAllocator {
                         let Some(next) = order.as_mut().and_then(Iterator::next) else {
                             break;
                         };
-                        let to = (key, use_, road_block);
-                        walked.push(Walked::of(book, next, to, &need, graph, &mut s.rect));
+                        let to = (key, use_, road_block, &whole);
+                        let scratches = (&mut s.lot, &mut s.rect);
+                        walked.push(Walked::of(book, next, to, &need, graph, scratches));
                     }
                     let (Some(name), Some((plot, pose))) = (walked[j].name, &walked[j].placed)
                     else {
@@ -929,20 +959,26 @@ struct Walked {
 impl Walked {
     // `ordered` of the block `key` zoned `land_use` (its road block `road_block`) with `need`'s
     // pose: the plot to build with its frontage, and one pose, as the landing reads them.
+    // A joined plot of the box split is posed as a landing poses it: on its lot when the lot
+    // stands, else whole (`pose_on_lot`, `PARCEL-77`).
     fn of(
         book: &ParcelBook,
         ordered: OrderedPlot,
-        (key, land_use, road_block): (u64, LandUse, &RoadBlock),
+        (key, land_use, road_block, whole): (u64, LandUse, &RoadBlock, &Block),
         need: &ParcelNeed<'_>,
         graph: &RegionGraph,
-        scratch: &mut RectScratch,
+        (lot, scratch): (&mut LotScratch, &mut RectScratch),
     ) -> Walked {
         #[cfg(test)]
         ScanCounts::add_joined();
         let placed = ordered.name.and_then(|_| {
-            let plot = book.plot_to_build(key, &ordered.plot, land_use)?;
-            let land = (plot.key, plot.generation);
-            let pose = parcel_pose(need, &plot_of(&plot), land, road_block, graph, scratch);
+            let mut plot = book.plot_to_build(key, &ordered.plot, land_use)?;
+            let pose = if lot_on_node(&plot) {
+                pose_on_lot(book, &mut plot, need, (road_block, whole), graph, lot, scratch)
+            } else {
+                let land = (plot.key, plot.generation);
+                parcel_pose(need, &plot_of(&plot), land, road_block, graph, scratch)
+            };
             Some((plot, pose.ok()?))
         });
         Walked {

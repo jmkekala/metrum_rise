@@ -399,16 +399,24 @@ pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
 /// which the lot was cut from the one at place `cut`): every other free parcel of `before` is a
 /// free parcel of `after` to the bit, and the free parcels of `after` that were not in `before`
 /// hold the rest `rest` ([`rest_in_parcels`]: within 9 mm along its outline, the clip's 1 mm
-/// and the take-out's seam). `O((F + G) log F)` for the `F` and `G` free
-/// parcels, one sorted list of references.
+/// and the take-out's seam). [`plot_cut_stands`] for a plot of one parcel. `O((F + G) log F)`
+/// for the `F` and `G` free parcels, one sorted list of references.
 pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[Point]) -> bool {
+    plot_cut_stands(before, &[cut as u32], after, rest)
+}
+
+/// [`lot_cut_stands`] for a lot cut of the plot of the free parcels at the places `plot` of
+/// `before` (ascending): one parcel, or a joined plot of the box split (`PARCEL-77`, rule 6 as
+/// amended: "every other free parcel" is every free parcel outside the plot). `O((F + G) log F
+/// + F log k)` for the plot's `k` parcels.
+pub fn plot_cut_stands(before: &[Parcel], plot: &[u32], after: &[Parcel], rest: &[Point]) -> bool {
     // prototype (round P77-D): a joined plot's parcels are all cut
     #[cfg(test)]
     let set = P77_CUT_SET.with(|s| s.borrow().clone());
     #[cfg(not(test))]
     let set: [usize; 0] = [];
     let mut old: Vec<&[Point]> = (before.iter().enumerate())
-        .filter(|&(j, _)| j != cut && !set.contains(&j))
+        .filter(|&(j, _)| plot.binary_search(&(j as u32)).is_err() && !set.contains(&j))
         .map(|(_, p)| p.polygon.as_slice())
         .collect();
     old.sort_unstable();

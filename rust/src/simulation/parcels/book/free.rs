@@ -151,6 +151,29 @@ impl FreeBlock {
     pub fn parcel_key(&self, key: u64, polygon: &[Point]) -> u64 {
         open_parcel_key(key, self.open, self.origin, polygon)
     }
+
+    /// Whether a free node of the box split above leaf height of this entry's block `key` is
+    /// keyed `plot_key` ([`Self::parcel_key`]) and takes the free parcels at the places
+    /// `parcels` (ascending): the joined plot a lot was cut of stands as it was read
+    /// (`PARCEL-77`). `O(t n)` for the `t` nodes of the trees of `n` vertices each, and the
+    /// node's parcels once for the node keyed so.
+    pub fn holds_node(&self, key: u64, plot_key: u64, parcels: &[u32]) -> bool {
+        self.cut.parts.iter().any(|root| {
+            let Some(split) = root.tree.as_ref() else {
+                return false;
+            };
+            (split.tree.iter().enumerate()).any(|(i, node)| {
+                node.height > 0
+                    && is_free_piece(node)
+                    && self.parcel_key(key, &node.polygon) == plot_key
+                    && {
+                        let mut under = parcels_under(split, i as u32, root.first);
+                        under.sort_unstable();
+                        under == parcels
+                    }
+            })
+        })
+    }
 }
 
 /// Why a zoned stretch has no parcel of its land use, as the player is told it (round F6,
@@ -533,25 +556,26 @@ impl FreeParcels {
 
     /// The kernel's trial of a lot (`docs/parcels.md` section 20.28, rule 6): the entry of the
     /// zoned block `key` cut with the lot `lot` (in the block's frame) built after the built
-    /// parcels of `built`, when that cut keeps every other free parcel of the entry to the bit
-    /// and holds the rest `rest` of the free parcel at place `parcel` in its new free parcels
-    /// (`lot::lot_cut_stands`); `None` when it does not, or the block has no entry. Writes
-    /// nothing: the caller installs the entry ([`Self::install_entry`]) with the built parcel
-    /// recorded. One cut of the block.
+    /// parcels of `built`, when that cut keeps every free parcel of the entry outside the plot
+    /// to the bit and holds the rest `rest` of the plot of the free parcels at the places
+    /// `parcels` (ascending: one parcel, or a joined plot of the box split, `PARCEL-77`) in its
+    /// new free parcels (`lot::plot_cut_stands`); `None` when it does not, or the block has no
+    /// entry. Writes nothing: the caller installs the entry ([`Self::install_entry`]) with the
+    /// built parcel recorded. One cut of the block.
     pub(super) fn trial_lot(
         &self,
         key: u64,
         land: Land<'_>,
         built: &BuiltParcels,
         world: &WorldFrame,
-        (lot, parcel, rest): (&[Point], usize, &[Point]),
+        (lot, parcels, rest): (&[Point], &[u32], &[Point]),
     ) -> Option<FreeBlock> {
         let entry = self.blocks.get(&key)?;
         let block = land.block(key)?;
         let with = with_built_and(block, built, world, Some(lot));
         let cut = cut_block(&with, &entry.zoning)?;
         let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
-        if !super::super::lot::lot_cut_stands(before, parcel, after, rest) {
+        if !super::super::lot::plot_cut_stands(before, parcels, after, rest) {
             // prototype (round P77-D, test builds only; `lot::P77_KEEP`): land of a joined
             // plot that the cut with its lot leaves in no parcel stays with the building. The
             // built parcel is then the cut's own leaf round the lot, and the block is cut
