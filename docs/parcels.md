@@ -4461,9 +4461,11 @@ root.
 ## 10. Joined plots
 
 A larger building may take several neighbouring free parcels (decision of 2026-12-04). A joined
-plot becomes one built parcel like any other. A joined plot is always taken whole: the lot of a
-landing ([section 20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28), rule 1) is cut only of
-a single free parcel.
+plot becomes one built parcel like any other. A building that lands by growth on a joined plot of
+the box split takes a lot of it, as a landing on one free parcel does ([section
+20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28), rules 2 to 8, on the node's polygon as
+it stands); the rest is free land again. A strips' group ([10.2](#102-strips)) is taken whole as
+before (`PARCEL-77`).
 
 ### 10.1 Box split
 
@@ -4507,6 +4509,15 @@ a single free parcel.
     node number, at least 0.8 of the wanted area each. Growth walks it when the pick is refused
     ([19.29](#1929-as-built-round-np2)); `plot_for` is its first plot. The strips' groups are
     ordered the same way over their list ([section 10.2](#102-strips)).
+  - **The land taken** (`PARCEL-77`). Every plot of the order the building stands on offers
+    land: its lot when the lot's tests pass and the building's pose stands on the lot, else
+    itself whole when the pose stands on it. The plot that offers the least land is taken;
+    equal lands go by the order. With no lot anywhere this is the first plot of the order the
+    building stands on, as before. A node the placement cannot stand the rectangle on offers
+    nothing. The land compared is the lot the lot function cuts (the land a kept leaf adds,
+    rule 6 of 20.28, is not counted, because it is known only after the block is cut). For a
+    need that fits no single parcel the walk places every plot of the order: one lot function
+    and at most two poses per plot of the order.
 
 **As built (`PARCEL-03`).** `box_split_tree` returns the parcels with the tree: one node per
 piece, parents before their children, with the parent, the key, the polygon from its smallest
@@ -14674,6 +14685,8 @@ fit finds, all lengths compared as exact integers.
    **Widened by round UN3 (2026-12-12, [20.33](#2033-design-one-rule-for-the-land-a-building-takes-parcel-42)):**
    a landing by growth of every class on one free parcel (houses, row houses and authored
    sites too); joined plots and a building the player places still take their land as before.
+   **Widened by `PARCEL-77` (2026-12-17):** and a landing by growth on a joined plot of the box
+   split ([section 10](#10-joined-plots)); a strips' group is taken whole.
    A corner parcel's lot stands at the corner end first.
 2. **The lot.** The cut rectangle is `C = max(W_R, W_p) x max(D_R, D_p)`: the building's
    rectangle or the profile's, the larger on each side. It is found on the whole parcel by the
@@ -14710,6 +14723,14 @@ fit finds, all lengths compared as exact integers.
    polygon's outline is at most `d` times its perimeter; `PARCEL-45`). Otherwise the whole
    parcel is recorded and laid out as today. A passing landing costs the one block cut a landing
    costs today; a refused one costs two.
+   **Amended by `PARCEL-77`:** on a joined plot "every other free parcel" is every free parcel
+   outside the plot. When the cut with the lot leaves land of the plot in no parcel (the split
+   cut round the lot and a piece too narrow to be a parcel lies beside it), that land stays with
+   the building (20.33, the user's answer 2): the built parcel is the cut's own leaf round the
+   lot, when that leaf is one ring and holds no other built parcel, and the block is cut once
+   more with it. That cut stands when every free parcel outside the plot is the polygon it was
+   and the plot's land outside the built parcel lies in free parcels. Else the plot is taken
+   whole. The pose stays the lot's.
 7. **Cut again, joined again.** The rest is an ordinary free parcel: a later landing on it runs
    the same rule, so a parcel gives at most `floor(its room along the frame / W_p)` lots. When a
    building goes its lot joins the free land beside it within the parcel it was cut from (the
@@ -19966,7 +19987,10 @@ while the building box is placed, never mirrored, 18.1: `p = W - S - w - A0`):
    plot's street edge (its nearest frontage edge, exact in integers), else the plot is refused
    (`DrivewayOffStreet`, at the first rung, whose street ends the other rungs keep or drop): the
    street row 750 in is then cut across the whole street end (it comes within 600 of it), and
-   the verge tuck paves the rest to the road. The same rule for every recipe.
+   the verge tuck paves the rest to the road. The same rule for every recipe. When the guard
+   refuses the place the fit found, the pose takes the fit's next place, in the fit's own order
+   of runs, frames and heights, each centred in its room, until one passes; `DrivewayOffStreet`
+   only when none does (`PARCEL-77`).
    **The front gap** (round P13s, [21.18](#2118-as-built-round-p13s)). The plot stands deeper in
    the same place: `R` keeps its start and street side and grows back to `D = F + d + K`. The
    *depth's room* `rect_depth_room(polygon, R)` is the greatest depth at which `W` by that depth
@@ -27540,3 +27564,45 @@ on the P-cores, the control the landing before it, timed in the same boot.
 | 30k 32x longest unpreempted frame | 10.92 ms | 10.89 ms | level; acceptance fails on all four rows alike: `PERF-38` |
 | K22 commit, 30k | 8.18 ms | 8.33 ms | one pass each; level with the landing before (8.31 ms) |
 | Load, 30k | 3.948 s | 3.801 s | reported |
+
+**As built: `PARCEL-77` (2026-12-17, rounds P77-A, P77-D, P77-L1 to L5).**
+
+*Found on the user's save.* One food processing factory (rectangle 65.075 x 52.25 m, 3,400 m2)
+took a whole industrial strip of four parcels, 20,403 m2, round the outside of a road loop with
+two reflex street corners. The split tree is a chain (root -> A 3,275 | B+C+D 17,128 -> B 8,138 |
+C+D 8,990 -> C 5,766 | D 3,225); no leaf has 65 m on one street; the pose's street-end guard
+refused C+D and B+C+D (the fit's one place ran 23.9 m and 18.9 m past the end of its street edge
+round the corner); the root was taken whole, as section 10 then said. All figures below were
+measured fresh in the rounds.
+
+- **L1, the next place.** The pose takes the fit's next place when the guard refuses (`rect.rs`'s
+  fits take an `accept` test in their loop; `plot_on_where`, `generated_on`); shops included.
+  Single-parcel poses' hashes equal before and after on four sets (the painted town, the two
+  user saves all bulldozed, the benchmark city's free land: 6,072 pairs in the design round, 0
+  refused by the guard before). Tests `a_pose_takes_the_next_place_when_the_guard_refuses`,
+  `no_standing_pose_moves_on_the_painted_town` (292 pairs).
+- **L2, a lot on a joined node.** A box-split node of more than one parcel gets a lot by 20.28
+  (`lot_on_node`, `pose_on_lot`, `plot_cut_stands`, `FreeBlock::holds_node`); a strips' group
+  stays whole. Tests `a_factory_on_a_joined_plot_takes_a_lot`,
+  `the_lots_of_a_joined_plot_released_give_the_free_cut_back`,
+  `a_save_and_load_keeps_a_joined_plots_lot`, `the_same_hour_on_1_and_8_workers`.
+- **L3, the kept land.** `kept_land`, refusals `NoLeaf`, `NotOneRing`, `OtherBuilt`, `TooWide`,
+  `CutMoves`: then the plot whole. The leaf holds the lot within the 9 mm a rest is read within;
+  a profile's width is the land use's profile's rectangle width (21.1 m for industry). Tests
+  `land_the_cut_leaves_in_no_parcel_stays_with_the_building` (the case as a fixture: lot
+  3,934.6 m2, the band 143.9 m2, built parcel 4,078.5 m2, the rest 7,716.0 / 5,494.5 / 3,114.0
+  m2, a reload and a release exact), `a_joined_plots_kept_land_is_the_buildings_land`.
+- **L4, the least land.** `least_land_first`, `cut_to_lot`; the join rows of the lot query gain
+  `land_m2` and `lot`. Test `the_walk_takes_the_least_land`. On the case the landing takes
+  4,078.5 m2 (6.0 times the rectangle before, 1.2 times now); a second factory then takes an
+  L-shaped lot of 8,779.4 m2 round a corner and a third the last 7,545.2 m2 whole; all
+  bulldozed, the first free cut comes back byte for byte.
+- **L5, the prototype out.** The design round's test-only switches and its driver are removed;
+  the kept drivers are `plot_tree_report_of_a_save` and `least_land_landing_of_a_save`.
+- **The first cut of 16 / 84** is the rule as written (the hashed place 0.301 of the root box's
+  extent along the 100.4 m west edge's frame): row `PARCEL-78`.
+- **Decided for review.** The band stays with the building (the other measured option, a kernel
+  rule, moved 131 of 3,267 free parcels of the benchmark city, 449,489 m2); section 20.28's lot
+  left as written, so a lot may take a reflex corner; the land compared is the lot's, not the
+  kept leaf's; row houses' groups stay whole (row `PARCEL-79`).
+- No recorded value moved in the library suite.
