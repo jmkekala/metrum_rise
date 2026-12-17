@@ -102,9 +102,11 @@ fn the_benchmark_citys_blocks_from_nothing() {
     assert_eq!(failing, 0);
     assert_eq!(overlapping, 0);
 
-    // Round C1, the cell lines (section 3.5, step 3). The city's west edge street runs north
-    // and south with its west curb at x = -2407.5, 24.5 m east of the cell line x = -2432,
-    // through nine cells. Its land reaches the full 60.5 m across the line, to x = -2468.
+    // Round C1, the cell lines (section 3.5, step 3), on the city as built since its cross
+    // streets changed (`PARCEL-75`). The city's west edge street runs north and south along
+    // x = -3000 with its west curb at x = -3007.5, half a metre east of the cell line
+    // x = -3008, through the cells along it. Its land reaches the full 60.5 m across the line,
+    // to x = -3068, and no further.
     let held = |p: Point| {
         (blocks.blocks.iter()).find(|b| {
             b.land != BlockLand::Closed
@@ -112,14 +114,20 @@ fn the_benchmark_citys_blocks_from_nothing() {
                     == super::super::super::geom::Place::Inside
         })
     };
-    for z in [-1_700, -1_300, -800, -300, 200, 700, 1_300, 1_900] {
-        let block = held([-2_465_000, z * 1000]).expect("the west edge street's land");
+    for z in [-2_100, -1_700, -1_300, -800, -300, 200, 700, 1_900] {
+        let block = held([-3_065_000, z * 1000]).expect("the west edge street's land");
         assert!(block.input.edge_kind.contains(&EdgeKind::Street));
+        let bounds = super::super::loops::bounds_of(&world_outline(block));
+        assert_eq!((bounds[0], bounds[2]), (-3_068_000, -3_007_500));
+        assert!(held([-3_069_000, z * 1000]).is_none());
     }
-    // A road runs west from the edge along z = 1160, its south curb 3 m north of the cell
-    // line z = 1152: the part of 512 m by 3 m between them is gone, and the land south of
-    // that street reaches 60.5 m across the line.
-    let south = held([-2_700_000, 1_153_500]).expect("the land south of the road");
-    let lowest = world_outline(south).iter().map(|p| p[1]).min().unwrap();
-    assert_eq!(lowest, 1_094_500);
+    // A road runs west from the edge along z = -480, its south curb at z = -475, 27 m north of
+    // the cell line z = -448: the land south of it reaches 60.5 m across the line, and the land
+    // north of it 60.5 m from its north curb.
+    let south = held([-3_300_000, -430_000]).expect("the land south of the road");
+    let highest = world_outline(south).iter().map(|p| p[1]).max().unwrap();
+    assert_eq!(highest, -414_500);
+    let north = held([-3_300_000, -530_000]).expect("the land north of the road");
+    let lowest = world_outline(north).iter().map(|p| p[1]).min().unwrap();
+    assert_eq!(lowest, -545_500);
 }
