@@ -214,7 +214,7 @@ fn a_save_and_load_keeps_a_joined_plots_lot() {
         (built, free(core))
     };
     let live = state(&core);
-    let path = std::env::temp_dir().join(format!("metrum_p77_lot_{}.sqlite", std::process::id()));
+    let path = std::env::temp_dir().join(format!("metrum_joined_lot_{}.sqlite", std::process::id()));
     let path = path.to_str().unwrap().to_owned();
     core.save_game_settled_at(&path, None, 0).expect("saved");
     core.load_game_internal(&path).expect("loaded");

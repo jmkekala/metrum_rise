@@ -33,38 +33,6 @@ const DEAD_END_EDGE_MM: i128 = 1_000;
 // 53.13 degrees always turns.
 const STRAIGHT_RUN: i128 = 2;
 
-// Round P77-D's prototype (`PARCEL-77`; test builds only, off unless a test sets it): with
-// `P77_LEG` set, an edge frame of a run that turns is searched over its own leg of the run
-// (`p77_leg`), not over the whole run's extent. `P77_EXTENT` hands the leg to `search_run`.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static P77_LEG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static P77_EXTENT: std::cell::Cell<Option<(usize, usize)>> =
-        const { std::cell::Cell::new(None) };
-}
-
-// Prototype (round P77-D): the leg of the edge `j` (direction `u`) of the run of `len` edges
-// from vertex `s`, as (first vertex, edges): the edges before and after it, one after another,
-// up to the first that turns away from the land against `u` by more than the angle of
-// `STRAIGHT_RUN` (a reflex street corner: `cross < 0` going on, `cross > 0` going back). `O(len)`.
-#[cfg(test)]
-fn p77_leg(polygon: &[Point], s: usize, len: usize, j: usize, u: Point) -> (usize, usize) {
-    let m = polygon.len();
-    let edge = |k: usize| sub(polygon[(s + k + 1) % m], polygon[(s + k) % m]);
-    let away = |e: Point, sign: i128| {
-        let (k, c) = (dot(u, e), cross(u, e));
-        c * sign < 0 && (k <= 0 || STRAIGHT_RUN * c.abs() > k)
-    };
-    let (mut lo, mut hi) = (j, j);
-    while hi + 1 < len && !away(edge(hi + 1), 1) {
-        hi += 1;
-    }
-    while lo > 0 && !away(edge(lo - 1), -1) {
-        lo -= 1;
-    }
-    (s + lo, hi - lo + 1)
-}
-
 /// Which of the two tests at the street a building rectangle is tried with: the one its
 /// placement uses (`docs/parcels.md` section 10.1, round NP2), so a plot picked for a building
 /// is one it can stand on.
@@ -329,10 +297,6 @@ fn search_run<A: FnMut(&FoundRect, i128) -> bool>(
     to_frame(polygon, anchor, u, &mut scratch.frame);
     let q = &scratch.frame;
     let (mut tlo, mut thi) = (i128::MAX, i128::MIN);
-    // prototype (round P77-D): the extent of the frame's leg when `fit_run` names one
-    #[cfg(test)]
-    let (es, elen) = P77_EXTENT.with(|c| c.get()).unwrap_or((s, len));
-    #[cfg(not(test))]
     let (es, elen) = (s, len);
     for j in 0..=elen {
         let t = q[(es + j) % m].0;
@@ -624,13 +588,7 @@ fn fit_run<A: FnMut(&FoundRect, i128) -> bool>(
         } else {
             Heights::Line
         };
-        #[cfg(test)]
-        if one_street && P77_LEG.with(|c| c.get()) {
-            P77_EXTENT.with(|c| c.set(Some(p77_leg(polygon, s, len, j, u))));
-        }
         let found = search_run(polygon, s, len, ea, u, heights, (w, d), accept, scratch);
-        #[cfg(test)]
-        P77_EXTENT.with(|c| c.set(None));
         if let Some(r) = found {
             return Some(r);
         }

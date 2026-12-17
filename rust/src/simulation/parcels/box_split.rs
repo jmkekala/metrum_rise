@@ -174,21 +174,6 @@ struct Piece {
     built: Vec<u32>,
 }
 
-// Round P77-D's prototype (`PARCEL-77`; test builds only, off unless a test sets them).
-// `P77_STOP`: a piece whose first candidate past the tests of 8.5 runs through a built parcel
-// is not cut (it goes to the region step) instead of trying the further places. `P77_AROUND`
-// counts the cuts taken after such a candidate (the cut-around the switch takes away),
-// `P77_THROUGH` the candidates that ran through a built parcel. `P77_TRACE` prints the
-// candidates of every piece of at least that many square metres.
-#[cfg(test)]
-pub(crate) static P77_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(test)]
-pub(crate) static P77_AROUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(test)]
-pub(crate) static P77_THROUGH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(test)]
-pub(crate) static P77_TRACE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 // Why a candidate cut was refused.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Refusal {
@@ -552,26 +537,6 @@ impl<'a> Split<'a> {
         // candidates tried by this piece, for the test builds' counts
         #[cfg(test)]
         let mut tried = 0;
-        #[cfg(test)]
-        let mut through = false;
-        #[cfg(test)]
-        let trace = {
-            let least = P77_TRACE.load(std::sync::atomic::Ordering::Relaxed) as i128;
-            least > 0 && area >= 2 * least * 1_000_000
-        };
-        #[cfg(test)]
-        if trace {
-            eprintln!(
-                "P77X piece area_m2={:.1} vertices={} depth={depth} built={} long_axis={long} \
-                 box_u={:?} extent_m=[{:.1},{:.1}]",
-                area as f64 / 2.0e6,
-                piece.rings[0].points.len(),
-                piece.built.len(),
-                ob.u,
-                ((ob.hi[0] - ob.lo[0]) as f64 / (len2(ob.u) as f64).sqrt()) / 1000.0,
-                ((ob.hi[1] - ob.lo[1]) as f64 / (len2(ob.u) as f64).sqrt()) / 1000.0,
-            );
-        }
         for attempt in 0..2 {
             // attempt 0 cuts across the long side, attempt 1 is turned by a quarter turn
             let axis = if attempt == 0 { long } else { 1 - long };
@@ -601,22 +566,6 @@ impl<'a> Split<'a> {
                     self.stats.tested += 1;
                 }
                 let judged = self.judge(&kids, &mut boxes);
-                #[cfg(test)]
-                if trace {
-                    let (lo, hi) = (ob.lo[axis], ob.hi[axis]);
-                    eprintln!(
-                        "P77X   attempt={attempt} place={ci} at={:.3} kids={} areas_m2={:?} {}",
-                        (tc - lo) as f64 / (hi - lo) as f64,
-                        kids.len(),
-                        kids.iter().map(|k| (piece_area(&k.rings) as f64 / 2.0e6).round()).collect::<Vec<_>>(),
-                        match judged {
-                            None => "passes",
-                            Some(Refusal::Street) => "street",
-                            Some(Refusal::Shape) => "shape",
-                            Some(Refusal::Behind) => "behind",
-                        },
-                    );
-                }
                 if let Some(why) = judged {
                     if why == Refusal::Behind {
                         // never gives the axis up; the first is kept if its built parcels deal
@@ -635,24 +584,11 @@ impl<'a> Split<'a> {
                 }
                 // every built parcel of the parent must share area with exactly one piece
                 let Some(dealt) = self.deal_built(&piece, &kids) else {
-                    #[cfg(test)]
-                    {
-                        use std::sync::atomic::Ordering::Relaxed;
-                        P77_THROUGH.fetch_add(1, Relaxed);
-                        through = true;
-                        if P77_STOP.load(Relaxed) {
-                            self.leaf(piece, me);
-                            return;
-                        }
-                    }
                     continue;
                 };
                 #[cfg(test)]
                 {
                     self.stats.tried[tried] += 1;
-                    if through {
-                        P77_AROUND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    }
                 }
                 self.take(&piece, me, kids, dealt, &boxes, depth);
                 return;

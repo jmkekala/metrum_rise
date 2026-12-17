@@ -913,14 +913,6 @@ impl ParcelBook {
         let refuse = self.hooks.refuse_lots;
         let contents = self.contents_mut();
         contents.open_catch_up(&world);
-        // prototype (round P77-D, test builds only): every parcel of a joined plot left out of
-        // the parcels that must not move, for a strips' group the prototype's `P77_JOIN` lets
-        // take a lot
-        #[cfg(test)]
-        if super::lot::P77_JOIN.with(|c| c.get()) && plot.parcels.len() > 1 {
-            super::lot::P77_CUT_SET
-                .with(|s| *s.borrow_mut() = plot.parcels.iter().map(|&p| p as usize).collect());
-        }
         let trial = match (&plot.rest, plot.parcels.as_slice()) {
             (Some(rest), parcels @ [parcel, more @ ..]) => {
                 let mut keys = Vec::new();
@@ -941,8 +933,6 @@ impl ParcelBook {
             }
             _ => Err(None),
         };
-        #[cfg(test)]
-        super::lot::P77_CUT_SET.with(|s| s.borrow_mut().clear());
         #[cfg(test)]
         let trial = trial.and_then(|t| if refuse { Err(None) } else { Ok(t) });
         let free::LotTrial { entry, kept } = match trial {

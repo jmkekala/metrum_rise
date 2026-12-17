@@ -168,11 +168,6 @@ pub(crate) fn cut_to_lot(
 /// box split (`docs/parcels.md` section 10 as amended by `PARCEL-77`), the lot function's rules
 /// on the node's polygon as it stands. A strips' group (10.2) is taken whole. `O(1)`.
 pub(crate) fn lot_on_node(plot: &PlotToBuild) -> bool {
-    // prototype (round P77-D, test builds only): `P77_JOIN` lets a strips' group take a lot too
-    #[cfg(test)]
-    if crate::simulation::parcels::lot::P77_JOIN.with(|c| c.get()) && plot.parcels.len() > 1 {
-        return true;
-    }
     plot.parcels.len() > 1 && Cut::of(plot.land_use).profile().method == SplitMethod::BoxSplit
 }
 
@@ -781,33 +776,6 @@ impl BuildingAllocator {
         let mut scratch = RectScratch::default();
         let plot = landing_plot(book, key, &need, graph, &mut LotScratch::default(), &mut scratch)
             .ok_or(DemandSpawnPlacementRejection::ParcelUnavailable)?;
-        // prototype (round P77-D, test builds only, `P77_JOINED_LINES` set): each landing on a
-        // joined plot as a line, with what the lot function reads on its polygon as it stands
-        #[cfg(test)]
-        if plot.parcels.len() > 1 && std::env::var_os("P77_JOINED_LINES").is_some() {
-            use crate::simulation::parcels::geom::twice_area;
-            use crate::simulation::parcels::types::SplitMethod;
-            let profile = Cut::of(land_use).profile();
-            let lot = (book.block(plot.block))
-                .and_then(|b| Block::new(&b.input).ok())
-                .map(|whole| {
-                    let given = (book.free_block(plot.block))
-                        .and_then(|e| e.cut.given_block(plot.parcels[0] as usize))
-                        .unwrap_or(&whole);
-                    let r = need.rect();
-                    let mut s = LotScratch::default();
-                    landing_lot(given, &plot.polygon, &plot.front, &profile, (r.width, r.depth), &mut s)
-                        .map(|_| (twice_area(&s.lot) as f64 / 2.0e6).round())
-                });
-            eprintln!(
-                "P77J test={:?} asset={} parcels={} area_m2={:.0} box_split={} lot={lot:?}",
-                std::thread::current().name().unwrap_or("?"),
-                action.asset_id,
-                plot.parcels.len(),
-                twice_area(&plot.polygon) as f64 / 2.0e6,
-                profile.method == SplitMethod::BoxSplit,
-            );
-        }
         let ground = (zone_cell_m, profiles, graph, road_surface, terrain);
         let slot = self.spawn_slot(book, &plot, action, applicant_seed, ground, catalog);
         if plot.rest.is_none() {

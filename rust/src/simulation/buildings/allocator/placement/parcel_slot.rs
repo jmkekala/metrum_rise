@@ -70,8 +70,6 @@ mod least_land_tests;
 #[cfg(test)]
 mod next_plot_tests;
 #[cfg(test)]
-pub(crate) mod p77_proto;
-#[cfg(test)]
 pub(crate) mod plot_tests;
 #[cfg(test)]
 pub(crate) mod row_tests;
