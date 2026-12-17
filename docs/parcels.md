@@ -27606,3 +27606,31 @@ measured fresh in the rounds.
   left as written, so a lot may take a reflex corner; the land compared is the lot's, not the
   kept leaf's; row houses' groups stay whole (row `PARCEL-79`).
 - No recorded value moved in the library suite.
+
+**Landing record: `PARCEL-77` (2026-12-18).** Rounds P77-L1 to L5 on the landing of round P76.
+Fresh on the landing tree; the release rows on its release library test executable, 8 workers on
+the P-cores, the control the landing before it, timed in the same boot.
+
+- **Gate:** passes under Godot 4.7.2, the release workflow's pinned engine (Rust 5m09, Godot main
+  7m22, Godot vehicle 1m36, no script error; 4,059 library tests); clippy 8 library and 15 library
+  test warnings, as before. Godot 4.8: row `TOOLS-66`, not run here.
+- **The case** (the lot query on the user's save with the factory bulldozed): the food processing
+  factory is offered on the root's lot, 3,934.6 m2 (built 4,078.5 m2 with the kept land); the
+  node of 17,128.2 m2 stands and is not offered; the node of 8,990.2 m2 is refused by the site
+  solve (`DrivewayAtJunction`).
+- **Envelope and determinism:** pass (449 s); the digest's 56 days are the same, so no landing of
+  the benchmark city's days takes another land.
+- **The scan's own record** (`landing_scan_timed_record_on_the_benchmark_city`, 7 samples, the
+  same candidates offered on both: 3,905 and 266): shops 40.28 -> 40.88 ms a whole-city scan
+  (median), factories 11.94 -> 11.93 ms.
+- **Timing (level R), three sessions.** The first two each had a disturbed row (a control row
+  with twice the preempted frames, rerun out of sequence; a branch row with 252 preempted frames
+  and a p99.9 of 11.26 ms) and read the mean 1.7 and 1.8 % worse against a tolerance of 1.4 %; the
+  third, with four quiet rows, is the verdict:
+
+| Row | Control | This landing | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 | 3.492 / 7.692 / 9.645 ms | 3.518 / 7.656 / 9.406 ms | level (+0.8 %, -0.5 %, -2.5 %) |
+| 30k 32x longest unpreempted frame | 10.79 ms | 10.71 ms | level; acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 7.86 ms | 8.00 ms | one pass each; the three sessions read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
+| Load, 30k | 3.832 s | 3.815 s | reported |
