@@ -151,6 +151,29 @@ impl FreeBlock {
     pub fn parcel_key(&self, key: u64, polygon: &[Point]) -> u64 {
         open_parcel_key(key, self.open, self.origin, polygon)
     }
+
+    /// Whether a free node of the box split above leaf height of this entry's block `key` is
+    /// keyed `plot_key` ([`Self::parcel_key`]) and takes the free parcels at the places
+    /// `parcels` (ascending): the joined plot a lot was cut of stands as it was read
+    /// (`PARCEL-77`). `O(t n)` for the `t` nodes of the trees of `n` vertices each, and the
+    /// node's parcels once for the node keyed so.
+    pub fn holds_node(&self, key: u64, plot_key: u64, parcels: &[u32]) -> bool {
+        self.cut.parts.iter().any(|root| {
+            let Some(split) = root.tree.as_ref() else {
+                return false;
+            };
+            (split.tree.iter().enumerate()).any(|(i, node)| {
+                node.height > 0
+                    && is_free_piece(node)
+                    && self.parcel_key(key, &node.polygon) == plot_key
+                    && {
+                        let mut under = parcels_under(split, i as u32, root.first);
+                        under.sort_unstable();
+                        under == parcels
+                    }
+            })
+        })
+    }
 }
 
 /// Why a zoned stretch has no parcel of its land use, as the player is told it (round F6,
@@ -533,35 +556,51 @@ impl FreeParcels {
 
     /// The kernel's trial of a lot (`docs/parcels.md` section 20.28, rule 6): the entry of the
     /// zoned block `key` cut with the lot `lot` (in the block's frame) built after the built
-    /// parcels of `built`, when that cut keeps every other free parcel of the entry to the bit
-    /// and holds the rest `rest` of the free parcel at place `parcel` in its new free parcels
-    /// (`lot::lot_cut_stands`); `None` when it does not, or the block has no entry. Writes
+    /// parcels of `built`, when that cut keeps every free parcel of the entry outside the plot
+    /// to the bit and holds the rest `rest` of the plot of the free parcels at the places
+    /// `parcels` (ascending: one parcel, or a joined plot of the box split, `PARCEL-77`) in its
+    /// new free parcels (`lot::plot_cut_stands`). On a joined plot whose cut leaves land of the
+    /// plot in no parcel, the land stays with the building ([`kept_land`], option T): the entry
+    /// cut once more with the kept leaf, and the leaf, which is then the built parcel. Writes
     /// nothing: the caller installs the entry ([`Self::install_entry`]) with the built parcel
-    /// recorded. One cut of the block.
+    /// recorded. Refused when the trial does not stand, the block has no entry, or the kept
+    /// land's tests refuse (the refusal's reason). One cut of the block, two with kept land.
     pub(super) fn trial_lot(
         &self,
         key: u64,
         land: Land<'_>,
         built: &BuiltParcels,
         world: &WorldFrame,
-        (lot, parcel, rest): (&[Point], usize, &[Point]),
-    ) -> Option<FreeBlock> {
-        let entry = self.blocks.get(&key)?;
-        let block = land.block(key)?;
+        (lot, parcels, rest): (&[Point], &[u32], &[Point]),
+    ) -> Result<LotTrial, Option<KeptRefusal>> {
+        let entry = self.blocks.get(&key).ok_or(None)?;
+        let block = land.block(key).ok_or(None)?;
         let with = with_built_and(block, built, world, Some(lot));
-        let cut = cut_block(&with, &entry.zoning)?;
+        let cut = cut_block(&with, &entry.zoning).ok_or(None)?;
         let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
-        if !super::super::lot::lot_cut_stands(before, parcel, after, rest) {
-            return None;
-        }
-        let keys = after.iter().map(|p| parcel_key_in(block, &p.polygon)).collect();
-        Some(FreeBlock {
+        let (cut, kept) = if super::super::lot::plot_cut_stands(before, parcels, after, rest) {
+            (cut, None)
+        } else if parcels.len() > 1 {
+            // a joined plot: the land its lot's cut leaves in no parcel stays with the building
+            let width = (entry.cut.land_use.get(parcels[0] as usize).copied().flatten())
+                .map_or(0, |u| Cut::of(u).profile().rect_width);
+            let (cut, leaf) = kept_land(&with, &entry.zoning, (before, parcels), (&cut, lot), width)
+                .map_err(Some)?;
+            (cut, Some(leaf))
+        } else {
+            return Err(None);
+        };
+        let keys = (cut.parcels[..cut.free as usize].iter())
+            .map(|p| parcel_key_in(block, &p.polygon))
+            .collect();
+        let entry = FreeBlock {
             origin: block.origin,
             zoning: entry.zoning.clone(),
             cut,
             keys,
             open: is_open(block),
-        })
+        };
+        Ok(LotTrial { entry, kept })
     }
 
     /// Puts the entry `entry` of the block `key` in place as a cut of [`Self::after_built`]
@@ -569,6 +608,89 @@ impl FreeParcels {
     pub(super) fn install_entry(&mut self, key: u64, entry: FreeBlock) {
         self.install(vec![(key, Decision::Entry(Box::new(entry)), FreeCounters::default())]);
     }
+}
+
+/// What the kernel's trial of a lot gives when it stands ([`FreeParcels::trial_lot`]).
+pub(super) struct LotTrial {
+    /// The block's entry cut with the built parcel: the block's cut once it is recorded.
+    pub(super) entry: FreeBlock,
+    /// For a joined plot's kept land (`PARCEL-77`, option T): the built parcel, the cut's leaf
+    /// round the lot, in the block's frame; `None` when the built parcel is the lot.
+    pub(super) kept: Option<Vec<Point>>,
+}
+
+/// Why a joined plot's kept land is refused (`docs/parcels.md` section 20.28, rule 6 as amended
+/// by `PARCEL-77`): the landing then takes the whole plot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptRefusal {
+    /// No leaf of the cut's box-split trees that is not free holds the lot.
+    NoLeaf,
+    /// The leaf round the lot is not one simple ring.
+    NotOneRing,
+    /// The leaf shares area with another built parcel or taken land of the block.
+    OtherBuilt,
+    /// A point of the leaf lies a profile's width or more from the lot's outline.
+    TooWide,
+    /// The block cut with the leaf moves a free parcel outside the plot, or leaves land of the
+    /// plot outside the leaf in no free parcel.
+    CutMoves,
+}
+
+/// Rule 6's kept land (`docs/parcels.md` section 20.28 as amended by `PARCEL-77`, option T): the
+/// cut `cut` of the block `with` (its built parcels, the lot `lot` among them) with `zoning`
+/// leaves land of the joined plot at the places `plot` (ascending) of the free parcels `before`
+/// in no parcel. That land stays with the building: the built parcel is the cut's own leaf
+/// round the lot (the least leaf of its box-split trees that is not free and holds the lot's
+/// vertices, within the 9 mm a rest is read within: `lot::holds_within_reach`),
+/// when that leaf is one ring, shares area with no other built parcel of `with`, and lies
+/// nearer than `width` (the profile's) to the lot's outline everywhere; the block cut once more
+/// with the leaf in place of the lot stands when every free parcel of `before` outside the plot
+/// is a free parcel of it to the bit and its new free parcels hold the plot's land outside the
+/// leaf (`lot::kept_rest_in_parcels`). Returns that cut and the leaf, or why not. Bound: the
+/// leaves' `O(t n m)` containment tests for `t` tree nodes of `n` vertices and the lot's `m`, the
+/// ring test `O(n^2)`, the others' overlap `O(b n k)` on the leaf, the width test `O(n m)` and
+/// one cut of the block;
+/// only at a landing on a joined plot whose first trial was refused.
+pub(crate) fn kept_land(
+    with: &RoadBlock,
+    zoning: &BlockZoning,
+    (before, plot): (&[Parcel], &[u32]),
+    (cut, lot): (&FrontageCut, &[Point]),
+    width: i64,
+) -> Result<(FrontageCut, Vec<Point>), KeptRefusal> {
+    use super::super::geom::is_simple;
+    use super::super::lot::{
+        holds_within_reach, kept_rest_in_parcels, near_outline, plot_kept_outside,
+    };
+    let leaf = (cut.parts.iter())
+        .filter_map(|p| p.tree.as_ref())
+        .flat_map(|t| t.tree.iter())
+        .filter(|n| n.leaf && !n.free && holds_within_reach(&n.polygon, lot))
+        .min_by_key(|n| twice_area(&n.polygon))
+        .map(|n| n.polygon.as_slice())
+        .ok_or(KeptRefusal::NoLeaf)?;
+    if !is_simple(leaf) {
+        return Err(KeptRefusal::NotOneRing);
+    }
+    let at = (with.input.built.iter())
+        .position(|b| b.polygon == lot)
+        .ok_or(KeptRefusal::NoLeaf)?;
+    let others = (with.input.built.iter().enumerate()).filter(|&(i, _)| i != at);
+    if others.into_iter().any(|(_, b)| polygons_overlap(&b.polygon, leaf)) {
+        return Err(KeptRefusal::OtherBuilt);
+    }
+    if leaf.iter().any(|&q| !near_outline(lot, q, width)) {
+        return Err(KeptRefusal::TooWide);
+    }
+    let mut again = with.clone();
+    again.input.built[at].polygon = leaf.to_vec();
+    let second = cut_block(&again, zoning).ok_or(KeptRefusal::CutMoves)?;
+    let after = &second.parcels[..second.free as usize];
+    let rings: Vec<&[Point]> = plot.iter().map(|&j| before[j as usize].polygon.as_slice()).collect();
+    plot_kept_outside(before, plot, after)
+        .filter(|&new| kept_rest_in_parcels(&rings, leaf, new))
+        .ok_or(KeptRefusal::CutMoves)?;
+    Ok((second, leaf.to_vec()))
 }
 
 // The entry a block with `zoning` gets: none without a land use, else its cut with the built

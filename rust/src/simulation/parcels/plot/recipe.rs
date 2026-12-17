@@ -420,9 +420,30 @@ impl AssetPlots {
         generation: u32,
         scratch: &mut RectScratch,
     ) -> Option<PlotOn> {
+        self.plot_on_where(plot, streets, key, generation, |_, _| true, scratch)
+    }
+
+    /// [`Self::plot_on`] with the pose's next place (`docs/parcels.md` section 21.3 step 1,
+    /// round P77-L1): each place the fit finds, in its own order (runs, frames, heights), made
+    /// into the recipe's first rung and offered to `accept` as where it stands and its choice;
+    /// the first it takes stands. When it takes none, the first place found, which the caller's
+    /// own test refuses as before. Its cost for each place offered, the fit's searches at most
+    /// once; no allocation once `scratch` has grown.
+    pub fn plot_on_where(
+        &self,
+        plot: &Plot<'_>,
+        streets: &BlockInput,
+        key: u64,
+        generation: u32,
+        mut accept: impl FnMut(&PlacedSite, PlotChoice) -> bool,
+        scratch: &mut RectScratch,
+    ) -> Option<PlotOn> {
         match self {
             AssetPlots::House(house) => {
-                super::plot_on(plot, streets, key, generation, &house.inputs, scratch)
+                let accept = |on: &super::PlotOnLand| {
+                    accept(&on.placed, PlotChoice::house(on.layout.form()))
+                };
+                super::plot_on_where(plot, streets, key, generation, &house.inputs, accept, scratch)
                     .ok()
                     .map(|on| PlotOn {
                         placed: on.placed,
@@ -432,16 +453,23 @@ impl AssetPlots {
                         room: 0,
                     })
             }
-            AssetPlots::Shop(shop) => super::shops::plot_shop_on(plot, &shop.inputs, scratch)
-                .ok()
-                .map(|on| court_plot_on(plot, on.placed)),
+            AssetPlots::Shop(shop) => {
+                let accept = |on: &super::shops::ShopOnLand| accept(&on.placed, PlotChoice::NONE);
+                super::shops::plot_shop_on_where(plot, &shop.inputs, accept, scratch)
+                    .ok()
+                    .map(|on| court_plot_on(plot, on.placed))
+            }
             AssetPlots::Industry(factory) => {
-                super::industry::plot_industry_on(plot, &factory.inputs, scratch)
+                let accept =
+                    |on: &super::industry::IndustryOnLand| accept(&on.placed, PlotChoice::NONE);
+                super::industry::plot_industry_on_where(plot, &factory.inputs, accept, scratch)
                     .ok()
                     .map(|on| court_plot_on(plot, on.placed))
             }
             AssetPlots::Row(row) => {
-                super::rows::plot_row_on(plot, key, generation, &row.inputs, scratch)
+                let accept =
+                    |on: &super::rows::RowOnLand| accept(&on.placed, PlotChoice(on.layout.saved()));
+                super::rows::plot_row_on_where(plot, key, generation, &row.inputs, accept, scratch)
                     .ok()
                     .map(|on| PlotOn {
                         choice: PlotChoice(on.layout.saved()),

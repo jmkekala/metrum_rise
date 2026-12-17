@@ -67,7 +67,9 @@ use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
 use super::place::{PlacedSite, Plot, SavedSite};
-use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest};
+use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest_where};
+#[cfg(doc)]
+use super::rect::rect_fit_room_longest;
 use super::types::BlockInput;
 
 /// Side gap: the least land between the building's walls and the side line away from the
@@ -231,29 +233,77 @@ pub fn plot_on(
     house: &HouseInputs,
     scratch: &mut RectScratch,
 ) -> Result<PlotOnLand, Refusal> {
+    plot_on_where(plot, streets, key, generation, house, |_| true, scratch)
+}
+
+/// [`plot_on`] with the pose's next place (`docs/parcels.md` section 21.3 step 1, round
+/// P77-L1): each place the fit finds, in its own order, made into the plot as [`plot_on`]
+/// makes it and offered to `accept`; the first it takes stands. When it takes none, the first
+/// place found, which the caller's own test then refuses as before; [`plot_on`] is `accept`
+/// taking every place.
+///
+/// [`plot_on`]'s cost for each place offered, the fit's searches at most once; no allocation
+/// once `scratch` has grown.
+pub fn plot_on_where(
+    plot: &Plot<'_>,
+    streets: &BlockInput,
+    key: u64,
+    generation: u32,
+    house: &HouseInputs,
+    accept: impl FnMut(&PlotOnLand) -> bool,
+    scratch: &mut RectScratch,
+) -> Result<PlotOnLand, Refusal> {
     let (w, d) = house.recipe_size();
-    let (mut rect, room) =
-        rect_fit_room_longest(plot.polygon, plot.front, w, d, scratch).ok_or(Refusal::NoFit)?;
-    // centred in the room: the start halfway along it, rounded down to the whole frame unit
-    rect.along += (room - rect.along) / 2;
-    let side = drive_side(house.face(), plot, &rect, key, generation);
-    // how many whole steps of gap the depth's room at R's place holds beyond R's own depth
-    let spare = rect_depth_room(plot.polygon, &rect) - d;
-    let top = (spare / GAP_STEP_MM).clamp(0, i64::from(MAX_GAP_STEP)) as u8;
-    let line = street_line(streets, plot, &rect).min(top);
-    let layout = PlotLayout::make(house, PlotForm::new(side, Walk::Own, line));
-    let saved = SavedSite::of(plot.origin, &rect);
-    let need = layout.need();
-    let pose = saved.pose(&need);
-    // the rectangle the plot stands on: R deepened to the line's gap at the same start, as a
-    // load makes it again from the saved form
-    let rect = saved.rect(&need);
-    Ok(PlotOnLand {
-        layout,
-        placed: PlacedSite { rect, saved, pose },
-        line,
-        top,
-    })
+    let make = |rect: FoundRect| {
+        let side = drive_side(house.face(), plot, &rect, key, generation);
+        // how many whole steps of gap the depth's room at R's place holds beyond R's own depth
+        let spare = rect_depth_room(plot.polygon, &rect) - d;
+        let top = (spare / GAP_STEP_MM).clamp(0, i64::from(MAX_GAP_STEP)) as u8;
+        let line = street_line(streets, plot, &rect).min(top);
+        let layout = PlotLayout::make(house, PlotForm::new(side, Walk::Own, line));
+        let saved = SavedSite::of(plot.origin, &rect);
+        let need = layout.need();
+        let pose = saved.pose(&need);
+        // the rectangle the plot stands on: R deepened to the line's gap at the same start, as
+        // a load makes it again from the saved form
+        let rect = saved.rect(&need);
+        PlotOnLand {
+            layout,
+            placed: PlacedSite { rect, saved, pose },
+            line,
+            top,
+        }
+    };
+    first_taken(plot, (w, d), make, accept, scratch).ok_or(Refusal::NoFit)
+}
+
+// The places of a generated plot (round P77-L1): `R` (`w x d`) found at the plot's frontage by
+// the fit's searches in their order ([`rect_fit_room_longest_where`]), centred in each one's
+// room, made into the recipe's plot by `make` and offered to `accept`. The first it takes, else
+// the first made (whose refusal is the caller's), else `None` when `R` fits nowhere. The fit's
+// searches at most once and `make` and `accept` per place found; no allocation once `scratch`
+// has grown.
+pub(super) fn first_taken<T: Copy>(
+    plot: &Plot<'_>,
+    (w, d): (i64, i64),
+    mut make: impl FnMut(FoundRect) -> T,
+    mut accept: impl FnMut(&T) -> bool,
+    scratch: &mut RectScratch,
+) -> Option<T> {
+    let mut kept = None;
+    let offer = |found: &FoundRect, room: i128| {
+        // centred in the room: the start halfway along it, rounded down to the whole frame unit
+        let mut rect = *found;
+        rect.along += (room - rect.along) / 2;
+        let on = make(rect);
+        let taken = accept(&on);
+        if taken || kept.is_none() {
+            kept = Some(on);
+        }
+        taken
+    };
+    rect_fit_room_longest_where(plot.polygon, plot.front, (w, d), offer, scratch);
+    kept
 }
 
 /// The drive side (`docs/parcels.md` section 21.3, step 2), the first rule that decides:

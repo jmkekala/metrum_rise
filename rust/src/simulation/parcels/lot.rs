@@ -359,11 +359,59 @@ const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
 /// cut's built parcel (`PARCEL-45`); the points of a polygon within `d` of its outline have an
 /// area of at most `d` times its perimeter. `O(n)`.
 pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
-    let m = rest.len();
-    let perimeter: i128 = (0..m)
-        .map(|j| isqrt(len2(sub(rest[(j + 1) % m], rest[j])) as u128) as i128 + 1)
-        .sum();
-    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter * REST_REACH_MM
+    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter(rest) * REST_REACH_MM
+}
+
+// The perimeter of the ring `ring` in millimetres, each edge's length rounded up. `O(n)`.
+fn perimeter(ring: &[Point]) -> i128 {
+    let m = ring.len();
+    (0..m)
+        .map(|j| isqrt(len2(sub(ring[(j + 1) % m], ring[j])) as u128) as i128 + 1)
+        .sum()
+}
+
+/// Rule 6's kept land (`PARCEL-77`, option T): whether the new free parcels of a block cut a
+/// second time with the kept leaf `leaf` built, of twice the area `new_area` together, hold the
+/// land of the joined plot `plot` (its free parcels' polygons before) outside the leaf: twice
+/// their area within twice the perimeters of the plot's parcels and the leaf times 9 mm of
+/// twice the plot's area less the leaf's, as [`rest_in_parcels`] reads a rest (that land's
+/// outline lies on those rings). `O(n)` over the rings' vertices.
+pub fn kept_rest_in_parcels(plot: &[&[Point]], leaf: &[Point], new_area: i128) -> bool {
+    let want = plot.iter().map(|p| twice_area(p)).sum::<i128>() - twice_area(leaf);
+    let reach = plot.iter().map(|p| perimeter(p)).sum::<i128>() + perimeter(leaf);
+    (new_area - want).abs() <= 2 * reach * REST_REACH_MM
+}
+
+/// Whether every vertex of `polygon` lies inside or on the ring `ring`, or nearer to its
+/// outline than the 9 mm a rest is read within ([`rest_in_parcels`]: the clip's lattice and the
+/// take-out's seam): the leaf of a cut that holds a lot (`PARCEL-77`, the kept land), whose
+/// lines and the lot's are rounded to the lattice apart. `O(n m)`.
+pub fn holds_within_reach(ring: &[Point], polygon: &[Point]) -> bool {
+    use super::geom::{Place, point_in_polygon};
+    (polygon.iter()).all(|&q| {
+        point_in_polygon(ring, q) != Place::Outside || near_outline(ring, q, REST_REACH_MM as i64)
+    })
+}
+
+/// Whether the point `q` lies nearer than `width` millimetres to the outline of the ring
+/// `ring` (`PARCEL-77`: a kept leaf is less than a profile's width wider than its lot). Exact in
+/// integers. `O(n)`.
+pub fn near_outline(ring: &[Point], q: Point, width: i64) -> bool {
+    let w2 = width as i128 * width as i128;
+    let n = ring.len();
+    (0..n).any(|j| {
+        let (a, b) = (ring[j], ring[(j + 1) % n]);
+        let (d, qa) = (sub(b, a), sub(q, a));
+        let (t, l2) = (dot(qa, d), len2(d));
+        if t <= 0 || l2 == 0 {
+            len2(qa) < w2
+        } else if t >= l2 {
+            len2(sub(q, b)) < w2
+        } else {
+            let c = cross(d, qa);
+            c * c < w2 * l2
+        }
+    })
 }
 
 /// Rule 6 of section 20.28, the kernel's trial: whether the cut of a block with a lot built
@@ -371,24 +419,40 @@ pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
 /// which the lot was cut from the one at place `cut`): every other free parcel of `before` is a
 /// free parcel of `after` to the bit, and the free parcels of `after` that were not in `before`
 /// hold the rest `rest` ([`rest_in_parcels`]: within 9 mm along its outline, the clip's 1 mm
-/// and the take-out's seam). `O((F + G) log F)` for the `F` and `G` free
-/// parcels, one sorted list of references.
+/// and the take-out's seam). [`plot_cut_stands`] for a plot of one parcel. `O((F + G) log F)`
+/// for the `F` and `G` free parcels, one sorted list of references.
 pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[Point]) -> bool {
+    plot_cut_stands(before, &[cut as u32], after, rest)
+}
+
+/// [`lot_cut_stands`] for a lot cut of the plot of the free parcels at the places `plot` of
+/// `before` (ascending): one parcel, or a joined plot of the box split (`PARCEL-77`, rule 6 as
+/// amended: "every other free parcel" is every free parcel outside the plot). `O((F + G) log F
+/// + F log k)` for the plot's `k` parcels.
+pub fn plot_cut_stands(before: &[Parcel], plot: &[u32], after: &[Parcel], rest: &[Point]) -> bool {
+    plot_kept_outside(before, plot, after).is_some_and(|area| rest_in_parcels(rest, area))
+}
+
+/// The first half of [`plot_cut_stands`]: when every free parcel of `before` outside the plot
+/// at the places `plot` (ascending) is a free parcel of `after` to the bit, twice the area of
+/// the free parcels of `after` that were not in `before` together; else `None`.
+/// `O((F + G) log F + F log k)`.
+pub fn plot_kept_outside(before: &[Parcel], plot: &[u32], after: &[Parcel]) -> Option<i128> {
     let mut old: Vec<&[Point]> = (before.iter().enumerate())
-        .filter(|&(j, _)| j != cut)
+        .filter(|&(j, _)| plot.binary_search(&(j as u32)).is_err())
         .map(|(_, p)| p.polygon.as_slice())
         .collect();
     old.sort_unstable();
     let mut new: Vec<&[Point]> = after.iter().map(|p| p.polygon.as_slice()).collect();
     new.sort_unstable();
     if old.iter().any(|p| new.binary_search(p).is_err()) {
-        return false;
+        return None;
     }
     let area: i128 = (new.iter())
         .filter(|p| old.binary_search(p).is_err())
         .map(|p| twice_area(p))
         .sum();
-    rest_in_parcels(rest, area)
+    Some(area)
 }
 
 #[cfg(test)]

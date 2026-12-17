@@ -588,6 +588,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
 - **Simulation model**: full-FSM simulation stays inside the active area of interest; distant world regions are expected to degrade to coarser flow-field or aggregate simulation.
 - **Current focus**: keep the playable small-to-medium city slice correct, deterministic, and scalable while the docs/planning cleanup continues and baseline water/render plus local road-build performance are hardened.
 - **Zoning removal (`PARCEL-12`, done on the branch `parcel`, 2026-12-17)**: the cell zoning is removed: its cells and lots, their stores, paint tools, renderer, bridge functions, save tables and the `ZoningSystem` type are gone, and parcels are the only way land is zoned ([`parcels.md` section 22](parcels.md#22-removing-the-old-zoning-parcel-12)). Saves of format 137 and older are refused (`SAVE_VERSION` 138, no migration). [`zoning.md`](zoning.md) now owns only the zone profiles and the road no-build flag; the old contract is history in [`archive/zoning_cells_2026-12-17.md`](archive/zoning_cells_2026-12-17.md). The subsystem documents' remaining cell wording is `DOC-02`.
+- **`PARCEL-77`**: a building on a joined plot takes a lot of it, the rest stays free ([parcels.md 10](parcels.md#10-joined-plots))
 
 ## Shipped Foundations
 

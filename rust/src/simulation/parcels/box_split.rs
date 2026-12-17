@@ -565,7 +565,8 @@ impl<'a> Split<'a> {
                 {
                     self.stats.tested += 1;
                 }
-                if let Some(why) = self.judge(&kids, &mut boxes) {
+                let judged = self.judge(&kids, &mut boxes);
+                if let Some(why) = judged {
                     if why == Refusal::Behind {
                         // never gives the axis up; the first is kept if its built parcels deal
                         if first_behind.is_none()

@@ -60,7 +60,7 @@ impl RectRule {
             RectRule::Street => Frames::Run,
             RectRule::OneStreet => Frames::OneStreet,
         };
-        fit_at_street(polygon, front, (w, d), frames, scratch).is_some()
+        fit_at_street(polygon, front, (w, d), frames, &mut every, scratch).is_some()
     }
 }
 
@@ -272,17 +272,19 @@ enum Heights {
 }
 
 // The searches of one direction `u` from `anchor` for the frontage run that starts at vertex
-// `s` and has `len` edges: over the run's own extent along `u`, at the given heights.
+// `s` and has `len` edges: over the run's own extent along `u`, at the given heights. Each
+// place found (the leftmost start of a height and its room) is offered to `accept`; a place it
+// refuses passes the search on to the next height (round P77-L1).
 #[allow(clippy::too_many_arguments)]
-fn search_run(
+fn search_run<A: FnMut(&FoundRect, i128) -> bool>(
     polygon: &[Point],
     s: usize,
     len: usize,
     anchor: Point,
     u: Point,
     heights: Heights,
-    w: i64,
-    d: i64,
+    (w, d): (i64, i64),
+    accept: &mut A,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
     let l2 = len2(u);
@@ -295,8 +297,9 @@ fn search_run(
     to_frame(polygon, anchor, u, &mut scratch.frame);
     let q = &scratch.frame;
     let (mut tlo, mut thi) = (i128::MAX, i128::MIN);
-    for j in 0..=len {
-        let t = q[(s + j) % m].0;
+    let (es, elen) = (s, len);
+    for j in 0..=elen {
+        let t = q[(es + j) % m].0;
         tlo = tlo.min(t);
         thi = thi.max(t);
     }
@@ -310,7 +313,8 @@ fn search_run(
     };
     match heights {
         Heights::Line => place(q, wn, dn, 0, tlo, thi, &mut scratch.intervals)
-            .map(|(t0, room)| (found(t0, 0), room)),
+            .map(|(t0, room)| (found(t0, 0), room))
+            .filter(|(rect, room)| accept(rect, *room)),
         Heights::RunVertices { floor } => {
             let hs = &mut scratch.heights;
             hs.clear();
@@ -324,7 +328,10 @@ fn search_run(
             hs.dedup();
             for &h0 in hs.iter() {
                 if let Some((t0, room)) = place(q, wn, dn, h0, tlo, thi, &mut scratch.intervals) {
-                    return Some((found(t0, h0), room));
+                    let rect = found(t0, h0);
+                    if accept(&rect, room) {
+                        return Some((rect, room));
+                    }
                 }
             }
             None
@@ -364,7 +371,7 @@ pub fn rect_fit(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<FoundRect> {
-    fit_at_street(polygon, front, (w, d), Frames::Run, scratch).map(|(found, _)| found)
+    fit_at_street(polygon, front, (w, d), Frames::Run, &mut every, scratch).map(|(found, _)| found)
 }
 
 /// The generated plots' fit (`docs/parcels.md` section 21.3, step 1; round P13u: a plot stands
@@ -389,7 +396,7 @@ pub fn rect_fit_room(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
-    fit_at_street(polygon, front, (w, d), Frames::OneStreet, scratch)
+    fit_at_street(polygon, front, (w, d), Frames::OneStreet, &mut every, scratch)
 }
 
 // Whether some edge of the run of `len` edges from vertex `s` does not run with the run's
@@ -424,7 +431,8 @@ pub fn rect_fit_longest(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<FoundRect> {
-    fit_longest_first(polygon, front, (w, d), Frames::Run, scratch).map(|(found, _)| found)
+    fit_longest_first(polygon, front, (w, d), Frames::Run, &mut every, scratch)
+        .map(|(found, _)| found)
 }
 
 /// [`rect_fit_room`] with its frontage runs tried longest first, as [`rect_fit_longest`] tries
@@ -436,7 +444,31 @@ pub fn rect_fit_room_longest(
     d: i64,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
-    fit_longest_first(polygon, front, (w, d), Frames::OneStreet, scratch)
+    fit_longest_first(polygon, front, (w, d), Frames::OneStreet, &mut every, scratch)
+}
+
+/// [`rect_fit_room_longest`] with a test of the place: every place the searches find, in their
+/// own order (the runs longest first, then each run's frames and heights, as
+/// [`rect_fit_room_longest`] makes them), is offered to `accept` with its room, and the first
+/// it takes is returned; a place it refuses passes the search on as a miss would (the pose's
+/// next place, `docs/parcels.md` section 21.3 step 1, `PARCEL-77`). `None` when it takes none.
+/// With an `accept` that takes every place this is [`rect_fit_room_longest`], bit for bit.
+///
+/// One pass: [`rect_fit_room_longest`]'s searches at most, each place offered once, plus
+/// `accept`'s cost per place found; no allocation once `scratch` has grown.
+pub fn rect_fit_room_longest_where(
+    polygon: &[Point],
+    front: &[bool],
+    (w, d): (i64, i64),
+    mut accept: impl FnMut(&FoundRect, i128) -> bool,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    fit_longest_first(polygon, front, (w, d), Frames::OneStreet, &mut accept, scratch)
+}
+
+// The test of a place that takes every place: the plain fits' first place found.
+fn every(_: &FoundRect, _: i128) -> bool {
+    true
 }
 
 // The frontage runs of `polygon` by `front`, in polygon order, as (first vertex, edges): a run
@@ -457,11 +489,12 @@ fn runs(polygon: &[Point], front: &[bool]) -> impl Iterator<Item = (usize, usize
 }
 
 // The searches at the street of section 6, with the frames `frames` allows.
-fn fit_at_street(
+fn fit_at_street<A: FnMut(&FoundRect, i128) -> bool>(
     polygon: &[Point],
     front: &[bool],
     (w, d): (i64, i64),
     frames: Frames,
+    accept: &mut A,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
     let m = polygon.len();
@@ -469,7 +502,7 @@ fn fit_at_street(
         return None;
     }
     for (s, len) in runs(polygon, front) {
-        if let Some(r) = fit_run(polygon, s, len, (w, d), frames, scratch) {
+        if let Some(r) = fit_run(polygon, s, len, (w, d), frames, accept, scratch) {
             return Some(r);
         }
     }
@@ -479,12 +512,13 @@ fn fit_at_street(
 // [`fit_at_street`] with the runs ranked longest first, ties by the lower `point_key` of the
 // run's first vertex, then by that vertex's index (only for two runs whose keys collide).
 // The `r` runs are ranked by `r` passes over them, each taking the least rank above the last
-// tried: `O(r m)`, no allocation.
-fn fit_longest_first(
+// tried: `O(r m)`, no allocation. A place `accept` refuses passes the search on (round P77-L1).
+fn fit_longest_first<A: FnMut(&FoundRect, i128) -> bool>(
     polygon: &[Point],
     front: &[bool],
     (w, d): (i64, i64),
     frames: Frames,
+    accept: &mut A,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
     let m = polygon.len();
@@ -504,7 +538,7 @@ fn fit_longest_first(
             .filter(|&(k, _)| last.is_none_or(|l| k > l))
             .min_by_key(|&(k, _)| k);
         let (k, len) = next?;
-        if let Some(r) = fit_run(polygon, k.2, len, (w, d), frames, scratch) {
+        if let Some(r) = fit_run(polygon, k.2, len, (w, d), frames, accept, scratch) {
             return Some(r);
         }
         last = Some(k);
@@ -512,13 +546,14 @@ fn fit_longest_first(
 }
 
 // The searches of section 6 on the one frontage run of `len` edges from vertex `s`: its chord,
-// then its edges, with the frames `frames` allows.
-fn fit_run(
+// then its edges, with the frames `frames` allows; the first place `accept` takes.
+fn fit_run<A: FnMut(&FoundRect, i128) -> bool>(
     polygon: &[Point],
     s: usize,
     len: usize,
     (w, d): (i64, i64),
     frames: Frames,
+    accept: &mut A,
     scratch: &mut RectScratch,
 ) -> Option<(FoundRect, i128)> {
     let m = polygon.len();
@@ -530,7 +565,7 @@ fn fit_run(
         frames == Frames::OneStreet && len2(chord) != 0 && run_turns(polygon, s, len, chord);
     if !one_street {
         let on_chord = Heights::RunVertices { floor: i128::MIN };
-        if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, w, d, scratch) {
+        if let Some(r) = search_run(polygon, s, len, a, chord, on_chord, (w, d), accept, scratch) {
             return Some(r);
         }
     }
@@ -553,7 +588,8 @@ fn fit_run(
         } else {
             Heights::Line
         };
-        if let Some(r) = search_run(polygon, s, len, ea, u, heights, w, d, scratch) {
+        let found = search_run(polygon, s, len, ea, u, heights, (w, d), accept, scratch);
+        if let Some(r) = found {
             return Some(r);
         }
     }

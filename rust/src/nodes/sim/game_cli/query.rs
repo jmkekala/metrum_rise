@@ -261,7 +261,8 @@ fn lots(core: &SimCore, bits: bool) -> (Vec<Value>, Value) {
             json!({"block": j.block, "land_use": super::stage::land_use_name(j.land_use),
                 "asset": j.asset, "want_mm": j.want_mm, "key": j.key, "parcels": j.parcels,
                 "fits": j.fits, "sound": j.sound, "picked": j.picked, "order": j.order,
-                "name": j.name, "offered": j.offered, "step": j.step,
+                "name": j.name, "offered": j.offered, "land_m2": j.land_twice_mm2 as f64 / 2.0e6,
+                "lot": j.lot, "step": j.step,
                 "verdict": j.refusal.clone().unwrap_or_else(|| "ok".into()),
                 "fit": fit_numbers(&j.fit)})
         })

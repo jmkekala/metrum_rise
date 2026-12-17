@@ -58,6 +58,8 @@ pub mod open;
 #[cfg(test)]
 pub(crate) mod open_tests;
 #[cfg(test)]
+mod kept_land_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 pub use built::{BuiltParcels, BuiltRecord, NearBuilt};
@@ -128,6 +130,18 @@ pub struct LandCounters {
     pub lots: u64,
     /// Lots the kernel's trial refused: the whole parcel was built instead, a second cut.
     pub lots_refused: u64,
+    /// Of [`Self::lots`], those cut of a joined plot of the box split (`PARCEL-77`). Test
+    /// builds only.
+    #[cfg(test)]
+    pub joined_lots: u64,
+    /// Of those, the lots whose built parcel kept the land the cut left in no parcel
+    /// (`PARCEL-77`, option T): the cut's leaf round the lot. Test builds only.
+    #[cfg(test)]
+    pub kept_lots: u64,
+    /// Of [`Self::lots_refused`], joined plots' lots whose kept land was refused
+    /// (`free::KeptRefusal`): the whole plot was built. Test builds only.
+    #[cfg(test)]
+    pub kept_refused: u64,
 }
 
 /// What one adoption did, with its times in milliseconds.
@@ -417,8 +431,9 @@ pub struct PlotToBuild {
     /// The free parcels it takes, as places among the block's parcels.
     pub parcels: Vec<u32>,
     /// For a lot cut of the free parcel `parcels[0]` at a landing (`docs/parcels.md` section
-    /// 20.28): the rest left free, in the block's frame, which the kernel's trial holds the cut
-    /// to ([`ParcelBook::add_built_lot`]). `None` for a whole parcel or a joined plot.
+    /// 20.28), or of the joined plot of the box split `parcels` (`PARCEL-77`): the rest left
+    /// free, in the block's frame, which the kernel's trial holds the cut to
+    /// ([`ParcelBook::add_built_lot`]). `None` for a whole plot.
     pub rest: Option<Vec<Point>>,
 }
 
@@ -873,14 +888,20 @@ impl ParcelBook {
     }
 
     /// Records the built parcel of a lot `plot` (a [`PlotToBuild`] with its rest, cut of one
-    /// free parcel at a landing, `docs/parcels.md` section 20.28) as [`Self::add_built_site`]
-    /// does, when the kernel's trial stands (rule 6): the lot's block cut once with it built
-    /// keeps every other free parcel and holds the rest in its new free parcels; that cut is
-    /// then the block's, so a lot costs the one cut a landing costs. Returns its id, or `None`
-    /// (nothing written, counted) when the trial refuses, the lot lies in more than its block,
-    /// or the plot's parcel is no longer the one it was cut of: the caller then builds the
-    /// whole parcel as today. `record.polygon` is the plot's polygon in world millimetres.
-    /// Adopt first. `O(k (log B + v n))` to find its blocks, and one cut.
+    /// free parcel or of a joined plot of the box split at a landing, `docs/parcels.md` section
+    /// 20.28, `PARCEL-77`) as [`Self::add_built_site`] does, when the kernel's trial stands
+    /// (rule 6): the lot's block cut once with it built keeps every free parcel outside the
+    /// plot and holds the rest in its new free parcels; that cut is then the block's, so a lot
+    /// costs the one cut a landing costs. On a joined plot whose cut leaves land of the plot in
+    /// no parcel, that land stays with the building (`free::kept_land`, option T): the built
+    /// parcel is the cut's leaf round the lot, the block cut once more with it, and the site in
+    /// `site` stays the lot's. Returns its id, or `None` (nothing written, counted)
+    /// when the trial refuses, the lot lies in more than its block, or the plot is no longer
+    /// the one it was cut of (its parcel's key, or a joined plot's free node of its key over
+    /// its parcels): the caller then builds the whole plot as today. `record.polygon` is the
+    /// plot's polygon in world millimetres. Adopt first. `O(k (log B + v n))` to find its
+    /// blocks, for a joined plot `O(t n)` to find its node among the block's `t` tree nodes,
+    /// and one cut (two with kept land, and `free::kept_land`'s tests).
     pub fn add_built_lot(
         &mut self,
         record: BuiltRecord,
@@ -892,28 +913,52 @@ impl ParcelBook {
         let refuse = self.hooks.refuse_lots;
         let contents = self.contents_mut();
         contents.open_catch_up(&world);
-        let entry = match (&plot.rest, plot.parcels.as_slice()) {
-            (Some(rest), &[parcel]) => {
+        let trial = match (&plot.rest, plot.parcels.as_slice()) {
+            (Some(rest), parcels @ [parcel, more @ ..]) => {
                 let mut keys = Vec::new();
                 free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
-                let held = (contents.free.block(plot.block))
-                    .and_then(|e| e.keys.get(parcel as usize))
-                    .is_some_and(|&key| key == plot.key);
-                (keys == [plot.block] && held)
-                    .then(|| {
-                        let lot = (plot.polygon.as_slice(), parcel as usize, rest.as_slice());
-                        let land = contents.land();
-                        (contents.free).trial_lot(plot.block, land, &contents.built, &world, lot)
-                    })
-                    .flatten()
+                // the plot held: its one free parcel's key, or a joined plot's free node of its
+                // key over its parcels (`PARCEL-77`)
+                let held = contents.free.block(plot.block).is_some_and(|e| match more {
+                    [] => e.keys.get(*parcel as usize) == Some(&plot.key),
+                    _ => e.holds_node(plot.block, plot.key, parcels),
+                });
+                if keys == [plot.block] && held {
+                    let lot = (plot.polygon.as_slice(), parcels, rest.as_slice());
+                    let land = contents.land();
+                    (contents.free).trial_lot(plot.block, land, &contents.built, &world, lot)
+                } else {
+                    Err(None)
+                }
             }
-            _ => None,
+            _ => Err(None),
         };
         #[cfg(test)]
-        let entry = entry.filter(|_| !refuse);
-        let Some(entry) = entry else {
-            self.land.lots_refused += 1;
-            return None;
+        let trial = trial.and_then(|t| if refuse { Err(None) } else { Ok(t) });
+        let free::LotTrial { entry, kept } = match trial {
+            Ok(trial) => trial,
+            Err(_kept) => {
+                self.land.lots_refused += 1;
+                #[cfg(test)]
+                if _kept.is_some() {
+                    self.land.kept_refused += 1;
+                }
+                return None;
+            }
+        };
+        // kept land (`PARCEL-77`, option T): the built parcel is the leaf round the lot; the
+        // building's site stays the lot's
+        #[cfg(test)]
+        let widened = kept.is_some();
+        let record = match kept {
+            Some(leaf) => {
+                let origin = contents.land().block(plot.block).map_or([0, 0], |b| b.origin);
+                BuiltRecord {
+                    polygon: leaf.iter().map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect(),
+                    ..record
+                }
+            }
+            None => record,
         };
         let polygon = polygon_box(&record.polygon);
         let id = contents.built.insert(&world, record);
@@ -941,6 +986,14 @@ impl ParcelBook {
         contents.check_free(&contents.store.road_blocks(), &world);
         self.land.built_added += 1;
         self.land.lots += 1;
+        #[cfg(test)]
+        if plot.parcels.len() > 1 {
+            self.land.joined_lots += 1;
+        }
+        #[cfg(test)]
+        if widened {
+            self.land.kept_lots += 1;
+        }
         self.mark_built(polygon);
         Some(id)
     }
