@@ -49,7 +49,10 @@ pub use layout::{DockFace, IndustryDock, IndustryLayout};
 pub use plot::IndustryPlot;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room_longest};
+use super::super::rect::RectScratch;
+#[cfg(doc)]
+use super::super::rect::rect_fit_room_longest;
+use super::first_taken;
 
 /// The truck's lead (`CLASS_TABLE`'s freight row, `lead`): how far inside a gate its approach
 /// lies, and how far before a bay's entry edge the aisle point the lot proof derives, millimetres.
@@ -164,16 +167,29 @@ pub fn plot_industry_on(
     factory: &IndustryInputs,
     scratch: &mut RectScratch,
 ) -> Result<IndustryOnLand, IndustryRefusal> {
+    plot_industry_on_where(plot, factory, |_| true, scratch)
+}
+
+/// [`plot_industry_on`] with the pose's next place (section 21.3 step 1, round P77-L1): each
+/// place the fit finds, in its order, offered to `accept`; the first it takes, else the first
+/// found (`super::plot_on_where`'s rule). Its cost for each place offered; no allocation once
+/// `scratch` has grown.
+pub fn plot_industry_on_where(
+    plot: &Plot<'_>,
+    factory: &IndustryInputs,
+    accept: impl FnMut(&IndustryOnLand) -> bool,
+    scratch: &mut RectScratch,
+) -> Result<IndustryOnLand, IndustryRefusal> {
     let layout = IndustryLayout::make(factory);
     let need = layout.need();
-    let (mut rect, room) =
-        rect_fit_room_longest(plot.polygon, plot.front, need.width, need.depth, scratch)
-            .ok_or(IndustryRefusal::NoFit)?;
-    rect.along += (room - rect.along) / 2;
-    let saved = SavedSite::of(plot.origin, &rect);
-    let pose = saved.pose(&need);
-    Ok(IndustryOnLand {
-        layout,
-        placed: PlacedSite { rect, saved, pose },
-    })
+    let make = |rect| {
+        let saved = SavedSite::of(plot.origin, &rect);
+        let pose = saved.pose(&need);
+        IndustryOnLand {
+            layout,
+            placed: PlacedSite { rect, saved, pose },
+        }
+    };
+    first_taken(plot, (need.width, need.depth), make, accept, scratch)
+        .ok_or(IndustryRefusal::NoFit)
 }

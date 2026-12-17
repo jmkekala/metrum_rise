@@ -824,3 +824,184 @@ fn a_flip_whose_other_side_misses_the_street_is_refused_by_the_street_end_guard(
         }
     }
 }
+
+// Every pose of the painted town's free land: for every painted block, every zoned free parcel
+// and every distinct need of the registry's assets on its land use (ids sorted), the landing's
+// pose (`landing_pose`: the lot, else the whole parcel) folded into one hash of its exact bits
+// (on a lot, centre, facing, edge, side; or the refusal), with the count of pairs, of poses
+// that stand and of guard refusals.
+fn painted_town_poses(core: &SimCore) -> (u64, u32, u32, u32) {
+    use crate::simulation::parcels::hash::mix;
+    use crate::simulation::parcels::lot::LotScratch;
+    use crate::simulation::parcels::rect::RectScratch;
+    use crate::simulation::parcels::types::Block;
+    let (book, registry) = (&core.parcels, &core.allocator.registry);
+    let mut ids: Vec<&str> = registry.qualified_ids().collect();
+    ids.sort_unstable();
+    let (mut lot, mut scratch) = (LotScratch::default(), RectScratch::default());
+    let (mut hash, mut pairs, mut stands, mut guard) = (0u64, 0, 0, 0);
+    for (key, entry) in book.painted_blocks() {
+        let Some(block) = book.block(key) else {
+            continue;
+        };
+        let Ok(whole) = Block::new(&block.input) else {
+            continue;
+        };
+        for i in 0..entry.cut.free as usize {
+            let Some(land_use) = entry.cut.land_use[i] else {
+                continue;
+            };
+            let Some(plot) = book.free_parcel_to_build(entry.keys[i]) else {
+                continue;
+            };
+            let given = entry.cut.given_block(i).unwrap_or(&whole);
+            let mut needs: Vec<super::ParcelNeed<'_>> = Vec::new();
+            for id in &ids {
+                let need = registry.get(id).and_then(|e| parcel_need(e, land_use));
+                if let Some(need) = need
+                    && !needs.iter().any(|n| n.key() == need.key())
+                {
+                    needs.push(need);
+                }
+            }
+            for need in &needs {
+                let land = (plot.key, plot.generation);
+                let (on_lot, pose) = super::growth::landing_pose(
+                    need,
+                    &super::plot_of(&plot),
+                    land,
+                    block,
+                    given,
+                    plot.land_use,
+                    &core.region_graph,
+                    &mut lot,
+                    &mut scratch,
+                );
+                let read = match pose {
+                    Ok(p) => {
+                        stands += 1;
+                        let bits = [p.center.x, p.center.y, p.facing.x, p.facing.y];
+                        let side = p.side as u8 as u64;
+                        bits.map(|b| u64::from(b.to_bits()))
+                            .into_iter()
+                            .fold(p.edge_idx as u64 ^ (side << 40), |h, b| mix(h ^ b))
+                    }
+                    Err(e) => {
+                        guard += u32::from(e == ParcelSlotRejection::DrivewayOffStreet);
+                        crate::simulation::parcels::hash::fnv1a(format!("{e:?}").as_bytes())
+                    }
+                };
+                hash = mix(hash ^ mix(read ^ u64::from(on_lot)));
+                pairs += 1;
+            }
+        }
+    }
+    (hash, pairs, stands, guard)
+}
+
+/// `PARCEL-77` layer L1 (the pose's next place, `docs/parcels.md` section 21.3 step 1): the
+/// pose takes the fit's next place only where the street-end guard refuses the first, so no
+/// pose that stands moves. Every (free parcel, need) pair of the painted town against the hash
+/// recorded before the change (round P77-L1), and the guard refuses none of them.
+#[test]
+fn no_standing_pose_moves_on_the_painted_town() {
+    let mut core = super::tests::painted_town();
+    core.adopt_book_and_seal_take();
+    let (hash, pairs, stands, guard) = painted_town_poses(&core);
+    eprintln!("P77-L1 town poses: hash={hash:#018x} pairs={pairs} stands={stands} guard={guard}");
+    assert_eq!((hash, pairs, stands, guard), (0xd559_1775_f1e6_994c, 292, 227, 0));
+}
+
+// The case of `PARCEL-77` (the user's save of 2026-12-17 21:28, block 7130870248789982073, all
+// buildings of it bulldozed), restated by coordinates: the joined plots C+D and B+C+D of the
+// food factory's order, block-local millimetres (origin (-256000, -256000)), each wrapping a
+// reflex street corner. C+D's frontage is its edges 0 to 13, B+C+D's its edges 1 to 31.
+const C_D: [[i64; 2]; 27] = [
+    [284511, 390539], [333763, 376037], [334203, 375887], [334629, 375700], [335037, 375478],
+    [335426, 375223], [335791, 374935], [336131, 374618], [336442, 374273], [336724, 373903],
+    [336973, 373511], [337188, 373099], [337368, 372670], [337511, 372228], [354541, 310695],
+    [354045, 312489], [392596, 323158], [393092, 321365], [412849, 326832], [394930, 391293],
+    [390609, 401501], [384560, 410946], [377048, 419185], [368205, 426076], [358521, 431285],
+    [350851, 434074], [304288, 447740],
+];
+const B_C_D: [[i64; 2]; 55] = [
+    [168583, 381878], [223274, 356077], [243009, 397907], [243236, 398337], [243501, 398746],
+    [243800, 399130], [244132, 399486], [244494, 399811], [244883, 400103], [245297, 400359],
+    [245732, 400578], [246184, 400758], [246651, 400896], [247128, 400993], [247611, 401048],
+    [248098, 401059], [248584, 401027], [249065, 400953], [249537, 400836], [333763, 376037],
+    [334203, 375887], [334629, 375700], [335037, 375478], [335426, 375223], [335791, 374935],
+    [336131, 374618], [336442, 374273], [336724, 373903], [336973, 373511], [337188, 373099],
+    [337368, 372670], [337511, 372228], [354541, 310695], [354045, 312489], [392596, 323158],
+    [393092, 321365], [412849, 326832], [394930, 391293], [390609, 401501], [384560, 410946],
+    [377048, 419185], [368205, 426076], [358521, 431285], [350851, 434074], [263621, 459676],
+    [252559, 461396], [246245, 461533], [235072, 460280], [229039, 458778], [218527, 454616],
+    [213064, 451560], [204077, 444830], [199555, 440393], [192727, 431644], [188292, 423720],
+];
+const CASE_ORIGIN: [i64; 2] = [-256_000, -256_000];
+
+/// `PARCEL-77` layer L1 (the pose's next place, `docs/parcels.md` section 21.3 step 1): on a
+/// plot round a reflex street corner the fit's first place stands the factory with its drive's
+/// street end off the street, and the guard refuses it; the pose then takes the fit's next place
+/// that the guard passes, in the fit's own order, instead of refusing the plot. The case's C+D
+/// and B+C+D, by coordinates, with the frozen pack's food factory; the second run of the fit on
+/// the same buffers allocates nothing.
+#[test]
+fn a_pose_takes_the_next_place_when_the_guard_refuses() {
+    use super::tests::FOOD;
+    use crate::simulation::parcels::place::Plot;
+    use crate::simulation::parcels::plot::{AssetPlots, STREET_END_REACH_MM, street_end_gap};
+    use crate::simulation::parcels::rect::RectScratch;
+    use crate::simulation::parcels::types::BlockInput;
+    let core = super::tests::painted_town();
+    let entry = core.allocator.registry.get(FOOD).unwrap();
+    let Some(Ok(plots)) = entry.plots.as_ref().map(|p| p.as_deref()) else {
+        panic!("{FOOD}: plots");
+    };
+    assert!(matches!(plots, AssetPlots::Industry(_)));
+    let streets = BlockInput::default();
+    for (name, polygon, front_edges, centre) in [
+        ("C+D", &C_D[..], 0..14, (110.869, 108.843)),
+        ("B+C+D", &B_C_D[..], 1..32, (51.941, 155.082)),
+    ] {
+        let front: Vec<bool> = (0..polygon.len()).map(|i| front_edges.contains(&i)).collect();
+        let plot = Plot {
+            origin: CASE_ORIGIN,
+            polygon,
+            front: &front,
+        };
+        let mut scratch = RectScratch::default();
+        // the fit's first place: the guard refuses it (today's `DrivewayOffStreet`)
+        let first = plots.plot_on(&plot, &streets, 0, 0, &mut scratch).expect("R fits");
+        let gap = |on: &crate::simulation::parcels::plot::PlotOn| {
+            let need = plots.layout_need(on.choice).unwrap();
+            street_end_gap(&plot, &on.placed.rect, &need, plots.site(on.choice).unwrap())
+        };
+        assert!(gap(&first) > STREET_END_REACH_MM, "{name}: the first place is refused");
+        // the pose's next place: a later place of the fit that the guard passes
+        let (on, _) = super::generated_on(plots, &plot, &streets, (0, 0), &mut scratch)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+            .expect("a place");
+        assert!(gap(&on) <= STREET_END_REACH_MM, "{name}: the next place passes");
+        assert_ne!(on.placed.rect, first.placed.rect, "{name}: another place");
+        let engine = on.placed.pose.to_engine();
+        eprintln!(
+            "P77-L1 {name}: first gap {} mm, next gap {} mm, centre ({:.3}, {:.3})",
+            gap(&first),
+            gap(&on),
+            engine.center_x,
+            engine.center_y
+        );
+        assert!(
+            (engine.center_x - centre.0).abs() < 0.05 && (engine.center_y - centre.1).abs() < 0.05,
+            "{name}: the next place's centre"
+        );
+        // one pass, no allocation: the buffers grown by the first run are kept by the second
+        let mut marks = Vec::new();
+        scratch.buffer_marks(&mut marks);
+        let again = super::generated_on(plots, &plot, &streets, (0, 0), &mut scratch);
+        let mut after = Vec::new();
+        scratch.buffer_marks(&mut after);
+        assert_eq!(marks, after, "{name}: no allocation");
+        assert_eq!(again.unwrap().unwrap().0.placed, on.placed);
+    }
+}

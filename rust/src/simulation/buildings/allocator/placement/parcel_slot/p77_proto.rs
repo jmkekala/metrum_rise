@@ -263,6 +263,14 @@ impl BuildingAllocator {
         let mut listed = Vec::new();
         let (mut lot, mut scratch) = (LotScratch::default(), RectScratch::default());
         let blocks: Vec<u64> = book.painted_blocks().map(|(k, _)| k).collect();
+        // round P77-L1's proof: hashes of every read with the switches off, in sweep order,
+        // all of them and the single parcels' alone
+        let (mut today, mut singles) = (0u64, 0u64);
+        let fold = |h: &mut u64, r: String| {
+            *h = crate::simulation::parcels::hash::mix(
+                *h ^ crate::simulation::parcels::hash::fnv1a(r.as_bytes()),
+            )
+        };
         for key in blocks {
             let (Some(entry), Some(block)) = (book.free_block(key), book.block(key)) else {
                 continue;
@@ -304,6 +312,8 @@ impl BuildingAllocator {
                             single_read(v, need, &plot, block, given, graph, &mut lot, &mut scratch)
                         };
                         let a = read(0);
+                        fold(&mut today, format!("{a:?}"));
+                        fold(&mut singles, format!("{a:?}"));
                         let stood = |r: &Read| r.1.is_ok() || r.1.as_ref().is_err_and(|e| e != "NoFit");
                         fits |= stood(&a);
                         n.pairs += 1;
@@ -346,6 +356,7 @@ impl BuildingAllocator {
                     }
                     let to = (key, land_use, block);
                     let a = walk_read(0, book, to, need, graph, &mut scratch);
+                    fold(&mut today, format!("{a:?}"));
                     n.walks += 1;
                     n.walk_today += u64::from(a.is_some());
                     n.twice_today += a.as_ref().map_or(0, |a| a.1);
@@ -395,6 +406,7 @@ impl BuildingAllocator {
                 )
             })
             .collect();
+        out.push(format!("today's reads hash={today:#018x} single parcels' hash={singles:#018x}"));
         out.extend(listed);
         out
     }

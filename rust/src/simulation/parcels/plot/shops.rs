@@ -44,7 +44,10 @@ pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_fron
 pub use site::ShopSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
-use super::super::rect::{RectScratch, rect_fit_room_longest};
+use super::super::rect::RectScratch;
+#[cfg(doc)]
+use super::super::rect::rect_fit_room_longest;
+use super::first_taken;
 
 /// The most rows of places a column takes: a court of five rows (17,500 deep) is about the front
 /// gap the dock lane needs anyway ([`DOCK_REACH_MM`]), so a court never makes a docked shop
@@ -140,16 +143,28 @@ pub fn plot_shop_on(
     shop: &ShopInputs,
     scratch: &mut RectScratch,
 ) -> Result<ShopOnLand, ShopRefusal> {
+    plot_shop_on_where(plot, shop, |_| true, scratch)
+}
+
+/// [`plot_shop_on`] with the pose's next place (section 21.3 step 1, round P77-L1): each place
+/// the fit finds, in its order, offered to `accept`; the first it takes, else the first found
+/// (`super::plot_on_where`'s rule). Its cost for each place offered; no allocation once
+/// `scratch` has grown.
+pub fn plot_shop_on_where(
+    plot: &Plot<'_>,
+    shop: &ShopInputs,
+    accept: impl FnMut(&ShopOnLand) -> bool,
+    scratch: &mut RectScratch,
+) -> Result<ShopOnLand, ShopRefusal> {
     let layout = ShopLayout::make(shop);
     let need = layout.need();
-    let (mut rect, room) =
-        rect_fit_room_longest(plot.polygon, plot.front, need.width, need.depth, scratch)
-            .ok_or(ShopRefusal::NoFit)?;
-    rect.along += (room - rect.along) / 2;
-    let saved = SavedSite::of(plot.origin, &rect);
-    let pose = saved.pose(&need);
-    Ok(ShopOnLand {
-        layout,
-        placed: PlacedSite { rect, saved, pose },
-    })
+    let make = |rect| {
+        let saved = SavedSite::of(plot.origin, &rect);
+        let pose = saved.pose(&need);
+        ShopOnLand {
+            layout,
+            placed: PlacedSite { rect, saved, pose },
+        }
+    };
+    first_taken(plot, (need.width, need.depth), make, accept, scratch).ok_or(ShopRefusal::NoFit)
 }

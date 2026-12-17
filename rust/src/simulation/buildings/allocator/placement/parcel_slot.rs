@@ -44,7 +44,7 @@ use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::{
-    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotsKey, Recipe, Walk,
+    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotOn, PlotsKey, Recipe, Walk,
 };
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
@@ -701,12 +701,13 @@ fn plot_of(plot: &PlotToBuild) -> Plot<'_> {
 // The pose of `need` on `plot` of `block` and its street attachment, with the first refusal of
 // these steps: the need fits at the frontage (`NoFit`), a ground road near its front
 // (`NoStreet`), whose side takes buildings (`NoSidewalk`). An authored need stands where
-// `place_site` puts it; a generated plot by `AssetPlots::plot_on` (its recipe rectangle centred
-// in its room; a house's drive side by step 2 from the plot's free key and generation `land`).
-// One `rect_fit` (or `rect_fit_room`) and the attachment, and for a generated plot the street-end
-// guard on its first rung and, for a house with a front door or a row house, on the other side's
-// (`O(v n)` each for the site's setback vertices and the plot's edges); no allocation beyond
-// `scratch`'s.
+// `place_site` puts it; a generated plot by `AssetPlots::plot_on_where` (its recipe rectangle
+// centred in its room; a house's drive side by step 2 from the plot's free key and generation
+// `land`) at the first place of the fit the street-end guard passes (`DrivewayOffStreet` when it
+// passes none, round P77-L1). One `rect_fit` (or `rect_fit_room`) and the attachment, and for a
+// generated plot the street-end guard on its first rung at each place offered (after a refusal
+// only) and, for a house with a front door or a row house, on the other side's (`O(v n)` each for
+// the site's setback vertices and the plot's edges); no allocation beyond `scratch`'s.
 pub(super) fn parcel_pose(
     need: &ParcelNeed<'_>,
     plot: &Plot<'_>,
@@ -719,42 +720,9 @@ pub(super) fn parcel_pose(
     let (placed, choice, (line, top, room)) = match need {
         ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
-            // prototype (round P77-D, test builds only): the fit's next place when the guard
-            // refuses one, until the fit has none left
-            #[cfg(test)]
-            let on = {
-                use crate::simulation::parcels::{lot::P77_NEXT, rect::P77_SKIP};
-                let mut on = plots.plot_on(plot, &block.input, key, generation, scratch);
-                let mut k = 0;
-                while P77_NEXT.with(|c| c.get())
-                    && k < 64
-                    && on.as_ref().is_some_and(|on| street_end_off(plots, plot, &on.placed.rect, on.choice))
-                {
-                    k += 1;
-                    P77_SKIP.with(|c| c.set(k));
-                    on = plots.plot_on(plot, &block.input, key, generation, scratch);
-                    P77_SKIP.with(|c| c.set(0));
-                    if on.is_none() {
-                        return Err(ParcelSlotRejection::DrivewayOffStreet);
-                    }
-                }
-                on
-            };
-            #[cfg(not(test))]
-            let on = plots.plot_on(plot, &block.input, key, generation, scratch);
-            match on {
-                Some(on) => {
-                    // the guard (round P13u): every setback surface's street end at its street
-                    // edge, so its paving runs on to the road and the border opens across it;
-                    // the first rung's surfaces, whose street ends the ladder's other rungs keep
-                    // or drop
-                    if street_end_off(plots, plot, &on.placed.rect, on.choice) {
-                        return Err(ParcelSlotRejection::DrivewayOffStreet);
-                    }
-                    // the same guard on the other drive side's first rung, the rung `climb`'s
-                    // step 2 starts from (`PARCEL-47`)
-                    other_off = (plots.other_side(on.choice))
-                        .is_some_and(|other| street_end_off(plots, plot, &on.placed.rect, other));
+            match generated_on(plots, plot, &block.input, (key, generation), scratch)? {
+                Some((on, other)) => {
+                    other_off = other;
                     (Some(on.placed), Some(on.choice), (on.line, on.top, on.room))
                 }
                 None => (None, None, (0, 0, 0)),
@@ -781,6 +749,42 @@ pub(super) fn parcel_pose(
         room,
         other_off,
     })
+}
+
+// A generated plot's first rung on `plot` (`docs/parcels.md` section 21.3 step 1) and whether
+// the guard refuses its other drive side's first rung: `AssetPlots::plot_on_where` at the first
+// place of the fit the street-end guard passes (round P77-L1); `DrivewayOffStreet` when it passes
+// none, `None` when `R` fits nowhere. The fit's searches at most once, `plot_on`'s making and one
+// guard (`O(v n)`) per place offered, a second place only after a refusal, and one more guard for
+// the other side; no allocation beyond `scratch`'s.
+fn generated_on(
+    plots: &AssetPlots,
+    plot: &Plot<'_>,
+    streets: &crate::simulation::parcels::types::BlockInput,
+    (key, generation): (u64, u32),
+    scratch: &mut RectScratch,
+) -> Result<Option<(PlotOn, bool)>, ParcelSlotRejection> {
+    // the guard (round P13u): every setback surface's street end at its street edge, so its
+    // paving runs on to the road and the border opens across it; the first rung's surfaces,
+    // whose street ends the ladder's other rungs keep or drop. A place it refuses passes the fit
+    // on to its next place; `off` is its verdict on the last place offered, which is the place
+    // returned: the one it took, else (none taken) the first, refused as every one was
+    let mut off = false;
+    let guard = |placed: &PlacedSite, choice| {
+        off = street_end_off(plots, plot, &placed.rect, choice);
+        !off
+    };
+    let Some(on) = plots.plot_on_where(plot, streets, key, generation, guard, scratch) else {
+        return Ok(None);
+    };
+    if off {
+        return Err(ParcelSlotRejection::DrivewayOffStreet);
+    }
+    // the same guard on the other drive side's first rung, the rung `climb`'s step 2 starts
+    // from (`PARCEL-47`)
+    let other_off = (plots.other_side(on.choice))
+        .is_some_and(|other| street_end_off(plots, plot, &on.placed.rect, other));
+    Ok(Some((on, other_off)))
 }
 
 // Whether a setback surface of `choice`'s layout ends further than `STREET_END_REACH_MM` from
