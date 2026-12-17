@@ -77,7 +77,7 @@ impl RoadAttempt<'_> {
 /// Why one stroke was refused.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RoadRejection {
-    /// Stable reason key, such as `bridge_clearance` or `parcel_overlap`.
+    /// Stable reason key, such as `bridge_clearance` or `field_overlap`.
     pub(crate) reason: String,
     /// The reason in words, with the numbers the check used.
     pub(crate) detail: String,
@@ -383,7 +383,6 @@ fn validation_detail(
                 .to_owned(),
             None,
         ),
-        "parcel_overlap" => ("the road corridor overlaps zoned parcels".to_owned(), None),
         "validation_unavailable" => (
             "the road check had no result for this stroke yet".to_owned(),
             None,
@@ -632,8 +631,8 @@ mod tests {
         let (detail, _) = validation_detail("stale_surface_generation", &validation(), &[]);
         assert_eq!(detail, "the stale_surface_generation check failed");
         let plain = RoadRejection::new(
-            "zoning_cell_overlap",
-            "the corridor overlaps painted zoning cells",
+            "field_overlap",
+            "the corridor overlaps a farm field",
         );
         let attempt = RoadAttempt {
             points: &[],
@@ -649,8 +648,8 @@ mod tests {
         let (why, _) = plain.lines(1, RejectedBy::Tool, attempt, 0);
         assert_eq!(
             why,
-            "road rejected by tool: zoning_cell_overlap: the corridor overlaps painted zoning \
-             cells. Stroke has no points. Attempt 1."
+            "road rejected by tool: field_overlap: the corridor overlaps a farm field. Stroke has \
+             no points. Attempt 1."
         );
     }
 
@@ -675,7 +674,7 @@ mod tests {
             attributes: RoadAttributes::DEFAULT,
             pockets: recorded,
         };
-        let (_, replay) = RoadRejection::new("parcel_overlap", "overlap").lines(
+        let (_, replay) = RoadRejection::new("field_overlap", "overlap").lines(
             3,
             RejectedBy::Tool,
             attempt,

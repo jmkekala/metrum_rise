@@ -338,7 +338,6 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "plotted_building_overlap" => "Road overlaps a placed building's lot".into(),
         "surface_geometry_invalid" => "Road surface compilation failed".into(),
         "terrain_clip_missing_outer_boundary_owner" => "Road terrain boundary could not be built".into(),
-        "parcel_overlap" => "Road overlaps existing zoning parcels".into(),
         "road_grade_change" => "Road bends too sharply up or down".into(),
         "road_too_steep" => match facts.geometry_measured {
             None => "Road too steep".into(),

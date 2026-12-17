@@ -681,7 +681,7 @@ fn arterial_lanes() -> i32 {
 // 40 m turn pocket of those roles on every arterial road's end at a junction (a left pocket on
 // these undivided roads moves the oncoming side out by a lane): the border trunks' approaches,
 // and the cross streets' 50 m blocks, which are too short for one (`pocket_road_too_short`).
-// Zoned parcels refuse the widening (`parcel_overlap`), so a built city takes none; and the 1+1
+// The 1+1
 // row streets get none: their pockets would cost the back-to-back lots behind them (with them the
 // wider grid housed 9,302 residents for 10,000). The requests are listed before the first edit, by edge id and then its
 // end node first, its start second: a pocket at the end keeps the road's id on the part that
