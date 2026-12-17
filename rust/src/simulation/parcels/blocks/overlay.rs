@@ -22,11 +22,11 @@ pub(super) const OVERLAY_EXTENT_MM: i64 = 1 << 29;
 
 /// One connected part of an overlay's result.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::simulation::parcels) struct Shape {
+pub(crate) struct Shape {
     /// The outer boundary, counter-clockwise (positive area), starting at its smallest vertex.
-    pub(in crate::simulation::parcels) outer: Vec<Point>,
+    pub(crate) outer: Vec<Point>,
     /// The holes, clockwise, each starting at its smallest vertex, in ascending order.
-    pub(in crate::simulation::parcels) holes: Vec<Vec<Point>>,
+    pub(crate) holes: Vec<Vec<Point>>,
 }
 
 // Collinear vertices are kept on the way in and out: a vertex where a street edge ends and a
@@ -68,7 +68,7 @@ pub(in crate::simulation::parcels) fn difference(
 }
 
 /// [`difference`] of borrowed contours: the same overlay, with no copy of them.
-pub(in crate::simulation::parcels) fn difference_of(
+pub(crate) fn difference_of(
     origin: Point,
     subject: &[&[Point]],
     clip: &[&[Point]],
