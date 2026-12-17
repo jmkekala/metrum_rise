@@ -10,7 +10,7 @@
 
 use super::growth::landing_plot;
 use super::growth_tests::{execute, scan};
-use super::tests::{MACHINERY, install_stock};
+use super::tests::{FOOD, MACHINERY, install_stock};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -20,7 +20,7 @@ use crate::simulation::parcels::book::tests::{check, zone};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::lot::{LotScratch, rest_in_parcels};
+use crate::simulation::parcels::lot::{LotScratch, holds_within_reach, rest_in_parcels};
 use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::Point;
 
@@ -295,4 +295,45 @@ fn the_same_hour_on_1_and_8_workers() {
     eprintln!("joined lots {}, lots {}, spawns {}", one.5, one.4, one.0.len());
     assert!(one.5 > 0, "a joined plot's lot among the landings: {:?}", one.0);
     assert!(hour(8) == one, "the same hour on eight workers");
+}
+
+/// `PARCEL-77` L3 in the game's flow: on the town's north side zoned industrial low from x =
+/// 200 to 450 m, a food factory's lot of a joined plot crosses a cut of the plot, so the block
+/// cut with it leaves land in no parcel; that land stays with the building (one lot, counted as
+/// kept, no trial refused): its built parcel holds the lot and is larger, the building's land
+/// (its border and paved yard) is the book's record, the site the lot's, and the book equals
+/// the book from nothing; released, the free cut is back.
+#[test]
+fn a_joined_plots_kept_land_is_the_buildings_land() {
+    let mut core = town_of(200.0, 450.0);
+    let before = free(&core);
+    let (key, plot) = (core.parcels.painted_blocks())
+        .flat_map(|(_, e)| e.keys[..e.free_parcels().len()].to_vec())
+        .find_map(|key| {
+            let plot = plot_of(&core, key, FOOD)?;
+            (plot.rest.is_some() && plot.parcels.len() > 1).then_some((key, plot))
+        })
+        .expect("a joined plot's lot of a food factory");
+    let land = core.parcels.land_counters();
+    let action = DemandSpawnAction {
+        parcel_id: LandId::free(key),
+        asset_id: FOOD.to_owned(),
+    };
+    let index = execute(&mut core, &action).expect("a food factory on the lot");
+    let now = core.parcels.land_counters();
+    assert_eq!(
+        (now.lots - land.lots, now.lots_refused - land.lots_refused),
+        (1, 0)
+    );
+    assert_eq!((now.kept_lots - land.kept_lots, now.kept_refused - land.kept_refused), (1, 0));
+    let id = built_id(&core, index);
+    let polygon = core.parcels.built().get(id).unwrap().polygon.clone();
+    let lot = world(&plot, &plot.polygon);
+    assert!(twice_area(&polygon) > twice_area(&lot), "the lot and the land kept with it");
+    assert!(holds_within_reach(&polygon, &lot), "the built parcel holds the lot");
+    assert_eq!(core.allocator.built_land_drift(&core.parcels), None, "the building's land");
+    check(&mut core, "the kept land");
+    core.bulldoze_building(index);
+    check(&mut core, "released");
+    assert!(free(&core) == before, "the free cut back");
 }

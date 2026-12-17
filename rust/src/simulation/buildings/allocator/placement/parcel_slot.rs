@@ -329,9 +329,11 @@ impl BuildingAllocator {
 
     /// Places a slot resolved on the lot `plot` (`docs/parcels.md` section 20.28) as
     /// [`Self::place_on_parcel`] does, its built parcel the lot, when the book's trial of the
-    /// lot stands (`ParcelBook::add_built_lot`, rule 6). `None` when it refuses: nothing is
-    /// written, and the caller resolves the whole parcel again. The book's trial (one cut) and
-    /// today's placement.
+    /// lot stands (`ParcelBook::add_built_lot`, rule 6). On a joined plot's kept land
+    /// (`PARCEL-77`, option T) the built parcel is the book's leaf round the lot: the building's
+    /// land (its border and paved yard) is the book's record, its pose the lot's. `None` when it
+    /// refuses: nothing is written, and the caller resolves the whole plot again. The book's
+    /// trial (one cut, two with kept land) and today's placement.
     pub(crate) fn place_on_lot(
         &mut self,
         book: &mut ParcelBook,
