@@ -27695,7 +27695,7 @@ the P-cores, the control the landing before it, timed in the same boot.
 | K22 commit, 30k | 7.86 ms | 8.00 ms | one pass each; the three sessions read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
 | Load, 30k | 3.832 s | 3.815 s | reported |
 
-## 23. As built: `PARCEL-80` (2026-12-19, rounds P80-D, P80-L1 to L5)
+**As built: `PARCEL-80` (2026-12-19, rounds P80-D, P80-L1 to L5).**
 
 Land round an outside street corner is cut at the corner for every land use (rules in
 [section 3.9](#39-street-sides-dead-ends-and-keys), 7.3 step 6, 8.3, 10.2 and 20.28). Every
