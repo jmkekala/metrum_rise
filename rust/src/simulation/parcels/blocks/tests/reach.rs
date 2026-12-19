@@ -714,6 +714,7 @@ fn closed_at_origin(block: &Block) -> RoadBlock {
 /// The input a normalised block was made from, in its normal form.
 fn input_of(block: &Block) -> BlockInput {
     BlockInput {
+        corners: Vec::new(),
         key: block.key(),
         outline: block.outline().to_vec(),
         edge_kind: block.edge_kinds().to_vec(),

@@ -1003,11 +1003,13 @@ fn make_roots(
         }
         let least_key = sides.iter().map(|s| s.start_key).min().unwrap_or(u64::MAX);
         let smallest = rings[0].points.iter().copied().min().unwrap_or([0, 0]);
+        // the block's marks go with it; a root keeps those whose two vertices it holds
         let land = Land {
             land: BlockLand::Closed,
             key: 0,
             rings,
             sides,
+            corners: (input.corners.iter()).map(|c| c.map(world)).collect(),
         };
         lands.push((least_key, smallest, land));
     }
@@ -1312,6 +1314,9 @@ const SEAM_WIDTH_MM: i64 = 2 * TAKE_OUT_SEAM_MM;
 // does not finish: it fails as before. The first part keeps the root's key; part `j` after it takes
 // `root_key(key, j)`. `O(m^2)` for the needles, `O(m log m)` for the overlay and `O(q m)` for the
 // labels of its `q` vertices, then `mended` per part.
+// The draft goes back whole by value where it cannot be parted, as the caller keeps it (round
+// P80-L1's marks made `Draft` larger than the lint's bound; the path is a failing root's).
+#[allow(clippy::result_large_err)]
 fn parted(draft: Draft, input: &BlockInput, origin: Point) -> Result<Vec<Draft>, Draft> {
     let mut whole = Draft {
         land: draft.land,
@@ -1320,6 +1325,7 @@ fn parted(draft: Draft, input: &BlockInput, origin: Point) -> Result<Vec<Draft>,
         kinds: draft.kinds.clone(),
         edge_side: draft.edge_side.clone(),
         sides: draft.sides.clone(),
+        corners: draft.corners.clone(),
     };
     needles(&mut whole, i128::from(SEAM_WIDTH_MM) * i128::from(SEAM_WIDTH_MM));
     if whole.outline.len() < 3 || twice_area(&whole.outline) <= 0 {
@@ -1357,6 +1363,7 @@ fn parted(draft: Draft, input: &BlockInput, origin: Point) -> Result<Vec<Draft>,
             kinds,
             edge_side,
             sides: whole.sides.clone(),
+            corners: whole.corners.clone(),
         };
         if !mended(&mut part, input, origin) {
             continue;

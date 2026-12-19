@@ -80,6 +80,7 @@ fn test_inputs(for_strips: bool) -> Vec<(String, BlockInput)> {
             let key = u64::from_str_radix(tokens.next().expect("a key"), 16).expect("a key");
             let count: usize = tokens.next().expect("a count").parse().expect("a count");
             let mut input = BlockInput {
+                corners: Vec::new(),
                 key,
                 ..BlockInput::default()
             };

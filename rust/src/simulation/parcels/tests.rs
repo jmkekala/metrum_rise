@@ -458,6 +458,7 @@ fn the_tests_hold_their_number_sizes_at_the_full_block_extent() {
     );
     assert!(orient(u, w, q) >= 0 && (q[0] - u[0] - 666_667).abs() <= 1);
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 3,
         outline: land.clone(),
         edge_kind: vec![EdgeKind::Street; 4],
@@ -570,6 +571,7 @@ fn an_edge_that_leaves_the_land_between_two_vertices_is_seen_only_by_the_cut() {
 // A 100 x 60 m block with a street along its bottom edge (side 0) and land edges elsewhere.
 fn street_block() -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 1,
         outline: vec![[0, 0], [100_000, 0], [100_000, 60_000], [0, 60_000]],
         edge_kind: vec![
@@ -652,6 +654,7 @@ fn overlapping_parcels_are_caught_by_both_checks() {
 fn the_pinwheel_overlap_is_caught_by_both_checks() {
     // land wide enough to hold the pair, a street along its bottom
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 1,
         outline: vec![
             [-30_000, -30_000],

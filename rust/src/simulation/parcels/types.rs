@@ -97,6 +97,12 @@ pub struct BlockInput {
     pub sides: Vec<StreetSide>,
     /// Built parcels on this block's land.
     pub built: Vec<BuiltParcel>,
+    /// The outer street corners the block maker marked (`docs/parcels.md` section 3.9, round
+    /// P80): each the first and the last vertex of a corner's rounding, in the direction in
+    /// which `outline` is written, the rounding running from the first to the last. A mark is
+    /// derived with the block and never saved. A mark whose two points are not both vertices
+    /// of the outline names nothing here and is dropped by [`Block::new`].
+    pub corners: Vec<[Point; 2]>,
 }
 
 /// Why [`Block::new`] refused an input. A refused block gets no parcels.
@@ -164,6 +170,7 @@ pub struct Block {
     pub(super) edge_side: Vec<u32>,
     pub(super) sides: Vec<BlockSide>,
     pub(super) built: Vec<BuiltParcel>,
+    pub(super) corners: Vec<[u32; 2]>,
 }
 
 impl Block {
@@ -176,12 +183,15 @@ impl Block {
     /// 3. the outline is turned to start at its smallest vertex;
     /// 4. each side's run is found (a side on every edge is closed and starts at vertex 0), and
     ///    the sides are ordered by their start vertex;
-    /// 5. a clockwise built parcel is reversed; nothing else about a built parcel changes.
+    /// 5. a clockwise built parcel is reversed; nothing else about a built parcel changes;
+    /// 6. each corner mark becomes the indices of its two vertices in the normalised outline
+    ///    (their order swapped when the outline was reversed); a mark that names no two
+    ///    distinct vertices is dropped, and the marks are ordered by their first vertex.
     ///
     /// The outline is not tested for being simple here: a block maker owes that, and the split's
     /// own tests refuse what a bad outline produces.
     ///
-    /// `O(n + s log s)` for `n` vertices and `s` sides.
+    /// `O(n + s log s + n k)` for `n` vertices, `s` sides and `k` corner marks.
     pub fn new(input: &BlockInput) -> Result<Block, BlockError> {
         let n = input.outline.len();
         if n < 3 {
@@ -312,6 +322,9 @@ impl Block {
             })
             .collect();
 
+        // Step 6.
+        let corners = normal_corners(&input.corners, &outline, clockwise);
+
         Ok(Block {
             key: input.key,
             outline,
@@ -319,6 +332,7 @@ impl Block {
             edge_side,
             sides,
             built,
+            corners,
         })
     }
 
@@ -357,6 +371,46 @@ impl Block {
     pub fn edge(&self, e: usize) -> (Point, Point) {
         (self.outline[e], self.outline[(e + 1) % self.outline.len()])
     }
+
+    /// The outer street corners the block maker marked (`docs/parcels.md` section 3.9, round
+    /// P80): per mark the vertex its rounding starts at and the one it ends at, counter-clockwise
+    /// round the outline, ordered by the first. Whether a mark is live is the kernel's to decide.
+    pub fn corners(&self) -> &[[u32; 2]] {
+        &self.corners
+    }
+
+    /// The marks as [`BlockInput::corners`] states them: each mark's two vertices, in the
+    /// normalised outline's direction. `O(k)` for `k` marks.
+    pub fn corner_points(&self) -> Vec<[Point; 2]> {
+        (self.corners.iter())
+            .map(|c| c.map(|v| self.outline[v as usize]))
+            .collect()
+    }
+}
+
+// Step 6 of `Block::new`: each mark of `given` (in the input's direction, `clockwise` when the
+// input ran clockwise) as the indices of its two vertices in the normalised `outline`, ordered
+// by the first; a mark whose points are not two distinct vertices is dropped, and a repeat is
+// kept once. `O(n k + k log k)` for `n` vertices and `k` marks; no allocation without a mark.
+fn normal_corners(given: &[[Point; 2]], outline: &[Point], clockwise: bool) -> Vec<[u32; 2]> {
+    if given.is_empty() {
+        return Vec::new();
+    }
+    let at = |p: Point| outline.iter().position(|&q| q == p).map(|i| i as u32);
+    let mut corners: Vec<[u32; 2]> = (given.iter())
+        .filter_map(|&[first, last]| {
+            let (first, last) = if clockwise {
+                (last, first)
+            } else {
+                (first, last)
+            };
+            let (first, last) = (at(first)?, at(last)?);
+            (first != last).then_some([first, last])
+        })
+        .collect();
+    corners.sort_unstable();
+    corners.dedup();
+    corners
 }
 
 /// Which of the two split methods a profile asks for (`docs/parcels.md` section 4).
@@ -546,6 +600,7 @@ mod tests {
     // between them, land edges on the top and the left.
     fn input() -> BlockInput {
         BlockInput {
+            corners: Vec::new(),
             key: 77,
             outline: vec![
                 [0, 0],
@@ -652,6 +707,7 @@ mod tests {
     #[test]
     fn a_side_on_every_edge_is_closed_and_starts_at_the_smallest_vertex() {
         let ring = BlockInput {
+            corners: Vec::new(),
             key: 1,
             outline: vec![[5, 5], [0, 9], [-4, 0], [3, -2]],
             edge_kind: vec![EdgeKind::Street; 4],

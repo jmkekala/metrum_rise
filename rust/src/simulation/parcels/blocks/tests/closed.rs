@@ -840,6 +840,194 @@ fn an_edit_away_from_a_tight_turn_keeps_its_sides_and_parcels() {
     }
 }
 
+// The outer street corners `block` carries, each as its first and last vertex on the world
+// lattice.
+fn world_marks(block: &RoadBlock) -> Vec<[Point; 2]> {
+    let o = block.origin;
+    (block.input.corners.iter())
+        .map(|c| c.map(|p| [p[0] + o[0], p[1] + o[1]]))
+        .collect()
+}
+
+/// Section 3.9, "An outer street corner" (round P80-L1, `PARCEL-80`): where the road turns by
+/// more than 45 degrees at a bend away from the block (the kinked road bent into it), the block
+/// carries one mark: the first and the last vertex of the bend's rounding, about the bend's node
+/// at the chains' 5 m, every edge from the one to the other and the edge before and after them
+/// street edges of the one side that runs on round the bend. Nothing else changes: the four
+/// sides, no curb return at the bend. A turn of 40 degrees carries none; at the tight turn of 50
+/// degrees the block inside it carries none, and the large land outside it carries the mark.
+#[test]
+fn an_outer_turn_marks_its_rounding() {
+    let near = |p: Point, at: Point, lo: i128, hi: i128| {
+        let d2 = len2(sub(p, at));
+        lo * lo <= d2 && d2 <= hi * hi
+    };
+    for (dip, marked) in [(-27.98, true), (-21.84, false)] {
+        let blocks = kinked(dip, false, false).blocks();
+        assert_eq!(causes(&blocks), []);
+        let closed = closed_blocks(&blocks);
+        assert_eq!(closed.len(), 1, "{dip}");
+        let block = closed[0];
+        assert_eq!(block.input.sides.len(), 4, "{dip}: the side runs on round the bend");
+        let normal = Block::new(&block.input).unwrap();
+        assert_eq!(normal.corners().len(), usize::from(marked), "{dip}");
+        assert_eq!(world_marks(block).len(), usize::from(marked), "{dip}");
+        let Some(&[first, last]) = normal.corners().first() else {
+            continue;
+        };
+        let (first, last) = (first as usize, last as usize);
+        let n = normal.outline().len();
+        let node = [60_000 - block.origin[0], 27_980 - block.origin[1]];
+        let side = normal.edge_sides()[first];
+        assert_ne!(side, NO_SIDE);
+        // the edge before the rounding, its edges and the edge after it
+        let mut e = (first + n - 1) % n;
+        let mut vertices = 0;
+        loop {
+            assert_eq!(normal.edge_kinds()[e], EdgeKind::Street, "edge {e}");
+            assert_eq!(normal.edge_sides()[e], side, "edge {e}");
+            if e == last {
+                break;
+            }
+            e = (e + 1) % n;
+            assert!(near(normal.outline()[e], node, 4_900, 5_100), "vertex {e}");
+            vertices += 1;
+        }
+        assert!(vertices >= 3, "{vertices} vertices on the rounding");
+        // written the other way round, the mark too, the block is the same
+        let input = &block.input;
+        let m = input.outline.len();
+        let edge = |j: usize| (2 * m - 2 - j) % m;
+        let reversed = super::super::super::types::BlockInput {
+            outline: input.outline.iter().rev().copied().collect(),
+            edge_kind: (0..m).map(|j| input.edge_kind[edge(j)]).collect(),
+            edge_side: (0..m).map(|j| input.edge_side[edge(j)]).collect(),
+            sides: (input.sides.iter())
+                .map(|s| StreetSide {
+                    start_key: s.end_key,
+                    end_key: s.start_key,
+                    ..*s
+                })
+                .collect(),
+            corners: input.corners.iter().map(|&[f, l]| [l, f]).collect(),
+            ..input.clone()
+        };
+        assert_eq!(Block::new(&reversed).unwrap(), normal);
+        // the legs' vertices before and after it lie away from the bend
+        assert!(!near(normal.outline()[(first + n - 1) % n], node, 0, 6_000));
+        assert!(!near(normal.outline()[(last + 1) % n], node, 0, 6_000));
+    }
+    let blocks = kinked(27.98, false, false).blocks();
+    assert_eq!(causes(&blocks), []);
+    assert!(world_marks(closed_blocks(&blocks)[0]).is_empty());
+    let marks: Vec<[Point; 2]> = blocks.blocks.iter().flat_map(world_marks).collect();
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    for p in marks[0] {
+        assert!(near(p, [60_000, -27_980], 4_900, 5_100), "{p:?}");
+    }
+}
+
+/// Round P80-L1 (`PARCEL-80`): a mark goes with the block wherever the block's land goes whole
+/// round its rounding: into each cut's copy (step 2.1 of 20.3: the split curb holds every vertex
+/// of the block), into the reach rule's roots (3.10) and into the box split's given land of a
+/// copy (the roots of `frontage_land`), in the block's frame. Nothing reads it.
+#[test]
+fn a_mark_follows_the_copy_and_the_roots() {
+    use super::super::super::fixtures::RECORDED_INDUSTRY;
+    use super::super::super::frontage::{BlockZoning, side_lengths};
+    use super::super::super::land_use::LandUse;
+    use super::super::split_input;
+    // the kinked block made 360 m x 300 m, its south road bent into it by 54 degrees at node
+    // [30] (120, 84), so that land beyond the reach is left in its middle and the reach rule
+    // gives it as its roots (the hole's cut, through the hole's middle, misses the rounding)
+    let mut l = Layout::new();
+    for (id, x, z) in [
+        (10, 0.0, 0.0),
+        (11, 360.0, 0.0),
+        (13, 0.0, 300.0),
+        (14, 360.0, 300.0),
+        (20, -60.0, 0.0),
+        (21, 420.0, 0.0),
+        (22, -60.0, 300.0),
+        (23, 420.0, 300.0),
+        (24, 0.0, -60.0),
+        (25, 0.0, 360.0),
+        (26, 360.0, -60.0),
+        (27, 360.0, 360.0),
+        (30, 120.0, 84.0),
+    ] {
+        l.node(id, x, z);
+    }
+    for (a, b) in OUTER.into_iter().chain([(10, 30), (30, 11)]) {
+        l.road(a, b);
+    }
+    let blocks = l.blocks();
+    assert_eq!(causes(&blocks), []);
+    let block = closed_blocks(&blocks)[0];
+    let marks = block.input.corners.clone();
+    assert_eq!(marks.len(), 1);
+    let holds = |input: &super::super::super::types::BlockInput| {
+        marks[0].iter().all(|p| input.outline.contains(p))
+    };
+    // the reach rule's roots: the root that holds the rounding carries its mark
+    let roots = split_input(block, &RECORDED_INDUSTRY);
+    assert!(
+        matches!(roots, std::borrow::Cow::Owned(_)),
+        "the block is given as its roots"
+    );
+    let holding: Vec<_> = roots.iter().filter(|r| holds(&r.input)).collect();
+    assert_eq!(holding.len(), 1);
+    assert_eq!(holding[0].origin, block.origin);
+    assert_eq!(holding[0].input.corners, marks);
+    for root in roots.iter().filter(|r| !holds(&r.input)) {
+        assert!(root.input.corners.is_empty());
+    }
+    // the copies of a zoning of two cuts: industry on the side round the bend, houses on the rest
+    let normal = Block::new(&block.input).unwrap();
+    let side = normal.edge_sides()[normal.corners()[0][0] as usize] as usize;
+    let mut zoning = BlockZoning::whole(&side_lengths(&normal), LandUse::ResidentialLow);
+    zoning.sides[side] = BlockZoning::whole(&side_lengths(&normal), LandUse::IndustrialLow)
+        .sides
+        .swap_remove(side);
+    let cut = crate::simulation::parcels::frontage::cut_block(block, &zoning).unwrap();
+    assert_eq!(cut.cuts.len(), 2);
+    for record in &cut.cuts {
+        assert_eq!(record.copy.corner_points(), marks, "{:?}", record.cut);
+    }
+    let industry: Vec<_> = (cut.parts.iter())
+        .filter(|p| p.cut.least() == LandUse::IndustrialLow)
+        .collect();
+    let given: Vec<_> = (industry.iter())
+        .filter(|p| marks[0].iter().all(|q| p.block.outline().contains(q)))
+        .collect();
+    assert_eq!(given.len(), 1, "{} parts of industry", industry.len());
+    assert_eq!(given[0].block.corner_points(), marks);
+}
+
+/// An edit on the road away from an outer turn (a street leaving the kinked road on its far
+/// side, half way between [10] and the turn) keeps the block, its mark included (round P80-L1,
+/// `PARCEL-80`), and its parcels.
+#[test]
+fn an_edit_away_from_an_outer_turn_keeps_its_mark() {
+    use super::super::super::types::Profile;
+    use super::super::split_road_block;
+    use crate::simulation::parcels::fixtures::RECORDED_INDUSTRY;
+    let before = kinked(-27.98, false, false).blocks();
+    let after = kinked(-27.98, true, false).blocks();
+    assert_eq!(causes(&after), []);
+    let (was, is) = (closed_blocks(&before), closed_blocks(&after));
+    assert_eq!((was.len(), is.len()), (1, 1));
+    assert_eq!(world_marks(is[0]).len(), 1);
+    assert_eq!(world_marks(is[0]), world_marks(was[0]));
+    assert_eq!(is[0], was[0]);
+    for profile in [Profile::HOUSES, RECORDED_INDUSTRY] {
+        assert_eq!(
+            split_road_block(is[0], &profile),
+            split_road_block(was[0], &profile)
+        );
+    }
+}
+
 /// Round B2 (`PARCEL-32`, `docs/parcels.md` 20.30): every block of the kinked layout, the large
 /// land round it included, has the same key and the same sides (start key, end key, dead end)
 /// with every road drawn the other way and the roads in the opposite order. Fails on the block

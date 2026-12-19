@@ -344,6 +344,7 @@ pub(super) fn behind(
         return Some((0, false));
     }
     let input = scratch.input.get_or_insert_with(|| BlockInput {
+        corners: Vec::new(),
         key: 0,
         outline: Vec::new(),
         edge_kind: Vec::new(),

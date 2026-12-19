@@ -43,6 +43,7 @@ pub(super) fn town() -> Vec<TownBlock> {
                 },
             };
             let input = BlockInput {
+                corners: Vec::new(),
                 key: b["block"].as_u64().unwrap(),
                 outline: b["outline"].as_array().unwrap().iter().map(point).collect(),
                 edge_kind: (b["kinds"].as_array().unwrap().iter())
@@ -584,6 +585,7 @@ fn has_spike(p: &[Point]) -> bool {
 fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i128> {
     let n = polygon.len();
     let input = BlockInput {
+        corners: Vec::new(),
         key: 0,
         outline: polygon.to_vec(),
         edge_kind: (0..n)
@@ -619,6 +621,7 @@ fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i1
 fn twice_area_beyond(polygon: &[Point], outline: &[Point], kinds: &[EdgeKind], depth: i64) -> i128 {
     let n = outline.len();
     let input = BlockInput {
+        corners: Vec::new(),
         key: 0,
         outline: outline.to_vec(),
         edge_kind: kinds.to_vec(),
@@ -1313,6 +1316,7 @@ fn as_block(part: &Block, polygon: &[Point], key: u64) -> Option<Block> {
         edge_side[i] = (sides.len() - 1) as u32;
     }
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key,
         outline: polygon.to_vec(),
         edge_kind: (0..n)

@@ -389,6 +389,7 @@ pub(super) fn rounded_block(w: i64, h: i64) -> Block {
         });
     }
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 0xB10C,
         outline,
         edge_kind: kinds,

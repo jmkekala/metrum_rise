@@ -397,6 +397,7 @@ fn part(block: &Block, idx: &[usize], lead: Option<Point>, tail: Option<Point>, 
         side[i] = at as u32;
     }
     BlockInput {
+        corners: Vec::new(),
         key,
         outline,
         edge_kind: kind,
@@ -790,6 +791,7 @@ mod tests {
             edge_side.push(NO_SIDE);
         }
         Block::new(&BlockInput {
+            corners: Vec::new(),
             key: 0x80C0,
             outline,
             edge_kind,

@@ -641,6 +641,8 @@ fn copy_of(
         edge_side,
         sides,
         built,
+        // the split curb holds every vertex of the block: the marks go with the copy
+        corners: whole.corner_points(),
     };
     let copy = Block::new(&input).ok()?;
     // the copy is the split outline turned to start at its smallest vertex: the same turn for
@@ -671,6 +673,7 @@ pub(super) fn input_of(block: &Block) -> BlockInput {
             })
             .collect(),
         built: block.built().to_vec(),
+        corners: block.corner_points(),
     }
 }
 

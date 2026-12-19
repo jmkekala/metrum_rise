@@ -205,6 +205,7 @@ const KEY: u64 = 0x5EED;
 pub(super) fn streets_of(block: &crate::simulation::parcels::types::Block) -> BlockInput {
     use crate::simulation::parcels::types::StreetSide;
     BlockInput {
+        corners: Vec::new(),
         key: block.key(),
         outline: block.outline().to_vec(),
         edge_kind: block.edge_kinds().to_vec(),
@@ -761,6 +762,7 @@ fn a_street_row_on_a_slanted_edge_is_moved_in_by_the_rounded_normal() {
 fn one_side(polygon: &[Point], front: &[bool], key: u64) -> BlockInput {
     use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, StreetSide};
     BlockInput {
+        corners: Vec::new(),
         key: 1,
         outline: polygon.to_vec(),
         edge_kind: (front.iter())
@@ -833,6 +835,7 @@ fn a_street_side_has_one_line_and_a_shallow_parcel_takes_its_depths_room() {
         use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, StreetSide};
         let side = |k| StreetSide { start_key: k, end_key: !k, dead_end: false };
         BlockInput {
+            corners: Vec::new(),
             key: 1,
             outline: polygon.clone(),
             edge_kind: vec![

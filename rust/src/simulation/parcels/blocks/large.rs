@@ -40,7 +40,7 @@ use super::super::geom::{
 };
 use super::super::hash::mix;
 use super::super::types::{EdgeKind, NO_SIDE, Point, StreetSide};
-use super::chains::{Chain, Gathered, Pass};
+use super::chains::{Chain, Gathered, Pass, ring_corners};
 use super::closed::finish;
 use super::corner::{self, Corner};
 use super::curb::{Curb, Stretch, cell_curb, cells_of, chain_cells};
@@ -940,6 +940,7 @@ pub(super) fn cell_blocks(
             key: 0,
             rings,
             sides,
+            corners: part.corners(&read),
         };
         if land.rings.len() > 1 {
             let smallest = land.rings[0].points.iter().copied().min().unwrap_or(at);
@@ -1619,6 +1620,41 @@ impl Part {
         owners.sort_unstable();
         owners.dedup();
         owners
+    }
+
+    // The outer street corners on the part's rings (section 3.9, round P80), as `Land::corners`
+    // has them: the rings run with the land on the left, a rounding from its first vertex to
+    // its last. A ring's vertex is a sample of the corner section of the curb edge's chain edge
+    // that ends or begins at it, read on the edge before it and the one after it: at the curb
+    // edge's start the first chain edge it stands for, at its end the last. A vertex inside a
+    // curb edge (where the land leaves the curb) is no sample. `O(n)` for the rings' `n`
+    // vertices (`ring_corners`).
+    pub(super) fn corners(&self, read: &Read) -> Vec<[Point; 2]> {
+        let mut out = Vec::new();
+        for ring in &self.rings {
+            let n = ring.points.len();
+            let at_end = |e: usize, v: Point| {
+                let piece = ring.chain(e, read.pieces)?;
+                let sections = &read.stretch(piece).edges[piece.edge as usize].sections;
+                let section = if v == piece.a {
+                    sections[0]
+                } else if v == piece.b {
+                    sections[1]
+                } else {
+                    return None;
+                };
+                section.corner.then_some(section)
+            };
+            let sample = |i: usize| {
+                let v = ring.points[i];
+                at_end((i + n - 1) % n, v).or_else(|| at_end(i, v))
+            };
+            out.extend(
+                (ring_corners(n, sample).into_iter())
+                    .map(|[i, j]| [ring.points[i], ring.points[j]]),
+            );
+        }
+        out
     }
 
     // The part's rings with their kinds and sides, the sides with their keys, and the fold of

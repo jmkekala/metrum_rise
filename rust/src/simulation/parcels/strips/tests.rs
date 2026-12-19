@@ -174,6 +174,7 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
         [0, 60_000],
     ];
     let input = |dead_end: bool| BlockInput {
+        corners: Vec::new(),
         key: 5,
         outline: outline.clone(),
         edge_kind: vec![
@@ -229,6 +230,7 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
 // A rectangle with a street on every edge, each edge a side of its own.
 fn street_rectangle(w: i64, h: i64) -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 9,
         outline: vec![[0, 0], [w, 0], [w, h], [0, h]],
         edge_kind: vec![EdgeKind::Street; 4],
@@ -280,6 +282,7 @@ fn a_block_cut_by_its_profiles_method() {
 #[test]
 fn a_block_without_a_street_gets_no_parcels() {
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 1,
         outline: vec![[0, 0], [50_000, 0], [50_000, 50_000], [0, 50_000]],
         edge_kind: vec![EdgeKind::Land; 4],

@@ -560,6 +560,7 @@ mod tests {
     fn block(outline: Vec<Point>, street_edges: usize) -> Block {
         let n = outline.len();
         Block::new(&BlockInput {
+            corners: Vec::new(),
             key: 3,
             edge_kind: (0..n)
                 .map(|e| {

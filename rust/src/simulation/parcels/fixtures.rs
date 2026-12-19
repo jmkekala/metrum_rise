@@ -76,6 +76,7 @@ impl RawBlock {
             sides[index].dead_end |= dead.get(e).copied().unwrap_or(false);
         }
         let input = BlockInput {
+            corners: Vec::new(),
             key,
             outline: self.outline.clone(),
             edge_kind: self.kinds.clone(),

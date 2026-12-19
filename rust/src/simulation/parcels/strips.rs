@@ -225,6 +225,7 @@ fn recut_large(
         }
         let low = p.polygon.iter().min().copied().unwrap_or([0, 0]);
         let input = BlockInput {
+            corners: Vec::new(),
             key: mix(block.key() ^ mix(mix(low[0] as u64) ^ low[1] as u64 ^ 0xFA9)),
             edge_kind: front
                 .iter()
@@ -318,6 +319,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
         edge_side[i] = sides.len() as u32 - 1;
     }
     let input = BlockInput {
+        corners: Vec::new(),
         key: block.key(),
         outline: ring.points.clone(),
         edge_kind,

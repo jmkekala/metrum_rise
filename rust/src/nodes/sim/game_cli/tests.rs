@@ -1066,3 +1066,74 @@ fn p80_corner_cut_of_a_save() {
         p80::trace(&core.parcels, block.parse().unwrap(), need).iter().for_each(|line| eprintln!("{line}"));
     }
 }
+
+// Round P80-L1 (`PARCEL-80`, `docs/parcels.md` 3.9): the outer street corners the block maker
+// marks on the painted blocks of a save (`P80L1_SAVE`, packs `P80L1_PACKS`). Per painted block
+// its distinct marks, on the world lattice, as its cuts' copies carry them (a copy holds every
+// vertex of its block, so each carries all of the block's marks); and per copy the marks on its
+// street: the rounding's edges and the edge before and after it street edges of one side of the
+// copy. The save is then written to `P80L1_RESAVE` and loaded again: the marks are the same, as
+// they are made with the blocks and not saved.
+#[test]
+#[ignore = "P80-L1: reads a save named by P80L1_SAVE"]
+fn p80_marks_of_a_save() {
+    use crate::nodes::sim::core::SimCore;
+    use crate::simulation::parcels::types::{Block, EdgeKind, NO_SIDE, Point};
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+    let cwd = std::env::current_dir().unwrap();
+    let (entries, _) = load_packs(&[var("P80L1_PACKS")], &cwd).unwrap();
+    // whether the mark `[f, l]` of `c` lies on its street
+    let on_street = |c: &Block, [f, l]: [u32; 2]| {
+        let n = c.outline().len();
+        let side = c.edge_sides()[f as usize];
+        let mut e = (f as usize + n - 1) % n;
+        loop {
+            if c.edge_kinds()[e] != EdgeKind::Street || c.edge_sides()[e] != side {
+                return false;
+            }
+            if e == l as usize {
+                return side != NO_SIDE;
+            }
+            e = (e + 1) % n;
+        }
+    };
+    let marks = |core: &SimCore| {
+        let (mut all, mut street): (Vec<(u64, [Point; 2])>, Vec<String>) = (Vec::new(), Vec::new());
+        for (key, entry) in core.parcels.painted_blocks() {
+            let o = entry.origin;
+            let mut mine: Vec<[Point; 2]> = Vec::new();
+            for rec in &entry.cut.cuts {
+                let c = &rec.copy;
+                for (&m, points) in c.corners().iter().zip(c.corner_points()) {
+                    let w = points.map(|p| [p[0] + o[0], p[1] + o[1]]);
+                    if !mine.contains(&w) {
+                        mine.push(w);
+                    }
+                    if on_street(c, m) {
+                        street.push(format!("block={key} cut={:?} at={w:?}", rec.cut.least()));
+                    }
+                }
+            }
+            all.extend(mine.into_iter().map(|w| (key, w)));
+        }
+        all.sort_unstable();
+        (all, street)
+    };
+    let mut core = query::load_save(&PathBuf::from(var("P80L1_SAVE")), &entries).unwrap();
+    core.adopt_book_and_seal_take();
+    let (all, street) = marks(&core);
+    eprintln!(
+        "P80L1 painted_blocks={} marks={} on_street={}",
+        core.parcels.painted_block_count(),
+        all.len(),
+        street.len()
+    );
+    all.iter().for_each(|(key, w)| eprintln!("P80L1 mark block={key} at={w:?}"));
+    street.iter().for_each(|line| eprintln!("P80L1 street {line}"));
+    let resave = PathBuf::from(var("P80L1_RESAVE"));
+    scene::save(&mut core, &resave).unwrap();
+    let mut again = query::load_save(&resave, &entries).unwrap();
+    again.adopt_book_and_seal_take();
+    assert_eq!(marks(&again), (all, street), "the marks after a save and a load");
+    eprintln!("P80L1 the same after a save and a load");
+}

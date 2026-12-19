@@ -15,6 +15,7 @@ const KIOSK: (i64, i64) = (15_000, 18_350);
 fn parcel(outline: &[[i64; 2]], streets: usize) -> (Block, Vec<bool>) {
     let n = outline.len();
     let input = BlockInput {
+        corners: Vec::new(),
         key: 28,
         outline: outline.to_vec(),
         edge_kind: (0..n)

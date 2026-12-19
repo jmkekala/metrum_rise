@@ -479,6 +479,7 @@ fn street_side(key: u64) -> StreetSide {
 // its left edge (side 1, from the top left corner down).
 fn row_block() -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 7,
         outline: vec![[0, 0], [200_000, 0], [200_000, 60_000], [0, 60_000]],
         edge_kind: vec![
@@ -597,6 +598,7 @@ fn bend_block(round_the_corner: bool) -> Block {
         EdgeKind::Land
     };
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 8,
         outline: vec![
             [0, 0],
@@ -774,6 +776,7 @@ fn condition_7_the_rectangle_fits_at_the_groups_own_side_and_leg() {
 // A 120 x 80 m block with a street on every edge.
 fn street_block(built: Vec<BuiltParcel>) -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 21,
         outline: vec![[0, 0], [120_000, 0], [120_000, 80_000], [0, 80_000]],
         edge_kind: vec![EdgeKind::Street; 4],
@@ -1181,6 +1184,7 @@ fn a_node_the_placements_fit_refuses_is_not_picked_and_the_next_is() {
 fn equal_pieces_of_a_tree_go_to_different_requests() {
     // a 100 x 40 m block on one street, cut by hand into two equal parcels
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 3,
         outline: vec![[0, 0], [100_000, 0], [100_000, 40_000], [0, 40_000]],
         edge_kind: vec![

@@ -46,6 +46,9 @@ pub(super) struct Section {
     pub(super) kind: EdgeKind,
     /// A road end's cap.
     pub(super) cap: bool,
+    /// A sector's samples on the outside of an outer street corner (section 3.9, round P80):
+    /// the block marks the first and the last of its outline's vertices among them.
+    pub(super) corner: bool,
     /// The piece the chain belongs to.
     pub(super) owner: PieceId,
     /// The node at the section's start and at its end, in the chain's direction.
@@ -301,6 +304,7 @@ fn span_chains(
                 EdgeKind::Land
             },
             cap: false,
+            corner: false,
             owner,
             nodes: [ends[from], ends[to]],
             passes: [pass(from, false), pass(to, true)],
@@ -321,6 +325,7 @@ fn span_chains(
         out.sections.push(Section {
             kind: EdgeKind::Land,
             cap: false,
+            corner: false,
             owner,
             nodes: [node; 2],
             passes: [Pass { node, rank: 0 }; 2],
@@ -341,14 +346,17 @@ const TO_RUN: u32 = 2;
 const FOOTPATH: u32 = 3;
 
 // The kinds of one sector's parts: its from-arm's left run, its samples, its to-arm's right
-// run, and whether the samples are a cap (section 3.8, "Kind of each part of a chain").
+// run; whether the samples are a cap (section 3.8, "Kind of each part of a chain"); and whether
+// they are an outer street corner's rounding, which the block marks (section 3.9, round P80):
+// samples on which the side runs on through a bend or a junction outside a turn
+// (`outer_turn`). Nothing else changes for the mark: no kind, side or key.
 fn sector_kinds(
     graph: &RegionGraph,
     layout: &JunctionLayout,
     sector: usize,
     node: u32,
     attached: usize,
-) -> ([EdgeKind; 3], bool) {
+) -> ([EdgeKind; 3], bool, bool) {
     let s = &layout.sectors[sector];
     let street = |arm: usize, side: Side| {
         let key = layout.arms[arm].key;
@@ -391,7 +399,24 @@ fn sector_kinds(
             SectorKind::Straight | SectorKind::Convex => (run(from && to), false),
         },
     };
-    ([run(from), samples, run(to)], cap)
+    let corner = matches!(layout.kind, NodeKind::Bend | NodeKind::Junction)
+        && from
+        && to
+        && samples == EdgeKind::Street
+        && outer_turn(layout, sector);
+    ([run(from), samples, run(to)], cap, corner)
+}
+
+// The directions of sector `sector`'s from-arm and to-arm over the first metre of the centre
+// line, each as the lattice point 1 km along it (`lattice(1000 d)`), so the turn tests are exact
+// in integers. `O(1)`.
+fn arm_directions(layout: &JunctionLayout, sector: usize) -> (Point, Point) {
+    let s = &layout.sectors[sector];
+    let direction = |arm: usize| {
+        let d = layout.arms[arm].direction;
+        [lattice(1000.0 * d.x), lattice(1000.0 * d.y)]
+    };
+    (direction(s.from_arm), direction(s.to_arm))
 }
 
 // Whether the road turns tightly at a bend towards sector `sector` (`docs/parcels.md` section
@@ -404,14 +429,23 @@ fn sector_kinds(
 // curve within a span, or over bends of 45 degrees or less each, is no tight turn. The piece's
 // own layout alone is read. `O(1)`.
 fn tight_turn(layout: &JunctionLayout, sector: usize) -> bool {
-    let s = &layout.sectors[sector];
-    let direction = |arm: usize| {
-        let d = layout.arms[arm].direction;
-        [lattice(1000.0 * d.x), lattice(1000.0 * d.y)]
-    };
-    let (a, b) = (direction(s.from_arm), direction(s.to_arm));
+    let (a, b) = arm_directions(layout, sector);
     let (inward, along) = (cross(a, b), -dot(a, b));
     inward > 0 && !(along > 0 && inward <= along)
+}
+
+// Whether sector `sector` lies on the outside of a turn of the road (`docs/parcels.md` section
+// 3.9, "An outer street corner", round P80): the mirror of `tight_turn`. The sector is wider
+// than a half turn (the roadbed's `SectorKind::Convex`), its to-arm clockwise of its from-arm
+// (`cross(a, b) < 0`), and the road's direction coming in along the from-arm (`-a`) and going
+// out along the to-arm (`b`) do not run together by 20.2 rule 1: the road turns by more than
+// 45 degrees, the tight turn's least turn. The piece's own layout alone is read. `O(1)`.
+fn outer_turn(layout: &JunctionLayout, sector: usize) -> bool {
+    let (a, b) = arm_directions(layout, sector);
+    let (outward, along) = (-cross(a, b), -dot(a, b));
+    layout.sectors[sector].kind == SectorKind::Convex
+        && outward > 0
+        && !(along > 0 && outward <= along)
 }
 
 // PROTOTYPE P80-D (test builds): whether sector `sector` lies on the outside of a turn of more
@@ -429,6 +463,41 @@ fn p80_outer_turn(layout: &JunctionLayout, sector: usize) -> bool {
     };
     let (a, b) = (direction(s.from_arm), direction(s.to_arm));
     p80::turns_right(b, [-a[0], -a[1]], p80::least())
+}
+
+/// The outer street corners on one ring of `n` vertices (section 3.9, round P80), as the block
+/// carries them: per corner section whose samples are vertices of the ring in one unbroken run
+/// of two or more, the run's first and last vertex in the ring's order. `sample(i)` names the
+/// corner section vertex `i` is a sample of (a vertex of one of its chain edges), if any: a
+/// thinned outline keeps some of a rounding's samples, and its first and last kept ones are
+/// the mark. A section whose samples the ring holds in two runs or more (land that leaves the
+/// curb inside the rounding) gives no mark. `O(n)` calls of `sample`, and `O(r^2)` for its `r`
+/// runs of samples.
+pub(super) fn ring_corners<K: PartialEq>(
+    n: usize,
+    sample: impl Fn(usize) -> Option<K>,
+) -> Vec<[usize; 2]> {
+    let mut runs: Vec<(K, usize, usize)> = Vec::new();
+    for i in 0..n {
+        let Some(k) = sample(i) else {
+            continue;
+        };
+        if sample((i + n - 1) % n).as_ref() == Some(&k) {
+            continue;
+        }
+        let (mut j, mut count) = (i, 1);
+        while count < n && sample((j + 1) % n).as_ref() == Some(&k) {
+            j = (j + 1) % n;
+            count += 1;
+        }
+        runs.push((k, i, j));
+    }
+    (runs.iter().enumerate())
+        .filter(|&(r, (k, i, j))| {
+            i != j && !(runs.iter().enumerate()).any(|(o, (other, ..))| o != r && other == k)
+        })
+        .map(|(_, &(_, i, j))| [i, j])
+        .collect()
 }
 
 // A node piece: one chain per sector, cut in two by each footpath attached in the sector, and
@@ -470,7 +539,7 @@ fn node_chains(
         let attachments: Vec<usize> = (0..layout.attachments.len())
             .filter(|&a| layout.attachments[a].sector == sector)
             .collect();
-        let (kinds, cap) = sector_kinds(graph, layout, sector, node, attachments.len());
+        let (kinds, cap, corner) = sector_kinds(graph, layout, sector, node, attachments.len());
         let s = &layout.sectors[sector];
         let outer = &layout.boundaries[s.boundaries.end - 1];
         samples.clear();
@@ -505,6 +574,7 @@ fn node_chains(
                 out.sections.push(Section {
                     kind,
                     cap: cap && offset as u32 == SECTOR,
+                    corner: corner && offset as u32 == SECTOR,
                     owner,
                     nodes: [node; 2],
                     passes: [pass; 2],
@@ -597,6 +667,7 @@ fn push_land_chain(
     out.sections.push(Section {
         kind: EdgeKind::Land,
         cap: false,
+        corner: false,
         owner,
         nodes: [node; 2],
         passes: [NO_PASS; 2],

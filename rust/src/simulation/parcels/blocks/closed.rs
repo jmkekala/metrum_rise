@@ -5,7 +5,7 @@
 
 use super::super::geom::is_simple;
 use super::super::types::{Block, BlockInput, EdgeKind, NO_SIDE, Point, StreetSide};
-use super::chains::{Gathered, NO_PASS, Pass};
+use super::chains::{Gathered, NO_PASS, Pass, ring_corners};
 use super::holes::{Land, LandRing, cut_holes};
 use super::keys::{Role, closed_block_key, node_key, visit};
 use super::loops::Loop;
@@ -22,6 +22,9 @@ pub(super) struct Draft {
     /// Per edge its side in `sides`, or [`NO_SIDE`].
     pub(super) edge_side: Vec<u32>,
     pub(super) sides: Vec<StreetSide>,
+    /// The outer street corners of its land (section 3.9, round P80), as [`Land::corners`]:
+    /// `finish` keeps those whose two vertices the outline holds.
+    pub(super) corners: Vec<[Point; 2]>,
 }
 
 /// Gives a draft its one written form and tests it: the outline from its smallest vertex, the
@@ -87,6 +90,7 @@ pub(super) fn finish_at(draft: Draft, origin: Point) -> Result<RoadBlock, Defect
             .map(|&side| draft.sides[side as usize])
             .collect(),
         built: Vec::new(),
+        corners: corners_on(&draft.outline, &draft.corners, origin),
     };
     Block::new(&input).map_err(DefectCause::Refused)?;
     Ok(RoadBlock {
@@ -94,6 +98,31 @@ pub(super) fn finish_at(draft: Draft, origin: Point) -> Result<RoadBlock, Defect
         origin,
         input,
     })
+}
+
+// The marks of `corners` whose two vertices `outline` holds, counted from `origin`, in their
+// order. `O(n k)` for `n` vertices and `k` marks.
+fn corners_on(outline: &[Point], corners: &[[Point; 2]], origin: Point) -> Vec<[Point; 2]> {
+    (corners.iter())
+        .filter(|c| c.iter().all(|p| outline.contains(p)))
+        .map(|c| c.map(|p| [p[0] - origin[0], p[1] - origin[1]]))
+        .collect()
+}
+
+// The outer street corners on loop `l` (section 3.9, round P80), appended to `out` as the
+// block's land has them: the loop runs with the road on its left, so a rounding that the loop
+// runs from vertex `i` to vertex `j` runs from `j` to `i` round the land. A thinned vertex is
+// a sample of the corner section of the chain edge that ends at it or begins at it (the last
+// chain edge of the loop edge before it, the first of the one after it). `O(n)`.
+fn loop_corners(l: &Loop, gathered: &Gathered, out: &mut Vec<[Point; 2]>) {
+    let n = l.points.len();
+    let sample = |i: usize| {
+        let (before, after) = (l.edges[(i + n - 1) % n].sections[1], l.edges[i].sections[0]);
+        [before, after]
+            .into_iter()
+            .find(|&s| gathered.sections[s as usize].corner)
+    };
+    out.extend(ring_corners(n, sample).into_iter().map(|[i, j]| [l.points[j], l.points[i]]));
 }
 
 /// The sorted passes of a loop, without repeats: what a pass's visit number is counted in.
@@ -251,11 +280,16 @@ pub(super) fn closed_block(
             ring_against(l, &side_of_edge)
         })
         .collect();
+    let mut corners = Vec::new();
+    for l in &loops {
+        loop_corners(l, gathered, &mut corners);
+    }
     let land = Land {
         land: BlockLand::Closed,
         key: closed_block_key(&mut end_keys),
         rings,
         sides,
+        corners,
     };
     let mut blocks = Vec::new();
     let mut defects = Vec::new();
