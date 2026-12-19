@@ -1098,6 +1098,10 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
     // boundaries that get a side line: (side, length along it, what stands there)
     let mut bds: Vec<(usize, i64, Bd)> = Vec::new();
     let mut c: Vec<i64> = Vec::new();
+    // the live corner marks of one side: (corner point, rounding's first, its last) as
+    // lengths along the side, with the corner point and the bisector for those found
+    let mut found: Vec<(i64, i64, i64, Point, Point)> = Vec::new();
+    let mut corner_marks: Vec<(i64, i64, i64)> = Vec::new();
     for si in 0..ns {
         let sd = &v.sides[si];
         let (cs, ce) = (lo[si], hi[si]);
@@ -1120,39 +1124,48 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             }
             free = cut_out(free, &holes);
         }
-        // PROTOTYPE P80-D (test builds, design B of `P80_MODE`): a corner mark is a boundary
-        // with its side line along the bisector, as a built parcel's corner of no width; not
-        // when either side of it has less than the profile's width of the side's frontage
-        // (the corner point's length along the side, the rounding's first and last)
-        #[cfg(not(test))]
-        let p80_marks: [(i64, i64, i64); 0] = [];
+        // a live outer street corner (`PARCEL-80`, rule 4) is a boundary of its side, as a
+        // built parcel's corner of no width: the free frontage is parted at the corner point
+        // and the side line there runs along the bisector to the strip's rear (step 8). Rule
+        // 2's frontage of `W` before and after the rounding is counted here to the free
+        // frontage's ends (the side's cut points of step 5) and from the mark before; the
+        // mark's liveness otherwise is the block's (`Prep::marks`). `O(m e)` for `m` marks on
+        // a side of `e` edges.
+        found.clear();
+        for m in v.marks.iter().filter(|m| m.side as usize == si) {
+            let at = |vertex: u32| v.arc_of(si, vertex as usize);
+            if let (Some(s), Some(s0), Some(s1)) = (at(m.at), at(m.first), at(m.last))
+                && s0 <= s
+                && s <= s1
+            {
+                found.push((s, s0, s1, pts[m.at as usize], m.bisector));
+            }
+        }
+        // PROTOTYPE P80-D (test builds, design B of `P80_MODE`): the prototype's own marks,
+        // found from the outline, in place of the block maker's
         #[cfg(test)]
-        let mut p80_marks: Vec<(i64, i64, i64)> = Vec::new();
-        #[cfg(test)]
-        {
-            holes.clear();
-            // in the side's order; the frontage before a mark is counted from the live mark
-            // before it, so the piece between two corners is never under the width
-            let pos = |vertex: usize| sd.edges.iter().position(|&e| e == vertex).map(|k| sd.arc[k]);
-            let mut found: Vec<(i64, i64, i64, usize, Point)> = Vec::new();
+        if crate::simulation::parcels::p80::mode() & 64 != 0 {
+            found.clear();
             for (at, first, last, u) in crate::simulation::parcels::p80::strip_marks(v.block, pr.rect_width) {
-                if let (Some(s), Some(s0), Some(s1)) = (pos(at), pos(first), pos(last)) {
-                    found.push((s, s0, s1, at, u));
+                if let (Some(s), Some(s0), Some(s1)) = (v.arc_of(si, at), v.arc_of(si, first), v.arc_of(si, last)) {
+                    found.push((s, s0, s1, pts[at], u));
                 }
             }
-            found.sort_unstable();
-            let mut from = cs;
-            for (s, s0, s1, at, u) in found {
-                if s0 - from >= pr.rect_width && ce - s1 >= pr.rect_width {
-                    let b = Bd::Built(pts[at], Some(u));
-                    holes.push((s, s, b, b));
-                    p80_marks.push((s, s0, s1));
-                    from = s1;
-                }
+        }
+        found.sort_unstable();
+        corner_marks.clear();
+        holes.clear();
+        let mut from = cs;
+        for &(s, s0, s1, p, u) in &found {
+            if s0 - from >= pr.rect_width && ce - s1 >= pr.rect_width {
+                let b = Bd::Built(p, Some(u));
+                holes.push((s, s, b, b));
+                corner_marks.push((s, s0, s1));
+                from = s1;
             }
-            if !holes.is_empty() {
-                free = cut_out(free, &holes);
-            }
+        }
+        if !holes.is_empty() {
+            free = cut_out(free, &holes);
         }
         let whole = sd.closed && free.len() == 1 && free[0].0 == 0 && free[0].1 == sd.len;
         for &(x, y, bx, by) in &free {
@@ -1168,10 +1181,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
                     c.push(mid);
                 }
             } else if bx.corner().is_some() || by.corner().is_some() {
-                // PROTOTYPE P80-D: beside a corner mark the hashed widths run from the end of
-                // the rounding, so the piece at the corner has a whole width of the leg
-                let x2 = (p80_marks.iter().find(|m| m.0 == x && bx.corner().is_some())).map_or(x, |m| m.2);
-                let y2 = (p80_marks.iter().find(|m| m.0 == y && by.corner().is_some())).map_or(y, |m| m.1);
+                // beside a corner mark the hashed widths run from the rounding's end, keyed by
+                // the corner point, so the piece at the corner is one hashed width of its leg
+                // and its half of the rounding (`PARCEL-80`, rule 4)
+                let x2 = (corner_marks.iter().find(|m| m.0 == x && bx.corner().is_some())).map_or(x, |m| m.2);
+                let y2 = (corner_marks.iter().find(|m| m.0 == y && by.corner().is_some())).map_or(y, |m| m.1);
                 if x2 < y2 {
                     v.boundaries_beside_built(si, (x2, y2), bx.corner(), by.corner(), &mut c);
                 }

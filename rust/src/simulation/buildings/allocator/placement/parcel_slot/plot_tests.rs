@@ -903,13 +903,17 @@ fn painted_town_poses(core: &SimCore) -> (u64, u32, u32, u32) {
 /// pose takes the fit's next place only where the street-end guard refuses the first, so no
 /// pose that stands moves. Every (free parcel, need) pair of the painted town against the hash
 /// recorded before the change (round P77-L1), and the guard refuses none of them.
+///
+/// Recorded again in round P80-L4 (`PARCEL-80`): the painted town's house strips are parted at
+/// its live outer street corners, so its free parcels change (was `0xd559_1775_f1e6_994c`, 292
+/// pairs, 227 standing).
 #[test]
 fn no_standing_pose_moves_on_the_painted_town() {
     let mut core = super::tests::painted_town();
     core.adopt_book_and_seal_take();
     let (hash, pairs, stands, guard) = painted_town_poses(&core);
     eprintln!("P77-L1 town poses: hash={hash:#018x} pairs={pairs} stands={stands} guard={guard}");
-    assert_eq!((hash, pairs, stands, guard), (0xd559_1775_f1e6_994c, 292, 227, 0));
+    assert_eq!((hash, pairs, stands, guard), (0x1477_84fb_dcdd_b8bf, 280, 233, 0));
 }
 
 // The case of `PARCEL-77` (the user's save of 2026-12-17 21:28, block 7130870248789982073, all

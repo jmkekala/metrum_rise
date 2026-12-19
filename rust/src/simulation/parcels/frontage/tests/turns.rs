@@ -168,10 +168,39 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
     }
     // round CL2: line 6 on the corner's land across x = 3072, a strip between the south
     // street's curb and the end of the short corner street's apron, too shallow for industry
-    // (zoned land unused), and one sliver beside a corner's land (3.5 step 3, "What it does not
-    // do"; 20.31)
+    // (zoned land unused); the sliver beside a corner's land (3.5 step 3, "What it does not do";
+    // 20.31) is gone since round P80-L4 (`PARCEL-80`): block `12307458551051783451`'s strips
+    // are parted at its live outer street corner, and its 13 m2 sliver comes into a parcel
     assert_eq!(all.zoned_unused.0, 1, "{}", all.line());
-    assert_eq!(all.slivers.0, 1, "{}", all.line());
+    assert_eq!(all.slivers.0, 0, "{}", all.line());
+}
+
+/// Round P80-L4 (`PARCEL-80`, rule 4 of design P80-D): the town's two house blocks with a live
+/// outer street corner, `12307458551051783451` and `4312218172729734497`, are cut by the strips
+/// with the corner as a boundary: at each, two parcels share the fan and none runs round it, and
+/// neither block leaves zoned land unused.
+#[test]
+fn the_towns_two_marked_blocks_share_their_fans() {
+    use crate::simulation::parcels::strips::tests::fan_pieces;
+    let (_, zoned) = town_from_roads();
+    let mut marked = Vec::new();
+    for (b, z) in &zoned {
+        let cut = cut_block(b, z).unwrap();
+        for (i, part) in cut.parts.iter().enumerate() {
+            if part.tree.is_some() {
+                continue;
+            }
+            let end = cut.parts.get(i + 1).map_or(cut.free, |p| p.first) as usize;
+            let parcels = &cut.parcels[part.first as usize..end];
+            let pairs = fan_pieces(&part.block, parcels, &part.cut.profile());
+            if !pairs.is_empty() {
+                marked.push((b.input.key, pairs.len()));
+                assert_eq!(measure(b, z, &cut).zoned_unused.0, 0, "block {}", b.input.key);
+            }
+        }
+    }
+    marked.sort_unstable();
+    assert_eq!(marked, [(4312218172729734497, 1), (12307458551051783451, 1)]);
 }
 
 /// The town's industrial block round the unzoned hole (key `7107703625760475378` with the tight

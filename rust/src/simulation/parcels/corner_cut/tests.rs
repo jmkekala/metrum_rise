@@ -8,7 +8,7 @@ use super::*;
 use crate::simulation::parcels::geom::{cross, dot};
 use crate::simulation::parcels::land_use::LandUse;
 
-const S: bool = true;
+pub(in crate::simulation::parcels) const S: bool = true;
 
 fn industry() -> Profile {
     LandUse::IndustrialLow.profile_in_force()
@@ -25,7 +25,11 @@ fn houses() -> Profile {
 // writing and the roundings the block maker marks (first and last vertex of each rounding of a
 // turn of more than 45 degrees by the integer test of rule 1: `cross(a, b) < 0` and not
 // `dot > 0` with `-cross <= dot`).
-fn wrap(legs: &[(f64, bool)], turns: &[f64], back_street: bool) -> (BlockInput, Vec<[Point; 2]>) {
+pub(in crate::simulation::parcels) fn wrap(
+    legs: &[(f64, bool)],
+    turns: &[f64],
+    back_street: bool,
+) -> (BlockInput, Vec<[Point; 2]>) {
     let (r, deep) = (5.0f64, 70.0f64);
     let mut chain: Vec<([f64; 2], bool)> = Vec::new();
     let mut back: Vec<[f64; 2]> = Vec::new();
