@@ -27753,3 +27753,33 @@ building bulldozed.
   a chord that would end on a street edge or a curb return is not made; a built parcel on the
   chord keeps the land whole while it stands; corners nearer than `W` are cut as one; dead ends
   are not corners.
+
+**Landing record: `PARCEL-80` (2026-12-19).** Rounds P80-L1 to L5 on the landing of `TOOLS-66`.
+Fresh on the landing tree; the release rows on its release library test executable, 8 workers on
+the P-cores, the control the landing of `PARCEL-77`, timed in the same boot.
+
+- **Gate:** passes under Godot 4.8 (Rust 5m05, Godot main 7m09, Godot vehicle 1m36, no script
+  error; 4,081 library tests); clippy 8 library and 15 library test warnings, as before. The
+  first run of the same tree failed one rendered test, `terrain_brush_tool_test` ("The committed
+  terrain should end the live change: 0.2680"), the intermittent failure of row `TERRAIN-81`;
+  its Rust and vehicle stages passed.
+- **The saves** (the parcels query on the user's three saves, every building bulldozed, read
+  again on the landing tree): industrial free parcels, count and greatest, 6 and 6,437.0 m2,
+  3 and 7,926.4 m2, 5 and 5,798.4 m2 (land 22,407.6 m2); house parcels' greatest 2,432.6,
+  2,271.7 and 2,007.4 m2. On the third save's corner block the machinery factory lands on the
+  5,798.4 m2 parcel (the release executable), the four others stay free, and a bulldoze gives
+  the cut back. With its buildings standing a save keeps its built parcels as they were.
+- **Envelope and determinism:** pass (441 s); the digest's 56 days are the same.
+- **The scan's own record** (`landing_scan_timed_record_on_the_benchmark_city`, 7 samples). The
+  record paints every block of the city, so the corners with both legs painted are cut: free
+  parcels 13,168 -> 13,179 under shops and 5,673 -> 5,678 under industry, candidates offered
+  3,905 -> 3,912 and 266 -> 267. Shops 40.88 -> 40.57 ms a whole-city scan (median), factories
+  11.93 -> 12.02 ms.
+- **Timing (level R), one session, four quiet rows:**
+
+| Row | Control | This landing | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 | 3.503 / 7.633 / 9.407 ms | 3.499 / 7.693 / 9.438 ms | level (-0.1 %, +0.8 %, +0.3 %) |
+| 30k 32x longest unpreempted frame | 10.48 ms | 10.97 ms | level (+4.6 % of a tolerance of 6.0 %); acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.18 ms | 8.34 ms | one pass each; the sessions of the landing before read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
+| Load, 30k | 3.836 s | 3.783 s | reported |
