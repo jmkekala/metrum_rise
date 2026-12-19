@@ -377,6 +377,12 @@ fn sector_kinds(
         NodeKind::Bend if from && to && tight_turn(layout, sector) => {
             (EdgeKind::CurbReturn, false)
         }
+        // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): the outside of a turn
+        // of more than the least turn is a street corner too
+        #[cfg(test)]
+        NodeKind::Bend | NodeKind::Junction if from && to && p80_outer_turn(layout, sector) => {
+            (EdgeKind::CurbReturn, false)
+        }
         NodeKind::Bend => (run(from && to), false),
         NodeKind::Junction => match s.kind {
             SectorKind::Concave if from || to => (EdgeKind::CurbReturn, false),
@@ -406,6 +412,23 @@ fn tight_turn(layout: &JunctionLayout, sector: usize) -> bool {
     let (a, b) = (direction(s.from_arm), direction(s.to_arm));
     let (inward, along) = (cross(a, b), -dot(a, b));
     inward > 0 && !(along > 0 && inward <= along)
+}
+
+// PROTOTYPE P80-D (test builds): whether sector `sector` lies on the outside of a turn of more
+// than the prototype's least turn (the mirror of `tight_turn`).
+#[cfg(test)]
+fn p80_outer_turn(layout: &JunctionLayout, sector: usize) -> bool {
+    use crate::simulation::parcels::p80;
+    if !p80::block_maker() {
+        return false;
+    }
+    let s = &layout.sectors[sector];
+    let direction = |arm: usize| {
+        let d = layout.arms[arm].direction;
+        [lattice(1000.0 * d.x), lattice(1000.0 * d.y)]
+    };
+    let (a, b) = (direction(s.from_arm), direction(s.to_arm));
+    p80::turns_right(b, [-a[0], -a[1]], p80::least())
 }
 
 // A node piece: one chain per sector, cut in two by each footpath attached in the sector, and

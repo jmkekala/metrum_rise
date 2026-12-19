@@ -287,6 +287,17 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                 }
             }
         };
+        // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): the box split's land is
+        // cut at its inward corners first
+        #[cfg(test)]
+        let given: Vec<Block> = {
+            use crate::simulation::parcels::p80;
+            if profile.method == SplitMethod::BoxSplit && p80::least() != 0 && p80::mode() & 8 == 0 {
+                (given.into_iter()).flat_map(|g| p80::corner_parts(g, &profile)).collect()
+            } else {
+                given
+            }
+        };
         let from = parcels.len();
         let given_any = !given.is_empty();
         for g in given {

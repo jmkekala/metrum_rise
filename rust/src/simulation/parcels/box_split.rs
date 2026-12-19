@@ -217,6 +217,9 @@ struct Split<'a> {
     // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
     // hashed, and every further place is tried whatever the refusal
     along_frontage: bool,
+    // PROTOTYPE P80-D (test builds): the outline edge that is a corner part's chord
+    #[cfg(test)]
+    p80_chord: Option<u32>,
 }
 
 // Twice the area of a piece: its outer ring less its holes (which run clockwise).
@@ -262,6 +265,8 @@ impl<'a> Split<'a> {
             front: Vec::new(),
             behind: BehindScratch::default(),
             along_frontage: false,
+            #[cfg(test)]
+            p80_chord: super::p80::chord_edge(block),
         }
     }
 
@@ -316,34 +321,48 @@ impl<'a> Split<'a> {
         for kid in kids {
             let outer = &kid.rings[0];
             if self.frontage(&outer.points, &outer.tags) < self.w {
+                #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 1, street frontage".to_string());
                 return Some(Refusal::Street);
             }
             let area = piece_area(&kid.rings);
             if area < 2 * self.least_area() {
+                #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 2, area".to_string());
                 return Some(Refusal::Street);
             }
             let Some(ob) = oriented_box(&outer.points, &mut self.shape) else {
+                #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 3, no rectangle of its own".to_string());
                 return Some(Refusal::Street);
             };
             if !self.fits(outer) {
+                #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 3, the building rectangle".to_string());
                 return Some(Refusal::Street);
             }
             // a piece small enough to be a parcel must be neither long nor thin; a larger
             // piece will be cut again
             if area <= 2 * self.amax {
                 if ob.longer_than(LENGTH_LIMIT) {
-                    return Some(Refusal::Shape);
+                    #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 4, longer than 4 x its width".to_string());
+                return Some(Refusal::Shape);
                 }
                 let narrow = self.w.min(self.d);
                 if is_thin(&outer.points, ob.u, narrow, &mut self.shape) {
-                    return Some(Refusal::Shape);
+                    #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 5, thin".to_string());
+                return Some(Refusal::Shape);
                 }
             }
             boxes.push(ob);
             let q = &outer.points;
             for i in 0..q.len() {
                 if kid.cut_ends.contains(&q[i]) && sharp_corner_at(q, i) {
-                    return Some(Refusal::Shape);
+                    #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 6, a sharp corner at a cut end".to_string());
+                return Some(Refusal::Shape);
                 }
             }
         }
@@ -372,6 +391,8 @@ impl<'a> Split<'a> {
             };
             self.stats.behind_overlays += u32::from(overlay);
             if far * 20 > area {
+                #[cfg(test)]
+                super::p80::note(|| "    a piece fails test 7, land behind the reach".to_string());
                 return Some(Refusal::Behind);
             }
         }
@@ -513,7 +534,13 @@ impl<'a> Split<'a> {
             let street = self.is_street(t);
             self.front.push(street);
         }
-        if self.along_frontage {
+        // PROTOTYPE P80-D (test builds): the piece at a corner part's chord is cut in the frame
+        // of its longest frontage run, the place measured on the run's own extent
+        #[cfg(test)]
+        let at_chord = self.p80_chord.is_some_and(|c| ring.tags.contains(&c));
+        #[cfg(not(test))]
+        let at_chord = false;
+        if self.along_frontage || at_chord {
             if let Some(frame) = frontage_box(&ring.points, &self.front) {
                 (ob, long) = frame;
             }
@@ -559,6 +586,10 @@ impl<'a> Split<'a> {
                     tc,
                     &mut self.cut,
                 ) else {
+                    #[cfg(test)]
+                    super::p80::note(|| {
+                        format!("depth={depth} attempt={attempt} axis={axis} place={tc}: the cut cannot be made")
+                    });
                     continue;
                 };
                 #[cfg(test)]
@@ -566,6 +597,23 @@ impl<'a> Split<'a> {
                     self.stats.tested += 1;
                 }
                 let judged = self.judge(&kids, &mut boxes);
+                #[cfg(test)]
+                super::p80::note(|| {
+                    format!(
+                        "depth={depth} attempt={attempt} axis={axis} place={tc} extent=[{},{}] u={:?}: pieces={} areas_m2={:?} -> {}",
+                        ob.lo[axis],
+                        ob.hi[axis],
+                        ob.u,
+                        kids.len(),
+                        kids.iter().map(|k| piece_area(&k.rings) / 2_000_000).collect::<Vec<_>>(),
+                        match judged {
+                            None => "passes the tests",
+                            Some(Refusal::Street) => "refused, a street test",
+                            Some(Refusal::Shape) => "refused, a shape test",
+                            Some(Refusal::Behind) => "refused, test 7",
+                        }
+                    )
+                });
                 if let Some(why) = judged {
                     if why == Refusal::Behind {
                         // never gives the axis up; the first is kept if its built parcels deal
@@ -604,6 +652,8 @@ impl<'a> Split<'a> {
             return;
         }
         // no candidate of either attempt passed: the piece stays whole
+        #[cfg(test)]
+        super::p80::note(|| format!("depth={depth}: no candidate passed, the piece stays whole"));
         self.leaf(piece, me);
     }
 

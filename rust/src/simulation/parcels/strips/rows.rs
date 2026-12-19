@@ -784,6 +784,24 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             } else {
                 own
             };
+            // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): at an inward corner
+            // of more than the least turn the two sides share the returns, half each
+            #[cfg(test)]
+            {
+                use crate::simulation::parcels::p80;
+                if live[pe]
+                    && live[ne]
+                    && side_of[pe] != side_of[ne]
+                    && p80::mode() & 4 == 0
+                    && p80::block_maker()
+                    && p80::turns_right(dirs[pe], dirs[ne], p80::least())
+                {
+                    for i in 0..len {
+                        strip_of[(j + i) % n] = if i < len / 2 { side_of[pe] } else { side_of[ne] };
+                    }
+                    continue;
+                }
+            }
             for i in 0..len {
                 strip_of[(j + i) % n] = own;
             }
@@ -1102,6 +1120,40 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             }
             free = cut_out(free, &holes);
         }
+        // PROTOTYPE P80-D (test builds, design B of `P80_MODE`): a corner mark is a boundary
+        // with its side line along the bisector, as a built parcel's corner of no width; not
+        // when either side of it has less than the profile's width of the side's frontage
+        // (the corner point's length along the side, the rounding's first and last)
+        #[cfg(not(test))]
+        let p80_marks: [(i64, i64, i64); 0] = [];
+        #[cfg(test)]
+        let mut p80_marks: Vec<(i64, i64, i64)> = Vec::new();
+        #[cfg(test)]
+        {
+            holes.clear();
+            // in the side's order; the frontage before a mark is counted from the live mark
+            // before it, so the piece between two corners is never under the width
+            let pos = |vertex: usize| sd.edges.iter().position(|&e| e == vertex).map(|k| sd.arc[k]);
+            let mut found: Vec<(i64, i64, i64, usize, Point)> = Vec::new();
+            for (at, first, last, u) in crate::simulation::parcels::p80::strip_marks(v.block, pr.rect_width) {
+                if let (Some(s), Some(s0), Some(s1)) = (pos(at), pos(first), pos(last)) {
+                    found.push((s, s0, s1, at, u));
+                }
+            }
+            found.sort_unstable();
+            let mut from = cs;
+            for (s, s0, s1, at, u) in found {
+                if s0 - from >= pr.rect_width && ce - s1 >= pr.rect_width {
+                    let b = Bd::Built(pts[at], Some(u));
+                    holes.push((s, s, b, b));
+                    p80_marks.push((s, s0, s1));
+                    from = s1;
+                }
+            }
+            if !holes.is_empty() {
+                free = cut_out(free, &holes);
+            }
+        }
         let whole = sd.closed && free.len() == 1 && free[0].0 == 0 && free[0].1 == sd.len;
         for &(x, y, bx, by) in &free {
             if x >= y {
@@ -1116,7 +1168,13 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
                     c.push(mid);
                 }
             } else if bx.corner().is_some() || by.corner().is_some() {
-                v.boundaries_beside_built(si, (x, y), bx.corner(), by.corner(), &mut c);
+                // PROTOTYPE P80-D: beside a corner mark the hashed widths run from the end of
+                // the rounding, so the piece at the corner has a whole width of the leg
+                let x2 = (p80_marks.iter().find(|m| m.0 == x && bx.corner().is_some())).map_or(x, |m| m.2);
+                let y2 = (p80_marks.iter().find(|m| m.0 == y && by.corner().is_some())).map_or(y, |m| m.1);
+                if x2 < y2 {
+                    v.boundaries_beside_built(si, (x2, y2), bx.corner(), by.corner(), &mut c);
+                }
             } else {
                 v.boundaries(si, x, y, &mut c);
             }

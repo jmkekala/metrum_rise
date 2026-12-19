@@ -1029,3 +1029,40 @@ fn least_land_landing_of_a_save() {
     core.adopt_book_and_seal_take();
     eprintln!("P77L4 bulldozed: free cut back {}", free(&core) == before);
 }
+
+// PROTOTYPE of design round P80-D (`PARCEL-80`): the record of every painted block of a save
+// (its free parcels, cuts and marked corners) under the prototype's switch `P80_MODE`
+// (`simulation::parcels::p80`). `P80_SAVE` and `P80_PACKS` name the save and the packs,
+// `P80_BULLDOZE_ALL` bulldozes every building first, `P80_BLOCK` (a block key) with `P80_NEED`
+// ("width,depth" in millimetres) asks for that block's trace.
+#[test]
+#[ignore = "prototype P80-D: reads a save named by P80_SAVE"]
+fn p80_corner_cut_of_a_save() {
+    use crate::simulation::parcels::p80;
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+    let cwd = std::env::current_dir().unwrap();
+    let save = PathBuf::from(var("P80_SAVE"));
+    let (entries, _) = load_packs(&[var("P80_PACKS")], &cwd).unwrap();
+    let mut core = query::load_save(&save, &entries).unwrap();
+    let mut clock = query::save_clock(&save);
+    if std::env::var("P80_BULLDOZE_ALL").is_ok() {
+        for i in (0..core.allocator.buildings.len()).rev() {
+            let ops: Vec<serde_json::Value> = vec![format!("bulldoze:{i}").into()];
+            let mut report = Vec::new();
+            let done = stage::Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops);
+            if done.is_err() {
+                eprintln!("P80 building {i} would not bulldoze");
+            }
+        }
+    }
+    core.adopt_book_and_seal_take();
+    eprintln!("P80 mode={} buildings={} painted_blocks={}", p80::mode(), core.allocator.buildings.len(), core.parcels.painted_block_count());
+    p80::report(&core.parcels).iter().for_each(|line| eprintln!("{line}"));
+    if let Ok(block) = std::env::var("P80_BLOCK") {
+        let need = std::env::var("P80_NEED").ok().and_then(|n| {
+            let (w, d) = n.split_once(',')?;
+            Some((w.parse().ok()?, d.parse().ok()?))
+        });
+        p80::trace(&core.parcels, block.parse().unwrap(), need).iter().for_each(|line| eprintln!("{line}"));
+    }
+}
