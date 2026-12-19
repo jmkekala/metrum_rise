@@ -1727,3 +1727,47 @@ const SWEEP_FULL_STRIPS: JoinSweep = JoinSweep {
     joined_pieces: 0,
     unsound: 0,
 };
+
+/// Round P80-L4 (`PARCEL-80`, rule 4 of design P80-D): a live outer street corner parts its leg
+/// at the corner point, so the two parcels that share the fan never join round the corner. The
+/// right angle of the design's fixtures, cut by the strips; the same parcels on the block with no
+/// mark are on one leg.
+#[test]
+fn no_group_runs_round_a_mark() {
+    use crate::simulation::parcels::corner_cut::tests::{S, wrap};
+    use crate::simulation::parcels::land_use::LandUse;
+    use crate::simulation::parcels::strips::{legs, strips, tests::fan_pieces};
+    let houses = LandUse::ResidentialLow.profile_in_force();
+    let (mut input, roundings) = wrap(&[(140.0, S), (140.0, S)], &[90.0], false);
+    let plain = Block::new(&input).expect("a valid block");
+    input.corners = roundings;
+    let marked = Block::new(&input).expect("a valid block");
+    let parcels = strips(&marked, &houses);
+    let [[a, b]] = fan_pieces(&marked, &parcels, &houses)[..] else {
+        panic!("one live mark");
+    };
+    // the leg is parted once inside the rounding, and not on the block with no mark: the
+    // edges from the one before the rounding to the one after it, in outline order
+    let n = marked.outline().len();
+    let [f, l] = marked.corners()[0].map(|v| v as usize);
+    let run: Vec<usize> = (0..=(l + n - f) % n + 1).map(|k| (f + n - 1 + k) % n).collect();
+    let (with, without) = (legs(&marked, &houses), legs(&plain, &houses));
+    let parted = |legs: &[i32]| run.windows(2).filter(|w| legs[w[0]] != legs[w[1]]).count();
+    assert_eq!((parted(&with), parted(&without)), (1, 0));
+    assert!(run.iter().all(|&e| with[e] >= 0 && without[e] >= 0), "no bend edge");
+    // no group holds both pieces at the corner, for any rectangle the two could hold together
+    let joined_round = |block: &Block, w: i64, d: i64| {
+        (strip_sites(block, &houses, &parcels, w, d).groups.iter())
+            .any(|g| g.members().contains(&(a as u32)) && g.members().contains(&(b as u32)))
+    };
+    let mut on_one_leg = Vec::new();
+    for w in [20_000, 30_000, 40_000, 50_000] {
+        for d in [20_000, 30_000] {
+            assert!(!joined_round(&marked, w, d), "a group runs round the mark at {w} x {d}");
+            on_one_leg.push(joined_round(&plain, w, d));
+        }
+    }
+    // with no mark the same two parcels lie on one leg and join round the corner for a
+    // rectangle of 50 m: the mark is what keeps them apart
+    assert_eq!(on_one_leg, [false, false, false, false, false, false, true, true]);
+}
