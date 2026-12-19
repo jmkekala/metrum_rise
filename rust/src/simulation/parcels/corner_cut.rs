@@ -398,6 +398,8 @@ fn written(
         edge_side,
         sides: part_sides,
         built: Vec::new(),
+        // a part is cut no further at a corner: its marks were this cut's
+        corners: Vec::new(),
     };
     (input, chord)
 }

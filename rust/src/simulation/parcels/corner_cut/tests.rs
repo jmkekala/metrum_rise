@@ -444,6 +444,7 @@ fn facing() -> (BlockInput, Vec<[Point; 2]>) {
         edge_side: edges.iter().map(|e| e.1).collect(),
         sides: vec![side(31), side(41)],
         built: Vec::new(),
+        corners: Vec::new(),
     };
     let roundings = vec![
         [[99_000, 60_000], [101_000, 57_000]],
@@ -505,6 +506,7 @@ fn closed_l() -> (BlockInput, Vec<[Point; 2]>) {
             dead_end: false,
         }],
         built: Vec::new(),
+        corners: Vec::new(),
     };
     (input, vec![[[82_000, 80_000], [80_000, 82_000]]])
 }
