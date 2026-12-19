@@ -50,6 +50,7 @@ fn corner_block(theta: i64) -> (RoadBlock, [Point; 5]) {
     let mut edge_side = vec![NO_SIDE; 4];
     edge_side.extend([0, 1, 2, 3]);
     let input = BlockInput {
+        corners: Vec::new(),
         key: 0xC0 + theta as u64,
         outline,
         edge_kind,
@@ -411,6 +412,7 @@ fn the_land_past_a_closed_corner_fronts_unzoned_curb() {
 #[test]
 fn the_town_s_industry_corner_reaches_the_side_street() {
     let input = BlockInput {
+        corners: Vec::new(),
         key: 11486511962206468140,
         outline: vec![
             [277173, 287739],
@@ -475,6 +477,7 @@ fn report_block(
     side_keys: [(u64, u64); 2],
 ) -> RoadBlock {
     let input = BlockInput {
+        corners: Vec::new(),
         key,
         outline,
         edge_kind: (kinds.iter())

@@ -65,6 +65,7 @@ const K: u64 = 0xABCD;
 // its north edge, and a square hole of 20 m in its middle that is one closed side.
 fn rectangle_with_a_hole() -> Land {
     Land {
+        corners: Vec::new(),
         land: BlockLand::Closed,
         key: K,
         rings: vec![
@@ -153,6 +154,7 @@ fn holes_are_cut_one_after_another_from_the_smallest_vertex() {
     // two holes in a rectangle of 200 m: the west one is cut first, and the east piece, which
     // holds the other, is cut again as land of its own with its own key
     let land = Land {
+        corners: Vec::new(),
         land: BlockLand::Closed,
         key: K,
         rings: vec![
@@ -209,6 +211,7 @@ fn notched(east_notch: bool) -> Land {
     let mut sides = vec![None; outer.len()];
     sides[outer.len() - 1] = Some(0);
     Land {
+        corners: Vec::new(),
         land: BlockLand::Closed,
         key: K,
         rings: vec![

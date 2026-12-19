@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The strips' preparation (`docs/parcels.md` section 7.2): lengths along a side, hashed
-//! widths and boundaries, rank, legs and the curb intervals of built parcels. Integers only.
+//! widths and boundaries, rank, legs, the live outer street corners and the curb intervals of
+//! built parcels. Integers only.
 
+use crate::simulation::parcels::corner_cut::{LiveMark, live_marks};
 use crate::simulation::parcels::geom::{cross, dot, len2, round_inward, round_len, sub};
 use crate::simulation::parcels::hash::{mix, point_key};
 use crate::simulation::parcels::types::{Block, BuiltParcel, EdgeKind, NO_SIDE, Point, Profile};
@@ -55,6 +57,9 @@ pub(super) struct Prep<'a> {
     /// side), and whether it is a bend edge.
     pub leg: Vec<i32>,
     pub bend_edge: Vec<bool>,
+    /// The block's live outer street corners (`PARCEL-80`, rule 2) for the profile's width, in
+    /// outline order.
+    pub marks: Vec<LiveMark>,
     /// The built parcels this cut works round.
     pub built: &'a [BuiltParcel],
 }
@@ -255,6 +260,13 @@ impl<'a> Prep<'a> {
             prof.rect_width * 3 / 2,
             prof.depth,
         );
+        // the marks the block maker made, live ones only: `O(n + m log m)` for `m` marks
+        let marks = if block.corners().is_empty() {
+            Vec::new()
+        } else {
+            let given: Vec<(u32, u32)> = block.corners().iter().map(|&[f, l]| (f, l)).collect();
+            live_marks(block, &given, prof.rect_width)
+        };
         Prep {
             block,
             pts,
@@ -264,8 +276,44 @@ impl<'a> Prep<'a> {
             side_of,
             leg,
             bend_edge,
+            marks,
             built,
         }
+    }
+
+    /// The length along side `si` at the start of outline edge `e`, when `e` is an edge of the
+    /// side. `O(edges of the side)`.
+    pub fn arc_of(&self, si: usize, e: usize) -> Option<i64> {
+        let sd = &self.sides[si];
+        sd.edges.iter().position(|&x| x == e).map(|k| sd.arc[k])
+    }
+
+    /// The legs for the joined plots (section 10.2): [`Prep::leg`], each leg also parted at the
+    /// corner point of every live mark on it (`PARCEL-80`, rule 4), so that no group runs round
+    /// an outer street corner. The edges of the rounding before the corner point stay on the
+    /// leg before it; from the corner point on, the edges of that leg up to the side's last edge
+    /// take a fresh number. `O(edges of the marked sides)`.
+    pub fn group_legs(self) -> Vec<i32> {
+        let mut leg = self.leg;
+        let mut next = leg.iter().copied().max().unwrap_or(-1) + 1;
+        for m in &self.marks {
+            let sd = &self.sides[m.side as usize];
+            let Some(k0) = sd.edges.iter().position(|&e| e == m.at as usize) else {
+                continue;
+            };
+            let old = leg[sd.edges[k0]];
+            if old < 0 {
+                continue;
+            }
+            for &e in &sd.edges[k0..] {
+                if leg[e] != old {
+                    break;
+                }
+                leg[e] = next;
+            }
+            next += 1;
+        }
+        leg
     }
 
     pub fn edge(&self, e: usize) -> (Point, Point) {
@@ -560,6 +608,7 @@ mod tests {
     fn block(outline: Vec<Point>, street_edges: usize) -> Block {
         let n = outline.len();
         Block::new(&BlockInput {
+            corners: Vec::new(),
             key: 3,
             edge_kind: (0..n)
                 .map(|e| {

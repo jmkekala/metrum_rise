@@ -46,6 +46,7 @@ pub mod blocks;
 pub mod book;
 pub mod box_split;
 pub mod check;
+pub mod corner_cut;
 #[cfg(test)]
 mod cost_record;
 #[cfg(test)]

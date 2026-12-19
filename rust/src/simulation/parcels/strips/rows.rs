@@ -1080,6 +1080,10 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
     // boundaries that get a side line: (side, length along it, what stands there)
     let mut bds: Vec<(usize, i64, Bd)> = Vec::new();
     let mut c: Vec<i64> = Vec::new();
+    // the live corner marks of one side: (corner point, rounding's first, its last) as
+    // lengths along the side, with the corner point and the bisector for those found
+    let mut found: Vec<(i64, i64, i64, Point, Point)> = Vec::new();
+    let mut corner_marks: Vec<(i64, i64, i64)> = Vec::new();
     for si in 0..ns {
         let sd = &v.sides[si];
         let (cs, ce) = (lo[si], hi[si]);
@@ -1102,6 +1106,38 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             }
             free = cut_out(free, &holes);
         }
+        // a live outer street corner (`PARCEL-80`, rule 4) is a boundary of its side, as a
+        // built parcel's corner of no width: the free frontage is parted at the corner point
+        // and the side line there runs along the bisector to the strip's rear (step 8). Rule
+        // 2's frontage of `W` before and after the rounding is counted here to the free
+        // frontage's ends (the side's cut points of step 5) and from the mark before; the
+        // mark's liveness otherwise is the block's (`Prep::marks`). `O(m e)` for `m` marks on
+        // a side of `e` edges.
+        found.clear();
+        for m in v.marks.iter().filter(|m| m.side as usize == si) {
+            let at = |vertex: u32| v.arc_of(si, vertex as usize);
+            if let (Some(s), Some(s0), Some(s1)) = (at(m.at), at(m.first), at(m.last))
+                && s0 <= s
+                && s <= s1
+            {
+                found.push((s, s0, s1, pts[m.at as usize], m.bisector));
+            }
+        }
+        found.sort_unstable();
+        corner_marks.clear();
+        holes.clear();
+        let mut from = cs;
+        for &(s, s0, s1, p, u) in &found {
+            if s0 - from >= pr.rect_width && ce - s1 >= pr.rect_width {
+                let b = Bd::Built(p, Some(u));
+                holes.push((s, s, b, b));
+                corner_marks.push((s, s0, s1));
+                from = s1;
+            }
+        }
+        if !holes.is_empty() {
+            free = cut_out(free, &holes);
+        }
         let whole = sd.closed && free.len() == 1 && free[0].0 == 0 && free[0].1 == sd.len;
         for &(x, y, bx, by) in &free {
             if x >= y {
@@ -1116,7 +1152,14 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
                     c.push(mid);
                 }
             } else if bx.corner().is_some() || by.corner().is_some() {
-                v.boundaries_beside_built(si, (x, y), bx.corner(), by.corner(), &mut c);
+                // beside a corner mark the hashed widths run from the rounding's end, keyed by
+                // the corner point, so the piece at the corner is one hashed width of its leg
+                // and its half of the rounding (`PARCEL-80`, rule 4)
+                let x2 = (corner_marks.iter().find(|m| m.0 == x && bx.corner().is_some())).map_or(x, |m| m.2);
+                let y2 = (corner_marks.iter().find(|m| m.0 == y && by.corner().is_some())).map_or(y, |m| m.1);
+                if x2 < y2 {
+                    v.boundaries_beside_built(si, (x2, y2), bx.corner(), by.corner(), &mut c);
+                }
             } else {
                 v.boundaries(si, x, y, &mut c);
             }

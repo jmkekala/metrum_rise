@@ -638,6 +638,7 @@ fn a_parcel_too_small_for_the_rectangle_is_caught_by_the_checker() {
     // a 100 x 60 m block with a street along its bottom: the city split gives upright
     // rectangles from street to rear
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 3,
         outline: vec![[0, 0], [100_000, 0], [100_000, 60_000], [0, 60_000]],
         edge_kind: vec![
@@ -898,6 +899,7 @@ fn a_built_parcel_off_the_tree_goes_through_the_region_step_and_the_hole_step() 
     // a 120 x 80 m block with streets all round
     let outline = vec![[0, 0], [120_000, 0], [120_000, 80_000], [0, 80_000]];
     let input = |built: Vec<Vec<Point>>| BlockInput {
+        corners: Vec::new(),
         key: 9,
         outline: outline.clone(),
         edge_kind: vec![EdgeKind::Street; 4],
@@ -960,6 +962,7 @@ fn a_hole_no_cut_can_part_goes_to_the_hole_step() {
         [17_500, 22_500],
     ];
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 4,
         outline: vec![[0, 0], [40_000, 0], [40_000, 40_000], [0, 40_000]],
         edge_kind: vec![

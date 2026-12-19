@@ -1162,6 +1162,33 @@ the side after it starts there with role 0, each with the bend's `visit` (0 unle
 passes the node more than once), as at any other side end at a node; the block's key folds the
 two new keys. **Bound:** `O(1)` per bend sector.
 
+**An outer street corner (`PARCEL-80`).** Where a street turns at one node by more than 45
+degrees and the land lies on the outside of the turn, the block carries a *mark*, and the cut of
+the land is parted there.
+
+1. A mark is a sector of a bend or a junction wider than a half turn (the roadbed's
+   `SectorKind::Convex`) between two arms that are both streets, whose directions `a` (from-arm)
+   and `b` (to-arm) give `cross(a, b) < 0` and do not run together by
+   [20.2](#202-the-model-what-is-stored) rule 1 (`-a`, `b`): the tight turn above, mirrored. The
+   side runs on through it as today: no kind, side or key changes. The block maker marks it: the
+   block carries the first and last outline vertex of the sector's samples (the rounding).
+   Nothing is guessed from the outline's shape. `O(1)` per sector.
+2. A mark is *live* in a block the kernel is given (a cut's copy, or a root of its land) when the
+   rounding's edges and the edge before and after it are street edges of one side there, and that
+   side has at least `W` of frontage before the rounding and after it (to the side's end or its
+   cut point, or to the live mark before it). Else it does nothing: one leg zoned, a stub, a mouth
+   beside the corner, a corner on a cell line. Marks of one side whose roundings lie nearer than
+   `W` of frontage are first made one mark: its rounding runs from the first's first vertex to the
+   last's last.
+3. The corner point `P` is the rounding's middle vertex (nearest to half its length, the earlier
+   on a tie). The bisector is the left normal of the chord from the rounding's first vertex to its
+   last (into the land). Integers only.
+6. A block with no live mark is cut byte for byte as before. Nothing is saved: marks are made with
+   the block, free parcels are a cache, built parcels are polygons.
+
+The strips use a live mark as in [7.3](#73-order-of-work) step 6 and the box split as in
+[8.3](#83-order-of-work); a mark parts a side for [10.2](#102-strips) test 2.
+
 **A dead end** is a road end: a node with one live arm (`NodeRole::RoadEnd`, the layout's
 `NodeKind::Terminal`). Its run is the cap's samples, a side of its own with the dead-end mark
 ([3.8](#38-edge-kinds) says when). The 1 m arm runs before and after the cap belong to the
@@ -3941,6 +3968,16 @@ Integers only.
      halved (at most 64 times per stretch);
    - a dead-end side takes neither of these two rules nor any hashed width: it has one boundary
      at half its length when it has twice the drive width of curb (10 m) or more.
+
+   A live outer street corner ([section 3.9](#39-street-sides-dead-ends-and-keys),
+   `PARCEL-80`) is a boundary of its side, as a built parcel's corner of no width: the free
+   frontage is parted at the corner point `P`; the hashed widths beside it run from the
+   rounding's two ends towards each leg's middle, keyed by `P` (`point_key`, the marks of a
+   built parcel's corner), so the piece at the corner is one hashed width of its leg and its half
+   of the rounding; the side line at `P` runs along the bisector to the strip's rear (step 8, the
+   line beside a built parcel). The two pieces at the corner share the fan. As built: the `W` of frontage before and after the
+   rounding is counted in this step to the side's cut points (step 5) and from the live mark
+   before; a mark whose rounding crosses a closed side's start is not used.
 7. **Built parcels' points.** Each vertex of a built parcel that lies within 1.5 mm of a wall
    becomes a point of that wall, at its own exact position.
 8. **Side lines.** At every boundary between two pieces a side line is drawn from the curb point
@@ -4147,6 +4184,18 @@ are not read.
   `tc = lo + floor((hi - lo) x (65,536,000 + irregularity in thousandths x (hv - 32,768)) / 131,072,000)`.
 
 ### 8.3 Order of work
+
+**Before the root: outer street corners (`PARCEL-80`).** Before the split, each block the kernel
+is given is cut at each live mark ([section 3.9](#39-street-sides-dead-ends-and-keys)), in
+outline order, by the chord from `P` along the bisector to the first point of its outline; each
+part is a root with its own tree (key `mix(K ^ mix(0xC0E0 + k))`), and the built parcels go to
+the part they share area with. The chord is not made, and the land stays whole there, when: its
+far end lies on a street edge or a curb return; a part is no simple polygon of positive area; a
+part fails the root's tests 1 to 3 of [8.5](#85-tests-of-a-piece) (`W` of street, `W x D`, the
+building rectangle); a built parcel shares area with both parts. The chord's edges are land edges
+of the parts (no frontage). A piece that holds an edge of the chord is cut in the frame of its
+longest frontage run, the place hashed on the run's own extent (the frame of 7.3 step 14); every
+other piece as before.
 
 1. **Root.** The outline is the first piece (every edge tagged with its own number), with its key
    and all built parcels. A root is tested by tests 1 to 3 of
@@ -4555,7 +4604,9 @@ houses. A group must pass all of:
 2. same street side: every parcel's side is the same, and each parcel begins exactly where the
    one before ends. A parcel's side is the side that starts at its anchor, and its place on it
    is its frontage interval, as the strips state them
-   ([section 13.1](#131-as-built-parcel-02));
+   ([section 13.1](#131-as-built-parcel-02)). A live outer street corner
+   ([section 3.9](#39-street-sides-dead-ends-and-keys)) parts its side for this test at the
+   corner point: no group runs round it (`PARCEL-80`);
 3. same leg: every frontage edge of each parcel on that side lies on one leg, and each parcel
    has such an edge (a corner parcel may join along its own side). A frontage edge is found by
    the geometry of [section 6](#6-the-building-rectangle); where an edge passes that test for
@@ -14742,6 +14793,15 @@ fit finds, all lengths compared as exact integers.
    parcels. A road edit or a repaint treats a lot as any built parcel
    ([section 9](#9-built-parcels)). A level change on a lot is today's rule: the target is laid
    in the saved rectangle where it lies inside the built parcel, else refused.
+
+**At an outer street corner (`PARCEL-80`).** The lot applies as written on a part of the land cut
+at a live mark ([section 3.9](#39-street-sides-dead-ends-and-keys)): the land at a corner is no
+longer one wrap-round parcel, so the lot passes at a corner where it was refused at both ends.
+"A lot may take a reflex corner" stays reachable only where a mark is not live. 20.33's corner
+end first applies unchanged (the piece at a chord has its half of the rounding at one end, so its
+lot stands there and the rest is a plain parcel), as do `PARCEL-47`'s junction rule and
+street-end guard and the yard strips of 21.36 (a parcel still wraps a rounding where the mark is
+not live, under 45 degrees, and on saved built parcels).
 
 **Why a lot is as wide as the profile, not as the building.** The first form measured cut the
 part as wide as the building's own rectangle (15 m for the small shops). It places more
@@ -27634,3 +27694,92 @@ the P-cores, the control the landing before it, timed in the same boot.
 | 30k 32x longest unpreempted frame | 10.79 ms | 10.71 ms | level; acceptance fails on all four rows alike: `PERF-38` |
 | K22 commit, 30k | 7.86 ms | 8.00 ms | one pass each; the three sessions read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
 | Load, 30k | 3.832 s | 3.815 s | reported |
+
+**As built: `PARCEL-80` (2026-12-19, rounds P80-D, P80-L1 to L5).**
+
+Land round an outside street corner is cut at the corner for every land use (rules in
+[section 3.9](#39-street-sides-dead-ends-and-keys), 7.3 step 6, 8.3, 10.2 and 20.28). Every
+figure here was measured fresh in the rounds, test profile, on the three saves with every
+building bulldozed.
+
+- **Found** on the user's third save: an industrial block round the outside of a street corner
+  (legs 143.4 and 146.8 m, land 60.5 m deep) stayed one free parcel of 22,407.7 m2 against a
+  grain of 8,000 m2. The box split tried 6 cuts, each an infinite line square to one leg that
+  crossed the other leg, and every one was refused (three pieces; tests 1, 6 and 2 of 8.5). The
+  lot at a landing (20.28) was refused at both ends (not two pieces), so a factory took the whole
+  parcel. The house strip's corner parcel was one piece of 2,890.8 m2 (50 vertices) beside
+  neighbours of about 950 m2.
+- **L1, the marks.** The block carries marks (`BlockInput::corners`, `Block::corners`;
+  `outer_turn` in `blocks/chains.rs`, the mirror of `tight_turn`). Marks on the three saves'
+  painted blocks: 5, 4 and 2. Every recorded block product the same. Tests
+  `an_outer_turn_marks_its_rounding`, `a_mark_follows_the_copy_and_the_roots`,
+  `an_edit_away_from_an_outer_turn_keeps_its_mark`.
+- **L2, the chord kernel** `parcels/corner_cut.rs` (`live_marks`, `chord`, `corner_parts`).
+  Refusals: the chord ends on a street edge or a curb return, a built parcel on the chord, a
+  built parcel in no part. 14 tests.
+- **L3, the box split.** The cut of a block gives the box split the parts (`cut_block`,
+  `at_corners`, `box_split_tree_at_chords`); a piece that holds a chord edge is cut in its
+  longest frontage run's frame. Industrial free parcels, count and greatest: save 1: 6 to 6,
+  11,126.1 to 6,437.0 m2; save 2: 4 to 3, 8,137.9 to 7,926.4 m2; save 3: 1 to 5 (2,850.3 /
+  4,008.8 / 4,432.8 / 5,317.3 / 5,798.4 m2; land 22,407.6 of 22,407.7 m2). On save 3 the
+  factory lands on the 5,798.4 m2 parcel, the other four stay free, and a bulldoze gives the cut
+  back. Tests `the_case_block_comes_under_its_grain`,
+  `a_built_parcel_on_the_chord_keeps_the_land_whole`; `fix_g_cuts_run_square_to_a_street`
+  exempts chord edges; L1's `a_mark_follows_the_copy_and_the_roots` now asserts the cut.
+- **L4, the strips** (`Prep::marks`, `Prep::group_legs`, step 6 of `strips/rows.rs`). House
+  corner parcels: save 3: 2,890.8 to 2,007.4 + 1,870.6 m2 (10 parcels and 11,099.5 m2 both);
+  save 1: 2,622.7 to 2,083.8 + 1,805.1; a corner with no parcel before to 2,432.6 + 2,413.4;
+  969.8 to 1,615.2 + 994.6; land in house parcels 67,607.8 to 71,437.3 m2, zoned land in no
+  parcel 5,709.9 to 1,884.7 m2; save 2: two corners with no parcel before to 1,818.9 + 1,724.7
+  and 2,271.7 + 2,191.1; land 13,864.5 to 18,511.0 m2, zoned land in no parcel 4,715.5 to
+  74.7 m2. Tests `a_mark_parts_the_frontage_and_the_fan` (130, 90 and 50 degree fixtures:
+  3,049.0 to 2,022.9 + 2,038.2; 2,350.5 to 1,563.1 + 1,843.0; 1,652.1 to 1,190.5 + 1,238.4 m2),
+  `no_group_runs_round_a_mark`, `the_towns_two_marked_blocks_share_their_fans`.
+- **Recorded values that moved**, each recorded again with its cause (towns made from roads with
+  a live mark): `the_strips_are_clean_on_every_block_of_the_layouts` (51 to 49, 62 to 63, 202 to
+  197, 45 to 44 parcels), `fix_b_a_tight_turn_parts_the_street_side` (slivers 1 to 0),
+  `no_standing_pose_moves_on_the_painted_town` (292 / 227 to 280 / 233),
+  `the_take_leaves_the_city_as_recorded`, `a_take_rehouses_its_families_as_recorded` (one
+  building fewer). No other recorded value moved.
+- **The benchmark city:** 4 outer corners on painted blocks, each with one leg in its block, so
+  no mark is live: 3,267 free parcels the same byte for byte.
+- **Cost:** a mark is `O(1)` per sector at block making; live marks `O(n + m log m)` per cut of
+  a block of `n` edges and `m` marks; the chord split `O(n)` per mark. Nothing per tick, nothing
+  saved.
+- **Open after it:** two house pieces of 2,432.6 and 2,413.4 m2 on save 1 stand over the design's
+  proposed bar of 2,400 m2 (1.5 x the re-cut limit); row `PARCEL-81`; the commercial parcels of
+  row `PARCEL-78`. Standing built parcels keep their land until bulldozed.
+- **Decided for review:** the least turn of 45 degrees; the fan shared by the two corner pieces;
+  a chord that would end on a street edge or a curb return is not made; a built parcel on the
+  chord keeps the land whole while it stands; corners nearer than `W` are cut as one; dead ends
+  are not corners.
+
+**Landing record: `PARCEL-80` (2026-12-19).** Rounds P80-L1 to L5 on the landing of `TOOLS-66`.
+Fresh on the landing tree; the release rows on its release library test executable, 8 workers on
+the P-cores, the control the landing of `PARCEL-77`, timed in the same boot.
+
+- **Gate:** passes under Godot 4.8 (Rust 5m05, Godot main 7m09, Godot vehicle 1m36, no script
+  error; 4,081 library tests); clippy 8 library and 15 library test warnings, as before. The
+  first run of the same tree failed one rendered test, `terrain_brush_tool_test` ("The committed
+  terrain should end the live change: 0.2680"), the intermittent failure of row `TERRAIN-81`;
+  its Rust and vehicle stages passed.
+- **The saves** (the parcels query on the user's three saves, every building bulldozed, read
+  again on the landing tree): industrial free parcels, count and greatest, 6 and 6,437.0 m2,
+  3 and 7,926.4 m2, 5 and 5,798.4 m2 (land 22,407.6 m2); house parcels' greatest 2,432.6,
+  2,271.7 and 2,007.4 m2. On the third save's corner block the machinery factory lands on the
+  5,798.4 m2 parcel (the release executable), the four others stay free, and a bulldoze gives
+  the cut back. With its buildings standing a save keeps its built parcels as they were.
+- **Envelope and determinism:** pass (441 s); the digest's 56 days are the same.
+- **The scan's own record** (`landing_scan_timed_record_on_the_benchmark_city`, 7 samples). The
+  record paints every block of the city, so the corners with both legs painted are cut: free
+  parcels 13,168 -> 13,179 under shops and 5,673 -> 5,678 under industry, candidates offered
+  3,905 -> 3,912 and 266 -> 267. Shops 40.88 -> 40.57 ms a whole-city scan (median), factories
+  11.93 -> 12.02 ms.
+- **Timing (level R), one session, four quiet rows:**
+
+| Row | Control | This landing | Verdict |
+| --- | --- | --- | --- |
+| 30k 32x mean / p99 / p99.9 | 3.503 / 7.633 / 9.407 ms | 3.499 / 7.693 / 9.438 ms | level (-0.1 %, +0.8 %, +0.3 %) |
+| 30k 32x longest unpreempted frame | 10.48 ms | 10.97 ms | level (+4.6 % of a tolerance of 6.0 %); acceptance fails on all four rows alike: `PERF-38` |
+| K22 commit, 30k | 8.18 ms | 8.34 ms | one pass each; the sessions of the landing before read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
+| Load, 30k | 3.836 s | 3.783 s | reported |

@@ -473,6 +473,7 @@ fn street_side(key: u64) -> StreetSide {
 // 1), and a parcel of its bottom row `x0..x1` metres along the street, `depth` deep.
 fn row_block() -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 7,
         outline: vec![[0, 0], [200_000, 0], [200_000, 60_000], [0, 60_000]],
         edge_kind: vec![
@@ -558,6 +559,7 @@ fn a_joined_plot_of_two_or_three_strips_parcels_holds_the_site_on_its_side() {
 fn a_joined_node_of_the_box_split_holds_a_factory() {
     // a 120 x 80 m block with a street on every edge, cut with the city's profile
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 21,
         outline: vec![[0, 0], [120_000, 0], [120_000, 80_000], [0, 80_000]],
         edge_kind: vec![EdgeKind::Street; 4],

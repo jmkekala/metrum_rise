@@ -174,6 +174,7 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
         [0, 60_000],
     ];
     let input = |dead_end: bool| BlockInput {
+        corners: Vec::new(),
         key: 5,
         outline: outline.clone(),
         edge_kind: vec![
@@ -229,6 +230,7 @@ fn a_flagged_side_gives_parcels_with_drive_width_frontage() {
 // A rectangle with a street on every edge, each edge a side of its own.
 fn street_rectangle(w: i64, h: i64) -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 9,
         outline: vec![[0, 0], [w, 0], [w, h], [0, h]],
         edge_kind: vec![EdgeKind::Street; 4],
@@ -280,6 +282,7 @@ fn a_block_cut_by_its_profiles_method() {
 #[test]
 fn a_block_without_a_street_gets_no_parcels() {
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 1,
         outline: vec![[0, 0], [50_000, 0], [50_000, 50_000], [0, 50_000]],
         edge_kind: vec![EdgeKind::Land; 4],
@@ -892,4 +895,115 @@ pub(in crate::simulation::parcels) fn skeleton_walls(
         ));
     }
     out
+}
+
+// Round P80-L4 (`PARCEL-80`, rule 4 of design P80-D): a live outer street corner is a boundary
+// of its side, as a built parcel's corner of no width.
+
+// Twice the area of each parcel, and twice their sum.
+fn twice_areas_of(parcels: &[Parcel]) -> (Vec<i128>, i128) {
+    let each: Vec<i128> = parcels.iter().map(|p| twice_area(&p.polygon)).collect();
+    let sum = each.iter().sum();
+    (each, sum)
+}
+
+/// The two parcels at each live mark of `block` (`PARCEL-80`, rule 4), as indices into
+/// `parcels`: the one before the corner point, then the one after. Asserts the rule on each:
+/// the corner point is a vertex of exactly two parcels, the first holds the rounding from its
+/// first vertex to the corner point, the second from the corner point to its last vertex, and
+/// no parcel holds both ends of the rounding (none runs round the corner).
+pub(in crate::simulation::parcels) fn fan_pieces(
+    block: &Block,
+    parcels: &[Parcel],
+    profile: &Profile,
+) -> Vec<[usize; 2]> {
+    use crate::simulation::parcels::corner_cut::live_marks;
+    let pts = block.outline();
+    let n = pts.len();
+    let given: Vec<(u32, u32)> = block.corners().iter().map(|&[f, l]| (f, l)).collect();
+    let holds = |i: usize, v: usize| parcels[i].polygon.contains(&pts[v]);
+    let run = |from: usize, to: usize| {
+        let mut out = vec![from];
+        let mut v = from;
+        while v != to {
+            v = (v + 1) % n;
+            out.push(v);
+        }
+        out
+    };
+    let mut out = Vec::new();
+    for m in live_marks(block, &given, profile.rect_width) {
+        let (f, a, l) = (m.first as usize, m.at as usize, m.last as usize);
+        let at: Vec<usize> = (0..parcels.len()).filter(|&i| holds(i, a)).collect();
+        assert_eq!(at.len(), 2, "two parcels meet at the corner point {:?}", pts[a]);
+        let before = run(f, a);
+        let (b, c) = if before.iter().all(|&v| holds(at[0], v)) {
+            (at[0], at[1])
+        } else {
+            (at[1], at[0])
+        };
+        assert!(before.iter().all(|&v| holds(b, v)), "the rounding up to the corner point");
+        assert!(run(a, l).iter().all(|&v| holds(c, v)), "the rounding from the corner point");
+        assert!(
+            !(0..parcels.len()).any(|i| holds(i, f) && holds(i, l)),
+            "no parcel runs round the corner at {:?}",
+            pts[a]
+        );
+        out.push([b, c]);
+    }
+    out
+}
+
+#[test]
+fn a_mark_parts_the_frontage_and_the_fan() {
+    use crate::simulation::parcels::corner_cut::tests::{S, wrap};
+    use crate::simulation::parcels::land_use::LandUse;
+    let houses = LandUse::ResidentialLow.profile_in_force();
+    let mut got = Vec::new();
+    for turn in [130.0, 90.0, 50.0] {
+        let (mut input, roundings) = wrap(&[(140.0, S), (140.0, S)], &[turn], false);
+        let plain = Block::new(&input).expect("a valid block");
+        input.corners = roundings.clone();
+        let marked = Block::new(&input).expect("a valid block");
+        let (before, after) = (strips(&plain, &houses), strips(&marked, &houses));
+        // before the mark: one parcel holds the whole rounding
+        let [f, l] = roundings[0];
+        assert!(before.iter().any(|p| p.polygon.contains(&f) && p.polygon.contains(&l)));
+        // with it: two parcels share the fan, and the cut is clean
+        let pair = fan_pieces(&marked, &after, &houses);
+        assert_eq!(pair.len(), 1, "{turn} degrees: one live mark");
+        assert_eq!(check_parcels(&marked, &houses, &after).total(), 0);
+        let (was, land_was) = twice_areas_of(&before);
+        let (now, land) = twice_areas_of(&after);
+        got.push((
+            turn as i64,
+            (before.len(), was.iter().copied().max().unwrap(), land_was),
+            (after.len(), now[pair[0][0]], now[pair[0][1]], land),
+        ));
+    }
+    // twice the m2: (turn, (parcels, greatest, land) unmarked, (parcels, the corner's two
+    // pieces, land) marked). 130 degrees: 3,049.0 to 2,022.9 and 2,038.2 m2, the land the same
+    // but for 0.02 m2 of the slanted side line's rounding; 90 degrees: 2,350.5 to 1,563.1 and
+    // 1,843.0, the land the same; 50 degrees: 1,652.1 to 1,190.5 and 1,238.4 (the design's
+    // prototype: 3,049 to 2,023 + 2,038; 2,351 to 1,563 + 1,843; 1,652 to 1,190 + 1,238). The
+    // 50 degree corner's strips hold 114.6 m2 less land (12,072.9 to 11,958.3 m2; the design's
+    // 114.5): the two pieces' rears now bulge by under 3 m and step 12 (flat rears) cuts them
+    // straight; the land beyond is the fixture's land past the profile's depth, in no strip's
+    // claim. Where the rear meets another row step 12 does not cut.
+    let want = [
+        (130, (12, 6_097_947_192, 26_939_682_787), (12, 4_045_795_708, 4_076_401_983, 26_939_633_702)),
+        (90, (12, 4_701_080_980, 25_542_920_980), (12, 3_126_180_490, 3_685_940_490, 25_542_920_980)),
+        (50, (12, 3_304_224_887, 24_145_858_165), (12, 2_380_946_226, 2_476_728_842, 23_916_632_288)),
+    ];
+    assert_eq!(got, want);
+
+    // a mark that is not live (a stub of 15 m after the rounding) changes nothing: byte for byte
+    let legs = [(140.0, S), (15.0, S), (100.0, false)];
+    let (mut input, roundings) = wrap(&legs, &[90.0, 0.0], false);
+    let plain = Block::new(&input).expect("a valid block");
+    input.corners = roundings;
+    let marked = Block::new(&input).expect("a valid block");
+    assert_eq!(marked.corners().len(), 1);
+    assert!(fan_pieces(&marked, &[], &houses).is_empty());
+    assert_eq!(strips(&marked, &houses), strips(&plain, &houses));
 }

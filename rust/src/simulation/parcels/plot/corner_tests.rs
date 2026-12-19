@@ -484,6 +484,7 @@ pub(crate) fn bend_block(radius: i64, outside: bool) -> crate::simulation::parce
     let n = outline.len();
     let streets = street.len() - 1;
     let input = BlockInput {
+        corners: Vec::new(),
         key: 0xBE4D + outside as u64,
         outline,
         edge_kind: (0..n)

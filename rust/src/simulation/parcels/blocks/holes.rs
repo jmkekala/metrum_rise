@@ -50,6 +50,10 @@ pub(super) struct Land {
     pub(super) rings: Vec<LandRing>,
     /// The street sides of all rings, in any order.
     pub(super) sides: Vec<StreetSide>,
+    /// The outer street corners on its rings (section 3.9, round P80): each the first and the
+    /// last vertex of a rounding on the world lattice, in the rings' direction (the land on
+    /// the left). A piece of a cut keeps those whose two vertices it holds.
+    pub(super) corners: Vec<[Point; 2]>,
 }
 
 impl Land {
@@ -63,6 +67,7 @@ impl Land {
             kinds: ring.kinds,
             edge_side: ring.edge_side,
             sides: self.sides,
+            corners: self.corners,
         }
     }
 }
@@ -513,6 +518,7 @@ fn draft_of(
         kinds,
         edge_side,
         sides,
+        corners: land.corners.clone(),
     }))
 }
 

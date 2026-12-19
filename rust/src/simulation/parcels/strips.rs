@@ -123,11 +123,12 @@ pub(in crate::simulation::parcels) fn strips_beside_unzoned(
 
 /// The leg of its street side each outline edge lies on (`docs/parcels.md` section 7.2): a
 /// number that differs between two legs of one side, and -1 for a bend edge and for an edge
-/// without a side. Read by the joined plots (section 10.2), which may not run round a bend.
+/// without a side. Read by the joined plots (section 10.2), which may not run round a bend or
+/// a live outer street corner (`PARCEL-80`: a leg is parted at the corner point).
 ///
 /// `O(n k)` for `n` edges with `k` edges inside the bend rule's reach, as the preparation.
 pub(super) fn legs(block: &Block, profile: &Profile) -> Vec<i32> {
-    Prep::new(block, profile, &[]).leg
+    Prep::new(block, profile, &[]).group_legs()
 }
 
 // The prototype's recorded results are of the strips before the amendment of section 9.1 step 5
@@ -225,6 +226,7 @@ fn recut_large(
         }
         let low = p.polygon.iter().min().copied().unwrap_or([0, 0]);
         let input = BlockInput {
+            corners: Vec::new(),
             key: mix(block.key() ^ mix(mix(low[0] as u64) ^ low[1] as u64 ^ 0xFA9)),
             edge_kind: front
                 .iter()
@@ -318,6 +320,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
         edge_side[i] = sides.len() as u32 - 1;
     }
     let input = BlockInput {
+        corners: Vec::new(),
         key: block.key(),
         outline: ring.points.clone(),
         edge_kind,

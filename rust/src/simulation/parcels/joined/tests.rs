@@ -479,6 +479,7 @@ fn street_side(key: u64) -> StreetSide {
 // its left edge (side 1, from the top left corner down).
 fn row_block() -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 7,
         outline: vec![[0, 0], [200_000, 0], [200_000, 60_000], [0, 60_000]],
         edge_kind: vec![
@@ -597,6 +598,7 @@ fn bend_block(round_the_corner: bool) -> Block {
         EdgeKind::Land
     };
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 8,
         outline: vec![
             [0, 0],
@@ -774,6 +776,7 @@ fn condition_7_the_rectangle_fits_at_the_groups_own_side_and_leg() {
 // A 120 x 80 m block with a street on every edge.
 fn street_block(built: Vec<BuiltParcel>) -> Block {
     Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 21,
         outline: vec![[0, 0], [120_000, 0], [120_000, 80_000], [0, 80_000]],
         edge_kind: vec![EdgeKind::Street; 4],
@@ -1181,6 +1184,7 @@ fn a_node_the_placements_fit_refuses_is_not_picked_and_the_next_is() {
 fn equal_pieces_of_a_tree_go_to_different_requests() {
     // a 100 x 40 m block on one street, cut by hand into two equal parcels
     let block = Block::new(&BlockInput {
+        corners: Vec::new(),
         key: 3,
         outline: vec![[0, 0], [100_000, 0], [100_000, 40_000], [0, 40_000]],
         edge_kind: vec![
@@ -1723,3 +1727,47 @@ const SWEEP_FULL_STRIPS: JoinSweep = JoinSweep {
     joined_pieces: 0,
     unsound: 0,
 };
+
+/// Round P80-L4 (`PARCEL-80`, rule 4 of design P80-D): a live outer street corner parts its leg
+/// at the corner point, so the two parcels that share the fan never join round the corner. The
+/// right angle of the design's fixtures, cut by the strips; the same parcels on the block with no
+/// mark are on one leg.
+#[test]
+fn no_group_runs_round_a_mark() {
+    use crate::simulation::parcels::corner_cut::tests::{S, wrap};
+    use crate::simulation::parcels::land_use::LandUse;
+    use crate::simulation::parcels::strips::{legs, strips, tests::fan_pieces};
+    let houses = LandUse::ResidentialLow.profile_in_force();
+    let (mut input, roundings) = wrap(&[(140.0, S), (140.0, S)], &[90.0], false);
+    let plain = Block::new(&input).expect("a valid block");
+    input.corners = roundings;
+    let marked = Block::new(&input).expect("a valid block");
+    let parcels = strips(&marked, &houses);
+    let [[a, b]] = fan_pieces(&marked, &parcels, &houses)[..] else {
+        panic!("one live mark");
+    };
+    // the leg is parted once inside the rounding, and not on the block with no mark: the
+    // edges from the one before the rounding to the one after it, in outline order
+    let n = marked.outline().len();
+    let [f, l] = marked.corners()[0].map(|v| v as usize);
+    let run: Vec<usize> = (0..=(l + n - f) % n + 1).map(|k| (f + n - 1 + k) % n).collect();
+    let (with, without) = (legs(&marked, &houses), legs(&plain, &houses));
+    let parted = |legs: &[i32]| run.windows(2).filter(|w| legs[w[0]] != legs[w[1]]).count();
+    assert_eq!((parted(&with), parted(&without)), (1, 0));
+    assert!(run.iter().all(|&e| with[e] >= 0 && without[e] >= 0), "no bend edge");
+    // no group holds both pieces at the corner, for any rectangle the two could hold together
+    let joined_round = |block: &Block, w: i64, d: i64| {
+        (strip_sites(block, &houses, &parcels, w, d).groups.iter())
+            .any(|g| g.members().contains(&(a as u32)) && g.members().contains(&(b as u32)))
+    };
+    let mut on_one_leg = Vec::new();
+    for w in [20_000, 30_000, 40_000, 50_000] {
+        for d in [20_000, 30_000] {
+            assert!(!joined_round(&marked, w, d), "a group runs round the mark at {w} x {d}");
+            on_one_leg.push(joined_round(&plain, w, d));
+        }
+    }
+    // with no mark the same two parcels lie on one leg and join round the corner for a
+    // rectangle of 50 m: the mark is what keeps them apart
+    assert_eq!(on_one_leg, [false, false, false, false, false, false, true, true]);
+}

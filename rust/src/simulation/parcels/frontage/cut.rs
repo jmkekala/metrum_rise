@@ -12,7 +12,8 @@ use super::super::blocks::{
     BlockLand, DefectCause, Given, RoadBlock, Taken, claim_shapes, closed_block_key,
     frontage_land, nearest_edge,
 };
-use super::super::box_split::{BoxSplit, box_split_tree};
+use super::super::box_split::{BoxSplit, box_split_tree_at_chords};
+use super::super::corner_cut::{corner_parts, live_marks};
 use super::super::check::frontage_flags;
 use super::super::geom::{
     Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward, sub,
@@ -80,6 +81,9 @@ pub struct CutPart {
     /// The box split's tree of this block, its parcels taken out into
     /// [`FrontageCut::parcels`]; `None` under the strips.
     pub tree: Option<BoxSplit>,
+    /// The block's outline edges that are chords of a cut at an outer street corner
+    /// (`PARCEL-80`, rule 5): land edges with no frontage. Empty when the block is no such part.
+    pub chords: Vec<u32>,
 }
 
 /// What one cut of a block did.
@@ -196,7 +200,8 @@ type Run = (i64, i64, Cut);
 /// pieces of other cuts and keep-empty or unzoned pieces become land edges, each run a side),
 /// its land (the strips the copy whole, the box split the reach of its own frontage with square
 /// ends), less the earlier cuts' claims and parcels and the built parcels in an earlier claim,
-/// cut by the kernel; (3) each parcel's land use by its zoned frontage; (4) the entry.
+/// the box split's land first cut at its live outer street corners (`PARCEL-80`), cut by the
+/// kernel; (3) each parcel's land use by its zoned frontage; (4) the entry.
 ///
 /// `O(n + s)` for the split curb and each copy (`n` vertices, `s` stretch ends); the kernel's
 /// cost on each part; per later box-split cut the overlays of `frontage_land`; per parcel
@@ -287,9 +292,17 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                 }
             }
         };
+        // the box split's land is cut at each live outer street corner first (`PARCEL-80`, rule
+        // 5): each part a root of its own, with its chord edges
+        let given: Vec<(Block, Vec<u32>)> = match profile.method {
+            SplitMethod::Strips => given.into_iter().map(|g| (g, Vec::new())).collect(),
+            SplitMethod::BoxSplit => (given.into_iter())
+                .flat_map(|g| at_corners(g, &profile))
+                .collect(),
+        };
         let from = parcels.len();
         let given_any = !given.is_empty();
-        for g in given {
+        for (g, chords) in given {
             let first = parcels.len() as u32;
             let tree = match profile.method {
                 SplitMethod::Strips => {
@@ -298,7 +311,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                     None
                 }
                 SplitMethod::BoxSplit => {
-                    let mut split = box_split_tree(&g, &profile);
+                    let mut split = box_split_tree_at_chords(&g, &profile, &chords);
                     parcels.append(&mut split.parcels);
                     Some(split)
                 }
@@ -308,6 +321,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                 block: g,
                 first,
                 tree,
+                chords,
             });
         }
         taken.extend(parcels[from..].iter().map(|p| p.polygon.clone()));
@@ -337,6 +351,22 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
     };
     cut.land_use = land_uses(&whole, zoning, &cut);
     Some(cut)
+}
+
+// A block the box split is given, cut at its live outer street corners (`PARCEL-80`, rule 5,
+// [`corner_parts`]): each part with its chord edges. The block whole with none, byte for byte,
+// when no mark is live or no chord is made. `O(n + m log m)` for the `m` marks' liveness, then
+// `corner_parts`' cost per live mark; once per block cut.
+fn at_corners(g: Block, profile: &Profile) -> Vec<(Block, Vec<u32>)> {
+    let marks: Vec<(u32, u32)> = g.corners().iter().map(|&[f, l]| (f, l)).collect();
+    let live = live_marks(&g, &marks, profile.rect_width);
+    if live.is_empty() {
+        return vec![(g, Vec::new())];
+    }
+    let made = corner_parts(g, &live, profile);
+    (made.parts.into_iter())
+        .map(|p| (p.block, p.chord_edges))
+        .collect()
 }
 
 // The runs of each cut along each side: neighbouring land-use pieces of one cut joined; keep
@@ -630,6 +660,8 @@ fn copy_of(
         edge_side,
         sides,
         built,
+        // the split curb holds every vertex of the block: the marks go with the copy
+        corners: whole.corner_points(),
     };
     let copy = Block::new(&input).ok()?;
     // the copy is the split outline turned to start at its smallest vertex: the same turn for
@@ -660,6 +692,7 @@ pub(super) fn input_of(block: &Block) -> BlockInput {
             })
             .collect(),
         built: block.built().to_vec(),
+        corners: block.corner_points(),
     }
 }
 

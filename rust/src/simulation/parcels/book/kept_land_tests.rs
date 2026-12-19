@@ -35,6 +35,7 @@ fn case() -> (RoadBlock, BlockZoning) {
     let point = |p: &Value| [p[0].as_i64().unwrap(), p[1].as_i64().unwrap()];
     let list = |k: &str| v[k].as_array().unwrap().clone();
     let input = BlockInput {
+        corners: Vec::new(),
         key: v["block"].as_u64().unwrap(),
         outline: list("outline").iter().map(point).collect(),
         edge_kind: (list("kinds").iter())

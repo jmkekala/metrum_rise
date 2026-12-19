@@ -82,6 +82,7 @@ pub(super) fn whole(
                     key: base,
                     rings,
                     sides,
+                    corners: part.corners(&read),
                 },
                 zoning: b,
             }))
@@ -350,6 +351,7 @@ pub(super) fn fall_back(
                     key: 0,
                     rings,
                     sides,
+                    corners: p.corners(&read),
                 };
                 made.push((folded, smallest, land));
             }

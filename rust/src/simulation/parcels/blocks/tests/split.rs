@@ -276,18 +276,21 @@ fn the_strips_are_clean_on_every_block_of_the_layouts() {
             (*name, counted)
         })
         .collect();
+    // round P80-L4 (`PARCEL-80`): the strips are parted at live outer street corners, the
+    // corner's two pieces sharing the fan: the ring road alone 51 to 49 parcels, the grid town
+    // 62 to 63, the ring road and a road 202 to 197, the roundabout beside a block 45 to 44
     let want: [Housed; 12] = [
         ("four streets", [9, 34, 0, 0]),
         ("a lone road in a block", [10, 30, 0, 0]),
-        ("a ring road alone", [3, 51, 0, 0]),
-        ("a grid town", [6, 62, 0, 0]),
+        ("a ring road alone", [3, 49, 0, 0]),
+        ("a grid town", [6, 63, 0, 0]),
         ("a block of 400 m", [9, 133, 0, 0]),
-        ("a ring road and a road in a block", [12, 202, 0, 4]),
+        ("a ring road and a road in a block", [12, 197, 0, 4]),
         ("two roads in a block", [11, 28, 1, 0]),
         ("a tunnel's approach", [2, 13, 0, 0]),
         ("a cap at a border node", [9, 34, 0, 0]),
         ("a cap with a footpath", [9, 34, 0, 0]),
-        ("a roundabout beside a block", [5, 45, 0, 0]),
+        ("a roundabout beside a block", [5, 44, 0, 0]),
         ("a town with bends", [42, 422, 0, 6]),
     ];
     assert_eq!(got, want);

@@ -203,9 +203,13 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // Round TH (`PARCEL-12`) recorded all four again: the town no longer holds the zoning lot's
 // house (the earlier pair: `be2978a2113b83aa` and `4778478529e075a9` after the edits,
 // `afee019c4d6ce483` after either undo); the two undos still give the same bytes.
+// Round P80-L4 (`PARCEL-80`) recorded all four again: the town's house strips are parted at its
+// live outer street corners (the corner's two pieces share the fan), so the town grows one
+// building fewer (the earlier pair: `d91fb4974d92aada` and `12ee96aa6a1e05a8` after the edits,
+// `60598d7248801fdd` after either undo); the two undos still give the same bytes.
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0xd91fb4974d92aada, 0x60598d7248801fdd),
-    ("widening", 0x12ee96aa6a1e05a8, 0x60598d7248801fdd),
+    ("stroke", 0x425d23ab895cafbb, 0x61739e65c88694df),
+    ("widening", 0xae214cf5ef448be3, 0x61739e65c88694df),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -360,29 +364,34 @@ fn a_take_rehouses_its_families_as_recorded() {
 // Recorded on `7a36ac2ef`, before the removal span: the six families of the taken houses
 // moved to the empty homes of handle slots 13 to 16, 1 and 0, and each journal names the
 // taken building, the last building and the home its preview claims.
+// Recorded again in round P80-L4 (`PARCEL-80`): the town's house strips are parted at its live
+// outer street corners and the town grows one building fewer, so the empty homes are those of
+// handle slots 12 to 15, 1 and 0, each journal's last building and home one lower and its
+// revision one earlier (were: slots 13 to 16; journals `[0, 9, 17]` at 21 to `[3, 5, 12]` at 26).
 const REHOUSED_HOMES: [u64; 8] = [
     0x200000000,
-    0xd00000000,
+    0xc00000000,
     0x400000000,
+    0xd00000000,
     0xe00000000,
     0xf00000000,
-    0x1000000000,
     0x100000000,
     0x0,
 ];
 const REHOUSING_JOURNALS: [(&[usize], u64); 6] = [
-    (&[0, 9, 17], 21),
-    (&[1, 8, 16], 22),
-    (&[7, 8, 15], 23),
-    (&[6, 7, 14], 24),
-    (&[5, 6, 13], 25),
-    (&[3, 5, 12], 26),
+    (&[0, 9, 16], 20),
+    (&[1, 8, 15], 21),
+    (&[7, 8, 14], 22),
+    (&[6, 7, 13], 23),
+    (&[5, 6, 12], 24),
+    (&[3, 5, 11], 25),
 ];
 // Recorded again in round P47-B1 (`PARCEL-47`): the town's building 15, a house on the west
 // strip at (-168, 57), had its hash's drive in a junction mouth (one place refused); it stands on
 // the other drive side now (byte 4 to 5, its centre 3 m along), every place proven. The homes and
-// the journals did not move.
-const REHOUSING_PRODUCTS: (u64, u64) = (0x1b2a55db93314b95, 0xe02895289d791459);
+// the journals did not move. Recorded again in round P80-L4 (`PARCEL-80`, the town's strips
+// parted at its outer street corners; were `1b2a55db93314b95` and `e02895289d791459`).
+const REHOUSING_PRODUCTS: (u64, u64) = (0xb19d7cf71c287ea4, 0x82ec9be4896b75de);
 
 // The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
 // (as `routing_benchmark::trunk_branch_starts_at` finds them).
