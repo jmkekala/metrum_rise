@@ -930,7 +930,8 @@ fn an_outer_turn_marks_its_rounding() {
 /// Round P80-L1 (`PARCEL-80`): a mark goes with the block wherever the block's land goes whole
 /// round its rounding: into each cut's copy (step 2.1 of 20.3: the split curb holds every vertex
 /// of the block), into the reach rule's roots (3.10) and into the box split's given land of a
-/// copy (the roots of `frontage_land`), in the block's frame. Nothing reads it.
+/// copy (the roots of `frontage_land`), in the block's frame. Since round P80-L3 the box split
+/// reads it: the root that holds it is cut there, and its parts carry none.
 #[test]
 fn a_mark_follows_the_copy_and_the_roots() {
     use super::super::super::fixtures::RECORDED_INDUSTRY;
@@ -997,11 +998,14 @@ fn a_mark_follows_the_copy_and_the_roots() {
     let industry: Vec<_> = (cut.parts.iter())
         .filter(|p| p.cut.least() == LandUse::IndustrialLow)
         .collect();
-    let given: Vec<_> = (industry.iter())
+    // since round P80-L3 the root that holds the rounding is cut at its mark (`PARCEL-80`, rule
+    // 5): no part holds the whole rounding, two parts hold the chord, and no part carries a mark
+    let given = (industry.iter())
         .filter(|p| marks[0].iter().all(|q| p.block.outline().contains(q)))
-        .collect();
-    assert_eq!(given.len(), 1, "{} parts of industry", industry.len());
-    assert_eq!(given[0].block.corner_points(), marks);
+        .count();
+    assert_eq!(given, 0, "{} parts of industry", industry.len());
+    assert_eq!(industry.iter().filter(|p| !p.chords.is_empty()).count(), 2);
+    assert!(industry.iter().all(|p| p.block.corners().is_empty()));
 }
 
 /// An edit on the road away from an outer turn (a street leaving the kinked road on its far

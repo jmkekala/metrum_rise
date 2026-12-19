@@ -1677,13 +1677,31 @@ fn a_named_slanted_side(block: &RoadBlock, p: Point) -> bool {
     })
 }
 
+// Whether edge `e` of free parcel `i`'s polygon `p` lies on a chord of a cut at an outer street
+// corner (`PARCEL-80`, rule 5): a land edge along the bisector, not square to a street by rule,
+// within a rounding of the chord's line (a cut's end on it is rounded inward).
+fn on_a_chord(cut: &FrontageCut, i: usize, p: &[Point], e: usize) -> bool {
+    let part = &cut.parts[cut.parts.partition_point(|q| q.first as usize <= i) - 1];
+    let (u, v) = (p[e], p[(e + 1) % p.len()]);
+    part.chords.iter().any(|&c| {
+        let (a, b) = part.block.edge(c as usize);
+        let d = sub(b, a);
+        [u, v].iter().all(|&q| {
+            let x = cross(d, sub(q, a));
+            x * x <= 4 * len2(d)
+        })
+    })
+}
+
 /// Fix G (`PARCEL-27`, section 20.24 rows 6 and 10): a piece whose rectangle lies more than 10
 /// degrees off every street edge of `W` or more is cut square to its longest street edge.
 /// The land of parcels 52, 58, 59 and 60 lies in parcels whose sides are square to a street or
 /// named (since round U2b 58, 59 and 60 lie in parcels with a named slanted side; a side 10.2
 /// degrees off its own street where the block's two streets meet at 79.8 degrees is named), and
 /// the town keeps ten slanted sides (sixteen before round UN2, twelve before round U2b, 18 after
-/// round S1, 13 before it), each named.
+/// round S1, 13 before it), each named. A side along a chord of a cut at an outer street corner
+/// runs along the corner's bisector and is exempt (`PARCEL-80`, round P80-L3; the town's
+/// fixture carries no corner mark, so none is cut).
 #[test]
 fn fix_g_cuts_run_square_to_a_street() {
     use crate::simulation::parcels::geom::{Place, point_in_polygon};
@@ -1698,7 +1716,9 @@ fn fix_g_cuts_run_square_to_a_street() {
         let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
         let polygon = &cut.parcels[i].polygon;
         frontage_flags(copy, polygon, &mut flags);
-        if let Some((e, _)) = slanted_side_edge(polygon, &flags) {
+        if let Some((e, _)) = slanted_side_edge(polygon, &flags)
+            && !on_a_chord(&cut, i, polygon, e)
+        {
             assert!(
                 a_named_slanted_side(&t.block, polygon[e]),
                 "parcel {n}'s land: {}",
@@ -1713,7 +1733,9 @@ fn fix_g_cuts_run_square_to_a_street() {
             let c = cut.cut_of(i).unwrap();
             let copy = &cut.cuts.iter().find(|r| r.cut == c).unwrap().copy;
             frontage_flags(copy, &parcel.polygon, &mut flags);
-            if let Some((e, _)) = slanted_side_edge(&parcel.polygon, &flags) {
+            if let Some((e, _)) = slanted_side_edge(&parcel.polygon, &flags)
+                && !on_a_chord(&cut, i, &parcel.polygon, e)
+            {
                 let named = a_named_slanted_side(&t.block, parcel.polygon[e]);
                 left.push((m(&t.block, parcel.polygon[e]), named));
             }

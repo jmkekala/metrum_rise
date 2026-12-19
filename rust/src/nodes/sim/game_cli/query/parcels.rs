@@ -267,5 +267,6 @@ fn block_row(
         "input": {"origin": block.origin, "outline": input.outline,
             "kinds": input.edge_kind.iter().map(|&k| k as u8).collect::<Vec<u8>>(),
             "edge_sides": input.edge_side,
-            "built": input.built.iter().map(|b| &b.polygon).collect::<Vec<_>>()}})
+            "built": input.built.iter().map(|b| &b.polygon).collect::<Vec<_>>(),
+            "corners": input.corners}})
 }

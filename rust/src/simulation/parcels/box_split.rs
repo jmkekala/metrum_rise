@@ -149,6 +149,29 @@ pub fn box_split_tree(block: &Block, profile: &Profile) -> BoxSplit {
     split.finish()
 }
 
+/// As [`box_split_tree`], for a part of a block cut at its outer street corners
+/// ([`corner_parts`](super::corner_cut::corner_parts)) whose outline edges `chords` are chords
+/// (rule 5 of `PARCEL-80`): a piece that holds an edge of a chord is cut in the frame of its
+/// longest frontage run, the place hashed on the run's own extent (the frame of section 7.3
+/// step 14); every other piece as [`box_split_tree`] cuts it. With no chords the split is
+/// [`box_split_tree`]'s, byte for byte. The cost is the box split's, plus `O(n)` per piece cut
+/// to look for a chord edge among its ring's tags.
+pub(super) fn box_split_tree_at_chords(
+    block: &Block,
+    profile: &Profile,
+    chords: &[u32],
+) -> BoxSplit {
+    let mut split = Split::new(block, profile, true);
+    if !chords.is_empty() {
+        split.chord = vec![false; block.outline().len()];
+        for &e in chords {
+            split.chord[e as usize] = true;
+        }
+    }
+    split.run();
+    split.finish()
+}
+
 /// The strips' re-cut of a large parcel (`docs/parcels.md` section 7.3, step 14): the box
 /// split of `block` (the parcel as a block of its own, its frontage edges the street) with
 /// another cut frame. Every piece is cut square to the chord of its longest run of street
@@ -217,6 +240,8 @@ struct Split<'a> {
     // the strips' re-cut: the cut frame follows the piece's frontage, the cut place is not
     // hashed, and every further place is tried whatever the refusal
     along_frontage: bool,
+    // per outline edge, whether it is a chord of a corner cut (`PARCEL-80`); empty when none
+    chord: Vec<bool>,
     // PROTOTYPE P80-D (test builds): the outline edge that is a corner part's chord
     #[cfg(test)]
     p80_chord: Option<u32>,
@@ -265,6 +290,7 @@ impl<'a> Split<'a> {
             front: Vec::new(),
             behind: BehindScratch::default(),
             along_frontage: false,
+            chord: Vec::new(),
             #[cfg(test)]
             p80_chord: super::p80::chord_edge(block),
         }
@@ -287,6 +313,12 @@ impl<'a> Split<'a> {
 
     fn is_street(&self, tag: u32) -> bool {
         tag < TAG_BLOCKED && self.street[tag as usize]
+    }
+
+    // Whether a ring holds an edge of a corner cut's chord. `O(n)`, nothing when no chord.
+    fn holds_chord(&self, tags: &[u32]) -> bool {
+        !self.chord.is_empty()
+            && (tags.iter()).any(|&t| t < TAG_BLOCKED && self.chord[t as usize])
     }
 
     // Street frontage of a ring: the summed rounded lengths of its edges tagged with a street
@@ -534,12 +566,12 @@ impl<'a> Split<'a> {
             let street = self.is_street(t);
             self.front.push(street);
         }
-        // PROTOTYPE P80-D (test builds): the piece at a corner part's chord is cut in the frame
-        // of its longest frontage run, the place measured on the run's own extent
+        // the piece at a corner cut's chord is cut in the frame of its longest frontage run,
+        // the place hashed on the run's own extent (`PARCEL-80`, rule 5)
+        let at_chord = self.holds_chord(&ring.tags);
+        // PROTOTYPE P80-D (test builds): the prototype's own chord edge
         #[cfg(test)]
-        let at_chord = self.p80_chord.is_some_and(|c| ring.tags.contains(&c));
-        #[cfg(not(test))]
-        let at_chord = false;
+        let at_chord = at_chord || self.p80_chord.is_some_and(|c| ring.tags.contains(&c));
         if self.along_frontage || at_chord {
             if let Some(frame) = frontage_box(&ring.points, &self.front) {
                 (ob, long) = frame;
