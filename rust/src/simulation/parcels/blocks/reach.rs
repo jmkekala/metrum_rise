@@ -752,18 +752,6 @@ fn ring_shapes(
         }
         let from = out.len();
         street_shapes(a, b, next, false, false, lay.depth, out);
-        // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): at an inward corner
-        // (both streets live, the outline turns right) a return lays its apron as a street
-        // sample does and is not cut to the streets
-        #[cfg(test)]
-        if crate::simulation::parcels::p80::block_maker()
-            && before.is_some()
-            && after.is_some()
-            && let (Some(jb), Some(ja)) = (past(i, false), past(i, true))
-            && cross(sub(p[(jb + 1) % n], p[jb]), sub(p[(ja + 1) % n], p[ja])) < 0
-        {
-            continue;
-        }
         if before.is_some() != after.is_some() {
             counters.overlays += 1;
         }

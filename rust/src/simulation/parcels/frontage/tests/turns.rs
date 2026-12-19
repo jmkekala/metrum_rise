@@ -134,37 +134,6 @@ fn fix_b_a_tight_turn_parts_the_street_side() {
     for (b, z) in &zoned {
         let cut = cut_block(b, z).unwrap();
         all.add(&measure(b, z, &cut));
-        // PROTOTYPE P80-D: the record of each block under `P80_MODE`
-        if crate::simulation::parcels::p80::mode() != 0 || std::env::var("P80_PRINT").is_ok() {
-            let mut one = Measures::default();
-            one.add(&measure(b, z, &cut));
-            eprintln!(
-                "P80TOWN block={} parts={} free={} areas={:?} | {}",
-                b.input.key,
-                cut.parts.len(),
-                cut.free,
-                cut.parcels[..cut.free as usize]
-                    .iter()
-                    .map(|p| crate::simulation::parcels::geom::twice_area(&p.polygon) / 2_000_000)
-                    .collect::<Vec<_>>(),
-                one.line()
-            );
-            for part in cut.parts.iter().filter(|p| p.tree.is_none()) {
-                let (parcels, stats) =
-                    crate::simulation::parcels::strips::strips_with_stats(&part.block, &part.cut.profile());
-                eprintln!("P80TOWN   strips of {}: {} parcels, {stats:?}", b.input.key, parcels.len());
-                for p in &parcels {
-                    eprintln!(
-                        "P80TOWN     front=[{},{}] area={} nv={} pieces={}",
-                        p.front_start,
-                        p.front_end,
-                        crate::simulation::parcels::geom::twice_area(&p.polygon) / 2_000_000,
-                        p.polygon.len(),
-                        p.pieces
-                    );
-                }
-            }
-        }
     }
     // round CL2: line 6 on the corner's land across x = 3072, a strip between the south
     // street's curb and the end of the short corner street's apron, too shallow for industry

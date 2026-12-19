@@ -1117,19 +1117,6 @@ fn corner(
     } else {
         (other, Some((xa, xb)))
     };
-    // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): at an inward corner (the
-    // zoned street past the returns turns away from the land) the returns lay their aprons
-    // whole and no apron is produced through the corner
-    #[cfg(test)]
-    let inward = crate::simulation::parcels::p80::block_maker()
-        && other.is_some_and(|(ya, yb)| {
-            let r = apron_reach(xa, xb, depth);
-            let v = if forward { xb } else { xa };
-            let m = [ya[0] + yb[0] - 2 * v[0], ya[1] + yb[1] - 2 * v[1]];
-            crate::simulation::parcels::geom::dot(m, r) < 0
-        });
-    #[cfg(not(test))]
-    let inward = false;
     // the returns in the chain's order, each with the edge after it
     let mut chain: Vec<(u32, usize)> = returns.clone();
     if !forward {
@@ -1154,18 +1141,13 @@ fn corner(
         let next = following.map(|n| sides.ends(n).1);
         let from = out.len();
         street_shapes(a, b, next, false, false, depth, out);
-        if !inward {
-            cut_return_to_streets(before, after, a, from, depth, out);
-        }
+        cut_return_to_streets(before, after, a, from, depth, out);
         owners.resize(out.len(), r);
     }
     // `x`'s apron produced through the corner, up to the next street's first edge's line
     let Some(y) = street else {
         return;
     };
-    if inward {
-        return;
-    }
     // The strip starts the seam of 3.5 (`SEAM_MM`) back inside `x`'s own apron: the clip below
     // rounds the strip's far corner off the line it shares with that apron, and the overlap
     // keeps the two from leaving a sliver between them (seen as a hole a millimetre wide at the

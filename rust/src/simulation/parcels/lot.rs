@@ -455,36 +455,5 @@ pub fn plot_kept_outside(before: &[Parcel], plot: &[u32], after: &[Parcel]) -> O
     Some(area)
 }
 
-/// PROTOTYPE P80-D (test builds): the answer of each end of the landing lot, the end tried
-/// first first (`true` the high end).
-#[cfg(test)]
-pub(crate) fn p80_lot_ends(
-    whole: &Block,
-    polygon: &[Point],
-    front: &[bool],
-    profile: &Profile,
-    need: (i64, i64),
-    s: &mut LotScratch,
-) -> Vec<(bool, Result<(), LotRefusal>)> {
-    let (w, d) = (profile.rect_width, profile.rect_depth);
-    let (cw, cd) = (need.0.max(w), need.1.max(d));
-    let Some((found, room)) = rect_fit_room_longest(polygon, front, cw, cd, &mut s.rect) else {
-        return Vec::new();
-    };
-    s.ring.points.clear();
-    s.ring.points.extend_from_slice(polygon);
-    s.ring.tags.clear();
-    s.ring.tags.resize(polygon.len(), TAG_CUT);
-    road_edge_flags(whole, polygon, &mut s.road);
-    let ends = if corner_is_high(polygon, front, &s.road, found.dir) {
-        [true, false]
-    } else {
-        [false, true]
-    };
-    (ends.into_iter())
-        .map(|high| (high, lot_at_end(whole, polygon, front, &found, room, profile, need, high, s)))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests;

@@ -784,24 +784,6 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             } else {
                 own
             };
-            // PROTOTYPE P80-D (test builds, off unless `P80_MODE` is set): at an inward corner
-            // of more than the least turn the two sides share the returns, half each
-            #[cfg(test)]
-            {
-                use crate::simulation::parcels::p80;
-                if live[pe]
-                    && live[ne]
-                    && side_of[pe] != side_of[ne]
-                    && p80::mode() & 4 == 0
-                    && p80::block_maker()
-                    && p80::turns_right(dirs[pe], dirs[ne], p80::least())
-                {
-                    for i in 0..len {
-                        strip_of[(j + i) % n] = if i < len / 2 { side_of[pe] } else { side_of[ne] };
-                    }
-                    continue;
-                }
-            }
             for i in 0..len {
                 strip_of[(j + i) % n] = own;
             }
@@ -1139,17 +1121,6 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
                 && s <= s1
             {
                 found.push((s, s0, s1, pts[m.at as usize], m.bisector));
-            }
-        }
-        // PROTOTYPE P80-D (test builds, design B of `P80_MODE`): the prototype's own marks,
-        // found from the outline, in place of the block maker's
-        #[cfg(test)]
-        if crate::simulation::parcels::p80::mode() & 64 != 0 {
-            found.clear();
-            for (at, first, last, u) in crate::simulation::parcels::p80::strip_marks(v.block, pr.rect_width) {
-                if let (Some(s), Some(s0), Some(s1)) = (v.arc_of(si, at), v.arc_of(si, first), v.arc_of(si, last)) {
-                    found.push((s, s0, s1, pts[at], u));
-                }
             }
         }
         found.sort_unstable();

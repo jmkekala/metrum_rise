@@ -18,7 +18,7 @@ fn houses() -> Profile {
     LandUse::ResidentialLow.profile_in_force()
 }
 
-// A wrap of land as the design's fixtures (`p80::tests::wrap`): the street starts at (0, 0) m
+// A wrap of land as the design's fixture: the street starts at (0, 0) m
 // heading +x, legs `(length in m, street)` joined by right turns in degrees (0: none), each
 // rounded at 5 m radius in samples of at most 5 degrees; the land lies on the left, 70 m deep.
 // With `back_street` the back edges are a street side of their own. Returns the block maker's

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The cut at an outer street corner (`PARCEL-80`, rules 2, 3 and 5 of design P80-D, which
-//! `docs/parcels.md` is to take; round P80-L2): the chord kernel. Not called by the game yet.
+//! The cut at an outer street corner (`PARCEL-80`, round P80-L2): the chord kernel of
+//! `docs/parcels.md` section 3.9 ("An outer street corner") and 8.3, called by the cut of a
+//! block (`frontage/cut.rs`) and by the strips' preparation (`strips/prep.rs`).
 //!
 //! The block maker marks an outer street corner by the first and last outline vertex of its
 //! rounding. This module is given those marks as plain vertex indices and answers three

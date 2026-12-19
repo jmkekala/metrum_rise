@@ -59,8 +59,6 @@ pub mod hash;
 pub mod joined;
 pub mod land_use;
 pub mod lot;
-#[cfg(test)]
-pub(crate) mod p80;
 pub mod paint;
 pub mod place;
 pub mod plot;

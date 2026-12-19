@@ -1030,58 +1030,21 @@ fn least_land_landing_of_a_save() {
     eprintln!("P77L4 bulldozed: free cut back {}", free(&core) == before);
 }
 
-// PROTOTYPE of design round P80-D (`PARCEL-80`): the record of every painted block of a save
-// (its free parcels, cuts and marked corners) under the prototype's switch `P80_MODE`
-// (`simulation::parcels::p80`). `P80_SAVE` and `P80_PACKS` name the save and the packs,
-// `P80_BULLDOZE_ALL` bulldozes every building first, `P80_BLOCK` (a block key) with `P80_NEED`
-// ("width,depth" in millimetres) asks for that block's trace.
-#[test]
-#[ignore = "prototype P80-D: reads a save named by P80_SAVE"]
-fn p80_corner_cut_of_a_save() {
-    use crate::simulation::parcels::p80;
-    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
-    let cwd = std::env::current_dir().unwrap();
-    let save = PathBuf::from(var("P80_SAVE"));
-    let (entries, _) = load_packs(&[var("P80_PACKS")], &cwd).unwrap();
-    let mut core = query::load_save(&save, &entries).unwrap();
-    let mut clock = query::save_clock(&save);
-    if std::env::var("P80_BULLDOZE_ALL").is_ok() {
-        for i in (0..core.allocator.buildings.len()).rev() {
-            let ops: Vec<serde_json::Value> = vec![format!("bulldoze:{i}").into()];
-            let mut report = Vec::new();
-            let done = stage::Stage { core: &mut core, lots: &[], clock: &mut clock, report: &mut report }.apply(&ops);
-            if done.is_err() {
-                eprintln!("P80 building {i} would not bulldoze");
-            }
-        }
-    }
-    core.adopt_book_and_seal_take();
-    eprintln!("P80 mode={} buildings={} painted_blocks={}", p80::mode(), core.allocator.buildings.len(), core.parcels.painted_block_count());
-    p80::report(&core.parcels).iter().for_each(|line| eprintln!("{line}"));
-    if let Ok(block) = std::env::var("P80_BLOCK") {
-        let need = std::env::var("P80_NEED").ok().and_then(|n| {
-            let (w, d) = n.split_once(',')?;
-            Some((w.parse().ok()?, d.parse().ok()?))
-        });
-        p80::trace(&core.parcels, block.parse().unwrap(), need).iter().for_each(|line| eprintln!("{line}"));
-    }
-}
-
 // Round P80-L1 (`PARCEL-80`, `docs/parcels.md` 3.9): the outer street corners the block maker
-// marks on the painted blocks of a save (`P80L1_SAVE`, packs `P80L1_PACKS`). Per painted block
+// marks on the painted blocks of a save (`CORNER_MARKS_SAVE`, packs `CORNER_MARKS_PACKS`). Per painted block
 // its distinct marks, on the world lattice, as its cuts' copies carry them (a copy holds every
 // vertex of its block, so each carries all of the block's marks); and per copy the marks on its
 // street: the rounding's edges and the edge before and after it street edges of one side of the
-// copy. The save is then written to `P80L1_RESAVE` and loaded again: the marks are the same, as
+// copy. The save is then written to `CORNER_MARKS_RESAVE` and loaded again: the marks are the same, as
 // they are made with the blocks and not saved.
 #[test]
-#[ignore = "P80-L1: reads a save named by P80L1_SAVE"]
-fn p80_marks_of_a_save() {
+#[ignore = "round P80-L1: reads a save named by CORNER_MARKS_SAVE"]
+fn corner_marks_of_a_save() {
     use crate::nodes::sim::core::SimCore;
     use crate::simulation::parcels::types::{Block, EdgeKind, NO_SIDE, Point};
     let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
     let cwd = std::env::current_dir().unwrap();
-    let (entries, _) = load_packs(&[var("P80L1_PACKS")], &cwd).unwrap();
+    let (entries, _) = load_packs(&[var("CORNER_MARKS_PACKS")], &cwd).unwrap();
     // whether the mark `[f, l]` of `c` lies on its street
     let on_street = |c: &Block, [f, l]: [u32; 2]| {
         let n = c.outline().len();
@@ -1119,21 +1082,21 @@ fn p80_marks_of_a_save() {
         all.sort_unstable();
         (all, street)
     };
-    let mut core = query::load_save(&PathBuf::from(var("P80L1_SAVE")), &entries).unwrap();
+    let mut core = query::load_save(&PathBuf::from(var("CORNER_MARKS_SAVE")), &entries).unwrap();
     core.adopt_book_and_seal_take();
     let (all, street) = marks(&core);
     eprintln!(
-        "P80L1 painted_blocks={} marks={} on_street={}",
+        "MARKS painted_blocks={} marks={} on_street={}",
         core.parcels.painted_block_count(),
         all.len(),
         street.len()
     );
-    all.iter().for_each(|(key, w)| eprintln!("P80L1 mark block={key} at={w:?}"));
-    street.iter().for_each(|line| eprintln!("P80L1 street {line}"));
-    let resave = PathBuf::from(var("P80L1_RESAVE"));
+    all.iter().for_each(|(key, w)| eprintln!("MARKS mark block={key} at={w:?}"));
+    street.iter().for_each(|line| eprintln!("MARKS street {line}"));
+    let resave = PathBuf::from(var("CORNER_MARKS_RESAVE"));
     scene::save(&mut core, &resave).unwrap();
     let mut again = query::load_save(&resave, &entries).unwrap();
     again.adopt_book_and_seal_take();
     assert_eq!(marks(&again), (all, street), "the marks after a save and a load");
-    eprintln!("P80L1 the same after a save and a load");
+    eprintln!("MARKS the same after a save and a load");
 }
