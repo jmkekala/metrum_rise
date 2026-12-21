@@ -639,7 +639,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         reserved_total_cost: 15.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::from_parts(0, 1),
         shopping_timeout_hours_remaining: 4,
-        replenishment_search_cursor: 24,
+        supply_store: 0,
         stay_failure_days: 1,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -1545,10 +1545,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.households.households[0].shopping_timeout_hours_remaining,
         4
     );
-    assert_eq!(
-        loaded.households.households[0].replenishment_search_cursor,
-        24
-    );
+    // The census claimer is saved (`ECON-22` part C).
+    assert_eq!(loaded.households.households[0].supply_store, 0);
     assert_eq!(loaded.households.households[0].stay_failure_days, 1);
     assert_eq!(loaded.households.households[0].unhoused_days_elapsed, 0);
     assert_eq!(loaded.households.households[0].child_count, 0);
@@ -2698,7 +2696,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 139);
+    assert_eq!(SAVE_VERSION, 140);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

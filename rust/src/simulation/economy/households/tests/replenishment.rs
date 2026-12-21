@@ -69,7 +69,7 @@ fn household_replenishment_uses_one_visible_shopper_trip() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -148,7 +148,7 @@ fn household_replenishment_reservation_uses_live_policy_vat() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -205,7 +205,7 @@ fn child_at_home_does_not_carry_household_shopping_trip() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -265,7 +265,7 @@ fn elder_can_carry_household_shopping_trip() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -311,7 +311,7 @@ fn zero_stock_household_bypasses_replenishment_stagger_when_store_has_supply() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 5,
@@ -357,7 +357,7 @@ fn household_can_restock_from_far_store() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 5,
@@ -375,44 +375,31 @@ fn household_can_restock_from_far_store() {
     assert_eq!(households.households[0].reserved_store_building_id, 1);
 }
 
-#[test]
-fn replenishment_search_cursor_reaches_next_store_window() {
+// A home at x = 0 and 409 stores along the street: 24 within 250 m, the 25th (building 25) alone
+// at 1 km and the rest beyond 2 km. The household's census claimer is `claimer`, which holds
+// `claimer_stock` supplies; every other store holds 50.
+fn claimer_town(
+    claimer: usize,
+    claimer_stock: f32,
+) -> (
+    HouseholdSystem,
+    BuildingAllocator,
+    AgentSystem,
+    RegionGraph,
+    TransitNetwork,
+) {
     let mut households = HouseholdSystem::new();
-    households.households.push(Household {
-        home_building_id: 0,
-        power_arrears: Default::default(),
-        budget: 300.0,
-        stock: 0.0,
-        member_count: 2,
-        child_count: 0,
-        adult_count: 2,
-        employed_adults: 0,
-        gross_daily_wages: 0.0,
-        shopping_has_car: false,
-        elder_count: 0,
-        consumption_rate: 1.0,
-        stock_days: 0.0,
-        replenishment_state: REPLENISHMENT_NEEDS,
-        cooldown_hours: 0,
-        replenishment_failure_count: 1,
-        reserved_store_building_id: usize::MAX,
-        reserved_amount: 0.0,
-        reserved_total_cost: 0.0,
-        shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
-        shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 24,
-        stay_failure_days: 0,
-        unhoused_days_elapsed: 0,
-        replenishment_offset_hours: 0,
-        unemployment_days_elapsed: 0,
-    });
+    let mut household = make_household(0, 2, 300.0, 0.0);
+    household.replenishment_state = REPLENISHMENT_NEEDS;
+    household.supply_store = claimer;
+    households.households.push(household);
 
     let (graph, network) = work_graph_to(6_300.0);
     let mut allocator = BuildingAllocator::new();
     let residential_asset =
-        register_test_asset(&mut allocator, "test", "cursor_res", ZoneClass::Residential);
+        register_test_asset(&mut allocator, "test", "claimer_res", ZoneClass::Residential);
     let commercial_asset =
-        register_test_asset(&mut allocator, "test", "cursor_com", ZoneClass::Commercial);
+        register_test_asset(&mut allocator, "test", "claimer_com", ZoneClass::Commercial);
     allocator.buildings.push(make_building(
         0.0,
         ZoneType::Residential,
@@ -427,11 +414,12 @@ fn replenishment_search_cursor_reaches_next_store_window() {
         } else {
             2_000.0 + i as f32 * 10.0
         };
+        let stock = if i + 1 == claimer { claimer_stock } else { 50.0 };
         allocator.buildings.push(make_building(
             x,
             ZoneType::Commercial,
             &commercial_asset,
-            50.0,
+            stock,
         ));
     }
     allocator.rebuild_zone_index();
@@ -443,93 +431,43 @@ fn replenishment_search_cursor_reaches_next_store_window() {
     agents.current_building[shopper] = 0;
     agents.transit[shopper] = TRANSIT_IN_BUILDING;
     agents.activity[shopper] = 0;
-
-    households.run_household_replenishment(&mut agents, &mut allocator, &network, &graph, 0);
-
-    assert_eq!(
-        households.households[0].replenishment_state,
-        REPLENISHMENT_SHOPPING_TO_STORE
-    );
-    assert_eq!(households.households[0].reserved_store_building_id, 25);
+    (households, allocator, agents, graph, network)
 }
 
+// `ECON-22` bar 5: every restock whose census claimer is stocked and reachable buys there, near
+// or far, whatever stores stand nearer.
 #[test]
-fn replenishment_search_cursor_window_wraps_supplier_index() {
-    let mut households = HouseholdSystem::new();
-    households.households.push(Household {
-        home_building_id: 0,
-        power_arrears: Default::default(),
-        budget: 300.0,
-        stock: 0.0,
-        member_count: 2,
-        child_count: 0,
-        adult_count: 2,
-        employed_adults: 0,
-        gross_daily_wages: 0.0,
-        shopping_has_car: false,
-        elder_count: 0,
-        consumption_rate: 1.0,
-        stock_days: 0.0,
-        replenishment_state: REPLENISHMENT_NEEDS,
-        cooldown_hours: 0,
-        replenishment_failure_count: 2,
-        reserved_store_building_id: usize::MAX,
-        reserved_amount: 0.0,
-        reserved_total_cost: 0.0,
-        shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
-        shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 390,
-        stay_failure_days: 0,
-        unhoused_days_elapsed: 0,
-        replenishment_offset_hours: 0,
-        unemployment_days_elapsed: 0,
-    });
-
-    let (graph, network) = work_graph_to(4_300.0);
-    let mut allocator = BuildingAllocator::new();
-    let residential_asset = register_test_asset(
-        &mut allocator,
-        "test",
-        "cursor_wrap_res",
-        ZoneClass::Residential,
-    );
-    let commercial_asset = register_test_asset(
-        &mut allocator,
-        "test",
-        "cursor_wrap_com",
-        ZoneClass::Commercial,
-    );
-    allocator.buildings.push(make_building(
-        0.0,
-        ZoneType::Residential,
-        &residential_asset,
-        0.0,
-    ));
-    for i in 0..400 {
-        allocator.buildings.push(make_building(
-            20.0 + i as f32 * 10.0,
-            ZoneType::Commercial,
-            &commercial_asset,
-            50.0,
-        ));
+fn restock_buys_at_a_stocked_reachable_claimer() {
+    for claimer in [1, 13, 24, 25, 26, 200, 409] {
+        let (mut households, mut allocator, mut agents, graph, network) =
+            claimer_town(claimer, 50.0);
+        households.run_household_replenishment(&mut agents, &mut allocator, &network, &graph, 0);
+        let household = &households.households[0];
+        assert_eq!(
+            household.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE,
+            "claimer {claimer}"
+        );
+        assert_eq!(
+            household.reserved_store_building_id, claimer,
+            "claimer {claimer}"
+        );
     }
-    allocator.rebuild_zone_index();
-    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+}
 
-    let mut agents = AgentSystem::new();
-    let shopper = agents.spawn_housed_agent(0, 0.0, 0.0);
-    agents.assign_household_id(shopper, 0);
-    agents.current_building[shopper] = 0;
-    agents.transit[shopper] = TRANSIT_IN_BUILDING;
-    agents.activity[shopper] = 0;
-
-    households.run_household_replenishment(&mut agents, &mut allocator, &network, &graph, 0);
-
-    assert_eq!(
-        households.households[0].replenishment_state,
-        REPLENISHMENT_SHOPPING_TO_STORE
-    );
-    assert_eq!(households.households[0].reserved_store_building_id, 1);
+// A claimer sold out, or none, leaves the nearest-first search as before (`ECON-22` part S).
+#[test]
+fn restock_without_a_stocked_claimer_searches_nearest_first() {
+    for claimer in [25, usize::MAX] {
+        let (mut households, mut allocator, mut agents, graph, network) =
+            claimer_town(claimer, 0.0);
+        households.run_household_replenishment(&mut agents, &mut allocator, &network, &graph, 0);
+        let household = &households.households[0];
+        assert_eq!(
+            household.replenishment_state,
+            REPLENISHMENT_SHOPPING_TO_STORE
+        );
+        assert_eq!(household.reserved_store_building_id, 1, "claimer {claimer}");
+    }
 }
 
 #[test]
@@ -556,7 +494,7 @@ fn unreachable_store_does_not_reserve_household_supplies() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -631,7 +569,7 @@ fn deserted_store_cannot_sell_household_supplies() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -690,7 +628,7 @@ fn repeated_replenishment_failures_become_terminal_shortage() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -732,7 +670,7 @@ fn household_waits_without_reservation_when_no_member_is_home() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -791,7 +729,7 @@ fn canceled_shopping_to_store_restores_reserved_store_inventory() {
         reserved_total_cost: 10.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 8,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -893,7 +831,7 @@ fn shopping_timeout_restores_pre_pickup_reservation() {
         reserved_total_cost: 10.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 1,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -947,7 +885,7 @@ fn invalidating_home_restores_pre_pickup_store_reservation() {
         reserved_total_cost: 10.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 8,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -1010,7 +948,7 @@ fn terminal_replenishment_shortage_retries_on_normal_cadence() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -1056,7 +994,7 @@ fn store_losing_household_supply_profile_before_pickup_restores_reservation() {
         reserved_total_cost: 10.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 8,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
@@ -1123,7 +1061,7 @@ fn low_stock_household_can_buy_affordable_partial_restock() {
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,

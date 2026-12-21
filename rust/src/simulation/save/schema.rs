@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 139;
+pub const SAVE_VERSION: i64 = 140;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -548,7 +548,7 @@ CREATE TABLE households(
     shopping_agent_slot INTEGER NOT NULL,
     shopping_agent_generation INTEGER NOT NULL,
     shopping_timeout_hours_remaining INTEGER NOT NULL,
-    replenishment_search_cursor INTEGER NOT NULL,
+    supply_store INTEGER NOT NULL,
     stay_failure_days INTEGER NOT NULL,
     unhoused_days_elapsed INTEGER NOT NULL,
     replenishment_offset_hours INTEGER NOT NULL,

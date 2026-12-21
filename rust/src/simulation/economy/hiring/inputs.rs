@@ -437,6 +437,7 @@ impl CensusInputs {
                 .for_each(|household| {
                     retarget(&mut household.home_building_id);
                     retarget(&mut household.reserved_store_building_id);
+                    retarget(&mut household.supply_store);
                 });
         });
     }
@@ -921,7 +922,7 @@ impl CensusInputs {
     }
 
     /// Checks that every copied row is the live entity at its index: the same building, the
-    /// same household (told apart by `replenishment_search_cursor`) with the live references.
+    /// same household (told apart by `stay_failure_days`) with the live references.
     pub(crate) fn assert_aligned(&self, live: &BuildingAllocator, households: &[Household]) {
         let mut copies = Vec::new();
         if self.is_filling() {
@@ -951,14 +952,16 @@ impl CensusInputs {
             for (index, (row, household)) in copied_households.iter().zip(households).enumerate() {
                 assert_eq!(
                     (
-                        row.replenishment_search_cursor,
+                        row.stay_failure_days,
                         row.home_building_id,
-                        row.reserved_store_building_id
+                        row.reserved_store_building_id,
+                        row.supply_store
                     ),
                     (
-                        household.replenishment_search_cursor,
+                        household.stay_failure_days,
                         household.home_building_id,
-                        household.reserved_store_building_id
+                        household.reserved_store_building_id,
+                        household.supply_store
                     ),
                     "household row {index}"
                 );

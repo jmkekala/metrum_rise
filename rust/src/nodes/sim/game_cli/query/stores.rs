@@ -153,7 +153,7 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
                 "has_car": h.shopping_has_car,
                 "centre": [home.center_x, home.center_y], "members": h.member_count,
                 "stock_days": h.stock_days, "state": h.replenishment_state,
-                "failures": h.replenishment_failure_count, "cursor": h.replenishment_search_cursor,
+                "failures": h.replenishment_failure_count, "claimer": building(h.supply_store),
                 "store": building(if store.is_some() { h.reserved_store_building_id } else { usize::MAX }),
                 "leg_m": leg, "claims": std::mem::take(&mut claims[hid]),
                 "unclaimed": book.unclaimed_for_tool(hid)}))

@@ -213,11 +213,53 @@ impl HouseholdSystem {
         }
         self.census_run
             .publish_into(&mut self.job_funding, allocator.buildings.len());
+        self.publish_supply_stores();
         self.census_inputs.consume();
         // The hour's planning slots read this census; a save before its actions slot keeps
         // the copy for the load to recompute it.
         self.census_inputs.keep_published_front();
         self.publish_funded_job_capacities(allocator);
+    }
+
+    // Each household's claimer from the book just published (`ECON-22` part C): the store
+    // whose receipts give it the most household supplies, ties to the lower building index, or
+    // none. The book's row h is live household h: its copy mirrors every household swap-remove
+    // and a structural change restarts the census; households appended since hold no receipt.
+    // O(households + receipts), no allocation once the tally has grown.
+    fn publish_supply_stores(&mut self) {
+        let catalog = load_runtime_economy_catalog()
+            .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+        let supplies = super::metrics::household_supply_resource_runtime_id(&catalog);
+        let households = &mut self.households;
+        let tally = &mut self.supply_store_tally;
+        tally.clear();
+        tally.resize(households.len(), (usize::MAX, 0.0, 0.0));
+        for household in households.iter_mut() {
+            household.supply_store = usize::MAX;
+        }
+        // Owners come in ascending building index, so a strictly greater sum takes the claimer
+        // and a tie stays with the lower index.
+        self.job_funding
+            .customers
+            .visit_committed(|owner, household, resource, units| {
+                if resource != supplies {
+                    return;
+                }
+                let (Some(row), Some((current, summed, best))) =
+                    (households.get_mut(household), tally.get_mut(household))
+                else {
+                    return;
+                };
+                if *current != owner {
+                    *current = owner;
+                    *summed = 0.0;
+                }
+                *summed += units;
+                if *summed > *best {
+                    *best = *summed;
+                    row.supply_store = owner;
+                }
+            });
     }
 
     /// Restores, once the loaded world is ready, the census the saved hour's first slot

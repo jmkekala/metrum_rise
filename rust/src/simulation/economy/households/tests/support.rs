@@ -424,7 +424,7 @@ pub(super) fn make_household(
         reserved_total_cost: 0.0,
         shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: 0,
+        supply_store: usize::MAX,
         stay_failure_days: 0,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,

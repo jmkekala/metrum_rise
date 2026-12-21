@@ -182,6 +182,10 @@ pub struct Household {
     pub replenishment_failure_count: u16,
     /// Reserved source building for the current replenishment request, if any.
     pub reserved_store_building_id: usize,
+    /// The store claiming most of the household's supplies in the census last published
+    /// (`ECON-22` part C; ties to the lower building index), or `usize::MAX`: the restock tries
+    /// it first. Written at publication and kept in step as `reserved_store_building_id`.
+    pub(crate) supply_store: usize,
     /// Reserved amount carried by the active household shopper.
     pub reserved_amount: f32,
     /// Reserved budget waiting to be transferred to the supplying store.
@@ -190,8 +194,6 @@ pub struct Household {
     pub(crate) shopping_agent: AgentHandle,
     /// Remaining operational-hour budget for the current shopping leg.
     pub shopping_timeout_hours_remaining: u16,
-    /// Deterministic store-search continuation cursor used after failed replenishment attempts.
-    pub replenishment_search_cursor: u32,
     /// Consecutive daily stay-rule failures for the current home.
     pub stay_failure_days: u32,
     /// Consecutive settled days with no valid home after the daily rehousing attempt.
@@ -253,6 +255,9 @@ pub struct HouseholdSystem {
     pub(crate) census_policy_revision: u64,
     pub(super) removal_candidates_scratch: Vec<(usize, f32, f32)>,
     pub(super) removal_agent_indices_scratch: Vec<usize>,
+    // Per household at a census publication: the owner whose receipts are being summed, their
+    // units so far and the claimer's units (`ECON-22` part C). Reused every hour.
+    pub(super) supply_store_tally: Vec<(usize, f64, f64)>,
     pub(super) workplace_route_cache: super::employment::WorkplaceRouteCache,
     // The quotes in insertion order with the workplace pass that added each; a quote expires
     // a day of passes later, so the cache holds about one day's searches (`SIM-02-G`).
@@ -366,6 +371,7 @@ impl HouseholdSystem {
             census_policy_revision: 0,
             removal_candidates_scratch: Vec::new(),
             removal_agent_indices_scratch: Vec::new(),
+            supply_store_tally: Vec::new(),
             workplace_route_cache: Default::default(),
             workplace_route_cache_order: Default::default(),
             workplace_route_cache_pass: 0,
@@ -422,7 +428,7 @@ impl HouseholdSystem {
         for (household_id, household) in self.households.iter().enumerate() {
             let removed_home = household.home_building_id == removed_building;
             let removed_store = household.reserved_store_building_id == removed_building;
-            if !removed_home && !removed_store {
+            if !removed_home && !removed_store && household.supply_store != removed_building {
                 continue;
             }
             records.push((
@@ -581,8 +587,8 @@ impl HouseholdSystem {
         self.removed_electricity = Default::default();
     }
 
-    /// Households whose home or reserved store is building `first` or `second`, ascending, in
-    /// one scan on the pool (`SIM-02-K`): a removal of `first` that moves building `second`
+    /// Households whose home, reserved store or supply store is building `first` or `second`,
+    /// ascending, in one scan on the pool (`SIM-02-K`): a removal of `first` that moves building `second`
     /// into its index finds here every household its invalidation and remap change, and
     /// passes them to [`Self::invalidate_building_among`] and [`Self::remap_building_among`].
     /// O(H/p).
@@ -599,6 +605,7 @@ impl HouseholdSystem {
                     [
                         household.home_building_id,
                         household.reserved_store_building_id,
+                        household.supply_store,
                     ]
                     .iter()
                     .any(|&building| building == first || building == second)
@@ -608,8 +615,8 @@ impl HouseholdSystem {
         })
     }
 
-    /// Households whose home or reserved store is one of `buildings` (ascending, unique),
-    /// ascending, in one scan on the pool: the candidates of a batch of removals (`ZONE-09`'s
+    /// Households whose home, reserved store or supply store is one of `buildings` (ascending,
+    /// unique), ascending, in one scan on the pool: the candidates of a batch of removals (`ZONE-09`'s
     /// road demolition), which name every household the batch's invalidations and remaps change
     /// when `buildings` holds the removed buildings and every building their swap-removes move,
     /// as [`crate::simulation::economy::agents::AgentSystem::agents_referencing_any_building`]
@@ -624,6 +631,7 @@ impl HouseholdSystem {
                     [
                         household.home_building_id,
                         household.reserved_store_building_id,
+                        household.supply_store,
                     ]
                     .iter()
                     .any(|building| buildings.binary_search(building).is_ok())
@@ -651,6 +659,9 @@ impl HouseholdSystem {
             }
             if household.reserved_store_building_id == old {
                 household.reserved_store_building_id = new;
+            }
+            if household.supply_store == old {
+                household.supply_store = new;
             }
         }
         // Test builds: no household outside the candidates named `old`.
@@ -686,6 +697,9 @@ impl HouseholdSystem {
                     if household.reserved_store_building_id == old {
                         household.reserved_store_building_id = new;
                     }
+                    if household.supply_store == old {
+                        household.supply_store = new;
+                    }
                 });
             } else {
                 households.par_iter_mut().for_each(|household| {
@@ -694,6 +708,9 @@ impl HouseholdSystem {
                     }
                     if let Some(&new_id) = mapping.get(&household.reserved_store_building_id) {
                         household.reserved_store_building_id = new_id;
+                    }
+                    if let Some(&new_id) = mapping.get(&household.supply_store) {
+                        household.supply_store = new_id;
                     }
                 });
             }
@@ -747,11 +764,13 @@ impl HouseholdSystem {
             .operational_clock
             .household_replenishment_terminal_failure_count;
         self.ensure_daily_ledger_len();
-        // Only households whose home or reserved store is the removed building change; they
-        // are found on the pool and updated in household order. O(H/p) (`SIM-02-K`).
+        // Only households whose home, reserved store or supply store is the removed building
+        // change; they are found on the pool and updated in household order. O(H/p)
+        // (`SIM-02-K`).
         let names_removed = |household: &Household| {
             household.home_building_id == removed_building
                 || household.reserved_store_building_id == removed_building
+                || household.supply_store == removed_building
         };
         let referencing: Vec<usize> = match candidates {
             Some(candidates) => candidates
@@ -774,6 +793,9 @@ impl HouseholdSystem {
             let removed_home = household.home_building_id == removed_building;
             if removed_home {
                 household.home_building_id = usize::MAX;
+            }
+            if household.supply_store == removed_building {
+                household.supply_store = usize::MAX;
             }
 
             let removed_store = household.reserved_store_building_id == removed_building;

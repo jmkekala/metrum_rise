@@ -249,7 +249,7 @@ impl StoreSupplyIndex<'_> {
         walking: Option<&PedestrianReachability>,
         home_access: Option<BuildingWalkingAccess>,
         pathfind_count: &std::sync::atomic::AtomicU32,
-        search_cursor: u32,
+        claimer: usize,
         candidates: &mut Vec<usize>,
         diagnostics: &mut ReplenishmentDiagnostics,
         mobility: Option<ResidentMobility<'_>>,
@@ -274,15 +274,13 @@ impl StoreSupplyIndex<'_> {
             graph,
             pathfind_count,
         };
-        if search_cursor > 0
-            && self.fill_cursor_window_candidates(
-                &routes,
-                search_cursor,
-                &mut shortlist,
-                diagnostics,
-            )
+        // The census claimer first (`ECON-22` part S step 1): one round-trip test, no scan,
+        // when it sells supplies now.
+        if allocator.buildings.get(claimer).is_some_and(|store| {
+            store_sells_supplies(self.catalog, store, self.household_supply_resource)
+        }) && routes.feasible(claimer)
         {
-            shortlist.write_to(candidates);
+            candidates.push(claimer);
             return;
         }
 
@@ -379,46 +377,6 @@ impl StoreSupplyIndex<'_> {
                 next_min_distance_sq <= candidates.worst_distance()
             }
         });
-    }
-
-    fn fill_cursor_window_candidates(
-        &self,
-        routes: &ShoppingRoutes,
-        search_cursor: u32,
-        candidates: &mut ShoppingShortlist<GROCERY_SEARCH_CANDIDATES>,
-        diagnostics: &mut ReplenishmentDiagnostics,
-    ) -> bool {
-        let (allocator, home_idx) = (routes.allocator, routes.home_idx);
-        if self.stores.entries.is_empty() {
-            return false;
-        }
-        let total_entries = self.stores.entries.len();
-        let start = search_cursor as usize % total_entries;
-        let inspected = total_entries.min(GROCERY_ROUTE_SCAN_CANDIDATES);
-        for offset in 0..inspected {
-            let position = (start + offset) % total_entries;
-            if !routes.has_car && self.stores.entries[position].foot.as_slice().is_empty() {
-                continue;
-            }
-            let Some(store_idx) = self.live_store(allocator, position) else {
-                continue;
-            };
-            let distance = squared_building_distance(
-                allocator.buildings[home_idx].center_x,
-                allocator.buildings[home_idx].center_y,
-                &allocator.buildings[store_idx],
-            );
-            let Some(position) = candidates.insertion(store_idx, distance) else {
-                diagnostics.rejected_outside_shortlist += 1;
-                continue;
-            };
-            if !routes.feasible(store_idx) {
-                diagnostics.rejected_unreachable += 1;
-                continue;
-            }
-            candidates.insert(position, store_idx, distance);
-        }
-        inspected > 0
     }
 }
 
@@ -1176,7 +1134,6 @@ impl HouseholdSystem {
         );
         clear_replenishment_request(household);
         household.replenishment_failure_count = 0;
-        household.replenishment_search_cursor = 0;
         household.replenishment_state = REPLENISHMENT_FULFILLED;
         household.cooldown_hours = 1;
         if let Some(ledger) = self.daily_ledgers.get_mut(hid) {
@@ -1440,7 +1397,7 @@ fn plan_household_replenishment(
             transit_network,
         ),
         &agents.pathfind_count,
-        household.replenishment_search_cursor,
+        household.supply_store,
         candidates,
         diagnostics,
         mobility,
@@ -1525,7 +1482,6 @@ fn progress_household_hour(
     ) {
         if household.stock_days >= hour.trigger_days {
             household.replenishment_failure_count = 0;
-            household.replenishment_search_cursor = 0;
             household.replenishment_state = REPLENISHMENT_STABLE;
         }
     } else if household.cooldown_hours > 0 {
@@ -1535,7 +1491,6 @@ fn progress_household_hour(
         household.replenishment_state = REPLENISHMENT_NEEDS;
     } else {
         household.replenishment_failure_count = 0;
-        household.replenishment_search_cursor = 0;
         household.replenishment_state = REPLENISHMENT_STABLE;
     }
 }
@@ -1686,7 +1641,6 @@ fn apply_replenishment_plan(
         household.reserved_total_cost = total_cost;
         household.shopping_agent = agents.agent_handle(plan.shopper_agent_id);
         household.shopping_timeout_hours_remaining = leg_budget;
-        household.replenishment_search_cursor = 0;
         household.replenishment_state = REPLENISHMENT_SHOPPING_TO_STORE;
         if let Some(ledger) = daily_ledgers.get_mut(plan.household_id) {
             ledger.shopping_spend += total_cost;
@@ -1756,7 +1710,6 @@ pub(super) fn register_replenishment_failure(
     terminal_failure_count: u16,
 ) {
     household.replenishment_failure_count = household.replenishment_failure_count.saturating_add(1);
-    advance_replenishment_search_cursor(household);
     household.cooldown_hours = retry_cooldown_hours;
     household.replenishment_state =
         if household.replenishment_failure_count >= terminal_failure_count {
@@ -1765,16 +1718,6 @@ pub(super) fn register_replenishment_failure(
         } else {
             REPLENISHMENT_COOLDOWN
         };
-}
-
-fn advance_replenishment_search_cursor(household: &mut Household) {
-    let advance = if household.replenishment_search_cursor == 0 {
-        GROCERY_SEARCH_CANDIDATES
-    } else {
-        GROCERY_ROUTE_SCAN_CANDIDATES
-    } as u32;
-    household.replenishment_search_cursor =
-        household.replenishment_search_cursor.wrapping_add(advance);
 }
 
 fn shopping_leg_timed_out(household: &mut Household) -> bool {
