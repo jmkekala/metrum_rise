@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The zoning tool's controls (`PARCEL-09`, rounds F3 and F4, `docs/parcels.md` 20.6): the two
-## control tiles (Street, Block) and the eleven values (the nine land uses, keep empty, erase) as
+## control tiles (Street, Block) and the nine values (the seven land uses, keep empty, erase) as
 ## Rust lists them, in Rust's order, each with its name, colour, icon and one-line
 ## tooltip (`paint_control_tiles`, `paint_values`), and one status line. A land use without stock
 ## is greyed (its tooltip says so) and stays zonable. Every change goes to the zoning tool, which

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The zoning tool's face in the game scene (`PARCEL-09` round F4, `docs/parcels.md` 20.6 and
-## 20.8), by pointer and key events on a town of four blocks: the tiles (eleven values in Rust's
+## 20.8), by pointer and key events on a town of four blocks: the tiles (nine values in Rust's
 ## order with Rust's tooltips, no park, Street and Block); the hover's curb line and words, the
 ## same run asked again drawing nothing, a parcel's land use under the pointer, nothing within
 ## reach said and drawn as nothing; the curb lines of standing zoning in each value's look, of keep
@@ -255,7 +255,7 @@ func _test_tiles() -> void:
 	_expect(_input.is_land_paint() and _tool.active, "Z runs the zoning tool")
 	var controls: Node = _view.paint_controls
 	var codes: Array[int] = controls.value_codes()
-	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "eleven values, the land uses, keep empty, erase: %s" % [codes])
+	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 10, 0], "nine values, the seven land uses, keep empty, erase: %s" % [codes])
 	_expect(not (11 in codes) and controls.value_tile(11) == null, "no park tile")
 	var values: Array = _simulation.paint_values()
 	for i in range(values.size()):

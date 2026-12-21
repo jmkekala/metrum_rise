@@ -71,7 +71,7 @@ class PaintSimulationStub extends Node3D:
 	func paint_hover_preview_end() -> void:
 		calls.append("hover_preview_end")
 
-	# Rust's order: the nine land uses, keep empty, erase.
+	# Rust's order: the seven land uses, keep empty, erase.
 	func paint_values() -> Array:
 		var values := []
 		for code in [1, 2, 3, 4, 5, 6, 7, 10, 0]:

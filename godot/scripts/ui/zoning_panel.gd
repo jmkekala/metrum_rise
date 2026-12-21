@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The Zoning palette: the paint tool's controls alone (`PARCEL-12`, round p12-X1,
-## `docs/parcels.md` section 22): Street, Block, the eleven values and the status line, in one
+## `docs/parcels.md` section 22): Street, Block, the nine values and the status line, in one
 ## shell. The paint is the Zoning tool itself, so the palette holds no tool tile, no zone-type
 ## tiles, no profile row and no options.
 extends VBoxContainer

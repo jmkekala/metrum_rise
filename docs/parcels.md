@@ -179,7 +179,7 @@ save with its `SAVE_VERSION` step).
 
 | File | Holds |
 | --- | --- |
-| `value.rs` | The twelve paint values and their codes. The nine land uses are the one `LandUse` type of `parcels/land_use.rs` (ids 1 to 9: residential, commercial, industrial, each low, medium, high), with their mapping to today's `ZoneType` and `ZoneDensity` and each one's profile ([section 5](#5-profiles-and-what-a-building-needs)). |
+| `value.rs` | The paint values and their codes. The seven land uses are the one `LandUse` type of `parcels/land_use.rs` (ids 1 to 7: residential and commercial each low, medium, high, and industrial; ids 8 and 9 retired by `PARCEL-82`), with their mapping to today's `ZoneType` and `ZoneDensity` and each one's profile ([section 5](#5-profiles-and-what-a-building-needs)). |
 | `raster.rs` | The raster: exact set and get, a row and a rectangle scan, the chunks in one order, a hash. |
 | `scan.rs` | The row scan of an outline over the texel centres, and the same rule for one point. |
 | `roads.rs` | Road land's edge as the brush reads it, from the roadbed or from a plain list, and the exact test of whether a point is road land. |
