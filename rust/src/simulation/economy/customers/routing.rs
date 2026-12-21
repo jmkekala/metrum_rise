@@ -1090,8 +1090,9 @@ impl ConsumerMarket {
             .unwrap_or(0)
     }
 
-    /// Every committed household purchase as `(owner, household, resource, units)`, for the
-    /// tools (`ECON-22`). O(receipts).
+    /// Every committed household purchase as `(owner, household, resource, units)`, owners in
+    /// ascending building index: for the households' claimers at a publication and the tools
+    /// (`ECON-22`). O(receipts).
     pub(crate) fn visit_committed(&self, mut visit: impl FnMut(usize, usize, u16, f64)) {
         let categories = self.budgets.categories.len();
         for (owner, &first) in self.budgets.owners.iter().enumerate() {

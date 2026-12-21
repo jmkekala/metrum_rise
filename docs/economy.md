@@ -584,11 +584,14 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   household waits for a shopper without reserving stock or money.
 - Candidate stores must pass both directed trips, `Home → Store` and `Store → Home`, under the
   shopper's real trip planner. Walking proofs answer most candidates from cached pedestrian
-  components with identical results. Store discovery continues past depleted nearest stores
-  through a deterministic cursor that wraps.
-- A household shops at the nearest stocked store whatever the census claimed for it, so a
-  household the census assigned to a distant store walks there when its own neighbourhood's
-  stores are unfunded (`ECON-22`).
+  components with identical results.
+- The household's census claimer comes first (`ECON-22` part C and part S step 1): the store
+  whose receipts give it the most household supplies in the census last published (ties to the
+  lower building index), written at the publication, saved in the household row (`supply_store`,
+  save format 140) and kept in step as the reserved store (cleared when the store is removed,
+  retargeted on a building remap, also in the census input copy). If it sells supplies now and
+  the round trip passes, it is the only candidate: one round-trip test, no scan. Otherwise the
+  nearest stocked stores in reach are searched as before.
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
