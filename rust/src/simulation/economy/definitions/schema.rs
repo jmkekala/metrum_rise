@@ -2,7 +2,7 @@
 
 //! Authored TOML schema for economy resources, profiles, and runtime tuning.
 
-use super::runtime::{ElectricityDemand, QuantityUnit, RuntimeEconomyTuning};
+use super::runtime::{EducationTier, ElectricityDemand, QuantityUnit, RuntimeEconomyTuning};
 use super::serde_helpers::{deserialize_u16_from_number, deserialize_u32_from_number};
 use crate::simulation::work_area::EXPLICIT_WORK_AREA_BASE_M2;
 use serde::{Deserialize, Serialize};
@@ -103,6 +103,9 @@ pub(super) struct EconomyProfile {
     pub(super) wage_min_currency_per_day: f32,
     #[serde(default)]
     pub(super) wage_max_currency_per_day: f32,
+    /// Schooling the workplace requires (`none`, `secondary`, `higher`); another value fails.
+    #[serde(default)]
+    pub(super) education: EducationTier,
     #[serde(default)]
     pub(super) unit_price_currency: f32,
     #[serde(default)]

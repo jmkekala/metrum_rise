@@ -162,3 +162,33 @@ fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
         );
     }
 }
+
+// `ECON-35`: every shipped workplace requires no schooling. This stays until the education
+// track's workforce calendar counts adults by tier: before that a profile above `none` would be
+// built and never staffed, since every searcher is `none`.
+#[test]
+fn every_shipped_profile_requires_no_education() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    assert!(!catalog.all_profiles().is_empty());
+    for profile in catalog.all_profiles() {
+        assert_eq!(
+            profile.education,
+            super::EducationTier::None,
+            "{}",
+            profile.id
+        );
+    }
+}
+
+#[test]
+fn an_unknown_education_tier_fails_the_catalog_load() {
+    let authored = include_str!("../../../../../economy/profiles.toml");
+    let grocery = "id = \"grocery_basic\"\n";
+    assert_eq!(authored.matches(grocery).count(), 1);
+    let Err(error) = super::compile_test_catalog(
+        &authored.replace(grocery, &format!("{grocery}education = \"phd\"\n")),
+    ) else {
+        panic!("an unknown education tier must fail the load");
+    };
+    assert!(error.contains("phd"), "{error}");
+}

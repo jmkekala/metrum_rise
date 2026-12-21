@@ -20,7 +20,7 @@ mod tests;
 mod validation;
 
 pub(crate) use runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, FreightTimingProfile, HouseholdRuntimeTuning,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, FreightTimingProfile, HouseholdRuntimeTuning,
     LogisticsRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, QuantityUnit,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     WorkTimingProfile,

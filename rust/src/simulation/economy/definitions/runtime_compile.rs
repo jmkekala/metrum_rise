@@ -373,6 +373,7 @@ fn compile_runtime_profile(
         base_rate_units_per_day,
         wage_min_currency_per_day: profile.wage_min_currency_per_day,
         wage_max_currency_per_day: profile.wage_max_currency_per_day,
+        education: profile.education,
         worker_capacity: profile.worker_capacity,
         workers_per_hectare,
         area_worker_capacity_max: profile.area_worker_capacity_max,

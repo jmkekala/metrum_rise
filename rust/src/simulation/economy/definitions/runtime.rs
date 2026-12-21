@@ -229,6 +229,23 @@ pub(crate) enum QuantityUnit {
     Service,
 }
 
+/// Schooling a workplace requires of its workers (`ECON-35`); ordered, so a searcher of a tier
+/// qualifies for every job at or below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[repr(u8)]
+pub(crate) enum EducationTier {
+    /// No requirement; every shipped profile and, until the education track, every searcher.
+    #[default]
+    #[serde(rename = "none")]
+    None = 0,
+    /// Secondary schooling.
+    #[serde(rename = "secondary")]
+    Secondary = 1,
+    /// Higher education.
+    #[serde(rename = "higher")]
+    Higher = 2,
+}
+
 impl QuantityUnit {
     /// Display symbol for an already canonical quantity; no numeric conversion is needed.
     pub(crate) fn symbol(self) -> &'static str {
@@ -319,6 +336,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub wage_min_currency_per_day: f32,
     /// Fixed maximum daily wage offered by this profile.
     pub wage_max_currency_per_day: f32,
+    /// Schooling every job of this profile requires; a searcher below it is not offered them.
+    pub education: EducationTier,
     /// Authored worker slots, per staffing reference area for field/extraction profiles.
     pub worker_capacity: u32,
     /// Precompiled field/extraction worker density, independent of output per hectare.
