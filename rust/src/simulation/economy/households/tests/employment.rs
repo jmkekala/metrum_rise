@@ -1905,6 +1905,8 @@ fn owner_money_and_unprofitable_exports_do_not_create_live_jobs() {
 
 #[test]
 fn profitable_local_staffing_survives_an_unprofitable_full_export_plan() {
+    // ECON-25: a jobless family's unemployment benefit is income while it lasts, so its store
+    // claims fund the shop's jobs; when the benefit ends, the next census's claims leave.
     let catalog = load_runtime_economy_catalog().unwrap();
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
     tuning.owa_export_price_multiplier = 0.01;
@@ -1948,39 +1950,35 @@ fn profitable_local_staffing_survives_an_unprofitable_full_export_plan() {
         .households
         .push(make_household(2, 100, 30.0, 30.0));
     let mut logistics = ShipmentSystem::new();
-    households.job_funding.refresh(
-        &allocator,
-        &households.households,
-        &mut logistics,
-        &network,
-        &graph,
-        &catalog,
-        &tuning,
-        &policy,
-        &[],
-        100_000.0,
-        420,
+    let mut census = |households: &mut HouseholdSystem| {
+        households.job_funding.refresh(
+            &allocator,
+            &households.households,
+            &mut logistics,
+            &network,
+            &graph,
+            &catalog,
+            &tuning,
+            &policy,
+            &[],
+            100_000.0,
+            420,
+        );
+        households.job_funding.capacities[1]
+    };
+    assert!(
+        census(&mut households) > 0,
+        "the benefit the treasury pays a jobless family funds its shop's jobs"
     );
+    households.households[0].unemployment_days_elapsed = policy.unemployment_max_days;
     assert_eq!(
-        households.job_funding.capacities[1], 0,
-        "customer savings and owner capital cannot promise recurring shop payroll"
+        census(&mut households),
+        0,
+        "with the benefit ended, customer savings and owner capital cannot promise recurring shop payroll"
     );
     households.households[0].gross_daily_wages = 10_000.0;
     households.households[0].employed_adults = 100;
-    households.job_funding.refresh(
-        &allocator,
-        &households.households,
-        &mut logistics,
-        &network,
-        &graph,
-        &catalog,
-        &tuning,
-        &policy,
-        &[],
-        100_000.0,
-        420,
-    );
-    assert!(households.job_funding.capacities[1] > 0);
+    assert!(census(&mut households) > 0);
     let jobs = households.job_funding.capacities[0];
     assert!(
         jobs > 0
@@ -2807,15 +2805,20 @@ fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
                   policy: &crate::simulation::economy::fiscal::CityFiscalPolicy| {
         affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)
     };
-    assert_eq!(
-        buyers(&families, &policy),
-        1.0,
-        "one rich family cannot finance another's recurring purchases; savings are finite"
+    // ECON-25: the second family's unemployment benefit funds part of its basket, its savings
+    // none of it.
+    let benefit = buyers(&families, &policy);
+    assert!(
+        benefit > 1.0 && benefit < 2.0,
+        "one rich family cannot finance another's purchases; the benefit pays part: {benefit}"
     );
+    families[1].budget = 0.0;
+    assert_eq!(buyers(&families, &policy), benefit, "savings are finite");
+    families[1].budget = 1_000_000.0;
     families[0].budget = 0.0;
     assert_eq!(
         buyers(&families, &policy),
-        1.0,
+        benefit,
         "paying a bill cannot erase recurring wages"
     );
     families[1].gross_daily_wages = 30.0;
@@ -2830,7 +2833,7 @@ fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
 }
 
 #[test]
-fn consumer_market_reserves_transfers_once_and_excludes_temporary_income() {
+fn consumer_market_reserves_transfers_once_and_counts_the_unemployment_benefit() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let mut allocator = BuildingAllocator::new();
@@ -2856,24 +2859,33 @@ fn consumer_market_reserves_transfers_once_and_excludes_temporary_income() {
     };
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 100.0), 1.0);
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 0.0), 0.0);
-    let unemployed = make_household(0, 1, 100.0, 0.0);
+    // ECON-25: the unemployment benefit the treasury pays is income while it lasts.
+    let mut unemployed = make_household(0, 1, 100.0, 0.0);
+    assert_eq!(buyers(std::slice::from_ref(&unemployed), 100.0), 1.0);
+    assert_eq!(
+        buyers(&[unemployed.clone(), pensioner.clone()], 100.0),
+        1.0,
+        "a short treasury pays the first claims in settlement order only"
+    );
+    unemployed.unemployment_days_elapsed = policy.unemployment_max_days;
     assert_eq!(
         buyers(std::slice::from_ref(&unemployed), 100.0),
         0.0,
-        "time-limited transfers cannot promise ongoing customer revenue"
+        "an ended benefit funds nothing, and savings stay out"
     );
     assert_eq!(
         buyers(&[unemployed, pensioner], 100.0),
-        0.0,
-        "earlier temporary claims still consume city cash before later permanent claims"
+        1.0,
+        "an ended benefit leaves the treasury to later claims"
     );
 }
 
 #[test]
 fn census_budgets_record_the_shopping_wageless_adults_will_fund() {
-    // ECON-28: a family whose adults earn no counted wage buys nothing a store is staffed for.
-    // The census records the residents their wages will fund, and the workforce calendar
-    // charges their store labour.
+    // ECON-28: the part of a wageless family's basket its budget does not pay for is shopping
+    // its adults' wages will fund; the census records those residents, and the workforce
+    // calendar charges their store labour. ECON-25: a jobless family's budget is its
+    // unemployment benefit, so it is charged only for the part the benefit does not reach.
     use crate::simulation::economy::customers::ConsumerBudgets;
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
@@ -2894,7 +2906,7 @@ fn census_budgets_record_the_shopping_wageless_adults_will_fund() {
         family
     };
     let families = [
-        // Two adults without a job: neither's basket is funded.
+        // Two adults without a job: their benefit funds part of their baskets.
         make_household(0, 2, 0.0, 0.0),
         // A couple one wage funds: the other adult's job adds nothing.
         wages(make_household(0, 2, 0.0, 0.0), 1, 300.0),
@@ -2907,8 +2919,67 @@ fn census_budgets_record_the_shopping_wageless_adults_will_fund() {
     ];
     let mut customers = ConsumerBudgets::default();
     customers.reset(&families, &allocator, &catalog, &tuning, &policy, 100_000.0);
-    assert_eq!(customers.affordable_residents(), 3.0);
-    assert_eq!(customers.unfunded_wageless_residents(), 5.0);
+    let jobless =
+        affordable_consumer_residents(&families[..1], &allocator, &catalog, &tuning, &policy, 1e5);
+    assert!(jobless > 0.0 && jobless < 2.0, "{jobless}");
+    assert!((customers.affordable_residents() - (3.0 + jobless)).abs() < 1e-9);
+    assert!((customers.unfunded_wageless_residents() - (5.0 - jobless)).abs() < 1e-9);
+}
+
+#[test]
+fn a_jobless_adults_census_budget_is_the_benefit_paid_less_its_bills() {
+    // ECON-25: the walk counts the unemployment benefit it pays as income, as a wage of the
+    // same amount; a short treasury pays the first households in settlement order only.
+    use crate::simulation::economy::households::metrics::visit_consumer_budgets_in;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = crate::simulation::economy::fiscal::CityFiscalPolicy {
+        unemployment_benefit_per_adult_per_day: 100.0,
+        income_tax_rate: 0.0,
+        ..Default::default()
+    };
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(
+        &mut allocator,
+        "test",
+        "benefit_home",
+        ZoneClass::Residential,
+    );
+    allocator
+        .buildings
+        .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+    let budgets = |families: &[Household], mut treasury: f64| {
+        let mut out = vec![0.0; families.len()];
+        visit_consumer_budgets_in(
+            families,
+            0..families.len(),
+            &allocator,
+            &catalog,
+            &tuning,
+            &policy,
+            &mut treasury,
+            |index, _, spending| out[index] = spending,
+        );
+        out
+    };
+    let jobless = make_household(0, 1, 1_000.0, 0.0);
+    let mut worker = make_household(0, 1, 0.0, 0.0);
+    worker.employed_adults = 1;
+    worker.gross_daily_wages = 1_000.0;
+    let bills = 1_000.0 - budgets(std::slice::from_ref(&worker), 0.0)[0];
+    assert!(bills > 0.0 && bills < 100.0, "{bills}");
+    let paid = budgets(std::slice::from_ref(&jobless), 1e5)[0];
+    assert!((paid - (100.0 - bills)).abs() < 1e-3, "{paid} {bills}");
+    worker.gross_daily_wages = 100.0;
+    assert_eq!(paid, budgets(std::slice::from_ref(&worker), 0.0)[0]);
+    assert_eq!(
+        budgets(&[jobless.clone(), jobless.clone()], 100.0),
+        vec![paid, 0.0],
+        "the treasury pays the first household's claim; the second's budget counts nothing"
+    );
+    let mut ended = jobless.clone();
+    ended.unemployment_days_elapsed = policy.unemployment_max_days;
+    assert_eq!(budgets(&[ended, jobless], 100.0), vec![0.0, paid]);
 }
 
 #[test]
@@ -2933,6 +3004,8 @@ fn consumer_reservations_keep_family_money_quantities_and_exact_rollback_separat
     ];
     families[0].gross_daily_wages = 100.0;
     families[0].employed_adults = 1;
+    // ECON-25: the second family's unemployment benefit has ended; it holds only savings.
+    families[1].unemployment_days_elapsed = policy.unemployment_max_days;
     let resource = catalog
         .resource_runtime_id_for_id("household_supplies")
         .unwrap();

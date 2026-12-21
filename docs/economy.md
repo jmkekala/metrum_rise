@@ -778,8 +778,13 @@ answer to "how much of this operation can run":
   round every store with room, in stable building order, claims from the nearest reachable
   households within the round's ring cap around its own chunk, with exact directed shopping
   access (`reserve_consumer_outputs` → `ConsumerMarket::claim_reachable_in_rings`,
-  `customers/routing.rs`), from recurring after-tax wages and funded permanent transfers after
-  housing and utility costs. Savings and temporary benefits are excluded. The last round has no
+  `customers/routing.rs`), from after-tax wages and the transfers the treasury pays after
+  housing and utility costs. The unemployment benefit counts while it is paid (`ECON-25`): the
+  budget walk (`ConsumerBudgetTerms::budget`) claims it on its running treasury in settlement
+  order, for a housed family's adults without a job while `unemployment_days_elapsed` is below
+  `unemployment_max_days`, and a short treasury pays less and counts what it pays. It is income
+  the family spends at its store every day; when it ends, the claim leaves in the next census.
+  Savings are excluded. O(1) per household in the existing walk, no state. The last round has no
   cap, so there is no distance limit: a household is claimed by a near store with room, and by
   a far one only when no nearer store had room. Service stores keep their own step.
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
@@ -798,7 +803,8 @@ answer to "how much of this operation can run":
   private employers advertise no live jobs.
 - **Unfunded shoppers (`ECON-28`):** the households its copy holds and, from the same budget walk,
   the residents of housed families with an adult whose wage it does not count (no job, or hired
-  since the family last counted its wages) whose basket the family's budget leaves unfunded. The
+  since the family last counted its wages) whose basket the family's budget, the unemployment
+  benefit included, leaves unfunded. The
   [workforce calendar](demand.md#workforce-calendar) charges their store labor, and that of
   every family that arrived after the copy, until a census funds them. O(1) per household,
   derived with each census and never saved.
