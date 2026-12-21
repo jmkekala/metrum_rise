@@ -591,7 +591,12 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   save format 140) and kept in step as the reserved store (cleared when the store is removed,
   retargeted on a building remap, also in the census input copy). If it sells supplies now and
   the round trip passes, it is the only candidate: one round-trip test, no scan. Otherwise the
-  nearest stocked stores in reach are searched as before.
+  nearest stocked stores in reach are searched as before. Measured (round B2, the 10k | 30k
+  baseline cities at day 17): shopping legs at the household's claimer 36.0 | 24.9 % (5.1 |
+  5.2 % at any claiming store in round B1); the rest came from the nearest-first search, with
+  30 | 76 groceries holding stock at the reading of 61 | 171 funded (`ECON-25`); zero-stock
+  households 365 | 1,602 (B1 362 | 1,451; `dev` 409 | 1,847), `failed_terminal` 319 | 1,489
+  (B1 311 | 1,293).
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
