@@ -8,8 +8,8 @@
 //! `origin + 2000 (i + 1, j + 1)` in world millimetres, where `origin` is the world's smallest
 //! corner ([`WorldFrame`]). Its centre is `origin + 2000 (i, j) + (1000, 1000)`, a whole
 //! millimetre. A chunk is 256 by 256 texels and lies exactly on a world cell. A chunk holds a
-//! texel's code in four bits (32,768 bytes: 0 none, 1 to 9 the land use of that id) and the count
-//! of its texels that are not "none"; a chunk whose count falls to zero is given up, so the
+//! texel's code in four bits (32,768 bytes: 0 none, 1 to 7 the land use of that id; 8 and 9
+//! retired, `PARCEL-82`) and the count of its texels that are not "none"; a chunk whose count falls to zero is given up, so the
 //! raster's bytes follow the zoned land.
 
 use super::super::blocks::{WORLD_CELL_MM, WorldFrame};
@@ -26,7 +26,8 @@ pub const CHUNK_TEXELS: i32 = (WORLD_CELL_MM / TEXEL_MM) as i32;
 const CHUNK_AREA: usize = (CHUNK_TEXELS as usize) * (CHUNK_TEXELS as usize);
 /// Bytes of texel codes in one chunk: four bits a texel.
 pub const CHUNK_BYTES: usize = CHUNK_AREA / 2;
-/// The codes a texel can hold: 0 none, 1 to 9 the land use of that id. The drawing's palette has
+/// The codes a texel can hold: 0 none, 1 to 7 the land use of that id, 8 and 9 retired
+/// (`PARCEL-82`: never written). The drawing's palette has
 /// an entry per code (`render/paint_mask.rs`).
 pub const RASTER_CODES: usize = 10;
 
@@ -355,11 +356,11 @@ mod tests {
             [549, 0],
         ];
         for (k, &t) in edge.iter().enumerate() {
-            let v = LandUse::from_id(1 + (k % 9) as u8);
+            let v = LandUse::from_id(1 + (k % 7) as u8);
             assert_eq!(r.set(t, v), Some(None));
         }
         for (k, &t) in edge.iter().enumerate() {
-            assert_eq!(r.get(t), LandUse::from_id(1 + (k % 9) as u8));
+            assert_eq!(r.get(t), LandUse::from_id(1 + (k % 7) as u8));
         }
         // the neighbours across each border are untouched
         for t in [
@@ -440,7 +441,7 @@ mod tests {
         }
         assert_eq!(forward.hash(), backward.hash());
         assert!(forward == backward);
-        backward.set([0, 0], Some(LandUse::IndustrialHigh));
+        backward.set([0, 0], Some(LandUse::IndustrialLow));
         assert_ne!(forward.hash(), backward.hash());
     }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The nine land uses and the profiles they map to, and the profile values that come from the
+//! The seven land uses and the profiles they map to, and the profile values that come from the
 //! installed building assets (`PARCEL-07` part 1, `docs/parcels.md` section 5). [`LandUse`] is
 //! the one land-use type of the parcel system: the paint stores its ids (section 2), the
 //! profiles read its [`ProfileName`].
@@ -17,13 +17,15 @@ use crate::assets::AssetRegistry;
 use crate::simulation::buildings::allocator::{zone_class_to_zone_type, zone_type_to_zone_class};
 use crate::simulation::zoning::{ZoneDensity, ZoneType};
 
-/// One of the nine land uses (`docs/parcels.md` section 5): a zone type at a density, as an asset
+/// One of the seven land uses (`docs/parcels.md` section 5): a zone type at a density, as an asset
 /// declares them (`zone_type`, `density`) and as today's zoning names them. Listed in
-/// [`LandUse::ALL`] order, residential first, low density first within a zone type.
+/// [`LandUse::ALL`] order, residential first, low density first within a zone type. Industry has
+/// one land use, at low density (`PARCEL-82`).
 ///
-/// Each land use has a stable id, 1 to 9, in that order: the value the paint raster stores for it
-/// (`docs/parcels.md` section 2), which a saved raster will hold, and the order a tie in a block's
-/// count is broken in. The numbers must never change.
+/// Each land use has a stable id, 1 to 7, in that order: the value the paint raster stores for it
+/// (`docs/parcels.md` section 2), which a saved line holds, and the order a tie in a block's
+/// count is broken in. The numbers must never change. Ids 8 and 9 (industrial medium and high
+/// until `PARCEL-82`) are retired: never reused, and no land use decodes from them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum LandUse {
@@ -39,17 +41,14 @@ pub enum LandUse {
     CommercialMedium = 5,
     /// Commercial, high density: city centre (box split).
     CommercialHigh = 6,
-    /// Industrial, low density (box split).
+    /// Industrial (box split): the one industrial land use, its assets at low density; the
+    /// player's "Industrial".
     IndustrialLow = 7,
-    /// Industrial, medium density (box split).
-    IndustrialMedium = 8,
-    /// Industrial, high density (box split).
-    IndustrialHigh = 9,
 }
 
 impl LandUse {
-    /// The nine, in the order of their ids.
-    pub const ALL: [LandUse; 9] = [
+    /// The seven, in the order of their ids.
+    pub const ALL: [LandUse; 7] = [
         LandUse::ResidentialLow,
         LandUse::ResidentialMedium,
         LandUse::ResidentialHigh,
@@ -57,16 +56,14 @@ impl LandUse {
         LandUse::CommercialMedium,
         LandUse::CommercialHigh,
         LandUse::IndustrialLow,
-        LandUse::IndustrialMedium,
-        LandUse::IndustrialHigh,
     ];
 
-    /// The land use's id, 1 to 9: its paint code and the order a tie is broken in.
+    /// The land use's id, 1 to 7: its paint code and the order a tie is broken in.
     pub const fn id(self) -> u8 {
         self as u8
     }
 
-    /// The land use with id `id`, or `None` outside 1 to 9.
+    /// The land use with id `id`, or `None` outside 1 to 7 (the retired 8 and 9 among them).
     pub fn from_id(id: u8) -> Option<LandUse> {
         LandUse::ALL.get(usize::from(id).wrapping_sub(1)).copied()
     }
@@ -80,9 +77,7 @@ impl LandUse {
             LandUse::CommercialLow | LandUse::CommercialMedium | LandUse::CommercialHigh => {
                 ZoneClass::Commercial
             }
-            LandUse::IndustrialLow | LandUse::IndustrialMedium | LandUse::IndustrialHigh => {
-                ZoneClass::Industrial
-            }
+            LandUse::IndustrialLow => ZoneClass::Industrial,
         }
     }
 
@@ -92,12 +87,8 @@ impl LandUse {
             LandUse::ResidentialLow | LandUse::CommercialLow | LandUse::IndustrialLow => {
                 ZoneDensity::Low
             }
-            LandUse::ResidentialMedium | LandUse::CommercialMedium | LandUse::IndustrialMedium => {
-                ZoneDensity::Medium
-            }
-            LandUse::ResidentialHigh | LandUse::CommercialHigh | LandUse::IndustrialHigh => {
-                ZoneDensity::High
-            }
+            LandUse::ResidentialMedium | LandUse::CommercialMedium => ZoneDensity::Medium,
+            LandUse::ResidentialHigh | LandUse::CommercialHigh => ZoneDensity::High,
         }
     }
 
@@ -108,7 +99,7 @@ impl LandUse {
     }
 
     // The land use of a zone type and density, or `None` for the reserved zone types (office,
-    // mixed). `O(9)`.
+    // mixed) and the zone types and densities of no land use (industrial medium and high). `O(7)`.
     fn of_class(zone: ZoneClass, density: ZoneDensity) -> Option<LandUse> {
         LandUse::ALL
             .into_iter()
@@ -116,20 +107,20 @@ impl LandUse {
     }
 
     /// The land use of an asset's zone type and density key, or `None` for the reserved zone
-    /// types (office, mixed) and an unknown density.
+    /// types (office, mixed), industrial medium and high, and an unknown density.
     pub fn of(zone: ZoneClass, density: &str) -> Option<LandUse> {
         LandUse::of_class(zone, ZoneDensity::from_str_name(density)?)
     }
 
-    /// The land use of today's zoning profile, or `None` for a zone type that is no land use
-    /// (none, office, mixed).
+    /// The land use of today's zoning profile, or `None` for a zone type and density that is no
+    /// land use (none, office, mixed; industrial medium and high).
     pub fn of_zoning(zone: ZoneType, density: ZoneDensity) -> Option<LandUse> {
         LandUse::of_class(zone_type_to_zone_class(zone)?, density)
     }
 
     /// The profile this land use is cut with: section 5's table. Residential low and medium
     /// share the houses' cut (the user, 2026-12-06); commercial medium and high share the city
-    /// centre's; the three industrial densities share industry's. The one place a land use maps
+    /// centre's; the one industrial land use is industry's. The one place a land use maps
     /// to a profile.
     pub const fn profile(self) -> ProfileName {
         match self {
@@ -137,9 +128,7 @@ impl LandUse {
             LandUse::ResidentialHigh => ProfileName::ApartmentBlocks,
             LandUse::CommercialLow => ProfileName::Shops,
             LandUse::CommercialMedium | LandUse::CommercialHigh => ProfileName::CityCentre,
-            LandUse::IndustrialLow | LandUse::IndustrialMedium | LandUse::IndustrialHigh => {
-                ProfileName::Industry
-            }
+            LandUse::IndustrialLow => ProfileName::Industry,
         }
     }
 
@@ -339,7 +328,7 @@ distance_min_m = 0.0
             ("building.factory_a", "industrial", "low", 6, 4),
             ("building.factory_b", "industrial", "low", 5, 4),
             // equal area to factory_b, wider: loses the tie on width
-            ("building.factory_c", "industrial", "high", 10, 2),
+            ("building.factory_c", "industrial", "low", 10, 2),
         ];
         let mut registry = AssetRegistry::new();
         for &i in order {
@@ -350,7 +339,7 @@ distance_min_m = 0.0
     }
 
     #[test]
-    fn the_nine_land_uses_map_to_the_tables_methods_and_profiles() {
+    fn the_seven_land_uses_map_to_the_tables_methods_and_profiles() {
         let method = |use_: LandUse| use_.profile().in_force().method;
         for use_ in LandUse::ALL {
             assert_eq!(LandUse::of(use_.zone(), use_.density().as_str()), Some(use_));
@@ -362,13 +351,15 @@ distance_min_m = 0.0
         assert_eq!(LandUse::of(ZoneClass::Residential, "dense"), None);
         assert_eq!(LandUse::ResidentialMedium.profile(), ProfileName::Houses);
         assert_eq!(LandUse::CommercialHigh.profile(), ProfileName::CityCentre);
-        assert_eq!(LandUse::IndustrialHigh.profile(), ProfileName::Industry);
+        assert_eq!(LandUse::IndustrialLow.profile(), ProfileName::Industry);
+        assert_eq!(LandUse::of(ZoneClass::Industrial, "medium"), None);
+        assert_eq!(LandUse::of(ZoneClass::Industrial, "high"), None);
         let all: Vec<LandUse> = ProfileName::ALL.iter().flat_map(|p| p.land_uses()).collect();
-        assert_eq!(all.len(), 9, "each land use has one profile");
+        assert_eq!(all.len(), 7, "each land use has one profile");
     }
 
     #[test]
-    fn the_nine_land_uses_are_todays_profiles_in_order() {
+    fn the_seven_land_uses_are_todays_profiles_in_order() {
         let mut id = 0;
         for zone in [
             ZoneType::Residential,
@@ -376,6 +367,11 @@ distance_min_m = 0.0
             ZoneType::Industrial,
         ] {
             for density in [ZoneDensity::Low, ZoneDensity::Medium, ZoneDensity::High] {
+                if zone == ZoneType::Industrial && density != ZoneDensity::Low {
+                    // `PARCEL-82`: industrial medium and high are no land use
+                    assert_eq!(LandUse::of_zoning(zone, density), None);
+                    continue;
+                }
                 id += 1;
                 let u = LandUse::of_zoning(zone, density).unwrap();
                 assert_eq!(u.id(), id);
@@ -384,13 +380,16 @@ distance_min_m = 0.0
             }
         }
         assert_eq!(LandUse::from_id(0), None);
+        // the retired ids of industrial medium and high (`PARCEL-82`) decode to nothing
+        assert_eq!(LandUse::from_id(8), None);
+        assert_eq!(LandUse::from_id(9), None);
         assert_eq!(LandUse::from_id(10), None);
         assert_eq!(LandUse::of_zoning(ZoneType::Office, ZoneDensity::Low), None);
         // residential low and medium share the houses' cut (the user, 2026-12-06)
         assert_eq!(LandUse::ResidentialMedium.profile_in_force(), Profile::HOUSES);
         assert_eq!(LandUse::ResidentialHigh.profile_in_force(), Profile::CITY);
         assert_eq!(LandUse::CommercialLow.profile_in_force(), Profile::SHOPS);
-        assert_eq!(LandUse::IndustrialHigh.method(), SplitMethod::BoxSplit);
+        assert_eq!(LandUse::IndustrialLow.method(), SplitMethod::BoxSplit);
     }
 
     #[test]

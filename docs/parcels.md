@@ -52,7 +52,7 @@ so far (`PARCEL-02`, `PARCEL-03`), all of it called by nothing in the game:
 | `box_split/cut.rs` | The cut of a piece along a line ([section 8.4](#84-the-cut-of-a-piece-along-a-line)), a function of its own. |
 | `box_split/shape.rs` | The rectangle of a piece, the thin test, the sharp-corner test ([sections 8.2](#82-definitions) and [8.5](#85-tests-of-a-piece)). |
 | `box_split/regions.rs` | The region step ([section 9.2](#92-box-split-the-tree-and-the-regions)). |
-| `land_use.rs` | `LandUse`, the one land-use type: the nine land uses with their stable ids 1 to 9 (what the paint stores), their mapping to the assets' zone type and density and to today's `ZoneType` and `ZoneDensity`, the profile each is cut with; and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
+| `land_use.rs` | `LandUse`, the one land-use type: the seven land uses with their stable ids 1 to 7 (what the paint stores; 8 and 9 retired by `PARCEL-82`), their mapping to the assets' zone type and density and to today's `ZoneType` and `ZoneDensity`, the profile each is cut with; and the profiles computed from the assets' plot needs (`PARCEL-07`, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)). The need itself is the asset's, `assets/asset/plot_need.rs`. |
 | `slab_check.rs`, `fixtures.rs`, `generate.rs`, `tests.rs`, `rect_audit.rs`, `box_split/tests.rs`, `price_list.rs` | Test support and tests only: the separate check, the test blocks with the prototype's recorded results, the seeded block generator, the audits, the box split's tests. |
 | `paint.rs`, `paint/` | The paint (`PARCEL-09` part 1): the raster, the three gestures, the session and what paint zones ([section 2](#as-built-parcel-09-part-1)). |
 
@@ -3184,11 +3184,15 @@ A profile holds:
 | Greatest area `Amax` (the grain) | a piece larger than this is cut again | re-cut limit only | yes |
 | Drive width | least frontage of a parcel at a dead end (5 m) | yes | |
 
-**The land uses are today's nine** (decision of 2026-12-05): residential, commercial and
-industrial, each at low, medium or high density. They stay the paint values, the palette, and
-what an asset declares (`zone_type`, `density`); the systems that read density (household cars,
-demand per use) are untouched. Building kinds are not land uses of their own: each of the nine
-maps to a method and a profile.
+**The land uses are seven** (decision of 2026-12-05; industry made one by `PARCEL-82`, the
+user, 2026-12-21): residential and commercial, each at low, medium or high density, and one
+industrial land use, which its assets declare at low density. They stay the paint values, the
+palette, and what an asset declares (`zone_type`, `density`); an industrial asset at medium or
+high density is refused. The systems that read density (household cars, demand per use) are
+untouched. Building kinds are not land uses of their own: each of the seven maps to a method and
+a profile. Ids 8 and 9, industrial medium and high until `PARCEL-82`, are retired: never reused,
+and a line, paint or saved row holding either is refused
+(as built: section 22's records, [`PARCEL-82`](#22-removing-the-old-zoning-parcel-12)).
 
 | Land use | Method | Profile | Standing |
 | --- | --- | --- | --- |
@@ -3197,7 +3201,7 @@ maps to a method and a profile.
 | Residential, high | Box split | Apartment blocks | Placeholder: no model exists. |
 | Commercial, low | Box split | Shops | Real values from the shipped shops (`PARCEL-07`). |
 | Commercial, medium and high | Box split | City centre | Placeholder: no model exists. |
-| Industrial, low, medium and high | Box split | Industry | Low from the shipped factories; medium and high are placeholders. |
+| Industrial (one land use, its assets at low density; `PARCEL-82`) | Box split | Industry | From the shipped factories. |
 
 The shipped pack holds 27 zoned building assets at low density, two at medium and none at high
 (2026-12-05), so only the low and medium rows need real values now.
@@ -3344,12 +3348,13 @@ from its street:
 What the site actually uses is not measured in part 1: a tight need is `PARCEL-12`'s (above).
 
 **Profiles from assets** (`simulation/parcels/land_use.rs`, `profiles_from_assets`). `LandUse`,
-in the same file, is the one land-use type of the parcel system, the paint's included: the nine
-land uses in this order, residential, commercial, industrial, each low, medium, high, with the
-stable ids 1 to 9 the paint stores (the order section 2's tie-break by land-use id reads). Each
+in the same file, is the one land-use type of the parcel system, the paint's included: the seven
+land uses in this order, residential and commercial each low, medium, high, then industrial, with
+the stable ids 1 to 7 the paint stores (the order section 2's tie-break by land-use id reads; 8
+and 9 retired by `PARCEL-82`). Each
 maps to a profile by the table above: houses (residential low and medium, strips), apartment
 blocks (residential high), shops (commercial low), city centre (commercial medium and high) and
-industry (all three industrial densities), the last four by box split. Apartment blocks and the city centre share their
+industry (the one industrial land use; all three industrial densities until `PARCEL-82`), the last four by box split. Apartment blocks and the city centre share their
 placeholder values in force. A profile's assets are the zoned building assets of its land uses.
 Its building rectangle is the smallest of their needs: smallest by area, then width, then depth,
 then qualified id (this document did not say what "smallest" means for a rectangle; by area, a
@@ -10725,7 +10730,7 @@ writer of zoning.
 | Field | Is |
 | --- | --- |
 | `id` | From the book's counter, never reused: ascending id is the order the lines were drawn in. |
-| `value` | 1 to 9 a land use (`LandUse` ids, `parcels/land_use.rs`), 10 keep empty, 0 erase (unzones what it covers). |
+| `value` | 1 to 7 a land use (`LandUse` ids, `parcels/land_use.rs`), 10 keep empty, 0 erase (unzones what it covers); 8 and 9 retired (`PARCEL-82`), refused as any unknown code. |
 | `points` | Two or more world lattice points in millimetres: the stretch's two ends on the curb and the curb's vertices between them, as the block's outline had them when the line was drawn. The land lies on the left of each segment. |
 
 The book holds them in id order with a cell index of their boxes grown by 4 m, per 512 m world
@@ -27783,3 +27788,21 @@ the P-cores, the control the landing of `PARCEL-77`, timed in the same boot.
 | 30k 32x longest unpreempted frame | 10.48 ms | 10.97 ms | level (+4.6 % of a tolerance of 6.0 %); acceptance fails on all four rows alike: `PERF-38` |
 | K22 commit, 30k | 8.18 ms | 8.34 ms | one pass each; the sessions of the landing before read 8.10 -> 8.07, 8.15 -> 8.36, 7.86 -> 8.00 |
 | Load, 30k | 3.836 s | 3.783 s | reported |
+
+**As built: `PARCEL-82` (2026-12-21, round IND-1).** Industrial medium and high density are
+removed (the user, 2026-12-21): the three industrial densities shared one profile (industry),
+one split method (box split) and one plot recipe (the factory's, fenced), no asset existed at
+medium or high, and which industry opens is the demand pass's choice. One industrial land use
+remains: `LandUse::IndustrialLow`, id 7, its assets at `density = "low"` as before, shown to the
+player as "Industrial" (the zoning profile `ind_low_industrial`'s name). `LandUse::ALL` holds
+seven; ids 8 and 9 are retired, never reused, and no other id, paint code or outline look moves
+(the outline palette keeps looks 12 and 13 as unused slots). `LandUse::from_id` and
+`LineValue::from_code` answer none for 8 and 9, so a saved line, built parcel or supply owner
+holding either is refused by the load ("has no line value", "has no land use"), the bridge's
+`paint_begin` begins nothing and the game CLI's words `industrial_medium` and `industrial_high`
+name nothing. An industrial asset declaring `medium` or `high` is refused by manifest validation.
+The profiles `ind_medium_industrial` and `ind_high_industrial`, their two icons, the two rows of
+`RECIPES` and the palette's two tiles are gone (the tool's values are nine). Save format 139
+([simulation](simulation.md)): no table changes; older saves are refused. Tests that took
+industrial high as a sample value take industrial low (same profile and method); no recorded
+parcel product moved.

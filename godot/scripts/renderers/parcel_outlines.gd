@@ -84,8 +84,8 @@ const LOOKS := [
 	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 9 curb: commercial medium
 	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 10 curb: commercial high
 	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 11 curb: industrial low
-	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 12 curb: industrial medium
-	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 13 curb: industrial high
+	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 12 retired: code 8, industrial medium until PARCEL-82; no look draws it
+	[null, 3.0, 2.0, 0.0, 0.0, 0.55, 0.7, 0.0], # 13 retired: code 9, industrial high until PARCEL-82; no look draws it
 	[null, 3.0, 2.0, 3.0, 1.5, 0.55, 0.7, 0.0], # 14 curb: keep empty, long soft dashes
 	[Color.WHITE, 4.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0], # 15 snap: a soft white mark across the curb
 	[null, 4.0, 2.0, 3.0, 2.0, 0.8, 0.5, 0.5], # 16 stretch too short: a narrower halo, dashed

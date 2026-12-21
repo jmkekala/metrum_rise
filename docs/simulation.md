@@ -578,6 +578,15 @@ format-137 file and its `save_meta` set to 138, then `record_kuopio_reference_sa
 `KUOPIO_RESAVE`; against the format-137 file only `save_meta` and the dropped tables differ;
 `placements.json` re-pinned.
 
+Save format 139 (`PARCEL-82`, 2026-12-21) retires the land use ids 8 and 9 (industrial medium and
+high; [`parcels.md` 5](parcels.md#5-profiles-and-what-a-building-needs)): `parcel_lines.value`,
+`parcel_built.land_use` and `parcel_supply_owners.land_use` no longer accept them, and a row
+holding one is refused as any unknown code is. No table or column changes. Saves of format 138
+and older are refused. The Kuopio reference save (no lines, no built parcels) is re-saved at
+format 139 as at 137: its `save_meta` set to 139, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; a second run writes the same bytes; against the format-138 file only `save_meta`
+differs; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

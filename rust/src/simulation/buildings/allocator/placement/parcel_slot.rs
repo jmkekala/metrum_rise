@@ -470,7 +470,7 @@ pub(super) enum NeedKey {
 }
 
 /// Whether `land_use` has a recipe (`docs/parcels.md` section 21.16, the table `RECIPES`):
-/// residential low, the houses; commercial low, the shops; the industrial densities, the
+/// residential low, the houses; commercial low, the shops; the industrial land use, the
 /// factories (round P13g2). O(1).
 pub(crate) fn has_recipe(land_use: LandUse) -> bool {
     Recipe::of_land_use(land_use).is_some()

@@ -16,8 +16,8 @@
 //! write their land ids.
 //!
 //! **What the load trusts.** Nothing: a line of fewer than two points, a segment of no length, a
-//! value above 10, a line id of zero or at or above the line counter, a point off the world, a
-//! polygon of fewer than three vertices or not
+//! value above 10 or retired (8 and 9, `PARCEL-82`), a line id of zero or at or above the line
+//! counter, a point off the world, a polygon of fewer than three vertices or not
 //! counter-clockwise or outside the world, a land use or rectangle out of range, an id at or
 //! above the counter, a slot at or above the slot count, a key held by two slots, a building on a
 //! free key or on a built parcel the save does not hold, two buildings on one built parcel, a
@@ -198,7 +198,7 @@ fn load_lines(
         let value = u8::try_from(row.get::<_, i64>(1)?)
             .ok()
             .and_then(LineValue::from_code)
-            .ok_or_else(|| bad("has a value above 10"))?;
+            .ok_or_else(|| bad("has no line value (0 to 7, 10)"))?;
         let points = unpack_points(&row.get::<_, Vec<u8>>(2)?)
             .ok_or_else(|| bad("has no points"))?;
         let line = FrontageLine {

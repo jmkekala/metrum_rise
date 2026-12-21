@@ -39,7 +39,8 @@ fn lines_round_trip_with_their_counter_at_the_worlds_edge() {
     let mut book = ParcelBook::new(world);
     let (lo, hi) = (world.origin, world.far);
     let mut lines = Vec::new();
-    for code in 0..=10u8 {
+    // every value; 8 and 9 are retired (`PARCEL-82`)
+    for code in (0..=10u8).filter(|code| !matches!(code, 8 | 9)) {
         let x = lo[0] + i64::from(code) * 1_000;
         lines.push((
             LineValue::from_code(code).unwrap(),
@@ -195,7 +196,8 @@ fn bad_parcel_rows_are_refused() {
         [0, 210_000],
     ];
     let clockwise: Vec<[i64; 2]> = square.iter().rev().copied().collect();
-    // the lines: too few points, a segment of no length, a value above 10, an id at the counter
+    // the lines: too few points, a segment of no length, a value above 10 or retired (8 and 9,
+    // `PARCEL-82`), an id at the counter
     // or zero, a point off the world, a counter of zero
     let line = |id: i64, value: i64, points: &[[i64; 2]]| {
         format!(
@@ -206,7 +208,9 @@ fn bad_parcel_rows_are_refused() {
     let (a, b) = ([0, 200_000], [10_000, 200_000]);
     refused(&line(1, 1, &[a]), "fewer than two points");
     refused(&line(1, 1, &[a, a, b]), "segment of no length");
-    refused(&line(1, 11, &[a, b]), "value above 10");
+    for value in [8, 9, 11] {
+        refused(&line(1, value, &[a, b]), "has no line value");
+    }
     refused(&line(5, 1, &[a, b]), "not below the line counter");
     refused(&line(0, 1, &[a, b]), "not below the line counter");
     refused(&line(1, 1, &[a, [2_000_000, 200_000]]), "off the world");
@@ -229,6 +233,16 @@ fn bad_parcel_rows_are_refused() {
         ),
         "has no land use",
     );
+    // the retired ids of industrial medium and high (`PARCEL-82`)
+    for land_use in [8, 9] {
+        refused(
+            &format!(
+                "UPDATE parcel_state SET next_built_id = 1; INSERT INTO parcel_built VALUES (0, x'{}', {land_use}, 0, NULL)",
+                polygon(&square)
+            ),
+            "has no land use",
+        );
+    }
     refused(
         &format!(
             "UPDATE parcel_state SET next_built_id = 1; INSERT INTO parcel_built VALUES (0, x'{}', 1, 0, zeroblob(64))",

@@ -273,6 +273,28 @@ fn a_buildings_retired_keys_are_checked_by_nothing() {
     explicit.validate().expect("and with it");
 }
 
+// `PARCEL-82`: industry has one land use, at low density; an industrial asset declaring medium or
+// high is refused, a commercial one is not.
+#[test]
+fn an_industrial_building_must_be_low_density() {
+    let industrial = BUILDING_TOML
+        .replace("zone_type = \"residential\"", "zone_type = \"industrial\"")
+        .replace("household_capacity = 12", "worker_capacity = 12")
+        .replace("economy_profile = \"residential_basic\"\n", "");
+    industrial.parse::<AssetManifest>().expect("industrial low loads");
+    for density in ["medium", "high"] {
+        let err = (industrial.replace("density = \"low\"", &format!("density = \"{density}\"")))
+            .parse::<AssetManifest>()
+            .unwrap_err();
+        assert!(err.to_string().contains("must use density \"low\""), "{err}");
+        let commercial =
+            industrial.replace("zone_type = \"industrial\"", "zone_type = \"commercial\"");
+        (commercial.replace("density = \"low\"", &format!("density = \"{density}\"")))
+            .parse::<AssetManifest>()
+            .expect("commercial keeps its densities");
+    }
+}
+
 #[test]
 fn building_rejects_unknown_site_surface_field() {
     let toml = BUILDING_TOML.replace("y_m = 0.01", "y_m = 0.01\nwidth_m = 1.4");

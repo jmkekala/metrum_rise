@@ -67,10 +67,13 @@ fn the_set_refuses_bad_lines_and_keeps_ids() {
     assert_eq!(ids, vec![a]);
     lines.in_box([1_000_000, 1_000_000, 1_000_001, 1_000_001], &mut ids);
     assert!(ids.is_empty());
-    for code in 0..=10 {
+    for code in (0..=10).filter(|code| !matches!(code, 8 | 9)) {
         assert_eq!(LineValue::from_code(code).unwrap().code(), code);
     }
-    assert_eq!(LineValue::from_code(11), None);
+    // 8 and 9, industrial medium and high until `PARCEL-82`, are retired
+    for code in [8, 9, 11] {
+        assert_eq!(LineValue::from_code(code), None);
+    }
 }
 
 // A line along the south curb from 30 m to 100 m zones exactly that; within 4 m of the curb on
@@ -169,7 +172,7 @@ fn lines_along_the_whole_curb_zone_the_block_whole_in_any_order() {
         HOUSES,
         SHOPS,
         ROWS,
-        LineValue::Land(LandUse::IndustrialHigh),
+        LineValue::Land(LandUse::IndustrialLow),
     ];
     let mut first = FrontageLines::new(world());
     let mut second = FrontageLines::new(world());

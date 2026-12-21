@@ -27,7 +27,7 @@ pub(crate) struct FillTriangles {
     pub(crate) points: Vec<[f64; 3]>,
     /// Each filled polygon's first vertex (the pieces the drape lays in parallel).
     pub(crate) starts: Vec<u32>,
-    /// Each vertex's land use id (1 to 9).
+    /// Each vertex's land use id (1 to 7).
     pub(crate) land_uses: Vec<u8>,
     /// Three a triangle, counter-clockwise seen from above (`+y`), into [`Self::points`].
     pub(crate) indices: Vec<u32>,

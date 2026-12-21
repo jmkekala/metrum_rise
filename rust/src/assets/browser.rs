@@ -812,8 +812,6 @@ forward = [0.0, 0.0, 1.0]
                 "Commercial · medium density",
                 "Commercial · high density",
                 "Industrial · low density",
-                "Industrial · medium density",
-                "Industrial · high density",
             ]
         );
         assert!(missing.contains(&"Parking lots".to_owned()));
@@ -831,8 +829,11 @@ forward = [0.0, 0.0, 1.0]
         for (id, density) in [("b.terrace", "medium"), ("b.tower", "high")] {
             registry.register("addon", house(id, "Home", None, density, 2), String::new());
         }
-        for zone in ["commercial", "industrial"] {
-            for density in ["low", "medium", "high"] {
+        // industry has one land use, at low density (`PARCEL-82`)
+        let zoned: [(&str, &[&str]); 2] =
+            [("commercial", &["low", "medium", "high"]), ("industrial", &["low"])];
+        for (zone, densities) in zoned {
+            for &density in densities {
                 let fields =
                     format!("zone_type = \"{zone}\"\ndensity = \"{density}\"\nworker_capacity = 2");
                 let id = format!("b.{zone}_{density}");

@@ -83,7 +83,7 @@ description = "Dense commercial clusters and major shopping streets."
 
 [[profiles]]
 id = "ind_low_industrial"
-display_name = "Low Density Industrial"
+display_name = "Industrial"
 ui_order = 10
 zone_type = "industrial"
 density = "low"
@@ -92,30 +92,4 @@ required_asset_tags = []
 [profiles.ui]
 color = "#D8B22B"
 icon = "industrial_low"
-description = "Smaller workshops, light production, and local logistics."
-
-[[profiles]]
-id = "ind_medium_industrial"
-display_name = "Medium Density Industrial"
-ui_order = 20
-zone_type = "industrial"
-density = "medium"
-required_asset_tags = []
-
-[profiles.ui]
-color = "#BE8E14"
-icon = "industrial_medium"
-description = "General-purpose production, storage, and processing."
-
-[[profiles]]
-id = "ind_high_industrial"
-display_name = "High Density Industrial"
-ui_order = 30
-zone_type = "industrial"
-density = "high"
-required_asset_tags = []
-
-[profiles.ui]
-color = "#915F0D"
-icon = "industrial_high"
-description = "Large industrial plants and heavy logistics clusters."
+description = "Workshops, factories, processing, and logistics."

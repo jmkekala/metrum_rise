@@ -116,8 +116,9 @@ pub(crate) const CURB_LOOK_BASE: u8 = 4;
 
 impl OutlineLook {
     /// The look's number in the outline material's palette: 0 to 4 the looks above
-    /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14), 15 a snap,
-    /// 16 a stretch too short, 17 a free parcel of the hover's preview.
+    /// [`Self::Curb`], [`CURB_LOOK_BASE`] plus the value's code for a curb (5 to 14; 12 and 13,
+    /// the retired codes 8 and 9, unused), 15 a snap, 16 a stretch too short, 17 a free parcel
+    /// of the hover's preview.
     pub(crate) fn number(self) -> u8 {
         match self {
             OutlineLook::Free => 0,
@@ -143,7 +144,7 @@ pub(crate) struct ChunkParcels {
     pub(crate) starts: Vec<u32>,
     /// Each polygon's look.
     pub(crate) looks: Vec<OutlineLook>,
-    /// Each polygon's land use id (1 to 9), or 0: a free parcel not zoned.
+    /// Each polygon's land use id (1 to 7), or 0: a free parcel not zoned.
     pub(crate) land_uses: Vec<u8>,
     /// Each painted block drawn, by ascending key, with its first polygon; its polygons run to
     /// the next block's first, or to [`Self::built_first`] (`parcels_in_chunk` only).
@@ -837,7 +838,7 @@ pub(crate) struct OutlineMesh {
     pub(crate) indices: Vec<i32>,
     /// The fills' positions.
     pub(crate) fill_vertices: Vec<[f32; 3]>,
-    /// Each fill vertex's land use id (1 to 9), plus [`FILL_PREVIEW`] for a parcel of the
+    /// Each fill vertex's land use id (1 to 7), plus [`FILL_PREVIEW`] for a parcel of the
     /// hover's preview.
     pub(crate) fill_custom0: Vec<f32>,
     /// Three a fill triangle, counter-clockwise seen from above.

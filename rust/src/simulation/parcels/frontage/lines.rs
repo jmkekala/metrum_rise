@@ -25,14 +25,14 @@ type Cell = (i32, i32);
 pub enum LineValue {
     /// Unzones what it covers (code 0).
     Erase,
-    /// A land use (codes 1 to 9, the land use's id).
+    /// A land use (codes 1 to 7, the land use's id; 8 and 9 retired, `PARCEL-82`).
     Land(LandUse),
     /// No parcel fronts on it and it takes no land from its neighbours (code 10, section 20.7).
     KeepEmpty,
 }
 
 impl LineValue {
-    /// The value's code, 0 to 10: what a saved line will store.
+    /// The value's code, 0 to 7 or 10: what a saved line will store.
     pub const fn code(self) -> u8 {
         match self {
             LineValue::Erase => 0,
@@ -41,7 +41,7 @@ impl LineValue {
         }
     }
 
-    /// The value of code `code`, or `None` above 10.
+    /// The value of code `code`, or `None` above 10 and for the retired 8 and 9 (`PARCEL-82`).
     pub fn from_code(code: u8) -> Option<LineValue> {
         match code {
             0 => Some(LineValue::Erase),
