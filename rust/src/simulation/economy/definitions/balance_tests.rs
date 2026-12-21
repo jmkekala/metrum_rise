@@ -25,7 +25,7 @@ mod starter_ledger;
 
 /// Closed-chain jobs per 1,000 residents for the shipped profiles. Update it deliberately when
 /// a tuning change moves the figure; `ECON-14` is expected to.
-const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 144.50;
+const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 144.65;
 
 /// Privately run profiles whose payroll must be covered by sales.
 fn is_business(kind: EconomyProfileRuntimeKind) -> bool {
@@ -206,6 +206,8 @@ fn loss_making_profiles(
         .collect()
 }
 
+const MAX_CHAIN_DEPTH: usize = 64;
+
 /// Jobs needed to supply `units_per_day` of `resource` through local producers, upstream
 /// included. Area-staffed producers use their reference-scale density (20 ha grain farms).
 /// Farm subdivision matters: this excludes both the small-field floor and large-field ceiling,
@@ -216,9 +218,15 @@ fn jobs_to_supply(
     units_per_day: f64,
     depth: usize,
 ) -> f64 {
+    // A chain may loop back through upkeep (steel mill -> machinery -> steel); each lap shrinks
+    // the demand geometrically, so the sum stops once a lap is below a millionth of a kg. A
+    // loop that does not shrink runs into the depth cap instead.
+    if units_per_day < 1e-9 {
+        return 0.0;
+    }
     assert!(
-        depth <= catalog.all_profiles().len(),
-        "supply chain for '{}' is cyclic",
+        depth <= MAX_CHAIN_DEPTH,
+        "supply chain for '{}' does not converge",
         resource_name(catalog, resource)
     );
     let Some(producer) = local_producer(catalog, resource) else {

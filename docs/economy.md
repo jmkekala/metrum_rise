@@ -283,8 +283,9 @@ day.
 | `health_essentials` (5) | service | — | Aggregate service capacity, never freight |
 | `personal_services` (6) | service | — | Aggregate service capacity, never freight |
 | `machinery` (7) | kg | 40 | Equipment and spare parts |
-| `steel` (8) | kg | 100 | Import-only, 3.2/kg reference price |
+| `steel` (8) | kg | 100 | Made by `steel_mill_basic`, which owns the 3.2/kg price; a city without a mill buys it at the outside 4.0 |
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
+| `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -319,6 +320,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
 | `machinery_factory_basic` | 4 | 30 kg steel + 10 kg metals + 2 kg machinery | 42 kg machinery (40 net) | 20 |
+| `steel_mill_basic` | 12 | 1,600 kg iron ore + 800 kg coal + 4 kg machinery | 1,000 kg steel | 3.2 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
