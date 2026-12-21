@@ -212,6 +212,7 @@ impl ConsumerMarket {
     }
 
     /// Builds the direct-only quote key when no staged account mutation is pending.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn direct_quote_key(
         &self,
         entrance: &BuildingEntrance,

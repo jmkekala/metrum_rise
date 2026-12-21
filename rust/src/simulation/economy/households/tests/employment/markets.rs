@@ -1966,8 +1966,8 @@ fn two_grocery_groups() -> MarketFixture {
     let mut market = MarketFixture::new(&[0]);
     let near = market.allocator.buildings[HOMES + 2].clone();
     market.allocator.buildings.push(near);
-    for home in HOMES / 2..HOMES {
-        market.allocator.buildings[home].center_x += 2_048.0;
+    for home in &mut market.allocator.buildings[HOMES / 2..HOMES] {
+        home.center_x += 2_048.0;
     }
     market.allocator.rebuild_zone_index();
     market

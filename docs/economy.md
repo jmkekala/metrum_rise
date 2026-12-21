@@ -814,6 +814,12 @@ counts every row's work, later passes only the stores still claiming. The quote 
 asked units, and the rejected-quote memo's key carries the rings. Cost per census: O(buildings +
 passes x consumer stores) calls, each O(1) when no budget is left in reach, plus the claim
 visits, which the economy performance contract counts.
+Measured (round B1, the 10k | 30k baseline cities at day 17, `metrum-game query SAVE
+stores|shoppers`): claimed supplies units beyond a 10 minute walk from their claimer 0 % |
+0.03 % (`dev` 14.7 | 51.6 %), mean 2.5 | 2.4 min; unclaimed units 742 | 3,226 (790 | 3,360);
+funded groceries 61 | 171 (47 | 134), pharmacies 40 | 120 (13 | 36), barbers 41 | 120
+(12 | 34); employed 6,722 | 18,725 (6,648 | 18,546); claim work over the load and two
+censuses 33,162 | 97,640 households visited (33,108 | 97,464) in 8,704 | 26,538 claim calls.
 
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it
