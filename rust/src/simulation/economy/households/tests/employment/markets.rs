@@ -1959,3 +1959,101 @@ fn a_census_in_slices_or_restarted_equals_one_run_bit_for_bit() {
         "the fixtures must close over several passes"
     );
 }
+
+// One district whose homes stand in two groups four chunks apart, the first group by the
+// district's grocery and the second by a second grocery, whose index is higher (`ECON-22`).
+fn two_grocery_groups() -> MarketFixture {
+    let mut market = MarketFixture::new(&[0]);
+    let near = market.allocator.buildings[HOMES + 2].clone();
+    market.allocator.buildings.push(near);
+    for home in HOMES / 2..HOMES {
+        market.allocator.buildings[home].center_x += 2_048.0;
+    }
+    market.allocator.rebuild_zone_index();
+    market
+        .allocator
+        .rebuild_entrance_cache(&market.graph, &market.network.lane_system);
+    market.allocator.entrances[DISTRICT].door_pos.x += 2_048.0;
+    market.allocator.bump_entrance_ref_revision();
+    market
+}
+
+// `ECON-22` part R: the census claims in rounds of rising ring (0, 1, 2 chunks, then no cap).
+// The lower-index grocery no longer takes the far group's households while the grocery beside
+// them has room, a household is left unclaimed only while no grocery in reach has room and
+// financing, and the rounds in slices, restarted, or quoted without the replay equal one run
+// bit for bit, across a second census with changed incomes.
+#[test]
+fn census_claims_grow_in_rounds_of_rising_ring() {
+    // Imports at their price, so the groceries are financed in the household-claims step.
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    tuning.owa_export_price_multiplier = 0.0;
+    let mut reference = two_grocery_groups();
+    let mut ordinary = two_grocery_groups();
+    ordinary.funding.disable_household_quote_replay();
+    let slicings = [(1, None), (5, Some(3)), (37, None), (37, Some(1))];
+    let mut sliced: Vec<_> = slicings.iter().map(|_| two_grocery_groups()).collect();
+    for wages in [240.0, 90.0] {
+        for market in std::iter::once(&mut reference)
+            .chain(std::iter::once(&mut ordinary))
+            .chain(&mut sliced)
+        {
+            for family in &mut market.families {
+                family.gross_daily_wages = wages;
+            }
+        }
+        reference.refresh(&tuning);
+        assert!(reference.funding.customers.claim_ring_extent() >= 4);
+        ordinary.refresh(&tuning);
+        reference.assert_same_census(&ordinary, &format!("wages {wages}, no replay"));
+        for (market, &(budget, restart)) in sliced.iter_mut().zip(&slicings) {
+            let slices = market.refresh_in_slices(&tuning, budget, restart);
+            assert!(slices > 1);
+            reference.assert_same_census(
+                market,
+                &format!("wages {wages}, {budget} rows, restart {restart:?}"),
+            );
+        }
+
+        let profile = reference.catalog.profile_for_id("grocery_basic").unwrap();
+        let port = &profile.outputs[0];
+        let resource = port.resource_runtime_id;
+        let output = f64::from(profile.net_output_units_per_day(port));
+        let book = &reference.funding.customers;
+        let (far, near) = (HOMES + 2, DISTRICT);
+        let held = |owner| book.reserved_units(owner, resource);
+        let room = |owner| held(owner) < output - 1e-6;
+        let mut far_claims_near_group = 0;
+        let mut near_claims = 0;
+        book.visit_committed(|owner, household, claimed, units| {
+            if claimed == resource && units > 0.0 && household >= HOMES / 2 {
+                far_claims_near_group += usize::from(owner == far);
+                near_claims += usize::from(owner == near);
+            }
+        });
+        assert!(
+            near_claims > 0,
+            "wages {wages}: the near grocery claims its group (held: far {}, near {}, output {output})",
+            held(far),
+            held(near)
+        );
+        assert!(
+            far_claims_near_group == 0 || !room(near),
+            "wages {wages}: the far grocery claims the near group while the near one has room"
+        );
+        let unclaimed = (0..HOMES).any(|household| {
+            book.unclaimed_for_tool(household)
+                .iter()
+                .any(|&(claimed, units)| claimed == resource && units > 1e-9)
+        });
+        for owner in [far, near] {
+            assert!(
+                !unclaimed || held(owner) == 0.0 || !room(owner),
+                "wages {wages}: a household is unclaimed while grocery {owner} has room"
+            );
+        }
+        // The far grocery had room for the near group: claims in building order would have
+        // taken it.
+        assert!(room(far) && held(far) > 0.0, "wages {wages}: {}", held(far));
+    }
+}

@@ -689,7 +689,36 @@ impl ReachableBucketIndex {
         origin_y: f32,
         visitor: impl FnMut(ReachableBucketScanEvent) -> bool,
     ) {
-        Self::scan_nearest_over(&[self], components, origin_x, origin_y, visitor);
+        Self::scan_nearest_over(&[self], components, origin_x, origin_y, (0, None), visitor);
+    }
+
+    /// [`Self::scan_nearest`] over the chunk rings `rings` around the origin's chunk only, in
+    /// the same order (`ECON-22`: the census claims in rounds of rising ring). A ring is the
+    /// Chebyshev chunk distance; `None` as the last ring means no cap.
+    pub(crate) fn scan_nearest_in_rings(
+        &self,
+        components: BuildingModeComponents,
+        origin_x: f32,
+        origin_y: f32,
+        rings: (u32, Option<u32>),
+        visitor: impl FnMut(ReachableBucketScanEvent) -> bool,
+    ) {
+        Self::scan_nearest_over(&[self], components, origin_x, origin_y, rings, visitor);
+    }
+
+    /// The widest member envelope of any component, in chunks along either axis: a ring cap
+    /// of at least this covers every member from any origin inside the envelope. Membership,
+    /// not availability, so it holds for a whole census. O(components).
+    pub(crate) fn chunk_extent(&self) -> u32 {
+        self.components
+            .iter()
+            .map(|group| {
+                (group.max_chunk.0 - group.min_chunk.0)
+                    .max(group.max_chunk.1 - group.min_chunk.1)
+                    .max(0) as u32
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     // Disjoint indices whose item ids ascend from one index to the next scan exactly as one
@@ -700,13 +729,15 @@ impl ReachableBucketIndex {
         components: BuildingModeComponents,
         origin_x: f32,
         origin_y: f32,
+        rings: (u32, Option<u32>),
         mut visitor: impl FnMut(ReachableBucketScanEvent) -> bool,
     ) {
-        Self::scan_rings_over(
+        Self::scan_rings_between(
             indices,
             components,
             origin_x,
             origin_y,
+            rings,
             |step, remaining| match step {
                 RingStep::Bucket(items) => items.visit(|item_idx| {
                     *remaining -= 1;
@@ -746,7 +777,14 @@ impl ReachableBucketIndex {
         visitor: impl FnMut(ReachableBucketScanEvent) -> bool,
     ) {
         let Some(mask) = mask else {
-            return Self::scan_nearest_over(indices, components, origin_x, origin_y, visitor);
+            return Self::scan_nearest_over(
+                indices,
+                components,
+                origin_x,
+                origin_y,
+                (0, None),
+                visitor,
+            );
         };
         if !indices.iter().any(|index| {
             components.as_slice().iter().any(|component| {
@@ -841,6 +879,19 @@ impl ReachableBucketIndex {
         components: BuildingModeComponents,
         origin_x: f32,
         origin_y: f32,
+        step: impl FnMut(RingStep<'_>, &mut usize) -> bool,
+    ) {
+        Self::scan_rings_between(indices, components, origin_x, origin_y, (0, None), step);
+    }
+
+    // The ring traversal over rings `first..=last` only (`None`: to the envelope's edge).
+    // Skipped inner rings are never looked up, so the early stop only counts what is visited.
+    fn scan_rings_between(
+        indices: &[&Self],
+        components: BuildingModeComponents,
+        origin_x: f32,
+        origin_y: f32,
+        (first_ring, last_ring): (u32, Option<u32>),
         mut step: impl FnMut(RingStep<'_>, &mut usize) -> bool,
     ) {
         let origin_chunk = chunk_for_point(origin_x, origin_y);
@@ -862,10 +913,12 @@ impl ReachableBucketIndex {
         else {
             return;
         };
-        let max_ring = extent.max_ring;
+        let max_ring = last_ring.map_or(extent.max_ring, |last| {
+            extent.max_ring.min(i32::try_from(last).unwrap_or(i32::MAX))
+        });
         let mut remaining = extent.available;
 
-        for ring in 0..=max_ring {
+        for ring in i32::try_from(first_ring).unwrap_or(i32::MAX)..=max_ring {
             let mut should_continue = true;
             // No requested component has a live bucket outside this existing envelope.
             // Keep every ring-completion event, but avoid empty out-of-envelope lookups.

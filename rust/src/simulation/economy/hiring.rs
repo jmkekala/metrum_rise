@@ -25,6 +25,7 @@ use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 
 const MARKET_CHUNK: usize = 256;
 
+mod claim_rounds;
 mod closure;
 mod household_claims;
 mod import_memo;
@@ -123,6 +124,8 @@ pub(crate) struct JobFunding {
     customer_units: Vec<f64>,
     // Exact quote/outcome prefixes, retained only across matching budget/access/request inputs.
     household_quotes: household_claims::HouseholdQuotes,
+    // Each store's stage between the household-claim passes (`ECON-22`).
+    claim_rounds: claim_rounds::ClaimRounds,
     // Staffed output already promised to households, excluded from business input offers.
     household_production: Vec<f64>,
     // Stable counting-sort scratch: authored supplier phases, then live building index.
@@ -1020,30 +1023,32 @@ fn reserve_service_inputs(
 
 // Keep the full reachable net-output reservation through staffing searches. A rejected
 // operation releases every family claim; a cheaper local-input retry can reuse accepted quotas.
+// Each port claims `asked` units from the households in chunk rings `rings` (`ECON-22`).
 #[allow(clippy::too_many_arguments)]
 fn reserve_consumer_outputs(
     customers: &mut super::customers::ConsumerMarket,
     units: &mut [f64],
+    asked: &[f64],
+    rings: (u32, Option<u32>),
     index: usize,
-    building: &Building,
     profile: &EconomyProfileRuntime,
     fiscal: &CityFiscalPolicy,
     allocator: &BuildingAllocator,
     network: &TransitNetwork,
     graph: &RegionGraph,
 ) {
-    let area = output_area_scale_for_building(building, profile);
-    for (quota, output) in units.iter_mut().zip(&profile.outputs) {
+    for ((quota, output), &asked) in units.iter_mut().zip(&profile.outputs).zip(asked) {
         if !customers.consumes(output.resource_runtime_id) {
             *quota = -1.0;
             continue;
         }
         *quota = allocator.entrances.get(index).map_or(0.0, |entrance| {
-            customers.claim_reachable(
+            customers.claim_reachable_in_rings(
                 entrance,
                 output.resource_runtime_id,
-                f64::from(profile.net_output_units_per_day(output) * area),
+                asked,
                 profile.unit_price_currency * (1.0 + fiscal.household_vat_rate),
+                rings,
                 allocator,
                 network,
                 graph,

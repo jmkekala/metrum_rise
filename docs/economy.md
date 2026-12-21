@@ -752,12 +752,14 @@ answer to "how much of this operation can run":
   Round M1c's rule (one worker above the sales between the reorder line and the stock target)
   opened and closed that job with the shelf; its worker's family then lost its wage, and the
   calendar never charged the job, so the scarce-labour expansion ended one adult short.
-- **Customers:** each store, in stable building order, claims its output from the nearest
-  reachable households with exact directed shopping access (`reserve_consumer_outputs` →
-  `ConsumerMarket::claim_reachable`, `customers/routing.rs`), with no distance bound, from
-  recurring after-tax wages and funded permanent transfers after housing and utility costs.
-  Savings and temporary benefits are excluded. With spare store capacity the first-built stores
-  claim every household in the city (`ECON-22`).
+- **Customers:** stores claim their output in rounds of rising ring (`ECON-22`, below): in each
+  round every store with room, in stable building order, claims from the nearest reachable
+  households within the round's ring cap around its own chunk, with exact directed shopping
+  access (`reserve_consumer_outputs` → `ConsumerMarket::claim_reachable_in_rings`,
+  `customers/routing.rs`), from recurring after-tax wages and funded permanent transfers after
+  housing and utility costs. Savings and temporary benefits are excluded. The last round has no
+  cap, so there is no distance limit: a household is claimed by a near store with room, and by
+  a far one only when no nearer store had room. Service stores keep their own step.
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
   jointly checked financing (`customers/business.rs`). Suppliers of buyers that cannot pay are
   withdrawn; cyclic groups resolve in stable building order (`hiring/closure.rs`).
@@ -778,6 +780,40 @@ answer to "how much of this operation can run":
   [workforce calendar](demand.md#workforce-calendar) charges their store labor, and that of
   every family that arrived after the copy, until a census funds them. O(1) per household,
   derived with each census and never saved.
+
+**Claims in rounds (`ECON-22`).** The household-claims step (`census_household_claims`,
+`hiring/claim_rounds.rs`) runs passes over the buildings with ring caps of 0, 1, 2 chunks
+(512 m), then doubling while the cap is below the widest household index's extent in chunks,
+then one pass with no cap: at most log2(extent) + 3 passes, 8 for an 18 km city. Each consumer
+store is in one of three stages between passes:
+
+- **Open** (no accepted claim): it claims its whole output, nearest first, from the households
+  with budget left in rings 0 to the cap, then today's financing decision. Accepted, it is
+  full (every consumed port at its output, done) or holds a partial claim. Refused, its claims
+  go back exactly; refused at full output it is done for the census (more customers cannot
+  help), otherwise it claims again at the next cap.
+- **Held** (a partial claim): it keeps what it holds and claims only the missing units, from the
+  rings past the cap of its last accepted claim up to the new cap (it took everything it could
+  reach inside that cap); the pass with no cap scans from ring 0 again. Financing decides on
+  the total; a refusal leaves the held claim and its financing standing (the funded workers,
+  activity, headroom, import plan row and shares, import memo). A top-up that finds nothing
+  new skips financing. A store never releases and claims again what it holds.
+- **Done:** full, refused at full output, or not a live consumer store.
+
+A household is left unclaimed only when no reachable store has output and financing left, as
+before. Inside one cap the lower building index claims first. Determinism: fixed caps, building
+order, the index's own ring and bucket order, no sort. The ring range is a parameter of the
+household index's existing ring traversal (`ReachableBucketIndex::scan_nearest_in_rings`); the
+extent is its member envelope, fixed for the census. A top-up's commit appends its receipts after
+the owner's held ones (`accept_adding_for`).
+
+Slices: the step's cursor runs over passes x buildings and the stages are census scratch, so
+nothing is saved; a census in progress is recomputed whole on load, as before. The first pass
+counts every row's work, later passes only the stores still claiming. The quote replay
+(`HouseholdQuotes`) records the sequence of (pass, building) quotes with each quote's rings and
+asked units, and the rejected-quote memo's key carries the rings. Cost per census: O(buildings +
+passes x consumer stores) calls, each O(1) when no budget is left in reach, plus the claim
+visits, which the economy performance contract counts.
 
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it

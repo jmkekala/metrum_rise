@@ -442,6 +442,75 @@ impl ConsumerBudgets {
         self.accept();
     }
 
+    // A top-up's commit (`ECON-22`): the staged claims are appended after the owner's accepted
+    // receipts, which stay, so the owner's receipts keep quote order. O(owner's receipts +
+    // staged claims).
+    fn accept_adding_for(&mut self, owner: usize) {
+        debug_assert!(self.releasing_owner.is_none());
+        self.journal_owner(owner);
+        let mut tail = usize::MAX;
+        let mut index = self.owners[owner];
+        while index != usize::MAX {
+            tail = index;
+            index = self.committed[index].next;
+        }
+        for staged in 0..self.staged.len() {
+            let claim = self.staged[staged];
+            if claim.acquired.units <= 0.0 {
+                continue;
+            }
+            let receipt = Receipt {
+                slot: claim.slot,
+                acquired: claim.acquired,
+                next: usize::MAX,
+            };
+            let index = if self.free_receipt == usize::MAX {
+                let index = self.committed.len();
+                assert!(
+                    index < self.committed.capacity(),
+                    "household receipts require capacity preflight"
+                );
+                self.committed.push(receipt);
+                index
+            } else {
+                let index = self.free_receipt;
+                self.journal_receipt(index);
+                self.free_receipt = self.committed[index].next;
+                self.committed[index] = receipt;
+                index
+            };
+            if tail == usize::MAX {
+                self.owners[owner] = index;
+            } else {
+                self.journal_receipt(tail);
+                self.committed[tail].next = index;
+            }
+            tail = index;
+        }
+        self.accept();
+    }
+
+    // The capacity a top-up's commit needs: its staged claims less the free cells, since
+    // the owner's receipts stay. O(staged claims + free cells used).
+    fn check_add_capacity(&self) -> Result<(), usize> {
+        let mut missing = self
+            .staged
+            .iter()
+            .filter(|claim| claim.acquired.units > 0.0)
+            .count();
+        let mut index = self.free_receipt;
+        while index != usize::MAX && missing > 0 {
+            missing -= 1;
+            index = self.committed[index].next;
+        }
+        let required = self.committed.len() + missing;
+        if required > self.committed.capacity() {
+            Err(required)
+        } else {
+            Ok(())
+        }
+    }
+
     fn check_accept_capacity(&self, owner: usize) -> Result<(), usize> {
         let mut missing = self
             .staged

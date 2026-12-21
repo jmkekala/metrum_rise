@@ -379,6 +379,41 @@ fn a_run_records_each_day_it_enters() {
     assert_eq!(now["parts"].as_object().unwrap().len(), 7);
 }
 
+// `ECON-22`: the stores query has a row per commercial store with what the published census
+// claimed for it, the shoppers query a row per housed household with its claims; the two
+// agree on every claim.
+#[test]
+fn the_stores_and_shoppers_queries_agree_on_the_census_claims() {
+    let dir = scratch("stores");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "lots": [{"asset": "building.residential.house_1", "side": 1, "along": -40},
+                 {"asset": "building.residential.house_1", "side": 1, "along": -20},
+                 {"asset": "building.commercial.kiosk_1", "side": -1, "along": 20}],
+        "ops": [{"op": "run", "until": "2:00:10"}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let mut built = build(&spec, &dir, &entries).unwrap();
+    let (stores, summary) = query::run(&mut built.core, &built.clock, "stores", false, None).unwrap();
+    assert_eq!(summary["stores"].as_u64(), Some(stores.len() as u64), "{summary}");
+    assert!(stores.iter().any(|row| row["kind"] == "store"), "{stores:?}");
+    let (shoppers, summary) =
+        query::run(&mut built.core, &built.clock, "shoppers", false, None).unwrap();
+    assert_eq!(summary["households"].as_u64(), Some(shoppers.len() as u64), "{summary}");
+    for store in &stores {
+        let mut claimed = 0.0;
+        for row in &shoppers {
+            for claim in row["claims"].as_array().unwrap() {
+                if claim[0] == store["building"] {
+                    claimed += claim[2].as_f64().unwrap();
+                }
+            }
+        }
+        assert!((claimed - store["claimed"].as_f64().unwrap()).abs() < 1e-9, "{store}");
+    }
+}
+
 // `PARK-41`: a truck each way between two machinery factories, followed through its joins: a row
 // per tick near each lane point with the drawn pose, and per truck each join's largest turn in
 // one tick, the largest of its rows'.
