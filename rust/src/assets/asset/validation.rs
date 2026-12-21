@@ -150,6 +150,13 @@ impl AssetManifest {
                             }
                         }
                         ZoneClass::Commercial | ZoneClass::Industrial => {
+                            // `PARCEL-82`: industry has one land use, at low density
+                            if zone_type == ZoneClass::Industrial && density != "low" {
+                                return Err(ManifestError::Validation(format!(
+                                    "asset_id '{}': industrial zoned_private buildings must use density \"low\" (industry has one land use), not \"{density}\"",
+                                    self.asset_id
+                                )));
+                            }
                             if b.worker_capacity.is_none() && b.economy_profile.is_none() {
                                 return Err(ManifestError::Validation(format!(
                                     "asset_id '{}': commercial and industrial zoned_private buildings require worker_capacity or economy_profile",

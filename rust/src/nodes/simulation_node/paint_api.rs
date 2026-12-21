@@ -241,8 +241,8 @@ impl SimulationNode {
     /// `lines`, `reason`, `pending`, `curb`, and `hover_kept`: the press took the hover's parcel
     /// preview over, round F8); a drag in progress is dropped first. `control`: 0
     /// Street (the drag along the street side nearest the press, and the recolouring click), 1
-    /// Block (the press's block, every side but those kept empty); `value`: 0 erase, 1 to 9 the
-    /// land uses, 10 keep empty. An unknown control or value, a point that is not finite, a press with no street within 50 m or a Block press in
+    /// Block (the press's block, every side but those kept empty); `value`: 0 erase, 1 to 7 the
+    /// land uses, 10 keep empty (8 and 9 retired, `PARCEL-82`). An unknown control or value, a point that is not finite, a press with no street within 50 m or a Block press in
     /// no block begins nothing: an inactive answer. Waits for the core and holds it only to pick
     /// the run or block and copy what the drag reads; the rest runs after it is released. A
     /// Block press whose lines, value and book stamp are the hover's parcel preview's keeps that
@@ -521,9 +521,9 @@ impl SimulationNode {
         result
     }
 
-    /// The zoning tool's values in the order of its tiles (round F4: the nine land uses by id,
+    /// The zoning tool's values in the order of its tiles (round F4: the seven land uses by id,
     /// keep empty, erase; `words::TOOL_VALUES`; no park), each a Dictionary: `code` (the
-    /// bridge's value code: 0 erase, 1 to 9 the land uses, 10 keep empty), `name`, `color`,
+    /// bridge's value code: 0 erase, 1 to 7 the land uses, 10 keep empty), `name`, `color`,
     /// `icon` (a HUD icon name), `tooltip` (one line, `words::value_tooltip`), `zones` (true for
     /// the land uses) and `stocked` (false for a land use whose zoning profile no enabled pack has
     /// a building for, which the palette greys as it greys such a profile today; it stays
@@ -610,7 +610,7 @@ fn land_use_entry(core: &SimCore, land_use: LandUse) -> (bool, &'static str) {
 
 // The palette's icon of each land use, by id: the zone type's, with its density's silhouette
 // above low density (`zoning_panel.gd`'s rule).
-const LAND_USE_ICONS: [&str; 9] = [
+const LAND_USE_ICONS: [&str; 7] = [
     "residential",
     "residential_medium",
     "residential_high",
@@ -618,8 +618,6 @@ const LAND_USE_ICONS: [&str; 9] = [
     "commercial_medium",
     "commercial_high",
     "industrial",
-    "industrial_medium",
-    "industrial_high",
 ];
 
 // A world point in millimetres from Godot's `(x, z)` in metres, rounded as the block maker

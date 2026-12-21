@@ -665,13 +665,19 @@ fn the_scripts_looks_are_rusts_in_count_and_order() {
     ];
     let names = [
         "residential low", "residential medium", "residential high", "commercial low",
-        "commercial medium", "commercial high", "industrial low", "industrial medium",
-        "industrial high",
+        "commercial medium", "commercial high", "industrial low",
     ];
     for (land_use, name) in LandUse::ALL.into_iter().zip(names) {
         looks.push((OutlineLook::Curb(LineValue::Land(land_use)), name));
     }
-    let mut numbers: Vec<u8> = looks.iter().map(|(look, _)| look.number()).collect();
+    // the curbs of the retired codes 8 and 9 (`PARCEL-82`): slots no look draws, kept so no
+    // number moves
+    let retired = [CURB_LOOK_BASE + 8, CURB_LOOK_BASE + 9];
+    for number in retired {
+        let comment = rows[usize::from(number)].split("# ").nth(1).unwrap_or_default();
+        assert!(comment.starts_with(&format!("{number} retired")), "row {number}: {comment}");
+    }
+    let mut numbers: Vec<u8> = looks.iter().map(|(look, _)| look.number()).chain(retired).collect();
     numbers.sort_unstable();
     assert_eq!(numbers, (0..LOOK_COUNT).collect::<Vec<_>>(), "Rust's looks are 0 to {LOOK_COUNT}, once each");
     for (look, word) in looks {

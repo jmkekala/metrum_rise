@@ -57,7 +57,7 @@ pub(super) struct Placing {
     pub(super) joined: bool,
 }
 
-/// A line value by name: a land use (`residential_low` ... `industrial_high`, the land use's
+/// A line value by name: a land use (`residential_low` ... `industrial_low`, the land use's
 /// name in snake case), `keep_empty` or `erase`.
 pub(super) fn line_value(name: &str) -> Option<LineValue> {
     match name {

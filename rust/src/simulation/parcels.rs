@@ -27,8 +27,9 @@
 //! by a pure function, and a store that keeps them between road edits, which the game's
 //! [`book`] holds (round W1).
 //!
-//! `PARCEL-07` adds [`land_use`]: the nine land uses, the profile each is cut with, and the
-//! profile values computed from the installed assets' plot needs, which replace nothing yet.
+//! `PARCEL-07` adds [`land_use`]: the land uses (seven since `PARCEL-82`), the profile each is
+//! cut with, and the profile values computed from the installed assets' plot needs, which
+//! replace nothing yet.
 //!
 //! `PARCEL-09` adds [`paint`]: the ground raster, the three gestures that write it and what the
 //! paint zones, called by its tests only so far; and [`frontage`]: zoning by street frontage,

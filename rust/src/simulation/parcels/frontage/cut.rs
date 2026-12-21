@@ -31,7 +31,7 @@ use super::matching::{BlockZoning, edge_length, edge_starts, side_lengths};
 /// A cut (section 20.3): the land uses whose profiles in force are equal, cut together, named
 /// by the least of them. Cuts are made in the order of that land use's id: today houses
 /// (residential low and medium), city (residential high, commercial medium and high), shops
-/// (commercial low), industry (the three industrial densities).
+/// (commercial low), industry (the one industrial land use).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cut(LandUse);
 

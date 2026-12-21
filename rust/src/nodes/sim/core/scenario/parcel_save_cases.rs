@@ -433,7 +433,7 @@ fn a_damaged_parcel_save_is_refused_or_quarantined() {
     refused(
         "line-value",
         "UPDATE parcel_lines SET value = 11 WHERE line_id = (SELECT min(line_id) FROM parcel_lines)",
-        "value above 10",
+        "has no line value",
     );
     refused(
         "line-short",

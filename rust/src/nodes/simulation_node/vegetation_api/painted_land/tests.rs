@@ -140,7 +140,7 @@ fn erasing_brings_the_stand_back_and_every_paint_opens_it_alike() {
     paint(&mut core, PAINTED_LO, PAINTED_HI, HOUSES);
     let houses = scatter(&core, ORIGIN, SPAN);
     assert_ne!(houses, unpainted);
-    for value in [SHOPS, Some(LandUse::IndustrialHigh)] {
+    for value in [SHOPS, Some(LandUse::IndustrialLow)] {
         paint(&mut core, PAINTED_LO, PAINTED_HI, value);
         assert_eq!(scatter(&core, ORIGIN, SPAN), houses, "{value:?}");
     }

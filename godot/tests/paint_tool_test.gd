@@ -5,7 +5,8 @@
 ## Rust gives it: the stretch's length and curb line, whether the release writes, the parcels
 ## previewed once the poll lands; the release zones; undo and redo through the simulation thread
 ## take it back and zone it again; a short stretch and a click across cuts are refused with
-## Rust's words; code 11, the paint's removed park, begins nothing), the eleven values (round F4),
+## Rust's words; code 11, the paint's removed park, and codes 8 and 9, the retired industrial
+## medium and high (`PARCEL-82`), begin nothing), the nine values (round F4),
 ## and the tool script's events against a recording stub: a release commits once at the release
 ## point; escape, right-click, a change of control or value, a
 ## release over the interface and deactivation cancel without a commit; a held core's move is
@@ -73,8 +74,8 @@ class PaintSimulationStub extends Node3D:
 	# Rust's order: the nine land uses, keep empty, erase.
 	func paint_values() -> Array:
 		var values := []
-		for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]:
-			values.append({"code": code, "name": str(code), "color": Color.WHITE, "icon": "zoning", "tooltip": "tip %d" % code, "zones": code in range(1, 10), "stocked": code != 5})
+		for code in [1, 2, 3, 4, 5, 6, 7, 10, 0]:
+			values.append({"code": code, "name": str(code), "color": Color.WHITE, "icon": "zoning", "tooltip": "tip %d" % code, "zones": code in range(1, 8), "stocked": code != 5})
 		return values
 
 	func paint_control_tiles() -> Array:
@@ -191,19 +192,19 @@ func _test_tool_events() -> void:
 	sim.calls.clear()
 	tool._unhandled_input(_press(true))
 	_expect(sim.calls.is_empty(), "An inactive tool ignores the press")
-	# The controls: Street and Block, the eleven values in Rust's order with the unstocked one
+	# The controls: Street and Block, the nine values in Rust's order with the unstocked one
 	# greyed, and Rust's tooltips.
 	tool.active = true
 	var controls: Control = PaintControlsScript.new()
 	controls.paint_tool = tool
 	scene.add_child(controls)
-	_expect(controls._values.get_child_count() == 11 and controls.value_codes() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "Eleven values in Rust's order: %s" % [controls.value_codes()])
+	_expect(controls._values.get_child_count() == 9 and controls.value_codes() == [1, 2, 3, 4, 5, 6, 7, 10, 0], "Nine values in Rust's order: %s" % [controls.value_codes()])
 	_expect(controls.value_tile(3).tooltip_text == "tip 3" and controls.control_tile(1).tooltip_text == "click", "The tooltips are Rust's")
 	_expect(controls.value_tile(5).tooltip_text != "", "A value without stock says so")
 	controls._controls.button(1).pressed.emit()
 	_expect(tool.control == PaintToolScript.DragControl.BLOCK, "The Block tile picks the Block control")
-	controls.value_tile(9).pressed.emit()
-	_expect(tool.value == 9, "A value tile selects its code")
+	controls.value_tile(7).pressed.emit()
+	_expect(tool.value == 7, "A value tile selects its code")
 	controls._controls.button(0).pressed.emit()
 	_expect(tool.control == PaintToolScript.DragControl.STREET, "The Street tile picks the drag")
 	scene.free()
@@ -274,15 +275,15 @@ func _test_bridge() -> void:
 	for x in [-120.0, 0.0, 120.0]:
 		if not await _commit_road(Vector2(x, -100), Vector2(x, 100)):
 			return
-	# Round F4: the tool's eleven values in Rust's order, no park; each with a tooltip.
+	# Round F4: the tool's nine values in Rust's order, no park; each with a tooltip.
 	var values: Array = simulation.paint_values()
 	var codes := []
 	for entry in values:
 		var code := int(entry["code"])
 		codes.append(code)
 		_expect(entry.has("name") and entry.has("color") and entry.has("icon") and entry.has("stocked") and str(entry.get("tooltip", "")) != "", "Value %d is listed whole" % code)
-		_expect(bool(entry["zones"]) == (code >= 1 and code <= 9), "Value %d zones only as a land use" % code)
-	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0], "Eleven values, the land uses, keep empty, erase; no park: %s" % [codes])
+		_expect(bool(entry["zones"]) == (code >= 1 and code <= 7), "Value %d zones only as a land use" % code)
+	_expect(codes == [1, 2, 3, 4, 5, 6, 7, 10, 0], "Nine values, the land uses, keep empty, erase; no park, no industrial medium or high: %s" % [codes])
 	var tiles: Array = simulation.paint_control_tiles()
 	_expect(tiles.size() == 2 and str(tiles[0]["name"]) == "Street" and str(tiles[1]["name"]) == "Block" and str(tiles[0]["tooltip"]) != "" and str(tiles[1]["tooltip"]) != "", "Two control tiles with Rust's tooltips")
 	var outside: Dictionary = simulation.paint_begin(7, 1, Vector2(0, 0))
@@ -291,6 +292,10 @@ func _test_bridge() -> void:
 	# code 11 was the paint's park (round F5 removed it): an unknown value, as any other
 	var eleven: Dictionary = simulation.paint_begin(0, 11, Vector2(-60, -97))
 	_expect(not bool(eleven.get("active", true)), "An unknown value (11, the park's old code) begins nothing")
+	# codes 8 and 9 were industrial medium and high (`PARCEL-82` retired them): unknown values
+	for retired in [8, 9]:
+		var answer_retired: Dictionary = simulation.paint_begin(0, retired, Vector2(-60, -97))
+		_expect(not bool(answer_retired.get("active", true)), "A retired value (%d) begins nothing" % retired)
 
 	# A drag of shops along block SW's south curb (z = -95), pressed on the street.
 	var landed := []

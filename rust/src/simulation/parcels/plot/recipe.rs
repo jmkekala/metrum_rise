@@ -34,7 +34,7 @@ pub enum Recipe {
     House,
     /// The shop recipe (21.4): commercial low.
     Shop,
-    /// The industry recipe (21.4): the three industrial densities, cut alike (section 5).
+    /// The industry recipe (21.4): the one industrial land use (section 5, `PARCEL-82`).
     Industry,
     /// The row-house recipe (21.4a): residential medium, on the houses' cut (section 5).
     Row,
@@ -58,13 +58,11 @@ pub enum BorderKind {
 
 /// The land uses with a recipe, the recipe each takes and its border's kind: the one place this
 /// is said. A land use not listed keeps its assets' authored sites (18.1).
-pub const RECIPES: [(LandUse, Recipe, BorderKind); 6] = [
+pub const RECIPES: [(LandUse, Recipe, BorderKind); 4] = [
     (LandUse::ResidentialLow, Recipe::House, BorderKind::Hedge),
     (LandUse::ResidentialMedium, Recipe::Row, BorderKind::Bare),
     (LandUse::CommercialLow, Recipe::Shop, BorderKind::Bare),
     (LandUse::IndustrialLow, Recipe::Industry, BorderKind::Fence),
-    (LandUse::IndustrialMedium, Recipe::Industry, BorderKind::Fence),
-    (LandUse::IndustrialHigh, Recipe::Industry, BorderKind::Fence),
 ];
 
 impl Recipe {

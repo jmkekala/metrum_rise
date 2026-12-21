@@ -48,9 +48,9 @@ pub(crate) const NO_PARCEL_HERE: &str = "no parcel fits on this stretch";
 /// the release line say it alike.
 pub(crate) const NO_STOCK: &str = "no buildings for this land use in the enabled packs";
 
-/// The tool's values in the order of its tiles (round F4): the nine land uses by id, then keep
+/// The tool's values in the order of its tiles (round F4): the seven land uses by id, then keep
 /// empty, then erase. No park (decision 9).
-pub(crate) const TOOL_VALUES: [LineValue; 11] = [
+pub(crate) const TOOL_VALUES: [LineValue; 9] = [
     LineValue::Land(LandUse::ResidentialLow),
     LineValue::Land(LandUse::ResidentialMedium),
     LineValue::Land(LandUse::ResidentialHigh),
@@ -58,8 +58,6 @@ pub(crate) const TOOL_VALUES: [LineValue; 11] = [
     LineValue::Land(LandUse::CommercialMedium),
     LineValue::Land(LandUse::CommercialHigh),
     LineValue::Land(LandUse::IndustrialLow),
-    LineValue::Land(LandUse::IndustrialMedium),
-    LineValue::Land(LandUse::IndustrialHigh),
     LineValue::KeepEmpty,
     LineValue::Erase,
 ];
