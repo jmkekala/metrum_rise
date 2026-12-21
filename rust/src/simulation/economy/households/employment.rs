@@ -31,8 +31,8 @@ use crate::simulation::economy::agents::{
     AgentHandle, AgentSystem, TRANSIT_IN_BUILDING, age_group_can_work,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, RuntimeEconomyCatalog, RuntimeEconomyTuning,
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, RuntimeEconomyCatalog,
+    RuntimeEconomyTuning, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax, tax_amount};
 #[cfg(test)]
@@ -396,6 +396,77 @@ impl HouseholdSystem {
         );
     }
 
+    /// The ranked option buildings of agent `agent_idx`'s home key for a searcher of tier
+    /// `searcher_education`, on a board and supply built now from `catalog`: the live
+    /// collection with a synthetic catalog, which the hourly search loads from the shipped
+    /// file (`ECON-35`).
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn home_job_option_buildings(
+        &mut self,
+        agent_idx: usize,
+        agents: &AgentSystem,
+        allocator: &mut BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        searcher_education: EducationTier,
+    ) -> Vec<usize> {
+        allocator
+            .building_handles
+            .register_appended(allocator.buildings.len());
+        self.expire_workplace_route_cache();
+        self.job_board = Default::default();
+        let members = self.job_board.members_for(0, allocator, catalog).to_vec();
+        self.refresh_workplace_route_cache(allocator, transit_network);
+        self.workplace_network_quotes.sync(transit_network);
+        self.destination_topology.refresh(transit_network, graph);
+        let speeds = self
+            .destination_topology
+            .max_commute_speeds(transit_network, graph);
+        let key = job_supply_key(
+            0,
+            self.destination_topology.generation(),
+            transit_network,
+            None,
+        );
+        let supply = JobSupplySnapshot::build(
+            key,
+            &members,
+            allocator,
+            transit_network,
+            graph,
+            &self.destination_topology,
+            speeds,
+            None,
+        );
+        supply.prepare_targets(&mut self.workplace_network_quotes, transit_network, None);
+        let key = home_job_key(agents, agent_idx, None);
+        let (options, _, _) = build_home_job_options(
+            &[key],
+            searcher_education,
+            &[],
+            &supply,
+            self.destination_topology.foot(),
+            self.destination_topology.car(),
+            allocator,
+            transit_network,
+            graph,
+            catalog,
+            &self.workplace_route_cache,
+            &mut self.workplace_network_quotes,
+            &mut self.workplace_query_shards,
+            &agents.pathfind_count,
+            None,
+        );
+        options.get(&key).map_or_else(Vec::new, |options| {
+            options.options[..usize::from(options.option_count)]
+                .iter()
+                .map(|option| option.building_idx)
+                .collect()
+        })
+    }
+
     /// Queues the job searches of the agents in hourly phase `slot` (`SIM-02-J`): first an
     /// assignment to a workplace that stopped operating, or of an agent who cannot work, ends;
     /// then an agent in a building who may look for work queues its search, once its job lock
@@ -644,6 +715,9 @@ impl HouseholdSystem {
         }
         let (home_job_options, current_job_options, new_route_entries) = build_home_job_options(
             &home_option_keys,
+            // Every searcher is `none` until the education track keys options by tier
+            // (`ECON-35`), so every open job passes the filter.
+            EducationTier::None,
             &current_job_keys,
             &job_supply,
             self.destination_topology.foot(),
@@ -1428,10 +1502,11 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
 }
 
 // A workplace's open funded jobs now, from its own row: the funded jobs the last census
-// copied onto it less its workers, and its profile's wage.
+// copied onto it less its workers, and its profile's wage and education tier (`ECON-35`).
 #[derive(Clone, Copy)]
 pub(super) struct OpenJob {
     average_daily_wage: f32,
+    education: EducationTier,
     effective_capacity: u32,
     open_slots: u32,
 }
@@ -1460,6 +1535,7 @@ pub(super) fn open_job(
     let open_slots = effective_capacity.saturating_sub(building.worker_count);
     (open_slots > 0).then(|| OpenJob {
         average_daily_wage: profile.average_daily_wage(),
+        education: profile.education,
         effective_capacity,
         open_slots,
     })
@@ -1692,6 +1768,7 @@ fn collect_home_job_option_keys(
 #[allow(clippy::too_many_arguments)]
 fn build_home_job_options(
     keys: &[HomeJobOptionsKey],
+    searcher_education: EducationTier,
     current_job_keys: &[CurrentJobOptionKey],
     job_supply: &JobSupplySnapshot,
     foot_components: &ModeComponentIndex,
@@ -1744,6 +1821,7 @@ fn build_home_job_options(
                         let mut route_entry_count = 0usize;
                         let options = build_home_job_options_for_key(
                             key,
+                            searcher_education,
                             job_supply,
                             foot_components,
                             car_components,
@@ -1853,6 +1931,7 @@ fn build_home_job_options(
 #[allow(clippy::too_many_arguments)]
 fn build_home_job_options_for_key(
     key: HomeJobOptionsKey,
+    searcher_education: EducationTier,
     job_supply: &JobSupplySnapshot,
     foot_components: &ModeComponentIndex,
     car_components: &ModeComponentIndex,
@@ -1892,7 +1971,9 @@ fn build_home_job_options_for_key(
             .binary_search_by_key(&home_handle, |entry| entry.building)
     {
         scratch.mark_seen(entry_idx);
-        if let Some(job) = open_job(allocator, catalog, key.home_idx) {
+        if let Some(job) = open_job(allocator, catalog, key.home_idx)
+            && job.education <= searcher_education
+        {
             insert_home_job_option(
                 &mut options.options,
                 &mut option_count,
@@ -1914,6 +1995,7 @@ fn build_home_job_options_for_key(
         &job_supply.foot_buckets,
         home_foot_components,
         key,
+        searcher_education,
         &home_trip_ends,
         job_supply,
         allocator,
@@ -1946,6 +2028,7 @@ fn build_home_job_options_for_key(
             &job_supply.car_buckets,
             home_car_components,
             key,
+            searcher_education,
             &home_trip_ends,
             job_supply,
             allocator,
@@ -1978,6 +2061,7 @@ fn scan_home_job_bucket(
     bucket_index: &ReachableBucketIndex,
     components: BuildingModeComponents,
     key: HomeJobOptionsKey,
+    searcher_education: EducationTier,
     home_trip_ends: &BuildingTripEnds,
     job_supply: &JobSupplySnapshot,
     allocator: &BuildingAllocator,
@@ -2011,6 +2095,11 @@ fn scan_home_job_bucket(
             let Some((work_idx, job)) = job_supply.open_job(entry, allocator, catalog) else {
                 return true;
             };
+            // A job above the searcher's schooling is no option (`ECON-35`); checked before the
+            // commute is routed or ranked, so the ring stop and the kept options stay exact.
+            if job.education > searcher_education {
+                return true;
+            }
             let Some(commute_seconds) = cached_commute_seconds_within(
                 key.home_idx,
                 work_idx,

@@ -896,6 +896,40 @@ job is at home are assigned first; all others apply in agent order against live 
 worker who keeps its job, including one whose better options filled before it applied, is
 locked again.
 
+### Education tier (`ECON-35`)
+
+A workplace may require a schooling level of its workers. The tier is authored per profile, one
+for all of a workplace's jobs, as the optional key `education` in `economy/profiles.toml`:
+
+| Value | Tier |
+| --- | --- |
+| `none` (default) | `EducationTier::None` (0) |
+| `secondary` | `EducationTier::Secondary` (1) |
+| `higher` | `EducationTier::Higher` (2) |
+
+The tiers are ordered. Any other value (for example `"phd"`) fails the catalog load. The value is
+compiled to `EconomyProfileRuntime::education`; nothing is saved, because a building or agent
+stores nothing new.
+
+`open_job` copies the workplace's tier into the open job, and where a home key's options are
+collected an open job is an option only if its tier is at most the searcher's. The filter runs
+before the commute is routed and before ranking, so the ring stop and the 24 best options stay
+exact. It is one comparison per option, O(1), with no allocation.
+
+Until the education track exists every searcher is `none` and every shipped profile is `none`
+(a catalog test pins it), so every option passes and job search is unchanged. A profile above
+`none` today would be built and never staffed: the workforce calendar counts adults, not adults
+by tier. The education track fills in:
+
+- an agent column for an adult's tier (a save format step) and the applicant stream's tier mix;
+- the tier in `HomeJobOptionsKey`, so the 24 best options are kept per `(home, car, tier)`: at
+  most three times the keys;
+- the workforce calendar and admission counting adults at or above a project's tier
+  (`net_open_jobs`);
+- a preference for a job that uses the adult's tier, beside the carrying rule (`ECON-23`);
+- the intended tiers: `secondary` for the power, water and sewage plants, the pharmacy and the
+  steel mill; `higher` for the electronics plant and the office; `none` for the rest.
+
 ## Production
 
 ### Building throughput depends on staffing

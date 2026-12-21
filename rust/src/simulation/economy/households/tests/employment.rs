@@ -4073,3 +4073,106 @@ fn a_store_whose_sales_land_on_a_whole_crew_funds_its_refill_worker() {
         "a full shelf keeps the crew: no job opens and closes with the shelf"
     );
 }
+
+// `ECON-35`: a synthetic catalog in which the water plant requires secondary schooling. A `none`
+// searcher is offered nothing there and keeps the other options in the same order; a
+// `secondary` searcher, or the shipped catalog, offers every workplace.
+#[test]
+fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
+    use crate::simulation::economy::definitions::{
+        EducationTier, RuntimeEconomyCatalog, compile_test_catalog,
+    };
+    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let water = "id = \"water_plant_basic\"\n";
+    assert_eq!(authored.matches(water).count(), 1);
+    let secondary = compile_test_catalog(
+        &authored.replace(water, &format!("{water}education = \"secondary\"\n")),
+    )
+    .unwrap();
+    let shipped = load_runtime_economy_catalog().unwrap();
+    let water_plant = shipped
+        .profile_for_id("water_plant_basic")
+        .unwrap()
+        .runtime_id;
+    assert_eq!(
+        secondary
+            .profile_for_id("water_plant_basic")
+            .unwrap()
+            .education,
+        EducationTier::Secondary
+    );
+    assert_eq!(
+        secondary.profile_by_runtime_id(water_plant).unwrap().id,
+        "water_plant_basic"
+    );
+
+    let mut allocator = BuildingAllocator::new();
+    let residential_asset = register_test_asset(
+        &mut allocator,
+        "test",
+        "tier_job_res",
+        ZoneClass::Residential,
+    );
+    let commercial_asset = register_test_asset(
+        &mut allocator,
+        "test",
+        "tier_job_com",
+        ZoneClass::Commercial,
+    );
+    allocator.buildings.push(make_building(
+        0.0,
+        ZoneType::Residential,
+        &residential_asset,
+        0.0,
+    ));
+    for x in [20.0, 30.0, 40.0] {
+        allocator.buildings.push(make_building(
+            x,
+            ZoneType::Commercial,
+            &commercial_asset,
+            0.0,
+        ));
+    }
+    fund_route_test_workplaces(&mut allocator);
+    allocator.buildings[2].economy_profile_runtime_id = water_plant;
+    for building in &mut allocator.buildings[1..] {
+        building.funded_job_capacity = 3;
+    }
+    allocator.rebuild_zone_index();
+    let (graph, network) = simple_work_graph();
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+
+    let mut agents = AgentSystem::new();
+    let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+    agents.assign_household_id(agent, 0);
+    agents.transit[agent] = TRANSIT_IN_BUILDING;
+    agents.current_building[agent] = 0;
+    agents.has_car[agent] = true;
+    let mut households = HouseholdSystem::new();
+    households.households.push(make_household(0, 1, 0.0, 0.0));
+
+    let mut options = |catalog: &RuntimeEconomyCatalog, tier| {
+        households.home_job_option_buildings(
+            agent,
+            &agents,
+            &mut allocator,
+            &network,
+            &graph,
+            catalog,
+            tier,
+        )
+    };
+    let every = options(&shipped, EducationTier::None);
+    assert_eq!(
+        every,
+        [1, 2, 3],
+        "the shipped catalog offers every workplace by commute"
+    );
+    assert_eq!(
+        options(&secondary, EducationTier::None),
+        [1, 3],
+        "a `none` searcher is offered nothing at the secondary workplace, the rest unchanged"
+    );
+    assert_eq!(options(&secondary, EducationTier::Secondary), every);
+    assert_eq!(options(&secondary, EducationTier::Higher), every);
+}
