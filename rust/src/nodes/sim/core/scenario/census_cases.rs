@@ -169,7 +169,7 @@ fn the_input_copy_follows_building_and_household_removals() {
     let core = &mut scenario.core;
     // Tags tell households apart; nothing below reads them.
     for (tag, household) in core.households.households.iter_mut().enumerate() {
-        household.replenishment_search_cursor = tag as u32;
+        household.stay_failure_days = tag as u32;
     }
     let start = next_hour_slot(core);
     for slot in start..start + FILL_SLOTS / 2 {
@@ -189,8 +189,8 @@ fn the_input_copy_follows_building_and_household_removals() {
         core.households
             .remove_households(&mut ids, &mut core.agents, &mut core.allocator);
     };
-    // A household whose shopper is out advances its search cursor and drops its store when its
-    // home or store goes, live state the copy taken before keeps as copied: the buildings
+    // A household whose shopper is out drops its store when its home or store goes, live
+    // state the copy taken before keeps as copied: the buildings
     // removed are the first at or after each index that no such household uses, or else the
     // last before it.
     let unused_by_shoppers = |core: &SimCore, from: usize| {
@@ -850,6 +850,16 @@ fn assert_census_continues_after_reload(source: &mut GrowthScenario, label: &str
         .load_game_internal(saved.to_str().unwrap())
         .unwrap();
     loaded.core.time.speed_multiplier = source.core.time.speed_multiplier;
+    // The census claimers are saved, not rebuilt (`ECON-22` part C).
+    assert!(
+        claimers(&source.core).iter().any(|&store| store != usize::MAX),
+        "{label}: the town has census claimers"
+    );
+    assert_eq!(
+        claimers(&source.core),
+        claimers(&loaded.core),
+        "{label}: the loaded claimers differ"
+    );
     loaded
         .core
         .save_game_internal(resaved.to_str().unwrap(), None)
@@ -948,8 +958,99 @@ fn assert_census_continues_after_reload(source: &mut GrowthScenario, label: &str
             );
         }
         assert_eq!(a.households.households.len(), b.households.households.len());
+        assert_eq!(claimers(a), claimers(b), "{label}: claimers differ");
     }
     assert!(censuses >= 2, "{label}: the copy fed censuses");
+}
+
+// Every household's census claimer (`ECON-22` part C).
+fn claimers(core: &SimCore) -> Vec<usize> {
+    core.households
+        .households
+        .iter()
+        .map(|household| household.supply_store)
+        .collect()
+}
+
+// The claimers a publication writes, from the published book alone: per household the store
+// with the most household supplies units, ties to the lower building index, or none.
+fn claimers_of_published_book(core: &SimCore) -> Vec<usize> {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let supplies = catalog
+        .resource_runtime_id_for_id(crate::simulation::economy::definitions::HOUSEHOLD_SUPPLY_RESOURCE_ID)
+        .unwrap();
+    let mut units = std::collections::BTreeMap::<(usize, usize), f64>::new();
+    core.households
+        .job_funding
+        .customers
+        .visit_committed(|owner, household, resource, claimed| {
+            if resource == supplies {
+                *units.entry((household, owner)).or_default() += claimed;
+            }
+        });
+    let mut expected = vec![(usize::MAX, 0.0); core.households.households.len()];
+    for ((household, owner), claimed) in units {
+        let best = &mut expected[household];
+        if claimed > best.1 {
+            *best = (owner, claimed);
+        }
+    }
+    expected.into_iter().map(|(owner, _)| owner).collect()
+}
+
+// `ECON-22` part C: the publication writes each household's claimer from the book it publishes,
+// over whatever the household held before.
+#[test]
+fn the_census_publication_writes_each_household_s_claimer() {
+    let mut scenario = busy_town();
+    let core = &mut scenario.core;
+    for household in &mut core.households.households {
+        household.supply_store = 0;
+    }
+    let (day, minute) = (core.time.day_index, core.time.minute_of_day);
+    core.publish_census_now_for_test(day, minute);
+    let written = claimers(core);
+    assert!(written.iter().any(|&store| store != usize::MAX));
+    assert_eq!(written, claimers_of_published_book(core));
+}
+
+// `ECON-22` part C: a building swap-remove moves the claimer it names with the moved building
+// and clears the claimer it removes, as the reserved store's.
+#[test]
+fn the_claimer_follows_a_building_remap_and_is_cleared_on_removal() {
+    let mut scenario = busy_town();
+    let core = &mut scenario.core;
+    let last = core.allocator.buildings.len() - 1;
+    let removed = (0..last)
+        .find(|&index| {
+            !core.households.households.iter().any(|household| {
+                household.home_building_id == index
+                    || household.reserved_store_building_id == index
+            })
+        })
+        .unwrap();
+    // Tags tell households apart.
+    for (tag, household) in core.households.households.iter_mut().enumerate() {
+        household.stay_failure_days = tag as u32;
+        household.supply_store = [removed, last, usize::MAX][tag % 3];
+    }
+    let households = core.households.households.len();
+    assert!(core.allocator.remove_building_for_bulldoze(
+        removed,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+    ));
+    assert_eq!(core.households.households.len(), households);
+    for household in &core.households.households {
+        let tag = household.stay_failure_days as usize;
+        assert_eq!(
+            household.supply_store,
+            [usize::MAX, removed, usize::MAX][tag % 3],
+            "household {tag}"
+        );
+    }
 }
 
 #[test]

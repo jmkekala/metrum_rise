@@ -180,6 +180,24 @@ impl DestinationIndex {
     pub(super) fn has_any(&self) -> bool {
         !self.entries.is_empty()
     }
+
+    /// The largest centre-to-door distance of a listed destination's live building, which a
+    /// ring bound on door-to-door distances takes off (`ECON-22` part S); 0 for none. Entries
+    /// are bucketed by their centre's chunk. O(entries), allocation-free.
+    pub(super) fn max_door_offset(&self, allocator: &BuildingAllocator) -> f32 {
+        self.entries
+            .iter()
+            .filter_map(|entry| allocator.building_handles.resolve(entry.building))
+            .filter_map(|idx| door_offset(allocator, idx))
+            .fold(0.0, f32::max)
+    }
+}
+
+/// Building `idx`'s centre-to-door distance; `None` without an entrance. O(1).
+pub(super) fn door_offset(allocator: &BuildingAllocator, idx: usize) -> Option<f32> {
+    let building = allocator.buildings.get(idx)?;
+    let door = allocator.entrances.get(idx)?.door_pos;
+    Some((building.center_x - door.x).hypot(building.center_y - door.y))
 }
 
 /// The destinations one hour's requests read.

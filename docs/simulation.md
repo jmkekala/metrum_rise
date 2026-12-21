@@ -587,6 +587,16 @@ format 139 as at 137: its `save_meta` set to 139, then `record_kuopio_reference_
 `KUOPIO_RESAVE`; a second run writes the same bytes; against the format-138 file only `save_meta`
 differs; `placements.json` re-pinned.
 
+Save format 140 (`ECON-22` part C, 2026-12-21) replaces the household row's
+`replenishment_search_cursor` with `supply_store`, the household's census claimer (a building
+index, none as the absent reference; [`economy.md`](economy.md#household-replenishment)); the
+census input copy's household rows carry the claimer in place of the cursor. Saves of format 139
+and older are refused. The Kuopio reference save (no households) is re-saved at format 140 as at
+139: its `save_meta` set to 140 and its empty `households` table given the new column in place of
+the old, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same
+bytes; against the format-139 file only `save_meta` and the `households` table's schema differ;
+`placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

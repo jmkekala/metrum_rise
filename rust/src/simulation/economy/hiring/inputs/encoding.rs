@@ -499,11 +499,11 @@ pub(super) fn put_household(out: &mut Writer, household: &Household) {
         cooldown_hours,
         replenishment_failure_count,
         reserved_store_building_id,
+        supply_store,
         reserved_amount,
         reserved_total_cost,
         shopping_agent,
         shopping_timeout_hours_remaining,
-        replenishment_search_cursor,
         stay_failure_days,
         unhoused_days_elapsed,
         replenishment_offset_hours,
@@ -526,17 +526,13 @@ pub(super) fn put_household(out: &mut Writer, household: &Household) {
     out.u16(*cooldown_hours);
     out.u16(*replenishment_failure_count);
     out.index(*reserved_store_building_id);
+    out.index(*supply_store);
     out.f32(*reserved_amount);
     out.f32(*reserved_total_cost);
     out.u64(shopping_agent.to_bits());
     out.u16(*shopping_timeout_hours_remaining);
-    for value in [
-        *replenishment_search_cursor,
-        *stay_failure_days,
-        *unhoused_days_elapsed,
-    ] {
-        out.u32(value);
-    }
+    out.u32(*stay_failure_days);
+    out.u32(*unhoused_days_elapsed);
     out.u16(*replenishment_offset_hours);
     out.u32(*unemployment_days_elapsed);
 }
@@ -560,15 +556,12 @@ pub(super) fn read_household(reader: &mut Reader<'_>) -> Result<Household, Strin
     let cooldown_hours = reader.u16()?;
     let replenishment_failure_count = reader.u16()?;
     let reserved_store_building_id = reader.index()?;
+    let supply_store = reader.index()?;
     let reserved_amount = reader.f32()?;
     let reserved_total_cost = reader.f32()?;
     let shopping_agent = Handle::from_bits(reader.u64()?);
     let shopping_timeout_hours_remaining = reader.u16()?;
-    let [
-        replenishment_search_cursor,
-        stay_failure_days,
-        unhoused_days_elapsed,
-    ] = [reader.u32()?, reader.u32()?, reader.u32()?];
+    let [stay_failure_days, unhoused_days_elapsed] = [reader.u32()?, reader.u32()?];
     let replenishment_offset_hours = reader.u16()?;
     let unemployment_days_elapsed = reader.u32()?;
     Ok(Household {
@@ -589,11 +582,11 @@ pub(super) fn read_household(reader: &mut Reader<'_>) -> Result<Household, Strin
         cooldown_hours,
         replenishment_failure_count,
         reserved_store_building_id,
+        supply_store,
         reserved_amount,
         reserved_total_cost,
         shopping_agent,
         shopping_timeout_hours_remaining,
-        replenishment_search_cursor,
         stay_failure_days,
         unhoused_days_elapsed,
         replenishment_offset_hours,

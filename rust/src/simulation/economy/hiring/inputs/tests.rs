@@ -35,8 +35,8 @@ fn household(tag: u32, home: usize) -> Household {
         reserved_total_cost: 0.0,
         shopping_agent: AgentHandle::NONE,
         shopping_timeout_hours_remaining: 0,
-        replenishment_search_cursor: tag,
-        stay_failure_days: 0,
+        supply_store: usize::MAX,
+        stay_failure_days: tag,
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: (tag % 24) as u16,
         unemployment_days_elapsed: 0,
@@ -117,11 +117,8 @@ fn assert_rows_match(copy: (&[Building], &[Household]), live: (&[Building], &[Ho
     }
     for (row, household) in copy.1.iter().zip(live.1) {
         assert_eq!(
-            (row.replenishment_search_cursor, row.home_building_id),
-            (
-                household.replenishment_search_cursor,
-                household.home_building_id
-            )
+            (row.stay_failure_days, row.home_building_id),
+            (household.stay_failure_days, household.home_building_id)
         );
     }
 }

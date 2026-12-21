@@ -584,11 +584,31 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   household waits for a shopper without reserving stock or money.
 - Candidate stores must pass both directed trips, `Home → Store` and `Store → Home`, under the
   shopper's real trip planner. Walking proofs answer most candidates from cached pedestrian
-  components with identical results. Store discovery continues past depleted nearest stores
-  through a deterministic cursor that wraps.
-- A household shops at the nearest stocked store whatever the census claimed for it, so a
-  household the census assigned to a distant store walks there when its own neighbourhood's
-  stores are unfunded (`ECON-22`).
+  components with identical results.
+- The household's census claimer comes first (`ECON-22` part C and part S step 1): the store
+  whose receipts give it the most household supplies in the census last published (ties to the
+  lower building index), written at the publication, saved in the household row (`supply_store`,
+  save format 140) and kept in step as the reserved store (cleared when the store is removed,
+  retargeted on a building remap, also in the census input copy). If it sells supplies now and
+  the round trip passes, it is the only candidate: one round-trip test, no scan.
+- Otherwise the quickest stocked stores replace nearest-first (`ECON-22` part S step 2): the
+  ring scan of the hour's stocked-store index keeps the four with the lowest estimated trip
+  seconds in the shopper's mode (car when the household's car can be borrowed now, else foot;
+  the estimate the leg deadline reads), ties to the lower building index, among stores whose
+  round trip passes; the purchase tries them in that order. A store is not estimated when its
+  door-to-door straight line at the mode's top speed (`HouseholdTopology::max_commute_speeds`)
+  cannot beat the fourth kept time, and the scan stops when the next ring's nearest point,
+  less the home's and the largest listed store's centre-to-door offsets, cannot either. The
+  kept stores equal a ranking of every stocked store by the same estimate (oracle test
+  `quickest_store_scan_matches_a_ranking_of_every_stocked_store`). Cost per search: one
+  estimate per store inside that bound and the existing inspection caps, no allocation (a
+  stack shortlist, the worker's reused visit labels and trip scratch); the batch reads the
+  stores' offsets once, O(stores). Measured before step 2 (round B2, the 10k | 30k
+  baseline cities at day 17): shopping legs at the household's claimer 36.0 | 24.9 % (5.1 |
+  5.2 % at any claiming store in round B1); the rest came from the nearest-first search, with
+  30 | 76 groceries holding stock at the reading of 61 | 171 funded (`ECON-25`); zero-stock
+  households 365 | 1,602 (B1 362 | 1,451; `dev` 409 | 1,847), `failed_terminal` 319 | 1,489
+  (B1 311 | 1,293).
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
@@ -614,7 +634,9 @@ pool. The pool is saved and counted with city cash by the money-conservation che
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
 liquidation for services. Personal services also schedule capped representative visits for
-visible city life (`households/service_visits.rs`); these never change accounting.
+visible city life (`households/service_visits.rs`); these never change accounting. A visit goes
+to the quickest hosting store in the visitor's mode by the same scan as the restock's (`ECON-22`
+part S step 2, its own eight kept, no claimer).
 
 ### Household housing affordability, relocation, and eviction
 
@@ -752,12 +774,14 @@ answer to "how much of this operation can run":
   Round M1c's rule (one worker above the sales between the reorder line and the stock target)
   opened and closed that job with the shelf; its worker's family then lost its wage, and the
   calendar never charged the job, so the scarce-labour expansion ended one adult short.
-- **Customers:** each store, in stable building order, claims its output from the nearest
-  reachable households with exact directed shopping access (`reserve_consumer_outputs` →
-  `ConsumerMarket::claim_reachable`, `customers/routing.rs`), with no distance bound, from
-  recurring after-tax wages and funded permanent transfers after housing and utility costs.
-  Savings and temporary benefits are excluded. With spare store capacity the first-built stores
-  claim every household in the city (`ECON-22`).
+- **Customers:** stores claim their output in rounds of rising ring (`ECON-22`, below): in each
+  round every store with room, in stable building order, claims from the nearest reachable
+  households within the round's ring cap around its own chunk, with exact directed shopping
+  access (`reserve_consumer_outputs` → `ConsumerMarket::claim_reachable_in_rings`,
+  `customers/routing.rs`), from recurring after-tax wages and funded permanent transfers after
+  housing and utility costs. Savings and temporary benefits are excluded. The last round has no
+  cap, so there is no distance limit: a household is claimed by a near store with room, and by
+  a far one only when no nearer store had room. Service stores keep their own step.
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
   jointly checked financing (`customers/business.rs`). Suppliers of buyers that cannot pay are
   withdrawn; cyclic groups resolve in stable building order (`hiring/closure.rs`).
@@ -778,6 +802,46 @@ answer to "how much of this operation can run":
   [workforce calendar](demand.md#workforce-calendar) charges their store labor, and that of
   every family that arrived after the copy, until a census funds them. O(1) per household,
   derived with each census and never saved.
+
+**Claims in rounds (`ECON-22`).** The household-claims step (`census_household_claims`,
+`hiring/claim_rounds.rs`) runs passes over the buildings with ring caps of 0, 1, 2 chunks
+(512 m), then doubling while the cap is below the widest household index's extent in chunks,
+then one pass with no cap: at most log2(extent) + 3 passes, 8 for an 18 km city. Each consumer
+store is in one of three stages between passes:
+
+- **Open** (no accepted claim): it claims its whole output, nearest first, from the households
+  with budget left in rings 0 to the cap, then today's financing decision. Accepted, it is
+  full (every consumed port at its output, done) or holds a partial claim. Refused, its claims
+  go back exactly; refused at full output it is done for the census (more customers cannot
+  help), otherwise it claims again at the next cap.
+- **Held** (a partial claim): it keeps what it holds and claims only the missing units, from the
+  rings past the cap of its last accepted claim up to the new cap (it took everything it could
+  reach inside that cap); the pass with no cap scans from ring 0 again. Financing decides on
+  the total; a refusal leaves the held claim and its financing standing (the funded workers,
+  activity, headroom, import plan row and shares, import memo). A top-up that finds nothing
+  new skips financing. A store never releases and claims again what it holds.
+- **Done:** full, refused at full output, or not a live consumer store.
+
+A household is left unclaimed only when no reachable store has output and financing left, as
+before. Inside one cap the lower building index claims first. Determinism: fixed caps, building
+order, the index's own ring and bucket order, no sort. The ring range is a parameter of the
+household index's existing ring traversal (`ReachableBucketIndex::scan_nearest_in_rings`); the
+extent is its member envelope, fixed for the census. A top-up's commit appends its receipts after
+the owner's held ones (`accept_adding_for`).
+
+Slices: the step's cursor runs over passes x buildings and the stages are census scratch, so
+nothing is saved; a census in progress is recomputed whole on load, as before. The first pass
+counts every row's work, later passes only the stores still claiming. The quote replay
+(`HouseholdQuotes`) records the sequence of (pass, building) quotes with each quote's rings and
+asked units, and the rejected-quote memo's key carries the rings. Cost per census: O(buildings +
+passes x consumer stores) calls, each O(1) when no budget is left in reach, plus the claim
+visits, which the economy performance contract counts.
+Measured (round B1, the 10k | 30k baseline cities at day 17, `metrum-game query SAVE
+stores|shoppers`): claimed supplies units beyond a 10 minute walk from their claimer 0 % |
+0.03 % (`dev` 14.7 | 51.6 %), mean 2.5 | 2.4 min; unclaimed units 742 | 3,226 (790 | 3,360);
+funded groceries 61 | 171 (47 | 134), pharmacies 40 | 120 (13 | 36), barbers 41 | 120
+(12 | 34); employed 6,722 | 18,725 (6,648 | 18,546); claim work over the load and two
+censuses 33,162 | 97,640 households visited (33,108 | 97,464) in 8,704 | 26,538 claim calls.
 
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it

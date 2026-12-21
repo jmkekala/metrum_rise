@@ -25,6 +25,7 @@ mod ground;
 mod land;
 pub(super) mod parcels;
 mod paving;
+mod stores;
 mod trips;
 mod yard;
 
@@ -42,9 +43,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 17] = [
+pub(super) const QUERIES: [&str; 19] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
-    "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving",
+    "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving", "stores", "shoppers",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -131,6 +132,8 @@ pub(super) fn run(
         "parcels" => Ok(parcels::parcels(core, area, false)),
         "land" => Ok(land::land(core)),
         "paving" => Ok(paving::paving(core)),
+        "stores" => Ok(stores::stores(core)),
+        "shoppers" => Ok(stores::shoppers(core)),
         other => Err(Failure::missing_query(other)),
     }
 }

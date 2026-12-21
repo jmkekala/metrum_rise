@@ -39,7 +39,16 @@ impl<'a> Census<'a> {
         customers.reset_claims();
     }
 
-    fn quote(&self, owner: usize, customers: &mut ConsumerMarket, units: &mut [f64]) {
+    // One owner's claim of `asked` units per output port in `round`'s rings; `units` gets
+    // what it claimed (-1 for a port households do not consume).
+    fn quote(
+        &self,
+        owner: usize,
+        round: ClaimRound,
+        asked: &[f64],
+        customers: &mut ConsumerMarket,
+        units: &mut [f64],
+    ) {
         let building = &self.allocator.buildings[owner];
         // Recorded owners were checked before quotation; the census catalog cannot change.
         let profile = self
@@ -49,8 +58,9 @@ impl<'a> Census<'a> {
         reserve_consumer_outputs(
             customers,
             units,
+            asked,
+            round.rings,
             owner,
-            building,
             profile,
             self.fiscal,
             self.allocator,
@@ -60,9 +70,31 @@ impl<'a> Census<'a> {
     }
 }
 
+/// Which round of the census's household claims a quote belongs to (`ECON-22`): its pass,
+/// the chunk rings it scans and whether it tops up a claim the owner already holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ClaimRound {
+    /// The claim pass, `u8::MAX` outside the household-claims step.
+    pub(super) pass: u8,
+    /// First and last chunk ring; `None` is no cap.
+    pub(super) rings: (u32, Option<u32>),
+    /// Whether the owner keeps its accepted claim and asks only for the missing units.
+    pub(super) top_up: bool,
+}
+
+impl ClaimRound {
+    /// A whole claim with no ring cap, as the staffing sweeps quote a store.
+    pub(super) const WHOLE: Self = Self {
+        pass: u8::MAX,
+        rings: (0, None),
+        top_up: false,
+    };
+}
+
 #[derive(Clone, Copy)]
 struct Quote {
     owner: usize,
+    round: ClaimRound,
     first: usize,
     ports: usize,
     accepted: bool,
@@ -84,8 +116,12 @@ struct OutputRequest {
 pub(super) struct HouseholdQuotes {
     quotes: Vec<Quote>,
     units: Vec<f64>,
+    // The units each quote asked for per port, beside `units` (`ECON-22`: a top-up asks for
+    // the missing units only).
+    asked: Vec<f64>,
     requests: Vec<OutputRequest>,
     scratch: Vec<f64>,
+    ask: Vec<f64>,
     cursor: usize,
     replaying: bool,
     pending: bool,
@@ -118,32 +154,40 @@ pub(super) struct HouseholdQuotes {
 }
 
 impl HouseholdQuotes {
-    /// Prepares at most three requests per consumer firm: imports, current local staff and
-    /// local expansion. O(consumer firms + their output ports) storage; the rejected-question table clears once per census.
+    /// Prepares at most `claim_passes + 2` requests per consumer firm: one per household
+    /// claim pass (`ECON-22`), current local staff and local expansion. O(passes x (consumer
+    /// firms + their output ports)) storage; the rejected-question table clears once per census.
     pub(super) fn prepare(
         &mut self,
         firms: usize,
         ports: usize,
         maximum_ports: usize,
+        claim_passes: usize,
         retained: bool,
     ) {
+        let requests = claim_passes + 2;
         self.rejected.clear();
-        self.rejected.reserve(firms);
+        // At most one rejected question per quote, and the rings are in its key.
+        self.rejected.reserve(requests * firms);
         self.pending_key = None;
         self.pending_direct = false;
         self.pending_rejected_replay = false;
         if !retained {
             self.quotes.clear();
             self.units.clear();
+            self.asked.clear();
             self.requests.clear();
         }
         self.quotes
-            .reserve((3 * firms).saturating_sub(self.quotes.len()));
+            .reserve((requests * firms).saturating_sub(self.quotes.len()));
         self.units
-            .reserve((3 * ports).saturating_sub(self.units.len()));
+            .reserve((requests * ports).saturating_sub(self.units.len()));
+        self.asked
+            .reserve((requests * ports).saturating_sub(self.asked.len()));
         self.requests
-            .reserve((3 * ports).saturating_sub(self.requests.len()));
+            .reserve((requests * ports).saturating_sub(self.requests.len()));
         self.scratch.resize(maximum_ports, -1.0);
+        self.ask.resize(maximum_ports, -1.0);
         self.cursor = 0;
         self.replaying = retained;
         self.previous_census = retained;
@@ -165,6 +209,7 @@ impl HouseholdQuotes {
         debug_assert!(!self.pending);
         self.quotes.clear();
         self.units.clear();
+        self.asked.clear();
         self.requests.clear();
     }
 
@@ -178,6 +223,7 @@ impl HouseholdQuotes {
         if self.disabled {
             self.quotes.clear();
             self.units.clear();
+            self.asked.clear();
             self.requests.clear();
             self.replaying = false;
             census.reset(customers);
@@ -186,15 +232,20 @@ impl HouseholdQuotes {
         let _ = (customers, census);
     }
 
-    /// Stages one immutable owner's full-output household quote. Stable prefixes cost
-    /// O(output ports); a changed request uses the ordinary exact route/account query.
+    /// Stages one immutable owner's household quote in `round`: its full output, or with
+    /// `held` (a top-up, `ECON-22`) the output less the units it holds; `units` gets what this
+    /// quote claimed. Stable prefixes cost O(output ports); a changed request uses the
+    /// ordinary exact route/account query.
     pub(super) fn reserve(
         &mut self,
         owner: usize,
+        round: ClaimRound,
+        held: Option<&[f64]>,
         customers: &mut ConsumerMarket,
         units: &mut [f64],
         census: &Census<'_>,
     ) {
+        debug_assert_eq!(round.top_up, held.is_some());
         debug_assert!(!self.pending);
         self.pending_key = None;
         self.pending_direct = false;
@@ -218,9 +269,15 @@ impl HouseholdQuotes {
                 units: (profile.net_output_units_per_day(output) * area).to_bits(),
             })
         };
+        let ask = &mut self.ask[..units.len()];
+        for ((ask, output), port) in ask.iter_mut().zip(&profile.outputs).zip(0..) {
+            let full = f64::from(profile.net_output_units_per_day(output) * area);
+            *ask = held.map_or(full, |held| (full - held[port].max(0.0)).max(0.0));
+        }
         if self.replaying
             && !self.quotes.get(self.cursor).is_some_and(|quote| {
                 quote.owner == owner
+                    && quote.round == round
                     && (!self.previous_census
                         || (quote.ports == units.len()
                             && quote.gross_price == gross_price
@@ -254,8 +311,9 @@ impl HouseholdQuotes {
                         .direct_quote_key(
                             entrance,
                             output.resource_runtime_id,
-                            f64::from(profile.net_output_units_per_day(output) * area),
+                            self.ask[0],
                             f32::from_bits(gross_price),
+                            round.rings,
                             census.network,
                             census.graph,
                         )
@@ -273,18 +331,20 @@ impl HouseholdQuotes {
                     self.rejected_reused += 1;
                 }
             } else {
-                census.quote(owner, customers, units);
+                census.quote(owner, round, &self.ask[..units.len()], customers, units);
                 self.pending_direct =
                     self.pending_key.is_some() && customers.last_claim_was_direct();
             }
             assert!(
                 self.quotes.len() < self.quotes.capacity()
                     && self.units.len() + units.len() <= self.units.capacity()
+                    && self.asked.len() + units.len() <= self.asked.capacity()
                     && self.requests.len() + units.len() <= self.requests.capacity(),
                 "household quote replay requires census preparation"
             );
             self.quotes.push(Quote {
                 owner,
+                round,
                 first: self.units.len(),
                 ports: units.len(),
                 accepted: false,
@@ -292,6 +352,7 @@ impl HouseholdQuotes {
                 entrance,
             });
             self.units.extend_from_slice(units);
+            self.asked.extend_from_slice(&self.ask[..units.len()]);
             self.requests.extend(requests());
         }
         self.pending = true;
@@ -309,13 +370,20 @@ impl HouseholdQuotes {
         let quote = self.quotes[self.cursor];
         if self.replaying && quote.accepted != accepted {
             self.rebuild_prefix(customers, census);
-            census.quote(quote.owner, customers, &mut self.scratch[..quote.ports]);
+            census.quote(
+                quote.owner,
+                quote.round,
+                &self.asked[quote.first..quote.first + quote.ports],
+                customers,
+                &mut self.scratch[..quote.ports],
+            );
             debug_assert_eq!(
                 &self.scratch[..quote.ports],
                 &self.units[quote.first..quote.first + quote.ports]
             );
             self.quotes.truncate(self.cursor + 1);
             self.units.truncate(quote.first + quote.ports);
+            self.asked.truncate(quote.first + quote.ports);
             self.requests.truncate(quote.first + quote.ports);
         }
         if !self.replaying {
@@ -323,7 +391,13 @@ impl HouseholdQuotes {
                 if self.pending_rejected_replay {
                     // A scalar proof has no receipts. Materialize them in the original
                     // family order before publishing this owner's accepted purchases.
-                    census.quote(quote.owner, customers, &mut self.scratch[..quote.ports]);
+                    census.quote(
+                        quote.owner,
+                        quote.round,
+                        &self.asked[quote.first..quote.first + quote.ports],
+                        customers,
+                        &mut self.scratch[..quote.ports],
+                    );
                     debug_assert_eq!(
                         &self.scratch[..quote.ports],
                         &self.units[quote.first..quote.first + quote.ports]
@@ -333,7 +407,7 @@ impl HouseholdQuotes {
                         self.rejected_accepted += 1;
                     }
                 }
-                customers.accept_growing_for(quote.owner);
+                accept(customers, quote);
             } else if !self.pending_rejected_replay {
                 customers.reject();
                 if self.pending_direct
@@ -371,12 +445,18 @@ impl HouseholdQuotes {
             if !quote.accepted {
                 continue;
             }
-            census.quote(quote.owner, customers, &mut self.scratch[..quote.ports]);
+            census.quote(
+                quote.owner,
+                quote.round,
+                &self.asked[quote.first..quote.first + quote.ports],
+                customers,
+                &mut self.scratch[..quote.ports],
+            );
             debug_assert_eq!(
                 &self.scratch[..quote.ports],
                 &self.units[quote.first..quote.first + quote.ports]
             );
-            customers.accept_growing_for(quote.owner);
+            accept(customers, *quote);
         }
         self.replaying = false;
         #[cfg(test)]
@@ -392,6 +472,16 @@ impl HouseholdQuotes {
             .map_or(self.units.len(), |quote| quote.first);
         self.quotes.truncate(self.cursor);
         self.units.truncate(end);
+        self.asked.truncate(end);
         self.requests.truncate(end);
+    }
+}
+
+// Commits a staged quote: a top-up joins the owner's held claim, a whole claim replaces it.
+fn accept(customers: &mut ConsumerMarket, quote: Quote) {
+    if quote.round.top_up {
+        customers.accept_adding_for(quote.owner);
+    } else {
+        customers.accept_growing_for(quote.owner);
     }
 }

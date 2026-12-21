@@ -468,6 +468,9 @@ pub(crate) struct CensusProgress {
     // The business book's layout in progress after seeding (`SIM-02-K`).
     business_layout: SeedingLayout,
     retained_customers: bool,
+    // The household-claim passes of this census (`ECON-22`), set at setup; that step's
+    // cursor runs over passes x buildings.
+    claim_passes: usize,
     // Setup's running counts (`SIM-02-K`): output ports, input ports, consumer firms, their
     // output ports and the most output ports of one consumer firm.
     setup: [usize; 5],
@@ -527,7 +530,12 @@ impl CensusProgress {
         } else {
             self.step.row_work()
         };
-        let mut work = self.step.rows(buildings, households).saturating_sub(done) as u64 * rate;
+        let rows = if self.step == Step::HouseholdClaims {
+            buildings * self.claim_passes.max(1)
+        } else {
+            self.step.rows(buildings, households)
+        };
+        let mut work = rows.saturating_sub(done) as u64 * rate;
         let mut step = self.step.next();
         while step != Step::Done {
             work += step.work(buildings, households);
@@ -897,13 +905,19 @@ impl JobFunding {
             }
             Step::SetupPlans => self.census_setup_plans(ctx, progress),
             Step::SetupFinish => self.census_setup_finish(ctx, progress),
-            Step::HouseholdClaims | Step::CurrentStaff | Step::Expansion => {
+            Step::HouseholdClaims => {
+                let passes = progress.claim_passes.max(1);
+                let start = progress.cursor.min(buildings * passes);
+                let (end, used) =
+                    self.census_household_claims(ctx, logistics, passes, start, budget);
+                progress.cursor = end;
+                progress.finish_slice(buildings * passes);
+                return used;
+            }
+            Step::CurrentStaff | Step::Expansion => {
                 let start = progress.cursor.min(buildings);
-                let (end, used) = if step == Step::HouseholdClaims {
-                    self.census_household_claims(ctx, logistics, start, budget)
-                } else {
-                    self.census_staffing(ctx, logistics, step == Step::CurrentStaff, start, budget)
-                };
+                let (end, used) =
+                    self.census_staffing(ctx, logistics, step == Step::CurrentStaff, start, budget);
                 progress.cursor = end;
                 progress.finish_slice(buildings);
                 return used;
@@ -1567,12 +1581,16 @@ impl JobFunding {
             }
             progress.retained_customers = false;
         }
+        // The claim passes follow the household indices' extent, fixed for the census.
+        progress.claim_passes = claim_rounds::passes(self.customers.claim_ring_extent());
         self.household_quotes.prepare(
             consumer_firms,
             consumer_ports,
             maximum_consumer_ports,
+            progress.claim_passes,
             progress.retained_customers,
         );
+        self.claim_rounds.prepare(maximum_consumer_ports);
         self.household_production.resize(ports, 0.0);
         crate::thread_pools::install(|| {
             self.customer_units
@@ -1801,12 +1819,16 @@ impl JobFunding {
         }
     }
 
-    // Household claims from row `start` until the rows' work reaches `budget`; returns the
-    // row it stopped before and the work used. O(rows + their counted searches).
+    // Household claims in rounds of rising ring (`ECON-22`, `claim_rounds`) from position
+    // `start` (pass x buildings + row) until the rows' work reaches `budget`; returns the
+    // position it stopped before and the work used. The first pass counts every row, later
+    // passes only the stores still claiming. O(buildings + passes x consumer stores + their
+    // counted searches).
     fn census_household_claims<F>(
         &mut self,
         ctx: &CensusContext<'_, F>,
         logistics: &ShipmentSystem,
+        passes: usize,
         start: usize,
         budget: u64,
     ) -> (usize, u64) {
@@ -1828,24 +1850,36 @@ impl JobFunding {
         let household_census =
             household_claims::Census::new(allocator, catalog, fiscal, network, graph);
         let total = allocator.buildings.len();
+        if start == 0 {
+            self.claim_rounds.begin(total);
+        }
         let counted = counted_work(self, logistics);
         let mut operations = 0_u64;
-        let work = |funding: &Self, rows: usize, operations: u64| {
-            rows as u64 * Step::HouseholdClaims.row_work()
+        let mut rows = 0_u64;
+        let work = |funding: &Self, rows: u64, operations: u64| {
+            rows * Step::HouseholdClaims.row_work()
                 + operations * WORK_WEIGHTS[9]
                 + counted_work(funding, logistics).wrapping_sub(counted)
         };
-        for index in start..total {
-            let used = work(self, index - start, operations);
+        for position in start..total * passes {
+            let used = work(self, rows, operations);
             if used >= budget {
-                return (index, used);
+                return (position, used);
             }
+            let (pass, index) = (position / total, position % total);
+            let stage = self.claim_rounds.stage(index);
+            if pass > 0 && stage == claim_rounds::Stage::Done {
+                continue;
+            }
+            rows += 1;
             let building = &allocator.buildings[index];
             if !live(building) || self.service_flags[index] {
+                self.claim_rounds.set_done(index);
                 continue;
             }
             let Some(profile) = catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
             else {
+                self.claim_rounds.set_done(index);
                 continue;
             };
             if !profile
@@ -1853,25 +1887,73 @@ impl JobFunding {
                 .iter()
                 .any(|port| self.customers.consumes(port.resource_runtime_id))
             {
+                self.claim_rounds.set_done(index);
                 continue;
             }
             let physical = physical_worker_capacity_for_profile(building, profile);
             if physical == 0 || self.closure_ceilings[index] == 0 {
+                self.claim_rounds.set_done(index);
                 continue;
             }
-            let units = &mut self.customer_units
-                [self.customer_offsets[index]..self.customer_offsets[index + 1]];
+            let ports = self.customer_offsets[index]..self.customer_offsets[index + 1];
+            let top_up = matches!(stage, claim_rounds::Stage::Held(_));
+            let round = household_claims::ClaimRound {
+                pass: pass as u8,
+                rings: claim_rounds::rings(pass, passes, stage),
+                top_up,
+            };
+            let width = ports.len();
+            if top_up {
+                // A top-up keeps the held claim and its financing for a refusal to restore.
+                let rounds = &mut self.claim_rounds;
+                rounds.held[..width].copy_from_slice(&self.customer_units[ports.clone()]);
+                rounds.memo_units[..width].copy_from_slice(&self.import_memo_units[ports.clone()]);
+                rounds.shares[..width].copy_from_slice(&self.import_plans.shares[ports.clone()]);
+                rounds.kept = claim_rounds::Kept {
+                    capacity: self.capacities[index],
+                    activity: self.activities[index],
+                    headroom: self.headroom[index],
+                    row: self.import_plans.rows[index],
+                    memo: self.import_memos[index],
+                };
+            }
+            let units = &mut self.customer_units[ports.clone()];
             #[cfg(test)]
             let quote_start = timing.then(std::time::Instant::now);
-            self.household_quotes
-                .reserve(index, &mut self.customers, units, &household_census);
+            self.household_quotes.reserve(
+                index,
+                round,
+                top_up.then_some(&self.claim_rounds.held[..width]),
+                &mut self.customers,
+                units,
+                &household_census,
+            );
             #[cfg(test)]
             if let Some(start) = quote_start {
                 self.household_detail[0] += start.elapsed().as_secs_f64() * 1000.0;
             }
+            if top_up {
+                let held = &self.claim_rounds.held[..width];
+                if units.iter().all(|&added| added <= 0.0) {
+                    // Nothing new in reach: the held claim and its financing stand.
+                    units.copy_from_slice(held);
+                    self.household_quotes
+                        .finish(false, &mut self.customers, &household_census);
+                    continue;
+                }
+                for (units, &held) in units.iter_mut().zip(held) {
+                    if held >= 0.0 {
+                        *units += held;
+                    }
+                }
+            }
+            let area = output_area_scale_for_building(building, profile);
+            let full = units.iter().zip(&profile.outputs).all(|(&units, port)| {
+                units < 0.0
+                    || units >= f64::from(profile.net_output_units_per_day(port) * area) - 1e-6
+            });
             let memo_activity = self.closure_activity[index];
-            let memo_units = &self.import_memo_units
-                [self.customer_offsets[index]..self.customer_offsets[index + 1]];
+            let memo_units = &self.import_memo_units[ports.clone()];
             #[cfg(test)]
             let replay_enabled = !import_replay_disabled;
             #[cfg(not(test))]
@@ -1892,101 +1974,106 @@ impl JobFunding {
                 {
                     self.import_quote_replays += 1;
                 }
+            } else {
+                let goods_multiplier =
+                    freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
+                let prices = OperationPrices {
+                    utilities,
+                    property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+                    imports: tuning.owa_import_price_multiplier
+                        * if goods_multiplier.is_finite() {
+                            goods_multiplier
+                        } else {
+                            1.0
+                        },
+                    carrier_quote: self.carrier_quotes[index]
+                        .filter(|_| goods_multiplier.is_finite())
+                        .unwrap_or(f32::INFINITY),
+                    truck_payload: tuning.logistics.truck_payload_kg,
+                };
+                let exports = building_outputs_can_export_to_owa(building, profile)
+                    && self.carrier_quotes[index].is_some()
+                    && tuning.owa_export_price_multiplier > 0.0;
+                let shares = &mut self.import_plans.shares[ports.clone()];
+                for (share, port) in shares.iter_mut().zip(&profile.outputs) {
+                    *share = provisional_local_share(
+                        profile,
+                        area,
+                        port.resource_runtime_id,
+                        Some(units),
+                        &self.market,
+                    )
+                    .to_bits();
+                }
                 #[cfg(test)]
-                let finish_start = timing.then(std::time::Instant::now);
-                self.household_quotes.finish(
-                    self.capacities[index] > 0,
-                    &mut self.customers,
-                    &household_census,
+                let staffing_start = timing.then(std::time::Instant::now);
+                operations += 1;
+                (self.capacities[index], self.activities[index]) = funded_private_operation(
+                    building,
+                    profile,
+                    catalog,
+                    physical,
+                    prices,
+                    &self.market,
+                    exports.then_some(tuning.owa_export_price_multiplier),
+                    self.freight_capital[index],
+                    None,
+                    Some(units),
+                    &mut self.headroom[index],
+                    self.closure_ceilings[index],
+                    self.closure_activity[index],
+                    Some(ImportPlanRecord {
+                        row: &mut self.import_plans.rows[index],
+                        shares,
+                        previous: ctx
+                            .previous
+                            .and_then(|funding| funding.import_plans.get(index, catalog)),
+                    }),
                 );
                 #[cfg(test)]
-                if let Some(start) = finish_start {
-                    self.household_detail[2] += start.elapsed().as_secs_f64() * 1000.0;
+                if let Some(start) = staffing_start {
+                    self.household_detail[1] += start.elapsed().as_secs_f64() * 1000.0;
                 }
-                continue;
+                self.import_memo_units[ports.clone()].copy_from_slice(units);
+                self.import_memos[index].remember(
+                    self.closure_ceilings[index],
+                    memo_activity,
+                    (self.capacities[index], self.activities[index]),
+                    self.headroom[index],
+                );
             }
-            let goods_multiplier =
-                freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
-            let prices = OperationPrices {
-                utilities,
-                property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
-                imports: tuning.owa_import_price_multiplier
-                    * if goods_multiplier.is_finite() {
-                        goods_multiplier
-                    } else {
-                        1.0
-                    },
-                carrier_quote: self.carrier_quotes[index]
-                    .filter(|_| goods_multiplier.is_finite())
-                    .unwrap_or(f32::INFINITY),
-                truck_payload: tuning.logistics.truck_payload_kg,
-            };
-            let exports = building_outputs_can_export_to_owa(building, profile)
-                && self.carrier_quotes[index].is_some()
-                && tuning.owa_export_price_multiplier > 0.0;
-            let shares = &mut self.import_plans.shares
-                [self.customer_offsets[index]..self.customer_offsets[index + 1]];
-            let area = output_area_scale_for_building(building, profile);
-            for (share, port) in shares.iter_mut().zip(&profile.outputs) {
-                *share = provisional_local_share(
-                    profile,
-                    area,
-                    port.resource_runtime_id,
-                    Some(units),
-                    &self.market,
-                )
-                .to_bits();
-            }
-            #[cfg(test)]
-            let staffing_start = timing.then(std::time::Instant::now);
-            operations += 1;
-            (self.capacities[index], self.activities[index]) = funded_private_operation(
-                building,
-                profile,
-                catalog,
-                physical,
-                prices,
-                &self.market,
-                exports.then_some(tuning.owa_export_price_multiplier),
-                self.freight_capital[index],
-                None,
-                Some(units),
-                &mut self.headroom[index],
-                self.closure_ceilings[index],
-                self.closure_activity[index],
-                Some(ImportPlanRecord {
-                    row: &mut self.import_plans.rows[index],
-                    shares,
-                    previous: ctx
-                        .previous
-                        .and_then(|funding| funding.import_plans.get(index, catalog)),
-                }),
-            );
-            #[cfg(test)]
-            if let Some(start) = staffing_start {
-                self.household_detail[1] += start.elapsed().as_secs_f64() * 1000.0;
-            }
-            self.import_memo_units[self.customer_offsets[index]..self.customer_offsets[index + 1]]
-                .copy_from_slice(units);
-            self.import_memos[index].remember(
-                self.closure_ceilings[index],
-                memo_activity,
-                (self.capacities[index], self.activities[index]),
-                self.headroom[index],
-            );
+            let accepted = self.capacities[index] > 0;
             #[cfg(test)]
             let finish_start = timing.then(std::time::Instant::now);
-            self.household_quotes.finish(
-                self.capacities[index] > 0,
-                &mut self.customers,
-                &household_census,
-            );
+            self.household_quotes
+                .finish(accepted, &mut self.customers, &household_census);
             #[cfg(test)]
             if let Some(start) = finish_start {
                 self.household_detail[2] += start.elapsed().as_secs_f64() * 1000.0;
             }
+            if accepted && !full {
+                self.claim_rounds.set_held(index, pass);
+                continue;
+            }
+            if accepted || full {
+                // Full, or refused at full output: more customers cannot help.
+                self.claim_rounds.set_done(index);
+            }
+            if !accepted && top_up {
+                // A refused top-up leaves the held claim and its financing standing.
+                let rounds = &self.claim_rounds;
+                self.customer_units[ports.clone()].copy_from_slice(&rounds.held[..width]);
+                self.import_memo_units[ports.clone()].copy_from_slice(&rounds.memo_units[..width]);
+                self.import_plans.shares[ports].copy_from_slice(&rounds.shares[..width]);
+                let kept = rounds.kept;
+                self.capacities[index] = kept.capacity;
+                self.activities[index] = kept.activity;
+                self.headroom[index] = kept.headroom;
+                self.import_plans.rows[index] = kept.row;
+                self.import_memos[index] = kept.memo;
+            }
         }
-        (total, work(self, total - start, operations))
+        (total * passes, work(self, rows, operations))
     }
 
     // Reserves current operations before offering inputs to prospective employees. Supplier
@@ -2105,8 +2192,14 @@ impl JobFunding {
                 [self.customer_offsets[index]..self.customer_offsets[index + 1]];
             let new_customers = consumer && self.capacities[index] == 0;
             if new_customers {
-                self.household_quotes
-                    .reserve(index, &mut self.customers, units, &household_census);
+                self.household_quotes.reserve(
+                    index,
+                    household_claims::ClaimRound::WHOLE,
+                    None,
+                    &mut self.customers,
+                    units,
+                    &household_census,
+                );
             }
             let input_funding = InputFunding {
                 supply: &mut self.input_supply,

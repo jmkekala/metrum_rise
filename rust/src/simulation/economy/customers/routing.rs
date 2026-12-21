@@ -41,6 +41,8 @@ pub(crate) struct DirectConsumerQuoteKey {
     requested: u64,
     gross_price: u32,
     origin_chunk: (i32, i32),
+    // The claim's first and last chunk ring, `u32::MAX` for no cap (`ECON-22`).
+    rings: [u32; 2],
     components: [[u32; 2]; 2],
     origin_groups: [usize; 2],
     destination_groups: [usize; 2],
@@ -136,6 +138,8 @@ pub(crate) struct ConsumerMarket {
     // Households visited and trip fallbacks tried by claims so far, which the funding census
     // counts as work (`SIM-02-K`); monotonic, never read by any result.
     claim_work: [u64; 2],
+    // Claim calls so far, for the tools (`ECON-22`); monotonic, never read by any result.
+    claim_calls: u64,
     // A refresh begun and not finished (`SIM-02-K`): its rows are partly rewritten, so the
     // next refresh begun withdraws the book first.
     refreshing: bool,
@@ -153,6 +157,11 @@ impl ConsumerMarket {
     /// work units (`SIM-02-K`). Monotonic counters; O(1).
     pub(crate) fn claim_work(&self) -> [u64; 2] {
         self.claim_work
+    }
+
+    /// Household claim calls so far, for the tools (`ECON-22`). Monotonic; O(1).
+    pub(crate) fn claim_calls(&self) -> u64 {
+        self.claim_calls
     }
 
     fn bump_quote_revision(&mut self) {
@@ -203,12 +212,14 @@ impl ConsumerMarket {
     }
 
     /// Builds the direct-only quote key when no staged account mutation is pending.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn direct_quote_key(
         &self,
         entrance: &BuildingEntrance,
         resource: u16,
         requested: f64,
         gross_price: f32,
+        rings: (u32, Option<u32>),
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<DirectConsumerQuoteKey> {
@@ -251,6 +262,7 @@ impl ConsumerMarket {
             requested: requested.to_bits(),
             gross_price: gross_price.to_bits(),
             origin_chunk: chunk_for_point(entrance.door_pos.x, entrance.door_pos.y),
+            rings: [rings.0, rings.1.unwrap_or(u32::MAX)],
             components: [
                 direct_component_key(mode_components[0]),
                 direct_component_key(mode_components[1]),
@@ -1053,6 +1065,63 @@ impl ConsumerMarket {
         self.budgets.accept_for(owner);
     }
 
+    /// [`Self::accept_growing_for`] for a top-up (`ECON-22`): the staged claims join the
+    /// owner's accepted receipts, which stay, instead of replacing them. O(the owner's
+    /// receipts + staged claims); grows the arena exactly as a census commit does.
+    pub(crate) fn accept_adding_for(&mut self, owner: usize) {
+        self.bump_quote_revision();
+        #[cfg(test)]
+        trace_consumer_book_changed("accept_adding_for");
+        if let Err(required) = self.budgets.check_add_capacity() {
+            self.budgets.reserve_receipts(required);
+        }
+        self.sync_staged(false);
+        self.budgets.accept_adding_for(owner);
+    }
+
+    /// The widest chunk extent of any household index (`ECON-22`): the census's ring caps
+    /// double up to it. Membership only, so it holds for a whole census. O(indices).
+    pub(crate) fn claim_ring_extent(&self) -> u32 {
+        self.indices
+            .iter()
+            .flatten()
+            .map(ReachableBucketIndex::chunk_extent)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Every committed household purchase as `(owner, household, resource, units)`, owners in
+    /// ascending building index: for the households' claimers at a publication and the tools
+    /// (`ECON-22`). O(receipts).
+    pub(crate) fn visit_committed(&self, mut visit: impl FnMut(usize, usize, u16, f64)) {
+        let categories = self.budgets.categories.len();
+        for (owner, &first) in self.budgets.owners.iter().enumerate() {
+            let mut cell = first;
+            while cell != usize::MAX {
+                let receipt = self.budgets.committed[cell];
+                visit(
+                    owner,
+                    receipt.slot / categories,
+                    self.budgets.categories[receipt.slot % categories].resource,
+                    receipt.acquired.units,
+                );
+                cell = receipt.next;
+            }
+        }
+    }
+
+    /// The units of each category `household` still has unclaimed, as `(resource, units)`,
+    /// for the tools (`ECON-22`). O(categories).
+    pub(crate) fn unclaimed_for_tool(&self, household: usize) -> Vec<(u16, f64)> {
+        let categories = self.budgets.categories.len();
+        (0..categories)
+            .filter_map(|category| {
+                let funds = self.budgets.funds.get(household * categories + category)?;
+                Some((self.budgets.categories[category].resource, funds.units))
+            })
+            .collect()
+    }
+
     /// Starts every census from an empty receipt arena to exercise exact commit growth.
     #[cfg(test)]
     pub(crate) fn discard_receipt_estimate_for_test(&mut self) {
@@ -1132,7 +1201,35 @@ impl ConsumerMarket {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> f64 {
+        self.claim_reachable_in_rings(
+            entrance,
+            resource,
+            requested,
+            gross_price,
+            (0, None),
+            allocator,
+            network,
+            graph,
+        )
+    }
+
+    /// [`Self::claim_reachable`] from the households in chunk rings `rings` around the
+    /// entrance's chunk only (`ECON-22`: the census claims in rounds of rising ring), in the
+    /// same order. Cost is the visited candidates of those rings plus their route queries.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn claim_reachable_in_rings(
+        &mut self,
+        entrance: &BuildingEntrance,
+        resource: u16,
+        requested: f64,
+        gross_price: f32,
+        rings: (u32, Option<u32>),
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> f64 {
         self.last_claim_direct = true;
+        self.claim_calls += 1;
         let Some(&category) = self.budgets.category_by_resource.get(resource as usize) else {
             return 0.0;
         };
@@ -1188,10 +1285,11 @@ impl ConsumerMarket {
             {
                 reached_components[mode] = reached;
             }
-            self.indices[category][mode].scan_nearest(
+            self.indices[category][mode].scan_nearest_in_rings(
                 reached,
                 entrance.door_pos.x,
                 entrance.door_pos.y,
+                rings,
                 |event| {
                     if claimed >= requested {
                         return false;
