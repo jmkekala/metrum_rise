@@ -334,6 +334,9 @@ pub struct HouseholdSystem {
     // Outcomes of this hour's restock and visit requests, logged at its last slot.
     pub(super) replenishment_hour: super::replenishment::ReplenishmentDiagnostics,
     pub(super) restock_queue_stats: super::requests::QueueStats,
+    /// Restock searches, the searches that scanned for the quickest stores and their trip
+    /// estimates (`ECON-22` part S), counted since the system was made or loaded; not saved.
+    pub(crate) restock_search_work: [u64; 3],
     pub(super) visit_hour: super::service_visits::ServiceVisitDiagnostics,
     pub(super) visit_queue_stats: super::requests::QueueStats,
     /// The last finished hour's electricity dispatch and coverage, and this hour's totals so
@@ -409,6 +412,7 @@ impl HouseholdSystem {
             job_hour: Default::default(),
             replenishment_hour: Default::default(),
             restock_queue_stats: Default::default(),
+            restock_search_work: [0; 3],
             visit_hour: Default::default(),
             visit_queue_stats: Default::default(),
             electricity_hour: Default::default(),

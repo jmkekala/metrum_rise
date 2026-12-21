@@ -159,7 +159,10 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
                 "unclaimed": book.unclaimed_for_tool(hid)}))
         })
         .collect();
+    // Restock searches, those that scanned for the quickest stores and their trip estimates,
+    // since the save was loaded (`ECON-22` part S).
     let summary = json!({"households": rows.len(), "day": core.time.day_index, "minute": core.time.minute_of_day,
+        "restock_search_work": core.households.restock_search_work,
         "car_top_speed": crate::simulation::economy::accessibility::max_speed_for_modes(
             &core.region_graph,
             crate::simulation::network::types::TransitFlags::FOOT

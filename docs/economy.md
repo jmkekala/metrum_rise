@@ -590,8 +590,20 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   lower building index), written at the publication, saved in the household row (`supply_store`,
   save format 140) and kept in step as the reserved store (cleared when the store is removed,
   retargeted on a building remap, also in the census input copy). If it sells supplies now and
-  the round trip passes, it is the only candidate: one round-trip test, no scan. Otherwise the
-  nearest stocked stores in reach are searched as before. Measured (round B2, the 10k | 30k
+  the round trip passes, it is the only candidate: one round-trip test, no scan.
+- Otherwise the quickest stocked stores replace nearest-first (`ECON-22` part S step 2): the
+  ring scan of the hour's stocked-store index keeps the four with the lowest estimated trip
+  seconds in the shopper's mode (car when the household's car can be borrowed now, else foot;
+  the estimate the leg deadline reads), ties to the lower building index, among stores whose
+  round trip passes; the purchase tries them in that order. A store is not estimated when its
+  door-to-door straight line at the mode's top speed (`HouseholdTopology::max_commute_speeds`)
+  cannot beat the fourth kept time, and the scan stops when the next ring's nearest point,
+  less the home's and the largest listed store's centre-to-door offsets, cannot either. The
+  kept stores equal a ranking of every stocked store by the same estimate (oracle test
+  `quickest_store_scan_matches_a_ranking_of_every_stocked_store`). Cost per search: one
+  estimate per store inside that bound and the existing inspection caps, no allocation (a
+  stack shortlist, the worker's reused visit labels and trip scratch); the batch reads the
+  stores' offsets once, O(stores). Measured before step 2 (round B2, the 10k | 30k
   baseline cities at day 17): shopping legs at the household's claimer 36.0 | 24.9 % (5.1 |
   5.2 % at any claiming store in round B1); the rest came from the nearest-first search, with
   30 | 76 groceries holding stock at the reading of 61 | 171 funded (`ECON-25`); zero-stock
@@ -622,7 +634,9 @@ pool. The pool is saved and counted with city cash by the money-conservation che
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
 liquidation for services. Personal services also schedule capped representative visits for
-visible city life (`households/service_visits.rs`); these never change accounting.
+visible city life (`households/service_visits.rs`); these never change accounting. A visit goes
+to the quickest hosting store in the visitor's mode by the same scan as the restock's (`ECON-22`
+part S step 2, its own eight kept, no claimer).
 
 ### Household housing affordability, relocation, and eviction
 

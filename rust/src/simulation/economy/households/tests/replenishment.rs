@@ -454,9 +454,9 @@ fn restock_buys_at_a_stocked_reachable_claimer() {
     }
 }
 
-// A claimer sold out, or none, leaves the nearest-first search as before (`ECON-22` part S).
+// A claimer sold out, or none, leaves the search for the quickest store (`ECON-22` part S).
 #[test]
-fn restock_without_a_stocked_claimer_searches_nearest_first() {
+fn restock_without_a_stocked_claimer_searches_quickest_first() {
     for claimer in [25, usize::MAX] {
         let (mut households, mut allocator, mut agents, graph, network) =
             claimer_town(claimer, 0.0);
@@ -468,6 +468,156 @@ fn restock_without_a_stocked_claimer_searches_nearest_first() {
         );
         assert_eq!(household.reserved_store_building_id, 1, "claimer {claimer}");
     }
+}
+
+// A T of three roads at different speeds: the street along x from -100 m to 4,500 m, 50 m/s
+// west of the junction at x = 1,500 m and 20 m/s east of it, and a 12 m/s branch north from the
+// junction to z = 3,500 m. Homes on every road, stores in several 512 m rings around each,
+// one pair at one spot (a tie) and three sold out. Returns the town and its homes.
+fn quickest_store_town() -> (
+    HouseholdSystem,
+    BuildingAllocator,
+    RegionGraph,
+    TransitNetwork,
+    Vec<usize>,
+) {
+    let mut graph = RegionGraph::new();
+    let west = graph.add_node(Vector3::new(-100.0, 0.0, 0.0), NodeType::Junction);
+    let junction = graph.add_node(Vector3::new(1_500.0, 0.0, 0.0), NodeType::Junction);
+    let east = graph.add_node(Vector3::new(4_500.0, 0.0, 0.0), NodeType::Junction);
+    let north = graph.add_node(Vector3::new(1_500.0, 0.0, 3_500.0), NodeType::Junction);
+    graph.add_edge(make_road_edge(west, junction, -100.0, 1_500.0));
+    let mut edge = make_road_edge(junction, east, 1_500.0, 4_500.0);
+    edge.speed_limit = 20.0;
+    graph.add_edge(edge);
+    let mut edge = make_road_edge(junction, north, 0.0, 3_500.0);
+    edge.speed_limit = 12.0;
+    edge.geometry = vec![Vector3::new(1_500.0, 0.0, 0.0), Vector3::new(1_500.0, 0.0, 3_500.0)];
+    edge.physical_geometry = edge.geometry.clone();
+    graph.add_edge(edge);
+    graph.rebuild_adjacency_list();
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.cch_graph = CchGraph::build(&graph);
+
+    let mut allocator = BuildingAllocator::new();
+    let residential =
+        register_test_asset(&mut allocator, "test", "quickest_res", ZoneClass::Residential);
+    let commercial =
+        register_test_asset(&mut allocator, "test", "quickest_com", ZoneClass::Commercial);
+    // (edge, position along it, zone, stock)
+    let mut sites = Vec::new();
+    for (edge, x) in [(0, 0.0), (0, 1_400.0), (1, 2_800.0), (1, 4_300.0)] {
+        sites.push((edge, x, ZoneType::Residential, 0.0));
+    }
+    for z in [800.0, 3_200.0] {
+        sites.push((2, z, ZoneType::Residential, 0.0));
+    }
+    for (x, stock) in [(-50.0, 50.0), (300.0, 50.0), (700.0, 0.0), (1_450.0, 50.0)] {
+        sites.push((0, x, ZoneType::Commercial, stock));
+    }
+    for (x, stock) in [
+        (1_600.0, 50.0),
+        (2_100.0, 50.0),
+        (2_100.0, 50.0),
+        (2_600.0, 0.0),
+        (3_100.0, 50.0),
+        (3_600.0, 50.0),
+        (4_100.0, 50.0),
+        (4_400.0, 50.0),
+    ] {
+        sites.push((1, x, ZoneType::Commercial, stock));
+    }
+    for (z, stock) in [
+        (200.0, 50.0),
+        (600.0, 50.0),
+        (1_100.0, 0.0),
+        (1_700.0, 50.0),
+        (2_400.0, 50.0),
+        (3_000.0, 50.0),
+        (3_400.0, 50.0),
+    ] {
+        sites.push((2, z, ZoneType::Commercial, stock));
+    }
+    let mut homes = Vec::new();
+    for (edge, along, zone, stock) in sites {
+        let asset = if zone == ZoneType::Residential { &residential } else { &commercial };
+        let mut building = make_building(along, zone, asset, stock);
+        building.edge_idx = edge;
+        if edge == 2 {
+            building.center_x = 1_500.0;
+            building.center_y = along;
+            building.facing_dir = Vector2::new(1.0, 0.0);
+        }
+        if zone == ZoneType::Residential {
+            homes.push(allocator.buildings.len());
+        }
+        allocator.buildings.push(building);
+    }
+    allocator.rebuild_zone_index();
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    (HouseholdSystem::new(), allocator, graph, network, homes)
+}
+
+// `ECON-22` part S step 2, in both modes: the stores the ring scan keeps equal a ranking of every
+// stocked store by the same trip estimate, ties to the lower building index, among those whose
+// round trip is feasible; and the straight-line bound spares estimates.
+#[test]
+fn quickest_store_scan_matches_a_ranking_of_every_stocked_store() {
+    use super::super::destinations::store_sells_supplies;
+    use super::super::replenishment::shopping_route_is_feasible;
+    use crate::simulation::economy::agents::tick::estimate_building_origin_trip_seconds;
+    let (mut households, mut allocator, graph, network, homes) = quickest_store_town();
+    let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
+    let supplies = household_supply_resource_runtime_id(&catalog);
+    let count = std::sync::atomic::AtomicU32::new(0);
+    let stocked: Vec<usize> = (0..allocator.buildings.len())
+        .filter(|&idx| store_sells_supplies(&catalog, &allocator.buildings[idx], supplies))
+        .collect();
+    assert_eq!(stocked.len(), 16);
+    let (mut estimates, mut far_kept, mut branch_kept) = (0, 0, 0);
+    for &home in &homes {
+        for has_car in [false, true] {
+            let mut ranked: Vec<(u16, usize)> = stocked
+                .iter()
+                .filter_map(|&store| {
+                    let seconds = estimate_building_origin_trip_seconds(
+                        home, store, has_car, &allocator, &network, &graph, &count, None,
+                    )?;
+                    shopping_route_is_feasible(
+                        home, store, has_car, &allocator, &network, &graph, &count,
+                    )
+                    .then_some((seconds, store))
+                })
+                .collect();
+            ranked.sort_unstable();
+            let oracle: Vec<usize> = ranked.iter().take(4).map(|&(_, store)| store).collect();
+            let (kept, used) =
+                households.quickest_stores_for_test(home, has_car, &mut allocator, &network, &graph);
+            assert_eq!(kept, oracle, "home {home} car {has_car}: ranked {ranked:?}");
+            estimates += used;
+            let centre = |idx: usize| {
+                let building = &allocator.buildings[idx];
+                (building.center_x, building.center_y)
+            };
+            let (hx, hy) = centre(home);
+            far_kept += kept
+                .iter()
+                .filter(|&&store| {
+                    let (x, y) = centre(store);
+                    (x - hx).hypot(y - hy) > 1_024.0
+                })
+                .count();
+            branch_kept += kept
+                .iter()
+                .filter(|&&store| allocator.buildings[store].edge_idx == 2)
+                .count();
+        }
+    }
+    // The scene reaches past two rings and onto the branch, and the bound spares estimates.
+    assert!(far_kept > 0 && branch_kept > 0, "far {far_kept} branch {branch_kept}");
+    let all = (homes.len() * 2 * stocked.len()) as u32;
+    assert!(estimates < all, "{estimates} estimates of {all}");
 }
 
 #[test]
