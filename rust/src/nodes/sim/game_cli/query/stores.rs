@@ -9,7 +9,9 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::zoning::ZoneType;
-use crate::simulation::economy::definitions::{EconomyProfileRuntimeKind, load_runtime_economy_catalog};
+use crate::simulation::economy::definitions::{
+    EconomyProfileRuntimeKind, load_runtime_economy_catalog, load_runtime_economy_tuning,
+};
 use serde_json::{Value, json};
 
 // A building index, or null for none.
@@ -77,6 +79,9 @@ pub(super) fn stores(core: &SimCore) -> (Vec<Value>, Value) {
 
 /// A row per housed household. O(households + census receipts).
 pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
+    let (Ok(catalog), Ok(tuning)) = (load_runtime_economy_catalog(), load_runtime_economy_tuning()) else {
+        return (Vec::new(), json!({"error": "no economy catalog or tuning"}));
+    };
     let buildings = &core.allocator.buildings;
     let households = &core.households.households;
     let book = &core.households.job_funding.customers;
@@ -122,6 +127,21 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
             let car_free = vehicle.zip(borrower).is_some_and(|(vehicle, borrower)| {
                 core.parking.available_to(vehicle, core.agents.handles.handle(borrower))
             });
+            // A car not free now: the seconds until it is home by its driver's shift and
+            // commute (`ECON-37`), or why there is no estimate.
+            let car_return = vehicle.filter(|_| !car_free).map(|vehicle| {
+                crate::simulation::economy::agents::tick::car_return_minutes(
+                    &core.agents,
+                    &core.parking,
+                    vehicle,
+                    &core.allocator,
+                    &tuning.operational_clock,
+                    &catalog,
+                    core.time.minute_of_day,
+                )
+            });
+            let car_return_s = car_return.and_then(|r| r.ok()).map(|minutes| minutes * 60);
+            let car_return_none = car_return.and_then(|r| r.err()).map(|cause| cause.name());
             // Travel seconds from home to each claiming store: on foot, and by the household's car.
             let mut owners: Vec<usize> = claims[hid]
                 .iter()
@@ -150,6 +170,7 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
             Some(json!({"household": hid, "home": h.home_building_id, "car": car, "leg_s": seconds,
                 "claim_s": claim_s,
                 "owns_car": owns_car, "car_free": car_free,
+                "car_return_s": car_return_s, "car_return_none": car_return_none,
                 "has_car": h.shopping_has_car,
                 "centre": [home.center_x, home.center_y], "members": h.member_count,
                 "stock_days": h.stock_days, "state": h.replenishment_state,
@@ -163,6 +184,10 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
     // since the save was loaded (`ECON-22` part S).
     let summary = json!({"households": rows.len(), "day": core.time.day_index, "minute": core.time.minute_of_day,
         "restock_search_work": core.households.restock_search_work,
+        // Restock dispatches with the car out with another member (`ECON-37`): [away, waits,
+        // walks by the comparison, walks with no free bay at home, walks with no store by car,
+        // walks without a return estimate: no driver, no job, no shift, off shift].
+        "car_wait_work": core.households.car_wait_work,
         "car_top_speed": crate::simulation::economy::accessibility::max_speed_for_modes(
             &core.region_graph,
             crate::simulation::network::types::TransitFlags::FOOT

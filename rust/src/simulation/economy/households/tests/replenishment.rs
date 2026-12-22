@@ -1678,3 +1678,24 @@ fn a_move_before_the_departure_cancels_the_unstarted_trip_and_refunds_it() {
     assert_eq!(agents.home_building[0], 2);
     assert!(!agents.departure_held(0), "the shopper is free again");
 }
+
+// `ECON-37`: the household waits for its car exactly when the supplies are home sooner by it.
+#[test]
+fn a_household_waits_for_its_car_only_when_the_supplies_are_home_sooner() {
+    use crate::simulation::economy::households::replenishment::{
+        CAR_NO_BAY, CAR_NO_STORE, CAR_WAITS, CAR_WALKS, car_wait_outcome,
+    };
+    // 10 minutes' wait and 5 minutes by car beat 15 minutes on foot: 1,200 < 1,800 s.
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Ok(300.0)), CAR_WAITS);
+    // Equal times walk: the comparison is strict.
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Ok(600.0)), CAR_WALKS);
+    // A wait as long as the round trip on foot walks without timing the car.
+    let untimed = || -> Result<f32, usize> { panic!("the car was timed") };
+    assert_eq!(car_wait_outcome(1_800.0, Some(900.0), untimed), CAR_WALKS);
+    // No store on foot is an endless walk: any timed car wins.
+    assert_eq!(car_wait_outcome(30_000.0, Some(f32::INFINITY), || Ok(300.0)), CAR_WAITS);
+    // An untimed walk walks, as today; so does a car with no bay at home or no store.
+    assert_eq!(car_wait_outcome(600.0, None, untimed), CAR_WALKS);
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Err(CAR_NO_BAY)), CAR_NO_BAY);
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Err(CAR_NO_STORE)), CAR_NO_STORE);
+}
