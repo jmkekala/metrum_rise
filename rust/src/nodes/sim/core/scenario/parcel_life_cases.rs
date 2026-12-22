@@ -130,13 +130,13 @@ fn town(build: bool) -> (SimCore, Option<u64>) {
     (core, handles)
 }
 
-fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
+pub(super) fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
     (core.allocator.building_handles)
         .resolve(crate::simulation::core::handles::Handle::from_bits(bits))
 }
 
 // The registry of `core` less the asset `left_out`, or with its lot one cell deeper.
-fn changed_pack(
+pub(super) fn changed_pack(
     core: &SimCore,
     asset: &str,
     deeper: bool,
@@ -312,7 +312,7 @@ fn every_removal_leaves_nothing_behind_on_a_parcel() {
 
 // A house landed by growth's spawn on every free parcel of the house block that takes one, whole
 // or on a lot cut of it. Their handle bits, and whether each stands on a lot.
-fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
+pub(super) fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
     use crate::simulation::economy::demand::DemandSpawnAction;
     use crate::simulation::parcels::geom::twice_area;
     core.adopt_book_and_seal_take();

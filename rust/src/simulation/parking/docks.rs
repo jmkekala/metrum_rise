@@ -248,6 +248,31 @@ impl ParkingSystem {
         }
     }
 
+    /// Whether a vehicle stands in, is booked into or holds a car place or a dock of the building
+    /// whose handle bits are `building`: its level change waits (`BUILD-09`), for a new layout
+    /// would tow it. A dock's recorded holder counts while `holds` confirms it, for a carrier
+    /// that left does not clear it. O(its places and docks), no allocation.
+    pub(crate) fn lot_in_use(
+        &self,
+        building: u64,
+        holds: impl Fn(AgentHandle, Handle<Place>) -> bool,
+    ) -> bool {
+        let rows = |sources: Option<&Vec<PlaceSource>>, used: &dyn Fn(usize, Handle<Place>) -> bool| {
+            (sources.into_iter().flatten())
+                .filter_map(|source| self.sources.get(source))
+                .flatten()
+                .any(|&row| self.place_handles.resolve(row).is_some_and(|p| used(p, row)))
+        };
+        rows(self.building_sources.get(&building), &|p, _| {
+            !self.places.occupant[p].is_none()
+                || !self.places.reservation[p].is_none()
+                || !self.places.retired_for[p].is_none()
+        }) || rows(self.building_docks.get(&building), &|p, dock| {
+            let holder = self.places.freight_holder[p];
+            !holder.is_none() && holds(holder, dock)
+        })
+    }
+
     /// A dock's proven route: the gate's road connection, the approach, the aisle and the stop.
     /// O(1).
     pub(crate) fn dock_route(&self, dock: Handle<Place>) -> Option<[[f32; 2]; 4]> {

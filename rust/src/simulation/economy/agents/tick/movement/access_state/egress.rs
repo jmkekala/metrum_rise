@@ -2,12 +2,12 @@
 
 //! Local access-egress movement from a building door to the planned network lane.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR};
+use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK};
 use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, access_left_of_lane, crossing_at, crossing_clear,
     kerb_stop_entrance, left_along, local_access_path, local_access_should_log_step,
-    local_access_side_label, local_access_target_segment, planned_attach_is_legal,
-    point_back_along, projected_lane_distance_for_entrance,
+    local_access_side_label, local_access_target_segment, entrance_moved_along,
+    planned_attach_is_legal, point_back_along, projected_lane_distance_for_entrance,
 };
 use super::super::super::parking::exit_hold;
 use super::super::super::access::{CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
@@ -351,6 +351,19 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 );
             }
             if reached_handoff {
+                // A walker whose door moved while it was on the lot joins its sidewalk beside
+                // the new kerb point it has just reached (`BUILD-09`).
+                let attach_lane_d = if own_door
+                    && *s_tmode.get(i) == MODE_WALK
+                    && entrance_moved_along(entrance, attach_lane_id, attach_lane_d, transit_network, graph)
+                {
+                    BuildingAllocator::project_point_to_polyline_s(
+                        &transit_network.lane_system.lanes[attach_lane_id].geometry,
+                        path[path.len() - 1],
+                    )
+                } else {
+                    attach_lane_d
+                };
                 // A car or truck that waited `CROSSING_GIVE_UP_S` to join holds its place in its
                 // lane (`TRAFFIC-45`): it enters once its slot is free ahead with the bodies
                 // behind held, and meanwhile its stop line stays in `lane_distance` (at the line
