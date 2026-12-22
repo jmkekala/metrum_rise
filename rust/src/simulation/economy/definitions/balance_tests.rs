@@ -319,3 +319,20 @@ fn closed_chain_jobs_per_thousand_residents_matches_recorded_baseline() {
          {CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS}"
     );
 }
+
+/// Tax and power the paper balance leaves out, per plant and day (design table of `ECON-35`).
+const PLANT_OVERHEAD_CURRENCY_PER_DAY: f64 = 100.0;
+
+#[test]
+fn electronics_plant_is_solvent_at_top_wage_on_imported_inputs() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let plant = catalog.profile_for_id("electronics_plant_basic").unwrap();
+    let balance = DailyBalance::at_full_staffing(plant, &catalog, &tuning, 1.0);
+    let margin = balance.profit() - PLANT_OVERHEAD_CURRENCY_PER_DAY;
+    println!(
+        "electronics_plant_basic: revenue {:.1} - wages {:.1} - inputs {:.1} - overhead {:.1} = {margin:.1}/day",
+        balance.revenue, balance.wages, balance.input_cost, PLANT_OVERHEAD_CURRENCY_PER_DAY
+    );
+    assert!(margin >= 250.0, "paper margin {margin:.1}/day is below 250");
+}

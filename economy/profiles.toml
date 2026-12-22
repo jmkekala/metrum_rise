@@ -62,6 +62,19 @@ shipment_batch_kg = 100.0
 runtime_id = 10
 import_unit_price_currency = 0.4
 
+[[resources]]
+id = "components"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 11
+import_unit_price_currency = 24.0
+
+[[resources]]
+id = "electronics"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 12
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -487,6 +500,43 @@ units_per_day = 4.0
 [[profiles.outputs]]
 resource = "steel"
 units_per_day = 1000.0
+
+[[profiles]]
+id = "electronics_plant_basic"
+# A clean assembly plant: light against the steel mill's 160 kWh.
+electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Electronics Plant"
+kind = "processor"
+description = "Electronics plant assembling imported components with metals into electronics for export."
+education = "none"
+worker_capacity = 20
+base_rate_units_per_day = 80.0
+wage_min_currency_per_day = 160.0
+wage_max_currency_per_day = 200.0
+unit_price_currency = 80.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "components"
+units_per_day = 60.0
+
+[[profiles.inputs]]
+resource = "metals"
+units_per_day = 20.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "electronics"
+units_per_day = 80.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25
