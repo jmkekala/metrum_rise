@@ -83,7 +83,7 @@ pub(super) fn stores(core: &SimCore) -> (Vec<Value>, Value) {
         .collect();
     let summary = json!({"stores": rows.len(), "households": households.len(),
         "claim_work": book.claim_work(), "claim_calls": book.claim_calls(),
-        "claim_passes": book.claim_passes_for_tool(),
+        "claim_passes": book.claim_passes_for_tool(), "contest_work": book.contest_work(),
         "day": core.time.day_index, "minute": core.time.minute_of_day});
     (rows, summary)
 }

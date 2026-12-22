@@ -12,7 +12,8 @@ pub(super) struct Revalidation {
     funds_seen: Vec<u64>,
     owner_seen: Vec<u64>,
     receipt_seen: Vec<u64>,
-    funds: Vec<(usize, Funds)>,
+    // An account's free and census-held funds (`ECON-36`) before its first change.
+    funds: Vec<(usize, Funds, Funds)>,
     owners: Vec<(usize, usize)>,
     receipts: Vec<(usize, Receipt)>,
     pass: Pass,
@@ -28,7 +29,8 @@ struct Pass {
     funds_seen: Vec<u64>,
     owner_seen: Vec<u64>,
     receipt_seen: Vec<u64>,
-    funds: Vec<(usize, Funds)>,
+    // An account's free and census-held funds (`ECON-36`) before its first change.
+    funds: Vec<(usize, Funds, Funds)>,
     owners: Vec<(usize, usize)>,
     receipts: Vec<(usize, Receipt)>,
 }
@@ -98,7 +100,7 @@ impl ConsumerBudgets {
 
     /// Visits original account values so routing restores only changed bucket entries.
     pub(super) fn visit_revalidation_funds(&self, mut visit: impl FnMut(usize, Funds)) {
-        for &(slot, funds) in &self.revalidation.funds {
+        for &(slot, funds, _) in &self.revalidation.funds {
             visit(slot, funds);
         }
     }
@@ -110,8 +112,9 @@ impl ConsumerBudgets {
         let Some((len, free)) = journal.checkpoint.take() else {
             return;
         };
-        for (slot, funds) in journal.funds.drain(..) {
+        for (slot, funds, held) in journal.funds.drain(..) {
             self.funds[slot] = funds;
+            self.held[slot] = held;
         }
         for (owner, first) in journal.owners.drain(..) {
             self.owners[owner] = first;
@@ -123,19 +126,22 @@ impl ConsumerBudgets {
         self.free_receipt = free;
     }
 
-    /// Retains the account's original quantity and spending before its first outer change.
+    /// Retains the account's original quantity and spending, free and census-held (`ECON-36`),
+    /// before its first outer change.
     pub(super) fn journal_funds(&mut self, slot: usize) {
         let journal = &mut self.revalidation;
         let pass = &mut journal.pass;
         if pass.checkpoint.is_some() && pass.funds_seen[slot] != pass.generation {
             pass.funds_seen[slot] = pass.generation;
-            pass.funds.push((slot, self.funds[slot]));
+            pass.funds.push((slot, self.funds[slot], self.held[slot]));
         }
         if !journal.is_active() || journal.funds_seen[slot] == journal.generation {
             return;
         }
         journal.funds_seen[slot] = journal.generation;
-        journal.funds.push((slot, self.funds[slot]));
+        journal
+            .funds
+            .push((slot, self.funds[slot], self.held[slot]));
     }
 
     /// Retains the original owner-chain head before committing any replacement receipts.
@@ -199,7 +205,7 @@ impl ConsumerBudgets {
 
     /// Visits each pass-touched account with its pre-pass quantity and spending.
     pub(super) fn visit_pass_funds(&self, mut visit: impl FnMut(usize, Funds)) {
-        for &(slot, funds) in &self.revalidation.pass.funds {
+        for &(slot, funds, _) in &self.revalidation.pass.funds {
             visit(slot, funds);
         }
     }
@@ -212,8 +218,9 @@ impl ConsumerBudgets {
         let Some((len, free, owners)) = pass.checkpoint.take() else {
             return;
         };
-        for (slot, funds) in pass.funds.drain(..) {
+        for (slot, funds, held) in pass.funds.drain(..) {
             self.funds[slot] = funds;
+            self.held[slot] = held;
         }
         for (owner, first) in pass.owners.drain(..) {
             self.owners[owner] = first;
@@ -264,6 +271,10 @@ mod tests {
                 };
                 3
             ],
+            // The census's held funds (`ECON-36`): every accept below stands for a census
+            // accept, which tags its claims, so a release gives each receipt back in full.
+            tags: vec![0; 3],
+            held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
             free_receipt: usize::MAX,
             ..Default::default()
@@ -272,6 +283,7 @@ mod tests {
         book.prepare_owners(3, 3);
         for owner in 0..3 {
             assert_eq!(book.claim(owner, 1, 10.0, 10.0), 10.0);
+            book.tag_staged(0);
             book.accept_for(owner);
         }
         book.committed.shrink_to_fit();
@@ -303,6 +315,7 @@ mod tests {
             book.release_owner(2);
             assert_eq!(book.claim(2, 1, 20.0, 11.0), 20.0);
             assert_eq!(book.check_accept_capacity(2), Ok(()));
+            book.tag_staged(0);
             book.accept_for(2);
             book.release_owner(0);
             for family in 0..3 {
@@ -331,6 +344,7 @@ mod tests {
         for _ in 0..64 {
             quote(&mut book);
             assert_eq!(book.check_accept_capacity(0), Ok(()));
+            book.tag_staged(0);
             book.accept_for(0);
             book.reject_revalidation();
             assert_eq!(state(&book), original);
@@ -343,6 +357,7 @@ mod tests {
             );
         }
         quote(&mut book);
+        book.tag_staged(0);
         book.accept_for(0);
         book.accept_revalidation();
         assert_eq!(book.reserved_units(0, 1), 15.0);
@@ -366,6 +381,10 @@ mod tests {
                 };
                 3
             ],
+            // The census's held funds (`ECON-36`): every accept below stands for a census
+            // accept, which tags its claims, so a release gives each receipt back in full.
+            tags: vec![0; 3],
+            held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
             free_receipt: usize::MAX,
             ..Default::default()
@@ -380,6 +399,7 @@ mod tests {
             for &(family, units, price) in claims {
                 assert_eq!(book.claim(family, 1, units, price), units);
             }
+            book.tag_staged(0);
             book.accept_for(owner);
         }
         book.prepare_revalidation();
@@ -404,16 +424,20 @@ mod tests {
             book.release_owner(0);
             assert_eq!(book.claim(0, 1, 30.0, 12.0), 30.0);
             assert_eq!(book.claim(1, 1, 20.0, 8.0), 20.0);
+            book.tag_staged(0);
             book.accept_for(0);
             book.release_owner(1);
             assert_eq!(book.claim(0, 1, 50.0, 11.0), 50.0);
             assert_eq!(book.claim(2, 1, 10.0, 7.0), 10.0);
+            book.tag_staged(0);
             book.accept_for(1);
             assert_eq!(book.claim(1, 1, 5.0, 3.0), 5.0);
+            book.tag_staged(0);
             book.accept_for(3);
             book.release_owner(2);
             assert_eq!(book.claim(2, 1, 70.0, 10.0), 70.0);
             if round % 2 == 0 {
+                book.tag_staged(0);
                 book.accept_for(2);
             }
             assert_chains(&book);
@@ -443,6 +467,7 @@ mod tests {
             book.release_owner(0);
             let units = if round % 2 == 0 { 20.0 } else { 30.0 };
             assert_eq!(book.claim(0, 1, units, 11.0), units);
+            book.tag_staged(0);
             book.accept_for(0);
             book.accept_revalidation();
             book.reject_revalidation();

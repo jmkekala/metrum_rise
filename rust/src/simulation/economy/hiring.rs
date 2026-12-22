@@ -26,6 +26,7 @@ use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 const MARKET_CHUNK: usize = 256;
 
 mod claim_rounds;
+pub(crate) use claim_rounds::contest_rings;
 mod closure;
 mod household_claims;
 mod import_memo;

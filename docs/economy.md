@@ -858,6 +858,27 @@ members of given classes in the ring order of `scan_nearest_in_rings`, pruned by
 alone, not by availability, and stops at the components' last class member. Costs: O(1) per
 accepted claim, O(H x K) for the masks at publication, 17 bytes an account.
 
+**Contest rounds (`ECON-36` round B).** A store the planner proposes is proven in the census's
+own rounds when today's proof refuses it ([demand](demand.md#contest-rounds-econ-36)). The
+customer book gives such a proof, in contest round `a`, first the free budget of rings 0 to the
+census's cap of pass `a`, then the **contested claim**: the households the class visit finds in
+those rings with a class above `a` (`ConsumerMarket::claim_contested`, the free claim's reach test,
+visit stamp and ring order, both modes), each giving at most what its held funds afford at the
+store's price, when the census first claimed the account in a later pass than `a`. Those units
+move from the account's held funds to its free funds and are claimed there; the journals of a
+quote, a revalidation and the planning pass keep the held funds beside the free ones, so a
+rejection and the end of every pass restore the book bit for bit (the test builds' live-book
+fingerprints after each pass include `tags` and `held`). The class masks are not touched in a
+pass: a stale bit costs one visit. A release of an incumbent's receipts (a replacement's proof)
+gives each account back at most its held funds and takes that out of them, so budget a contest
+has moved to a new store is not brought back twice; a census receipt is always held in full, so
+nothing changes without a contest. A new store proven in round `a` is Open in pass `a` of the
+next census and claims, after every older store's turn, what is unclaimed in those rings: the
+budget the proof contested is exactly what the census then gives it. Cost: a contested visit is
+O(1) plus an ordinary claim's reach test; a round walks only the rings inside its cap, and the
+caps double. The book counts contested households visited and contest proofs quoted
+(`contest_work`, monotonic like `claim_work`; `metrum-game query SAVE stores`).
+
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it
 (`funded_job_capacity`, saved). A worker is paid at its own daily phase while its workplace has

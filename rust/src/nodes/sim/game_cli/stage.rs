@@ -44,6 +44,8 @@ enum Op {
     GrowFull,
     Bulldoze(usize),
     FillParking,
+    MoveIn,
+    Border([f32; 2]),
     Run(run::RunTo),
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
@@ -120,11 +122,12 @@ fn parse(op: &Value) -> Outcome<Op> {
             None if name == "free_lots" => Ok(Op::FreeLots),
             None if name == "grow_full" => Ok(Op::GrowFull),
             None if name == "fill_parking" => Ok(Op::FillParking),
+            None if name == "move_in" => Ok(Op::MoveIn),
             Some(("bulldoze", which)) => which
                 .parse()
                 .map(Op::Bulldoze)
                 .map_err(|_| format!("bulldoze:I expects a building index, not '{which}'").into()),
-            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, bulldoze:I, fill_parking, or an object)").into()),
+            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, bulldoze:I, fill_parking, move_in, or an object)").into()),
         };
     }
     let kind = op.get("op").and_then(Value::as_str).ok_or("an object op names its `op`")?;
@@ -167,10 +170,18 @@ fn parse(op: &Value) -> Outcome<Op> {
             };
             Ok(Op::Drive { seconds: number(op, "seconds")?.unwrap_or(60.0) as f32, trace })
         }
+        "border" => {
+            known(op, &["at"])?;
+            let at = op.get("at").and_then(Value::as_array).filter(|at| at.len() == 2);
+            let point = at
+                .and_then(|at| Some([at[0].as_f64()? as f32, at[1].as_f64()? as f32]))
+                .ok_or("border expects \"at\": [X, Z], a road end at the world's edge")?;
+            Ok(Op::Border(point))
+        }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
-        "free_lots" | "fill_parking" | "grow_full" => {
+        "free_lots" | "fill_parking" | "grow_full" | "move_in" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
@@ -263,6 +274,21 @@ impl Stage<'_> {
                     }
                     self.core.build_snapshot();
                     self.report.push(json!({"op": "bulldoze", "building": idx}));
+                }
+                Op::Border([x, z]) => {
+                    // The game's border connection of the road end at the point (`ECON-36`'s
+                    // two-district scene: stores import their goods across it).
+                    let pos = godot::prelude::Vector3::new(x, 0.0, z);
+                    let node = self.core.check_border_candidate_internal(pos);
+                    if node >= 0 {
+                        self.core.set_border_connection_internal(node as i32);
+                    }
+                    self.report.push(json!({"op": "border", "node": node}));
+                }
+                Op::MoveIn => {
+                    let families = crate::nodes::sim::core::street_scene::move_in(self.core);
+                    self.report.push(json!({"op": "move_in", "families": families,
+                        "households": self.core.households.households.len()}));
                 }
                 Op::FillParking => {
                     self.core.publish_pending_building_site_changes();

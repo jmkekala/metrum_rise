@@ -103,6 +103,10 @@ pub struct DemandSystem {
     /// the process.
     #[cfg(test)]
     pub(crate) reproof_drops: u64,
+    /// The spawns the commercial slot's contest rounds selected, with their rounds
+    /// (`ECON-36`), in selection order.
+    #[cfg(test)]
+    pub(crate) contest_openings: Vec<(super::actions::DemandSpawnAction, u8)>,
 }
 
 /// Checks after every test-build planning pass that the live books return bit for bit.
@@ -170,6 +174,8 @@ impl DemandSystem {
             level_change_stats: Default::default(),
             #[cfg(test)]
             reproof_drops: 0,
+            #[cfg(test)]
+            contest_openings: Vec::new(),
         }
     }
 
