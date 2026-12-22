@@ -457,7 +457,8 @@ asset legality.
 A pack may have stores of more than one size for one good: the grocery and the kiosk both sell
 household supplies. The store sizes are the `store` profiles with a legal level-one asset in the
 pass, grouped by the good they sell; a good with one size (every pack without a kiosk) changes
-nothing. With several sizes, one comparison runs before a store's proof:
+nothing here (its fill counts only in the [contest rounds](#contest-rounds-econ-36), `ECON-49`).
+With several sizes, one comparison runs before a store's proof:
 
 - A size is **filled** when the unmet demand for its good is at least `STORE_FILL_SHARE` (0.5) of
   its daily volume: 100 kg for the grocery, 12.5 kg for the kiosk. The unmet demand for this test
@@ -562,22 +563,43 @@ such lot keeps its far store and still shops.
   lot's store assets holds a class above `a` for its good (the class masks, O(log components));
   else the lot's store assets in the selection order, the goods with unmet demand ranked by the snapshot's
   whole consumer demand in currency (supplies before pharmacy before barber), the largest size of each
-  good only. A quote of zero units is refused before the operating proof; with several sizes the
-  quote must fill `STORE_FILL_SHARE` of the size's volume (so kiosks never open on contested
-  demand); then today's proof, the crew retry included, with the gate rule, and today's commit. An
-  office (`ECON-41`) is never a contest store: it holds no household budget. A lot that opens, or
-  is refused for workforce, leaves the rounds. The slot's selection is phase 1's, then phase 2's
-  by (round, candidate order). Cheat mode skips phase 2 as it skips the proofs.
+  good only. The quote must fill `STORE_FILL_SHARE` (0.5) of the store's full-crew daily volume,
+  read from its output port, whatever its kind and however many sizes its good has (`ECON-49`,
+  below); a lower quote is refused before the operating proof; then today's proof, the crew retry
+  included, with the gate rule, and today's commit. An office (`ECON-41`) is never a contest store:
+  it holds no household budget. A lot that opens, or is refused for workforce, leaves the rounds.
+  The slot's selection is phase 1's, then phase 2's by (round, candidate order). Cheat mode skips
+  phase 2 as it skips the proofs.
 - **Planned, queued and constructing stores** are proven again the same way: the hour's planned
   store spawns in each later slot's replay, and every pass's queued and constructing stores in
-  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: its size
-  was chosen when it was selected). No queue state is saved: the queue order is the commit order,
+  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: the store
+  was judged when it was selected). No queue state is saved: the queue order is the commit order,
   so a project meets the book it was proven on, after a reload as before it.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.
 
-Cost per commercial slot: O(passes × kept lots × store assets) mask checks; a round that scans
+**Why every contest store fills half its volume (`ECON-49`).** A service store has no freight and
+earns its wages from few customers, and a good with one store size had no fill bar here: a lot
+opened a pharmacy on any contested quote that paid one worker and one wage more, about 12 of its
+120 units a day, the health need of some 75 residents. Every 512 m chunk with a free shop lot would
+so get its own one-worker pharmacy and barber. With the bar a contest pharmacy needs 60 units a day
+(375 residents in the round's rings) and a barber 40 (400 residents); a smaller far district opens
+its grocery (100 kg, 100 residents) and is served by the farther pharmacy and barber, which costs
+it nothing: a service sale makes no trip. The scenes (`contest_cases.rs`): a far district of 80
+homes opens its grocery alone; one of 564 residents (47 row houses) opens two groceries, one
+pharmacy on 66 units with a crew of 4 and one barber on 41 with a crew of 3, all four standing as
+such seven days later. Without the bar the same district opened two groceries, no pharmacy and two
+barbers, one of them without a funded job after two days.
+
+The prepared populated cities are not changed: they have no free commercial lot. Their generator
+places a store on every lot without a proof (272 pharmacies at 10,000 residents), and the census's
+first claim pass gives each chunk's households to its first store in building order, so one
+pharmacy is funded in each chunk that holds one: 40 at 10,000 and 120 at 30,000, for a need of 13
+and 40 full ones. That count is an effect of the fixture and stays.
+
+Cost per commercial slot: O(passes × kept lots × store assets) mask checks, the fill bar one
+comparison a proof; a round that scans
 walks only the rings inside its cap (the caps double, so a lot's rounds together walk at most
 about three times the uncapped walk today's proof makes) and visits contested households only
 until the output is covered, each O(1) plus a claim's reach test; no allocation in the visits.

@@ -67,15 +67,16 @@ pub(super) fn constructing(building: &Building, census_complete: bool) -> bool {
     building.is_under_construction() || !census_complete
 }
 
-/// A store proof in a contest round (`ECON-36`): the round, and the household and business
-/// units its quote must reach at full crew, below which it is refused without the rest of the
-/// proof (the fill share of the size's volume when its good has stores of several sizes).
+/// A store proof in a contest round (`ECON-36`): the round, and the share of the store's
+/// full-crew daily volume its household and business units must reach, below which it is
+/// refused without the rest of the proof (`ECON-49`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ContestRound {
     /// The census claim round the proof stands in.
     pub(super) round: u8,
-    /// Units the quote must reach at full crew; any quote of zero units is refused.
-    pub(super) fill_units: f32,
+    /// `STORE_FILL_SHARE` where the proof opens a store, 0 where it proves one again (planned,
+    /// queued or constructing); any quote of zero units is refused.
+    pub(super) fill_share: f32,
 }
 
 /// One proposed operation stages inputs until every independent admission check passes.
@@ -1288,7 +1289,7 @@ impl<'a> SiteSupply<'a> {
                 for round in 0..self.contest_passes() {
                     self.contest = Some(ContestRound {
                         round,
-                        fill_units: 0.0,
+                        fill_share: 0.0,
                     });
                     let carrier = self.begin_entrance(
                         self.allocator.entrances.get(index).cloned(),
@@ -1347,7 +1348,7 @@ impl<'a> SiteSupply<'a> {
                 for round in 0..self.contest_passes() {
                     self.contest = Some(ContestRound {
                         round,
-                        fill_units: 0.0,
+                        fill_share: 0.0,
                     });
                     claimed = self.prove_queued(
                         project,
@@ -1625,7 +1626,7 @@ impl ProjectSupply for SiteSupply<'_> {
                 };
                 let local = household + business.units;
                 if let Some(contest) = contest {
-                    short |= local <= 0.0 || local < f64::from(contest.fill_units * area);
+                    short |= local <= 0.0 || local < f64::from(contest.fill_share) * f64::from(output);
                 }
                 let exported = if exportable {
                     (f64::from(output) - local).max(0.0)
