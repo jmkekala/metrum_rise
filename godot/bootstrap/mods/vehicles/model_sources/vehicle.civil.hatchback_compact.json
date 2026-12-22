@@ -1,0 +1,667 @@
+{
+  "sidecar": {
+    "attributes": {
+      "b": "paint",
+      "g": "surface",
+      "r": "part",
+      "set": "COLOR_0",
+      "version": 1
+    },
+    "axles": [
+      {
+        "steer": true,
+        "track_m": 1.54,
+        "twin": false,
+        "z": 1.27
+      },
+      {
+        "steer": false,
+        "track_m": 1.54,
+        "twin": false,
+        "z": -1.35
+      }
+    ],
+    "body": {
+      "class": "car",
+      "front_overhang_m": 0.88,
+      "ground_clearance_m": 0.185,
+      "height_m": 1.455,
+      "length_m": 4.3,
+      "rear_overhang_m": 0.8,
+      "wheelbase_m": 2.62,
+      "width_m": 1.79,
+      "width_mirrors_m": 2.01
+    },
+    "bounds": {
+      "max": [
+        1.005,
+        1.455,
+        2.15
+      ],
+      "min": [
+        -1.005,
+        0.0,
+        -2.15
+      ]
+    },
+    "cargo": null,
+    "coupling": null,
+    "default_variant": "plain",
+    "doors": [
+      {
+        "centre": [
+          0.895,
+          0.0,
+          0.29
+        ],
+        "row": "front",
+        "side": "left",
+        "width_m": 1.12
+      },
+      {
+        "centre": [
+          -0.895,
+          0.0,
+          0.29
+        ],
+        "row": "front",
+        "side": "right",
+        "width_m": 1.12
+      },
+      {
+        "centre": [
+          0.895,
+          0.0,
+          -0.7275
+        ],
+        "row": "rear",
+        "side": "left",
+        "width_m": 0.915
+      },
+      {
+        "centre": [
+          -0.895,
+          0.0,
+          -0.7275
+        ],
+        "row": "rear",
+        "side": "right",
+        "width_m": 0.915
+      },
+      {
+        "centre": [
+          0.0,
+          0.0,
+          -2.15
+        ],
+        "row": "cargo",
+        "side": "rear",
+        "width_m": 1.31
+      }
+    ],
+    "glass": [
+      {
+        "area_m2": 1.24,
+        "group": "glass_windscreen",
+        "id": 32
+      },
+      {
+        "area_m2": 0.518,
+        "group": "glass_front_side",
+        "id": 33
+      },
+      {
+        "area_m2": 0.78,
+        "group": "glass_rear_side",
+        "id": 34
+      },
+      {
+        "area_m2": 0.435,
+        "group": "glass_rear",
+        "id": 35
+      }
+    ],
+    "interior": null,
+    "kind": "vehicle",
+    "lamps": [
+      {
+        "centre": [
+          0.8526,
+          0.8869,
+          -1.8083
+        ],
+        "colour": "red",
+        "facing": [
+          0.9497,
+          0.1906,
+          -0.2483
+        ],
+        "group": "tail",
+        "height_m": 0.1811,
+        "lamp": 1,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.266
+      },
+      {
+        "centre": [
+          -0.8526,
+          0.8869,
+          -1.8083
+        ],
+        "colour": "red",
+        "facing": [
+          -0.9497,
+          0.1906,
+          -0.2483
+        ],
+        "group": "tail",
+        "height_m": 0.1811,
+        "lamp": 1,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.266
+      },
+      {
+        "centre": [
+          0.0,
+          1.3503,
+          -1.7557
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.1229,
+          -0.9924
+        ],
+        "group": "brake",
+        "height_m": 0.0264,
+        "lamp": 2,
+        "position": "rear",
+        "side": "centre",
+        "width_m": 0.3
+      },
+      {
+        "centre": [
+          0.7274,
+          0.9194,
+          -1.9449
+        ],
+        "colour": "red",
+        "facing": [
+          0.3839,
+          0.3246,
+          -0.8645
+        ],
+        "group": "tail_brake",
+        "height_m": 0.1129,
+        "lamp": 3,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.1888
+      },
+      {
+        "centre": [
+          -0.7274,
+          0.9194,
+          -1.9449
+        ],
+        "colour": "red",
+        "facing": [
+          -0.3839,
+          0.3246,
+          -0.8645
+        ],
+        "group": "tail_brake",
+        "height_m": 0.1129,
+        "lamp": 3,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.1888
+      },
+      {
+        "centre": [
+          0.6431,
+          0.6776,
+          1.994
+        ],
+        "colour": "amber",
+        "facing": [
+          0.2644,
+          0.5675,
+          0.7798
+        ],
+        "group": "indicator_left",
+        "height_m": 0.1076,
+        "lamp": 4,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.4024
+      },
+      {
+        "centre": [
+          0.7349,
+          0.8329,
+          -1.9738
+        ],
+        "colour": "amber",
+        "facing": [
+          0.3983,
+          0.3232,
+          -0.8584
+        ],
+        "group": "indicator_left",
+        "height_m": 0.0771,
+        "lamp": 4,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.1957
+      },
+      {
+        "centre": [
+          1.005,
+          1.0282,
+          0.669
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "indicator_left",
+        "height_m": 0.0546,
+        "lamp": 4,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.0286
+      },
+      {
+        "centre": [
+          -0.6431,
+          0.6776,
+          1.994
+        ],
+        "colour": "amber",
+        "facing": [
+          -0.2644,
+          0.5675,
+          0.7798
+        ],
+        "group": "indicator_right",
+        "height_m": 0.1076,
+        "lamp": 5,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.4024
+      },
+      {
+        "centre": [
+          -0.7349,
+          0.8329,
+          -1.9738
+        ],
+        "colour": "amber",
+        "facing": [
+          -0.3983,
+          0.3232,
+          -0.8584
+        ],
+        "group": "indicator_right",
+        "height_m": 0.0771,
+        "lamp": 5,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.1957
+      },
+      {
+        "centre": [
+          -1.005,
+          1.0282,
+          0.669
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "indicator_right",
+        "height_m": 0.0546,
+        "lamp": 5,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.0286
+      },
+      {
+        "centre": [
+          0.5736,
+          0.8298,
+          -2.0259
+        ],
+        "colour": "white",
+        "facing": [
+          0.1851,
+          0.3551,
+          -0.9163
+        ],
+        "group": "reverse",
+        "height_m": 0.0775,
+        "lamp": 6,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.1555
+      },
+      {
+        "centre": [
+          -0.5736,
+          0.8298,
+          -2.0259
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1851,
+          0.3551,
+          -0.9163
+        ],
+        "group": "reverse",
+        "height_m": 0.0775,
+        "lamp": 6,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.1555
+      },
+      {
+        "centre": [
+          0.5561,
+          0.7352,
+          1.9863
+        ],
+        "colour": "white",
+        "facing": [
+          0.205,
+          0.5345,
+          0.8199
+        ],
+        "group": "low_beam",
+        "height_m": 0.1634,
+        "lamp": 7,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.264
+      },
+      {
+        "centre": [
+          -0.5561,
+          0.7352,
+          1.9863
+        ],
+        "colour": "white",
+        "facing": [
+          -0.205,
+          0.5345,
+          0.8199
+        ],
+        "group": "low_beam",
+        "height_m": 0.1634,
+        "lamp": 7,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.264
+      },
+      {
+        "centre": [
+          0.7349,
+          0.753,
+          1.9028
+        ],
+        "colour": "white",
+        "facing": [
+          0.4483,
+          0.6127,
+          0.6509
+        ],
+        "group": "high_beam",
+        "height_m": 0.1536,
+        "lamp": 8,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.163
+      },
+      {
+        "centre": [
+          -0.7349,
+          0.753,
+          1.9028
+        ],
+        "colour": "white",
+        "facing": [
+          -0.4483,
+          0.6127,
+          0.6509
+        ],
+        "group": "high_beam",
+        "height_m": 0.1536,
+        "lamp": 8,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.163
+      },
+      {
+        "centre": [
+          0.82,
+          0.752,
+          1.7499
+        ],
+        "colour": "white",
+        "facing": [
+          0.8747,
+          0.4646,
+          0.138
+        ],
+        "group": "daytime",
+        "height_m": 0.1624,
+        "lamp": 9,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.3098
+      },
+      {
+        "centre": [
+          -0.82,
+          0.752,
+          1.7499
+        ],
+        "colour": "white",
+        "facing": [
+          -0.8747,
+          0.4646,
+          0.138
+        ],
+        "group": "daytime",
+        "height_m": 0.1624,
+        "lamp": 9,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.3098
+      },
+      {
+        "centre": [
+          0.5727,
+          0.9179,
+          -1.992
+        ],
+        "colour": "red",
+        "facing": [
+          0.1776,
+          0.3556,
+          -0.9176
+        ],
+        "group": "fog_rear",
+        "height_m": 0.1143,
+        "lamp": 11,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.1517
+      },
+      {
+        "centre": [
+          -0.5727,
+          0.9179,
+          -1.992
+        ],
+        "colour": "red",
+        "facing": [
+          -0.1776,
+          0.3556,
+          -0.9176
+        ],
+        "group": "fog_rear",
+        "height_m": 0.1143,
+        "lamp": 11,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.1517
+      }
+    ],
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "hatchback_compact_lod0.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "3ea6216940f745f50f25c0b8ce6dcf3702186e2ccbcbb7222b6e36c128c9f631",
+        "triangles": 2856,
+        "wheel_parts": true
+      },
+      {
+        "file": "hatchback_compact_lod1.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "1ee92039db4e4476618a26c023357947beaa84d9e0c80a7e6cb2992e2730fe63",
+        "triangles": 898,
+        "wheel_parts": true
+      },
+      {
+        "file": "hatchback_compact_lod2.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "7e8e00c58b323ba556303e836634a5a7acb5c56c44c7743001a5dd7874edbbf5",
+        "triangles": 210,
+        "wheel_parts": false
+      },
+      {
+        "file": "hatchback_compact_lod3.glb",
+        "glass_ids": false,
+        "lamp_ids": false,
+        "sha256": "43cabc1961e4c6f1c4cdf783ec94c99dda070372917e3f7f24f514f74be353e6",
+        "triangles": 40,
+        "wheel_parts": false
+      }
+    ],
+    "name": "hatchback_compact",
+    "path": "vehicles/car/hatchback_compact",
+    "preview": {
+      "file": "preview.png",
+      "sha256": "12e3c32e6743283c926ad72882f0c034118d84e6e46c6924dd726ed096fe3377"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "99de82093c7a89e5fc45f7020fde5641798b2d78",
+      "dirty": false
+    },
+    "textures": {
+      "emission": {
+        "file": "hatchback_compact_emission.png",
+        "sha256": "573acb1b16f0a8320a7253f04b0f87dddf958680ae8f79063ee3e06b5b39769f"
+      },
+      "normal": {
+        "file": "hatchback_compact_normal.png",
+        "sha256": "f95965cfe411ae5ca7e529f0569fd154b1ffd26abf3202344cde0b2d1115ecec"
+      },
+      "orm": {
+        "file": "hatchback_compact_orm.png",
+        "sha256": "b963b5077d210a16b7a017335d95882b66b62bd79752315476be909ed249e2a9"
+      }
+    },
+    "variants": [
+      {
+        "albedo": {
+          "file": "hatchback_compact_albedo_plain.png",
+          "sha256": "c48c45f694548dd68e5d3d880432cd4daadc328d2331b8fe3f8136d7931129c8"
+        },
+        "name": "plain",
+        "paint": true
+      }
+    ],
+    "version": 3,
+    "wheels": [
+      {
+        "axle": 0,
+        "centre": [
+          0.77,
+          0.32,
+          1.27
+        ],
+        "id": "front_left",
+        "part": 1,
+        "radius_m": 0.32,
+        "side": "left",
+        "steer": true,
+        "width_m": 0.207
+      },
+      {
+        "axle": 0,
+        "centre": [
+          -0.77,
+          0.32,
+          1.27
+        ],
+        "id": "front_right",
+        "part": 2,
+        "radius_m": 0.32,
+        "side": "right",
+        "steer": true,
+        "width_m": 0.207
+      },
+      {
+        "axle": 1,
+        "centre": [
+          0.77,
+          0.32,
+          -1.35
+        ],
+        "id": "rear_left",
+        "part": 3,
+        "radius_m": 0.32,
+        "side": "left",
+        "steer": false,
+        "width_m": 0.207
+      },
+      {
+        "axle": 1,
+        "centre": [
+          -0.77,
+          0.32,
+          -1.35
+        ],
+        "id": "rear_right",
+        "part": 4,
+        "radius_m": 0.32,
+        "side": "right",
+        "steer": false,
+        "width_m": 0.207
+      }
+    ]
+  },
+  "role": {
+    "asset_id": "vehicle.civil.hatchback_compact",
+    "display_name": "Compact Hatchback",
+    "pack_id": "vehicles",
+    "seats": 5,
+    "vehicle_class": "civil",
+    "vehicle_family": "hatchback"
+  },
+  "source_commit": "088e6822f12e72e1c4fed5e5016f051658d1be74"
+}

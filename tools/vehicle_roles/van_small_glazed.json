@@ -1,0 +1,9 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.civil.van_small_glazed",
+  "display_name": "Small Glazed Van",
+  "vehicle_class": "civil",
+  "vehicle_family": "van",
+  "seats": 5,
+  "spawn_weight": 0.3
+}
