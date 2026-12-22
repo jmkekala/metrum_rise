@@ -361,7 +361,7 @@ impl OutputAbsorptionContext {
             .unwrap_or(0.0)
     }
 
-    fn consumer_demand(&self, resource_runtime_id: ResourceRuntimeId) -> f32 {
+    pub(super) fn consumer_demand(&self, resource_runtime_id: ResourceRuntimeId) -> f32 {
         self.demand_units_by_resource
             .get(resource_runtime_id as usize)
             .copied()
@@ -433,6 +433,24 @@ impl StoreSizes {
                 .iter()
                 .filter(|size| size.resource == this.resource && size.units > this.units)
                 .count() as u32
+        })
+    }
+
+    /// The units a contest proof's quote of a `profile` store must reach at full crew
+    /// (`ECON-32`, `ECON-36`): [`STORE_FILL_SHARE`] of its daily volume when its good has
+    /// stores of several sizes, else 0 (any quote above zero). O(sizes).
+    pub(super) fn contest_fill_units(&self, profile: u16) -> f32 {
+        self.size(profile).map_or(0.0, |this| {
+            let sizes = self
+                .sizes
+                .iter()
+                .filter(|size| size.resource == this.resource)
+                .count();
+            if sizes > 1 {
+                STORE_FILL_SHARE * this.units
+            } else {
+                0.0
+            }
         })
     }
 

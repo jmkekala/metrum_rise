@@ -21,7 +21,7 @@ use super::stage::{Clock, Stage};
 use super::{Args, Outcome};
 use crate::simulation::buildings::allocator::Site;
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::core::street_scene::{add_street, blank_world, kind_frame, place_station, plane, station_width};
+use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, kind_frame, place_station, plane, station_width};
 use crate::simulation::terrain::graded::eased_steepest_grade;
 use godot::prelude::Vector2;
 use serde::Deserialize;
@@ -63,6 +63,9 @@ pub(super) struct World {
     pub(super) across: f32,
     #[serde(default)]
     pub(super) wave: Option<[f32; 2]>,
+    // The world's side, metres (512 when left out).
+    #[serde(default)]
+    pub(super) size: Option<f32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -170,7 +173,12 @@ fn build_with(spec: &SceneSpec, base: &Path, entries: &[Entry], place: PlaceAt) 
     {
         return Err(format!("world.wave [{range}, {wavelength}]: a range of 0 or more and a positive wavelength").into());
     }
-    let mut core = blank_world(|c| {
+    if let Some(size) = world.size
+        && !(size.is_finite() && (512.0..=20_480.0).contains(&size))
+    {
+        return Err(format!("world.size {size}: 512 to 20480 metres").into());
+    }
+    let mut core = blank_world_of(world.size.unwrap_or(512.0), |c| {
         plane(c, Vector2::new(world.climb, world.across));
         if let Some([range, wavelength]) = world.wave {
             c.wave_terrain_internal(range, wavelength);

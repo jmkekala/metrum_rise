@@ -2269,3 +2269,105 @@ fn census_tags_follow_refused_topped_up_and_whole_claims() {
         assert_eq!(found, expected, "tag {tag}");
     }
 }
+
+// One grocery by the first half of the homes; the second half stands four chunks away, so the
+// census claims it for that grocery in its last round (`ECON-36`).
+fn far_homes_one_grocery() -> MarketFixture {
+    let mut market = MarketFixture::new(&[0]);
+    for home in &mut market.allocator.buildings[HOMES / 2..HOMES] {
+        home.center_x += 2_048.0;
+    }
+    market.allocator.rebuild_zone_index();
+    market
+        .allocator
+        .rebuild_entrance_cache(&market.graph, &market.network.lane_system);
+    market.allocator.bump_entrance_ref_revision();
+    market
+}
+
+// `ECON-36` round B: from a door among the far homes, contest round 0 finds no free budget and
+// takes the budget the census first claimed in a later round; a rejection restores the book; a
+// release of the old grocery after an accepted contest gives back only what the contest left
+// held, so no budget is claimed twice; the end of the pass restores the live book bit for bit.
+// The contested visits stay within the far homes.
+#[test]
+fn a_contested_claim_takes_late_claimed_budget_and_the_pass_restores_the_book() {
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    tuning.owa_export_price_multiplier = 0.0;
+    let mut market = far_homes_one_grocery();
+    market.refresh(&tuning);
+    let profile = market.catalog.profile_for_id("grocery_basic").unwrap();
+    let resource = profile.outputs[0].resource_runtime_id;
+    let price = profile.unit_price_currency;
+    let MarketFixture {
+        allocator,
+        network,
+        graph,
+        funding,
+        ..
+    } = &mut market;
+    let (allocator, network, graph) = (&*allocator, &*network, &*graph);
+    let book = &mut funding.customers;
+    let grocery = HOMES + 2;
+    let passes = book.claim_passes();
+    let far = HOMES / 2..HOMES;
+    let tags = census_tags(book, resource);
+    let far_tags: Vec<u8> = tags
+        .iter()
+        .filter(|(household, _)| far.contains(household))
+        .map(|&(_, tag)| tag)
+        .collect();
+    assert!(!far_tags.is_empty() && far_tags.iter().all(|&tag| tag > 0), "{tags:?}");
+    let latest = *far_tags.iter().max().unwrap();
+    let door = allocator.entrances[HOMES - 1].clone();
+    assert!(book.holds_class_above(&door, resource, 0, graph));
+    assert!(!book.holds_class_above(&door, resource, latest, graph));
+    let mut far_receipts = 0.0;
+    book.visit_committed(|owner, household, claimed, units| {
+        if owner == grocery && claimed == resource && far.contains(&household) {
+            far_receipts += units;
+        }
+    });
+    let free = |book: &crate::simulation::economy::customers::ConsumerMarket| {
+        far.clone()
+            .flat_map(|household| book.unclaimed_for_tool(household))
+            .filter(|&(claimed, _)| claimed == resource)
+            .map(|(_, units)| units)
+            .sum::<f64>()
+    };
+    let free_before = free(book);
+    let project = allocator.buildings.len();
+    book.prepare_project_owners(project + 1, 4);
+    let live = book.live_fingerprint_for_test();
+
+    book.begin_pass();
+    let rings = crate::simulation::economy::hiring::contest_rings(0, usize::from(passes));
+    let contest = |book: &mut crate::simulation::economy::customers::ConsumerMarket| {
+        let free = book.claim_reachable_in_rings(
+            &door, resource, 1e6, price, rings, allocator, network, graph,
+        );
+        let work = book.contest_work()[0];
+        let contested = book.claim_contested(
+            &door, resource, 1e6, price, 0, rings, allocator, network, graph,
+        );
+        (free, contested, book.contest_work()[0] - work)
+    };
+    let (unheld, contested, visits) = contest(book);
+    assert_eq!(unheld, 0.0);
+    assert!(contested > 0.0 && contested <= far_receipts + 1e-9, "{contested} {far_receipts}");
+    assert!(visits > 0 && visits as usize <= far.len(), "{visits} visits");
+    book.reject();
+    assert!((free(book) - free_before).abs() < 1e-9);
+    let (_, again, _) = contest(book);
+    assert_eq!(again.to_bits(), contested.to_bits(), "a rejection restores the book");
+    book.accept_for(project);
+    book.release_owner(grocery);
+    let given_back = free(book) - free_before;
+    assert!(
+        (given_back - (far_receipts - contested)).abs() < 1e-6,
+        "the release gives back {given_back}, held {far_receipts} less contested {contested}"
+    );
+    book.reject();
+    book.end_pass();
+    assert_eq!(book.live_fingerprint_for_test(), live);
+}

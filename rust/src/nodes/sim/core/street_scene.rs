@@ -107,8 +107,13 @@ pub(crate) fn scene_core() -> SimCore {
 
 /// A blank 512 m world shaped by `shape`, with money for roads.
 pub(crate) fn blank_world(shape: impl Fn(&mut SimCore)) -> SimCore {
+    blank_world_of(512.0, shape)
+}
+
+/// [`blank_world`] `size_m` metres square (a scene's `world.size`, `ECON-36`'s two districts).
+pub(crate) fn blank_world_of(size_m: f32, shape: impl Fn(&mut SimCore)) -> SimCore {
     let mut core = scene_core();
-    core.create_blank_world_internal(512.0, 512.0, 8.0, 0.0)
+    core.create_blank_world_internal(size_m, size_m, 8.0, 0.0)
         .expect("blank world");
     core.treasury.balance = 1.0e9;
     shape(&mut core);
@@ -488,6 +493,41 @@ pub(crate) fn place_on_free_parcel(
     key: u64,
 ) -> Result<usize, String> {
     place_on_free_land(core, asset, key, false).map(|(idx, _)| idx)
+}
+
+/// A family of two adults moves into every free household place of every home (`ECON-36`'s
+/// two-district scene): a street scene has no border, so no household arrives by the game's
+/// admission. Each family is admitted as an immigrant one is, its two members housed at the
+/// door at once. The families moved in. O(homes + families).
+pub(crate) fn move_in(core: &mut SimCore) -> usize {
+    use crate::simulation::economy::agents::HouseholdAgeComposition;
+    let mut families = 0;
+    for home in 0..core.allocator.buildings.len() {
+        let Some(door) = core.allocator.entrances.get(home).map(|entrance| entrance.door_pos)
+        else {
+            continue;
+        };
+        while core.allocator.buildings[home].occupancy < core.allocator.household_capacity(home) {
+            core.allocator.claim_vacancy(home);
+            let household = core.households.admit_immigrant_household(
+                core.demand.runtime_catalog(),
+                core.demand.runtime_tuning(),
+                home,
+                2,
+                HouseholdAgeComposition {
+                    adult_count: 2,
+                    ..Default::default()
+                },
+            );
+            for _ in 0..2 {
+                let agent = core.agents.spawn_housed_agent(home, door.x, door.y);
+                core.agents.assign_household_id(agent, household);
+            }
+            families += 1;
+        }
+    }
+    core.publish_parking_households();
+    families
 }
 
 /// Fills the zoned free land with buildings through growth's own execution (`PARCEL-42`,

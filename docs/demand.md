@@ -540,6 +540,46 @@ commercial, industrial and actions planning slot, and only when a good has more 
 size (`StoreSizes::count_stores`, O(B/p) plus the active queue); each store proof adds O(sizes).
 There is no scan per need. The actions slot has no spawn assets and repeats no size choice.
 
+### Contest rounds (`ECON-36`)
+
+Today's proof offers a new store only budget no store holds. Since `ECON-22` the census's last
+claim pass has no cap, so a district far from every store had stores of its own only when the
+city's whole capacity fell below its whole demand. A store lot today's proof refuses is therefore
+proven again in the census's own rounds: in round `a` (ring caps 0, 1, 2, 4, ... as in `ECON-22`
+part R) the store's quote is the free budget of the round's rings, then the budget the census
+first handed out in a **later** round than `a` ([economy](economy.md), contest rounds). That is
+what a store on the lot would have taken before its present claimer in the next census, so the
+proof promises nothing the census will not give. "Served from far" is not a distance: from a lot,
+a household is served from far when a store there would reach it in an earlier round than its
+claimer did. A household with no such lot keeps its far store and still shops.
+
+- **Commercial slot.** Phase 1 is today's loop, unchanged. A lot it refuses for customers or
+  operating income (a size deferral included) is kept. Phase 2: for each round `a` below the
+  census's pass count, for each kept lot in candidate order (rounds outside, lots inside, so the
+  lot that funds from the smallest ring opens): skip when no component of the door of any of the
+  lot's store assets holds a class above `a` for its good (the class masks, O(log components));
+  else the lot's store assets in the selection order with goods ranked by the snapshot's whole
+  consumer demand in currency (supplies before pharmacy before barber), the largest size of each
+  good only. A quote of zero units is refused before the operating proof; with several sizes the
+  quote must fill `STORE_FILL_SHARE` of the size's volume (so kiosks never open on contested
+  demand); then today's proof, the crew retry included, and today's commit. A lot that opens, or
+  is refused for workforce, leaves the rounds. The slot's selection is phase 1's, then phase 2's
+  by (round, candidate order). Cheat mode skips phase 2 as it skips the proofs.
+- **Planned, queued and constructing stores** are proven again the same way: the hour's planned
+  store spawns in each later slot's replay, and every pass's queued and constructing stores in
+  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: its size
+  was chosen when it was selected). No queue state is saved: the queue order is the commit order,
+  so a project meets the book it was proven on, after a reload as before it.
+- **Not changed:** the order of today's proof (the first free store lot in attachment order takes
+  new unreserved demand), replacements, business buyers and every other kind; without commercial
+  land near a far district nothing is proposed there.
+
+Cost per commercial slot: O(passes × kept lots × store assets) mask checks; a round that scans
+walks only the rings inside its cap (the caps double, so a lot's rounds together walk at most
+about three times the uncapped walk today's proof makes) and visits contested households only
+until the output is covered, each O(1) plus a claim's reach test; no allocation in the visits.
+The 10,000 and 30,000 populated cities have no free commercial lot, so no lot reaches a round.
+
 ### Workforce calendar
 
 `WorkforceReservations` is rebuilt each pass, without per-project allocation. It offers
