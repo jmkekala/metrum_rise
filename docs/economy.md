@@ -1023,8 +1023,8 @@ Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This
 matches the labor pool admission assumes. Employed adults reconsider when their job lock expires
-(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, or to
-[carry their household](#agents-supply-labor):
+(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, to
+[carry their household](#agents-supply-labor) or to a workplace that serves households:
 
 ```text
 work_score = 0.35 × income_pressure + 0.35 × supply_pressure + 0.20 − 0.10 × commute_penalty
@@ -1068,15 +1068,35 @@ that job, it does not swap it with a single adult on a better one.
 The test is O(1) per searcher on top of the O(options) scan: no allocation and no route query.
 `HouseholdEssentials` is built once per search batch, O(profile ports²), allocation-free.
 
+**Jobs that serve households come first.** An opening at a workplace whose customers are the
+city's households ranks before any other, after the carrying rule: the order of choice is
+`(carries, serves households, work score)`. Those workplaces are the stores, the service stores
+that sell to households and the city utilities (`serves_households`); factories, farms, mines and
+offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at its door,
+so it would always pay what it takes to hire; the rank is that outcome without a moving wage.
+It decides who goes short when a city has more funded jobs than adults.
+
+- An adult without a job takes such an opening first, wherever it is; there is no distance limit.
+- An adult on another job moves to one at its next search after its lock ends, whatever its
+  savings or commute, unless it would trade a carrying wage for one that does not carry.
+- An adult on such a job leaves it only for another such job, by the score, or under the carrying
+  rule. After 2 unpaid days nothing holds it.
+- Moves go one way, so they do not cycle. Nothing is saved.
+
 **Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
-commute penalty, then higher wage, capacity, vacancy and lower building ID. Two exact lower bounds
-keep searches local:
+whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
+and lower building ID. The job board's members are indexed in two disjoint groups, those that
+serve households and the others; a search scans the first and then, only while it holds fewer than
+24 options, the second. Each scan is nearest first, so a search visits at most the members one
+scan of the whole board would reach plus the household-serving ones out to the 24th, and nothing
+extra where none is open. The groups are derived with the board's network side. Two exact lower
+bounds keep each scan local:
 
 - **Ring stop.** Scanning 512 m chunk rings outward stops once the next ring's bound (the home's
   door-to-network time plus straight-line travel at the top network speed) cannot beat the 24th
   option. Resident parking uses the conservative door-to-door straight-line bound, because its
   actual bay may use different network nodes than the door.
-- **Per-pair pruning.** Once 24 options are held, a workplace is routed only if one of its trip
+- **Per-pair pruning.** Once 24 options are held, a workplace of the same group is routed only if one of its trip
   candidates can finish within the 24th option's commute; candidates are routed in bound order.
 
 Ranked options and commute seconds therefore match an exhaustive search; `commute_bounds.rs`
