@@ -914,20 +914,24 @@ unclaimed in those rings: the budget the proof contested is what the census then
 **The gate rule.** The census finances a household claim at import prices of its own hour, while
 the proof may quote a cheaper local source at the proof's hour. A store the census refused there
 would lose the contested households to the top-up of the store that held them, so a contest proof
-must also pay its own plan at that gate: `OperatingCosts::for_plan`, the census's own cost function,
-with the proof's workers, activity, utilities, tax and carrier quote and with inputs at the dearest
-receiving hour, the import tariff times max(1, the freight profile's `outside_window_cost_multiplier`)
+must also pay its own plan at that gate **plus one worker's daily wage**:
+`OperatingCosts::for_plan`, the census's own cost function, with the proof's workers, activity,
+utilities, tax and carrier quote and with inputs at the dearest receiving hour, the import tariff
+times max(1, the freight profile's `outside_window_cost_multiplier`), and the profile's average
+daily wage, which the census pays every worker, the first one included
 (`SiteSupply::pays_census_gate`). It is one comparison a proof, O(recipe ports), with no state. A
-store proven on free budget is proven as before: nobody else claims its households. So a contest
-store keeps its claim at every hour while the census quotes it at least the proof's units and the
+store proven on free budget is proven as before: nobody else claims its households.
+
+The margin is for the units a census quotes the store later: wages, and so the households' budgets,
+move with the staffing the store changes itself. A store on the gate's edge would then be refused
+outside the receiving window (without the margin the starter town opened a second grocery on 26.0
+units against about 25.9, refused every second night). A contest store keeps its claim at every hour
+while the sales a census quotes it fall short of the proof's by less than one daily wage at the
 same carrier fee.
 
-Two limits are open (`ECON-36`). The rule has no margin: a store that opens on the gate's edge can
-be quoted fewer units later, when wages and so the households' budgets move with the staffing it
-changed itself, and a census outside the receiving window then refuses it (the starter town's second
-grocery, 26.0 units against about 25.9, is refused every second night). And a proof in round `a`
-holds only that round's budget, while the census gives the open store the later rounds' budget
-too, so a second store of the same good can be proven on that rest and then find no customers.
+One limit is open (`ECON-36`): a proof in round `a` holds only that round's budget, while the census
+gives the open store the later rounds' budget too, so a second store of the same good could be
+proven on that rest and then find no customers. No scene does this with the margin.
 
 Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
 the rings inside its cap, and the caps double. The book counts contested households visited and

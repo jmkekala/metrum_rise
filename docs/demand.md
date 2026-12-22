@@ -549,9 +549,9 @@ proven again in the census's own rounds: in round `a` (ring caps 0, 1, 2, 4, ...
 part R) the store's quote is the free budget of the round's rings, then the budget the census
 first handed out in a **later** round than `a` ([economy](economy.md), contest rounds). That is
 what a store on the lot would have taken before its present claimer in the next census. The store
-must also pay its plan at the census's own claim gate at the dearest receiving hour
-([economy](economy.md), the gate rule), so a census that quotes it at least the proof's units funds
-it by day and by night. "Served from far" is not a distance: from a lot, a household is served from
+must also pay its plan at the census's own claim gate at the dearest receiving hour plus one
+worker's daily wage ([economy](economy.md), the gate rule), so a census that quotes it a little less
+than the proof still funds it by day and by night. "Served from far" is not a distance: from a lot, a household is served from
 far when a store there would reach it in an earlier round than its claimer did. A household with no
 such lot keeps its far store and still shops.
 

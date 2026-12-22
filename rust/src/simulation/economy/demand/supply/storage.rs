@@ -111,8 +111,9 @@ impl SiteSupply<'_> {
     // at the cost function of the census's household-claim financing, at the dearest receiving
     // hour. That census prices inputs as imports at its own hour, while the proof may quote a
     // cheaper local source at the proof's hour; a store it refused would lose the contested
-    // households back to their old store's top-up. `prices` are the proof's own, its carrier
-    // quote included, but for the goods price. O(recipe ports).
+    // households back to their old store's top-up. The margin, one worker's daily wage, is what
+    // funds the store's first worker again after the quote has moved by that much. `prices` are
+    // the proof's own, its carrier quote included, but for the goods price. O(recipe ports).
     fn pays_census_gate(&self, profile: &EconomyProfileRuntime, prices: OperationPrices) -> bool {
         let gate = OperatingCosts::for_plan(
             profile,
@@ -129,7 +130,7 @@ impl SiteSupply<'_> {
             },
             |_, _| 0.0,
         );
-        self.customer_quote.revenue > gate.total()
+        self.customer_quote.revenue > gate.total() + f64::from(profile.average_daily_wage())
     }
 
     fn retry_project(
