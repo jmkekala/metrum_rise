@@ -1200,6 +1200,8 @@ impl JobFunding {
             }
             Step::Settle => {
                 if progress.settled {
+                    // The customer book is final: publish its class masks (`ECON-36`).
+                    self.customers.publish_class_masks(progress.claim_passes);
                     self.publish_business_deliveries(ctx.allocator, ctx.catalog, ctx.graph);
                     progress.advance(Step::Done);
                     return whole;

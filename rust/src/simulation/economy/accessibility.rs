@@ -194,6 +194,28 @@ impl BucketItems {
             && self.visit_masked(node * 2 + 1, mask, remaining, visitor)
     }
 
+    // The class visit's bucket step (`ECON-36`): leaf order, subtrees pruned by the class
+    // masks alone, whatever their availability. Padding leaves hold no class.
+    fn visit_class(
+        &self,
+        node: usize,
+        mask: u64,
+        remaining: &mut usize,
+        visitor: &mut impl FnMut(ReachableBucketScanEvent) -> bool,
+    ) -> bool {
+        if self.query_masks.get(node).is_none_or(|&classes| classes & mask == 0) {
+            return true;
+        }
+        if node >= self.leaves {
+            *remaining -= 1;
+            return visitor(ReachableBucketScanEvent::Item {
+                item_idx: self.items[node - self.leaves],
+            }) && *remaining > 0;
+        }
+        self.visit_class(node * 2, mask, remaining, visitor)
+            && self.visit_class(node * 2 + 1, mask, remaining, visitor)
+    }
+
     fn enable_reservations(&mut self) {
         self.leaves = self.items.len().max(1).next_power_of_two();
         self.available.resize(self.leaves * 2, 0);
@@ -600,6 +622,19 @@ impl ReachableBucketIndex {
         }
     }
 
+    /// The class mask of one prepared member, for tests; 0 without class masks.
+    #[cfg(test)]
+    pub(crate) fn query_mask_for_test(&self, entry: ReachableBucketEntry) -> u64 {
+        self.reservation(entry).map_or(0, |reservation| {
+            let items = &self.buckets[reservation.bucket.get() - 1];
+            items
+                .query_masks
+                .get(items.leaves + reservation.position)
+                .copied()
+                .unwrap_or(0)
+        })
+    }
+
     /// Changes one prepared eligibility mask in O(log chunks + log bucket size).
     pub(crate) fn set_query_mask(&mut self, entry: ReachableBucketEntry, mask: u64) {
         let Some(reservation) = self.reservation(entry) else {
@@ -706,6 +741,54 @@ impl ReachableBucketIndex {
         Self::scan_nearest_over(&[self], components, origin_x, origin_y, rings, visitor);
     }
 
+    /// The members whose class mask meets `mask`, available or not, in the order of
+    /// [`Self::scan_nearest_in_rings`] over the same rings (`ECON-36`): chunk buckets and
+    /// their subtrees are pruned by the class masks alone, and the scan stops once it has
+    /// visited every class member of the components (their class counts; a member of several
+    /// classes counts in each, which can only stop the scan later). Requires
+    /// [`Self::reset_query_masks`]; an index without class masks visits nothing. O(visited
+    /// chunks + visited members × log bucket size), no allocation.
+    // `ECON-36` round B's contested claims are its first reader outside the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn scan_class_in_rings(
+        &self,
+        components: BuildingModeComponents,
+        origin_x: f32,
+        origin_y: f32,
+        rings: (u32, Option<u32>),
+        mask: u64,
+        mut visitor: impl FnMut(ReachableBucketScanEvent) -> bool,
+    ) {
+        Self::scan_rings_between(
+            &[self],
+            components,
+            origin_x,
+            origin_y,
+            rings,
+            |group| {
+                let mut bits = mask;
+                let mut members = 0;
+                while bits != 0 {
+                    members += group
+                        .query_counts
+                        .get(bits.trailing_zeros() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    bits &= bits - 1;
+                }
+                members
+            },
+            |step, remaining| match step {
+                RingStep::Bucket(items) => items.visit_class(1, mask, remaining, &mut visitor),
+                RingStep::Complete(next_min_distance_sq) => {
+                    visitor(ReachableBucketScanEvent::RingComplete {
+                        next_min_distance_sq,
+                    })
+                }
+            },
+        );
+    }
+
     /// The widest member envelope of any component, in chunks along either axis: a ring cap
     /// of at least this covers every member from any origin inside the envelope. Membership,
     /// not availability, so it holds for a whole census. O(components).
@@ -738,6 +821,7 @@ impl ReachableBucketIndex {
             origin_x,
             origin_y,
             rings,
+            |group| group.available,
             |step, remaining| match step {
                 RingStep::Bucket(items) => items.visit(|item_idx| {
                     *remaining -= 1;
@@ -881,23 +965,35 @@ impl ReachableBucketIndex {
         origin_y: f32,
         step: impl FnMut(RingStep<'_>, &mut usize) -> bool,
     ) {
-        Self::scan_rings_between(indices, components, origin_x, origin_y, (0, None), step);
+        Self::scan_rings_between(
+            indices,
+            components,
+            origin_x,
+            origin_y,
+            (0, None),
+            |group| group.available,
+            step,
+        );
     }
 
     // The ring traversal over rings `first..=last` only (`None`: to the envelope's edge).
     // Skipped inner rings are never looked up, so the early stop only counts what is visited.
+    // `count` is the entries a component's step can visit (its available entries, or its
+    // class members for the class visit): components with none are not scanned, and the
+    // scan's early stop counts their sum.
     fn scan_rings_between(
         indices: &[&Self],
         components: BuildingModeComponents,
         origin_x: f32,
         origin_y: f32,
         (first_ring, last_ring): (u32, Option<u32>),
+        count: impl Fn(&ComponentBuckets) -> usize,
         mut step: impl FnMut(RingStep<'_>, &mut usize) -> bool,
     ) {
         let origin_chunk = chunk_for_point(origin_x, origin_y);
         let Some(extent) = indices
             .iter()
-            .filter_map(|index| index.scan_extent(components, origin_chunk))
+            .filter_map(|index| index.scan_extent(components, origin_chunk, &count))
             .reduce(|a, b| ScanExtent {
                 max_ring: a.max_ring.max(b.max_ring),
                 available: a.available + b.available,
@@ -967,6 +1063,7 @@ impl ReachableBucketIndex {
         &self,
         components: BuildingModeComponents,
         origin_chunk: (i32, i32),
+        count: impl Fn(&ComponentBuckets) -> usize,
     ) -> Option<ScanExtent> {
         let mut max_ring = None::<i32>;
         let mut available = 0;
@@ -977,10 +1074,11 @@ impl ReachableBucketIndex {
                 continue;
             };
             let buckets = &self.components[component];
-            if buckets.available == 0 {
+            let entries = count(buckets);
+            if entries == 0 {
                 continue;
             }
-            available += buckets.available;
+            available += entries;
             min_chunk.0 = min_chunk.0.min(buckets.min_chunk.0);
             min_chunk.1 = min_chunk.1.min(buckets.min_chunk.1);
             max_chunk.0 = max_chunk.0.max(buckets.max_chunk.0);
@@ -1436,6 +1534,82 @@ mod reservation_tests {
                 }
             }
         }
+    }
+
+    // `ECON-36`: the class visit gives exactly the members of the requested classes in the
+    // order of an ordinary ring scan over every member (all available), whatever their
+    // availability, over any rings and with any early stop; it ends at the last class member,
+    // and an index without class masks visits nothing.
+    #[test]
+    fn class_visit_matches_a_filter_over_every_member() {
+        // Two components over a 9 x 7 chunk spread, several members a bucket, some members in
+        // both components.
+        let mut entries = Vec::new();
+        for item in 0..120usize {
+            let chunk = ((item * 7 % 9) as i32 - 4, (item * 5 % 7) as i32 - 3);
+            entries.push(ReachableBucketEntry::new(u32::from(item % 3 == 0), chunk, item));
+            if item % 11 == 0 {
+                entries.push(ReachableBucketEntry::new(1 - u32::from(item % 3 == 0), chunk, item));
+            }
+        }
+        let class = |item: usize| match item % 5 {
+            4 => 0,
+            bit => 1u64 << [0, 1, 2, 63][bit],
+        };
+        let mut index = ReachableBucketIndex::from_entries(entries);
+        index.enable_reservations();
+        let mut components = BuildingModeComponents::default();
+        components.push(0);
+        components.push(1);
+        let scan = |index: &ReachableBucketIndex, rings, mask, stop: usize, class_visit: bool| {
+            let mut items = Vec::new();
+            let mut events = Vec::new();
+            let mut visitor = |event| {
+                if let ReachableBucketScanEvent::Item { item_idx } = event {
+                    items.push(item_idx);
+                }
+                events.push(event);
+                items.len() < stop
+            };
+            if class_visit {
+                index.scan_class_in_rings(components, 700.0, -300.0, rings, mask, &mut visitor);
+            } else {
+                index.scan_nearest_in_rings(components, 700.0, -300.0, rings, &mut visitor);
+            }
+            (items, events)
+        };
+        assert!(scan(&index, (0, None), u64::MAX, usize::MAX, true).1.is_empty());
+        index.reset_query_masks(class);
+        let mut every = index.clone();
+        every.reset_available(|_| true);
+        index.reset_available(|item| item % 3 != 1);
+        let mut visited = 0;
+        for rings in [(0, None), (0, Some(0)), (1, Some(2)), (2, None), (6, None)] {
+            for mask in [1, 0b110, 1 << 63, u64::MAX, 1 << 9] {
+                let expected: Vec<usize> = scan(&every, rings, mask, usize::MAX, false)
+                    .0
+                    .into_iter()
+                    .filter(|&item| class(item) & mask != 0)
+                    .collect();
+                for stop in [1, 5, usize::MAX] {
+                    let (items, events) = scan(&index, rings, mask, stop, true);
+                    assert_eq!(
+                        items,
+                        expected[..expected.len().min(stop)],
+                        "rings {rings:?}, mask {mask:#x}, stop {stop}"
+                    );
+                    // The scan ends at the last class member, without another ring event.
+                    if rings.0 == 0 && stop == usize::MAX && !expected.is_empty() {
+                        assert!(matches!(
+                            events.last(),
+                            Some(ReachableBucketScanEvent::Item { .. })
+                        ));
+                    }
+                }
+                visited += expected.len();
+            }
+        }
+        assert!(visited > 0);
     }
 
     #[test]

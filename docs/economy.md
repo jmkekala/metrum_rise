@@ -843,6 +843,21 @@ funded groceries 61 | 171 (47 | 134), pharmacies 40 | 120 (13 | 36), barbers 41 
 (12 | 34); employed 6,722 | 18,725 (6,648 | 18,546); claim work over the load and two
 censuses 33,162 | 97,640 households visited (33,108 | 97,464) in 8,704 | 26,538 claim calls.
 
+**Claim tags and class masks (`ECON-36` round A).** The census also leaves two products on the
+customer book, which nothing but the tools and tests reads yet. Each household account (household
+x consumed category, beside its funds) carries a tag, the claim pass that first claimed it in
+this census (255 for a whole claim of the staffing sweeps, so it ranks last), and the funds its
+accepted claims hold; the book keeps the census's pass count. Only the household-claims step's
+accepts write them (`household_claims.rs`, whole claims and top-ups alike; a refused claim
+changes neither, the planner's accepts never touch them); the claims' reset clears them with the
+funds, and they live and die with the receipts, never saved. At the census's publication each
+category's two mode indices get class masks from the tags (bit `min(tag, 63)`, none while the
+account holds nothing; an index rebuild sets them again), and a debug check asserts that every
+account's held funds equal its receipts. `ReachableBucketIndex::scan_class_in_rings` visits the
+members of given classes in the ring order of `scan_nearest_in_rings`, pruned by the class masks
+alone, not by availability, and stops at the components' last class member. Costs: O(1) per
+accepted claim, O(H x K) for the masks at publication, 17 bytes an account.
+
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it
 (`funded_job_capacity`, saved). A worker is paid at its own daily phase while its workplace has

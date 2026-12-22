@@ -5,7 +5,9 @@
 //! the store has (workers, stock), and every housed household with the stores that claimed its
 //! budgets, what the census left unclaimed and the store its shopper is at or on the way to.
 //! Distances are straight lines from the home's centre to the store's door, the claims' scan;
-//! times are the trip estimate on foot and, for a household that owns a car, by car. Read-only.
+//! times are the trip estimate on foot and, for a household that owns a car, by car. Each claim
+//! carries its account's census tag (`ECON-36`): the claim pass that first claimed it, 255 for
+//! a whole claim of the staffing sweeps. Read-only.
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::zoning::ZoneType;
@@ -27,7 +29,17 @@ pub(super) fn stores(core: &SimCore) -> (Vec<Value>, Value) {
     let book = &core.households.job_funding.customers;
     // Per owner: households claimed, units claimed, the claims' summed and longest distance.
     let mut claimed = vec![(0u32, 0.0f64, 0.0f64, 0.0f32); buildings.len()];
-    book.visit_committed(|owner, household, _, units| {
+    // Per owner: units held by account tag (`ECON-36`), as `[tag, units]` in rising tag.
+    let mut by_tag = vec![Vec::<(u8, f64)>::new(); buildings.len()];
+    book.visit_committed(|owner, household, resource, units| {
+        if let (Some(row), Some(tag)) =
+            (by_tag.get_mut(owner), book.claim_tag_for_tool(household, resource))
+        {
+            match row.binary_search_by_key(&tag, |&(t, _)| t) {
+                Ok(at) => row[at].1 += units,
+                Err(at) => row.insert(at, (tag, units)),
+            }
+        }
         let (Some(row), Some(home), Some(entrance)) = (
             claimed.get_mut(owner),
             households.get(household).and_then(|h| buildings.get(h.home_building_id)),
@@ -66,11 +78,12 @@ pub(super) fn stores(core: &SimCore) -> (Vec<Value>, Value) {
                 "stock": b.inventory_units(port.resource_runtime_id),
                 "customers": customers, "claimed": units,
                 "claim_mean_m": if units > 0.0 { metres / units } else { 0.0 },
-                "claim_max_m": longest}))
+                "claim_max_m": longest, "held_by_tag": std::mem::take(&mut by_tag[idx])}))
         })
         .collect();
     let summary = json!({"stores": rows.len(), "households": households.len(),
         "claim_work": book.claim_work(), "claim_calls": book.claim_calls(),
+        "claim_passes": book.claim_passes_for_tool(),
         "day": core.time.day_index, "minute": core.time.minute_of_day});
     (rows, summary)
 }
@@ -83,7 +96,7 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
     let mut claims = vec![Vec::<Value>::new(); households.len()];
     book.visit_committed(|owner, household, resource, units| {
         if let Some(row) = claims.get_mut(household) {
-            row.push(json!([owner, resource, units]));
+            row.push(json!([owner, resource, units, book.claim_tag_for_tool(household, resource)]));
         }
     });
     let rows: Vec<Value> = households
