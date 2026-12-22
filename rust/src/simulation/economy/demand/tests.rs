@@ -695,7 +695,9 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
 }
 
 #[test]
-fn customer_reservations_require_recurring_household_income() {
+fn customer_reservations_require_household_income() {
+    // ECON-25: income is wages and the transfers the treasury pays, the unemployment benefit
+    // while it lasts; savings stay out.
     let mut allocator = BuildingAllocator::new();
     let home = register_test_asset(&mut allocator, "consumer_home", ZoneType::Residential);
     allocator
@@ -711,15 +713,22 @@ fn customer_reservations_require_recurring_household_income() {
     let supplies = catalog
         .resource_runtime_id_for_id("household_supplies")
         .unwrap();
-    let unfunded =
-        DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
-    assert_eq!(unfunded.output_absorption.unmet_units(supplies), 0.0);
+    let snapshot = |households: &HouseholdSystem| {
+        DailyDemandSnapshot::from_runtime(&allocator, households, &graph, &config, 100_000.0)
+            .output_absorption
+            .unmet_units(supplies)
+    };
+    let benefit = snapshot(&households);
+    assert!(
+        benefit > 0.0 && benefit < 5.0,
+        "the benefit funds part: {benefit}"
+    );
+    households.households[0].unemployment_days_elapsed = u32::MAX;
+    assert_eq!(snapshot(&households), 0.0, "savings alone fund nothing");
     households.households[0].gross_daily_wages = 1_000.0;
     households.households[0].employed_adults = 5;
     households.households[0].budget = 0.0;
-    let funded =
-        DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
-    assert_eq!(funded.output_absorption.unmet_units(supplies), 5.0);
+    assert_eq!(snapshot(&households), 5.0);
 }
 
 #[test]
