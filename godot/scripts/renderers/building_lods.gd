@@ -18,6 +18,8 @@ var catalog: Array = []
 var meshes: Array = []
 var resources: RefCounted
 var generation := -1
+# The asset files the meshes in `resources` were imported from.
+var _imported_revision := -1
 var quality := 1
 var evaluated_parts := 0
 var queried_chunks := 0
@@ -113,12 +115,16 @@ func reload_resources() -> void:
 	_looks.clear()
 	meshes.clear()
 	_source_parts.clear()
-	_source_materials.clear()
-	_mesh_brightness.clear()
-	_brightness_variants.clear()
 	_scheme_variants.clear()
 	_scheme_stride = 1
-	resources = BuildingMeshes.new()
+	# A world load reads no pack file again, so the imported meshes stay (RENDER-96).
+	var revision: int = simulation_node.asset_files_revision()
+	if resources == null or revision != _imported_revision:
+		_source_materials.clear()
+		_mesh_brightness.clear()
+		_brightness_variants.clear()
+		resources = BuildingMeshes.new()
+		_imported_revision = revision
 	generation = int(description.generation)
 	catalog = description.parts
 	var availability: Array[PackedByteArray] = []

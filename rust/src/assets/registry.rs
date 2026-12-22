@@ -542,6 +542,12 @@ impl AssetRegistry {
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
+
+    /// Marks every product derived from the registry as stale without changing an asset, as a
+    /// world load needs: another city's caches must not pass for this one's.
+    pub(crate) fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
 }
 
 // A blank or `none` service class declares an ordinary building.

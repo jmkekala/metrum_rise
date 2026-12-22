@@ -3,10 +3,23 @@
 //! Asset editor and asset registry Godot API methods.
 
 use super::*;
+use crate::assets::scanner::PackStamp;
+
+/// What the last [`SimulationNode::load_asset_packs`] read, and the registry it left.
+pub(crate) struct LoadedPacks {
+    stamp: PackStamp,
+    enabled: Vec<String>,
+    /// The registry's revision after the last call; another one means something else changed it.
+    revision: u64,
+    /// The revision at which the files were last read.
+    read_at: u64,
+}
 
 #[godot_api(secondary)]
 impl SimulationNode {
     /// Replaces the registry with the selected packs; an empty selection disables every pack.
+    /// When the files and the selection are the last call's, nothing is read: the registry keeps
+    /// its assets under a new revision and the city is refreshed against it (`RENDER-96`).
     #[func]
     pub fn load_asset_packs(
         &mut self,
@@ -14,7 +27,50 @@ impl SimulationNode {
         enabled_pack_ids: PackedStringArray,
     ) -> GString {
         use crate::nodes::sim::bridge::assets::load_asset_packs;
-        load_asset_packs(&mut self.lock_core(), dir_path, Some(&enabled_pack_ids))
+        let mut enabled: Vec<String> = enabled_pack_ids
+            .as_slice()
+            .iter()
+            .map(GString::to_string)
+            .collect();
+        enabled.sort();
+        // Stamped before the read, so a file written meanwhile shows at the next call.
+        let stamp = PackStamp::of(std::path::Path::new(&dir_path.to_string()));
+        let mut core = self.lock_core();
+        let revision = core.allocator.registry.revision();
+        let unchanged = self.loaded_packs.as_ref().is_some_and(|last| {
+            last.revision == revision && last.enabled == enabled && last.stamp == stamp
+        });
+        if unchanged {
+            core.allocator.registry.touch();
+            let revision = core.allocator.registry.revision();
+            core.refresh_after_asset_registry();
+            drop(core);
+            if let Some(last) = &mut self.loaded_packs {
+                last.revision = revision;
+            }
+            return GString::new();
+        }
+        let warnings = load_asset_packs(&mut core, dir_path, Some(&enabled_pack_ids));
+        let revision = core.allocator.registry.revision();
+        drop(core);
+        self.loaded_packs = Some(LoadedPacks {
+            stamp,
+            enabled,
+            revision,
+            read_at: revision,
+        });
+        warnings
+    }
+
+    /// Changes whenever an asset may have: equal numbers mean the meshes imported for one call
+    /// still fit the other. A world load alone keeps it.
+    #[func]
+    pub fn asset_files_revision(&self) -> i64 {
+        let revision = self.lock_core().allocator.registry.revision();
+        match &self.loaded_packs {
+            Some(last) if last.revision == revision => last.read_at as i64,
+            _ => revision as i64,
+        }
     }
 
     /// Refreshes all installed packs for authoring, independently of the gameplay selection.
