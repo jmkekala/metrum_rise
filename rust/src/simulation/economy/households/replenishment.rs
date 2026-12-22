@@ -13,12 +13,13 @@ use super::metrics::{
 use crate::debug_log;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::core::scheduler::{SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
+use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::accessibility::{
     BuildingModeComponents, ModeComponentIndex, ReachableBucketIndex, ReachableBucketScanEvent,
 };
 use crate::simulation::economy::agents::tick::{
-    ResidentMobility,
+    NoCarReturn, ResidentMobility, car_return_minutes,
     BuildingWalkingAccess, PedestrianReachability, building_origin_trip_is_feasible,
     estimate_building_origin_trip_seconds,
 };
@@ -27,7 +28,7 @@ use crate::simulation::economy::agents::{
     age_group_can_shop,
 };
 use crate::simulation::economy::definitions::{
-    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
+    OperationalClockRuntimeTuning, RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::{split_gross_tax, tax_amount};
@@ -80,6 +81,7 @@ pub(super) struct ReplenishmentDiagnostics {
     // Searches that scanned for the quickest stores (`ECON-22` part S step 2), and their work.
     scans: u32,
     scan: QuickestScanCounts,
+    car_wait: CarWaitCounts,
     rejected_zero_desired: u32,
     rejected_zero_amount: u32,
     reserved_amount: f32,
@@ -111,10 +113,48 @@ impl ReplenishmentDiagnostics {
         self.rejected_unaffordable += other.rejected_unaffordable;
         self.scans += other.scans;
         self.scan.merge(other.scan);
+        self.car_wait.merge(other.car_wait);
         self.rejected_zero_desired += other.rejected_zero_desired;
         self.rejected_zero_amount += other.rejected_zero_amount;
         self.reserved_amount += other.reserved_amount;
         self.reserved_cost += other.reserved_cost;
+    }
+}
+
+/// Number of `CarWaitCounts` counters (`HouseholdSystem::car_wait_work`).
+pub(crate) const CAR_WAIT_COUNTS: usize = 6 + NoCarReturn::ALL.len();
+
+/// Restock dispatches whose shopper is at home while the household car is out with another
+/// member (`ECON-37`), and what each decided, at the `CAR_*` indices. Diagnostics only; not
+/// saved.
+#[derive(Clone, Copy, Default)]
+pub(super) struct CarWaitCounts([u32; CAR_WAIT_COUNTS]);
+
+// Dispatches with the car away, and their outcomes, one each: waited; walked as the car is no
+// quicker (or the walk untimed); walked as the supplies would not last past the car's return
+// and drive; walked for no free bay at home, or for no store by car; walked without a return
+// estimate, by `NoCarReturn` cause.
+const CAR_AWAY: usize = 0;
+pub(super) const CAR_WAITS: usize = 1;
+pub(super) const CAR_WALKS: usize = 2;
+pub(super) const CAR_STOCK_SHORT: usize = 3;
+pub(super) const CAR_NO_BAY: usize = 4;
+pub(super) const CAR_NO_STORE: usize = 5;
+const CAR_NO_RETURN: usize = 6;
+
+impl CarWaitCounts {
+    fn count(&mut self, index: usize) {
+        self.0[index] += 1;
+    }
+
+    fn count_no_return(&mut self, cause: NoCarReturn) {
+        self.count(CAR_NO_RETURN + cause as usize);
+    }
+
+    fn merge(&mut self, other: Self) {
+        for (total, count) in self.0.iter_mut().zip(other.0) {
+            *total += count;
+        }
     }
 }
 
@@ -124,6 +164,8 @@ struct ReplenishmentCandidatePlan {
     desired_amount: f32,
     candidate_count: u8,
     candidates: [usize; GROCERY_SEARCH_CANDIDATES],
+    // The household waits for its car (`ECON-37`): no shopper leaves, and the wait is no failure.
+    waits_for_car: bool,
 }
 
 /// Tuning of one household hour, loaded once per phase batch.
@@ -277,10 +319,11 @@ impl StoreSupplyIndex<'_> {
         candidates: &mut Vec<usize>,
         diagnostics: &mut ReplenishmentDiagnostics,
         mobility: Option<ResidentMobility<'_>>,
-    ) {
+        time_first: bool,
+    ) -> Option<f32> {
         candidates.clear();
         if home_idx >= allocator.buildings.len() {
-            return;
+            return None;
         }
         let mut shortlist = ShoppingShortlist::<GROCERY_SEARCH_CANDIDATES>::default();
         let routes = ShoppingRoutes {
@@ -299,13 +342,17 @@ impl StoreSupplyIndex<'_> {
             pathfind_count,
         };
         // The census claimer first (`ECON-22` part S step 1): one round-trip test, no scan,
-        // when it sells supplies now.
+        // when it sells supplies now; timed only when `time_first` asks (`ECON-37`).
         if allocator.buildings.get(claimer).is_some_and(|store| {
             store_sells_supplies(self.catalog, store, self.household_supply_resource)
         }) && routes.feasible(claimer)
         {
             candidates.push(claimer);
-            return;
+            if !time_first {
+                return None;
+            }
+            diagnostics.scan.estimates += 1;
+            return routes.seconds(claimer).map(f32::from);
         }
 
         diagnostics.scans += 1;
@@ -347,6 +394,7 @@ impl StoreSupplyIndex<'_> {
             }
         });
         shortlist.write_to(candidates);
+        shortlist.first_distance()
     }
 }
 
@@ -555,6 +603,12 @@ impl<const N: usize> ShoppingShortlist<N> {
         self.entries[position] = (candidate, distance);
     }
 
+    /// The first candidate's distance: the quickest store's estimated seconds in a
+    /// quickest-store scan. `None` when empty.
+    pub(super) fn first_distance(&self) -> Option<f32> {
+        self.entries[..self.len].first().map(|entry| entry.1)
+    }
+
     /// Copies the final IDs to the caller's retained, preallocated plan buffer.
     pub(super) fn write_to(&self, candidates: &mut Vec<usize>) {
         candidates.clear();
@@ -674,6 +728,7 @@ impl HouseholdSystem {
             &mut candidates,
             &mut diagnostics,
             None,
+            false,
         );
         // The kept list never outgrows the plan's buffer.
         assert_eq!(candidates.capacity(), GROCERY_SEARCH_CANDIDATES);
@@ -786,6 +841,27 @@ impl HouseholdSystem {
         graph: &RegionGraph,
         absolute_hour: u32,
     ) {
+        self.run_household_replenishment_with_parking(
+            agents,
+            allocator,
+            transit_network,
+            graph,
+            absolute_hour,
+            None,
+        );
+    }
+
+    /// `run_household_replenishment` with the city's parking, so restocks see household cars.
+    #[cfg(test)]
+    pub(super) fn run_household_replenishment_with_parking(
+        &mut self,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+        absolute_hour: u32,
+        parking: Option<&crate::simulation::parking::ParkingSystem>,
+    ) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -830,7 +906,7 @@ impl HouseholdSystem {
             transit_network,
             graph,
             tuning.fiscal.household_vat_rate,
-            None,
+            parking,
         );
         for household in std::mem::take(&mut self.held_shoppers) {
             if let Some(hid) = self.handles.resolve(household) {
@@ -942,6 +1018,8 @@ impl HouseholdSystem {
         let (households, customers) = (&self.households, &self.job_funding.customers);
         let shared_agents = &*agents;
         let shared_allocator = &*allocator;
+        // The dispatch's minute of the day, for the household car's return estimate (`ECON-37`).
+        let minute = ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16;
         let plans: Vec<_> = crate::thread_pools::install(|| {
             batch
                 .par_iter()
@@ -975,6 +1053,8 @@ impl HouseholdSystem {
                             candidates,
                             &mut diagnostics,
                             parking,
+                            &tuning.operational_clock,
+                            minute,
                         );
                         (plan, diagnostics)
                     },
@@ -991,6 +1071,9 @@ impl HouseholdSystem {
                 plan_diagnostics.scan.estimates,
             ]) {
                 *total += u64::from(work);
+            }
+            for (total, count) in self.car_wait_work.iter_mut().zip(plan_diagnostics.car_wait.0) {
+                *total += u64::from(count);
             }
             diagnostics.merge(plan_diagnostics);
             let Some(plan) = plan else {
@@ -1544,6 +1627,8 @@ fn plan_household_replenishment(
     candidates: &mut Vec<usize>,
     diagnostics: &mut ReplenishmentDiagnostics,
     parking: Option<&crate::simulation::parking::ParkingSystem>,
+    operational_clock: &OperationalClockRuntimeTuning,
+    minute: u16,
 ) -> Option<ReplenishmentCandidatePlan> {
     if !restock_due(
         household,
@@ -1563,33 +1648,48 @@ fn plan_household_replenishment(
             desired_amount: 0.0,
             candidate_count: 0,
             candidates: [usize::MAX; GROCERY_SEARCH_CANDIDATES],
+            waits_for_car: false,
         });
     }
 
     let mobility = parking.map(|parking| ResidentMobility::for_agent(parking, agents, shopper_agent_id));
     let has_car = mobility.map_or(agents.has_car[shopper_agent_id], |m| m.eligible);
-    store_index.fill_route_feasible_candidates(
-        household.home_building_id,
-        has_car,
-        bounds,
+    let wait = car_away_wait_seconds(
+        mobility,
+        agents,
         allocator,
-        transit_network,
-        graph,
-        foot_components,
-        car_components,
-        walking,
-        customers.household_walking_access(
-            hid,
+        operational_clock,
+        store_index.catalog,
+        minute,
+        &mut diagnostics.car_wait,
+    );
+    // Part S in a mode; with `time_first`, the first store's estimated seconds.
+    let search = |has_car, mobility, time_first, candidates: &mut Vec<usize>, diagnostics: &mut ReplenishmentDiagnostics| {
+        store_index.fill_route_feasible_candidates(
             household.home_building_id,
+            has_car,
+            bounds,
             allocator,
             transit_network,
-        ),
-        &agents.pathfind_count,
-        household.supply_store,
-        candidates,
-        diagnostics,
-        mobility,
-    );
+            graph,
+            foot_components,
+            car_components,
+            walking,
+            customers.household_walking_access(
+                hid,
+                household.home_building_id,
+                allocator,
+                transit_network,
+            ),
+            &agents.pathfind_count,
+            household.supply_store,
+            candidates,
+            diagnostics,
+            mobility,
+            time_first,
+        )
+    };
+    let walk = search(has_car, mobility, wait.is_some(), candidates, diagnostics);
     diagnostics.attempts += 1;
     diagnostics.candidate_count += candidates.len() as u32;
     if candidates.is_empty() {
@@ -1609,6 +1709,35 @@ fn plan_household_replenishment(
         candidate_array[slot] = candidate;
         route_feasible_count += 1;
     }
+    if let (Some(wait), Some(mobility)) = (wait, mobility) {
+        // No store on foot is an endless walk.
+        let walk = if route_feasible_count == 0 { Some(f32::INFINITY) } else { walk };
+        // The clock seconds the household's supplies last at its daily use.
+        let daily_use = household.member_count as f32 * household.consumption_rate;
+        let stock = household.stock / daily_use * operational_clock.seconds_per_day as f32;
+        let outcome = car_wait_outcome(wait, walk, stock, || {
+            let assumed = ResidentMobility::assumed_at_home(
+                mobility.parking,
+                agents,
+                shopper_agent_id,
+                household.home_building_id,
+                allocator,
+            )
+            .ok_or(CAR_NO_BAY)?;
+            search(true, Some(assumed), true, candidates, diagnostics).ok_or(CAR_NO_STORE)
+        });
+        diagnostics.car_wait.count(outcome);
+        if outcome == CAR_WAITS {
+            return Some(ReplenishmentCandidatePlan {
+                household_id: hid,
+                shopper_agent_id: usize::MAX,
+                desired_amount: 0.0,
+                candidate_count: 0,
+                candidates: [usize::MAX; GROCERY_SEARCH_CANDIDATES],
+                waits_for_car: true,
+            });
+        }
+    }
 
     Some(ReplenishmentCandidatePlan {
         household_id: hid,
@@ -1616,7 +1745,65 @@ fn plan_household_replenishment(
         desired_amount,
         candidate_count: route_feasible_count as u8,
         candidates: candidate_array,
+        waits_for_car: false,
     })
+}
+
+// `ECON-37`: the seconds (the trip estimates' clock seconds) until the household car is home, when the shopper may
+// not take it because another member has it out on a commute with a return estimate. Counts a
+// dispatch with the car away and a missing estimate's cause. `None` without a car, when the
+// shopper may take it, or without an estimate: today's dispatch. O(1).
+fn car_away_wait_seconds(
+    mobility: Option<ResidentMobility<'_>>,
+    agents: &AgentSystem,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    catalog: &RuntimeEconomyCatalog,
+    minute: u16,
+    counts: &mut CarWaitCounts,
+) -> Option<f32> {
+    let mobility = mobility.filter(ResidentMobility::car_away)?;
+    counts.count(CAR_AWAY);
+    let minutes = car_return_minutes(
+        agents,
+        mobility.parking,
+        mobility.car,
+        allocator,
+        operational_clock,
+        catalog,
+        minute,
+    )
+    .inspect_err(|&cause| counts.count_no_return(cause))
+    .ok()?;
+    // Authored minutes to the trip estimates' seconds: the clock's seconds per minute.
+    Some(minutes as f32 * (operational_clock.seconds_per_day / f64::from(MINUTES_PER_DAY)) as f32)
+}
+
+// `ECON-37`: whether a household whose car is home in `wait` seconds waits for it
+// (`CAR_WAITS`) or its shopper walks now (`CAR_WALKS`, `CAR_STOCK_SHORT`, or why the car could
+// not be timed). `walk` is the quickest store's time on foot (`None`: untimed, walk now;
+// infinite: no store on foot), `stock` the seconds its supplies last; `drive` times Part S by car
+// with the car taken as parked at home, called only when the stock outlasts the wait. It waits
+// when the car is quicker, `drive < walk`, and the supplies last past `wait + drive`.
+pub(super) fn car_wait_outcome(
+    wait: f32,
+    walk: Option<f32>,
+    stock: f32,
+    drive: impl FnOnce() -> Result<f32, usize>,
+) -> usize {
+    let Some(walk) = walk else {
+        return CAR_WALKS;
+    };
+    // `drive >= 0`: supplies gone by the car's return need no drive timed.
+    if stock <= wait {
+        return CAR_STOCK_SHORT;
+    }
+    match drive() {
+        Ok(drive) if drive >= walk => CAR_WALKS,
+        Ok(drive) if stock <= wait + drive => CAR_STOCK_SHORT,
+        Ok(_) => CAR_WAITS,
+        Err(cause) => cause,
+    }
 }
 
 // One operational hour of `household`: consumption, utilities and the replenishment state's
@@ -1730,6 +1917,13 @@ fn apply_replenishment_plan(
     if household.replenishment_state == REPLENISHMENT_SHOPPING_TO_STORE
         || household.replenishment_state == REPLENISHMENT_SHOPPING_RETURNING
     {
+        return false;
+    }
+    // Waiting for the car (`ECON-37`) is no failure: no count, no cooldown; due again next hour.
+    if plan.waits_for_car {
+        let household = &mut households[plan.household_id];
+        household.replenishment_state = REPLENISHMENT_WAITING_FOR_SHOPPER;
+        household.shopping_agent = AgentHandle::NONE;
         return false;
     }
     if !eligible_shopper_for_household(agents, plan.shopper_agent_id, plan.household_id, household)

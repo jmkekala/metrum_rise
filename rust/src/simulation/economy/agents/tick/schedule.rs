@@ -272,7 +272,6 @@ fn on_site_work_activity(profile: &WorkTimingProfile, seed: u32, minute: u16) ->
 /// uses. From the home departure (arrival minus commute and buffer) to the shift's end with
 /// `at_work`: to the end, plus the commute. Within a commute after the end: the rest of the
 /// drive home. Otherwise `None`. The night shift wraps midnight. O(1), pure.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn work_return_minutes(
     profile: &WorkTimingProfile,
     seed: u32,
@@ -305,6 +304,79 @@ pub(crate) fn work_return_minutes(
     }
     let since_end = (now + day - end) % day;
     (since_end < commute).then(|| commute - since_end)
+}
+
+/// Why a household car out with another member has no return estimate (`ECON-37`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoCarReturn {
+    /// No live member borrows the car: it is booked or moving without a borrower, or its
+    /// borrower has left.
+    NoDriver,
+    /// The driver has no commuting job: unemployed, or working at home.
+    NoJob,
+    /// The driver's workplace has no work schedule.
+    NoShift,
+    /// The driver is neither in the shift (from the home departure to its end) nor on the
+    /// road home after it: out on another errand, kept late, or the return time has passed.
+    OffShift,
+}
+
+impl NoCarReturn {
+    /// Every cause, in counter order.
+    pub(crate) const ALL: [Self; 4] = [Self::NoDriver, Self::NoJob, Self::NoShift, Self::OffShift];
+
+    /// The cause's name in tool output.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::NoDriver => "no_driver",
+            Self::NoJob => "no_job",
+            Self::NoShift => "no_shift",
+            Self::OffShift => "off_shift",
+        }
+    }
+}
+
+/// Minutes from `minute` of the day until household car `car` is home again (`ECON-37`): its
+/// borrower's shift end plus commute (`work_return_minutes`), read from saved agent fields
+/// and the workplace's profile; pure. O(1), plus a scan of the work profiles when the
+/// driver's cached profile belongs to another building.
+pub(crate) fn car_return_minutes(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    parking: &crate::simulation::parking::ParkingSystem,
+    car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+    minute: u16,
+) -> Result<u32, NoCarReturn> {
+    let driver = parking
+        .borrowed_by(car)
+        .and_then(|borrower| agents.resolve_agent(borrower))
+        .ok_or(NoCarReturn::NoDriver)?;
+    let work = agents.work_building[driver];
+    if work == usize::MAX || work == agents.home_building[driver] {
+        return Err(NoCarReturn::NoJob);
+    }
+    // The scheduler's cached profile when it is this job's; else the same lookup, uncached.
+    let cached = usize::from(agents.cached_work_profile_index[driver]);
+    let index = if agents.cached_schedule_work_building[driver] == work
+        && cached < operational_clock.work_profiles.len()
+    {
+        Some(cached)
+    } else {
+        resolve_work_profile_index(work, allocator, operational_clock, economy_catalog)
+    };
+    let profile = index
+        .and_then(|index| operational_clock.work_profiles.get(index))
+        .ok_or(NoCarReturn::NoShift)?;
+    work_return_minutes(
+        profile,
+        agents.schedule_seed[driver],
+        agents.cached_commute_minutes[driver],
+        agents.activity[driver] == ACTIVITY_WORK,
+        minute,
+    )
+    .ok_or(NoCarReturn::OffShift)
 }
 
 fn cached_departure_matches_assignment(

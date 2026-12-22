@@ -1146,3 +1146,55 @@ fn parking_resident_border_recovery_cannot_create_a_car_door_leg() {
     assert_eq!(agents.transit[i], TRANSIT_IN_BUILDING);
     assert!(parking.vehicle_place(car).is_none());
 }
+
+// `ECON-37`: the household car out on its driver's shift is due home at the shift's end plus
+// the commute; back home, it is no longer away; late, without a job or sold, no estimate.
+#[test]
+fn a_car_out_on_its_drivers_shift_is_due_home_after_the_shift_and_the_commute() {
+    use crate::simulation::economy::agents::tick::{NoCarReturn, ResidentMobility, car_return_minutes};
+    let (mut agents, mut parking, allocator, _network, _graph) = fixture_at(45.0, 455.0, 455.0);
+    let car = agents.parking_trip[0].vehicle;
+    let tuning = crate::simulation::economy::definitions::load_runtime_economy_tuning().unwrap();
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let clock = &tuning.operational_clock;
+    assert!(!ResidentMobility::for_agent(&parking, &agents, 0).car_away(), "the car is home");
+
+    // Member 1 drives to work and stays on shift there; member 0 is at home.
+    let driver = agents.agent_handle(1);
+    let work_bay = parking
+        .first_free_candidate(allocator.building_handles.handle(1).to_bits())
+        .unwrap()
+        .place;
+    assert!(parking.reserve_trip(car, driver, work_bay));
+    parking.set_moving(car, true);
+    parking.release(car);
+    assert!(parking.occupy(car, work_bay));
+    parking.set_moving(car, false);
+    agents.agents.work_building[1] = 1;
+    agents.agents.activity[1] = ACTIVITY_WORK;
+    agents.agents.schedule_seed[1] = 7;
+    agents.agents.cached_commute_minutes[1] = 20;
+    agents.agents.cached_schedule_work_building[1] = 1;
+    agents.agents.cached_work_profile_index[1] = 0;
+    assert!(ResidentMobility::for_agent(&parking, &agents, 0).car_away());
+
+    let at = |agents: &AgentSystem, minute| {
+        car_return_minutes(agents, &parking, car, &allocator, clock, &catalog, minute)
+    };
+    let (minute, wait) = (0..1_440)
+        .find_map(|m| at(&agents, m).ok().map(|wait| (m, wait)))
+        .expect("a minute of the shift");
+    assert!(wait > 20, "the shift's rest plus the commute");
+    // The estimate counts down with the clock and ends at the return: later is late.
+    assert_eq!(at(&agents, minute + 1), Ok(wait - 1));
+    let due = (u32::from(minute) + wait) % 1_440;
+    assert_eq!(at(&agents, due as u16), Err(NoCarReturn::OffShift));
+    agents.agents.activity[1] = ACTIVITY_HOME;
+    assert_eq!(at(&agents, minute), Err(NoCarReturn::OffShift), "off on another errand");
+    agents.agents.activity[1] = ACTIVITY_WORK;
+    agents.agents.work_building[1] = usize::MAX;
+    assert_eq!(at(&agents, minute), Err(NoCarReturn::NoJob), "the driver lost the job");
+
+    parking.remove_household_car(0);
+    assert!(!ResidentMobility::for_agent(&parking, &agents, 0).car_away(), "the car was sold");
+}
