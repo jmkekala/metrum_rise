@@ -20580,7 +20580,7 @@ their mirrors).
 1. *The building box* `[A0, A1] x [B0, B1]`: 21.3's input 1. `w = A1 - A0`, `d = B1 - B0`.
 2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
    `NoWalk`).
-3. *The places* `m` = the economy profile's `worker_capacity` (machinery 4, food processing 10;
+3. *The places* `m` = the economy profile's `worker_capacity` (machinery 16, food processing 24;
    *for review*); 1 to 255, else `Workers`.
 4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
    facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward

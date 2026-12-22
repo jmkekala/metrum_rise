@@ -321,17 +321,17 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | --- | ---: | --- | --- | ---: |
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
-| `food_processor_basic` | 10 | 200 kg grain + 2 kg machinery | 200 kg packaged food | 12 |
+| `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
-| `machinery_factory_basic` | 4 | 30 kg steel + 10 kg metals + 2 kg machinery | 42 kg machinery (40 net) | 20 |
-| `steel_mill_basic` | 12 | 1,600 kg iron ore + 800 kg coal + 4 kg machinery | 1,000 kg steel | 3.2 |
+| `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
+| `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
 | `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 80 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
-| `water_plant_basic` | 3 | 0.5 kg machinery | provider presence | 2.0/m³ |
-| `wastewater_treatment_basic` | 3 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
+| `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
 100–130 power plant, 90–110 water). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -1208,8 +1208,9 @@ polygons; loading rebuilds the reservations.
 
 Machinery is a recurring input, with no individual machines or wear timers:
 - farms use 0.1 kg/ha and mines 4 kg/ha;
-- food processors use 2 kg, the power plant 4 kg, and water and sewage plants 0.5 kg each;
-- the factory keeps 2 kg of its own output.
+- food processors and steel mills use 6 kg, the power plant 4 kg, and water and sewage plants
+  0.5 kg each;
+- the factory keeps 8 kg of its own output.
 
 Consumption follows actual production. An idle producer consumes nothing. A depleted mine loses
 its productive area, jobs and machinery demand, but keeps its pit and stock. Water and sewage
