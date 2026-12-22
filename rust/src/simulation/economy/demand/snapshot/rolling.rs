@@ -42,7 +42,8 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::demand::config::DemandConfig;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::households::{
-    CommercialActivitySums, CommercialActivityTerms, ConsumerBudgetTerms, HouseholdSystem,
+    CommercialActivitySums, CommercialActivityTerms, ConsumerBudgetTerms, HomeLevelTerms,
+    HouseholdSystem,
 };
 
 /// What a chunk of the sweep reads.
@@ -256,6 +257,7 @@ impl SnapshotBuffer {
         } = *inputs;
         let activity = CommercialActivityTerms::new(catalog);
         let budgets = ConsumerBudgetTerms::new(catalog, tuning, policy);
+        let home_levels = HomeLevelTerms::new(catalog, tuning, policy);
         let totals = &mut self.totals;
         for slot in slots {
             let Some(index) = fold_dense(&households.handles, households.households.len(), slot)
@@ -274,11 +276,13 @@ impl SnapshotBuffer {
             {
                 totals.affordable_residents += residents;
             }
-            if let Some(workforce) = UnhousedWorkforce::of(household, allocator, catalog, tuning) {
+            if let Some(workforce) =
+                UnhousedWorkforce::of(household, allocator, catalog, tuning, &home_levels)
+            {
                 totals.unhoused_workforce.push(workforce);
             }
             self.occupants
-                .add_household(allocator, catalog, tuning, household);
+                .add_household(allocator, catalog, tuning, &home_levels, household);
         }
     }
 
@@ -421,6 +425,7 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
     put_u32(&mut out, totals.unhoused_workforce.len() as u32);
     for workforce in &totals.unhoused_workforce {
         put_f32(&mut out, workforce.reserve_days);
+        out.push(workforce.income_levels);
         put_u32(&mut out, workforce.workers);
     }
     put_u32(&mut out, buffer.occupants.entries.len() as u32);
@@ -428,6 +433,7 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
         put_u32(&mut out, entry.generation);
         put_u32(&mut out, entry.households);
         put_f32(&mut out, entry.min_reserve_days);
+        out.push(entry.income_levels);
     }
     out.extend_from_slice(&buffer.households_end.to_le_bytes());
     out.extend_from_slice(&buffer.buildings_end.to_le_bytes());
@@ -499,20 +505,22 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         retail_stock: reader.f32()?,
     };
     let affordable_residents = f64::from_le_bytes(reader.take()?);
-    let unhoused_workforce = (0..reader.len(8)?)
+    let unhoused_workforce = (0..reader.len(9)?)
         .map(|_| {
             Ok(UnhousedWorkforce {
                 reserve_days: reader.f32()?,
+                income_levels: reader.u8()?,
                 workers: reader.u32()?,
             })
         })
         .collect::<Result<_, String>>()?;
-    let entries = (0..reader.len(12)?)
+    let entries = (0..reader.len(13)?)
         .map(|_| {
             Ok(OccupantEntry {
                 generation: reader.u32()?,
                 households: reader.u32()?,
                 min_reserve_days: reader.f32()?,
+                income_levels: reader.u8()?,
             })
         })
         .collect::<Result<_, String>>()?;
@@ -547,6 +555,10 @@ impl Reader<'_> {
             .ok_or("demand snapshot buffer is truncated")?;
         self.0 = rest;
         Ok(*head)
+    }
+
+    fn u8(&mut self) -> Result<u8, String> {
+        self.take().map(u8::from_le_bytes)
     }
 
     fn u32(&mut self) -> Result<u32, String> {

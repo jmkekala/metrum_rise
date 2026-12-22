@@ -174,6 +174,9 @@ pub(crate) struct FreightTimingProfile {
     pub outside_window_cost_multiplier: f32,
 }
 
+/// Residential levels the income test tells apart (`ECON-40`); a higher level counts as the last.
+pub(crate) const HOME_LEVELS: usize = 3;
+
 /// Household-side runtime tuning values derived from `economy/profiles.toml`.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub(crate) struct HouseholdRuntimeTuning {
@@ -187,6 +190,9 @@ pub(crate) struct HouseholdRuntimeTuning {
     pub water_sewage_cost_per_member_per_day: f32,
     /// Minimum reserve-days required to move into each residential level.
     pub residential_move_in_min_reserve_days_by_level: Vec<f32>,
+    /// Minimum recurring net income required to move into each residential level, as a multiple
+    /// of the household's essential daily cost there (`ECON-40`); one entry per move-in level.
+    pub residential_income_ratio_min_by_level: Vec<f32>,
     /// Minimum reserve-days required to remain in each residential level.
     pub residential_stay_min_reserve_days_by_level: Vec<f32>,
     /// Number of consecutive failed stay checks before eviction is allowed.

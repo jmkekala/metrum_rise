@@ -11,6 +11,8 @@ use crate::simulation::core::config::WorldConfig;
 use super::support::*;
 use super::*;
 use crate::config::AGENT_WALK_SPEED_MS;
+use crate::simulation::economy::definitions::load_runtime_economy_tuning;
+use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::network::lanes::LaneType;
 
 struct Block {
@@ -1172,12 +1174,14 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
     // wages, say) the queue gives it the vacancy.
     households.households[0].stock = 0.0;
     households.queue_every_household_for_test(0, &mut agents, &block.allocator);
-    households.serve_housing_requests(8, &mut agents, &mut block.allocator);
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal);
     assert_eq!(households.households[0].home_building_id, usize::MAX);
     households.households[0].budget = 1_000.0;
     households.queue_every_household_for_test(0, &mut agents, &block.allocator);
     assert_eq!(
-        households.serve_housing_requests(8, &mut agents, &mut block.allocator),
+        households.serve_housing_requests(8, &mut agents, &mut block.allocator, &fiscal),
         1
     );
     assert_eq!(households.households[0].home_building_id, 0, "rehoused");

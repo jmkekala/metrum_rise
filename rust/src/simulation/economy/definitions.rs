@@ -20,10 +20,10 @@ mod tests;
 mod validation;
 
 pub(crate) use runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, FreightTimingProfile, HouseholdRuntimeTuning,
-    LogisticsRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, QuantityUnit,
-    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed, WorkTimingProfile,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, FreightTimingProfile,
+    HOME_LEVELS, HouseholdRuntimeTuning, LogisticsRuntimeTuning, MinuteWindow,
+    OperationalClockRuntimeTuning, QuantityUnit, ResourceRuntimeId, RuntimeEconomyCatalog,
+    RuntimeEconomyTuning, RuntimeResourcePort, RuntimeServiceNeed, WorkTimingProfile,
 };
 #[cfg(test)]
 pub(crate) use runtime_loader::{business_service_town_source, compile_test_catalog};

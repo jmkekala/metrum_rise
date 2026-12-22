@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use super::super::setup::SavedReader;
 use super::super::snapshot::{
     DemandSnapshotSweep, SnapshotBuffer, SweepInputs, WorkforceView, connected_road_border_count,
 };
@@ -284,13 +285,7 @@ fn the_planned_workforce_follows_a_hire_after_the_sweep() {
         ))
     };
     let mut live = WorkforceView::default();
-    live.count_live(
-        &allocator,
-        &households,
-        &catalog,
-        &tuning,
-        policy.income_tax_rate,
-    );
+    live.count_live(&allocator, &households, &catalog, &tuning, &policy);
     assert_eq!(compose(&live), workforce(&whole));
     assert_ne!(
         compose(&WorkforceView::of_totals(&front.totals)),
@@ -321,13 +316,7 @@ fn a_store_job_the_census_funded_counts_before_the_store_phase() {
     let tuning = load_runtime_economy_tuning().unwrap();
     let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
     let mut live = WorkforceView::default();
-    live.count_live(
-        &allocator,
-        &households,
-        &catalog,
-        &tuning,
-        policy.income_tax_rate,
-    );
+    live.count_live(&allocator, &households, &catalog, &tuning, &policy);
     let graph = graph_with_connected_border();
     let mut borders = Vec::new();
     collect_connected_border_nodes(&graph, &mut borders);
@@ -392,6 +381,14 @@ fn assert_same_occupants(
                 .min_reserve_days(allocator, building_idx)
                 .to_bits()
         );
+        for level in 1..=3 {
+            assert_eq!(
+                front
+                    .occupants
+                    .income_allows_level(allocator, building_idx, level),
+                occupants.income_allows_level(allocator, building_idx, level)
+            );
+        }
     }
 }
 
@@ -610,4 +607,76 @@ fn a_whole_hour_pass_plans_on_the_current_city_instead_of_an_old_front() {
         DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 1_000.0)
             .vacant_household_slots
     );
+}
+
+// ECON-40: a building's income bit stays only while every household in it passes the level.
+#[test]
+fn one_household_below_a_level_clears_its_buildings_income_bit() {
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "income_home", ZoneType::Residential);
+    for _ in 0..2 {
+        allocator
+            .buildings
+            .push(building(ZoneType::Residential, 0.0, 2, 0, home.clone()));
+    }
+    let mut households = HouseholdSystem::new();
+    for (home, wages) in [(0, 180.0), (0, 90.0), (1, 180.0), (1, 60.0)] {
+        let mut household = housed_household(home, 1, 1_000.0, 3.0);
+        household.gross_daily_wages = wages;
+        households.households.push(household);
+    }
+    let occupants = ResidentialOccupantSnapshot::from_runtime(&allocator, &households);
+    let levels =
+        |home| [1, 2, 3].map(|level| occupants.income_allows_level(&allocator, home, level));
+    assert_eq!(levels(0), [true, true, false]);
+    assert_eq!(levels(1), [true, false, false]);
+}
+
+// ECON-40: the income bits are part of the saved front, back and planning workforce.
+#[test]
+fn saved_snapshots_keep_the_income_bits() {
+    let (allocator, households) = city();
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let inputs = SweepInputs {
+        allocator: &allocator,
+        households: &households,
+        config: &config,
+        catalog: &catalog,
+        tuning: &tuning,
+        policy: &policy,
+        treasury: TREASURY,
+    };
+    let mut sweep = DemandSnapshotSweep::default();
+    for slot in 0..SLOTS_PER_HOUR {
+        sweep.advance(slot, &inputs);
+    }
+    let mut restored = DemandSnapshotSweep::restore(&sweep.save()).unwrap();
+    let graph = graph_with_connected_border();
+    let bits = |front: &SnapshotBuffer| -> Vec<u8> {
+        composed(front, &households, &graph, &policy)
+            .unhoused_workforce
+            .iter()
+            .map(|family| family.income_levels)
+            .collect()
+    };
+    let front = restored.take_front(&inputs);
+    let folded = bits(&front);
+    assert_eq!(folded, bits(&sweep.take_front(&inputs)));
+    assert!(
+        folded.contains(&0b0010) && folded.contains(&0b0110),
+        "{folded:?}"
+    );
+    assert_same_occupants(&front, &allocator, &households);
+
+    let view = WorkforceView::of_totals(&front.totals);
+    let mut saved = Vec::new();
+    view.write_saved(&mut saved);
+    let mut resaved = Vec::new();
+    WorkforceView::read_saved(&mut SavedReader { rest: &saved })
+        .unwrap()
+        .write_saved(&mut resaved);
+    assert_eq!(resaved, saved);
 }

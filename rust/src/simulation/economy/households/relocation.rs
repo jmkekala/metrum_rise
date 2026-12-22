@@ -8,12 +8,13 @@
 //! building ID, reviews by level and nearest home, so each request costs a bounded search
 //! instead of a planner built over every vacancy.
 
-use super::HouseholdSystem;
+use super::home_level::HomeLevelTerms;
 use super::metrics::{
     household_has_independent_member, household_is_housed, household_reserve_days,
     level_tuning_value,
 };
 use super::requests::QueueStats;
+use super::{Household, HouseholdSystem};
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator, ChunkBounds};
 use crate::simulation::economy::accessibility::{
@@ -21,9 +22,10 @@ use crate::simulation::economy::accessibility::{
 };
 use crate::simulation::economy::agents::{AgentSystem, NO_MEMBER};
 use crate::simulation::economy::definitions::{
-    HouseholdRuntimeTuning, RuntimeEconomyCatalog, RuntimeEconomyTuning,
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
+    load_runtime_economy_tuning,
 };
+use crate::simulation::economy::fiscal::CityFiscalPolicy;
 
 /// Outcomes of housing requests, counted over one hour of the queue or one whole pass.
 #[derive(Clone, Copy, Debug, Default)]
@@ -154,17 +156,18 @@ fn nearest_home_in_level(
     best.map(|(_, building_idx)| building_idx)
 }
 
-// The home a household with `reserve_days` of reserves moves to: the highest level whose
-// move-in reserve it meets, above `minimum_level_exclusive` when given; in that level the
-// available home nearest `current_home` or, without a home, the lowest building ID. Reads the
-// live vacancy lists, which the move itself then updates. O(levels × (scanned chunks + their
-// homes)).
+// The home `household`, holding `reserve_days` of reserves, moves to: the highest level it
+// qualifies for by reserves and income (`ECON-40`), above `minimum_level_exclusive` when given;
+// in that level the available home nearest `current_home` or, without a home, the lowest
+// building ID. Reads the live vacancy lists, which the move itself then updates. O(levels ×
+// (scanned chunks + their homes)).
 fn affordable_home(
+    household: &Household,
     reserve_days: f32,
+    terms: &HomeLevelTerms<'_>,
     allocator: &BuildingAllocator,
     current_home: Option<usize>,
     minimum_level_exclusive: Option<u8>,
-    config: &HouseholdRuntimeTuning,
 ) -> Option<usize> {
     let current_center = current_home
         .and_then(|building_idx| allocator.buildings.get(building_idx))
@@ -173,9 +176,7 @@ fn affordable_home(
         if minimum_level_exclusive.is_some_and(|minimum_level| level <= minimum_level) {
             break;
         }
-        let move_in_threshold =
-            level_tuning_value(&config.residential_move_in_min_reserve_days_by_level, level);
-        if reserve_days + f32::EPSILON < move_in_threshold {
+        if !terms.qualifies(household, reserve_days, level) {
             continue;
         }
         let home = match current_center {
@@ -198,12 +199,14 @@ impl HouseholdSystem {
     /// queued rehousings and housing reviews, oldest first by queue slot and household. A
     /// request whose household left is dropped. Returns the requests taken. O(1) with nothing queued; each
     /// request costs a vacancy search, O(levels × (scanned chunks + their homes)), and moves its
-    /// members, after a stale vacancy index's rebuild.
+    /// members, after a stale vacancy index's rebuild. `fiscal` prices the income test of a
+    /// home level (`ECON-40`), its essentials once per call.
     pub(crate) fn serve_housing_requests(
         &mut self,
         quota: usize,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
+        fiscal: &CityFiscalPolicy,
     ) -> usize {
         if self.rehousing.is_empty() && self.housing_reviews.is_empty() {
             return 0;
@@ -212,6 +215,7 @@ impl HouseholdSystem {
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
+        let terms = HomeLevelTerms::new(&catalog, &tuning, fiscal);
         // A stale index is rebuilt by its first reader, wherever that is (`SIM-02`).
         if allocator.dirty_index {
             allocator.rebuild_zone_index();
@@ -229,7 +233,14 @@ impl HouseholdSystem {
             };
             if rehousing_first && let Some((_, handle)) = self.rehousing.pop() {
                 if let Some(household_id) = self.handles.resolve(handle)
-                    && self.rehouse_household(household_id, &catalog, &tuning, agents, allocator)
+                    && self.rehouse_household(
+                        household_id,
+                        &catalog,
+                        &tuning,
+                        &terms,
+                        agents,
+                        allocator,
+                    )
                 {
                     diagnostics.rehoused = diagnostics.rehoused.saturating_add(1);
                 }
@@ -239,6 +250,7 @@ impl HouseholdSystem {
                         household_id,
                         &catalog,
                         &tuning,
+                        &terms,
                         agents,
                         allocator,
                         &mut diagnostics,
@@ -264,13 +276,15 @@ impl HouseholdSystem {
         }
     }
 
-    // Moves unhoused household `household_id` into the highest-level vacancy its reserves
-    // afford, lowest building ID first. Returns whether it moved. O(levels + log V + members).
+    // Moves unhoused household `household_id` into the highest-level vacancy its reserves and
+    // income afford, lowest building ID first. Returns whether it moved. O(levels + log V +
+    // members).
     fn rehouse_household(
         &mut self,
         household_id: usize,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
+        terms: &HomeLevelTerms<'_>,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
     ) -> bool {
@@ -283,15 +297,9 @@ impl HouseholdSystem {
         }
         let reserves = household_reserve_days(catalog, tuning, household);
         let old_home = household.home_building_id;
-        let Some(home) = allocator.first_rehousing_vacancy(|level| {
-            reserves + f32::EPSILON
-                >= level_tuning_value(
-                    &tuning
-                        .households
-                        .residential_move_in_min_reserve_days_by_level,
-                    level,
-                )
-        }) else {
+        let Some(home) =
+            allocator.first_rehousing_vacancy(|level| terms.qualifies(household, reserves, level))
+        else {
             return false;
         };
         if old_home < allocator.buildings.len() {
@@ -316,8 +324,10 @@ impl HouseholdSystem {
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
+        let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
+        let terms = HomeLevelTerms::new(&catalog, &tuning, &fiscal);
         for household_id in 0..self.households.len() {
-            self.rehouse_household(household_id, &catalog, &tuning, agents, allocator);
+            self.rehouse_household(household_id, &catalog, &tuning, &terms, agents, allocator);
         }
     }
 
@@ -336,12 +346,15 @@ impl HouseholdSystem {
         if allocator.dirty_index {
             allocator.rebuild_zone_index();
         }
+        let fiscal = CityFiscalPolicy::from_runtime_tuning(&config);
+        let terms = HomeLevelTerms::new(&catalog, &config, &fiscal);
         let mut diagnostics = HousingResolutionDiagnostics::default();
         for household_id in 0..self.households.len() {
             self.review_household_housing(
                 household_id,
                 &catalog,
                 &config,
+                &terms,
                 agents,
                 allocator,
                 &mut diagnostics,
@@ -353,11 +366,13 @@ impl HouseholdSystem {
     // Household `household_id`'s housing review: an unhoused household takes the best home it
     // can afford; a housed one stays, upgrades to a higher level nearby, or after failing its
     // stay reserve long enough relocates nearby or is evicted. The vacancy index is current.
+    #[allow(clippy::too_many_arguments)]
     fn review_household_housing(
         &mut self,
         household_id: usize,
         catalog: &RuntimeEconomyCatalog,
         config: &RuntimeEconomyTuning,
+        terms: &HomeLevelTerms<'_>,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         diagnostics: &mut HousingResolutionDiagnostics,
@@ -391,9 +406,14 @@ impl HouseholdSystem {
             diagnostics.unhoused_start_households =
                 diagnostics.unhoused_start_households.saturating_add(1);
             self.households[household_id].stay_failure_days = 0;
-            if let Some(target_home) =
-                affordable_home(reserve_days, allocator, None, None, &config.households)
-            {
+            if let Some(target_home) = affordable_home(
+                &self.households[household_id],
+                reserve_days,
+                terms,
+                allocator,
+                None,
+                None,
+            ) {
                 self.relocate_household(household_id, current_home, target_home, agents, allocator);
                 diagnostics.relocated_unhoused = diagnostics.relocated_unhoused.saturating_add(1);
             } else {
@@ -417,11 +437,12 @@ impl HouseholdSystem {
             diagnostics.stay_passed = diagnostics.stay_passed.saturating_add(1);
             self.households[household_id].stay_failure_days = 0;
             if let Some(target_home) = affordable_home(
+                &self.households[household_id],
                 reserve_days,
+                terms,
                 allocator,
                 Some(current_home),
                 Some(current_level),
-                &config.households,
             ) {
                 self.relocate_household(household_id, current_home, target_home, agents, allocator);
                 diagnostics.relocated_upgrade = diagnostics.relocated_upgrade.saturating_add(1);
@@ -441,11 +462,12 @@ impl HouseholdSystem {
         }
 
         if let Some(target_home) = affordable_home(
+            &self.households[household_id],
             reserve_days,
+            terms,
             allocator,
             Some(current_home),
             None,
-            &config.households,
         ) {
             self.relocate_household(household_id, current_home, target_home, agents, allocator);
             diagnostics.relocated_failed_stay = diagnostics.relocated_failed_stay.saturating_add(1);

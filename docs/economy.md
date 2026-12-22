@@ -680,7 +680,8 @@ the residential upgrade's occupant check, displaced workforce matching and the d
 reads this one measure. O(1).
 
 - **Staying:** `reserve_days ≥ stay threshold[level]` (0.5 / 3 / 6 days for levels 1–3).
-- **Moving in:** `reserve_days ≥ move-in threshold[level]` (0.5 / 6 / 12 days).
+- **Moving in:** `reserve_days ≥ move-in threshold[level]` (0.5 / 6 / 12 days), and the recurring
+  income of [the income test](#income-test-for-a-home-level-econ-40) (`ECON-40`).
 - After 2 consecutive stay failures (`stay_failure_days_before_eviction`), the household moves to
   the first affordable vacant home. Candidates are ordered by higher level, then shorter
   distance, then lower building ID, and found by chunk-ring search. A household that still
@@ -701,6 +702,46 @@ reads this one measure. O(1).
   An unhoused household buys no services. The record of a day counts a household unhoused only
   if it is unhoused at that midnight, so a household evicted and rehoused within the same day
   does not show in it.
+
+#### Income test for a home level (`ECON-40`)
+
+A home's level means wealth, but reserves only grow, so on savings alone every household that saves
+reaches level 3 sooner or later. Moving into a home of level `L` therefore also asks for the income
+that sustains it (`households/home_level.rs`):
+
+```text
+qualifies(household, L) = reserve_days ≥ move-in threshold[L]
+                          and recurring_net_income ≥ income_ratio[L] × essential_cost(L)
+
+recurring_net_income = gross daily wages × (1 − income tax)
+                       + pension × elders + child support × children
+essential_cost(L)    = members × essentials + home electricity + residential property tax at L
+```
+
+The essentials are `HouseholdEssentials`, the figures admission and `ECON-23` price a family with;
+unemployment benefit and savings do not count. The ratios are
+`runtime_tuning.households.residential_income_ratio_min_by_level`, shipped `[0.0, 2.0, 3.5]`: one
+finite, non-negative entry per move-in level, at most three. Level 1 asks for no income.
+
+| Household | Income / essential cost | Level |
+|---|---:|---:|
+| Single adult, wage 90 | 79.2 / 39.1 = 2.03 | 2 |
+| Couple and two children, both 90 | 198.4 / 145.1 = 1.37 | 1 |
+| Couple, both 180 | 316.8 / 77.0 = 4.11 | 3 |
+
+- **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
+  changes a building's level by itself.
+- It holds wherever a household may take a home of a level: rehousing, the housing review's moves,
+  the residential upgrade's occupant check and the workforce calendar's displaced households.
+  Admission offers homes to arriving families by its own rule
+  ([`demand.md`](demand.md#household-admission)) and does not ask it.
+- The demand snapshot holds the answer as one bit per level (`income_levels`): of a displaced
+  household its own, of a building the AND over its households, so an upgrade needs every household
+  in it to pass. Both are folded by the function a move calls, O(levels) per household, under the
+  fiscal policy at the fold; they are saved with the snapshot (save format 142).
+- The calendar matches displaced households through one maxima tree per level, holding only the
+  households that pass it: O(levels × U) to build and O(levels × log U) a claim for `U` displaced
+  households, in reused buffers.
 
 #### The eviction cycle of solvent families (`ECON-31`)
 
