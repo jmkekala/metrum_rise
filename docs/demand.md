@@ -736,7 +736,8 @@ building no longer has the asset, level, profile or (for a business) door it was
 rejected. A change whose lot is in use, a vehicle standing in, booked into or holding a car place
 or a dock of the building (`ParkingSystem::lot_in_use`, O(its places and docks); `BUILD-09`), is
 dropped and counted (`lot_in_use` in the hour's `level_change_requests_hour` line), and a later
-hour's plan asks again, so an upgrade tows no car of its own lot. Level is a wealth tier; a target may hold more
+hour's plan asks again, so an upgrade tows no car of its own lot. It gives its pacing credit back,
+so the homes behind it in the order are not held up. Level is a wealth tier; a target may hold more
 households or workers but need not. The target comes from the asset registry
 (`BuildingAllocator::{upgrade,downgrade}_target`):
 

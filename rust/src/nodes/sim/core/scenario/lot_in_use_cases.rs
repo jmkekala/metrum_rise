@@ -14,8 +14,10 @@ use crate::simulation::buildings::allocator::parcel_slot_tests::{
 };
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::{
-    ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_IN_BUILDING, walker_gait::{walker_side_offset_m, walker_speed},
+    ACCESS_PLAN_VALID, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
+    TRANSIT_IN_BUILDING, TRANSIT_NETWORK, walker_gait::walker_speed,
 };
+use crate::simulation::network::lanes::geometry::agent_lane_position;
 use crate::simulation::parking::{ParkingTrip, ParkingTripPhase, Place, Vehicle};
 use crate::simulation::zoning::profiles::ZoneDensity;
 
@@ -79,8 +81,10 @@ fn change(core: &mut SimCore, house: u64) -> Option<bool> {
     Some(core.allocator.buildings[index].level != level)
 }
 
+type Lot = (String, [u32; 4], Vec<Handle<Place>>, Vec<[u32; 2]>);
+
 // What a car on the lot must not see move: the house's asset and pose, its places and theirs.
-fn lot(core: &SimCore, house: u64) -> (String, [u32; 4], Vec<Handle<Place>>, Vec<[u32; 2]>) {
+fn lot(core: &SimCore, house: u64) -> Lot {
     let b = &core.allocator.buildings[index_of(core, house).unwrap()];
     (
         b.asset_id.clone(),
@@ -174,9 +178,18 @@ fn a_level_change_waits_for_every_car_of_the_lot() {
     let mut dropped = 0;
     let mut waits = |core: &mut SimCore, house, what: &str| {
         let before = lot(core, house);
+        let level = core.allocator.buildings[index_of(core, house).unwrap()].level;
+        let credits = |core: &SimCore| {
+            let demand = &core.demand;
+            [demand.upgrade_action_credit.residential, demand.downgrade_action_credit.residential]
+        };
+        let [up, down] = credits(core);
         if let Some(applied) = change(core, house) {
             assert!(!applied, "{what}");
             dropped += 1;
+            // the plan's credit for the change comes back, so other homes get their turn
+            let back = if level == 1 { [up + 1.0, down] } else { [up, down + 1.0] };
+            assert_eq!(credits(core), back, "{what}: the pacing credit");
         }
         assert_eq!(core.demand.level_changes_lot_in_use, dropped, "{what}: counted");
         assert_eq!(lot(core, house), before, "{what}");
@@ -264,8 +277,8 @@ fn neighbours(core: &mut SimCore, houses: &[u64], leaving: bool) -> (Vec<u64>, (
 
 // A walk from house `a`'s door along the sidewalk to house `b`'s, `changes(core, tick, transit)`
 // run before each tick: its positions, with the transit state they were reached in, its step's
-// length and how far aside of a kerb point it walks on the sidewalk: its own line's distance from
-// the lane's middle and that of the two houses' kerb points now.
+// length and how far its own line of the sidewalk (`agent_lane_position`) lies from the two
+// houses' kerb points, the farther of them as they stand at the end.
 fn walk(
     core: &mut SimCore,
     (a, b): (u64, u64),
@@ -297,7 +310,6 @@ fn walk(
     agents.planned_detach_lane_d[id] = detach_d;
     agents.planned_detach_node[id] = first;
     let step = walker_speed(agents.schedule_seed[id]) * DELTA_S;
-    let side = walker_side_offset_m(agents.schedule_seed[id]).abs();
     let mut path = vec![(out.door_pos, TRANSIT_ACCESS_EGRESS)];
     for n in 0..5_000 {
         let transit = core.agents.transit[id];
@@ -313,13 +325,66 @@ fn walk(
             let aside = |i: usize| {
                 let curb = core.allocator.entrances[i].curb_pos;
                 let d = BuildingAllocator::project_point_to_polyline_s(&lane.geometry, curb);
-                curb.distance_to(BuildingAllocator::sample_pos_on_lane(lane, d))
+                let line = agent_lane_position(lane, d, Some(id)).unwrap();
+                curb.distance_to(Vector2::new(line.x, line.z))
             };
-            let side = side + aside(from).max(aside(to));
+            let side = aside(from).max(aside(to));
             return (path, step, side);
         }
     }
     panic!("the walker is stuck at {:?}", path.last());
+}
+
+/// Rule W: a house of a walk changes level at one tick of it, every third tick tried, so its
+/// door moves while the walker crosses the lot it leaves, joins the sidewalk, leaves it and
+/// crosses the lot it is bound for. The walker arrives, and no tick moves it farther than its
+/// step, but for the sideways step from a kerb point onto its own line of the sidewalk or back,
+/// which a walk past houses that stand takes too.
+#[test]
+fn a_walker_never_jumps_when_a_level_change_moves_its_door() {
+    let (mut core, houses) = houses(HOUSE_LEFT);
+    // each tick's distance less what it may be
+    let over = |(path, step, side): &(Vec<(Vector2, u8)>, f32, f32)| {
+        (path.windows(2))
+            .map(|w| {
+                let sidewalk = w.iter().any(|at| at.1 == TRANSIT_NETWORK);
+                let may = if sidewalk { step + side } else { *step };
+                (w[0].0.distance_to(w[1].0) - may, w[0], w[1])
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0))
+            .unwrap()
+    };
+    let mut in_state = [0usize; 256];
+    for leaving in [true, false] {
+        let (_, pair) = neighbours(&mut core, &houses, leaving);
+        let house = if leaving { pair.0 } else { pair.1 };
+        let still = walk(&mut core, pair, |_, _, _| {});
+        let ticks = still.0.len();
+        let mut worst = over(&still);
+        eprintln!("BUILD-09 walk, leaving {leaving}, unmoved: {ticks} ticks, over {worst:?}");
+        for when in (0..ticks - 1).step_by(3) {
+            let moved = walk(&mut core, pair, |core, n, transit| {
+                if n == when {
+                    let index = index_of(core, house).unwrap();
+                    let door = core.allocator.entrances[index].door_pos;
+                    assert_eq!(change(core, house), Some(true), "nobody's car on the lot");
+                    if core.allocator.entrances[index].door_pos.distance_to(door) > 0.5 {
+                        in_state[usize::from(transit)] += 1;
+                    }
+                }
+            });
+            let this = over(&moved);
+            assert!(this.0 <= 0.06, "leaving {leaving}, moved at {when}: {this:?} over");
+            if this.0 > worst.0 {
+                worst = this;
+            }
+        }
+        eprintln!("BUILD-09 walk, leaving {leaving}, moved: over {worst:?}");
+    }
+    eprintln!("BUILD-09 doors moved by state: {:?}", &in_state[..6]);
+    for state in [TRANSIT_ACCESS_EGRESS, TRANSIT_NETWORK, TRANSIT_ACCESS_INGRESS] {
+        assert!(in_state[usize::from(state)] > 0, "a door moved in state {state}");
+    }
 }
 
 /// A door a level change leaves in place changes no walk: a walk whose two houses change to their

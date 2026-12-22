@@ -4,6 +4,7 @@
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::supply::ProjectSupply;
+use super::super::types::DemandUse;
 use super::*;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandLevelChangeAction};
@@ -329,6 +330,24 @@ impl DemandSystem {
             return Err(LevelChangeRefusal::StalePermit);
         }
         Ok(building_idx)
+    }
+
+    /// Gives back the pacing credit the hour's plan spent on a level change of `building` that was
+    /// dropped because its lot was in use (`BUILD-09`): the homes behind it get their turn in the
+    /// next hour, as past an economic rejection. O(1).
+    pub(crate) fn return_level_change_credit(&mut self, building: &Building, target_level: u8) {
+        let use_kind = match building.zone_type {
+            ZoneType::Residential => DemandUse::Residential,
+            ZoneType::Commercial => DemandUse::Commercial,
+            ZoneType::Industrial => DemandUse::Industrial,
+            _ => return,
+        };
+        let credit = if target_level > building.level {
+            &mut self.upgrade_action_credit
+        } else {
+            &mut self.downgrade_action_credit
+        };
+        *credit.get_mut(use_kind) += 1.0;
     }
 
     /// Test driver (`PARCEL-12`, round p12-P1-2c; the cells' form went in round p12-P1-LO):

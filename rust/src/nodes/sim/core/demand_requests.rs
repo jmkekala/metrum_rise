@@ -327,13 +327,20 @@ impl SimCore {
                 }
             };
             // A vehicle in, booked into or holding a place or a dock of the lot (`BUILD-09`):
-            // the change is dropped and a later hour's plan asks again, so a new layout tows
-            // none of them. O(the building's places and docks).
+            // the change is dropped, its pacing credit given back, and a later hour's plan
+            // asks again, so a new layout tows none of them. O(the building's places and docks).
             let agents = &self.agents;
             if self.parking.lot_in_use(request.building.to_bits(), |holder, dock| {
                 agents.holds_freight_dock(holder, dock)
             }) {
                 self.demand.level_changes_lot_in_use += 1;
+                let target = self.allocator.registry.get(&request.target_asset_id);
+                if let Some(target) = target.and_then(|entry| entry.manifest.building.as_ref()) {
+                    self.demand.return_level_change_credit(
+                        &self.allocator.buildings[building_idx],
+                        target.level,
+                    );
+                }
                 debug_log!(
                     "economy",
                     "queued level change waits, lot in use: building={:#x} target={} slot={}",
