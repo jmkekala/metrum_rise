@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The stores contest rounds open (`ECON-36`) in the two-district scene: the next census funds
-//! them, and a queued one survives a reload.
+//! The stores contest rounds open (`ECON-36`, `ECON-49`) in the two-district scene: each fills
+//! half its volume, the next census funds them, and a queued one survives a reload.
 
 use super::*;
 use crate::nodes::sim::game_cli::scene_core;
@@ -11,15 +11,21 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::hiring::JobFunding;
 use serde_json::{Value, json};
 
-// Two districts 2.5 km apart on one road from a border: A (14 homes stand) and B (80 homes), jobs on
-// three industrial streets, every home full. A's shops are zoned on day 7 and serve both
-// districts; `ops` follow, on day 11.
-fn two_districts(ops: &[Value]) -> GrowthScenario {
+// A row of `count` homes of one kind, `gap` metres apart, on `side` of street `edge` from
+// `along`.
+fn homes(kind: &str, gap: i32, count: usize, side: i32, along: i32, edge: usize) -> Value {
+    json!({"row": vec![format!("building.residential.{kind}"); count], "side": side,
+        "along": along, "gap": gap, "edge": edge})
+}
+
+// Two districts 2.5 km apart on one road from a border: A (14 homes stand) and B (the rows `far`),
+// jobs on three industrial streets, every home full. A's shops are zoned on day 7, on the main
+// street's sides `shops` (-12, the side of A's homes, which the shops replace; 12, the free side),
+// and serve both districts; `ops` follow, on day 11.
+fn two_districts(far: &[Value], shops: &[i32], ops: &[Value]) -> GrowthScenario {
     let street = |from: [i32; 2], to: [i32; 2]| json!({"points": [from, to]});
-    let homes = |count: usize, side: i32, along: i32, edge: usize| {
-        json!({"row": vec!["building.residential.house_1"; count], "side": side, "along": along,
-            "gap": 0, "edge": edge})
-    };
+    let mut lots = vec![homes("house_1", 0, 15, 1, -190, 1)];
+    lots.extend_from_slice(far);
     let mut all_ops = vec![
         json!({"op": "border", "at": [-2047, 0]}),
         json!("move_in"),
@@ -27,9 +33,9 @@ fn two_districts(ops: &[Value]) -> GrowthScenario {
         zone("industrial_low", [-1950, -12], [-1450, -12]),
         zone("industrial_low", [-1412, -850], [-1412, -60]),
         json!({"op": "run", "days": 6}),
-        zone("commercial_low", [-1380, -12], [-1020, -12]),
-        json!({"op": "run", "days": 4}),
     ];
+    all_ops.extend(shops.iter().map(|&z| zone("commercial_low", [-1380, z], [-1020, z])));
+    all_ops.push(json!({"op": "run", "days": 4}));
     all_ops.extend_from_slice(ops);
     let spec = json!({
         "v": 1,
@@ -44,8 +50,7 @@ fn two_districts(ops: &[Value]) -> GrowthScenario {
             street([-1400, 0], [-1400, 900]),
         ],
         "packs": ["../godot/tests/mods/kuopio-test"],
-        "lots": [homes(15, 1, -190, 1), homes(30, 1, -350, 3), homes(25, -1, -350, 3),
-            homes(25, 1, -300, 4)],
+        "lots": lots,
         "ops": all_ops,
     });
     GrowthScenario {
@@ -58,26 +63,45 @@ fn zone(value: &str, from: [i32; 2], to: [i32; 2]) -> Value {
     json!({"op": "zone", "value": value, "from": from, "to": to})
 }
 
-// The scene with commercial land zoned in B, whose households A's stores hold: the contest
-// rounds open a grocery, a pharmacy and a barber there.
-fn far_district_with_land() -> GrowthScenario {
-    two_districts(&[zone("commercial_low", [1490, -12], [1680, -12])])
+// B's 80 homes: fewer residents than half a pharmacy's or a barber's customers.
+fn small_district() -> [Value; 3] {
+    [
+        homes("house_1", 0, 30, 1, -350, 3),
+        homes("house_1", 0, 25, -1, -350, 3),
+        homes("house_1", 0, 25, 1, -300, 4),
+    ]
 }
 
-// `ECON-36`, the gate rule: a store a contest round opened is funded by its next census whatever
-// the hour. On the city of the first census that saw the store operating, the census priced for a
-// receiving hour and the one priced for an hour outside the window (dearer inputs) both fund it
-// on households the claim passes gave it: a store the claim financing refused would hold only
-// whole claims of the staffing sweeps (tag 255), or none.
-#[test]
-fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
-    let mut scenario = far_district_with_land();
+// B with 47 row houses, 564 residents on day 11: more residents than half a pharmacy's customers,
+// fewer than a whole one's.
+fn large_district() -> [Value; 4] {
+    [
+        homes("rowhouse_1", 8, 9, 1, -350, 3),
+        homes("rowhouse_1", 8, 14, -1, -350, 3),
+        homes("rowhouse_1", 8, 12, 1, -300, 4),
+        homes("rowhouse_1", 8, 12, -1, -300, 4),
+    ]
+}
+
+// The scene with commercial land zoned in B, whose households A's stores hold: the contest
+// rounds open there each store whose half they fill.
+fn far_district_with_land(far: &[Value], shops: &[i32]) -> GrowthScenario {
+    two_districts(far, shops, &[zone("commercial_low", [1490, -12], [1680, -12])])
+}
+
+// The stores the contest rounds open in B in `days` days, by asset, each with the fewer jobs of
+// two censuses at its door. `ECON-36`, the gate rule: a store a contest round opened is funded
+// by its next census whatever the hour. On the city of the first census that saw the store
+// operating, the census priced for a receiving hour and the one priced for an hour outside the
+// window (dearer inputs) both fund it on households the claim passes gave it: a store the claim
+// financing refused would hold only whole claims of the staffing sweeps (tag 255), or none.
+fn funded_contest_stores(scenario: &mut GrowthScenario, days: u32) -> Vec<(String, u32)> {
     let first_day = scenario.day();
     // Each opening's asset and door; `None` once judged.
     let mut openings: Vec<Option<(String, Vector2)>> = Vec::new();
-    let mut opened = Vec::new();
-    while openings.is_empty() || openings.iter().any(Option::is_some) {
-        assert!(scenario.day() < first_day + 3, "contest stores stand and are judged: {openings:?}");
+    let mut funded = Vec::new();
+    while scenario.day() < first_day + days || openings.iter().any(Option::is_some) {
+        assert!(scenario.day() < first_day + days + 3, "contest stores are judged: {openings:?}");
         let hourly_ticks = scenario.core.step_frame(FRAME_DT_S).hourly_ticks;
         let core = &scenario.core;
         for (action, _) in &core.demand.contest_openings[openings.len()..] {
@@ -93,7 +117,6 @@ fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
                 .unwrap()
                 .door_pos;
             assert!(door.x > 900.0, "{} opened at {door}, outside B", action.asset_id);
-            opened.push(action.asset_id.clone());
             openings.push(Some((action.asset_id.clone(), door)));
         }
         if hourly_ticks == 0 {
@@ -110,6 +133,7 @@ fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
             }) else {
                 continue;
             };
+            let mut jobs = u32::MAX;
             for minute in [720, 120] {
                 let mut census = JobFunding::default();
                 census.refresh(
@@ -138,17 +162,45 @@ fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
                     "minute {minute}: {} jobs on {claimed} units of the claim passes for {asset}",
                     census.capacities[store]
                 );
+                jobs = jobs.min(census.capacities[store]);
             }
+            funded.push((asset.clone(), jobs));
             *opening = None;
         }
     }
-    opened.sort_unstable();
-    assert_eq!(
-        opened,
-        ["barber_1", "grocery_store_1", "pharmacy_1"]
-            .map(|name| format!("kuopio-test:building.commercial.{name}")),
-        "one store of each kind"
-    );
+    funded.sort_unstable();
+    funded
+}
+
+// `ECON-49`: a contest store fills half its daily volume. A district of 80 homes fills its
+// grocery's half and neither a pharmacy's nor a barber's, which it is served by from A.
+#[test]
+fn a_small_far_district_opens_its_grocery_alone_funded_by_day_and_by_night() {
+    let funded = funded_contest_stores(&mut far_district_with_land(&small_district(), &[-12]), 3);
+    let assets: Vec<&str> = funded.iter().map(|(asset, _)| asset.as_str()).collect();
+    assert_eq!(assets, ["kuopio-test:building.commercial.grocery_store_1"]);
+}
+
+// `ECON-49`: a district whose health need is at least half a pharmacy's volume (60 units a day,
+// 375 residents) opens one, with at least half its crew.
+#[test]
+fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
+    let mut scenario = far_district_with_land(&large_district(), &[-12, 12]);
+    let core = &scenario.core;
+    let residents: u32 = (core.households.households.iter())
+        .filter(|home| {
+            (core.allocator.buildings.get(home.home_building_id))
+                .is_some_and(|building| building.center_x > 900.0)
+        })
+        .map(|home| u32::from(home.member_count))
+        .sum();
+    let funded = funded_contest_stores(&mut scenario, 3);
+    assert!(residents >= 375, "B has {residents} residents: {funded:?}");
+    let pharmacies: Vec<u32> = (funded.iter())
+        .filter(|(asset, _)| asset == "kuopio-test:building.commercial.pharmacy_1")
+        .map(|&(_, jobs)| jobs)
+        .collect();
+    assert!(matches!(pharmacies[..], [jobs] if jobs >= 3), "{residents} residents: {funded:?}");
 }
 
 // `ECON-36`: a save while a store a contest round opened is queued, not yet placed. Its next
@@ -156,7 +208,7 @@ fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
 // it, so the loaded town places it and grows as the saved one does.
 #[test]
 fn a_queued_contest_store_continues_identically_after_save_load() {
-    let mut source = far_district_with_land();
+    let mut source = far_district_with_land(&small_district(), &[-12]);
     let first_day = source.day();
     let queued = |core: &SimCore| {
         core.demand.contest_openings.iter().any(|(opened, _)| {
@@ -168,5 +220,7 @@ fn a_queued_contest_store_continues_identically_after_save_load() {
         assert!(source.day() < first_day + 2, "B queues a contest store");
         source.core.step_frame(FRAME_DT_S);
     }
-    super::balance_cases::assert_growth_continues_after_reload_into(source, || two_districts(&[]));
+    super::balance_cases::assert_growth_continues_after_reload_into(source, || {
+        two_districts(&small_district(), &[-12], &[])
+    });
 }
