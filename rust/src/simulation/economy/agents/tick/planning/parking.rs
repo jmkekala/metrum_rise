@@ -599,7 +599,6 @@ impl<'a> ResidentMobility<'a> {
     /// arriving now would book: the car's own bay and reservation count as free. Its quotes equal
     /// the actual ones once the car stands free in that bay. `None` without a car or a free bay
     /// at home. O(k_home), a pure read; custody is not consulted.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn assumed_at_home(
         parking: &'a crate::simulation::parking::ParkingSystem,
         agents: &'a crate::simulation::economy::agents::AgentSystem,
@@ -623,6 +622,12 @@ impl<'a> ResidentMobility<'a> {
             quotes: &agents.parking_work.quotes,
             assumed_source: Some(source),
         })
+    }
+
+    /// Whether the household has a car this adult may not take now (`ECON-37`): out with
+    /// another member, booked or moving. O(1).
+    pub(crate) fn car_away(&self) -> bool {
+        !self.eligible && self.parking.vehicle_owner(self.car).is_some()
     }
 
     /// The car's five-leg quote from its actual or assumed bay to the first free bay at

@@ -275,6 +275,12 @@ impl JobFunding {
         self.market[resource as usize]
     }
 
+    /// The activity ceiling the latest census's joint proof left building `index`.
+    #[cfg(test)]
+    pub(crate) fn closure_activity_for_test(&self, index: usize) -> f32 {
+        self.closure_activity[index]
+    }
+
     /// Checks exact production totals and original buyer membership after funding closure.
     #[cfg(test)]
     pub(crate) fn assert_same_market_for_test(&self, other: &Self) {
@@ -1492,6 +1498,17 @@ fn aggregate_business_share(market: &[[f64; 2]], resource: u16) -> f64 {
     }
 }
 
+// Units a day of `full` the households' quota takes, and the share of `full` an amount is. The
+// funding of an output no business buys and the joint proof (`closure.rs`) both use this `f32`
+// arithmetic, so an unchanged quota never reads as a lost customer. O(1).
+fn household_units(quota: f64, full: f32) -> f32 {
+    (quota.max(0.0) as f32).min(full)
+}
+
+fn output_share(units: f32, full: f32) -> f32 {
+    if full > 0.0 { units / full } else { 0.0 }
+}
+
 // Household quotas and raw staffed business needs share an output. The business amount is
 // only an upper bound here: joint financing and reachability must prove it before publication.
 fn provisional_local_share(
@@ -1509,11 +1526,18 @@ fn provisional_local_share(
     else {
         return 0.0;
     };
-    let capacity = f64::from(profile.net_output_units_per_day(output) * area);
+    let full = profile.net_output_units_per_day(output) * area;
+    let capacity = f64::from(full);
     if capacity <= 0.0 {
         return 0.0;
     }
     let household = household.map_or(0.0, |units| units[port].max(0.0));
+    if market
+        .get(resource as usize)
+        .is_none_or(|total| total[1] <= 0.0)
+    {
+        return output_share(household_units(household, full), full);
+    }
     let business = if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
         capacity * aggregate_business_share(market, resource)
     } else {

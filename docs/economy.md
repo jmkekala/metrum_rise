@@ -614,6 +614,24 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   30 | 76 groceries holding stock at the reading of 61 | 171 funded (`ECON-25`); zero-stock
   households 365 | 1,602 (B1 362 | 1,451; `dev` 409 | 1,847), `failed_terminal` 319 | 1,489
   (B1 311 | 1,293).
+- A household waits for its car when that brings the supplies home sooner (`ECON-37`). When the
+  shopper is at home and the household's car is out with another member, the dispatch reads
+  `wait`, the car's return: the driver's shift end plus the driver's commute estimate, less now
+  (`car_return_minutes`, from the scheduler's own seeded shift minutes and cached commute, all
+  saved), in the trip estimates' clock seconds (`seconds_per_day / 1440` per authored minute).
+  Without one (no live driver, no commuting job, no work schedule, or the driver off the shift
+  and not on the road home: out on another errand, kept late, or the return time passed) the
+  shopper walks now, as before. Else `walk` is the quickest store's time on foot from the usual
+  search (the claimer's estimate on the claimer path; no store on foot is an endless walk), and
+  when `wait < 2 x walk`, `drive` is the same search by car with the car taken as parked free at
+  home, in the bay a driver arriving now would book (`ResidentMobility::assumed_at_home`; no
+  free bay or no store by car walks). The household waits when `wait + 2 x drive < 2 x walk`
+  (strict): it stays in `waiting_for_shopper`, no stock or money reserved, no failure counted,
+  and its next hourly phase decides again with the clock moved on; a car back home makes the
+  ordinary car trip, a late car (past its estimate) means walking. Nothing new is saved. Cost:
+  O(1) for the estimate, plus at most one more store search (the same bounds as above) while
+  the wait could still win. Unsaved counters since load in the `shoppers` query summary
+  (`car_wait_work`), and each household row's `car_return_s` (or `car_return_none`, the cause).
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
@@ -795,6 +813,12 @@ answer to "how much of this operation can run":
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
   jointly checked financing (`customers/business.rs`). Suppliers of buyers that cannot pay are
   withdrawn; cyclic groups resolve in stable building order (`hiring/closure.rs`).
+- **One share expression (`ECON-22`):** a store's activity is its customers' share of its full
+  output. For an output with no staffed business need, the provisional share and the joint proof
+  both compute it as `min(quota as f32, full) / full` (`household_units`, `output_share`), so an
+  unchanged household quota never reads as a lost customer and costs no second closure pass. An
+  output businesses need keeps the provisional `(household + business) / capacity`, and a
+  business service (`ECON-41`) its aggregate share. O(1), no state.
 - **Up-front proofs:** an operation gets a zero ceiling before the first pass when it cannot fund
   one worker, or when its best possible revenue per unit of activity does not exceed its
   cheapest possible purchased inputs. The best revenue counts every net output at the better of
