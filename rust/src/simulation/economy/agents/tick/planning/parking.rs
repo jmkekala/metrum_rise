@@ -495,6 +495,41 @@ pub(crate) fn estimate_parking_trip_seconds_within(
     budget_s: f32,
     shared: Option<&SharedNetworkQuotes>,
 ) -> super::trip::TripEstimate {
+    let borrower = || {
+        parking
+            .borrowed_by(car)
+            .unwrap_or(crate::simulation::core::handles::Handle::NONE)
+    };
+    estimate_with(origin, destination, allocator, network, graph, count, budget_s, shared, || {
+        quote_parking_trip(
+            car,
+            borrower(),
+            eligible,
+            origin,
+            destination,
+            parking,
+            allocator,
+            network,
+            graph,
+            count,
+            shared,
+        )
+    })
+}
+
+// The walk against `car`'s quote, walking on a mode-cost tie; physical seconds within `budget_s`.
+#[allow(clippy::too_many_arguments)]
+fn estimate_with(
+    origin: usize,
+    destination: usize,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    budget_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+    car: impl FnOnce() -> Option<ParkingQuote>,
+) -> super::trip::TripEstimate {
     use super::trip::TripEstimate;
     let Some(from) = allocator.entrances.get(origin) else {
         return TripEstimate::Seconds(None);
@@ -512,23 +547,7 @@ pub(crate) fn estimate_parking_trip_seconds_within(
         count,
         shared,
     );
-    let borrower = parking
-        .borrowed_by(car)
-        .unwrap_or(crate::simulation::core::handles::Handle::NONE);
-    let car = quote_parking_trip(
-        car,
-        borrower,
-        eligible,
-        origin,
-        destination,
-        parking,
-        allocator,
-        network,
-        graph,
-        count,
-        shared,
-    );
-    let seconds = match (walk, car) {
+    let seconds = match (walk, car()) {
         (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => car.seconds,
         (Some(walk), _) => walk.seconds(),
         (None, Some(car)) => car.seconds,
@@ -551,6 +570,10 @@ pub(crate) struct ResidentMobility<'a> {
     pub(crate) eligible: bool,
     /// Network legs shared with the parking phase; every leg they hold is exact.
     pub(crate) quotes: &'a SharedNetworkQuotes,
+    /// The bay the car is taken as standing free in (`ECON-37`), or `None` for its actual bay
+    /// and custody.
+    pub(crate) assumed_source:
+        Option<crate::simulation::core::handles::Handle<crate::simulation::parking::Place>>,
 }
 
 impl<'a> ResidentMobility<'a> {
@@ -568,7 +591,78 @@ impl<'a> ResidentMobility<'a> {
             car,
             eligible,
             quotes: &agents.parking_work.quotes,
+            assumed_source: None,
         }
+    }
+
+    /// The adult's household car taken as parked free at `home` (`ECON-37`), in the bay a driver
+    /// arriving now would book: the car's own bay and reservation count as free. Its quotes equal
+    /// the actual ones once the car stands free in that bay. `None` without a car or a free bay
+    /// at home. O(k_home), a pure read; custody is not consulted.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn assumed_at_home(
+        parking: &'a crate::simulation::parking::ParkingSystem,
+        agents: &'a crate::simulation::economy::agents::AgentSystem,
+        agent: usize,
+        home: usize,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    ) -> Option<Self> {
+        let car = agents.parking_trip[agent].vehicle;
+        parking.vehicle_owner(car)?;
+        let source = parking
+            .first_free_candidate_moving(
+                allocator.building_handles.handle(home).to_bits(),
+                car,
+                crate::simulation::core::handles::Handle::NONE,
+            )?
+            .place;
+        Some(Self {
+            parking,
+            car,
+            eligible: agents.age_group[agent] != crate::simulation::economy::agents::AGE_CHILD,
+            quotes: &agents.parking_work.quotes,
+            assumed_source: Some(source),
+        })
+    }
+
+    /// The car's five-leg quote from its actual or assumed bay to the first free bay at
+    /// `destination`, without claiming. O(k + Q).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn car_quote(
+        &self,
+        origin: usize,
+        destination: usize,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+        count: &AtomicU32,
+    ) -> Option<ParkingQuote> {
+        let shared = Some(self.quotes);
+        let Some(source) = self.assumed_source else {
+            let borrower = self
+                .parking
+                .borrowed_by(self.car)
+                .unwrap_or(crate::simulation::core::handles::Handle::NONE);
+            return quote_parking_trip(
+                self.car, borrower, self.eligible, origin, destination, self.parking, allocator,
+                network, graph, count, shared,
+            );
+        };
+        if !self.eligible {
+            return None;
+        }
+        let target = self
+            .parking
+            .first_free_candidate_moving(
+                allocator.building_handles.handle(destination).to_bits(),
+                self.car,
+                source,
+            )?
+            .place;
+        quote_parking_between_places(
+            source, target, origin, destination, self.parking, allocator, network, graph, count,
+            shared,
+        )
     }
 
     /// Actual bay's road components, or the empty set when the car cannot be borrowed.
@@ -583,7 +677,10 @@ impl<'a> ResidentMobility<'a> {
     ) -> crate::simulation::economy::accessibility::BuildingModeComponents {
         let source = self
             .eligible
-            .then(|| self.parking.vehicle_place(self.car))
+            .then(|| {
+                self.assumed_source
+                    .or_else(|| self.parking.vehicle_place(self.car))
+            })
             .flatten();
         source
             .and_then(|source| {
@@ -610,18 +707,15 @@ impl<'a> ResidentMobility<'a> {
         graph: &RegionGraph,
         count: &AtomicU32,
     ) -> Option<u16> {
-        estimate_parking_trip_seconds(
-            origin,
-            destination,
-            self.car,
-            self.eligible,
-            self.parking,
-            allocator,
-            network,
-            graph,
-            count,
-            Some(self.quotes),
-        )
+        let car = || self.car_quote(origin, destination, allocator, network, graph, count);
+        let (budget, shared) = (f32::INFINITY, Some(self.quotes));
+        let estimate = estimate_with(
+            origin, destination, allocator, network, graph, count, budget, shared, car,
+        );
+        match estimate {
+            super::trip::TripEstimate::Seconds(seconds) => seconds,
+            super::trip::TripEstimate::OverBudget => None,
+        }
     }
 
     /// Proves outward and return feasibility using the proposed parked bay on the return.
@@ -653,21 +747,7 @@ impl<'a> ResidentMobility<'a> {
         if walk.is_some() && walk_back {
             return true;
         }
-        let car = quote_parking_trip(
-            self.car,
-            self.parking
-                .borrowed_by(self.car)
-                .unwrap_or(crate::simulation::core::handles::Handle::NONE),
-            self.eligible,
-            origin,
-            destination,
-            self.parking,
-            allocator,
-            network,
-            graph,
-            count,
-            shared,
-        );
+        let car = self.car_quote(origin, destination, allocator, network, graph, count);
         let driving = car.as_ref().filter(|car| {
             walk.as_ref()
                 .is_none_or(|walk| walk.seconds() > car.mode_choice_seconds)
@@ -679,10 +759,17 @@ impl<'a> ResidentMobility<'a> {
             return true;
         }
         if let Some(car) = driving {
-            let Some(target) = self.parking.first_free_candidate_after_departure(
-                allocator.building_handles.handle(origin).to_bits(),
-                car.source,
-            ) else {
+            let home = allocator.building_handles.handle(origin).to_bits();
+            // The assumed bay is free already; the car's own bays are freed as at the departure.
+            let target = match self.assumed_source {
+                None => self.parking.first_free_candidate_after_departure(home, car.source),
+                Some(_) => self.parking.first_free_candidate_moving(
+                    home,
+                    self.car,
+                    crate::simulation::core::handles::Handle::NONE,
+                ),
+            };
+            let Some(target) = target else {
                 return false;
             };
             quote_parking_between_places(
