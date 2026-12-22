@@ -46,6 +46,7 @@ use crate::simulation::economy::households::{
     HouseholdSystem, active_worker_capacity_for_profile_with_floor_scale,
     affordable_consumer_residents, commercial_activity_floor, commercial_activity_sums_for_city,
     household_is_housed, household_reserve_days, output_area_scale_for_building,
+    service_need_units_per_day,
 };
 use crate::simulation::economy::logistics::collect_connected_border_nodes;
 use crate::simulation::economy::reduction::ordered_fold;
@@ -1061,6 +1062,14 @@ impl BuildingSnapshotAccumulator {
                     &mut self.business_input_need_by_resource,
                     input_port.resource_runtime_id,
                     input_units_per_day,
+                );
+            }
+            // Business services (`ECON-41`): the staffed need, as the census counts it.
+            for need in &profile.service_inputs {
+                add_resource_amount(
+                    &mut self.business_input_need_by_resource,
+                    need.resource_runtime_id,
+                    service_need_units_per_day(building, profile, need),
                 );
             }
         }

@@ -23,10 +23,10 @@ pub(crate) use runtime::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, FreightTimingProfile, HouseholdRuntimeTuning,
     LogisticsRuntimeTuning, MinuteWindow, OperationalClockRuntimeTuning, QuantityUnit,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    WorkTimingProfile,
+    RuntimeServiceNeed, WorkTimingProfile,
 };
 #[cfg(test)]
-pub(crate) use runtime_loader::compile_test_catalog;
+pub(crate) use runtime_loader::{business_service_town_source, compile_test_catalog};
 pub(crate) use runtime_loader::{load_runtime_economy_catalog, load_runtime_economy_tuning};
 pub(crate) use serde_helpers::deserialize_unsigned_from_number;
 

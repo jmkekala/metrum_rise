@@ -192,3 +192,87 @@ fn an_unknown_education_tier_fails_the_catalog_load() {
     };
     assert!(error.contains("phd"), "{error}");
 }
+
+// `ECON-41`: a service input on a business compiles out of `inputs` into `service_inputs`,
+// priced at the catalog price locally and at the import multiplier outside.
+#[test]
+fn a_business_service_input_compiles_out_of_the_physical_inputs() {
+    let catalog = super::compile_test_catalog(&super::business_service_town_source()).unwrap();
+    let svc = catalog.resource_runtime_id_for_id("svc").unwrap();
+    let buyer = catalog.profile_for_id("svc_buyer").unwrap();
+    assert!(buyer.input_port(svc).is_none());
+    assert_eq!(buyer.inputs.len(), 3);
+    let [need] = buyer.service_inputs.as_slice() else {
+        panic!("one service need");
+    };
+    assert_eq!(
+        (need.resource_runtime_id, need.units_per_day),
+        (svc, 6.0)
+    );
+    assert_eq!(
+        (need.unit_price_currency, need.outside_unit_price_currency),
+        (40.0, 50.0)
+    );
+    assert!(catalog.business_service(svc));
+    assert!(!catalog.business_service(svc - 1));
+    // No shipped profile has a service input (the digest stays the same).
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    assert!(shipped.all_profiles().iter().all(|p| p.service_inputs.is_empty()));
+}
+
+// `ECON-41`, the five load failures: each message names the profile and the rule.
+#[test]
+fn business_service_inputs_fail_the_load_where_the_rules_refuse_them() {
+    let town = super::business_service_town_source();
+    // Replaces `from` once in the part of the town after `marker` (the appended profiles).
+    let after = |marker: &str, from: &str, to: &str| {
+        let at = town.rfind(marker).unwrap();
+        let (head, tail) = town.split_at(at);
+        assert_eq!(tail.matches(from).count().min(1), 1, "{from}");
+        format!("{head}{}", tail.replacen(from, to, 1))
+    };
+    let office = town.rfind("[[profiles]]\nid = \"svc_office\"").unwrap();
+    let buyer = town.rfind("[[profiles]]\nid = \"svc_buyer\"").unwrap();
+    let cases = [
+        // 1. Not a processor, store or service store.
+        (
+            after("id = \"svc_buyer\"", "kind = \"processor\"", "kind = \"producer\""),
+            "profile 'svc_buyer' needs service 'svc': only a processor, store or service store",
+        ),
+        // 2. No worker capacity.
+        (
+            after("id = \"svc_buyer\"", "worker_capacity = 24", "worker_capacity = 0"),
+            "profile 'svc_buyer' needs service 'svc': its need follows staffed workers",
+        ),
+        // 3. The office outputs the service it needs.
+        (
+            after(
+                "id = \"svc_office\"",
+                "inputs = []\n",
+                "\n[[profiles.inputs]]\nresource = \"svc\"\nunits_per_day = 1.0\n",
+            ),
+            "profile 'svc_office' needs service 'svc': it outputs the service it needs",
+        ),
+        // 4. No price: the office, the only seller, is gone and `svc` has no import price.
+        (
+            format!("{}{}", &town[..office], &town[buyer..]),
+            "profile 'svc_buyer' needs service 'svc', which has no price",
+        ),
+        // 5. Households buy it too.
+        (
+            town.replacen(
+                "[[profiles.inputs]]\nresource = \"personal_services\"",
+                "[[profiles.inputs]]\nresource = \"svc\"\nunits_per_day = 0.1\n\n[[profiles.inputs]]\nresource = \"personal_services\"",
+                1,
+            ),
+            "consumes 'svc', a service businesses buy",
+        ),
+    ];
+    for (index, (source, expected)) in cases.iter().enumerate() {
+        assert_ne!(source, &town, "case {} edits the town", index + 1);
+        let Err(error) = super::compile_test_catalog(source) else {
+            panic!("case {} must fail the load", index + 1);
+        };
+        assert!(error.contains(expected), "case {}: {error}", index + 1);
+    }
+}

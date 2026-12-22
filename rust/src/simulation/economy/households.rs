@@ -5,6 +5,7 @@
 mod admission;
 mod benefits;
 mod building_economy;
+mod business_services;
 mod candidate_visits;
 mod census;
 mod data;
@@ -63,7 +64,7 @@ pub(crate) use metrics::{
     consume_hourly_production_inputs, consumer_basket_cost, effective_service_funding,
     funded_input_demand_scale, household_is_housed,
     household_reserve_days, industrial_input_coverage_factor, industrial_output_headroom_factor,
-    level_tuning_value, local_utility_service_costs, operation_crew,
+    level_tuning_value, local_utility_service_costs, operation_crew, service_need_units_per_day,
     output_area_scale_for_building, physical_worker_capacity_for_profile, sales_store_crew,
     saleable_output_stock,
     scaled_input_inventory_targets_for_building, scaled_output_buffer_capacity_units_for_building,

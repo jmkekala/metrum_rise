@@ -61,6 +61,10 @@ impl SimCore {
                     &mut self.allocator,
                     &catalog,
                 );
+                self.households.buy_business_services(
+                    &catalog,
+                    &mut self.allocator.buildings[building_idx],
+                );
                 self.households.settle_store_service_sales(
                     &catalog,
                     &mut self.allocator.buildings[building_idx],

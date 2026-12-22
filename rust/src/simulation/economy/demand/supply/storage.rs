@@ -47,14 +47,16 @@ impl SiteSupply<'_> {
     }
 
     /// Uses the same replay boundary for private sales and already funded public invoices.
+    /// `market`, the output market a private quote read, is `None` for a public invoice.
     pub(super) fn fund_operation(
         &mut self,
         profile: &EconomyProfileRuntime,
         prices: OperationPrices,
         mut costs: OperatingCosts,
         capital: f64,
-        public: bool,
+        market: Option<OutputMarket<'_>>,
     ) -> bool {
+        let public = market.is_none();
         loop {
             self.reservations.staged_operation = None;
             if !costs.inputs.is_finite() || !costs.freight.is_finite() {
@@ -95,7 +97,7 @@ impl SiteSupply<'_> {
             match result {
                 Ok(funded) => return funded,
                 Err(required) => {
-                    costs = self.retry_project(profile, prices, public, required);
+                    costs = self.retry_project(profile, prices, market, required);
                 }
             }
         }
@@ -105,7 +107,7 @@ impl SiteSupply<'_> {
         &mut self,
         profile: &EconomyProfileRuntime,
         prices: OperationPrices,
-        public: bool,
+        market: Option<OutputMarket<'_>>,
         required: StorageRequirement,
     ) -> OperatingCosts {
         let owner = self.reservations.staged_owner.unwrap();
@@ -141,8 +143,8 @@ impl SiteSupply<'_> {
         self.replacement = replacement;
         self.buyer_site = buyer_site;
         self.replacement_source = source;
-        if !public {
-            self.customers(profile, plan.area, prices, exports);
+        if let Some(market) = market {
+            self.customers(profile, plan.area, prices, exports, market);
         }
         self.set_supported_plan(plan);
         let mut costs = OperatingCosts::for_plan_with_input_quotes(

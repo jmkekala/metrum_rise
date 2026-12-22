@@ -278,6 +278,22 @@ pub(crate) struct RuntimeResourcePort {
     pub shipment_batch_kg: f32,
 }
 
+/// One compiled business-service need (`ECON-41`): an authored input whose resource is a service
+/// unit, on a business. It is a cost and an aggregate need, never an inventory slot or a routed
+/// supplier claim.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RuntimeServiceNeed {
+    /// Service resource bought.
+    pub resource_runtime_id: ResourceRuntimeId,
+    /// Units a day at full authored staffing; the hourly need follows staffed workers.
+    pub units_per_day: f32,
+    /// Local price per unit: the resource's catalog price.
+    pub unit_price_currency: f32,
+    /// Price per unit of the share no local office covers: the catalog price times the `OWA`
+    /// import multiplier.
+    pub outside_unit_price_currency: f32,
+}
+
 /// Broad runtime behavior class compiled from one authored economy profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EconomyProfileRuntimeKind {
@@ -374,6 +390,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.
     pub outputs: Vec<RuntimeResourcePort>,
+    /// Business-service needs (`ECON-41`), moved out of the authored inputs so that
+    /// [`Self::inputs`] stays physical. Empty for a demand sink, whose ports stay in `inputs`.
+    pub service_inputs: Vec<RuntimeServiceNeed>,
     /// False when the authored profile exists but the live runtime cannot execute it yet.
     pub runtime_supported: bool,
 }
@@ -563,6 +582,8 @@ pub(crate) struct RuntimeEconomyCatalog {
     pub(super) funding_phase_count: usize,
     /// Lowest authored seller price of each output resource, indexed by runtime id.
     pub(super) cheapest_seller_prices: Vec<f32>,
+    /// Whether some business needs the resource as a service input, by slot `runtime id - 1`.
+    pub(super) business_services: Vec<bool>,
 }
 
 impl RuntimeEconomyCatalog {
@@ -647,6 +668,16 @@ impl RuntimeEconomyCatalog {
             .get(usize::from(resource))
             .copied()
             .unwrap_or(f32::INFINITY)
+    }
+
+    /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is
+    /// never household demand. O(1).
+    pub(crate) fn business_service(&self, resource: ResourceRuntimeId) -> bool {
+        resource
+            .checked_sub(1)
+            .and_then(|slot| self.business_services.get(usize::from(slot)))
+            .copied()
+            .unwrap_or(false)
     }
 }
 

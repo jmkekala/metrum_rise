@@ -262,6 +262,14 @@ impl OperatingCosts {
                 + f64::from(prices.property_tax),
             ..Default::default()
         };
+        // Business services (`ECON-41`) at the outside price: the staffed need, whatever the
+        // local offices cover, so local supply is profit and never a condition of funding.
+        for need in &profile.service_inputs {
+            costs.overhead += f64::from(need.units_per_day)
+                * f64::from(plan.workers.min(profile.worker_capacity))
+                / f64::from(profile.worker_capacity)
+                * f64::from(need.outside_unit_price_currency);
+        }
         for input in &profile.inputs {
             let daily_units = purchased_input_units(profile, input, production);
             let (target, reorder, _) = profile.input_inventory_targets(input, production);

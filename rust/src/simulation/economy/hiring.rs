@@ -11,6 +11,7 @@ use super::fiscal::{CityFiscalPolicy, daily_property_tax};
 use super::households::{
     Household, local_utility_service_costs, operation_crew, output_area_scale_for_building,
     physical_worker_capacity_for_profile, service_funded_worker_capacity,
+    service_need_units_per_day,
 };
 use super::logistics::{
     RecurringSupply, ShipmentSystem, building_outputs_can_export_to_owa, freight_goods_multiplier,
@@ -267,6 +268,12 @@ impl JobFunding {
         self.market_rows
     }
 
+    /// The census's market row of `resource`: `[full output capacity, staffed need]` a day.
+    #[cfg(test)]
+    pub(crate) fn market_for_test(&self, resource: u16) -> [f64; 2] {
+        self.market[resource as usize]
+    }
+
     /// Checks exact production totals and original buyer membership after funding closure.
     #[cfg(test)]
     pub(crate) fn assert_same_market_for_test(&self, other: &Self) {
@@ -485,7 +492,8 @@ fn input_demand_scale(
     super::households::funded_input_demand_scale(building, profile, activity)
 }
 
-fn live(building: &Building) -> bool {
+/// Whether `building` takes part in the economy: not broken, not deserted, built and on a road.
+pub(crate) fn live(building: &Building) -> bool {
     !building.broken
         && !building.economy_broken
         && !building.is_deserted
@@ -1474,6 +1482,15 @@ fn funded_private_operation(
     retained
 }
 
+// The share of a business service's office capacity its staffed buyers need (`ECON-41`), the
+// same for every office: `market[r]` is `[full output capacity, staffed need]` a day. O(1).
+fn aggregate_business_share(market: &[[f64; 2]], resource: u16) -> f64 {
+    match market.get(resource as usize) {
+        Some(&[capacity, need]) if capacity > 0.0 => (need / capacity).min(1.0),
+        _ => 0.0,
+    }
+}
+
 // Household quotas and raw staffed business needs share an output. The business amount is
 // only an upper bound here: joint financing and reachability must prove it before publication.
 fn provisional_local_share(
@@ -1497,7 +1514,7 @@ fn provisional_local_share(
     }
     let household = household.map_or(0.0, |units| units[port].max(0.0));
     let business = if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
-        0.0
+        capacity * aggregate_business_share(market, resource)
     } else {
         market.get(resource as usize).map_or(0.0, |total| total[1])
     };

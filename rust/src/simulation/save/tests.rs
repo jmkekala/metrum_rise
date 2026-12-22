@@ -681,6 +681,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.service_sales.hour_residents = 4;
     households.service_sales.hour_capacity_by_resource = vec![0.25, 0.0];
     households.service_sales.hour_collected = 1.0 / 7.0;
+    // A business-service pool holding money across the save (`ECON-41`).
+    households.service_sales.business_need_by_resource = vec![0.0, 2.5 / 3.0];
+    households.service_sales.hour_business_need_by_resource = vec![0.1, 0.0];
+    households.service_sales.hour_business_collected_by_resource = vec![0.3_f64.sqrt(), 1e-12];
     allocator.buildings[0].service_sales_capacity = 1.0 / 3.0;
     allocator.buildings[0].service_sales_profile_runtime_id = 7;
     allocator.buildings[0].funded_activity = 0.375;
@@ -1181,8 +1185,25 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         assert_eq!(restored, saved);
     }
     for (restored, saved) in [
+        (
+            &restored.business_need_by_resource,
+            &saved.business_need_by_resource,
+        ),
+        (
+            &restored.hour_business_need_by_resource,
+            &saved.hour_business_need_by_resource,
+        ),
+    ] {
+        let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(restored), bits(saved));
+    }
+    for (restored, saved) in [
         (&restored.drawable_by_resource, &saved.drawable_by_resource),
         (&restored.undrawn_by_resource, &saved.undrawn_by_resource),
+        (
+            &restored.hour_business_collected_by_resource,
+            &saved.hour_business_collected_by_resource,
+        ),
     ] {
         let bits = |values: &[f64]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(restored), bits(saved));
@@ -2696,7 +2717,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 140);
+    assert_eq!(SAVE_VERSION, 141);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

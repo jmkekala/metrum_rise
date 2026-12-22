@@ -4,13 +4,16 @@
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::spawn_need::{
-    OutputAbsorptionContext, candidate_economy_profile, constructing_area_covers_operation,
+    OutputAbsorptionContext, OutputMarket, candidate_economy_profile,
+    constructing_area_covers_operation,
 };
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId,
 };
 use crate::simulation::economy::customers::ConsumerMarket;
-use crate::simulation::economy::customers::business::{BusinessMarket, PreparedBusinessSite};
+use crate::simulation::economy::customers::business::{
+    BusinessMarket, BusinessSales, PreparedBusinessSite,
+};
 use crate::simulation::economy::definitions::EconomyProfileRuntime;
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax};
@@ -56,6 +59,7 @@ pub(super) trait ProjectSupply {
         _area: f32,
         _prices: OperationPrices,
         _exports: f32,
+        _market: OutputMarket<'_>,
     ) -> Option<ProjectCustomers> {
         None
     }
@@ -86,12 +90,14 @@ pub(super) trait ProjectSupply {
         f64::from(profile.zoned_startup_budget(catalog, prices.imports))
     }
     /// Records the candidate's own financing proof before dependency/placement commitment.
+    /// `market` is the pass's output market the quote read, for a quote the proof repeats.
     fn fund(
         &mut self,
         _profile: &EconomyProfileRuntime,
         _prices: OperationPrices,
         costs: OperatingCosts,
         capital: f64,
+        _market: OutputMarket<'_>,
     ) -> bool {
         capital >= costs.working_capital
     }
@@ -1193,7 +1199,7 @@ impl<'a> SiteSupply<'a> {
                             activity: workers as f32 / physical.max(1) as f32,
                             area: scale,
                         });
-                        if !self.fund_operation(profile, prices, costs, f64::INFINITY, true) {
+                        if !self.fund_operation(profile, prices, costs, f64::INFINITY, None) {
                             break;
                         }
                         self.reservations.building_workers[index] = workers;
@@ -1378,6 +1384,7 @@ impl ProjectSupply for SiteSupply<'_> {
         area: f32,
         prices: OperationPrices,
         exports: f32,
+        market: OutputMarket<'_>,
     ) -> Option<ProjectCustomers> {
         self.reservations.staged_operation = None;
         use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
@@ -1408,9 +1415,22 @@ impl ProjectSupply for SiteSupply<'_> {
                     self.network,
                     self.graph,
                 );
-                let business = if profile.kind != EconomyProfileRuntimeKind::ServiceStore
-                    && let Some(components) = self.book.freight_components()
-                {
+                let business = if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
+                    if self.catalog.business_service(port.resource_runtime_id) {
+                        // A business service (`ECON-41`) does not travel: no account, no
+                        // reachability, no freight. The proposal claims the pass's unmet staffed
+                        // need, which acceptance reserves in full.
+                        let units = (f64::from(output) - household)
+                            .max(0.0)
+                            .min(f64::from(market.unmet_units(port.resource_runtime_id)));
+                        BusinessSales {
+                            units,
+                            revenue: units * f64::from(profile.unit_price_currency),
+                        }
+                    } else {
+                        Default::default()
+                    }
+                } else if let Some(components) = self.book.freight_components() {
                     if let Some(owner) = self.replacement {
                         self.reservations.business.claim_reachable_joint(
                             entrance,
@@ -1511,8 +1531,9 @@ impl ProjectSupply for SiteSupply<'_> {
         prices: OperationPrices,
         costs: OperatingCosts,
         capital: f64,
+        market: OutputMarket<'_>,
     ) -> bool {
-        self.fund_operation(profile, prices, costs, capital, false)
+        self.fund_operation(profile, prices, costs, capital, Some(market))
     }
 
     fn reservations(&self) -> Option<&ProjectReservations> {

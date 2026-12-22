@@ -10,7 +10,7 @@ use crate::simulation::economy::agents::{
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, HOUSEHOLD_DEMAND_PROFILE_ID,
     HOUSEHOLD_SUPPLY_RESOURCE_ID, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
-    RuntimeResourcePort,
+    RuntimeResourcePort, RuntimeServiceNeed,
 };
 use crate::simulation::economy::reduction::ordered_fold;
 use crate::simulation::economy::resource_totals::add_resource_amount;
@@ -578,6 +578,24 @@ pub(crate) fn physical_worker_capacity_for_profile(
     } else {
         profile.worker_capacity
     }
+}
+
+/// A business's daily need of one service (`ECON-41`): the authored need at full staffing scaled
+/// by its staffed share of physical jobs, as the census scales staffed buyers' goods; 0 unless
+/// the building is live. The census, the demand snapshot and the hourly pool read this one
+/// value. O(1).
+pub(crate) fn service_need_units_per_day(
+    building: &Building,
+    profile: &EconomyProfileRuntime,
+    need: &RuntimeServiceNeed,
+) -> f32 {
+    if !crate::simulation::economy::hiring::live(building) {
+        return 0.0;
+    }
+    let physical = physical_worker_capacity_for_profile(building, profile);
+    need.units_per_day
+        * (building.worker_count as f32 / physical.max(1) as f32).min(1.0)
+        * output_area_scale_for_building(building, profile)
 }
 
 /// A workplace's activity cap from its funded census `activity` (`DEM-02`): goods and service

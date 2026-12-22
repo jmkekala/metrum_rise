@@ -1069,6 +1069,54 @@ operation and power generation need machinery stock as well as staff.
 Deposits: new full-richness coal deposits hold 480 kg/m², or 500 full-production days; older
 saves keep 6 kg/m². Editing a mine keeps its cumulative extraction and never replenishes it.
 
+### Business services (`ECON-41`)
+
+A business may buy a service from offices, as households buy theirs from service stores
+(round L5b, 2026-12-22). No shipped profile has one yet: the data comes with `ECON-35` round L6.
+
+- **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
+  processor, store or service store, with `units_per_day` the need at full authored staffing.
+  The catalog moves it out of `inputs` into `EconomyProfileRuntime::service_inputs`, so `inputs`
+  stays physical (inventory slots, freight, suppliers and the business book never see it); a
+  demand sink keeps its ports. Each need carries the catalog price (the first seller's in file
+  order, or the import price) and the outside price, that times the `OWA` import multiplier.
+  `RuntimeEconomyCatalog::business_service(resource)` says whether some business needs it.
+- **Load failures**, each naming profile and service: a service input on any other kind; on a
+  profile with no worker capacity; on a profile that outputs the same service; a service with
+  no price; a service that a demand sink also consumes (households or businesses, never both,
+  or the pool's capacity and the planner's unmet need would count it twice).
+- **The need**: `service_need_units_per_day` = need x staffed share of physical jobs (capped at
+  1) x the output area scale, 0 unless the building is live. The census, the demand snapshot
+  and the hourly pool read this one value.
+- **The pool** (`households/business_services.rs`; three vectors per resource added to
+  `ServiceSales`, the [service pool](#services)): at its hourly phase, after production and before
+  service stores settle, a buyer adds its hourly need to this hour's total and pays it at the
+  last finished hour's local share `f = min(office capacity / business need, 1)`: `need x f x
+  price` into the resource's pool, `need x (1 - f) x outside price` to the `OWA`
+  (`MoneyFlow::OutsideUtilities`). A buyer short of cash pays the local part in proportion and
+  goes into deficit for the rest, as for electricity: a service is a cost, never a production
+  limit. At the hour's end the payments join the pool's undrawn money and the hour's need
+  becomes the next hour's; offices draw the pool by recorded capacity with the existing draw.
+  O(service inputs) per building-hour, O(resources) at the hour's end, no allocation once the
+  vectors are sized. `ServiceSales::money()` counts the payments, so the conservation checks
+  count the pool unchanged.
+- **The census share**: the market loop adds each live building's staffed need to the
+  resource's business total; an office's provisional share and its joint proof read
+  `min(need / office capacity, 1)` of the city, the same for every office (capacity share),
+  in place of a routed account. One office of 120 a day with buyers needing 60 is funded at
+  0.5 (10 of 20 workers); two such offices at 0.25 each.
+- **The planner**: an office proposal claims `min(output - household claims, unmet need)` from
+  the pass's output market (the snapshot adds the staffed need as business demand), at its
+  unit price; no reachability, no freight. Acceptance reserves its full output, so a second
+  proposal finds no unmet need. The proposal's storage retry quotes against the same market.
+- **The cost line**: `OperatingCosts::overhead` adds need x `min(workers, worker capacity) /
+  worker capacity` x outside price a day, whatever the local offices cover: local supply is
+  profit, never a condition of funding. Every solvency reader (census, closure, planner) sees
+  it with no further edit.
+- **Books**: none of the customer, business or input books changes, so no `journal_*` hook.
+- **Save format 141**: `service_sales_resources` gains `business_need`, `hour_business_need`
+  and `hour_business_collected` (one row per resource); older saves are refused.
+
 ### Utility service layer
 
 Power, water and sewage are networked services resolved independently per service. They are not

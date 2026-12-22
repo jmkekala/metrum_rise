@@ -5,6 +5,7 @@
 use super::runtime::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
+    RuntimeServiceNeed,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourcePort,
@@ -113,6 +114,7 @@ pub(super) fn compile_runtime_catalog(
             port.shipment_batch_kg =
                 catalog.resource_measures[port.resource_runtime_id as usize - 1].shipment_batch_kg;
         }
+        split_service_inputs(&mut compiled, &catalog);
         validate_profile_units(&compiled, &catalog)?;
         if compiled.unit_price_currency > 0.0 {
             for output in &compiled.outputs {
@@ -141,7 +143,74 @@ pub(super) fn compile_runtime_catalog(
             *price = price.min(profile.unit_price_currency);
         }
     }
+    bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     Ok(catalog)
+}
+
+// Moves a business's service-unit inputs out of `inputs` (`ECON-41`), so that every physical
+// reader of `inputs` (inventory slots, freight, suppliers, the business book) never sees one.
+// A demand sink keeps its ports: they are the households' demand.
+fn split_service_inputs(profile: &mut EconomyProfileRuntime, catalog: &RuntimeEconomyCatalog) {
+    if profile.kind == EconomyProfileRuntimeKind::DemandSink {
+        return;
+    }
+    let is_service = |port: &RuntimeResourcePort| {
+        catalog.resource_measures[port.resource_runtime_id as usize - 1].unit
+            == QuantityUnit::Service
+    };
+    profile.service_inputs = profile
+        .inputs
+        .iter()
+        .filter(|port| is_service(port))
+        .map(|port| RuntimeServiceNeed {
+            resource_runtime_id: port.resource_runtime_id,
+            units_per_day: port.units_per_day,
+            unit_price_currency: 0.0,
+            outside_unit_price_currency: 0.0,
+        })
+        .collect();
+    profile.inputs.retain(|port| !is_service(port));
+}
+
+// Prices every service need once all sellers are compiled (`price_by_resource` keeps the first
+// seller's price in file order), marks the business services, and refuses a service that
+// households also buy: the pool's capacity and the planner's unmet need would count it twice.
+fn bind_service_needs(
+    catalog: &mut RuntimeEconomyCatalog,
+    import_multiplier: f32,
+) -> Result<(), String> {
+    catalog.business_services = vec![false; catalog.resource_count()];
+    for profile in &mut catalog.profiles {
+        for need in &mut profile.service_inputs {
+            let slot = need.resource_runtime_id as usize - 1;
+            let Some(&price) = catalog.price_by_resource.get(&need.resource_runtime_id) else {
+                return Err(format!(
+                    "profile '{}' needs service '{}', which has no price",
+                    profile.id, catalog.resource_id_by_runtime_id[slot]
+                ));
+            };
+            need.unit_price_currency = price;
+            need.outside_unit_price_currency = price * import_multiplier;
+            catalog.business_services[slot] = true;
+        }
+    }
+    for profile in &catalog.profiles {
+        if profile.kind != EconomyProfileRuntimeKind::DemandSink {
+            continue;
+        }
+        if let Some(port) = profile
+            .inputs
+            .iter()
+            .find(|port| catalog.business_services[port.resource_runtime_id as usize - 1])
+        {
+            return Err(format!(
+                "demand sink '{}' consumes '{}', a service businesses buy: a service is bought by households or by businesses, never both",
+                profile.id,
+                catalog.resource_id_by_runtime_id[port.resource_runtime_id as usize - 1]
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_required_runtime_catalog(catalog: &RuntimeEconomyCatalog) -> Result<(), String> {
@@ -391,8 +460,39 @@ fn compile_runtime_profile(
         utility_quantity_unit: profile.utility_quantity_unit,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
+        service_inputs: Vec::new(),
         runtime_supported,
     })
+}
+
+// A business service (`ECON-41`) is bought by a staffed zoned private business (processor, store
+// or service store), never from itself.
+fn validate_service_inputs(
+    profile: &EconomyProfileRuntime,
+    catalog: &RuntimeEconomyCatalog,
+) -> Result<(), String> {
+    for need in &profile.service_inputs {
+        let problem = if !matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::Processor
+                | EconomyProfileRuntimeKind::Store
+                | EconomyProfileRuntimeKind::ServiceStore
+        ) {
+            "only a processor, store or service store may buy a service"
+        } else if profile.worker_capacity == 0 {
+            "its need follows staffed workers, and it has no worker capacity"
+        } else if profile.output_port(need.resource_runtime_id).is_some() {
+            "it outputs the service it needs"
+        } else {
+            continue;
+        };
+        return Err(format!(
+            "profile '{}' needs service '{}': {problem}",
+            profile.id,
+            catalog.resource_id_by_runtime_id[need.resource_runtime_id as usize - 1]
+        ));
+    }
+    Ok(())
 }
 
 fn validate_profile_units(
@@ -432,6 +532,7 @@ fn validate_profile_units(
             profile.id
         ));
     }
+    validate_service_inputs(profile, catalog)?;
     if profile.kind != EconomyProfileRuntimeKind::DemandSink
         && profile.inputs.iter().any(|port| {
             catalog

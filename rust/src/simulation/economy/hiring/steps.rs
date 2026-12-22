@@ -1384,6 +1384,12 @@ impl JobFunding {
                                 (input.units_per_day - internal).max(0.0) * area * activity,
                             );
                         }
+                        // Business services (`ECON-41`): staffed need, never a routed customer.
+                        for need in &profile.service_inputs {
+                            totals[need.resource_runtime_id as usize][1] += f64::from(
+                                service_need_units_per_day(building, profile, need),
+                            );
+                        }
                     }
                 })
         });

@@ -2496,7 +2496,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 before
             );
             supply.begin(LandId::from_raw(supplier_parcel), &action.asset_id);
-            let quote = supply.customers(&supplier, 100.0, prices, 0.0).unwrap();
+            let quote = supply.customers(&supplier, 100.0, prices, 0.0, OutputAbsorptionContext::empty(0).market()).unwrap();
             assert_eq!(
                 quote.revenue, 0.0,
                 "a rejected project must not advertise future purchases"
@@ -2590,7 +2590,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
             let storage = supply.reservations().unwrap().business.account_storage();
             for _ in 0..16 {
                 supply.begin(LandId::from_raw(supplier_parcel), &action.asset_id);
-                let quote = supply.customers(&supplier, 100.0, prices, 0.0).unwrap();
+                let quote = supply.customers(&supplier, 100.0, prices, 0.0, OutputAbsorptionContext::empty(0).market()).unwrap();
                 assert!(
                     (quote.revenue
                         - grain_units * f64::from(supplier.unit_price_currency * multiplier))
@@ -2710,7 +2710,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
         );
         supply.begin(LandId::from_raw(supplier_parcel), &action.asset_id);
         let prices = supply.prices(&catalog, ZoneType::Industrial, 1, &policy, None);
-        let quote = supply.customers(&supplier, 100.0, prices, 0.0).unwrap();
+        let quote = supply.customers(&supplier, 100.0, prices, 0.0, OutputAbsorptionContext::empty(0).market()).unwrap();
         assert_eq!(
             quote.revenue,
             200.0 * f64::from(supplier.unit_price_currency),
@@ -3035,7 +3035,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         );
         supply.begin(action.parcel_id, &shop_asset);
         assert_eq!(
-            supply.customers(profile, 1.0, prices, 0.0).unwrap(),
+            supply.customers(profile, 1.0, prices, 0.0, OutputAbsorptionContext::empty(0).market()).unwrap(),
             Default::default(),
             "failed replacement cannot free either live or constructing customers"
         );
@@ -3070,7 +3070,7 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
     );
     supply.begin(action.parcel_id, &shop_asset);
     assert_eq!(
-        supply.customers(profile, 1.0, prices, 0.0).unwrap(),
+        supply.customers(profile, 1.0, prices, 0.0, OutputAbsorptionContext::empty(0).market()).unwrap(),
         Default::default()
     );
     supply.reject();
@@ -3094,6 +3094,7 @@ fn replacement_payroll_caps_retained_workers_at_target_slots() {
             _: f32,
             _: OperationPrices,
             _: f32,
+            _: super::super::spawn_need::OutputMarket<'_>,
         ) -> Option<ProjectCustomers> {
             Some(ProjectCustomers {
                 activity: 0.25,
@@ -4984,4 +4985,83 @@ fn failed_reproofs_leave_the_plan_and_free_their_workers_for_later_slots() {
     assert_eq!(dropped.upgrade_action_credit.commercial, credit + 1.0);
     // The industrial side cuts one parcel where the cells made two lots.
     assert_eq!(dropped.building_actions.industrial.spawns.len(), 1);
+}
+
+// `ECON-41`: an office proposal claims the pass's unmet staffed need of its business service at
+// its unit price, with no route or account; once the first is reserved, a second finds none.
+#[test]
+fn an_office_proposal_claims_the_unmet_business_service_need() {
+    use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
+    use crate::simulation::economy::definitions::{
+        business_service_town_source, compile_test_catalog,
+    };
+    use crate::simulation::economy::hiring::JobFunding;
+    use crate::simulation::economy::logistics::{
+        RecurringSupply, ShipmentSystem, collect_connected_border_nodes,
+    };
+    use crate::simulation::network::TransitNetwork;
+    let catalog = compile_test_catalog(&business_service_town_source()).unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let mut graph = graph_with_connected_border();
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.rebuild_cch_and_check(&graph);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_asset(&mut allocator, "svc_office_site", ZoneType::Commercial);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    let mut funding = JobFunding::default();
+    let mut logistics = ShipmentSystem::new();
+    let mut book = RecurringSupply::default();
+    let mut reservations = ProjectReservations::default();
+    let mut borders = Vec::new();
+    collect_connected_border_nodes(&graph, &mut borders);
+    funding.refresh(
+        &allocator, &[], &mut logistics, &network, &graph, &catalog, &tuning, &policy, &[], 0.0,
+        420,
+    );
+    reservations.reset(&funding, &allocator, &catalog, &tuning, &policy, 420);
+    book.copy_reservations_from(&funding.input_supply, &allocator, &catalog, &graph);
+    logistics.prepare_site_carrier_quotes(&allocator, &network, &graph, &borders);
+    let svc = catalog.resource_runtime_id_for_id("svc").unwrap();
+    let office = catalog.profile_for_id("svc_office").unwrap();
+    // Ten staffed buyers need 60 a day; no office is placed.
+    let mut market = OutputAbsorptionContext::from_resource_amounts(
+        catalog.resource_count(),
+        &[],
+        &[],
+        0,
+        &[(svc, 60.0)],
+    );
+    let mut supply = SiteSupply::new(
+        &mut book,
+        &mut reservations,
+        &allocator,
+        &profiles,
+        Some(&parcels),
+        &network,
+        &graph,
+        &mut logistics,
+        &tuning,
+        &borders,
+        &catalog,
+        420,
+        policy.household_vat_rate,
+    );
+    let parcel = free_land(&parcels, ZoneType::Commercial)[0];
+    let carrier = supply.begin(parcel, &asset);
+    let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, carrier);
+    let quote = supply
+        .customers(office, 1.0, prices, 0.0, market.market())
+        .unwrap();
+    assert_eq!((quote.activity, quote.revenue), (0.5, 2_400.0));
+    supply.reject();
+    market.reserve_candidate(office);
+    assert_eq!(market.unmet_units(svc), 0.0);
+    supply.begin(parcel, &asset);
+    let quote = supply
+        .customers(office, 1.0, prices, 0.0, market.market())
+        .unwrap();
+    assert_eq!(quote.revenue, 0.0);
 }

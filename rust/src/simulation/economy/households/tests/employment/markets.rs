@@ -2057,3 +2057,74 @@ fn census_claims_grow_in_rounds_of_rising_ring() {
         assert!(room(far) && held(far) > 0.0, "wages {wages}: {}", held(far));
     }
 }
+
+// `ECON-41`: the census funds every business-service office at the city's staffed need over the
+// city's office capacity. Ten staffed buyers need 60 a day; one office of 120 is funded at 0.5
+// (10 of 20 workers), two at 0.25 each (5 workers each).
+#[test]
+fn the_census_funds_offices_at_the_citywide_business_service_share() {
+    use crate::simulation::economy::definitions::{
+        business_service_town_source, compile_test_catalog,
+    };
+    let catalog = std::sync::Arc::new(compile_test_catalog(&business_service_town_source()).unwrap());
+    let svc = catalog.resource_runtime_id_for_id("svc").unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for (offices, crew, activity) in [(1, 10, 0.5), (2, 5, 0.25)] {
+        let mut graph = RegionGraph::new();
+        let a = graph.add_node(Vector3::ZERO, NodeType::Border);
+        let b = graph.add_node(Vector3::new(1_000.0, 0.0, 0.0), NodeType::Junction);
+        graph.add_edge(make_road_edge(a, b, 0.0, 1_000.0));
+        let mut allocator = BuildingAllocator::new();
+        let shop = register_test_asset(&mut allocator, "test", "svc_shop", ZoneClass::Commercial);
+        let factory =
+            register_test_asset(&mut allocator, "test", "svc_factory", ZoneClass::Industrial);
+        let home = register_test_asset(&mut allocator, "test", "svc_home", ZoneClass::Residential);
+        for index in 0..offices {
+            let mut office = make_building(20.0 + index as f32 * 4.0, ZoneType::Commercial, &shop, 0.0);
+            office.economy_profile_runtime_id =
+                catalog.profile_for_id("svc_office").unwrap().runtime_id;
+            office.worker_count = 20;
+            office.operating_budget = 1_000_000.0;
+            allocator.buildings.push(office);
+        }
+        let buyer = catalog.profile_for_id("svc_buyer").unwrap();
+        for index in 0..10 {
+            let mut building =
+                make_building(100.0 + index as f32 * 4.0, ZoneType::Industrial, &factory, 0.0);
+            building.economy_profile_runtime_id = buyer.runtime_id;
+            building.worker_count = buyer.worker_capacity;
+            building.operating_budget = 1_000_000.0;
+            allocator.buildings.push(building);
+        }
+        allocator
+            .buildings
+            .push(make_building(10.0, ZoneType::Residential, &home, 0.0));
+        let mut family = make_household(allocator.buildings.len() - 1, 400, 0.0, 0.0);
+        family.employed_adults = 400;
+        family.gross_daily_wages = 1_000_000.0;
+        family.budget = 1_000_000.0;
+        let mut network = TransitNetwork::new();
+        network.lane_system.rebuild(&mut graph);
+        network.cch_graph = CchGraph::build(&graph);
+        allocator.rebuild_zone_index();
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        let mut market = MarketFixture {
+            catalog: catalog.clone(),
+            graph,
+            network,
+            allocator,
+            families: vec![family],
+            funding: JobFunding::default(),
+            logistics: ShipmentSystem::new(),
+        };
+        market.refresh(&tuning);
+        assert_eq!(market.funding.market_for_test(svc), [120.0 * offices as f64, 60.0]);
+        for office in 0..offices {
+            assert_eq!(
+                (market.funding.capacities[office], market.funding.activities()[office]),
+                (crew, activity),
+                "{offices} offices"
+            );
+        }
+    }
+}

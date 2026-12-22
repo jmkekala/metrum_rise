@@ -353,7 +353,7 @@ impl HouseholdSystem {
     }
 
     /// Every building's hourly phase in dense order (activity floor from the census,
-    /// production, service sales, electricity), every household's service purchases and
+    /// production, business services, service sales, electricity), every household's service purchases and
     /// electricity, then the hour's end, as one hour of slots would run them. Farm and mine
     /// output, which the simulation's phases add, is left to the caller.
     #[cfg(test)]
@@ -371,6 +371,7 @@ impl HouseholdSystem {
             let building = &mut allocator.buildings[building_idx];
             refresh_activity_floor(&catalog, building);
             produce_building_hour(&catalog, building);
+            self.buy_business_services(&catalog, building);
             self.settle_store_service_sales(&catalog, building);
             self.run_building_electricity(&profiles, allocator, building_idx);
         }

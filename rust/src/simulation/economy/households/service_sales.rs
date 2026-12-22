@@ -48,6 +48,14 @@ pub(crate) struct ServiceSales {
     pub(crate) hour_capacity_by_resource: Vec<f32>,
     /// Money households have paid so far this hour.
     pub(crate) hour_collected: f64,
+    /// Business-service need per resource the last finished hour summed, in units an hour
+    /// (`ECON-41`); this hour's local shares divide the recorded capacity by it.
+    pub(crate) business_need_by_resource: Vec<f32>,
+    /// Business-service need per resource summed so far this hour.
+    pub(crate) hour_business_need_by_resource: Vec<f32>,
+    /// Money businesses have paid local offices so far this hour, per resource; it joins the
+    /// pool at the hour's end.
+    pub(crate) hour_business_collected_by_resource: Vec<f64>,
     // Reused demand rates for the hour's end.
     demand_rates: Vec<(ResourceRuntimeId, f32)>,
 }
@@ -57,7 +65,9 @@ impl ServiceSales {
     /// not drawn. Money-conservation checks count it with city cash.
     #[cfg(test)]
     pub(crate) fn money(&self) -> f64 {
-        self.hour_collected + self.undrawn_by_resource.iter().sum::<f64>()
+        self.hour_collected
+            + self.undrawn_by_resource.iter().sum::<f64>()
+            + self.hour_business_collected_by_resource.iter().sum::<f64>()
     }
 
     /// Validates a loaded state: equal per-resource lengths, finite money and non-negative
@@ -69,6 +79,9 @@ impl ServiceSales {
             self.drawable_by_resource.len(),
             self.undrawn_by_resource.len(),
             self.hour_capacity_by_resource.len(),
+            self.business_need_by_resource.len(),
+            self.hour_business_need_by_resource.len(),
+            self.hour_business_collected_by_resource.len(),
         ]
         .iter()
         .all(|other| *other == len)
@@ -79,18 +92,21 @@ impl ServiceSales {
                 .iter()
                 .chain(&self.capacity_by_resource)
                 .chain(&self.hour_capacity_by_resource)
+                .chain(&self.business_need_by_resource)
+                .chain(&self.hour_business_need_by_resource)
                 .all(|v| v.is_finite() && *v >= 0.0)
             && self.hour_collected.is_finite()
             && self
                 .drawable_by_resource
                 .iter()
                 .chain(&self.undrawn_by_resource)
+                .chain(&self.hour_business_collected_by_resource)
                 .all(|v| v.is_finite())
     }
 
     // Sizes the per-resource vectors for the catalog, keeping their values; never shrinks, so
     // no pooled money is dropped. O(resources) once; O(1) after.
-    fn ensure_resources(&mut self, count: usize) {
+    pub(super) fn ensure_resources(&mut self, count: usize) {
         if self.gross_by_resource.len() >= count {
             return;
         }
@@ -99,6 +115,9 @@ impl ServiceSales {
         self.drawable_by_resource.resize(count, 0.0);
         self.undrawn_by_resource.resize(count, 0.0);
         self.hour_capacity_by_resource.resize(count, 0.0);
+        self.business_need_by_resource.resize(count, 0.0);
+        self.hour_business_need_by_resource.resize(count, 0.0);
+        self.hour_business_collected_by_resource.resize(count, 0.0);
     }
 
     // Draws `building`'s share of each resource's pool by the capacity it recorded in the last
@@ -171,11 +190,22 @@ impl ServiceSales {
     pub(super) fn close_hour(&mut self, catalog: &RuntimeEconomyCatalog) {
         self.ensure_resources(catalog.resource_count());
         self.pool_collections();
+        // Businesses' local payments (`ECON-41`) join their resource's pool as paid.
+        for (undrawn, collected) in self
+            .undrawn_by_resource
+            .iter_mut()
+            .zip(&mut self.hour_business_collected_by_resource)
+        {
+            *undrawn += std::mem::take(collected);
+        }
         self.drawable_by_resource
             .copy_from_slice(&self.undrawn_by_resource);
         self.capacity_by_resource
             .copy_from_slice(&self.hour_capacity_by_resource);
         self.hour_capacity_by_resource.fill(0.0);
+        self.business_need_by_resource
+            .copy_from_slice(&self.hour_business_need_by_resource);
+        self.hour_business_need_by_resource.fill(0.0);
         self.residents = std::mem::take(&mut self.hour_residents);
         self.gross_by_resource.fill(0.0);
         self.gross_revenue = 0.0;

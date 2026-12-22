@@ -8,7 +8,7 @@ mod buyers;
 mod repricing;
 mod revalidation;
 mod routing;
-pub(crate) use routing::{BusinessMarket, PreparedBusinessSite, SeedingLayout};
+pub(crate) use routing::{BusinessMarket, BusinessSales, PreparedBusinessSite, SeedingLayout};
 
 #[derive(Clone, Copy, Debug)]
 struct Account {

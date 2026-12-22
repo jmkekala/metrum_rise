@@ -432,7 +432,7 @@ pub(super) fn save_world(
         ],
     )?;
     let mut sales_stmt = tx.prepare(
-        "INSERT INTO service_sales_resources(resource_slot, gross, capacity, drawable, undrawn, hour_capacity) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO service_sales_resources(resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     for slot in 0..sales.gross_by_resource.len() {
         sales_stmt.execute(params![
@@ -442,6 +442,9 @@ pub(super) fn save_world(
             sales.drawable_by_resource[slot],
             sales.undrawn_by_resource[slot],
             sales.hour_capacity_by_resource[slot],
+            sales.business_need_by_resource[slot],
+            sales.hour_business_need_by_resource[slot],
+            sales.hour_business_collected_by_resource[slot],
         ])?;
     }
     // Requests the households' phases queued, in order: kinds 0 housing reviews, 2 rehousings,
@@ -1785,7 +1788,7 @@ fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLo
     sales.residents = i64_to_u32(residents)?;
     sales.hour_residents = i64_to_u32(hour_residents)?;
     let mut stmt = conn.prepare(
-        "SELECT resource_slot, gross, capacity, drawable, undrawn, hour_capacity FROM service_sales_resources ORDER BY resource_slot",
+        "SELECT resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected FROM service_sales_resources ORDER BY resource_slot",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -1799,6 +1802,9 @@ fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLo
         sales.drawable_by_resource.push(row.get(3)?);
         sales.undrawn_by_resource.push(row.get(4)?);
         sales.hour_capacity_by_resource.push(row.get(5)?);
+        sales.business_need_by_resource.push(row.get(6)?);
+        sales.hour_business_need_by_resource.push(row.get(7)?);
+        sales.hour_business_collected_by_resource.push(row.get(8)?);
     }
     if !electricity.is_valid() || !sales.is_valid() {
         return Err(SaveLoadError::custom("invalid city hour state"));
