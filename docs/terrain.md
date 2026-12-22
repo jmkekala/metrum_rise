@@ -22282,6 +22282,9 @@ value), Automatic's value headless (256 MB), Options' Apply reaching the stream 
 blank world after the load's hand-over: every patch fits, then 45 MB (1,600 to 765 built against 775
 places), then every patch again (1,600), with no frame's predicted install
 ledger over 2.0 ms (worst 1,998 and 1,982 us predicted, 1,500 and 2,092 us measured: a unit's overrun).
+Since `TERRAIN-53` the test bounds the stream node's own units of a frame as predicted
+(`ledger_stream_predicted_us`, at most 1,960 us): the ledger's predicted total also holds the other
+owners' measured time, which a loaded machine stretches.
 
 **Loading later.** The fill is the prewarm units under the per-frame ledger. A load-time preload
 (fill what fits before the map is shown) needs no new mechanism: the load's hold already runs the
