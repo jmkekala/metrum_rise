@@ -1166,6 +1166,10 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
   `stock_target_days` of funded sales, then produce at their census share, so the crew's whole
   workers create no surplus. Farms and mines staff to the exports and local buyers they can
   finance.
+- **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
+  (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
+  placed building; a level change keeps the shelf it finds. Without it a new city's households find
+  stores sold out for weeks. Every other profile opens empty.
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.
