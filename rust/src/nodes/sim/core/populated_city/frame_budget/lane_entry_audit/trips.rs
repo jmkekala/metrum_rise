@@ -6,7 +6,8 @@
 //! when it arrives with `has_car`, and it is a commute when the building is its workplace. A
 //! resident evicted at home settles with no building, which is no trip (`TRAFFIC-42`). A
 //! freight carrier's trip ends when it leaves the store (its delivery removes it), timed from the
-//! first frame it was seen on the road. Read-only: nothing here touches the simulation.
+//! first frame it was seen on the road; a delivery van's trip is also filed as `freight_van`.
+//! Read-only: nothing here touches the simulation.
 //!
 //! `has_car` says whether the resident may use its household's car, not whether this trip used
 //! it, so the same trips are also filed by how they were made (`TRAFFIC-41`): by car when the
@@ -15,19 +16,20 @@
 
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::{
-    MODE_CAR, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, VEHICLE_FREIGHT_DELIVERY,
+    MODE_CAR, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, VEHICLE_FREIGHT_VAN, is_freight_carrier,
 };
 use crate::simulation::parking::stats::DepartureOutcome;
 use std::collections::{BTreeMap, HashMap};
 
 // Trip kinds, in report order.
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 7] = [
     "drove",
     "walked",
     "commute_drove",
     "commute_walked",
     "household_arrival",
     "freight",
+    "freight_van",
 ];
 
 // Trips by how they were made and where they ended, in report order.
@@ -53,9 +55,9 @@ pub(super) struct TripBook {
     settled_unhoused: u32,
     // Trips over a game day that ended since the last report.
     long_trips: Vec<serde_json::Value>,
-    // Freight carriers out of their building: render id to the time first seen.
-    freight: HashMap<u64, f32>,
-    freight_now: HashMap<u64, f32>,
+    // Freight carriers out of their building: render id to the time first seen and whether it is a van.
+    freight: HashMap<u64, (f32, bool)>,
+    freight_now: HashMap<u64, (f32, bool)>,
     durations: BTreeMap<&'static str, Vec<f32>>,
 }
 
@@ -85,10 +87,11 @@ impl TripBook {
         for i in 0..agents.len() {
             let id = agents.render_id[i];
             let transit = agents.transit[i];
-            if agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY {
+            if is_freight_carrier(agents.vehicle_type[i]) {
                 if transit != TRANSIT_IN_BUILDING {
-                    let since = self.freight.get(&id).copied().unwrap_or(now);
-                    self.freight_now.insert(id, since);
+                    let since = self.freight.get(&id).map_or(now, |&(since, _)| since);
+                    let van = agents.vehicle_type[i] == VEHICLE_FREIGHT_VAN;
+                    self.freight_now.insert(id, (since, van));
                 }
             } else if transit == TRANSIT_IN_BUILDING
                 && self.previous[i].0 == id
@@ -144,12 +147,11 @@ impl TripBook {
             self.previous[i] = (id, transit);
         }
         // Carriers gone from the road since the last frame delivered (or were removed).
-        for (id, since) in &self.freight {
+        for (id, &(since, van)) in &self.freight {
             if !self.freight_now.contains_key(id) {
-                self.durations
-                    .entry("freight")
-                    .or_default()
-                    .push(now - since);
+                for kind in ["freight", "freight_van"].into_iter().take(1 + usize::from(van)) {
+                    self.durations.entry(kind).or_default().push(now - since);
+                }
             }
         }
         std::mem::swap(&mut self.freight, &mut self.freight_now);

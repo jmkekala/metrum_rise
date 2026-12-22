@@ -90,6 +90,8 @@ pub(crate) struct OperationalClockRuntimeTuning {
 pub(crate) struct LogisticsRuntimeTuning {
     /// Maximum cargo mass carried by one physical freight vehicle, independent of batching.
     pub truck_payload_kg: f32,
+    /// Heaviest shipment a delivery van carries, kg; a heavier one goes by truck.
+    pub van_payload_kg: f32,
     /// Carrier contract fee per dispatched vehicle, independent of cargo mass.
     pub dispatch_fee_currency: f32,
     /// Carrier price per operational vehicle-hour, including the return journey.

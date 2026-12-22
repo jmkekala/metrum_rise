@@ -34,12 +34,12 @@ fn picks_are_stable_and_spread_over_variants_and_paints() {
     let mut truck_looks = [0; 3];
     let mut paints = [0; MAX_LOOKS];
     for identity in 0..4000u64 {
-        let car = catalogue.pick(false, identity).unwrap();
-        assert_eq!(car, catalogue.pick(false, identity).unwrap());
+        let car = catalogue.pick(BodyClass::Car, identity).unwrap();
+        assert_eq!(car, catalogue.pick(BodyClass::Car, identity).unwrap());
         assert_eq!((car.look, car.model), (0, 0));
         assert!(car.blink < 16);
         paints[usize::from(car.paint)] += 1;
-        let truck = catalogue.pick(true, identity).unwrap();
+        let truck = catalogue.pick(BodyClass::Truck, identity).unwrap();
         assert_eq!(truck.model, 1);
         truck_looks[usize::from(truck.look)] += 1;
     }
@@ -49,7 +49,25 @@ fn picks_are_stable_and_spread_over_variants_and_paints() {
     assert!(paints[..palette].iter().all(|&n| n > 0), "{paints:?}");
     // White, the heaviest paint, is the most common.
     assert_eq!(paints.iter().enumerate().max_by_key(|(_, n)| **n).unwrap().0, 0);
-    assert!(VehicleCatalogue::default().pick(false, 1).is_none());
+    assert!(VehicleCatalogue::default().pick(BodyClass::Car, 1).is_none());
+}
+
+// Without a van model a van is drawn as a car, never as the longer truck; a van model takes every
+// van and leaves cars and trucks as they were.
+#[test]
+fn a_van_draws_from_van_models_then_cars_then_trucks() {
+    let mut catalogue = bundled();
+    let (van, car, truck) = (BodyClass::Van, BodyClass::Car, BodyClass::Truck);
+    for identity in 0..200u64 {
+        assert_eq!(catalogue.pick(van, identity), catalogue.pick(car, identity));
+        assert_eq!(catalogue.model(van, identity), Some(0));
+    }
+    // The estate's model stands in for a van model, and for no car model at all.
+    catalogue.classes.swap(van as usize, car as usize);
+    assert_eq!((catalogue.model(van, 7), catalogue.model(truck, 7)), (Some(0), Some(1)));
+    catalogue.classes[van as usize] = ClassModels::default();
+    assert_eq!((catalogue.model(van, 7), catalogue.model(car, 7)), (Some(1), Some(1)));
+    assert_eq!([0, 3, 4, 5].map(drawn_class), [car, car, truck, van]);
 }
 
 #[test]

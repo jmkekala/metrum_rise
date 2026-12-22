@@ -101,6 +101,9 @@ pub const CAR_BODY_LENGTH_M: f32 = 4.5;
 /// Body length of the `truck` class in metres (`TRAFFIC-38`): what a freight carrier takes in a
 /// lane, and the freight proof's body its docks, gates and turn squares are proven for.
 pub const TRUCK_BODY_LENGTH_M: f32 = 8.0;
+/// Body length of the `van` class in metres: what a delivery van takes in a lane. Its docks,
+/// gates and waiting places are the truck's.
+pub const VAN_BODY_LENGTH_M: f32 = 6.0;
 /// Length a walker takes in a foot lane's bucket, in metres (`TRAFFIC-38`): a standing person's
 /// body depth front to back. Walkers queue single file at this plus [`IDM_S_MIN`].
 pub const WALKER_BODY_LENGTH_M: f32 = 0.5;

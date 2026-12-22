@@ -142,7 +142,7 @@ fn runtime_tuning_enforces_day_duration_without_narrowing() {
 }
 
 #[test]
-fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
+fn runtime_tuning_rejects_bad_treasury_export_and_van_settings() {
     use super::validation::validate_runtime_tuning;
     let original = super::load_runtime_economy_tuning().unwrap();
     for value in [-1.0, f32::NAN, f32::INFINITY, 1.01] {
@@ -159,6 +159,14 @@ fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
         assert!(
             validate_runtime_tuning(&tuning).is_err(),
             "treasury accepted {value}"
+        );
+    }
+    for value in [-1.0, f32::NAN, original.logistics.truck_payload_kg + 1.0] {
+        let mut tuning = (*original).clone();
+        tuning.logistics.van_payload_kg = value;
+        assert!(
+            validate_runtime_tuning(&tuning).is_err(),
+            "van payload accepted {value}"
         );
     }
 }

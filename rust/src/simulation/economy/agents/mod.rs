@@ -145,6 +145,15 @@ pub const MODE_SHIP_PASSENGER: u8 = 6;
 // Vehicle types: 0 to 3 are cars (which model draws a car is the renderer's pick, `RENDER-65`).
 /// Delivery freight truck used by physical shipment carriers.
 pub const VEHICLE_FREIGHT_DELIVERY: u8 = 4;
+/// Delivery van: the carrier of a shipment light enough for one (`CarrierClass::for_load`).
+pub const VEHICLE_FREIGHT_VAN: u8 = 5;
+
+/// Whether a vehicle type is a shipment's carrier, truck or van. Both use the same docks, gates,
+/// kerb stops, waiting places and timeouts; only the lane length and the drawn model differ.
+#[inline(always)]
+pub(crate) fn is_freight_carrier(vehicle_type: u8) -> bool {
+    vehicle_type >= VEHICLE_FREIGHT_DELIVERY
+}
 
 /// Returns whether an age group may hold a workplace.
 pub(crate) fn age_group_can_work(age_group: u8) -> bool {

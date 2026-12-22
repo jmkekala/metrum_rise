@@ -73,6 +73,12 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
         f32::INFINITY,
         "runtime_tuning.logistics.truck_payload_kg",
     )?;
+    validate_range(
+        tuning.logistics.van_payload_kg,
+        0.0,
+        tuning.logistics.truck_payload_kg,
+        "runtime_tuning.logistics.van_payload_kg",
+    )?;
     for (name, value) in [
         (
             "dispatch_fee_currency",

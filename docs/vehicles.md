@@ -471,7 +471,7 @@ placeholder cars (`CAR_LENGTH`) in a lane.
 
 | What | Value | Where |
 | --- | --- | --- |
-| Length a vehicle takes in a lane, by body class | car 4.5 m (`CAR_BODY_LENGTH_M`), truck 8.0 m (`TRUCK_BODY_LENGTH_M`); van 6.0 m and bus 12.0 m have no simulated vehicle yet | `rust/src/config.rs`, read through `lane_half_length` |
+| Length a vehicle takes in a lane, by body class | car 4.5 m (`CAR_BODY_LENGTH_M`), van 6.0 m (`VAN_BODY_LENGTH_M`), truck 8.0 m (`TRUCK_BODY_LENGTH_M`); bus 12.0 m has no simulated vehicle yet | `rust/src/config.rs`, read through `lane_half_length` |
 | Length a walker takes in a foot lane | 0.5 m (`WALKER_BODY_LENGTH_M`) | `rust/src/config.rs` |
 | Standstill gap | 0.1 m (`IDM_S_MIN`) | `rust/src/config.rs` |
 | Time headway | 0.5 s (`IDM_T_HEAD`) | `rust/src/config.rs` |
@@ -509,10 +509,14 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
 
 - A lane distance is the body's centre. Two bodies are clear when their centres differ by both
   half lengths plus `IDM_S_MIN`, plus the headway where a test adds it.
-- Class from saved columns, no new state and no save change: a walker 0.5 m, a freight carrier
-  (`vehicle_type` 4, the vehicle drawn as the truck) the `truck` class 8.0 m, every other vehicle
-  the `car` class 4.5 m. The simulation has no van: door and dock deliveries are both made by the
-  freight carrier, so both are `truck`. Van 6.0 m and bus 12.0 m wait for a simulated vehicle.
+- Class from saved columns, no new state and no save change: a walker 0.5 m, a freight truck
+  (`vehicle_type` 4) the `truck` class 8.0 m, a delivery van (`vehicle_type` 5) the `van` class
+  6.0 m, every other vehicle the `car` class 4.5 m. The measurements below are from before the van,
+  when every freight carrier was a truck. Bus 12.0 m waits for a simulated vehicle.
+- Which carrier a shipment gets is one comparison of its mass
+  ([freight payload](economy.md#resource-units-and-freight-payload)). A van is a truck in everything but its lane
+  length and its picture: the same docks and lot proofs, freight gates, kerb stop, waiting places
+  9 m apart, freight quote and timeout (`is_freight_carrier`).
 - The lot proof table reads the same two lengths; the proofs are unchanged.
 - Walkers queue single file 0.6 m apart (0.5 m, a standing person's body depth, plus the
   standstill gap), where they kept the cars' 2.7 m. Since `TRAFFIC-40` only behind a walker
@@ -935,15 +939,17 @@ and the size.
 
 ### Which look a vehicle gets
 
-`VehicleCatalogue::pick(freight, identity)`: freight (vehicle type 4) draws from the truck class
-(then van, then car, whichever has models), any other vehicle from the car class; a splitmix64
-hash of the identity picks the model by spawn weight, the variant uniformly, the paint by palette
-weight (from a second mix) and a blink phase. The identity is the parking vehicle handle when the
-car has one (moving and parked alike, so a car keeps its look across the handoff), else the
-agent's render id. O(models of the class + paints), no allocation. With the pilot pair every car
-is the estate in its own paint and every freight vehicle the truck, about half of them
-`haulier`. The saved model and colour bytes are no longer read. The vehicle type names that meant
-models are gone; type 4, freight, stays.
+`VehicleCatalogue::pick(class, identity)`: a freight truck (vehicle type 4) draws from the truck
+class (then van, then car, whichever has models), a delivery van (type 5) from the van class (then
+car, then truck: the truck's 7.9 m body would reach into its neighbours in a van's 6 m place), any
+other vehicle from the car class; a splitmix64 hash of the identity picks the model by spawn
+weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
+The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
+keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
+allocation. With the pilot pair every car is the estate in its own paint, every delivery van too
+until the pack has a van model, and every freight truck the truck, about half of them `haulier`.
+The saved model and colour bytes are no longer read. The vehicle type names that meant models are
+gone; the freight types 4 (truck) and 5 (van) stay.
 
 ### Per-car data: 16 floats, 64 bytes
 

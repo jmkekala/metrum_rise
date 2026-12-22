@@ -47,6 +47,20 @@ mod tests {
     // A car's half length (`TRAFFIC-38`).
     const CAR_HALF: f32 = crate::config::CAR_BODY_LENGTH_M * 0.5;
 
+    /// The gap a follower drives to is bumper to bumper: a van ahead or behind counts for 3 m.
+    #[test]
+    fn the_following_gap_of_a_van_is_from_its_six_metre_body() {
+        use super::{idm_gap_bucket, lane_half_length};
+        use crate::simulation::economy::agents::{
+            MODE_CAR, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+        };
+        let half = |vehicle_type| lane_half_length(MODE_CAR, vehicle_type);
+        let ahead = [(50.0, 1, half(VEHICLE_FREIGHT_VAN))];
+        assert_eq!(idm_gap_bucket(&ahead, 30.0, half(VEHICLE_FREIGHT_VAN)), 14.0);
+        assert_eq!(idm_gap_bucket(&ahead, 30.0, half(VEHICLE_FREIGHT_DELIVERY)), 13.0);
+        assert_eq!(idm_gap_bucket(&ahead, 30.0, half(0)), 14.75);
+    }
+
     #[test]
     fn test_junction_car_speed_caps_fast_turns() {
         assert_eq!(junction_car_speed(50.0), CAR_JUNCTION_SPEED_MS);

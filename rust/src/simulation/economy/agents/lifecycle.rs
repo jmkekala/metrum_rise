@@ -7,7 +7,7 @@ use super::determinism::{stable_index, stable_unit_f32};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_DELIVERY, age_group_can_work,
+    age_group_can_work, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -445,11 +445,13 @@ impl AgentSystem {
     }
 
     /// Spawns a physical freight carrier for one building-to-building shipment: standing in the
-    /// source's first free dock when it has one, else at its door (`PARK-20`).
+    /// source's first free dock when it has one, else at its door (`PARK-20`). `vehicle_type` is
+    /// its class's (`CarrierClass::vehicle_type`), here and in the two spawns below.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn_city_freight_carrier(
         &mut self,
         shipment_id: u64,
+        vehicle_type: u8,
         source_building: usize,
         destination_building: usize,
         parking: &mut ParkingSystem,
@@ -475,7 +477,7 @@ impl AgentSystem {
                 )
             },
         )?;
-        let agent_idx = self.spawn_freight_carrier_base(shipment_id, source_building);
+        let agent_idx = self.spawn_freight_carrier_base(shipment_id, vehicle_type, source_building);
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.start_freight_trip_at_dock(agent_idx, dock, gate, parking);
         if dock.is_none() {
@@ -536,9 +538,11 @@ impl AgentSystem {
     }
 
     /// Spawns a physical freight carrier entering from an outside-world border node.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn_import_freight_carrier(
         &mut self,
         shipment_id: u64,
+        vehicle_type: u8,
         border_node: u32,
         destination_building: usize,
         allocator: &BuildingAllocator,
@@ -555,7 +559,7 @@ impl AgentSystem {
         if border_node as usize >= graph.node_count() {
             return None;
         }
-        let agent_idx = self.spawn_freight_carrier_base(shipment_id, usize::MAX);
+        let agent_idx = self.spawn_freight_carrier_base(shipment_id, vehicle_type, usize::MAX);
         self.apply_border_origin_freight_plan(
             agent_idx,
             border_node,
@@ -609,6 +613,7 @@ impl AgentSystem {
     pub(crate) fn spawn_export_freight_carrier(
         &mut self,
         shipment_id: u64,
+        vehicle_type: u8,
         source_building: usize,
         border_node: u32,
         parking: &mut ParkingSystem,
@@ -634,7 +639,7 @@ impl AgentSystem {
                 )
             },
         )?;
-        let agent_idx = self.spawn_freight_carrier_base(shipment_id, source_building);
+        let agent_idx = self.spawn_freight_carrier_base(shipment_id, vehicle_type, source_building);
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.agents.freight_target_border_node[agent_idx] = border_node;
         self.start_freight_trip_at_dock(agent_idx, dock, None, parking);
@@ -1070,7 +1075,7 @@ impl AgentSystem {
     /// Checks that an agent slot still belongs to the expected physical shipment.
     pub(crate) fn freight_carrier_matches(&self, index: usize, shipment_id: u64) -> bool {
         index < self.agents.len()
-            && self.agents.vehicle_type[index] == VEHICLE_FREIGHT_DELIVERY
+            && is_freight_carrier(self.agents.vehicle_type[index])
             && self.agents.freight_shipment_id[index] == shipment_id
     }
 
@@ -1220,7 +1225,12 @@ impl AgentSystem {
         index
     }
 
-    fn spawn_freight_carrier_base(&mut self, shipment_id: u64, origin_building: usize) -> usize {
+    fn spawn_freight_carrier_base(
+        &mut self,
+        shipment_id: u64,
+        vehicle_type: u8,
+        origin_building: usize,
+    ) -> usize {
         let mut agent = self.new_agent(origin_building, 0.0, 0.0);
         agent.home_building = usize::MAX;
         // Freight is not a resident and must remain outside adult employment accounting.
@@ -1228,7 +1238,7 @@ impl AgentSystem {
         agent.freight_shipment_id = shipment_id;
         agent.activity = 2;
         agent.transit_mode = MODE_CAR;
-        agent.vehicle_type = VEHICLE_FREIGHT_DELIVERY;
+        agent.vehicle_type = vehicle_type;
         self.insert_agent(agent)
     }
 
@@ -1447,7 +1457,11 @@ mod tests {
                                 );
                             }
                             _ => {
-                                system.spawn_freight_carrier_base(index as u64 + 51, origin);
+                                system.spawn_freight_carrier_base(
+                                    index as u64 + 51,
+                                    crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY,
+                                    origin,
+                                );
                             }
                         }
                     }

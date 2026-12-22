@@ -292,10 +292,13 @@ day.
 | Water / sewage | m³ | — | Utility layer |
 
 `runtime_tuning.logistics.truck_payload_kg = 20000` caps every shipment. `shipment_batch_kg` is
-the per-resource minimum and rounding quantum: a 400 kg order travels in one truck without waiting
+the per-resource minimum and rounding quantum: a 400 kg order travels in one vehicle without waiting
 for a full load. Quantization rounds down the smallest of requested stock, available stock,
-affordability and payload, with O(1) arithmetic per candidate. Vehicle volume and heterogeneous
-vehicles are not modeled.
+affordability and payload, with O(1) arithmetic per candidate. A shipment of at most
+`runtime_tuning.logistics.van_payload_kg = 1200` goes by delivery van, any other by truck: one
+comparison when the shipment is created (`CarrierClass::for_load`), saved with it. The quote and the
+timeout do not depend on the vehicle; the van's lane length and picture are in
+[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). Vehicle volume is not modeled.
 
 ### Profile kinds
 
