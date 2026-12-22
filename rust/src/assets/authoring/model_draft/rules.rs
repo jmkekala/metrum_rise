@@ -93,9 +93,10 @@ pub(crate) fn entrance(part: [f64; 3], door: &Door) -> Value {
 /// building's other walked doors, each `service` door of the ground storey (a back, side or staff
 /// door; not one the facts put on an upper storey) as a `service_door` named by its door id, on
 /// its wall plane at ground level, facing out of the wall. Upstairs (`balcony`) and shed
-/// (`store`) doors are not walked doors and are not written. Returns the anchors and the ids of
-/// vehicle doors too narrow to load at. O(doors).
-pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Value>, Vec<String>) {
+/// (`store`) doors are not walked doors and are not written. A model the shop recipe lays out
+/// with a forecourt ([`has_forecourt`]) gets no loading door: it is served at the kerb. O(doors +
+/// passages).
+pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> OtherDoors {
     let on_wall = |door: &Door| [part[0] + door.position[0], 0.0, part[2] + door.position[2]];
     let mut anchors = Vec::new();
     let dwellings = facts.dwellings as usize;
@@ -119,12 +120,20 @@ pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Va
             "forward": door.facing,
         }));
     }
-    let mut narrow = Vec::new();
+    let (mut narrow, mut at_kerb) = (Vec::new(), Vec::new());
+    let forecourt = has_forecourt(facts, role);
     if role.zone_type != "residential" {
         let least = f64::from(crate::assets::asset::validation::min_loading_door_width_m());
         for door in facts.doors.iter().filter(|d| d.kind == DoorKind::Vehicle) {
             if door.width_m < least {
                 narrow.push(door.id.clone());
+                continue;
+            }
+            if forecourt {
+                at_kerb.push(format!(
+                    "{}: not a loading door: a forecourt shop is served at the kerb",
+                    door.id
+                ));
                 continue;
             }
             anchors.push(json!({
@@ -136,7 +145,29 @@ pub(crate) fn other_doors(facts: &Facts, role: &Role, part: [f64; 3]) -> (Vec<Va
             }));
         }
     }
-    (anchors, narrow)
+    OtherDoors { anchors, narrow, at_kerb }
+}
+
+/// What [`other_doors`] drafts, and the vehicle doors it does not.
+pub(crate) struct OtherDoors {
+    /// The doors' anchors.
+    pub(crate) anchors: Vec<Value>,
+    /// The ids of a workplace's vehicle doors too narrow to load at.
+    pub(crate) narrow: Vec<String>,
+    /// The vehicle doors of a shop with a forecourt, in words for the report.
+    pub(crate) at_kerb: Vec<String>,
+}
+
+// Whether the shop recipe lays the drafted building out with a forecourt (`PARCEL-83`): a shop
+// whose model has a lane along the street (`is_street_lane`, what the recipe asks). The draft's
+// frontage is +Z and its part is not turned. O(passages).
+fn has_forecourt(facts: &Facts, role: &Role) -> bool {
+    use crate::assets::asset::{MeshPart, Passage, passage::is_street_lane};
+    let part = MeshPart::single_lod0("", "");
+    recipe(role) == Some(crate::simulation::parcels::plot::Recipe::Shop)
+        && (facts.part_passages().into_iter())
+            .filter_map(|passage| serde_json::from_value::<Passage>(passage).ok())
+            .any(|passage| is_street_lane(&part, &passage, [0, 1]))
 }
 
 /// The recipe that will lay out a drafted building's site on a parcel of its land use
@@ -342,7 +373,7 @@ pub(crate) fn params(
     if facts.passages.as_ref().is_some_and(|p| !p.is_empty()) {
         params["mesh_parts"][0]["passages"] = json!(facts.part_passages());
     }
-    let (doors, _) = other_doors(facts, role, position);
+    let doors = other_doors(facts, role, position).anchors;
     params["anchors"].as_array_mut().into_iter().for_each(|a| a.extend(doors.iter().cloned()));
     // The model's wall ring on the same part (`BUILD-06`): its walls are the model's, not its box.
     params["mesh_parts"][0]["footprint"] = json!(facts.part_footprint());

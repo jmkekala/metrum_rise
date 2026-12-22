@@ -430,7 +430,7 @@ pub(crate) fn doors_from_facts(params: &Value, facts: &Facts) -> Vec<Value> {
         .map(|door| rules::entrance([0.0; 3], door))
         .into_iter()
         .collect();
-    drafted.extend(rules::other_doors(facts, &role, [0.0; 3]).0);
+    drafted.extend(rules::other_doors(facts, &role, [0.0; 3]).anchors);
     let parts = params["mesh_parts"]
         .as_array()
         .map(Vec::as_slice)

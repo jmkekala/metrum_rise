@@ -250,7 +250,7 @@ pub(in crate::simulation::parcels::plot) fn square(c: [i64; 2], side: f64) -> [i
 // degrees; the truck's way one straight line. Shapes leaving `R` on the street side (the gate's
 // leg over the verge) are clipped to `b >= 0`. The box is the model's whole box, stricter than
 // the walls the proof reads.
-fn assert_proof_geometry(layout: &ShopLayout) {
+pub(super) fn assert_proof_geometry(layout: &ShopLayout) {
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
     let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
