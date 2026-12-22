@@ -142,8 +142,12 @@ impl BuildingAllocator {
 }
 
 // What a level change that fits gives: the target's level, its economy binding and, for a house
-// on a generated plot, the centre and facing its layout takes in the same rectangle.
-type LevelChangeTarget = (u8, super::EconomyProfileBinding, Option<(Vector2, Vector2)>);
+// on a generated plot, the rectangle its layout stands on and the centre and facing it takes there.
+type LevelChangeTarget = (
+    u8,
+    super::EconomyProfileBinding,
+    Option<(crate::simulation::parcels::place::SavedSite, (Vector2, Vector2))>,
+);
 
 /// A queued building removal: the slot that queued it, the building and why (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1947,10 +1951,10 @@ impl BuildingAllocator {
         // axis, which would turn the rectangle.
         //
         // A building on a generated plot (`PARCEL-13` rounds P13c and P13e2, rebuild path 4 of
-        // section 21.2) keeps its rectangle's corner and its plot choice (a house's drive side),
-        // and the target must be of its recipe: the target's layout stands in the
-        // same saved rectangle where that lies in the built parcel (`level_change_pose`), else
-        // the target is refused and the building stands as it is.
+        // section 21.2) keeps its rectangle's middle and its plot choice (a house's drive side),
+        // and the target must be of its recipe: the target's layout stands round that middle or
+        // as near to it as the built parcel holds it (`level_change_pose`, `BUILD-09`), else the
+        // target is refused and the building stands as it is.
         let generated = match building.plot_choice {
             Some(_) => Some(self.level_change_pose(
                 building_idx,
@@ -1997,7 +2001,7 @@ impl BuildingAllocator {
             zone_cell_m,
             graph,
             environment,
-            generated,
+            generated.map(|(_, pose)| pose),
         ) {
             return None;
         }
@@ -2010,6 +2014,11 @@ impl BuildingAllocator {
     /// change that restarts no census. A current or kept zone index keeps the change
     /// ([`Self::keep_index_across_in_place_change`], `PERF-38`); the entrance cache is marked
     /// stale, for the caller's repair. O(site check).
+    ///
+    /// Returns the built parcel whose rectangle moved along its street and the rectangle the
+    /// building now stands on (`BUILD-09`), which the caller writes at once
+    /// (`ParcelBook::move_built_site`), before the attachment is derived from it; an inner
+    /// `None` where the rectangle's start stays.
     pub(crate) fn apply_level_change_action(
         &mut self,
         building_idx: usize,
@@ -2018,7 +2027,7 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: super::BuildingSiteEnvironment<'_>,
-    ) -> Option<()> {
+    ) -> Option<Option<(u64, crate::simulation::parcels::place::SavedSite)>> {
         let (target_level, economy_binding, generated) = self.level_change_target(
             building_idx,
             target_asset_id,
@@ -2056,8 +2065,14 @@ impl BuildingAllocator {
         building.pending_redevelopment = false;
         building.rezone_grace_days_remaining = 0;
         let zone_type = building.zone_type;
-        // a house on a generated plot stands at its new layout's pose in the same rectangle
-        if let Some((center, facing)) = generated {
+        // a house on a generated plot stands at its new layout's pose
+        let mut moved = None;
+        if let Some((site, (center, facing))) = generated {
+            if let LandKind::Built(id) = building.parcel_id.kind()
+                && (environment.parcels).and_then(|book| book.built().site(id)) != Some(&site)
+            {
+                moved = Some((id, site));
+            }
             building.center_x = center.x;
             building.center_y = center.y;
             building.facing_dir = facing;
@@ -2088,7 +2103,7 @@ impl BuildingAllocator {
         if let Some(zone_idx) = baseline_private_zone_slot(zone_type) {
             self.dirty_zones[zone_idx] = true;
         }
-        Some(())
+        Some(moved)
     }
 
     // Removes building `building_idx` and repairs every reference to it and to the last

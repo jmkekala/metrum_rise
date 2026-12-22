@@ -1130,20 +1130,21 @@ pub(crate) fn generated_plot_stands(
 }
 
 impl BuildingAllocator {
-    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (rounds P13c and P13e2): the pose
-    /// `target` would take in place of `building_idx` on its generated plot, its layout for the
-    /// building's plot choice (a house's drive side) in the same saved rectangle
-    /// (`SavedSite::rect` with the target's need, from the same corner); `None` where the
-    /// building stands on no generated plot, the target is not of the standing asset's recipe or
-    /// the recipe refuses it, the book is not at hand, or the target's rectangle leaves the built
-    /// parcel by the exact test (`rect_stands_in`). A rectangle no larger than the standing one
-    /// lies in it and needs no test. `O(1)`, or `O(v)` and one allocation for a larger one.
+    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (rounds P13c and P13e2, `BUILD-09`): the
+    /// rectangle and the pose `target` would take in place of `building_idx` on its generated
+    /// plot, its layout for the building's plot choice (a house's drive side) round the middle of
+    /// the standing rectangle, or as near to it as its built parcel holds it
+    /// ([`level_change_site`](crate::simulation::parcels::plot::level_change_site)); `None` where
+    /// the building stands on no generated plot, the target is not of the standing asset's
+    /// recipe or the recipe refuses it, the book is not at hand, or the built parcel holds the
+    /// target nowhere over the standing rectangle's width. `O(1)`, or `O(v log v)` for the
+    /// parcel's `v` vertices and two allocations for a larger target.
     pub(crate) fn level_change_pose(
         &self,
         building_idx: usize,
         target: &AssetEntry,
         book: Option<&ParcelBook>,
-    ) -> Option<(Vector2, Vector2)> {
+    ) -> Option<(SavedSite, (Vector2, Vector2))> {
         let building = self.buildings.get(building_idx)?;
         let choice = building.plot_choice?;
         let crate::simulation::buildings::allocator::LandKind::Built(id) = building.parcel_id.kind()
@@ -1160,16 +1161,20 @@ impl BuildingAllocator {
         let book = book?;
         let (saved, record) = (book.built().site(id)?, book.built().get(id)?);
         let standing = super::super::placed_need(building, &self.registry);
-        let within = need.width <= standing.width && need.depth <= standing.depth;
-        if !within
-            && !crate::simulation::parcels::plot::rect_stands_in(&record.polygon, saved, &need)
-        {
-            return None;
-        }
-        let engine = saved.pose(&need).to_engine();
+        let site = crate::simulation::parcels::plot::level_change_site(
+            &record.polygon,
+            saved,
+            &standing,
+            &need,
+            &mut RectScratch::default(),
+        )?;
+        let engine = site.pose(&need).to_engine();
         Some((
-            Vector2::new(engine.center_x, engine.center_y),
-            Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+            site,
+            (
+                Vector2::new(engine.center_x, engine.center_y),
+                Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+            ),
         ))
     }
 

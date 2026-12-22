@@ -90,8 +90,9 @@ impl SitePose {
     }
 }
 
-/// The saved form of a site's place (`docs/parcels.md` section 18.1, step 5): the rectangle
-/// that placed it, six integers in the block's frame, and the block's origin.
+/// The saved form of a site's place (`docs/parcels.md` section 18.1, step 5): the rectangle it
+/// stands on (the one that placed it, its start moved by its level changes, `BUILD-09`), six
+/// integers in the block's frame, and the block's origin.
 ///
 /// The rectangle's size in frame units is not saved: it is the need's size times `|dir|`,
 /// rounded up ([`SavedSite::rect`]). The need is the asset's, read from its manifest; a

@@ -6415,7 +6415,9 @@ with `vegetation_api` under `nodes/simulation_node/`.
 5. **Saved.** `PARCEL-08` saves with each built parcel the rectangle that placed its building:
    the anchor, the direction, `along` and `across`, six integers in the block's frame, and the
    block origin. A load makes the pose again by steps 2 and 3, bit for bit. A road edit never
-   moves it; a redevelopment places the new asset by step 1 again.
+   moves it; a level change on a generated plot moves `along`, so the building stands on the
+   rectangle saved ([21.2](#212-the-output-contract), path 4, `BUILD-09`); a redevelopment places
+   the new asset by step 1 again.
 
 | Case | What the rule gives |
 | --- | --- |
@@ -9674,7 +9676,7 @@ with `PARCEL_LIFE_RECORD` and `RAYON_NUM_THREADS` set, and `...::a_pack_changed_
 | Bar | Result |
 | --- | --- |
 | G3-1, a pack changed under a saved city | Met. `a_pack_changed_under_a_saved_city_takes_its_buildings_through_the_missing_asset_path`: round G2's mixed town (cells and paint) grown three days and saved; its most built house (`house_1`, on 5 parcels and 11 lots) removed from the pack, and in a second load given a lot one cell deeper: both loads succeed, the 16 houses load broken and every other building's land, asset, pose bits, generation and seed equal the unchanged pack's load; a day and an hour of the day's slots clear all 16, release their parcels (none left in `parcel_buildings` or the book) and free their lots, and a free parcel lies over each cleared parcel's land. `a_pack_changed_under_a_saved_city_continues_alike_and_grows_again` (ignored; the game's frames, four days, two loads of each pack side by side): for each pack, the two loads' 96 hour hashes equal (round G2's hash: buildings with land, asset, generation, seed, pose and attachment, households and workers, the queue, the built parcels, the yards), the 16 cleared by the 25th hour, and in four days one of the five cleared parcels' land built again, in both packs (12 s). The grid town's missing-asset case of G3-3 compares the whole town with one where the houses never stood. With the pack unchanged the load is round S1's: `need_of` gives the asset's need, and S1's save tests pass unchanged. |
-| G3-2, each path through the game's entry, beside a cell lot | Met. Removal: `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot` (the bulldoze tool; the hour's plan's clearances queued by `queue_hour_clearances` and served by the removal window; a repaint, the daily phases and the removal queue; a load and the day's cleanup). Grace: `a_repaint_under_a_building_starts_the_grace_of_a_lot` (the mixed town: five parcel houses repainted none, keep empty, park, shops, none then houses again; two lot houses erased, one painted back; all seven in grace at their next daily phase with three days; at the next the two painted back are out of it and the other five have two; a phase later one; at the one after the five are cleared, parcels and lot alike, and only then are the four parcels released). Level: `a_level_change_keeps_the_parcel_as_a_lot` (a parcel house and a lot house changed a level through the level-change queue at its slots; land, generation, seed, pose bits, lot cells, the built parcel's record, rectangle and handle unchanged). Reroll: `a_parcel_cleared_and_built_again_draws_with_the_next_generation` (4 above). |
+| G3-2, each path through the game's entry, beside a cell lot | Met. Removal: `every_removal_leaves_nothing_behind_on_a_parcel_and_on_a_lot` (the bulldoze tool; the hour's plan's clearances queued by `queue_hour_clearances` and served by the removal window; a repaint, the daily phases and the removal queue; a load and the day's cleanup). Grace: `a_repaint_under_a_building_starts_the_grace_of_a_lot` (the mixed town: five parcel houses repainted none, keep empty, park, shops, none then houses again; two lot houses erased, one painted back; all seven in grace at their next daily phase with three days; at the next the two painted back are out of it and the other five have two; a phase later one; at the one after the five are cleared, parcels and lot alike, and only then are the four parcels released). Level: `a_level_change_keeps_the_parcel_as_a_lot` (written with `BUILD-09`: houses on whole parcels and on a lot changed a level through the level-change queue at its slots; land, generation, seed, pose bits, the built parcel's record, rectangle and handle unchanged). Reroll: `a_parcel_cleared_and_built_again_draws_with_the_next_generation` (4 above). |
 | G3-3, nothing left behind | Met for the four causes, each on a parcel house and a lot house of round G1b's grid town, against the same town with the same land edits where they never stood: round G1b's comparison (the semantic fingerprint but clock, record and treasury; the 512 m building index; the entrances; the sites; the built parcels, taken land and every painted block's free parcels), the yards laid, supply's owner slots of free land (the keys and land uses held; the slot numbers follow history, item 4 above), and neither building named by a parking place or a dock; the built parcel released, its block's release count one more, a free parcel over its land, the lot free. |
 | G3-4, the painted town lives | Met. `a_painted_town_lives_for_weeks` (ignored, run by hand, test profile): round G2's painted town with level-2 homes registered, 21 days; day 5 the industry street kept empty, day 7 every third house bulldozed, day 10 the industry street painted again, day 11 saved, loaded and run six hours beside the running game (round S1's `continue_alike`: the city and the book hour by hour, the save bytes at the end); the book's cache against cuts from nothing and both kernel checks every sixth hour; 79 buildings placed, 23 removed, 41 level changes, 56 standing at the end, no assertion. The 504 hour hashes are equal in three runs, two on eight workers and one on one (`RAYON_NUM_THREADS`, files compared). 7 s a run. |
 | G3-5, cells unchanged | Met. Round G1a's land record (`land_record`, test profile) on the branch point and on the branch: every line equal, the branch point's save loaded and continued to the same bytes (`6983a1266e0f5b6f`). `cargo test --lib` in debug: 3,991 passed, 0 failed, 322 ignored (394 s wall), the branch point's 3,983 and 320 with this round's eight and two; no existing expectation changed (round G1b's zoning lookups test passes the book to the check it calls). |
@@ -14796,8 +14798,9 @@ fit finds, all lengths compared as exact integers.
    a built parcel (polygon, land use, generation, site rectangle); the rest has the free key of
    its polygon. A load cuts each block with its built parcels as today and gets the same free
    parcels. A road edit or a repaint treats a lot as any built parcel
-   ([section 9](#9-built-parcels)). A level change on a lot is today's rule: the target is laid
-   in the saved rectangle where it lies inside the built parcel, else refused.
+   ([section 9](#9-built-parcels)). A level change on a lot is the rule of any parcel (21.2,
+   path 4): the target stands round the standing rectangle's middle where the built parcel holds
+   it, else it is refused.
 
 **At an outer street corner (`PARCEL-80`).** The lot applies as written on a part of the land cut
 at a live mark ([section 3.9](#39-street-sides-dead-ends-and-keys)): the land at a corner is no
@@ -19977,10 +19980,14 @@ the building before its pose is made from the saved rectangle and the layout's n
 reload the registration makes the plots again and each building on a generated plot takes its
 layout's pose on its saved rectangle (`repose_generated_plots`, in `replace_asset_registry` before
 the site clients); (4) at a level change the target, of the standing asset's recipe, lays its
-layout for the building's choice in the same saved rectangle (from the same corner, at the
-target's size) where that lies inside the built parcel by the exact test, and the building takes
-that layout's pose (`level_change_pose`, read in `level_change_target`); else the target is
-refused and the building stands as it is; (5) at removal the choice goes with the building (an
+layout for the building's choice on a rectangle of its own size round the middle of the standing
+one, on the same street line (`BUILD-09`, `plot.rs` `level_change_site`): a target no larger
+stands there at once; a larger one takes the start nearest to it at which its rectangle lies in
+the built parcel while it still covers the standing width (`rect_start_nearest`, exact, ties to
+the lower start; the standing start is in that range). The building takes that layout's pose
+(`level_change_pose`, read in `level_change_target`) and the saved `along` moves with it
+(`ParcelBook::move_built_site`; the same six integers, no save step); with no such start the
+target is refused and the building stands as it is; (5) at removal the choice goes with the building (an
 undo gives it back with it). A plot that no longer stands at a load or a reload (its asset's
 recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, its
 resized rectangle leaves the built parcel by the exact test, or (round P13u) its saved frame is
@@ -21421,7 +21428,8 @@ and takes the missing-asset path. (3) An asset reload: registration makes the pl
 `replace_asset_registry` then runs `repose_generated_plots` (only where a building stands on a
 parcel, after adopting the book): each house takes its layout's pose and front verges, or is
 broken when its plot no longer stands; then the site clients, entrances and parking as before.
-(4) A level change: on a generated plot the target must be a house the recipe serves; its layout
+(4) A level change (as built then; since `BUILD-09` the rectangle keeps its middle, not its
+corner: 21.2, path 4): on a generated plot the target must be a house the recipe serves; its layout
 on the building's side is laid in the same saved rectangle (`SavedSite::rect` with the target's
 need: the same corner, the target's size), which must lie in the built parcel (a rectangle no
 larger than the standing one does; a larger one by `rect_stands_in`), and the building takes that
@@ -21534,9 +21542,12 @@ explicit site expectation moved):
   on parcels are proven on residential-medium land with medium copies of the hedged level-2
   houses and the planted house; `checked_yard` reads the site; `a_painted_town_grows_with_yards`
   counts the row houses' yards (houses none); the houses' slope grades are the generated plots'.
-- `parcel_life_cases.rs` `a_level_change_keeps_the_parcel_as_a_lot`: a house on a generated plot
-  stands at its new layout's pose (asserted to the bit against the saved rectangle's pose for the
-  new need) and passes its checks; everything else of it in place; the test helper
+- `parcel_life_cases.rs` `a_level_change_keeps_the_parcel_as_a_lot` (written with `BUILD-09`,
+  2026-12-22): the houses of the house block, on whole parcels and on a lot, changed to a level 2
+  with level 1's model through the level-change queue at its slots; land, generation, seed, pose
+  bits, the built parcel's record, rectangle and handle unchanged, the generated plot's checks
+  pass, no rezone grace a day later. A wider target:
+  `a_wider_target_stands_round_the_middle_and_not_on_a_lot`. The test helper
   `queue_fitting_level_change_skipping` (`balance_cases.rs`) proves with the book. The gated house of `freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel`
   is of medium density on the row houses' block (a house on house land is generated, no gate);
   `a_pack_changed_under_a_saved_city_...`: a house on a generated plot whose asset is gone loads
@@ -21571,8 +21582,8 @@ block's corner chord, drive 4.75 m off the curb (checked by its coordinates).
    needs a hook at every registry change.
 2. The drive side on the building (`Building::drive_side`), not in a map by built id: it moves with
    the building through swap-removes, undo and the census copy (one byte there too).
-3. A level change on a generated plot lays the new layout in the same rectangle from the same
-   corner (not centred again in the parcel's room), so a house whose level 2 box differs moves
+3. (Replaced by `BUILD-09`: the middle is kept.) A level change on a generated plot lays the new
+   layout in the same rectangle from the same corner (not centred again in the parcel's room), so a house whose level 2 box differs moves
    by the difference of the layouts' origins (`house_1` to `_level_2` of the frozen pack: their
    boxes differ by about half a metre); the proof of the hour's level changes now reads the book.
 4. A house whose recipe is refused, or a plot that no longer stands, falls back to its authored

@@ -160,6 +160,20 @@ pub(in crate::simulation::economy::agents::tick) fn projected_lane_distance_for_
     ))
 }
 
+/// Whether `entrance` has moved along lane `lane_id` since a trip planned to join or leave the
+/// lane for it at `planned_d` (`BUILD-09`: its building changed level). The plan for one that
+/// has not stands to the bit. O(points of the lane).
+pub(in crate::simulation::economy::agents::tick) fn entrance_moved_along(
+    entrance: &BuildingEntrance,
+    lane_id: usize,
+    planned_d: f32,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+) -> bool {
+    projected_lane_distance_for_entrance(entrance, lane_id, transit_network, graph)
+        .is_some_and(|d| (d - planned_d).abs() > 0.05)
+}
+
 /// Returns the world-space access point on a lane or curb for a building entrance.
 pub(in crate::simulation::economy::agents::tick) fn local_access_point(
     mode: u8,

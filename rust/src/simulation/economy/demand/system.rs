@@ -98,6 +98,8 @@ pub struct DemandSystem {
         std::collections::VecDeque<super::execution::QueuedLevelChange>,
     // The `level changes` queue's service this hour, logged at its last slot.
     pub(crate) level_change_stats: crate::simulation::core::request_queue::QueueStats,
+    /// The hour's level changes dropped because a vehicle used the lot (`BUILD-09`).
+    pub(crate) level_changes_lot_in_use: u32,
     /// Earlier slots' spawns and upgrades this system's later slots dropped on a failed
     /// re-proof (`SIM-02-I`); [`crate::debug::work::Work::ReproofDrops`] counts them across
     /// the process.
@@ -172,6 +174,7 @@ impl DemandSystem {
             admission_candidate_seed: 0,
             level_change_requests: std::collections::VecDeque::new(),
             level_change_stats: Default::default(),
+            level_changes_lot_in_use: 0,
             #[cfg(test)]
             reproof_drops: 0,
             #[cfg(test)]

@@ -11,7 +11,7 @@
 
 use super::growth::landing_plot;
 use super::growth_tests::{execute, scan};
-use super::tests::{BARBER, HOUSE_LEFT, HOUSE_RIGHT, KIOSK, PHARMACY, painted_town};
+use super::tests::{BARBER, HOUSE, HOUSE_LEFT, HOUSE_RIGHT, KIOSK, PHARMACY, painted_town};
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::buildings::allocator::{DemandSpawnPlacementRejection, LandId, LandKind};
 use crate::simulation::economy::demand::DemandSpawnAction;
@@ -282,6 +282,79 @@ fn a_level_change_on_a_lot_follows_todays_rule() {
     let house = core.allocator.registry.get(HOUSE_RIGHT).unwrap();
     let pose = (core.allocator).level_change_pose(index, house, Some(&core.parcels));
     assert!(pose.is_some(), "the house's layout stands on the house's lot");
+}
+
+/// A wider target in the game (`BUILD-09`): `house_1` to its left-hand form, 3.38 m wider,
+/// stands on a parcel taken whole with the middle kept or as near to it as the parcel holds it,
+/// and nowhere on a lot, which is the narrower house's own width; a save and a load give the
+/// moved rectangle and its pose back to the bit.
+#[test]
+fn a_wider_target_stands_round_the_middle_and_not_on_a_lot() {
+    let mut core = painted_town();
+    let block = block_at(&core, HOUSES.0, HOUSES.1);
+    let (_, keys) = free_state(&core, block);
+    let (mut wholes, mut lots) = (Vec::new(), 0);
+    for key in keys {
+        let Some(plot) = plot_of(&core, key, HOUSE) else {
+            continue;
+        };
+        let Ok(index) = execute(&mut core, &spawn(key, HOUSE)) else {
+            continue;
+        };
+        let left = core.allocator.registry.get(HOUSE_LEFT).unwrap();
+        let change = (core.allocator).level_change_pose(index, left, Some(&core.parcels));
+        // a landing whose lot the book's trial refuses takes the parcel whole
+        let built = &core.parcels.built().get(built_id(&core, index)).unwrap().polygon;
+        if plot.rest.is_some() && *built == world(&plot, &plot.polygon) {
+            assert!(change.is_none(), "a lot takes no wider house");
+            lots += 1;
+            continue;
+        }
+        let Some((site, _)) = change else {
+            continue;
+        };
+        let choice = core.allocator.buildings[index].plot_choice.unwrap();
+        let need_of = |asset| {
+            let plots = core.allocator.registry.get(asset).unwrap().plots.as_ref();
+            plots.unwrap().as_ref().unwrap().layout_need(choice).unwrap()
+        };
+        let id = built_id(&core, index);
+        let saved = *core.parcels.built().site(id).unwrap();
+        let (old, new) = (saved.rect(&need_of(HOUSE)), site.rect(&need_of(HOUSE_LEFT)));
+        assert!(new.width > old.width);
+        // over the whole standing width, and the middle kept but where a side line is met
+        assert!(new.along <= old.along && old.along + old.width <= new.along + new.width);
+        let middle = 2 * old.along + old.width - 2 * new.along - new.width;
+        wholes.push((core.allocator.building_handles.handle(index), id, site, middle));
+    }
+    assert!(lots > 0, "a lot of the block");
+    assert!(wholes.iter().any(|w| (0..2).contains(&w.3)), "centred: {wholes:?}");
+    // one changed as the queue's change leaves it, but for its yard and caches: saved and loaded
+    let &(handle, id, site, _) = (wholes.iter().find(|w| (0..2).contains(&w.3))).unwrap();
+    let index = index_of(&core, handle);
+    let left = core.allocator.registry.get(HOUSE_LEFT).unwrap().clone();
+    let (_, (center, facing)) =
+        (core.allocator).level_change_pose(index, &left, Some(&core.parcels)).unwrap();
+    let lot = left.manifest.building.as_ref().unwrap();
+    let building = &mut core.allocator.buildings[index];
+    building.asset_id = HOUSE_LEFT.to_owned();
+    (building.width_cells, building.depth_cells) = (lot.lot_width_cells, lot.lot_depth_cells);
+    (building.center_x, building.center_y, building.facing_dir) = (center.x, center.y, facing);
+    core.parcels.move_built_site(id, site);
+    let pose = |core: &SimCore| {
+        let b = &core.allocator.buildings[index_of(core, handle)];
+        assert!(!b.broken);
+        [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits)
+    };
+    let live = pose(&core);
+    let path = std::env::temp_dir().join(format!("metrum_b9_{}.sqlite", std::process::id()));
+    let path = path.to_str().unwrap().to_owned();
+    core.save_game_settled_at(&path, None, 0).expect("saved");
+    core.load_game_internal(&path).expect("loaded");
+    let _ = std::fs::remove_file(&path);
+    core.adopt_book_and_seal_take();
+    assert_eq!(core.parcels.built().site(id), Some(&site));
+    assert_eq!(pose(&core), live);
 }
 
 // The painted town's house block.

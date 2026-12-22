@@ -52,6 +52,8 @@ mod parcel_save_cases;
 #[cfg(test)]
 mod parcel_life_cases;
 #[cfg(test)]
+mod lot_in_use_cases;
+#[cfg(test)]
 mod parcel_road_cases;
 #[cfg(test)]
 mod query_cases;

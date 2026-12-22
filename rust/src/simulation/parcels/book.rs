@@ -887,6 +887,17 @@ impl ParcelBook {
         id
     }
 
+    /// Keeps `site` as the rectangle the building of the built parcel `id` stands on, after a
+    /// level change moved it along its street (`BUILD-09`). The parcel's land is unchanged, so
+    /// nothing is cut again and no mark is set. Nothing for an id without a parcel. Adopt first.
+    /// `O(log n)`.
+    pub fn move_built_site(&mut self, id: u64, site: SavedSite) {
+        let built = &mut self.contents_mut().built;
+        if built.get(id).is_some() {
+            built.set_site(id, Some(site));
+        }
+    }
+
     /// Records the built parcel of a lot `plot` (a [`PlotToBuild`] with its rest, cut of one
     /// free parcel or of a joined plot of the box split at a landing, `docs/parcels.md` section
     /// 20.28, `PARCEL-77`) as [`Self::add_built_site`] does, when the kernel's trial stands

@@ -2,10 +2,10 @@
 
 //! Network-lane detach into local access ingress movement.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_ACCESS_INGRESS};
+use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS};
 use super::super::super::access::{
     CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, crossing_at, crossing_clear, gate_line_d,
-    local_access_point, local_access_side_label,
+    local_access_point, local_access_side_label, entrance_moved_along,
 };
 use super::super::super::claims::LaneClaimContext;
 use super::super::super::lane_nav::{
@@ -22,6 +22,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::VehicleFrontageAccess;
 use crate::simulation::parking::ParkingTripPhase;
 use crate::traffic_log;
+use godot::prelude::Vector2;
 use std::sync::atomic::AtomicU32;
 
 /// Attempts to detach from the current network lane into the target building's access path.
@@ -185,6 +186,19 @@ pub(super) unsafe fn try_network_detach(
             {
                 let ingress_origin = if trip.phase == crate::simulation::parking::ParkingTripPhase::WalkToCar {
                     slices.parking.and_then(|p| p.place_curb(trip.source)).unwrap_or(ingress_origin)
+                } else if *s_tmode.get(i) == MODE_WALK
+                    && entrance_moved_along(
+                        &allocator.entrances[t_bldg_idx],
+                        planned_detach_lane_id,
+                        detach_d,
+                        transit_network,
+                        graph,
+                    )
+                {
+                    // The door moved since the walk was planned (`BUILD-09`): the walker leaves
+                    // the sidewalk where it stands and crosses from there to the door's new way
+                    // (`advance_along_local_access_path`).
+                    Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i))
                 } else { ingress_origin };
                 if trip.phase == crate::simulation::parking::ParkingTripPhase::Drive {
                     slices.parking_trip.get_mut(i).phase = crate::simulation::parking::ParkingTripPhase::PullIn;

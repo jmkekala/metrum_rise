@@ -143,11 +143,14 @@ pub(crate) enum Work {
     FencePlans,
     /// Plots whose fence rows were built on the ground (a plan, a ground change or a load).
     FenceRows,
+    /// Steps of agents standing off their access path, headed back onto it (`BUILD-09`): their
+    /// building's door moved while they were on the lot or off the pavement.
+    AccessPathRejoins,
 }
 
 /// Number of [`Work`] counters.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::FenceRows as usize + 1;
+pub(crate) const WORK_COUNT: usize = Work::AccessPathRejoins as usize + 1;
 
 #[cfg(test)]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
@@ -309,6 +312,7 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "border_handed_over",
     "fence_plans",
     "fence_rows",
+    "access_path_rejoins",
 ];
 
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for

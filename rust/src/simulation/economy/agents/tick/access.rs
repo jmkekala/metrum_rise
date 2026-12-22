@@ -11,7 +11,7 @@ mod timing;
 pub(crate) use crossing::{CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
 pub(super) use crossing::{crossing_at, crossing_clear};
 pub(super) use geometry::{
-    access_left_of_lane, local_access_point, local_access_side_label,
+    access_left_of_lane, local_access_point, local_access_side_label, entrance_moved_along,
     projected_lane_distance_for_entrance, same_side_car_lane,
 };
 pub(crate) use geometry::{
@@ -105,6 +105,44 @@ mod tests {
             "opposite-side egress should complete at the exact lane endpoint instead of backtracking onto the crossover segment"
         );
         assert_eq!(next, path.points[3]);
+    }
+
+    #[test]
+    fn an_agent_off_its_way_walks_onto_it_at_the_nearest_point() {
+        // a way of three legs, the first and last equally near a point between them
+        let way = [
+            Vector2::ZERO,
+            Vector2::new(10.0, 0.0),
+            Vector2::new(10.0, 4.0),
+            Vector2::new(0.0, 4.0),
+        ];
+        // straight for the nearest point at the step's length, the later leg of two as near
+        let from = Vector2::new(5.0, 2.0);
+        let (next, done) = advance_along_local_access_path(from, &way, 0.5);
+        assert_eq!((next, done), (Vector2::new(5.0, 2.5), false));
+        // the rest of a step that reaches the way goes on along it
+        let (next, done) = advance_along_local_access_path(from, &way, 3.0);
+        assert_eq!((next, done), (Vector2::new(4.0, 4.0), false));
+        // from beyond the way's end the end is nearest: walked to, not jumped to
+        let from = Vector2::new(-1.0, 4.0);
+        let (next, done) = advance_along_local_access_path(from, &way, 0.5);
+        assert_eq!((next, done), (Vector2::new(-0.5, 4.0), false));
+        assert_eq!(advance_along_local_access_path(from, &way, 1.5), (way[3], true));
+        // from anywhere, no step longer than asked, and the end reached
+        for k in 0..64 {
+            let mut at = Vector2::new((k % 8) as f32 * 2.1 - 2.0, (k / 8) as f32 * 1.3 - 3.0);
+            for n in 0.. {
+                assert!(n < 400, "from {k}");
+                let (next, done) = advance_along_local_access_path(at, &way, 0.13);
+                // a point within 0.05 m of the way counts as on it
+                assert!(at.distance_to(next) <= 0.13 + 0.05, "from {k}: {at} to {next}");
+                at = next;
+                if done {
+                    break;
+                }
+            }
+            assert_eq!(at, way[3]);
+        }
     }
 
     #[test]
