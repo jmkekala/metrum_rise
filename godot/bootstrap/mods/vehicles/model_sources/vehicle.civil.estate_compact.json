@@ -544,12 +544,12 @@
     "path": "vehicles/car/estate_compact",
     "preview": {
       "file": "preview.png",
-      "sha256": "6afb0f5076a193958310545bafe48e782d8d5a410d6fcbbddab861b07a4cb62d"
+      "sha256": "5a467526a2ffc3496297cf72a4029589e6b4742173f0c4bdea82213dd6d9c1c4"
     },
     "schema": "metrum-model-facts",
     "source": {
-      "blender": "5.3.0",
-      "commit": "5eff59450db6f1c28f3c7e43252c70e9202d24a5",
+      "blender": "5.3.1",
+      "commit": "eb83b2804abf6b1900a667107bc1ca4ad5c0cf4e",
       "dirty": false
     },
     "textures": {
@@ -563,7 +563,7 @@
       },
       "orm": {
         "file": "estate_compact_orm.png",
-        "sha256": "a7b6e98b11b0a002c5057d93bbd9cc540ecd1c2ec6772435e4d1b3c544f29dc6"
+        "sha256": "23ea8397b1233dc08c446d140186e5de5214e69d07ec68499b3f67cfb25c6d3f"
       }
     },
     "variants": [
@@ -644,5 +644,5 @@
     "vehicle_class": "civil",
     "vehicle_family": "estate"
   },
-  "source_commit": "0f4757e7903aa8f65af60f57161e69bea8a4950f"
+  "source_commit": "088e6822f12e72e1c4fed5e5016f051658d1be74"
 }

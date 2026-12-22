@@ -895,11 +895,18 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 
 | Asset | Model | Variants |
 | --- | --- | --- |
-| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5 | `plain` |
+| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_compact` | compact hatchback, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_small` | small hatchback, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.sedan_compact` | compact sedan, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_compact` | compact SUV, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
+| `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
 
-The van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
+The seven cars are of the `car` body class and fit its box; their arriving households use the class's
+door points (the estate's), whatever model is drawn. The panel van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
 ([which look a vehicle gets](#which-look-a-vehicle-gets)).
 
 The role files are `tools/vehicle_roles/<name>.json`. One command re-imports them from a commit
@@ -912,8 +919,8 @@ tools/vehicle_roles/import.sh <metrum_models checkout> <commit> --write
 
 A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/<asset_id>.json`
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
-with doors; the files are byte-identical to the earlier `428a413` import), the van from
-`5dd0f5f`;
+with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
+`5dd0f5f`, and the seven cars (the estate again, for its new maps) from `088e682`;
 without `--write` the command is a dry run.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
@@ -951,8 +958,8 @@ other vehicle from the car class; a splitmix64 hash of the identity picks the mo
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
-allocation. With the bundled pack every car is the estate in its own paint, every delivery van the
-panel van in its own paint, and every freight truck the truck, about half of them `haulier`.
+allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
+panel van, and every freight truck the truck, about half of them `haulier`.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 
