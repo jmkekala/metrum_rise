@@ -2058,6 +2058,45 @@ fn census_claims_grow_in_rounds_of_rising_ring() {
     }
 }
 
+// `ECON-22`: funding and the joint proof read a household-only output's share by one expression.
+// Stores staffed below capacity on a fractional household quota keep their ceilings and the
+// census ends after one closure pass, whichever way the quota rounds.
+#[test]
+fn a_fractional_household_quota_passes_the_proof_in_one_closure_pass() {
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    tuning.owa_export_price_multiplier = 0.0;
+    let mut market = MarketFixture::new(&[0]);
+    for firm in [0, 1, 4] {
+        market.allocator.buildings[HOMES + firm].operating_budget = 0.0;
+        market.allocator.buildings[HOMES + firm].worker_count = 0;
+    }
+    let outputs = ["grocery_basic", "personal_service_small"].map(|store| {
+        let profile = market.catalog.profile_for_id(store).unwrap();
+        profile.outputs[0].resource_runtime_id
+    });
+    let mut partial = [0; 2];
+    for step in 0..40 {
+        for family in &mut market.families {
+            family.gross_daily_wages = 60.0 + step as f32 * 3.7;
+        }
+        market.refresh(&tuning);
+        assert_eq!(market.funding.closure_passes, 1, "step {step}");
+        for resource in outputs {
+            assert_eq!(market.funding.market_for_test(resource)[1], 0.0, "no business need");
+        }
+        for (partial, owner) in partial.iter_mut().zip([HOMES + 2, HOMES + 3]) {
+            let activity = market.funding.activities()[owner];
+            *partial += usize::from(activity > 0.0 && activity < 1.0);
+            assert_eq!(
+                market.funding.closure_activity_for_test(owner),
+                1.0,
+                "step {step}, owner {owner}, activity {activity}"
+            );
+        }
+    }
+    assert_eq!(partial, [40; 2], "every step sells a fractional share");
+}
+
 // `ECON-41`: the census funds every business-service office at the city's staffed need over the
 // city's office capacity. Ten staffed buyers need 60 a day; one office of 120 is funded at 0.5
 // (10 of 20 workers), two at 0.25 each (5 workers each).
