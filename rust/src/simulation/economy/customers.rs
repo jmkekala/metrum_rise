@@ -58,6 +58,14 @@ pub(crate) struct ConsumerBudgets {
     category_by_resource: Vec<usize>,
     households: Vec<(u16, f64)>,
     funds: Vec<Funds>,
+    // Census products per account beside `funds` (`ECON-36`): the claim pass that first
+    // claimed the account in the census that wrote the book (`u8::MAX` for a whole claim of
+    // the staffing sweeps) and the funds its accepted census claims hold. Only the census's
+    // household quote accepts write them; nothing reads them but class masks and the tools.
+    tags: Vec<u8>,
+    held: Vec<Funds>,
+    // The claim pass count of the census that wrote `tags`.
+    claim_passes: u8,
     staged: Vec<Claim>,
     staged_slots: Vec<usize>,
     committed: Vec<Receipt>,
@@ -87,6 +95,9 @@ impl ConsumerBudgets {
         debug_assert!(!self.revalidation.is_active());
         self.households.clear();
         self.funds.clear();
+        self.tags.clear();
+        self.held.clear();
+        self.claim_passes = 0;
         self.staged.clear();
         self.staged_slots.clear();
         self.committed.clear();
@@ -287,6 +298,9 @@ impl ConsumerBudgets {
         let count = self.categories.len();
         self.funds
             .resize(self.households.len() * count, Funds::default());
+        self.tags.resize(self.funds.len(), 0);
+        self.held.resize(self.funds.len(), Funds::default());
+        self.claim_passes = 0;
         self.staged.clear();
         self.staged.reserve(self.funds.len());
         self.staged_slots.resize(self.funds.len(), usize::MAX);
@@ -297,13 +311,18 @@ impl ConsumerBudgets {
         self.releasing_owner = None;
     }
 
-    // Returns the accounts of households `range` to their prepared budgets. O(range × K) in
-    // parallel.
+    // Returns the accounts of households `range` to their prepared budgets, holding no census
+    // claim (`ECON-36`). O(range × K) in parallel.
     fn reset_claim_funds(&mut self, range: std::ops::Range<usize>) {
         let count = self.categories.len();
         if count > 0 {
+            let slots = range.start * count..range.end * count;
             crate::thread_pools::install(|| {
-                self.funds[range.start * count..range.end * count]
+                self.tags[slots.clone()].par_iter_mut().for_each(|tag| *tag = 0);
+                self.held[slots.clone()]
+                    .par_iter_mut()
+                    .for_each(|held| *held = Funds::default());
+                self.funds[slots]
                     .par_chunks_mut(count)
                     .zip(&self.households[range])
                     .for_each(|(accounts, &(members, spending))| {
@@ -361,6 +380,9 @@ impl ConsumerBudgets {
             .clone_from(&source.category_by_resource);
         self.households.clone_from(&source.households);
         self.funds.clone_from(&source.funds);
+        self.tags.clone_from(&source.tags);
+        self.held.clone_from(&source.held);
+        self.claim_passes = source.claim_passes;
         self.staged.clear();
         self.staged.reserve(self.funds.len());
         self.staged_slots.clone_from(&source.staged_slots);
@@ -658,6 +680,58 @@ impl ConsumerBudgets {
             self.staged_slots[claim.slot] = usize::MAX;
         }
         self.releasing_owner = None;
+    }
+
+    // Tags the staged claims of a census household quote about to be accepted (`ECON-36`): an
+    // account that holds no census claim yet takes `pass`, and each claim adds what it
+    // acquired to the account's held funds. Call before the accept clears the staging.
+    // O(staged claims).
+    fn tag_staged(&mut self, pass: u8) {
+        for claim in &self.staged {
+            if claim.acquired.units <= 0.0 {
+                continue;
+            }
+            let held = &mut self.held[claim.slot];
+            if held.units == 0.0 {
+                self.tags[claim.slot] = pass;
+            }
+            held.units += claim.acquired.units;
+            held.gross_spending += claim.acquired.gross_spending;
+        }
+    }
+
+    // The class of account `slot` for the class masks (`ECON-36`): bit `min(tag, 63)` while
+    // it holds a census claim, else none. O(1).
+    fn class_mask(&self, slot: usize) -> u64 {
+        match self.held.get(slot) {
+            Some(held) if held.units > 0.0 => 1 << self.tags[slot].min(63),
+            _ => 0,
+        }
+    }
+
+    // The publication's debug check (`ECON-36`): each account's held funds equal the sum of
+    // its receipts, so the census released no accepted household receipt. The sums differ
+    // from the held running totals only in addition order, hence the relative tolerance.
+    // O(slots + receipts), debug builds only.
+    #[cfg(debug_assertions)]
+    fn check_held(&self) {
+        let mut receipts = vec![Funds::default(); self.held.len()];
+        for &first in &self.owners {
+            let mut index = first;
+            while index != usize::MAX {
+                let receipt = self.committed[index];
+                receipts[receipt.slot].units += receipt.acquired.units;
+                receipts[receipt.slot].gross_spending += receipt.acquired.gross_spending;
+                index = receipt.next;
+            }
+        }
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+        for (slot, (held, sum)) in self.held.iter().zip(&receipts).enumerate() {
+            assert!(
+                close(held.units, sum.units) && close(held.gross_spending, sum.gross_spending),
+                "census held funds {held:?} differ from the receipts {sum:?} of account {slot}"
+            );
+        }
     }
 }
 

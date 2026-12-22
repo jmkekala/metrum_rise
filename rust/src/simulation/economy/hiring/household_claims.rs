@@ -478,7 +478,9 @@ impl HouseholdQuotes {
 }
 
 // Commits a staged quote: a top-up joins the owner's held claim, a whole claim replaces it.
+// Both tag the staged claims with the quote's pass first (`ECON-36`).
 fn accept(customers: &mut ConsumerMarket, quote: Quote) {
+    customers.tag_census_claims(quote.round.pass);
     if quote.round.top_up {
         customers.accept_adding_for(quote.owner);
     } else {

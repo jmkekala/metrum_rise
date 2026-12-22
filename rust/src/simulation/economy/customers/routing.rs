@@ -862,11 +862,16 @@ impl ConsumerMarket {
     }
 
     /// The refresh's end (`SIM-02-K`): the owners' receipt storage and the refresh's
-    /// revisions; the book is whole again. Returns whether the preceding book survived. O(1)
-    /// amortized.
+    /// revisions, and after an index rebuild the class masks (`ECON-36`); the book is whole
+    /// again. Returns whether the preceding book survived. O(1) amortized without a rebuild.
     pub(crate) fn end_refresh(&mut self, state: &RefreshState, inputs: &RefreshInputs<'_>) -> bool {
         self.budgets
             .prepare_owners(inputs.allocator.buildings.len(), state.output_ports);
+        if state.rebuilds_indices {
+            // Rebuilt indices hold no class masks: set them again from the book's tags
+            // (`ECON-36`), O(H × K) after a rebuild that cost O(H log H) a mode.
+            self.set_class_masks();
+        }
         self.visited.resize(inputs.households.len(), 0);
         self.revision = Some(state.revision);
         self.frontage_revision = inputs.network.frontage_delay_revision;
@@ -990,6 +995,110 @@ impl ConsumerMarket {
                     });
                 }
             });
+        self.set_class_masks();
+    }
+
+    /// Tags the staged claims of a census household quote in claim pass `pass` before its
+    /// accept (`ECON-36`): only the census's household quotes call this, never the planner.
+    /// O(staged claims).
+    pub(crate) fn tag_census_claims(&mut self, pass: u8) {
+        self.budgets.tag_staged(pass);
+    }
+
+    /// Publishes the census's class products (`ECON-36`): its claim pass count `passes` and
+    /// every index's class masks from the tags. Debug builds first check that every account's
+    /// held funds equal its receipts. O(H × K), the indices in parallel.
+    pub(crate) fn publish_class_masks(&mut self, passes: usize) {
+        self.budgets.claim_passes = u8::try_from(passes).unwrap_or(u8::MAX);
+        #[cfg(debug_assertions)]
+        self.budgets.check_held();
+        self.set_class_masks();
+    }
+
+    // Sets each category's two mode indices' class masks from the accounts' tags (`ECON-36`).
+    // O(H × K), the indices in parallel.
+    fn set_class_masks(&mut self) {
+        let count = self.budgets.categories.len();
+        let budgets = &self.budgets;
+        let indices = self.indices.as_flattened_mut();
+        crate::thread_pools::install(|| {
+            indices
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(offset, index)| {
+                    let category = offset / 2;
+                    index.reset_query_masks(|household| {
+                        budgets.class_mask(household * count + category)
+                    });
+                })
+        });
+    }
+
+    /// The tag of `household`'s account for `resource` while it holds a census claim, for
+    /// the tools (`ECON-36`). O(1).
+    pub(crate) fn claim_tag_for_tool(&self, household: usize, resource: u16) -> Option<u8> {
+        let slot = self.budgets.slot(household, resource)?;
+        (self.budgets.held.get(slot)?.units > 0.0).then(|| self.budgets.tags[slot])
+    }
+
+    /// The claim pass count of the census that wrote the tags, for the tools (`ECON-36`).
+    pub(crate) fn claim_passes_for_tool(&self) -> u8 {
+        self.budgets.claim_passes
+    }
+
+    /// The households of `resource`'s indices the class visit finds for `mask` from any of
+    /// `entrances`, in either mode, over every ring (`ECON-36`).
+    #[cfg(test)]
+    pub(crate) fn class_members_for_test(
+        &self,
+        entrances: &[&BuildingEntrance],
+        resource: u16,
+        mask: u64,
+        graph: &RegionGraph,
+    ) -> std::collections::BTreeSet<usize> {
+        let mut found = std::collections::BTreeSet::new();
+        let category = self.budgets.category_by_resource[resource as usize];
+        let components = self.components.as_ref().unwrap();
+        for entrance in entrances {
+            for (mode, flag) in [TransitFlags::FOOT, TransitFlags::CAR]
+                .into_iter()
+                .enumerate()
+            {
+                let reached = components[mode].entrance_components(entrance, graph, flag);
+                self.indices[category][mode].scan_class_in_rings(
+                    reached,
+                    entrance.door_pos.x,
+                    entrance.door_pos.y,
+                    (0, None),
+                    mask,
+                    |event| {
+                        if let ReachableBucketScanEvent::Item { item_idx } = event {
+                            found.insert(item_idx);
+                        }
+                        true
+                    },
+                );
+            }
+        }
+        found
+    }
+
+    /// Asserts that every index member's class mask is its account's class (`ECON-36`).
+    #[cfg(test)]
+    pub(crate) fn assert_class_masks_match_tags_for_test(&self) {
+        let count = self.budgets.categories.len();
+        for (category, indices) in self.indices.iter().enumerate() {
+            for (mode, index) in indices.iter().enumerate() {
+                index.visit_entries(|entry| {
+                    let (_, _, household) = entry.parts();
+                    assert_eq!(
+                        index.query_mask_for_test(entry),
+                        self.budgets.class_mask(household * count + category),
+                        "category {category}, mode {mode}, household {household}"
+                    );
+                });
+            }
+        }
     }
 
     /// Temporarily returns only this incumbent's accepted purchases for a replacement quote.
@@ -1463,6 +1572,7 @@ impl ConsumerMarket {
         let b = &self.budgets;
         crate::exact_fingerprint!("categories" => b.categories, "previous_categories" => b.previous_categories,
             "category_by_resource" => b.category_by_resource, "households" => b.households, "funds" => b.funds,
+            "tags" => b.tags, "held" => b.held, "claim_passes" => b.claim_passes,
             "staged_slots" => b.staged_slots, "committed" => b.committed, "owners" => b.owners,
             "free_receipt" => b.free_receipt, "affordable_residents" => b.affordable_residents.to_bits(),
             "unfunded_wageless_residents" => b.unfunded_wageless_residents.to_bits(),

@@ -2128,3 +2128,144 @@ fn the_census_funds_offices_at_the_citywide_business_service_share() {
         }
     }
 }
+
+// The households' tags of `resource` in `book`, as `(household, tag)` (`ECON-36`).
+fn census_tags(
+    book: &crate::simulation::economy::customers::ConsumerMarket,
+    resource: u16,
+) -> Vec<(usize, u8)> {
+    (0..HOMES)
+        .filter_map(|household| {
+            book.claim_tag_for_tool(household, resource)
+                .map(|tag| (household, tag))
+        })
+        .collect()
+}
+
+// `ECON-36` round A: the census tags every account its accepted claims hold with a claim
+// pass of the census (or the whole claims' 255), and the class masks equal the tags after the
+// publication and after a census that rebuilt the indices.
+#[test]
+fn census_class_masks_equal_the_tags_after_publication_and_a_rebuild() {
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    tuning.owa_export_price_multiplier = 0.0;
+    let mut market = two_grocery_groups();
+    let resource = market.catalog.profile_for_id("grocery_basic").unwrap().outputs[0]
+        .resource_runtime_id;
+    market.refresh(&tuning);
+    let book = &market.funding.customers;
+    let passes = book.claim_passes_for_tool();
+    let tags = census_tags(book, resource);
+    assert!(passes > 1 && !tags.is_empty());
+    assert!(
+        tags.iter().all(|&(_, tag)| tag < passes || tag == u8::MAX),
+        "{tags:?}, {passes} passes"
+    );
+    book.assert_class_masks_match_tags_for_test();
+
+    // A home a chunk away changes the index membership: the next census rebuilds the indices.
+    let builds = market.funding.customers.index_builds_for_test();
+    market.allocator.buildings[HOMES - 1].center_x += 512.0;
+    market.allocator.rebuild_zone_index();
+    market
+        .allocator
+        .rebuild_entrance_cache(&market.graph, &market.network.lane_system);
+    market.allocator.bump_entrance_ref_revision();
+    market.refresh(&tuning);
+    let book = &market.funding.customers;
+    assert!(book.index_builds_for_test() > builds);
+    assert!(!census_tags(book, resource).is_empty());
+    book.assert_class_masks_match_tags_for_test();
+}
+
+// `ECON-36` round A, the census's accept sequence on the book: an accepted claim tags the
+// accounts it takes with its pass; a refused claim changes no tag; a top-up keeps the tags of
+// the accounts already held and tags the new ones with its own pass; a whole claim (pass 255)
+// tags its new accounts last (class bit 63). The class visit then finds exactly each pass's
+// accounts.
+#[test]
+fn census_tags_follow_refused_topped_up_and_whole_claims() {
+    let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
+    tuning.owa_export_price_multiplier = 0.0;
+    let mut market = two_grocery_groups();
+    market.refresh(&tuning);
+    let profile = market.catalog.profile_for_id("grocery_basic").unwrap();
+    let resource = profile.outputs[0].resource_runtime_id;
+    let price = profile.unit_price_currency;
+    let MarketFixture {
+        allocator,
+        network,
+        graph,
+        funding,
+        ..
+    } = &mut market;
+    let (allocator, network, graph) = (&*allocator, &*network, &*graph);
+    let book = &mut funding.customers;
+    let (far, near) = (HOMES + 2, DISTRICT);
+    let claim = |book: &mut crate::simulation::economy::customers::ConsumerMarket,
+                 owner: usize,
+                 units,
+                 rings| {
+        book.claim_reachable_in_rings(
+            &allocator.entrances[owner],
+            resource,
+            units,
+            price,
+            rings,
+            allocator,
+            network,
+            graph,
+        )
+    };
+    book.reset_claims();
+    assert!(census_tags(book, resource).is_empty());
+
+    // Pass 0: a few units in the near grocery's own chunk.
+    assert!(claim(book, near, 3.0, (0, Some(0))) > 0.0);
+    book.tag_census_claims(0);
+    book.accept_growing_for(near);
+    let first = census_tags(book, resource);
+    assert!(!first.is_empty() && first.iter().all(|&(_, tag)| tag == 0));
+
+    // A refused claim in pass 1 changes no tag.
+    assert!(claim(book, far, 1e6, (0, None)) > 0.0);
+    book.reject();
+    assert_eq!(census_tags(book, resource), first);
+
+    // Pass 2: the near grocery tops up in rings 0 to 2.
+    assert!(claim(book, near, 40.0, (0, Some(2))) > 0.0);
+    book.tag_census_claims(2);
+    book.accept_adding_for(near);
+    let topped = census_tags(book, resource);
+    for &(household, tag) in &topped {
+        let before = first.iter().find(|&&(h, _)| h == household);
+        assert_eq!(tag, before.map_or(2, |&(_, tag)| tag), "household {household}");
+    }
+    assert!(topped.len() > first.len());
+
+    // A whole claim of the staffing sweeps: its new accounts are tagged 255.
+    assert!(claim(book, far, 1e6, (0, None)) > 0.0);
+    book.tag_census_claims(u8::MAX);
+    book.accept_growing_for(far);
+    let whole = census_tags(book, resource);
+    assert!(whole.len() > topped.len());
+    for &(household, tag) in &whole {
+        let before = topped.iter().find(|&&(h, _)| h == household);
+        assert_eq!(tag, before.map_or(u8::MAX, |&(_, tag)| tag), "household {household}");
+    }
+
+    // Publication: held equals the receipts (debug check) and the masks equal the tags.
+    book.publish_class_masks(3);
+    assert_eq!(book.claim_passes_for_tool(), 3);
+    book.assert_class_masks_match_tags_for_test();
+    let entrances = [&allocator.entrances[near], &allocator.entrances[far]];
+    for (tag, bit) in [(0, 0), (2, 2), (u8::MAX, 63)] {
+        let expected: std::collections::BTreeSet<usize> = whole
+            .iter()
+            .filter(|&&(_, t)| t == tag)
+            .map(|&(household, _)| household)
+            .collect();
+        let found = book.class_members_for_test(&entrances, resource, 1 << bit, graph);
+        assert_eq!(found, expected, "tag {tag}");
+    }
+}
