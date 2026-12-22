@@ -71,49 +71,151 @@ impl SearchData {
         self.order.clear();
         self.order.reserve(size);
     }
-    fn empty_like(&self) -> Self {
-        let mut result = Self::default();
-        result.prepare(self.records.len());
-        result
-    }
 }
 
-/// Reusable dense labels and ancestor lists; prepared queries allocate no search storage.
-#[derive(Debug, Default)]
-pub(crate) struct CchQueryScratch {
-    revision: Option<(u32, usize)>,
-    fwd_data: SearchData,
-    bwd_data: SearchData,
-    // The two sweeps depend on only one endpoint each. Retain their exact labels and
-    // witnesses until that endpoint, turn context, mode or frozen metric changes.
-    fwd_key: Option<SweepKey>,
-    bwd_key: Option<SweepKey>,
-}
+// Sweeps kept per side, the live one included. A store scan alternates walk and drive legs over
+// the claimer's and the store's places, so four origins and two targets catch its repeats.
+const KEPT_FORWARD: usize = 4;
+const KEPT_BACKWARD: usize = 2;
+
 // The metric's (congested, revision) key, the mode, the endpoint and its turn context.
 type SweepKey = ((bool, u64), u8, u32, usize);
-impl Clone for CchQueryScratch {
-    fn clone(&self) -> Self {
-        Self {
-            revision: self.revision,
-            fwd_data: self.fwd_data.empty_like(),
-            bwd_data: self.bwd_data.empty_like(),
-            fwd_key: None,
-            bwd_key: None,
+
+// One finished sweep without its dense array: the sorted ancestor list and those states' labels.
+#[derive(Debug, Default)]
+struct KeptSweep {
+    key: Option<SweepKey>,
+    order: Vec<u32>,
+    labels: Vec<Label>,
+}
+impl KeptSweep {
+    fn prepare(&mut self, chain: usize) {
+        self.key = None;
+        self.order.clear();
+        self.order.reserve_exact(chain);
+        self.labels.clear();
+        self.labels.reserve_exact(chain);
+    }
+    fn store(&mut self, key: SweepKey, data: &SearchData) {
+        debug_assert!(data.order.len() <= self.order.capacity().min(self.labels.capacity()));
+        self.order.clear();
+        self.order.extend_from_slice(&data.order);
+        self.labels.clear();
+        self.labels
+            .extend(data.order.iter().map(|&state| data.records[state as usize]));
+        self.key = Some(key);
+    }
+    // Writes the labels back under `data`'s next epoch; the order is already in rank order.
+    fn restore(&self, data: &mut SearchData) {
+        data.clear();
+        data.order.extend_from_slice(&self.order);
+        for (&state, label) in self.order.iter().zip(&self.labels) {
+            data.records[state as usize] = Label {
+                epoch: data.epoch,
+                ..*label
+            };
         }
     }
 }
+
+// One direction's dense labels and its last `N` sweeps, most recently used first. A sweep depends
+// on one endpoint only, so its exact labels and witnesses answer every query with the same key.
+#[derive(Debug)]
+struct SweepSide<const N: usize> {
+    data: SearchData,
+    // Whether `data` holds the sweep of `kept[0]`.
+    live: bool,
+    kept: [KeptSweep; N],
+    #[cfg(test)]
+    sweeps: usize,
+}
+impl<const N: usize> Default for SweepSide<N> {
+    fn default() -> Self {
+        Self {
+            data: SearchData::default(),
+            live: false,
+            kept: std::array::from_fn(|_| KeptSweep::default()),
+            #[cfg(test)]
+            sweeps: 0,
+        }
+    }
+}
+impl<const N: usize> SweepSide<N> {
+    // Drops every kept sweep and reserves `states` dense labels and `chain` labels per slot.
+    fn prepare(&mut self, states: usize, chain: usize) {
+        self.data.prepare(states);
+        self.live = false;
+        for kept in &mut self.kept {
+            kept.prepare(chain);
+        }
+    }
+    // Leaves the sweep of `key` in `data`: at most N key compares, then nothing when it is live,
+    // O(chain) label writes when it is kept, else `sweep` and an O(chain) copy over the least
+    // recently used slot. A sweep without a key runs every time and is never kept.
+    fn load(&mut self, key: Option<SweepKey>, sweep: impl FnOnce(&mut SearchData)) {
+        let hit = key.and_then(|_| self.kept.iter().position(|kept| kept.key == key));
+        if self.live && hit == Some(0) {
+            return;
+        }
+        self.live = false;
+        if let Some(hit) = hit {
+            self.kept[..=hit].rotate_right(1);
+            self.kept[0].restore(&mut self.data);
+            self.live = true;
+            return;
+        }
+        self.data.clear();
+        sweep(&mut self.data);
+        #[cfg(test)]
+        {
+            self.sweeps += 1;
+        }
+        if let Some(key) = key {
+            self.kept.rotate_right(1);
+            self.kept[0].store(key, &self.data);
+            self.live = true;
+        }
+    }
+}
+
+/// Reusable dense labels and ancestor lists, and the last few sweeps of each side as compact
+/// copies; prepared queries allocate no search storage.
+#[derive(Debug, Default)]
+pub(crate) struct CchQueryScratch {
+    revision: Option<(u32, usize)>,
+    // Labels reserved per kept sweep: `CchGraph::retained_chain_bound` of the hierarchy.
+    chain: usize,
+    fwd: SweepSide<KEPT_FORWARD>,
+    bwd: SweepSide<KEPT_BACKWARD>,
+}
+impl Clone for CchQueryScratch {
+    // The same storage without the sweeps.
+    fn clone(&self) -> Self {
+        let mut result = Self {
+            revision: self.revision,
+            chain: self.chain,
+            ..Self::default()
+        };
+        result.reserve(self.fwd.data.records.len());
+        result
+    }
+}
 impl CchQueryScratch {
-    /// Allocates O(arrival states) worker storage only when the hierarchy changes.
+    /// Allocates worker storage only when the hierarchy changes: O(arrival states) dense labels
+    /// and six kept sweeps of the hierarchy's longest endpoint chain
+    /// (`CchGraph::retained_chain_bound`, computed here).
     pub(crate) fn prepare(&mut self, cch: &CchGraph, _graph: &RegionGraph) {
         let revision = (cch.build_generation, cch.parent.len());
         if self.revision == Some(revision) {
             return;
         }
-        self.fwd_data.prepare(cch.parent.len());
-        self.bwd_data.prepare(cch.parent.len());
-        self.fwd_key = None;
-        self.bwd_key = None;
+        self.chain = cch.retained_chain_bound();
+        self.reserve(cch.parent.len());
         self.revision = Some(revision);
+    }
+    fn reserve(&mut self, states: usize) {
+        self.fwd.prepare(states, self.chain);
+        self.bwd.prepare(states, self.chain);
     }
 }
 
@@ -150,6 +252,61 @@ impl CchPathScratch {
 }
 
 impl CchGraph {
+    // The most states a kept sweep can hold. A sweep visits exactly the union of its seeds'
+    // ancestor chains, and an endpoint without a first-hop restriction seeds only
+    // - backward: some of the node's own states;
+    // - forward: the node's single state, or at a restricted node some of its departures' targets.
+    // So the largest union over each node's states and over each restricted node's departure
+    // targets bounds every one. Ranks rise along a chain, so the lowest state of a union is
+    // counted once and replaced by its parent until the chains meet; the rest is one depth.
+    // O(states + sum of chain lengths below the meeting), once per hierarchy and scratch.
+    fn retained_chain_bound(&self) -> usize {
+        let mut depth = vec![0_usize; self.parent.len()];
+        for state in (0..depth.len()).rev() {
+            let parent = self.parent[state];
+            depth[state] = 1 + depth.get(parent as usize).copied().unwrap_or(0);
+        }
+        let mut heads = Vec::new();
+        let mut bound = 0;
+        for (node, states) in self.states.iter().enumerate() {
+            bound = bound.max(self.chain_union(states.iter().copied(), &depth, &mut heads));
+            if self.turns.restricted[node] {
+                let targets = self.departures[node]
+                    .iter()
+                    .map(|departure| departure.target);
+                bound = bound.max(self.chain_union(targets, &depth, &mut heads));
+            }
+        }
+        bound
+    }
+
+    // States on the union of the seeds' ancestor chains, with `depth` states on each chain.
+    fn chain_union(
+        &self,
+        seeds: impl Iterator<Item = u32>,
+        depth: &[usize],
+        heads: &mut Vec<u32>,
+    ) -> usize {
+        heads.clear();
+        for seed in seeds {
+            if !heads.contains(&seed) {
+                heads.push(seed);
+            }
+        }
+        let mut below = 0;
+        while heads.len() > 1 {
+            let lowest = (0..heads.len()).min_by_key(|&head| heads[head]).unwrap();
+            let parent = self.parent[heads[lowest] as usize];
+            below += 1;
+            if parent == u32::MAX || heads.contains(&parent) {
+                heads.swap_remove(lowest);
+            } else {
+                heads[lowest] = parent;
+            }
+        }
+        below + heads.first().map_or(0, |&head| depth[head as usize])
+    }
+
     // `first_hop` restricts the edges a route may leave `start` on (a car's lane reaches only
     // some of them): the origin is then seeded per accepted departure, as a restricted origin.
     // `weights`, a congested query's directed edge weights, price those departures.
@@ -268,20 +425,15 @@ impl CchGraph {
         ));
         let target = self.target_context(end, outgoing, mask);
         let bwd_key = Some((key, mask, end, target));
-        let forward = &mut scratch.fwd_data;
-        let backward = &mut scratch.bwd_data;
-        if fwd_key.is_none() || scratch.fwd_key != fwd_key {
-            forward.clear();
-            self.seed_source(start, incoming, mask, forward, first_hop, weights);
-            self.sweep_up(metric, forward, false);
-            scratch.fwd_key = fwd_key;
-        }
-        if scratch.bwd_key != bwd_key {
-            backward.clear();
-            self.seed_target(end, target, backward);
-            self.sweep_up(metric, backward, true);
-            scratch.bwd_key = bwd_key;
-        }
+        scratch.fwd.load(fwd_key, |data| {
+            self.seed_source(start, incoming, mask, data, first_hop, weights);
+            self.sweep_up(metric, data, false);
+        });
+        scratch.bwd.load(bwd_key, |data| {
+            self.seed_target(end, target, data);
+            self.sweep_up(metric, data, true);
+        });
+        let (forward, backward) = (&scratch.fwd.data, &scratch.bwd.data);
         let mut best = (f32::INFINITY, u32::MAX);
         for &state in &forward.order {
             let b = backward.records[state as usize];
@@ -465,8 +617,8 @@ impl CchGraph {
             first_hop,
         )?;
         let metric = self.selected(mask, route).metric;
-        let forward = &scratch.query.fwd_data.records;
-        let backward = &scratch.query.bwd_data.records;
+        let forward = &scratch.query.fwd.data.records;
+        let backward = &scratch.query.bwd.data.records;
         let distance = forward[meeting as usize].distance + backward[meeting as usize].distance;
         let mut state = meeting;
         while forward[state as usize].arc != usize::MAX {
@@ -555,21 +707,41 @@ impl CchGraph {
 
 #[cfg(test)]
 impl CchQueryScratch {
-    /// Reports every allocated search buffer for the no-growth regression.
+    /// Reports the allocated search buffers for the no-growth regression: order lists, then
+    /// labels, each side's dense and kept ones together (a use reorders the kept slots).
     pub(super) fn capacities(&self) -> [usize; 4] {
-        [
-            self.fwd_data.order.capacity(),
-            self.bwd_data.order.capacity(),
-            self.fwd_data.records.capacity(),
-            self.bwd_data.records.capacity(),
-        ]
+        fn side<const N: usize>(side: &SweepSide<N>) -> [usize; 2] {
+            side.kept.iter().fold(
+                [side.data.order.capacity(), side.data.records.capacity()],
+                |[order, labels], kept| {
+                    [
+                        order + kept.order.capacity(),
+                        labels + kept.labels.capacity(),
+                    ]
+                },
+            )
+        }
+        let (fwd, bwd) = (side(&self.fwd), side(&self.bwd));
+        [fwd[0], bwd[0], fwd[1], bwd[1]]
     }
-    /// Forces the next query through epoch rollover.
+    /// Forces the next sweep or restored sweep of each side through epoch rollover.
     pub(super) fn roll_epochs_over(&mut self) {
-        self.fwd_key = None;
-        self.bwd_key = None;
-        self.fwd_data.epoch = u64::MAX;
-        self.bwd_data.epoch = u64::MAX;
+        self.fwd.live = false;
+        self.bwd.live = false;
+        self.fwd.data.epoch = u64::MAX;
+        self.bwd.data.epoch = u64::MAX;
+    }
+    // Drops the kept sweeps: the control of the retention benchmark.
+    fn forget(&mut self) {
+        self.fwd.live = false;
+        self.bwd.live = false;
+        for kept in self.fwd.kept.iter_mut().chain(&mut self.bwd.kept) {
+            kept.key = None;
+        }
+    }
+    // Sweeps run so far, forward and backward.
+    fn sweeps(&self) -> [usize; 2] {
+        [self.fwd.sweeps, self.bwd.sweeps]
     }
 }
 #[cfg(test)]
@@ -648,15 +820,17 @@ mod endpoint_tests {
                 }
                 _ => {}
             }
+            // The kept sweeps survive only the epoch rollover: four origins, two targets.
+            let kept = phase == 3;
             for (start, end, mode, retained) in [
-                (0, 288, TransitFlags::CAR, [false, false]),
+                (0, 288, TransitFlags::CAR, [kept, kept]),
                 (0, 287, TransitFlags::CAR, [true, false]),
-                (1, 287, TransitFlags::CAR, [false, true]),
+                (1, 287, TransitFlags::CAR, [kept, true]),
                 (1, 287, TransitFlags::CAR, [true, true]),
-                (1, 287, TransitFlags::FOOT, [false, false]),
-                (0, 288, TransitFlags::CAR, [false, false]),
+                (1, 287, TransitFlags::FOOT, [kept, false]),
+                (0, 288, TransitFlags::CAR, [true, false]),
             ] {
-                let before = [scratch.query.fwd_data.epoch, scratch.query.bwd_data.epoch];
+                let before = scratch.query.sweeps();
                 let actual = cch
                     .find_path_in(
                         start,
@@ -690,7 +864,7 @@ mod endpoint_tests {
                     });
                 assert_eq!(actual, expected);
                 assert_eq!(scratch.selected_edges(), fresh.selected_edges());
-                let after = [scratch.query.fwd_data.epoch, scratch.query.bwd_data.epoch];
+                let after = scratch.query.sweeps();
                 assert_eq!(
                     std::array::from_fn::<_, 2, _>(|side| before[side] == after[side]),
                     retained
@@ -700,7 +874,177 @@ mod endpoint_tests {
         }
         let rebuilt = CchGraph::build(&graph);
         scratch.query.prepare(&rebuilt, &graph);
-        assert!(scratch.query.fwd_key.is_none() && scratch.query.bwd_key.is_none());
+        assert!(!scratch.query.fwd.live && !scratch.query.bwd.live);
+        assert!(scratch.query.fwd.kept.iter().all(|kept| kept.key.is_none()));
+        assert!(scratch.query.bwd.kept.iter().all(|kept| kept.key.is_none()));
+    }
+
+    // One-ways and whitelists on the grid, so origins and targets have several turn contexts.
+    fn restricted_grid() -> RegionGraph {
+        let mut graph = grid();
+        for (index, edge) in graph.edges_iter_mut().enumerate() {
+            if index % 11 == 3 {
+                edge.bkw_lanes = 0;
+            }
+        }
+        for node in (20..260).step_by(3) {
+            let arms = graph.node_adjacency(node).to_vec();
+            for &outgoing in &arms[1..] {
+                graph.add_lane_connection(node, arms[0], 0, outgoing, 0);
+            }
+            graph.add_lane_connection(node, arms[1], 0, arms[0], 0);
+        }
+        graph
+    }
+
+    fn congest(cch: &mut CchGraph, graph: &RegionGraph, step: usize) {
+        let weights = graph
+            .edges()
+            .iter()
+            .enumerate()
+            .flat_map(|(id, edge)| {
+                [
+                    edge.base_cost + ((id + step) % 7) as f32,
+                    edge.base_cost + ((id * 3 + step) % 5) as f32,
+                ]
+            })
+            .collect();
+        let metric = cch
+            .congestion_customizer()
+            .unwrap()
+            .customize(weights, None);
+        cch.adopt_congestion(metric);
+    }
+
+    // Every query of a random sequence gives a fresh scratch's cost, distance and path bit for
+    // bit, and sweeps exactly when its key is not among the last four origins or two targets.
+    #[test]
+    fn kept_sweeps_answer_a_random_query_sequence_like_a_fresh_scratch() {
+        fn keep<const N: usize>(recent: &mut Vec<SweepKey>, key: SweepKey) -> usize {
+            let hit = recent.iter().position(|&kept| kept == key);
+            if let Some(hit) = hit {
+                recent.remove(hit);
+            }
+            recent.insert(0, key);
+            recent.truncate(N);
+            usize::from(hit.is_none())
+        }
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        let mut graph = restricted_grid();
+        let mut cch = CchGraph::build(&graph);
+        congest(&mut cch, &graph, 0);
+        let mut scratch = CchPathScratch::default();
+        scratch.prepare(&cch, &graph);
+        let mut capacity = scratch.query.capacities();
+        let (mut origins, mut targets) = (Vec::new(), Vec::new());
+        let (mut hits, mut restricted_hops, mut routes) = ([0; 2], 0, 0);
+        for step in 0..3_000 {
+            match step {
+                600 | 2_100 => scratch.query.roll_epochs_over(),
+                900 => {
+                    scratch.query = scratch.query.clone();
+                    origins.clear();
+                    targets.clear();
+                }
+                1_200 => {
+                    graph.edge_mut(40).base_cost *= 3.0;
+                    cch.customize(&graph);
+                }
+                1_500 => congest(&mut cch, &graph, step),
+                1_800 => {
+                    let arms = graph.node_adjacency(24).to_vec();
+                    graph.add_lane_connection(24, arms[0], 0, arms[1], 0);
+                    cch = CchGraph::build(&graph);
+                    congest(&mut cch, &graph, step);
+                    scratch.prepare(&cch, &graph);
+                    capacity = scratch.query.capacities();
+                    origins.clear();
+                    targets.clear();
+                }
+                _ => {}
+            }
+            let start = [20, 23, 24, 140][next(4)];
+            let end = [265, 200, 24][next(3)];
+            let arm = |node: u32, pick: usize| {
+                let arms = graph.node_adjacency(node);
+                arms.get(pick).copied().unwrap_or(usize::MAX)
+            };
+            let incoming = arm(start, [0, 1, 9][next(3)]);
+            let outgoing = arm(end, [0, 9][next(2)]);
+            let mode = [TransitFlags::CAR, TransitFlags::FOOT][next(2)];
+            let route = [RouteMetric::FreeFlow, RouteMetric::Congested][next(2)];
+            let barred = arm(start, 1);
+            let hop = |edge: usize| edge != barred;
+            let first_hop = (next(9) == 0).then_some(&hop as &dyn Fn(usize) -> bool);
+            let before = scratch.query.sweeps();
+            let run = |scratch: &mut CchPathScratch| {
+                cch.find_path_in(
+                    start, end, incoming, outgoing, &graph, mode, route, scratch, first_hop,
+                )
+                .map(|(cost, distance, nodes)| (cost.to_bits(), distance.to_bits(), nodes.to_vec()))
+            };
+            let mut fresh = CchPathScratch::default();
+            let actual = run(&mut scratch);
+            assert_eq!(actual, run(&mut fresh), "step={step} {start}->{end}");
+            assert_eq!(scratch.selected_edges(), fresh.selected_edges());
+            assert_eq!(scratch.query.capacities(), capacity);
+            routes += usize::from(actual.is_some_and(|(_, _, nodes)| nodes.len() > 1));
+            let after = scratch.query.sweeps();
+            let swept: [usize; 2] = std::array::from_fn(|side| after[side] - before[side]);
+            if start == end && cch.turns_in_place(start, incoming, outgoing, mode) {
+                assert_eq!(swept, [0, 0]);
+                continue;
+            }
+            let key = cch.selected(mode, route).key;
+            let source = cch.source_context(start, incoming, mode);
+            let target = cch.target_context(end, outgoing, mode);
+            let origin = if first_hop.is_some() {
+                // Swept every time, and the kept origins stay as they were.
+                restricted_hops += 1;
+                1
+            } else {
+                keep::<4>(&mut origins, (key, mode, start, source))
+            };
+            let expected = [origin, keep::<2>(&mut targets, (key, mode, end, target))];
+            assert_eq!(swept, expected, "step={step}");
+            hits[0] += 1 - swept[0];
+            hits[1] += 1 - swept[1];
+        }
+        assert!(hits[0] > 300 && hits[1] > 300 && restricted_hops > 100 && routes > 2_000);
+    }
+
+    // The reserve of a kept sweep is the longest one any endpoint gives, no more and no less.
+    #[test]
+    fn the_retained_chain_bound_is_the_longest_endpoint_sweep() {
+        for graph in [grid(), restricted_grid()] {
+            let cch = CchGraph::build(&graph);
+            let bound = cch.retained_chain_bound();
+            let mut data = SearchData::default();
+            data.prepare(cch.parent.len());
+            let mut longest = 0;
+            for node in 0..graph.node_count() as u32 {
+                data.clear();
+                cch.seed_target(node, usize::MAX, &mut data);
+                longest = longest.max(data.order.len());
+                for &incoming in graph.node_adjacency(node).iter().chain([&usize::MAX]) {
+                    data.clear();
+                    cch.seed_source(node, incoming, u8::MAX, &mut data, None, None);
+                    longest = longest.max(data.order.len());
+                }
+            }
+            assert_eq!(bound, longest);
+            assert!(
+                bound < cch.parent.len() / 2,
+                "{bound} of {}",
+                cch.parent.len()
+            );
+        }
     }
 
     // `TRAFFIC-47`: a query never hands back a walk that ends off its end node. A commit's split
@@ -791,8 +1135,7 @@ mod endpoint_tests {
             let expected: Vec<_> = queries
                 .iter()
                 .map(|&(start, end)| {
-                    scratch.fwd_key = None;
-                    scratch.bwd_key = None;
+                    scratch.forget();
                     cch.find_cost(
                         start,
                         end,
@@ -814,8 +1157,7 @@ mod endpoint_tests {
                     let begin = Instant::now();
                     for (&(start, end), &expected) in queries.iter().zip(&expected) {
                         if !retained {
-                            scratch.fwd_key = None;
-                            scratch.bwd_key = None;
+                            scratch.forget();
                         }
                         let actual = cch.find_cost(
                             start,
