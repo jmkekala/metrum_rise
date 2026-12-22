@@ -96,53 +96,57 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     scenario.run_days(30);
     let catalog = scenario.core.demand.runtime_catalog();
     let grocery_profile = catalog.profile_for_id("grocery_basic").unwrap().runtime_id;
-    let failed = scenario
-        .core
-        .allocator
-        .buildings
-        .iter()
-        .position(|building| {
+    // Every grocery fails: the starter town may fund a second one (`ECON-36`), whose spare
+    // capacity would serve the town and leave no demand for a replacement.
+    let failed: Vec<_> = (scenario.core.allocator.buildings.iter())
+        .enumerate()
+        .filter(|(_, building)| {
             building.economy_profile_runtime_id == grocery_profile && !building.is_deserted
         })
-        .unwrap();
-    let building = &mut scenario.core.allocator.buildings[failed];
-    let identity = (building.parcel_id.raw(), building.build_generation);
-    // A one-off uninsured loss makes this firm insolvent. Ordinary settlement, bankruptcy,
+        .map(|(index, building)| (index, (building.parcel_id.raw(), building.build_generation)))
+        .collect();
+    assert!(!failed.is_empty());
+    // A one-off uninsured loss makes these firms insolvent. Ordinary settlement, bankruptcy,
     // employment, clearance and private entry must recover the category without player edits.
-    building.operating_budget = -1_000_000.0;
-    building.budget_distress = true;
+    for &(index, _) in &failed {
+        let building = &mut scenario.core.allocator.buildings[index];
+        building.operating_budget = -1_000_000.0;
+        building.budget_distress = true;
+    }
     let report = scenario.run_diagnosed_days(180);
     if let Ok(path) = std::env::var("METRUM_GROWTH_RECOVERY_REPORT") {
         std::fs::write(path, report.daily_report()).unwrap();
     }
-    let failed_firm = report
-        .business_outcomes()
-        .find(|firm| (firm.parcel_id, firm.generation) == identity)
-        .unwrap();
-    assert!(
-        failed_firm.bankrupt && failed_firm.removed,
-        "{failed_firm:?}"
-    );
+    for &(_, identity) in &failed {
+        let failed_firm = report
+            .business_outcomes()
+            .find(|firm| (firm.parcel_id, firm.generation) == identity)
+            .unwrap();
+        assert!(
+            failed_firm.bankrupt && failed_firm.removed,
+            "{failed_firm:?}"
+        );
+    }
     let replacements: Vec<_> = report
         .business_outcomes()
         .filter(|firm| firm.profile_id == "grocery_basic" && firm.startup_cash > 0.0)
         .collect();
-    assert_eq!(
-        replacements.len(),
-        1,
+    assert!(
+        (1..=failed.len()).contains(&replacements.len()),
         "replacement capacity must not be duplicated: {replacements:?}"
     );
-    let replacement = replacements[0];
-    assert!(
-        !replacement.bankrupt && !replacement.removed,
-        "{replacement:?}"
-    );
-    assert!(replacement.operating_hours >= 90 * 24, "{replacement:?}");
-    assert!(replacement.operating_cash_change > 0.0, "{replacement:?}");
-    assert!(
-        replacement.staffed_worker_hours >= replacement.capacity_worker_hours * 0.95,
-        "{replacement:?}"
-    );
+    for replacement in replacements {
+        assert!(
+            !replacement.bankrupt && !replacement.removed,
+            "{replacement:?}"
+        );
+        assert!(replacement.operating_hours >= 90 * 24, "{replacement:?}");
+        assert!(replacement.operating_cash_change > 0.0, "{replacement:?}");
+        assert!(
+            replacement.staffed_worker_hours >= replacement.capacity_worker_hours * 0.95,
+            "{replacement:?}"
+        );
+    }
     assert!(scenario.record().residents > 100, "{:?}", scenario.record());
 }
 
@@ -162,6 +166,25 @@ fn queued_growth_continues_identically_after_save_load() {
             source.core.time.day_index < 3,
             "startup must offer queued construction"
         );
+        source.core.step_frame(FRAME_DT_S);
+    }
+    assert_growth_continues_after_reload(source);
+}
+
+// `ECON-36`: a save while a store a contest round opened is queued, not yet placed. Its next
+// proofs contest the same budget again from the queue order alone, which is all a save keeps of
+// it, so the loaded town places it and grows as the saved one does.
+#[test]
+fn a_queued_contest_store_continues_identically_after_save_load() {
+    let mut source = GrowthScenario::starter_town();
+    let queued = |core: &SimCore| {
+        core.demand.contest_openings.iter().any(|(opened, _)| {
+            (core.pending_demand_spawns.iter())
+                .any(|queued| queued.action.parcel_id == opened.parcel_id)
+        })
+    };
+    while !queued(&source.core) {
+        assert!(source.day() < 6, "the town queues a contest store");
         source.core.step_frame(FRAME_DT_S);
     }
     assert_growth_continues_after_reload(source);

@@ -3,6 +3,7 @@
 //! Capacity preflight and full-proposal replay shared by new and replacement operations.
 
 use super::*;
+use crate::simulation::economy::logistics::dearest_freight_goods_multiplier;
 
 /// Exact arena size requested before publishing an otherwise valid provisional operation.
 pub(super) enum StorageRequirement {
@@ -73,6 +74,9 @@ impl SiteSupply<'_> {
             if !(headroom[0] > 0.0 && headroom[1] >= 0.0) {
                 return false;
             }
+            if self.contest.is_some() && !self.pays_census_gate(profile, prices) {
+                return false;
+            }
             let prices = OperationPrices {
                 imports: self.tuning.owa_import_price_multiplier
                     * if self.goods_multiplier.is_finite() {
@@ -101,6 +105,31 @@ impl SiteSupply<'_> {
                 }
             }
         }
+    }
+
+    // The gate of a contest store proof (`ECON-36`): its quoted sales must also pay its own plan
+    // at the cost function of the census's household-claim financing, at the dearest receiving
+    // hour. That census prices inputs as imports at its own hour, while the proof may quote a
+    // cheaper local source at the proof's hour; a store it refused would lose the contested
+    // households back to their old store's top-up. `prices` are the proof's own, its carrier
+    // quote included, but for the goods price. O(recipe ports).
+    fn pays_census_gate(&self, profile: &EconomyProfileRuntime, prices: OperationPrices) -> bool {
+        let gate = OperatingCosts::for_plan(
+            profile,
+            self.catalog,
+            self.plan,
+            OperationPrices {
+                imports: self.tuning.owa_import_price_multiplier
+                    * dearest_freight_goods_multiplier(
+                        profile,
+                        crate::simulation::zoning::ZoneType::Commercial,
+                        self.tuning,
+                    ),
+                ..prices
+            },
+            |_, _| 0.0,
+        );
+        self.customer_quote.revenue > gate.total()
     }
 
     fn retry_project(

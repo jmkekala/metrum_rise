@@ -881,14 +881,34 @@ quote, a revalidation and the planning pass keep the held funds beside the free 
 rejection and the end of every pass restore the book bit for bit (the test builds' live-book
 fingerprints after each pass include `tags` and `held`). The class masks are not touched in a
 pass: a stale bit costs one visit. A release of an incumbent's receipts (a replacement's proof)
-gives each account back at most its held funds and takes that out of them, so budget a contest
-has moved to a new store is not brought back twice; a census receipt is always held in full, so
-nothing changes without a contest. A new store proven in round `a` is Open in pass `a` of the
-next census and claims, after every older store's turn, what is unclaimed in those rings: the
-budget the proof contested is exactly what the census then gives it. Cost: a contested visit is
-O(1) plus an ordinary claim's reach test; a round walks only the rings inside its cap, and the
-caps double. The book counts contested households visited and contest proofs quoted
-(`contest_work`, monotonic like `claim_work`; `metrum-game query SAVE stores`).
+gives each account its receipt back in full, less what contests have moved off that account in
+this pass (`customers/contested.rs`), so budget a contest has moved to a new store is not brought
+back twice; without a contest the release is exact for every receipt. A new store proven in round
+`a` is Open in pass `a` of the next census and claims, after every older store's turn, what is
+unclaimed in those rings: the budget the proof contested is what the census then offers it.
+
+**The gate rule.** The census finances a household claim at import prices of its own hour, while
+the proof may quote a cheaper local source at the proof's hour. A store the census refused there
+would lose the contested households to the top-up of the store that held them, so a contest proof
+must also pay its own plan at that gate: `OperatingCosts::for_plan`, the census's own cost function,
+with the proof's workers, activity, utilities, tax and carrier quote and with inputs at the dearest
+receiving hour, the import tariff times max(1, the freight profile's `outside_window_cost_multiplier`)
+(`SiteSupply::pays_census_gate`). It is one comparison a proof, O(recipe ports), with no state. A
+store proven on free budget is proven as before: nobody else claims its households. So a contest
+store keeps its claim at every hour while the census quotes it at least the proof's units and the
+same carrier fee.
+
+Two limits are open (`ECON-36`). The rule has no margin: a store that opens on the gate's edge can
+be quoted fewer units later, when wages and so the households' budgets move with the staffing it
+changed itself, and a census outside the receiving window then refuses it (the starter town's second
+grocery, 26.0 units against about 25.9, is refused every second night). And a proof in round `a`
+holds only that round's budget, while the census gives the open store the later rounds' budget
+too, so a second store of the same good can be proven on that rest and then find no customers.
+
+Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
+the rings inside its cap, and the caps double. The book counts contested households visited and
+contest proofs quoted (`contest_work`, monotonic like `claim_work`; `metrum-game query SAVE
+stores`).
 
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it

@@ -4843,22 +4843,41 @@ fn plan_slot(
     workers: u32,
     sales: &[(&str, f32)],
 ) {
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let fee = tuning.logistics.dispatch_fee_currency;
+    plan_slot_on(
+        demand,
+        slot,
+        world,
+        &planning_snapshot(workers, sales),
+        &load_runtime_economy_catalog().unwrap(),
+        &mut |_: LandId, _: &str| Some(fee),
+    );
+}
+
+// Runs planning slot `slot` of `demand` on `snapshot`, `catalog` and `supply`.
+fn plan_slot_on(
+    demand: &mut DemandSystem,
+    slot: crate::simulation::economy::demand::PlanningSlot,
+    world: (&BuildingAllocator, &RegionGraph, PlanLand<'_>),
+    snapshot: &DailyDemandSnapshot,
+    catalog: &crate::simulation::economy::definitions::RuntimeEconomyCatalog,
+    supply: &mut impl super::super::supply::ProjectSupply,
+) {
     let (allocator, graph, (profiles, parcels)) = world;
-    let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let terrain = TerrainSystem::new(4, 4);
     let mut surface = RoadbedSystem::new(512.0);
     surface.compile_dirty(graph);
-    let fee = tuning.logistics.dispatch_fee_currency;
     demand.plan_private_building_actions(
         slot,
         allocator,
         graph,
         WorldConfig::default().zone_cell_m,
         profiles,
-        &planning_snapshot(workers, sales),
+        snapshot,
         &Default::default(),
-        &catalog,
+        catalog,
         &tuning,
         &CityFiscalPolicy::default(),
         &ResidentialOccupantSnapshot::from_runtime(allocator, &HouseholdSystem::new()),
@@ -4868,7 +4887,7 @@ fn plan_slot(
             terrain: &terrain,
             parcels,
         },
-        &mut |_: LandId, _: &str| Some(fee),
+        supply,
         None,
         None,
     );
@@ -5064,4 +5083,121 @@ fn an_office_proposal_claims_the_unmet_business_service_need() {
         .customers(office, 1.0, prices, 0.0, market.market())
         .unwrap();
     assert_eq!(quote.revenue, 0.0);
+}
+
+// `ECON-36`, `ECON-41`: offices are never contest stores. The probe refuses every proof of
+// today and would fund any proof in a contest round, in a book whose class masks are open
+// everywhere: a free lot refused for a household service opens in round 0, the same lot refused
+// for an office is never proven in a round, though its service has unmet demand.
+#[test]
+fn a_lot_refused_for_an_office_is_not_opened_by_a_contest_round() {
+    use super::super::supply::{ContestRound, ProjectCustomers, ProjectSupply, is_contest_store};
+    use crate::simulation::economy::definitions::{
+        RuntimeEconomyCatalog, business_service_town_source, compile_test_catalog,
+    };
+    use crate::simulation::economy::demand::PlanningSlot;
+    use crate::simulation::economy::operation::{InputRequirement, InputSupplyCosts};
+    #[derive(Default)]
+    struct Probe {
+        contest: Option<ContestRound>,
+        proofs: [u32; 2],
+    }
+    impl ProjectSupply for Probe {
+        fn customers(
+            &mut self,
+            profile: &crate::simulation::economy::definitions::EconomyProfileRuntime,
+            _: f32,
+            _: OperationPrices,
+            _: f32,
+            _: super::super::spawn_need::OutputMarket<'_>,
+        ) -> Option<ProjectCustomers> {
+            self.proofs[usize::from(self.contest.is_some())] += 1;
+            Some(self.contest.map_or(ProjectCustomers::default(), |_| ProjectCustomers {
+                activity: 1.0,
+                revenue: 1e6 * f64::from(profile.worker_capacity),
+                export_freight: 0.0,
+            }))
+        }
+        fn contest_passes(&self) -> u8 {
+            3
+        }
+        fn set_contest(&mut self, contest: Option<ContestRound>) {
+            self.contest = contest;
+        }
+        fn contest_open(&mut self, _: LandId, _: &str, _: u8) -> bool {
+            true
+        }
+        fn begin(&mut self, _: LandId, _: &str) -> Option<f32> {
+            Some(4.0)
+        }
+        fn quote(
+            &mut self,
+            input: InputRequirement,
+            catalog: &RuntimeEconomyCatalog,
+            prices: OperationPrices,
+        ) -> InputSupplyCosts {
+            input.imported(catalog, prices)
+        }
+        fn accept(&mut self) {}
+        fn reject(&mut self) {}
+    }
+
+    let shipped = load_runtime_economy_catalog().unwrap();
+    for id in ["grocery_basic", "personal_service_small", "health_essentials_small"] {
+        let store = shipped.profile_for_id(id).unwrap();
+        assert!(is_contest_store(ZoneType::Commercial, store, &shipped), "{id}");
+    }
+    // The office takes the shipped barber's profile id, since an asset has plots only for a
+    // profile the shipped catalog knows.
+    let town = compile_test_catalog(
+        &business_service_town_source()
+            .replace("id = \"personal_service_small\"", "id = \"household_barber\"")
+            .replace("id = \"svc_office\"", "id = \"personal_service_small\""),
+    )
+    .unwrap();
+    let office = town.profile_for_id("personal_service_small").unwrap();
+    assert!(town.business_service(office.outputs[0].resource_runtime_id));
+    assert!(!is_contest_store(ZoneType::Commercial, office, &town));
+
+    let graph = graph_with_connected_border();
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    for (catalog, service, opens) in
+        [(&*shipped, "personal_services", true), (&town, "svc", false)]
+    {
+        let mut allocator = BuildingAllocator::new();
+        register_family_asset_with_economy_profile(
+            &mut allocator,
+            "service_site",
+            ZoneType::Commercial,
+            None,
+            1,
+            Some("personal_service_small"),
+        );
+        let resource = catalog.resource_runtime_id_for_id(service).unwrap();
+        let mut snapshot = planning_snapshot(1_000, &[]);
+        snapshot.output_absorption = OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &[],
+            &[(resource, 600.0)],
+            1,
+            &[],
+        );
+        snapshot.committed_unmet_commercial_consumer_demand_by_resource = vec![(resource, 600.0)];
+        let mut demand = DemandSystem::new();
+        let mut probe = Probe::default();
+        plan_slot_on(
+            &mut demand,
+            PlanningSlot::Commercial,
+            (&allocator, &graph, (&*profiles, Some(&parcels))),
+            &snapshot,
+            catalog,
+            &mut probe,
+        );
+        assert!(probe.proofs[0] > 0, "{service}: today's proof refused the free lots");
+        assert_eq!(probe.proofs[1] > 0, opens, "{service}: {} contest proofs", probe.proofs[1]);
+        let rounds: Vec<u8> = demand.contest_openings.iter().map(|&(_, round)| round).collect();
+        assert_eq!(!rounds.is_empty(), opens, "{service}: {rounds:?}");
+        assert!(rounds.iter().all(|&round| round == 0));
+        assert_eq!(demand.building_actions.commercial.spawns.len(), rounds.len());
+    }
 }

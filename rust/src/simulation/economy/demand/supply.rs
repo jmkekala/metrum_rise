@@ -44,16 +44,20 @@ use replacements::{OperationSite, ReplacementProof};
 use storage::StorageRequirement;
 
 /// Whether a project of `profile` on `zone` land is a store the contest rounds prove
-/// (`ECON-36`): a commercial store or service store.
+/// (`ECON-36`): a commercial store or service store that sells to households. An office
+/// (`ECON-41`) sells a business service, which holds no household budget to contest.
+/// O(outputs).
 pub(super) fn is_contest_store(
     zone: crate::simulation::zoning::ZoneType,
     profile: &EconomyProfileRuntime,
+    catalog: &RuntimeEconomyCatalog,
 ) -> bool {
     zone == crate::simulation::zoning::ZoneType::Commercial
         && matches!(
             profile.kind,
             EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
         )
+        && !(profile.outputs.iter()).any(|port| catalog.business_service(port.resource_runtime_id))
 }
 
 /// Whether planning treats a building as under construction: it is, or the census did not see
@@ -1280,7 +1284,7 @@ impl<'a> SiteSupply<'a> {
             let mut viable = prove(self, prices);
             // A constructing store refused is proven again in the contest rounds, from round
             // 0 until one funds it (`ECON-36`); nothing of it is saved.
-            if !viable && is_contest_store(building.zone_type, profile) {
+            if !viable && is_contest_store(building.zone_type, profile, catalog) {
                 for round in 0..self.contest_passes() {
                     self.contest = Some(ContestRound {
                         round,
@@ -1339,7 +1343,7 @@ impl<'a> SiteSupply<'a> {
             // rounds, from round 0 until one funds it or its workers are short (`ECON-36`).
             // The queue order is the commit order, so it meets the book it was proven on; no
             // queue state is saved.
-            if claimed.is_none() && is_contest_store(zone, profile) {
+            if claimed.is_none() && is_contest_store(zone, profile, catalog) {
                 for round in 0..self.contest_passes() {
                     self.contest = Some(ContestRound {
                         round,

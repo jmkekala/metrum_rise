@@ -97,6 +97,18 @@ pub(crate) fn freight_goods_multiplier(
     })
 }
 
+/// The dearest [`freight_goods_multiplier`] of any hour (`ECON-36`): 1 inside the receiving
+/// windows, the authored factor outside them, whichever costs more; 1 without freight timing,
+/// whose missing carrier quote already refuses material orders. O(authored freight profiles).
+pub(crate) fn dearest_freight_goods_multiplier(
+    profile: &EconomyProfileRuntime,
+    zone: ZoneType,
+    tuning: &RuntimeEconomyTuning,
+) -> f32 {
+    freight_profile_for_operation(tuning, Some(profile), zone)
+        .map_or(1.0, |freight| freight.outside_window_cost_multiplier.max(1.0))
+}
+
 /// Prices imported goods in settlement order: catalogue price, outside tariff, then the
 /// receiving window. Combining the two factors first can change the f32 invoice bits.
 /// A missing window only permits valuation of internally replenished circulation stock.

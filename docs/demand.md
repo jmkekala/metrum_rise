@@ -548,10 +548,12 @@ city's whole capacity fell below its whole demand. A store lot today's proof ref
 proven again in the census's own rounds: in round `a` (ring caps 0, 1, 2, 4, ... as in `ECON-22`
 part R) the store's quote is the free budget of the round's rings, then the budget the census
 first handed out in a **later** round than `a` ([economy](economy.md), contest rounds). That is
-what a store on the lot would have taken before its present claimer in the next census, so the
-proof promises nothing the census will not give. "Served from far" is not a distance: from a lot,
-a household is served from far when a store there would reach it in an earlier round than its
-claimer did. A household with no such lot keeps its far store and still shops.
+what a store on the lot would have taken before its present claimer in the next census. The store
+must also pay its plan at the census's own claim gate at the dearest receiving hour
+([economy](economy.md), the gate rule), so a census that quotes it at least the proof's units funds
+it by day and by night. "Served from far" is not a distance: from a lot, a household is served from
+far when a store there would reach it in an earlier round than its claimer did. A household with no
+such lot keeps its far store and still shops.
 
 - **Commercial slot.** Phase 1 is today's loop, unchanged. A lot it refuses for customers or
   operating income (a size deferral included) is kept. Phase 2: for each round `a` below the
@@ -562,7 +564,8 @@ claimer did. A household with no such lot keeps its far store and still shops.
   consumer demand in currency (supplies before pharmacy before barber), the largest size of each
   good only. A quote of zero units is refused before the operating proof; with several sizes the
   quote must fill `STORE_FILL_SHARE` of the size's volume (so kiosks never open on contested
-  demand); then today's proof, the crew retry included, and today's commit. A lot that opens, or
+  demand); then today's proof, the crew retry included, with the gate rule, and today's commit. An
+  office (`ECON-41`) is never a contest store: it holds no household budget. A lot that opens, or
   is refused for workforce, leaves the rounds. The slot's selection is phase 1's, then phase 2's
   by (round, candidate order). Cheat mode skips phase 2 as it skips the proofs.
 - **Planned, queued and constructing stores** are proven again the same way: the hour's planned

@@ -40,7 +40,7 @@ pub(crate) use self::recurring_supply::{ProjectedSupplySource, RecurringSupply};
 pub(crate) use self::requests::{FreightRequest, FreightRequestKind};
 pub(crate) use self::resource::{
     building_outputs_can_export_to_owa, building_outputs_can_supply_local_inputs,
-    freight_goods_multiplier, imported_input_unit_price,
+    dearest_freight_goods_multiplier, freight_goods_multiplier, imported_input_unit_price,
 };
 pub(crate) use self::routing::collect_connected_border_nodes;
 pub(crate) use self::supplier_index::{SavedSupplierRoll, SavedSupplierSweep, SupplierRoll};

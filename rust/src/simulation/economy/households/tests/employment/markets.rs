@@ -2287,8 +2287,8 @@ fn far_homes_one_grocery() -> MarketFixture {
 
 // `ECON-36` round B: from a door among the far homes, contest round 0 finds no free budget and
 // takes the budget the census first claimed in a later round; a rejection restores the book; a
-// release of the old grocery after an accepted contest gives back only what the contest left
-// held, so no budget is claimed twice; the end of the pass restores the live book bit for bit.
+// release of the old grocery after an accepted contest gives its receipts back less what the
+// contest moved, so no budget is claimed twice; the end of the pass restores the live book bit for bit.
 // The contested visits stay within the far homes.
 #[test]
 fn a_contested_claim_takes_late_claimed_budget_and_the_pass_restores_the_book() {
@@ -2367,6 +2367,11 @@ fn a_contested_claim_takes_late_claimed_budget_and_the_pass_restores_the_book() 
         (given_back - (far_receipts - contested)).abs() < 1e-6,
         "the release gives back {given_back}, held {far_receipts} less contested {contested}"
     );
+    book.reject();
+    // The rejected release withheld nothing for good: a second one gives the same back.
+    book.release_owner(grocery);
+    let again = free(book) - free_before;
+    assert!((again - given_back).abs() < 1e-9, "{again} {given_back}");
     book.reject();
     book.end_pass();
     assert_eq!(book.live_fingerprint_for_test(), live);

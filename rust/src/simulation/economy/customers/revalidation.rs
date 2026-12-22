@@ -86,6 +86,7 @@ impl ConsumerBudgets {
             journal.generation = 1;
         }
         journal.checkpoint = Some((self.committed.len(), self.free_receipt));
+        self.contested.begin_revalidation();
     }
 
     /// Publishes every accepted inner owner change together, discarding touched-row snapshots.
@@ -112,6 +113,7 @@ impl ConsumerBudgets {
         let Some((len, free)) = journal.checkpoint.take() else {
             return;
         };
+        self.contested.reject_revalidation();
         for (slot, funds, held) in journal.funds.drain(..) {
             self.funds[slot] = funds;
             self.held[slot] = held;
@@ -187,6 +189,7 @@ impl ConsumerBudgets {
     /// the live row counts and is retained across passes.
     pub(super) fn begin_pass(&mut self) {
         debug_assert!(self.staged.is_empty() && !self.revalidation.is_active());
+        debug_assert!(self.contested.is_empty(), "contests live inside one pass");
         let pass = &mut self.revalidation.pass;
         assert!(pass.checkpoint.is_none(), "planning passes do not nest");
         pass.generation = pass.generation.wrapping_add(1);
@@ -218,6 +221,7 @@ impl ConsumerBudgets {
         let Some((len, free, owners)) = pass.checkpoint.take() else {
             return;
         };
+        self.contested.clear();
         for (slot, funds, held) in pass.funds.drain(..) {
             self.funds[slot] = funds;
             self.held[slot] = held;
@@ -271,8 +275,8 @@ mod tests {
                 };
                 3
             ],
-            // The census's held funds (`ECON-36`): every accept below stands for a census
-            // accept, which tags its claims, so a release gives each receipt back in full.
+            // The census's products (`ECON-36`), which no accept below writes: a release gives
+            // each receipt back in full whether a census holds it or not.
             tags: vec![0; 3],
             held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
@@ -283,7 +287,6 @@ mod tests {
         book.prepare_owners(3, 3);
         for owner in 0..3 {
             assert_eq!(book.claim(owner, 1, 10.0, 10.0), 10.0);
-            book.tag_staged(0);
             book.accept_for(owner);
         }
         book.committed.shrink_to_fit();
@@ -315,7 +318,6 @@ mod tests {
             book.release_owner(2);
             assert_eq!(book.claim(2, 1, 20.0, 11.0), 20.0);
             assert_eq!(book.check_accept_capacity(2), Ok(()));
-            book.tag_staged(0);
             book.accept_for(2);
             book.release_owner(0);
             for family in 0..3 {
@@ -344,7 +346,6 @@ mod tests {
         for _ in 0..64 {
             quote(&mut book);
             assert_eq!(book.check_accept_capacity(0), Ok(()));
-            book.tag_staged(0);
             book.accept_for(0);
             book.reject_revalidation();
             assert_eq!(state(&book), original);
@@ -357,7 +358,6 @@ mod tests {
             );
         }
         quote(&mut book);
-        book.tag_staged(0);
         book.accept_for(0);
         book.accept_revalidation();
         assert_eq!(book.reserved_units(0, 1), 15.0);
@@ -381,8 +381,8 @@ mod tests {
                 };
                 3
             ],
-            // The census's held funds (`ECON-36`): every accept below stands for a census
-            // accept, which tags its claims, so a release gives each receipt back in full.
+            // The census's products (`ECON-36`), which no accept below writes: a release gives
+            // each receipt back in full whether a census holds it or not.
             tags: vec![0; 3],
             held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
@@ -399,7 +399,6 @@ mod tests {
             for &(family, units, price) in claims {
                 assert_eq!(book.claim(family, 1, units, price), units);
             }
-            book.tag_staged(0);
             book.accept_for(owner);
         }
         book.prepare_revalidation();
@@ -424,20 +423,16 @@ mod tests {
             book.release_owner(0);
             assert_eq!(book.claim(0, 1, 30.0, 12.0), 30.0);
             assert_eq!(book.claim(1, 1, 20.0, 8.0), 20.0);
-            book.tag_staged(0);
             book.accept_for(0);
             book.release_owner(1);
             assert_eq!(book.claim(0, 1, 50.0, 11.0), 50.0);
             assert_eq!(book.claim(2, 1, 10.0, 7.0), 10.0);
-            book.tag_staged(0);
             book.accept_for(1);
             assert_eq!(book.claim(1, 1, 5.0, 3.0), 5.0);
-            book.tag_staged(0);
             book.accept_for(3);
             book.release_owner(2);
             assert_eq!(book.claim(2, 1, 70.0, 10.0), 70.0);
             if round % 2 == 0 {
-                book.tag_staged(0);
                 book.accept_for(2);
             }
             assert_chains(&book);
@@ -467,7 +462,6 @@ mod tests {
             book.release_owner(0);
             let units = if round % 2 == 0 { 20.0 } else { 30.0 };
             assert_eq!(book.claim(0, 1, units, 11.0), units);
-            book.tag_staged(0);
             book.accept_for(0);
             book.accept_revalidation();
             book.reject_revalidation();

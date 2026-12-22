@@ -1565,7 +1565,7 @@ impl ContestProof<'_> {
         store_sizes: &StoreSizes,
     ) -> Option<SpawnRejection> {
         let profile = candidate_economy_profile(self.allocator, self.catalog, asset)?;
-        if !super::supply::is_contest_store(ZoneType::Commercial, profile)
+        if !super::supply::is_contest_store(ZoneType::Commercial, profile, self.catalog)
             || store_sizes.rank(profile.runtime_id) > 0
             || !supply.contest_open(parcel, asset, round)
         {
