@@ -156,7 +156,7 @@ stock_target_days = 3.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
-starting_inventory_days = 0.0
+starting_inventory_days = 3.0
 work_schedule_profile = "daytime_work"
 freight_timing_profile = "daytime_receive"
 
@@ -451,7 +451,7 @@ stock_target_days = 4.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
-starting_inventory_days = 0.0
+starting_inventory_days = 4.0
 work_schedule_profile = "daytime_work"
 freight_timing_profile = "daytime_receive"
 
