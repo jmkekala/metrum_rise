@@ -14,6 +14,7 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
+use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::accessibility::{
     BuildingModeComponents, ModeComponentIndex, ReachableBucketIndex, ReachableBucketScanEvent,
 };
@@ -121,7 +122,7 @@ impl ReplenishmentDiagnostics {
 }
 
 /// Number of `CarWaitCounts` counters (`HouseholdSystem::car_wait_work`).
-pub(crate) const CAR_WAIT_COUNTS: usize = 5 + NoCarReturn::ALL.len();
+pub(crate) const CAR_WAIT_COUNTS: usize = 6 + NoCarReturn::ALL.len();
 
 /// Restock dispatches whose shopper is at home while the household car is out with another
 /// member (`ECON-37`), and what each decided, at the `CAR_*` indices. Diagnostics only; not
@@ -129,15 +130,17 @@ pub(crate) const CAR_WAIT_COUNTS: usize = 5 + NoCarReturn::ALL.len();
 #[derive(Clone, Copy, Default)]
 pub(super) struct CarWaitCounts([u32; CAR_WAIT_COUNTS]);
 
-// Dispatches with the car away, and their outcomes, one each: waited; walked by the
-// comparison (or with the walk untimed); walked for no free bay at home, or for no store by
-// car; walked without a return estimate, by `NoCarReturn` cause.
+// Dispatches with the car away, and their outcomes, one each: waited; walked as the car is no
+// quicker (or the walk untimed); walked as the supplies would not last past the car's return
+// and drive; walked for no free bay at home, or for no store by car; walked without a return
+// estimate, by `NoCarReturn` cause.
 const CAR_AWAY: usize = 0;
 pub(super) const CAR_WAITS: usize = 1;
 pub(super) const CAR_WALKS: usize = 2;
-pub(super) const CAR_NO_BAY: usize = 3;
-pub(super) const CAR_NO_STORE: usize = 4;
-const CAR_NO_RETURN: usize = 5;
+pub(super) const CAR_STOCK_SHORT: usize = 3;
+pub(super) const CAR_NO_BAY: usize = 4;
+pub(super) const CAR_NO_STORE: usize = 5;
+const CAR_NO_RETURN: usize = 6;
 
 impl CarWaitCounts {
     fn count(&mut self, index: usize) {
@@ -838,6 +841,27 @@ impl HouseholdSystem {
         graph: &RegionGraph,
         absolute_hour: u32,
     ) {
+        self.run_household_replenishment_with_parking(
+            agents,
+            allocator,
+            transit_network,
+            graph,
+            absolute_hour,
+            None,
+        );
+    }
+
+    /// `run_household_replenishment` with the city's parking, so restocks see household cars.
+    #[cfg(test)]
+    pub(super) fn run_household_replenishment_with_parking(
+        &mut self,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+        absolute_hour: u32,
+        parking: Option<&crate::simulation::parking::ParkingSystem>,
+    ) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
@@ -882,7 +906,7 @@ impl HouseholdSystem {
             transit_network,
             graph,
             tuning.fiscal.household_vat_rate,
-            None,
+            parking,
         );
         for household in std::mem::take(&mut self.held_shoppers) {
             if let Some(hid) = self.handles.resolve(household) {
@@ -1688,7 +1712,10 @@ fn plan_household_replenishment(
     if let (Some(wait), Some(mobility)) = (wait, mobility) {
         // No store on foot is an endless walk.
         let walk = if route_feasible_count == 0 { Some(f32::INFINITY) } else { walk };
-        let outcome = car_wait_outcome(wait, walk, || {
+        // The clock seconds the household's supplies last at its daily use.
+        let daily_use = household.member_count as f32 * household.consumption_rate;
+        let stock = household.stock / daily_use * operational_clock.seconds_per_day as f32;
+        let outcome = car_wait_outcome(wait, walk, stock, || {
             let assumed = ResidentMobility::assumed_at_home(
                 mobility.parking,
                 agents,
@@ -1722,7 +1749,7 @@ fn plan_household_replenishment(
     })
 }
 
-// `ECON-37` steps 1 and 2: the seconds until the household car is home, when the shopper may
+// `ECON-37`: the seconds (the trip estimates' clock seconds) until the household car is home, when the shopper may
 // not take it because another member has it out on a commute with a return estimate. Counts a
 // dispatch with the car away and a missing estimate's cause. `None` without a car, when the
 // shopper may take it, or without an estimate: today's dispatch. O(1).
@@ -1748,29 +1775,33 @@ fn car_away_wait_seconds(
     )
     .inspect_err(|&cause| counts.count_no_return(cause))
     .ok()?;
-    Some(minutes as f32 * 60.0)
+    // Authored minutes to the trip estimates' seconds: the clock's seconds per minute.
+    Some(minutes as f32 * (operational_clock.seconds_per_day / f64::from(MINUTES_PER_DAY)) as f32)
 }
 
-// `ECON-37` steps 3 to 6: whether a household whose car is home in `wait` seconds waits for it
-// (`CAR_WAITS`) or its shopper walks now (`CAR_WALKS`, or why the car could not be timed).
-// `walk` is the quickest store's time on foot (`None`: untimed, walk now); `drive` times Part S
-// by car with the car taken as parked at home, called only when the wait could still win.
-// Supplies are home sooner by car when `wait + 2 x drive < 2 x walk`.
+// `ECON-37`: whether a household whose car is home in `wait` seconds waits for it
+// (`CAR_WAITS`) or its shopper walks now (`CAR_WALKS`, `CAR_STOCK_SHORT`, or why the car could
+// not be timed). `walk` is the quickest store's time on foot (`None`: untimed, walk now;
+// infinite: no store on foot), `stock` the seconds its supplies last; `drive` times Part S by car
+// with the car taken as parked at home, called only when the stock outlasts the wait. It waits
+// when the car is quicker, `drive < walk`, and the supplies last past `wait + drive`.
 pub(super) fn car_wait_outcome(
     wait: f32,
     walk: Option<f32>,
+    stock: f32,
     drive: impl FnOnce() -> Result<f32, usize>,
 ) -> usize {
     let Some(walk) = walk else {
         return CAR_WALKS;
     };
-    // `drive >= 0`, so the wait alone decides.
-    if wait >= 2.0 * walk {
-        return CAR_WALKS;
+    // `drive >= 0`: supplies gone by the car's return need no drive timed.
+    if stock <= wait {
+        return CAR_STOCK_SHORT;
     }
     match drive() {
-        Ok(drive) if wait + 2.0 * drive < 2.0 * walk => CAR_WAITS,
-        Ok(_) => CAR_WALKS,
+        Ok(drive) if drive >= walk => CAR_WALKS,
+        Ok(drive) if stock <= wait + drive => CAR_STOCK_SHORT,
+        Ok(_) => CAR_WAITS,
         Err(cause) => cause,
     }
 }

@@ -127,8 +127,8 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
             let car_free = vehicle.zip(borrower).is_some_and(|(vehicle, borrower)| {
                 core.parking.available_to(vehicle, core.agents.handles.handle(borrower))
             });
-            // A car not free now: the seconds until it is home by its driver's shift and
-            // commute (`ECON-37`), or why there is no estimate.
+            // A car not free now: the clock seconds (the trip estimates' unit) until it is home
+            // by its driver's shift and commute (`ECON-37`), or why there is no estimate.
             let car_return = vehicle.filter(|_| !car_free).map(|vehicle| {
                 crate::simulation::economy::agents::tick::car_return_minutes(
                     &core.agents,
@@ -140,7 +140,9 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
                     core.time.minute_of_day,
                 )
             });
-            let car_return_s = car_return.and_then(|r| r.ok()).map(|minutes| minutes * 60);
+            let car_return_s = car_return
+                .and_then(|r| r.ok())
+                .map(|minutes| f64::from(minutes) * core.time.seconds_per_minute());
             let car_return_none = car_return.and_then(|r| r.err()).map(|cause| cause.name());
             // Travel seconds from home to each claiming store: on foot, and by the household's car.
             let mut owners: Vec<usize> = claims[hid]

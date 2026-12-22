@@ -1679,23 +1679,128 @@ fn a_move_before_the_departure_cancels_the_unstarted_trip_and_refunds_it() {
     assert!(!agents.departure_held(0), "the shopper is free again");
 }
 
-// `ECON-37`: the household waits for its car exactly when the supplies are home sooner by it.
+// `ECON-37`: the household waits for its car when the car is quicker and its supplies last past
+// the car's return and the drive.
 #[test]
-fn a_household_waits_for_its_car_only_when_the_supplies_are_home_sooner() {
+fn a_household_waits_for_its_car_when_quicker_and_its_supplies_last() {
     use crate::simulation::economy::households::replenishment::{
-        CAR_NO_BAY, CAR_NO_STORE, CAR_WAITS, CAR_WALKS, car_wait_outcome,
+        CAR_NO_BAY, CAR_NO_STORE, CAR_STOCK_SHORT, CAR_WAITS, CAR_WALKS, car_wait_outcome,
     };
-    // 10 minutes' wait and 5 minutes by car beat 15 minutes on foot: 1,200 < 1,800 s.
-    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Ok(300.0)), CAR_WAITS);
-    // Equal times walk: the comparison is strict.
-    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Ok(600.0)), CAR_WALKS);
-    // A wait as long as the round trip on foot walks without timing the car.
     let untimed = || -> Result<f32, usize> { panic!("the car was timed") };
-    assert_eq!(car_wait_outcome(1_800.0, Some(900.0), untimed), CAR_WALKS);
-    // No store on foot is an endless walk: any timed car wins.
-    assert_eq!(car_wait_outcome(30_000.0, Some(f32::INFINITY), || Ok(300.0)), CAR_WAITS);
+    // Car 300 s against 900 s on foot; supplies for 2,000 s past a 600 s wait.
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 2_000.0, || Ok(300.0)), CAR_WAITS);
+    // Supplies gone by the car's return walk without timing the car; by the end of the drive too.
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 600.0, untimed), CAR_STOCK_SHORT);
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 900.0, || Ok(300.0)), CAR_STOCK_SHORT);
+    // A car no quicker than the walk walks: equal times walk, as the comparison is strict.
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 9_000.0, || Ok(900.0)), CAR_WALKS);
+    // No store on foot is an endless walk: any timed car wins while the supplies last.
+    assert_eq!(car_wait_outcome(600.0, Some(f32::INFINITY), 9_000.0, || Ok(300.0)), CAR_WAITS);
     // An untimed walk walks, as today; so does a car with no bay at home or no store.
-    assert_eq!(car_wait_outcome(600.0, None, untimed), CAR_WALKS);
-    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Err(CAR_NO_BAY)), CAR_NO_BAY);
-    assert_eq!(car_wait_outcome(600.0, Some(900.0), || Err(CAR_NO_STORE)), CAR_NO_STORE);
+    assert_eq!(car_wait_outcome(600.0, None, 9_000.0, untimed), CAR_WALKS);
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 9_000.0, || Err(CAR_NO_BAY)), CAR_NO_BAY);
+    assert_eq!(car_wait_outcome(600.0, Some(900.0), 9_000.0, || Err(CAR_NO_STORE)), CAR_NO_STORE);
+}
+
+// `ECON-37` at the dispatch: the shopper is home, the other member has the car at work 1.5 km
+// away by the store, and the supplies last two days. The household waits, reserving nothing
+// and counting no failure; once the car is back the ordinary dispatch sends the shopper, who
+// may now take the car.
+#[test]
+fn a_household_waits_for_its_car_at_the_dispatch_and_shops_once_it_is_back() {
+    use crate::simulation::economy::agents::tick::{ResidentMobility, car_return_minutes};
+    use crate::simulation::economy::households::replenishment::{CAR_WAITS, CAR_WAIT_COUNTS};
+    use crate::simulation::parking::{Bay, ParkingSystem, PlaceSource};
+    let mut household = make_household(0, 2, 30.0, 2.0);
+    household.replenishment_state = REPLENISHMENT_NEEDS;
+    let (mut households, mut allocator, mut agents, network, graph) =
+        setup_replenishment_world(household, "car_wait_res", "car_wait_store", 50.0, 1_500.0);
+    let driver = agents.spawn_housed_agent(0, 0.0, 0.0);
+    agents.assign_household_id(driver, 0);
+
+    allocator.building_handles.register_appended(allocator.buildings.len());
+    let mut parking = ParkingSystem::default();
+    for b in 0..2 {
+        let e = &allocator.entrances[b];
+        let pos = e.door_pos + Vector2::new(5.0, 0.0);
+        parking.add_place(
+            PlaceSource::Building { building: allocator.building_handles.handle(b).to_bits(), anchor: 0 },
+            Bay {
+                identity: [0, b as u64],
+                position: [pos.x, 0.0, pos.y],
+                path: [[e.curb_pos.x, e.curb_pos.y], [pos.x, e.curb_pos.y], [pos.x, pos.y + 3.0], [pos.x, pos.y]],
+                heading: 0.0,
+                width: 2.5,
+                length: 5.0,
+            },
+        );
+    }
+    parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    let (home, store) = (
+        allocator.building_handles.handle(0).to_bits(),
+        allocator.building_handles.handle(1).to_bits(),
+    );
+    let car = parking.assign_household(0, crate::simulation::zoning::profiles::ZoneDensity::Low, [0.0, 0.0]);
+    parking.park_new_car(car, home);
+    parking.seed_fixture_car(car, home);
+    let home_bay = parking.vehicle_place(car).unwrap();
+    for member in [0, driver] {
+        agents.parking_trip[member].vehicle = car;
+    }
+    // The driver took the car to work at the store's building and is on shift there.
+    let handle = agents.agent_handle(driver);
+    let work_bay = parking.first_free_candidate(store).unwrap().place;
+    assert!(parking.reserve_trip(car, handle, work_bay));
+    parking.set_moving(car, true);
+    parking.release(car);
+    assert!(parking.occupy(car, work_bay));
+    parking.set_moving(car, false);
+    agents.current_building[driver] = 1;
+    agents.activity[driver] = crate::simulation::economy::agents::ACTIVITY_WORK;
+    agents.work_building[driver] = 1;
+    agents.schedule_seed[driver] = 7;
+    agents.cached_commute_minutes[driver] = 20;
+    agents.cached_schedule_work_building[driver] = 1;
+    agents.cached_work_profile_index[driver] = 0;
+    assert!(ResidentMobility::for_agent(&parking, &agents, 0).car_away());
+
+    // An hour of the shift, at the household's check offset.
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let hour = (0..24u32)
+        .find(|h| {
+            let minute = (h * 60) as u16;
+            car_return_minutes(&agents, &parking, car, &allocator, &tuning.operational_clock, &catalog, minute)
+                .is_ok_and(|wait| wait > 60)
+        })
+        .expect("an hour of the shift");
+    households.households[0].replenishment_offset_hours = hour as u16;
+    let budget = households.households[0].budget;
+    households.run_household_replenishment_with_parking(
+        &mut agents, &mut allocator, &network, &graph, hour, Some(&parking),
+    );
+    let h = &households.households[0];
+    assert_eq!(h.replenishment_state, REPLENISHMENT_WAITING_FOR_SHOPPER);
+    assert_eq!((h.budget, h.replenishment_failure_count, h.cooldown_hours), (budget, 0, 0));
+    assert_eq!(h.reserved_store_building_id, usize::MAX);
+    let mut counts = [0; CAR_WAIT_COUNTS];
+    counts[0] = 1;
+    counts[CAR_WAITS] = 1;
+    assert_eq!(households.car_wait_work, counts);
+
+    // The car is back home: the next hour's dispatch is the ordinary one, by car.
+    assert!(parking.reserve_trip(car, handle, home_bay));
+    parking.set_moving(car, true);
+    parking.release(car);
+    assert!(parking.occupy(car, home_bay));
+    parking.set_moving(car, false);
+    parking.finish_outing(car, handle);
+    assert!(ResidentMobility::for_agent(&parking, &agents, 0).eligible);
+    households.run_household_replenishment_with_parking(
+        &mut agents, &mut allocator, &network, &graph, hour + 1, Some(&parking),
+    );
+    let h = &households.households[0];
+    assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
+    assert_eq!(h.reserved_store_building_id, 1);
+    assert_eq!(households.car_wait_work, counts, "no car-away dispatch");
 }
