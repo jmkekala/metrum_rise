@@ -1522,6 +1522,32 @@ count, twice the measured spread) is printed as a `NOTE` and kept under `spread_
 report, because a rerun may flip it. Neither run came near: baseline 2.88 against 3.50; the fiscal day's
 3.54 against 3.50 fails with equal counts in both runs (`PERF-42`).
 
+#### Landing of `int-econ2` (`ECON-22`, `ECON-41`)
+
+Level L, 2026-12-22, `dev` `2422104d3` (test binary `5050e10f67019497`) against `6525f3854`
+(`70d22227f94da22c`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x. The misses are accepted by the user; `PERF-43` keeps them.
+
+| 30k city | `dev` | `int-econ2` | Change (tolerance) |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.503 ms | 3.592 ms | +2.5 % (1.4 %), missed |
+| 32x hourly slot, mean a frame | 1.053 ms | 1.350 ms | +28.3 % (2.5 %), missed |
+| 32x worst unpreempted frame | 10.73 ms | 11.41 ms | +6.4 % (6.0 %), missed |
+| 32x p99, p99.9 | 7.84, 9.52 ms | 8.06, 9.68 ms | level |
+| 1x mean frame | 1.189 ms | 0.965 ms | -18.8 %, better |
+| 1x worst unpreempted frame | 8.80 ms | 7.38 ms | -16.2 %, better |
+| 1x hourly slot, mean a frame | 0.0440 ms | 0.0532 ms | +20.9 % (6.1 %), missed |
+| K22 road commit | 7.95 ms | 7.91 ms | level |
+
+One of the two 1x branch rows was noisy, so the 1x tolerances are the doubled ones. The first
+session of the branch missed by more (32x mean +12.2 %, slot +58 %). An attribution put 70-80 % of the
+slot's rise in the route estimates of the quickest-store ranking and 15-20 % in a second closure
+pass of every census over a rounding step. Two fixes with equal results (all 56 `SIM-02` days) followed:
+the one share expression (closure passes of the 30k day's 25 censuses 50 to 25, supplier searches 63,474 to
+31,901) and the kept route sweeps ([routing](entrance_and_exit.md), sweeps of a day's store scans 221,898 to
+105,579). The economy contract: `buyer_sites_built` per rebuild grows 1.00 to 3.67 from 10k to 30k
+against a 3.605x limit (new on the branch); the fiscal day's `cch_searches` fails on both sides (`PERF-42`).
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`

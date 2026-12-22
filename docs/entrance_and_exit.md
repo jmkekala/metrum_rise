@@ -2925,6 +2925,18 @@ well as queries at 10k/100k before acceptance. The user approved this stage and 
   O(source degree + target states + H log H + A_H), with no heap or query allocation.
   Worker labels occupy O(S). The one-to-all sweep costs O(S + A) after its upward phase;
   its outward f32 summation may differ from a point query. Source/target parallel work uses Rayon.
+- A worker's scratch keeps its last four forward and two backward sweeps (`ECON-22` round E22-C3),
+  least recently used replaced first, each under its exact key: metric and revision, mode,
+  endpoint and turn context. One sweep a side lies in the dense labels; every kept one also has a
+  compact copy of its ancestor list and labels, and a hit writes that copy back under a new epoch
+  in O(H), relaxing no arc, so costs, ties and witnesses keep their bits. A lookup compares at
+  most four keys. A forward sweep with a first-hop restriction is never kept, and a new hierarchy
+  drops all six. The hierarchy's build finds the longest union of ancestor chains one node's
+  arrival states or departure targets give (`retained_chain_bound`, once per build); `prepare`
+  reserves each copy for it, so a prepared query still allocates nothing. On the 30k parcels city (3,018 states) that is 168 states, 44 KB a scratch
+  beside 266 KB of dense labels; the bound takes about 0.3 ms of the hierarchy's build. One
+  baseline day's store scans run 105,579 sweeps for 145,205 searches, 221,898 with one kept sweep
+  a side (counted in the same run).
 
 Fresh release validation on the frozen `NET-03` build: 32 active routing tests and all 2,303
 library tests pass (112 library tests ignored); all four growth integration tests pass. All five

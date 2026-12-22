@@ -151,6 +151,8 @@ pub struct CchGraph {
     // Arrival edge of each state; MAX for a node's single unrestricted state.
     arrival_edges: Vec<usize>,
     departures: NodeSlices<Departure>,
+    // Most states one kept endpoint sweep can hold (`query::retained_chain_bound`), set by the build.
+    retained_chain: usize,
     turns: VehicleTurns,
     inputs: std::sync::Arc<CustomizeInputs>,
     base_metric: Vec<(f32, f32)>,
@@ -176,6 +178,7 @@ impl CchGraph {
             states: NodeSlices::empty(nodes),
             arrival_edges: Vec::new(),
             departures: NodeSlices::empty(nodes),
+            retained_chain: 0,
             turns: VehicleTurns::empty(nodes),
             inputs: std::sync::Arc::new(CustomizeInputs {
                 base_arcs: Vec::new(),
