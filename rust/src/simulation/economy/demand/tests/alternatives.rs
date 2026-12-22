@@ -1174,7 +1174,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                     &network,
                     if delay > 0.0 { &terrain } else { &blocked },
                 ),
-                &parcels,
+                &mut parcels,
                 420,
                 &policy,
             );
@@ -1201,7 +1201,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
                 &mut logistics,
                 0.0,
                 (&graph, &network, &blocked),
-                &parcels,
+                &mut parcels,
                 420,
                 &policy,
             );
@@ -1216,7 +1216,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
             &mut logistics,
             0.0,
             (&graph, &network, &terrain),
-            &parcels,
+            &mut parcels,
             420,
             &policy,
         );
@@ -1687,7 +1687,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                     &mut logistics,
                     0.0,
                     (&graph, &network, ground),
-                    &parcels,
+                    &mut parcels,
                     420,
                     &policy,
                 );
@@ -1733,7 +1733,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
                 &mut cold.1,
                 0.0,
                 (&graph, &network, &terrain),
-                &parcels,
+                &mut parcels,
                 420,
                 &policy,
             );

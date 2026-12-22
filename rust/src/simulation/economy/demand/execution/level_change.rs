@@ -353,7 +353,7 @@ impl DemandSystem {
         logistics: &mut ShipmentSystem,
         treasury: f64,
         (graph, network, terrain): (&RegionGraph, &TransitNetwork, &TerrainSystem),
-        parcels: &crate::simulation::parcels::book::ParcelBook,
+        parcels: &mut crate::simulation::parcels::book::ParcelBook,
         now: u64,
         policy: &CityFiscalPolicy,
     ) {
@@ -412,7 +412,7 @@ impl DemandSystem {
             else {
                 continue;
             };
-            let applied = allocator
+            let change = allocator
                 .apply_level_change_action(
                     building_idx,
                     &request.target_asset_id,
@@ -424,8 +424,11 @@ impl DemandSystem {
                         terrain,
                         parcels: Some(parcels),
                     },
-                )
-                .is_some();
+                );
+            let applied = change.is_some();
+            if let Some((id, site)) = change.flatten() {
+                parcels.move_built_site(id, site);
+            }
             if applied && !parcels.in_job() {
                 // its own attachment, as the game's level change derives it (`PARCEL-65`)
                 allocator.rederive_parcel_attachments(parcels, graph, Some(&[building_idx]), cell_m);

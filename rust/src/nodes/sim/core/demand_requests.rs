@@ -325,7 +325,7 @@ impl SimCore {
                     continue;
                 }
             };
-            let applied = self
+            let change = self
                 .allocator
                 .apply_level_change_action(
                     building_idx,
@@ -339,8 +339,12 @@ impl SimCore {
                         // a house on a generated plot reads its saved rectangle (round P13c)
                         parcels: (!self.parcels.in_job()).then_some(&self.parcels),
                     },
-                )
-                .is_some();
+                );
+            let applied = change.is_some();
+            // the rectangle it stands on now, before anything is derived from it (`BUILD-09`)
+            if let Some((id, site)) = change.flatten() {
+                self.parcels.move_built_site(id, site);
+            }
             if applied && !self.parcels.in_job() {
                 // A building on a built parcel takes the attachment its new layout's rectangle
                 // projects onto, so it stands at its derivation for the next edit's repair on

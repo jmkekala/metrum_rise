@@ -10,7 +10,7 @@ use super::border::{BorderScratch, BorderStretch, Neighbour, border_stretches};
 use super::layout::PlotSurface;
 use super::*;
 use crate::assets::asset::validation::SETBACK_MIN_RUN_M;
-use crate::simulation::parcels::place::tests::check_site;
+use crate::simulation::parcels::place::tests::{centred, check_site};
 use crate::simulation::parcels::types::Point;
 use crate::simulation::parking::validation::ProofClass;
 
@@ -983,4 +983,118 @@ pub(super) fn paved_forms(out: &mut Vec<super::paved::Paved>) {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The rectangle of a level change (`BUILD-09`).
+
+// A saved rectangle from the world's origin along `dir`.
+fn saved_at(dir: Point, along: i64, across: i64) -> SavedSite {
+    SavedSite { block_origin: [0, 0], anchor: [0, 0], dir, along, across }
+}
+
+fn changed(polygon: &[Point], saved: &SavedSite, w0: PlotNeed, w: PlotNeed) -> Option<SavedSite> {
+    level_change_site(polygon, saved, &w0, &w, &mut RectScratch::default())
+}
+
+/// The design's thresholds: on a parcel square to the street the target stands from its own
+/// width on, to the millimetre, where the first placement of its size stands; from the old corner
+/// the same parcel needs twice the target's width less the standing one.
+#[test]
+fn a_level_change_keeps_the_middle_and_stands_from_the_targets_own_width() {
+    let mut scratch = RectScratch::default();
+    let front = street_first(4);
+    for (w0, w) in [(16_081, 22_601), (17_701, 20_201)] {
+        let (d0, d) = (24_000, 26_000);
+        for (width, stands) in [(w, true), (w - 1, false), (w + 1, true), (2 * w - w0, true)] {
+            let polygon = rectangle(width, 40_000);
+            let plot = Plot { origin: [0, 0], polygon: &polygon, front: &front };
+            let place = |w, d, scratch: &mut RectScratch| {
+                first_taken(&plot, (w, d), |r| SavedSite::of([0, 0], &r), |_| true, scratch)
+            };
+            let saved = place(w0, d0, &mut scratch).unwrap();
+            let site = changed(&polygon, &saved, centred(w0, d0), centred(w, d));
+            assert_eq!(site.is_some(), stands, "{w0} to {w} on {width}");
+            // the middle of the standing rectangle and a new house's, each half a unit off at most
+            if let (Some(site), Some(new)) = (site, place(w, d, &mut scratch)) {
+                assert!((site.along - new.along).abs() <= 1, "{w0} to {w} on {width}");
+            }
+            let corner = rect_stands_in(&polygon, &saved, &centred(w, d));
+            assert_eq!(corner, width >= 2 * w - w0, "from the old corner on {width}");
+        }
+    }
+}
+
+/// Off the parcel's middle the rectangle moves only as far as the side line asks; beside a
+/// slanted side a deeper target moves away from it; one no larger stands without a test, land
+/// under it or not.
+#[test]
+fn a_level_change_off_the_middle_moves_only_as_far_as_the_parcel_asks() {
+    let polygon = rectangle(30, 40);
+    let at = |along| saved_at([1, 0], along, 0);
+    let to = |along, w0, w| changed(&polygon, &at(along), centred(w0, 20), centred(w, 20));
+    assert_eq!(to(10, 10, 16), Some(at(7)), "the middle");
+    assert_eq!(to(1, 10, 16), Some(at(0)), "the low side line");
+    assert_eq!(to(19, 10, 16), Some(at(14)), "the high side line");
+    assert_eq!(to(10, 10, 31), None);
+    assert_eq!(to(10, 16, 10), Some(at(13)), "a narrower target");
+    assert_eq!(to(10, 10, 15), Some(at(7)), "the start rounded down");
+    assert_eq!(to(-50, 16, 10), Some(at(-47)), "no larger: no test");
+    // the low side leans in: at 20 back it stands at 10, at 24 back at 12, at 30 back at 15
+    let leaning: Vec<Point> = vec![[0, 0], [60, 0], [60, 60], [30, 60]];
+    let deeper = |depth| changed(&leaning, &at(14), centred(20, 20), centred(26, depth));
+    assert_eq!(deeper(20), Some(at(11)), "the middle");
+    assert_eq!(deeper(24), Some(at(12)), "in from the leaning side");
+    assert_eq!(deeper(30), None, "past the standing rectangle");
+}
+
+/// Every start against the exact test, on small land with slanted sides and notches: the site is
+/// the start nearest the kept middle, the lower of two, of all that stand while covering the
+/// standing width; so every change that stands from the old corner stands (bar 2).
+#[test]
+fn a_level_changes_place_is_the_nearest_of_every_start_the_exact_test_takes() {
+    let shapes: [Vec<Point>; 5] = [
+        vec![[0, 0], [40, 0], [40, 30], [0, 30]],
+        vec![[0, 0], [40, 0], [33, 30], [9, 30]],
+        vec![[0, 0], [40, 0], [47, 30], [-5, 31]],
+        // a notch from behind, 17 to 19 along
+        vec![[0, 0], [40, 0], [40, 30], [19, 30], [19, 11], [17, 11], [17, 30], [0, 30]],
+        vec![[0, 0], [21, -2], [40, 0], [40, 30], [23, 26], [0, 30]],
+    ];
+    let (mut stood, mut moved, mut none) = (0, 0, 0);
+    for polygon in &shapes {
+        for dir in [[1, 0], [2, 1], [40, 0]] {
+            let scale = crate::simulation::parcels::geom::isqrt(
+                (dir[0] * dir[0] + dir[1] * dir[1]) as u128,
+            ) as i64;
+            for along in (-2..36).map(|t| t * scale) {
+                for (across, w0, w, d) in [
+                    (0, 8, 13, 9),
+                    (0, 9, 16, 14),
+                    (0, 12, 12, 20),
+                    (2 * scale, 14, 9, 20),
+                    (scale, 7, 30, 12),
+                ] {
+                    let saved = saved_at(dir, along, across);
+                    let (standing, need) = (centred(w0, 8), centred(w, d));
+                    let site = changed(polygon, &saved, standing, need);
+                    let far = along + (saved.rect(&standing).width - saved.rect(&need).width) as i64;
+                    let want = (along + far).div_euclid(2);
+                    let stands =
+                        |t: i64| rect_stands_in(polygon, &saved_at(dir, t, across), &need);
+                    let best = (along.min(far)..=along.max(far))
+                        .filter(|&t| stands(t))
+                        .min_by_key(|&t| ((t - want).abs(), t));
+                    assert_eq!(site.map(|s| s.along), best, "{polygon:?} {saved:?} {need:?}");
+                    if stands(along) {
+                        stood += 1;
+                        assert!(site.is_some(), "it stood from the old corner");
+                    }
+                    moved += usize::from(best.is_some_and(|t| t != want));
+                    none += usize::from(best.is_none());
+                }
+            }
+        }
+    }
+    assert!(stood > 100 && moved > 100 && none > 100, "{stood} {moved} {none}");
 }
