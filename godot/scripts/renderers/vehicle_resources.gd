@@ -298,8 +298,9 @@ func _add_box(verts: Array, norms: Array, mn: Vector3, mx: Vector3) -> void:
 
 func _add_quad(verts: Array, norms: Array,
 			   a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
-	verts.append(a); verts.append(b); verts.append(c)
-	verts.append(a); verts.append(c); verts.append(d)
+	# The corners run counter-clockwise seen from outside; Godot's front face is clockwise.
+	verts.append(a); verts.append(c); verts.append(b)
+	verts.append(a); verts.append(d); verts.append(c)
 	for _i in 6:
 		norms.append(n)
 

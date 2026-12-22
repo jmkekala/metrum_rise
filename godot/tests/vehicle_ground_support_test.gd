@@ -49,6 +49,26 @@ func _pack(pose: Transform3D) -> PackedFloat32Array:
 	var p := pose.origin
 	return PackedFloat32Array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z])
 
+# A face shows on the side it is wound clockwise from: that must be the side its normals point to,
+# else the near sides are culled and the car is seen from inside.
+func _expect_faces_outward(mesh: Mesh, label: String) -> void:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices := PackedInt32Array(range(points.size()))
+	if arrays[Mesh.ARRAY_INDEX] != null:
+		indices = arrays[Mesh.ARRAY_INDEX]
+	var inward := 0
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		var clockwise := (points[c] - points[a]).cross(points[b] - points[a])
+		if clockwise.dot(normals[a] + normals[b] + normals[c]) < 0.0:
+			inward += 1
+	print("%s: %d of %d faces inward" % [label, inward, indices.size() / 3])
+	_expect(inward == 0, "%s shows its inside: %d inward faces" % [label, inward])
+
 func _run() -> void:
 	var simulation := SimulationNode.new()
 	root.add_child(simulation)
@@ -61,6 +81,9 @@ func _run() -> void:
 	var meshes := VehicleResources.new()
 	meshes.lamps_enabled = false
 	meshes.refresh(source)
+	_expect_faces_outward(VehicleResources.new()._build_car_mesh(), "the box car without a vehicle pack")
+	for look in meshes.looks.size():
+		_expect_faces_outward(meshes.mesh_for_bucket(look * VehicleResources.TIERS), meshes.looks[look]["id"])
 	# One look a model: its index is the model's ground profile, its tier 0 the drawn bucket.
 	var models: Array[String] = []
 	var buckets: Array[int] = []
