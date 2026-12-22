@@ -655,7 +655,7 @@ junction, queue heads hold half a body length before the lane end, compared agai
 
 ### Models, loading and drawing
 
-**As built (since `TOOLS-42` and `RENDER-65`, 2026-11-22).** The cars and trucks are the bundled
+**As built (since `TOOLS-42` and `RENDER-65`, 2026-11-22).** The cars, vans and trucks are the bundled
 `vehicles` pack's models, drawn by the vehicle renderer; see
 [the pack](#as-built-pack-assets-drafts-and-the-bundled-pack-tools-41-tools-42) and
 [the renderer](#as-built-renderer-render-65). What stays as it was:
@@ -896,7 +896,11 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 | Asset | Model | Variants |
 | --- | --- | --- |
 | `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5 | `plain` |
+| `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
+
+The van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
+([which look a vehicle gets](#which-look-a-vehicle-gets)).
 
 The role files are `tools/vehicle_roles/<name>.json`. One command re-imports them from a commit
 of the models repository, extracting that commit's `vehicles/` tree so uncommitted files are
@@ -908,7 +912,8 @@ tools/vehicle_roles/import.sh <metrum_models checkout> <commit> --write
 
 A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/<asset_id>.json`
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
-with doors; the files are byte-identical to the earlier `428a413` import);
+with doors; the files are byte-identical to the earlier `428a413` import), the van from
+`5dd0f5f`;
 without `--write` the command is a dry run.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
@@ -946,8 +951,8 @@ other vehicle from the car class; a splitmix64 hash of the identity picks the mo
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
-allocation. With the pilot pair every car is the estate in its own paint, every delivery van too
-until the pack has a van model, and every freight truck the truck, about half of them `haulier`.
+allocation. With the bundled pack every car is the estate in its own paint, every delivery van the
+panel van in its own paint, and every freight truck the truck, about half of them `haulier`.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 

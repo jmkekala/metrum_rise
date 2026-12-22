@@ -1,0 +1,8 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.utility.panel_van_large",
+  "display_name": "Panel Van",
+  "vehicle_class": "utility",
+  "vehicle_family": "van",
+  "seats": 3
+}
