@@ -477,15 +477,21 @@ impl ParkingSystem {
             .get(&building)
             .into_iter()
             .flat_map(|list| list.entries.iter().copied())
-            .filter(|c| self.free_fitting(c.place, Handle::NONE))
+            .filter(|c| self.free_fitting(c.place, Handle::NONE, Handle::NONE))
     }
 
-    // A bay a car may book: active, fitting, unreserved and empty or `freed`. O(1).
-    fn free_fitting(&self, place: Handle<Place>, freed: Handle<Place>) -> bool {
+    // A bay a car may book: active, fitting, empty or `freed`, and unreserved or reserved by
+    // `booked` (`Handle::NONE` for no car). O(1).
+    fn free_fitting(
+        &self,
+        place: Handle<Place>,
+        freed: Handle<Place>,
+        booked: Handle<Vehicle>,
+    ) -> bool {
         self.place_handles.resolve(place).is_some_and(|p| {
             self.places.active[p]
                 && (self.places.occupant[p].is_none() || place == freed)
-                && self.places.reservation[p].is_none()
+                && (self.places.reservation[p].is_none() || self.places.reservation[p] == booked)
                 && self.places.width[p] >= 1.8
                 && self.places.length[p] >= 4.5
         })
@@ -502,7 +508,28 @@ impl ParkingSystem {
             .entries
             .iter()
             .copied()
-            .find(|c| self.free_fitting(c.place, freed))
+            .find(|c| self.free_fitting(c.place, freed, Handle::NONE))
+    }
+
+    /// The first free fitting candidate of `building` with `car` taken as standing in `taken`
+    /// instead (`ECON-37`): the car's own bay and its reservation read as free, `taken` as
+    /// occupied. O(k), a pure read of supply, allocation-free; custody is not touched.
+    pub(crate) fn first_free_candidate_moving(
+        &self,
+        building: u64,
+        car: Handle<Vehicle>,
+        taken: Handle<Place>,
+    ) -> Option<ParkingCandidate> {
+        let own = self
+            .vehicle_handles
+            .resolve(car)
+            .map_or(Handle::NONE, |v| self.vehicles.place[v]);
+        self.candidates
+            .get(&building)?
+            .entries
+            .iter()
+            .copied()
+            .find(|c| c.place != taken && self.free_fitting(c.place, own, car))
     }
 
     /// O(k) lookup of the actual car's bay in the origin door's prepared catchment.
