@@ -100,8 +100,9 @@ pub struct StreamNode {
     budget: FrameBudget,
     ledger_frame: u64,
     frame_spent: [f64; 2],
-    // The frame's whole install ledger as the node's last pass closed it: measured, predicted.
-    frame_ledger: [f64; 2],
+    // The frame's whole install ledger as the node's last pass closed it: measured, predicted,
+    // and the node's own units' share of the predicted.
+    frame_ledger: [f64; 3],
     // The perf channel's ledger at the node's last pass (`TERRAIN-41`): microseconds charged by
     // each owner, in `Owner` order, then the predicted total the admissions compared.
     frame_charged: [f64; OWNERS + 1],
@@ -247,7 +248,7 @@ impl INode for StreamNode {
             budget: FrameBudget::new(STREAM_BUDGET_US),
             ledger_frame: 0,
             frame_spent: [0.0; 2],
-            frame_ledger: [0.0; 2],
+            frame_ledger: [0.0; 3],
             frame_charged: [0.0; OWNERS + 1],
             clock: MonotonicClock::default(),
             perf: false,
@@ -1103,7 +1104,9 @@ impl StreamNode {
     /// benchmark's): the fields of the perf channel's record (`budget_status`), and `fill_left`
     /// (both layers' patches of their prewarm squares not yet built: the background fill a settled
     /// view does not wait for), `release_rect`, the last frame's install ledger `ledger_us`
-    /// (measured, every owner) and `ledger_predicted_us`, and `ledger_budget_us`. `O(prewarm
+    /// (measured, every owner), `ledger_predicted_us` (the node's units as predicted and every
+    /// other owner's measured time) and `ledger_stream_predicted_us` (the node's units alone: what
+    /// the admissions decide, whatever the clock read), and `ledger_budget_us`. `O(prewarm
     /// square)` for `fill_left`: a status read, not a frame's.
     #[func]
     pub fn get_terrain_budget(&self) -> VarDictionary {
@@ -1115,6 +1118,7 @@ impl StreamNode {
         }
         out.set("ledger_us", self.frame_ledger[0]);
         out.set("ledger_predicted_us", self.frame_ledger[1]);
+        out.set("ledger_stream_predicted_us", self.frame_ledger[2]);
         out.set("ledger_budget_us", STREAM_BUDGET_US);
         out
     }
@@ -2526,10 +2530,11 @@ impl StreamNode {
                 ledger.charged[Owner::Stream as usize],
                 ledger.budget.measured_us,
                 ledger.budget.predicted_us,
+                ledger.predicted[Owner::Stream as usize],
             ]
         });
         self.frame_spent = [spent[0], spent[1]];
-        self.frame_ledger = [spent[1], spent[2]];
+        self.frame_ledger = [spent[1], spent[2], spent[3]];
         self.frame_charged = charged;
     }
 

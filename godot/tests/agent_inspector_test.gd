@@ -6,17 +6,27 @@
 ## WASD, or a building link (which also opens the building's inspector), stops the follow but
 ## keeps the inspection until Follow. Esc or a click on empty ground ends the inspection with
 ## the camera left where it was. A Building Inspector window, clicked or not, leaves WASD to
-## the camera too.
+## the camera too. Each inspection's start is logged once on `events`, also when the core is busy
+## at the click.
 extends SceneTree
 
 const InputManager := preload("res://scripts/core/input_manager.gd")
 const InspectorScript := preload("res://scripts/renderers/agent_inspector.gd")
 const BuildingInspector := preload("res://scripts/ui/building_inspector.gd")
-const WORLD_M := 2048.0
+const WORLD_M := 5120.0
 const TIMEOUT_FRAMES := 600
-const ROAD := [Vector3(-400, 0, 0), Vector3(400, 0, 0)]
+# The car's road and speed. The car drives in real time (at most 50 km/h at 1x) while a loaded
+# machine stretches the test's steps, so on a short road it reached the end, and left the city,
+# before the test paused it (`UI-17`). In the gate's limit of 300 s a test it drives at most
+# 4.2 km: on this road it cannot arrive within the test.
+const ROAD := [Vector3(-2200, 0, 0), Vector3(2200, 0, 0)]
+const DRIVE_SPEED := 1.0
+# The follow is watched this long, and on until the car has taken the camera FOLLOW_M along: a
+# loaded machine may leave the simulation thread little of the time.
 const FOLLOW_S := 1.5
-# Long enough for a speed command to reach the simulation thread.
+const FOLLOW_M := 5.0
+const FOLLOW_TIMEOUT_S := 60.0
+# How long the camera must stay where it was left while the car drives on.
 const SETTLE_S := 0.3
 # The window refreshes four times a second.
 const PANEL_WAIT_S := 0.3
@@ -34,6 +44,23 @@ class BuildingInspectorStub extends Node:
 		return false
 	func close_window() -> void:
 		pass
+
+## The simulation node the inspector reads, its core busy for the first `busy_reads` reads of the
+## inspection: they answer as `get_agent_inspection` does then, without `active` (`UI-17`).
+class BusySimulation extends Node:
+	var real: Node
+	var busy_reads := 0
+	func pick_debug_agent(pos: Vector3, radius_m: float) -> int:
+		return real.pick_debug_agent(pos, radius_m)
+	func get_agent_inspection(render_id: int) -> Dictionary:
+		if busy_reads > 0:
+			busy_reads -= 1
+			return {}
+		return real.get_agent_inspection(render_id)
+	func get_agent_route_lines(render_id: int) -> Dictionary:
+		return real.get_agent_route_lines(render_id)
+	func clear_agent_inspection() -> void:
+		real.clear_agent_inspection()
 
 var _failures := 0
 
@@ -81,7 +108,7 @@ func _run() -> void:
 	await _add_road(simulation, ROAD)
 	var render_id: int = simulation.spawn_debug_car(ROAD[0], ROAD[1])
 	_expect(render_id >= 0, "the debug car must find the road")
-	simulation.set_simulation_speed(4.0)
+	simulation.set_simulation_speed(DRIVE_SPEED)
 	camera.focus_on(ROAD[0], 40.0)
 	var first_seq: int = MetrumDebug.read_since(0, 0)["last_seq"]
 
@@ -92,9 +119,8 @@ func _run() -> void:
 	var spawned := await _drawn_car(simulation, render_id)
 	_expect(spawned != Vector3.INF, "the car must be drawn")
 	_expect(await _moved_car(simulation, render_id, spawned), "the car must drive")
-	simulation.set_simulation_speed(0.0)
-	await create_timer(SETTLE_S).timeout
-	var car := await _drawn_car(simulation, render_id)
+	var car := await _paused_car(simulation, render_id)
+	_expect(car != Vector3.INF, "the paused car must be drawn where it is")
 	# Off the screen centre, so the window placement depends on where the click was.
 	camera.focus_on(car + Vector3(30.0, 0.0, 15.0), 40.0)
 	var click := camera.unproject_position(car)
@@ -133,7 +159,8 @@ func _run() -> void:
 		var last_lane := points[points.size() - 7]
 		_expect(Vector2(last_lane.x, last_lane.z).distance_to(Vector2(ROAD[1].x, ROAD[1].z)) < 15.0, "the route must reach the far end: %s" % last_lane)
 	var remaining := float(route.get("remaining_m", 0.0))
-	_expect(remaining > 700.0 and remaining < 800.0, "the remaining route must be the rest of the road: %.1f m" % remaining)
+	var left := float(ROAD[1].x) - float(details["position"].x)
+	_expect(left > 0.0 and absf(remaining - left) < 15.0, "the remaining route must be the rest of the road: %.1f m of %.1f" % [remaining, left])
 
 	# The player drags the window by its title bar and resizes it from its corner.
 	var moved_from: Vector2i = panel.position
@@ -163,9 +190,8 @@ func _run() -> void:
 	_expect(await _eventually(func() -> bool: return camera.is_following() and not panel.follow_offered()), "Follow must resume following")
 	_expect(camera.get_focus_position().distance_to(details["position"]) < 0.5, "Follow must bring the camera back to the car")
 
-	# Moving: the pivot is on the car's drawn position each frame; zoom and orbit still work. At
-	# 2x the car cannot reach the end of its route before the test pauses it again.
-	simulation.set_simulation_speed(2.0)
+	# Moving: the pivot is on the car's drawn position each frame; zoom and orbit still work.
+	simulation.set_simulation_speed(DRIVE_SPEED)
 	var start: Vector3 = camera.get_focus_position()
 	var distance := camera.global_position.distance_to(start)
 	var compared := 0
@@ -174,7 +200,8 @@ func _run() -> void:
 	var steps := [false, false]
 	var began_ms := Time.get_ticks_msec()
 	var last_ms := began_ms
-	while Time.get_ticks_msec() - began_ms < FOLLOW_S * 1000.0:
+	while Time.get_ticks_msec() - began_ms < FOLLOW_S * 1000.0 or (camera.get_focus_position().distance_to(start) <= FOLLOW_M
+			and Time.get_ticks_msec() - began_ms < FOLLOW_TIMEOUT_S * 1000.0):
 		# The agent renderer smooths and records each car's drawn pose once a frame.
 		var now_ms := Time.get_ticks_msec()
 		simulation.smooth_car_render_data(simulation.get_car_render_data(), (now_ms - last_ms) / 1000.0)
@@ -201,8 +228,8 @@ func _run() -> void:
 			var after := camera.global_position - camera.get_focus_position()
 			_expect(before.angle_to(after) > 0.1, "orbit must still work while following")
 	_expect(compared >= 10, "the car must be drawn while followed, %d frames" % compared)
-	_expect(on_target >= compared * 0.8 and worst < 5.0, "the pivot must sit on the drawn car: %d of %d frames, worst %.3f m" % [on_target, compared, worst])
-	_expect(camera.get_focus_position().distance_to(start) > 5.0, "the camera must move with the car")
+	_expect(on_target >= compared * 0.8 and worst < 2.5, "the pivot must sit on the drawn car: %d of %d frames, worst %.3f m" % [on_target, compared, worst])
+	_expect(camera.get_focus_position().distance_to(start) > FOLLOW_M, "the camera must move with the car")
 
 	# WASD takes the camera back: the follow stops, the inspection, window and route stay.
 	var pan_from := camera.get_focus_position()
@@ -239,12 +266,24 @@ func _run() -> void:
 	_expect(camera.get_focus_position() != resting, "pan must work again")
 
 	# A click on empty ground ends an inspection and still reaches the building inspector.
-	simulation.set_simulation_speed(0.0)
-	await create_timer(SETTLE_S).timeout
-	car = await _drawn_car(simulation, render_id)
+	car = await _paused_car(simulation, render_id)
+	_expect(car != Vector3.INF, "the paused car must be drawn where it is")
 	camera.focus_on(car, 40.0)
+	# The first inspection logged its start once, by the time its details were read above.
+	_expect(_start_lines(first_seq, render_id) == 1, "starting must log the agent on events, once: %d lines" % _start_lines(first_seq, render_id))
+	# This one starts while the core is busy, as a click between two frames of a loaded machine
+	# may: its start is logged with the first refresh the core answers.
+	var busy := BusySimulation.new()
+	busy.real = simulation
+	busy.busy_reads = 3
+	host.add_child(busy)
+	inspector.simulation_node = busy
 	await _click(simulation, camera, input, camera.unproject_position(car), func() -> bool: return inspector.is_active())
 	_expect(inspector.is_active(), "the car must be inspected again")
+	_expect(busy.busy_reads > 0 and _start_lines(first_seq, render_id) == 1, "a busy core has no details to log yet")
+	_expect(await _eventually(func() -> bool: return _start_lines(first_seq, render_id) == 2), "a start on a busy core must log the agent once the core answers")
+	await _frames(5)
+	_expect(_start_lines(first_seq, render_id) == 2, "each start must log the agent once: %d lines" % _start_lines(first_seq, render_id))
 	var building_clicks := buildings.clicks
 	await _click(simulation, camera, input, camera.unproject_position(car + Vector3(0.0, 0.0, 30.0)), func() -> bool: return buildings.clicks > building_clicks)
 	_expect(not inspector.is_active() and buildings.clicks == 2 and buildings.last.get("toggle") == true, "a click beside the road must end the inspection and inspect buildings")
@@ -264,9 +303,6 @@ func _run() -> void:
 	await _hold_key(KEY_D, 0.2)
 	_expect(camera.get_focus_position().distance_to(before_wasd) > 1.0, "WASD must move the camera with a building window open")
 
-	var events := _event_lines(first_seq)
-	_expect(events.any(func(line: String) -> bool: return line.begins_with("agent inspection: agent %d, car" % render_id)), "starting must log the agent on events")
-
 	simulation.set_simulation_speed(0.0)
 	host.queue_free()
 	await process_frame
@@ -281,6 +317,21 @@ func _drawn_car(simulation: Node, render_id: int) -> Vector3:
 			if at >= 0:
 				var t: PackedFloat32Array = bucket["transforms"]
 				return Vector3(t[at * 12 + 3], t[at * 12 + 7], t[at * 12 + 11])
+		await process_frame
+	return Vector3.INF
+
+# Pauses the city and answers where the car stands, or INF if it never settles. The simulation
+# thread takes the pause at its next frame and publishes that frame after it, however late a loaded
+# machine lets it: waited for are the core's own speed, then a drawn car the core finds where it is
+# drawn, as the click that follows must.
+func _paused_car(simulation: Node, render_id: int) -> Vector3:
+	simulation.set_simulation_speed(0.0)
+	for frame in TIMEOUT_FRAMES:
+		if simulation.get_road_benchmark_state()["simulation_speed"] == 0.0:
+			var at := await _drawn_car(simulation, render_id)
+			if simulation.pick_debug_agent(at, InspectorScript.PICK_RADIUS_MIN_M) == render_id:
+				simulation.clear_agent_inspection()
+				return at
 		await process_frame
 	return Vector3.INF
 
@@ -389,6 +440,10 @@ func _add_road(simulation: Node, points: Array) -> void:
 			return
 		await process_frame
 	_expect(false, "fixture road commit timed out")
+
+# How many inspection starts of `render_id` are on `events` since `after_seq`.
+func _start_lines(after_seq: int, render_id: int) -> int:
+	return _event_lines(after_seq).filter(func(line: String) -> bool: return line.begins_with("agent inspection: agent %d, car" % render_id)).size()
 
 func _event_lines(after_seq: int) -> Array:
 	var read: Dictionary = MetrumDebug.read_since(after_seq, 4096)
