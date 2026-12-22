@@ -795,6 +795,12 @@ answer to "how much of this operation can run":
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
   jointly checked financing (`customers/business.rs`). Suppliers of buyers that cannot pay are
   withdrawn; cyclic groups resolve in stable building order (`hiring/closure.rs`).
+- **One share expression (`ECON-22`):** a store's activity is its customers' share of its full
+  output. For an output with no staffed business need, the provisional share and the joint proof
+  both compute it as `min(quota as f32, full) / full` (`household_units`, `output_share`), so an
+  unchanged household quota never reads as a lost customer and costs no second closure pass. An
+  output businesses need keeps the provisional `(household + business) / capacity`, and a
+  business service (`ECON-41`) its aggregate share. O(1), no state.
 - **Up-front proofs:** an operation gets a zero ceiling before the first pass when it cannot fund
   one worker, or when its best possible revenue per unit of activity does not exceed its
   cheapest possible purchased inputs. The best revenue counts every net output at the better of
