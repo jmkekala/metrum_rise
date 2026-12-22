@@ -100,6 +100,7 @@ fn hourly_rehousing_claims_affordable_homes_without_advancing_daily_failures() {
     let agent = agents.spawn_housed_agent(usize::MAX, 0.0, 0.0);
     agents.assign_household_id(agent, 3);
     households.recount_every_household(&agents, &allocator);
+    households.households[3].gross_daily_wages = 180.0;
     households.rehouse_unhoused_before_growth(&mut agents, &mut allocator);
     assert_eq!(households.households[3].home_building_id, 0);
     assert_eq!(allocator.first_rehousing_vacancy(|_| true), None);
@@ -708,6 +709,7 @@ fn same_day_relocation_frees_home_for_later_household() {
     households
         .households
         .push(make_household(usize::MAX, 1, 30.0, 5.0));
+    households.households[0].gross_daily_wages = 180.0;
 
     let mut allocator = BuildingAllocator::new();
     let residential_asset = register_test_residential_asset_with_capacity(
@@ -1011,6 +1013,7 @@ fn housing_distance_ties_use_building_order_across_chunk_boundaries() {
     households
         .households
         .push(make_household(2, 1, 100.0, 30.0));
+    households.households[0].gross_daily_wages = 180.0;
     let mut agents = AgentSystem::new();
     let agent = agents.spawn_housed_agent(2, 256.0, 256.0);
     agents.assign_household_id(agent, 0);

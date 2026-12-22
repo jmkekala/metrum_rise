@@ -3008,6 +3008,7 @@ fn residential_upgrade_requires_current_household_affordability_for_target_level
     assert!(low_affordability.upgrades.is_empty());
 
     households.households[0].budget = 1_200.0;
+    households.households[0].gross_daily_wages = 720.0;
     let residential_occupants = ResidentialOccupantSnapshot::from_runtime(&allocator, &households);
     let high_affordability = demand.collect_existing_building_candidates(
         &allocator,
