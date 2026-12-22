@@ -1596,6 +1596,34 @@ the one share expression (closure passes of the 30k day's 25 censuses 50 to 25, 
 105,579). The economy contract: `buyer_sites_built` per rebuild grows 1.00 to 3.67 from 10k to 30k
 against a 3.605x limit (new on the branch); the fiscal day's `cch_searches` fails on both sides (`PERF-42`).
 
+#### Landing of `int-econ3` (`ECON-36`, `ECON-37`, `ECON-40`)
+
+Level L, 2026-12-22, `dev` `6525f3854` (test binary `70d22227f94da22c`) against `220d7fb5b`
+(`5089cd2ee0dee6a8`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities. The three misses are
+accepted by the user; `PERF-44` keeps them.
+
+| 30k city | `dev` | `int-econ3` | Change (tolerance) |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.547 ms | 3.629 ms | +2.3 % (1.4 %), missed |
+| 32x hourly slot, mean a frame | 1.348 ms | 1.419 ms | +5.3 % (2.5 %), missed |
+| 32x p99 | 7.91 ms | 7.27 ms | -8.0 %, better |
+| 32x p99.9, worst unpreempted frame | 9.61, 11.44 ms | 9.77, 11.02 ms | level |
+| 32x frames over 8 ms | 25 | 16.5 | reported |
+| 1x mean frame, worst unpreempted frame | 0.985, 7.44 ms | 0.989, 7.63 ms | level |
+| 1x p99.9 | 4.13 ms | 3.32 ms | -19.5 %, better |
+| K22 road commit | 8.07 ms | 8.25 ms | +2.2 %, one row a side |
+
+The 32x acceptance (worst frame 8 ms) fails on both sides, as before (`PERF-38`). The economy contract:
+the baseline day's `cch_searches` grow 3.77 times from 10k to 30k against a 3.605x limit (new on the branch;
+`dev` 3.57), `buyer_sites_built` per rebuild no longer fails, and the fiscal day's `cch_searches` fails on
+both sides (4.43 times on `dev`, 3.97 on the branch; `PERF-42`). The 30k baseline day has 9,448 shopper
+dispatches for `dev`'s 8,369 (+13 %) and 412,840 point searches for 373,519 (+11 %); its hour mean is 2.70
+for 2.93 ms. More shopping is the likely cause of the misses, not profiled. In the 30k fiscal-stress day the
+hour mean rises from 11.44 to 24.67 ms, which no limit covers: planning takes 517 for 193 ms of the day,
+2,266 residents are employed for 634 and 2,546 shoppers leave for 348. That the busier city explains the
+whole rise is not shown.
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`

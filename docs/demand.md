@@ -560,8 +560,8 @@ such lot keeps its far store and still shops.
   census's pass count, for each kept lot in candidate order (rounds outside, lots inside, so the
   lot that funds from the smallest ring opens): skip when no component of the door of any of the
   lot's store assets holds a class above `a` for its good (the class masks, O(log components));
-  else the lot's store assets in the selection order with goods ranked by the snapshot's whole
-  consumer demand in currency (supplies before pharmacy before barber), the largest size of each
+  else the lot's store assets in the selection order, the goods with unmet demand ranked by the snapshot's
+  whole consumer demand in currency (supplies before pharmacy before barber), the largest size of each
   good only. A quote of zero units is refused before the operating proof; with several sizes the
   quote must fill `STORE_FILL_SHARE` of the size's volume (so kiosks never open on contested
   demand); then today's proof, the crew retry included, with the gate rule, and today's commit. An
