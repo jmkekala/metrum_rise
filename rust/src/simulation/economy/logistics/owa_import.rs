@@ -122,7 +122,7 @@ impl ShipmentSystem {
             amount,
             source: ShipmentEndpoint::OwaBorder(best_border),
             destination: ShipmentEndpoint::Building(dest_idx),
-            carrier_class: CarrierClass::Truck,
+            carrier_class: CarrierClass::for_load(amount, logistics_tuning),
             status: ShipmentStatus::InTransit,
             carrier: crate::simulation::economy::agents::AgentHandle::NONE,
             total_cost,

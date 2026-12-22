@@ -168,6 +168,11 @@ impl Yard {
 
     // [`Yard::dispatch`] from building `source`.
     fn dispatch_from(&mut self, id: u64, source: usize) -> usize {
+        self.dispatch_as(id, source, CarrierClass::Truck)
+    }
+
+    // [`Yard::dispatch_from`] by a carrier of `carrier_class`.
+    fn dispatch_as(&mut self, id: u64, source: usize, carrier_class: CarrierClass) -> usize {
         let catalog = load_runtime_economy_catalog().unwrap();
         self.shipments.shipments.push(Shipment {
             id,
@@ -175,7 +180,7 @@ impl Yard {
             amount: 40.0,
             source: ShipmentEndpoint::Building(source),
             destination: ShipmentEndpoint::Building(1),
-            carrier_class: CarrierClass::Truck,
+            carrier_class,
             status: ShipmentStatus::InTransit,
             carrier: AgentHandle::NONE,
             total_cost: 600.0,
@@ -1177,3 +1182,4 @@ mod drive_through;
 mod far_side;
 mod gate_line;
 mod near_mouth;
+mod vans;

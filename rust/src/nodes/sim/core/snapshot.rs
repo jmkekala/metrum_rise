@@ -20,7 +20,7 @@ use crate::simulation::buildings::allocator::{Building, BuildingAllocator, Build
 use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use crate::simulation::core::weather::{WeatherSample, WeatherState};
 use crate::simulation::economy::agents::tick::GridlockReport;
-use crate::simulation::economy::agents::{Agent, MODE_CAR, VEHICLE_FREIGHT_DELIVERY};
+use crate::simulation::economy::agents::{Agent, MODE_CAR, is_freight_carrier};
 use crate::simulation::economy::households::HouseholdBuildingUndo;
 use crate::simulation::economy::logistics::ShipmentBuildingUndo;
 use crate::simulation::extraction::ExtractorSite;
@@ -55,7 +55,7 @@ pub(crate) fn access_phase_target(
     // A truck off its dock's route: pulling over to a kerb stop, standing there, pulling out
     // of it, or at its gate's lane point (`PARK-36`).
     let truck_at_kerb = !pulling
-        && core.agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY
+        && is_freight_carrier(core.agents.vehicle_type[agent_idx])
         && core.agents.transit_mode[agent_idx] == MODE_CAR;
     if truck_at_kerb
         || (pulling && trip.drop_off && (if egress { trip.source } else { trip.destination }).is_none())
@@ -313,7 +313,7 @@ fn gate_stand(core: &SimCore, agent_idx: usize, world_x: f32, world_z: f32) -> O
     let at_gate = agents.transit[agent_idx] == TRANSIT_ACCESS_INGRESS
         && trip.phase == crate::simulation::parking::ParkingTripPhase::None
         && trip.freight_gate
-        && agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY;
+        && is_freight_carrier(agents.vehicle_type[agent_idx]);
     if !held && !at_gate {
         return None;
     }
@@ -342,7 +342,7 @@ fn gate_stand(core: &SimCore, agent_idx: usize, world_x: f32, world_z: f32) -> O
 // read it (`PARK-31`).
 fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
     use crate::simulation::parking::turns::{CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M};
-    if core.agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY {
+    if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
         FREIGHT_GATE_RADIUS_M
     } else {
         CAR_GATE_RADIUS_M
@@ -359,7 +359,7 @@ fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
 fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) -> bool {
     use crate::simulation::parking::ParkingTripPhase::{Drive, None, PullIn, PullOut};
     let trip = &core.agents.parking_trip[agent_idx];
-    if core.agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY {
+    if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
         return match (egress, on_lane) {
             (false, true) => trip.phase == None && trip.freight_gate,
             (false, false) => trip.phase == PullIn && trip.freight_gate,
@@ -412,7 +412,7 @@ fn gate_hand(core: &SimCore, agent_idx: usize, egress: bool, point: Vector2, alo
     use crate::simulation::parking::turns::LOT_HAND;
     let agents = &core.agents;
     let trip = &agents.parking_trip[agent_idx];
-    let access = if agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_DELIVERY {
+    let access = if is_freight_carrier(agents.vehicle_type[agent_idx]) {
         let building = if egress {
             agents.current_building[agent_idx]
         } else {

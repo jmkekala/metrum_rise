@@ -97,10 +97,12 @@ impl ShipmentSystem {
         {
             return false;
         }
+        let vehicle_type = shipment.carrier_class.vehicle_type();
         let carrier = match (shipment.source, shipment.destination) {
             (ShipmentEndpoint::Building(source), ShipmentEndpoint::Building(destination)) => agents
                 .spawn_city_freight_carrier(
                     shipment.id,
+                    vehicle_type,
                     source,
                     destination,
                     parking,
@@ -111,6 +113,7 @@ impl ShipmentSystem {
             (ShipmentEndpoint::OwaBorder(border_node), ShipmentEndpoint::Building(destination)) => {
                 agents.spawn_import_freight_carrier(
                     shipment.id,
+                    vehicle_type,
                     border_node,
                     destination,
                     allocator,
@@ -121,6 +124,7 @@ impl ShipmentSystem {
             (ShipmentEndpoint::Building(source), ShipmentEndpoint::OwaBorder(border_node)) => {
                 agents.spawn_export_freight_carrier(
                     shipment.id,
+                    vehicle_type,
                     source,
                     border_node,
                     parking,

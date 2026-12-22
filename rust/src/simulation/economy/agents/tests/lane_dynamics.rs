@@ -700,3 +700,61 @@ fn frontage_delay_sums_are_independent_of_the_worker_count() {
     assert_eq!(one, run(3));
     assert_eq!(one, run(8));
 }
+
+/// A van takes 6 m of its lane: a truck, a van, a car and a van queue at both half lengths and the
+/// standstill gap, and a lane holds as many standing vans as 6.1 m fits into it.
+#[test]
+fn a_van_follows_and_fills_a_lane_with_a_six_metre_body() {
+    use crate::config::{
+        CAR_BODY_LENGTH_M, IDM_S_MIN, TRUCK_BODY_LENGTH_M, VAN_BODY_LENGTH_M,
+    };
+    use crate::simulation::economy::agents::tick::{lane_attach_slot_clear, lane_half_length};
+    use crate::simulation::economy::agents::{
+        MODE_CAR, MODE_WALK, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+    };
+    assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_VAN), 3.0);
+    assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_DELIVERY), 4.0);
+    assert_eq!(lane_half_length(MODE_CAR, 3), 2.25);
+    assert_eq!(lane_half_length(MODE_WALK, VEHICLE_FREIGHT_VAN), 0.25);
+
+    let (mut network, mut graph, edge_idx, fwd_lane) = setup_straight_road();
+    let mut agents = AgentSystem::new();
+    let allocator = BuildingAllocator::new();
+    // Rear to front, each 1 m behind the next.
+    let queue: Vec<(usize, f32)> = [
+        (40.0, VEHICLE_FREIGHT_DELIVERY, TRUCK_BODY_LENGTH_M),
+        (41.0, VEHICLE_FREIGHT_VAN, VAN_BODY_LENGTH_M),
+        (42.0, 0, CAR_BODY_LENGTH_M),
+        (43.0, VEHICLE_FREIGHT_VAN, VAN_BODY_LENGTH_M),
+    ]
+    .into_iter()
+    .map(|(d, vehicle, length)| {
+        let i = place_on_lane(&mut agents, edge_idx, fwd_lane, d, 0.0);
+        agents.vehicle_type[i] = vehicle;
+        (i, length)
+    })
+    .collect();
+    agents.tick(&allocator, &mut network, &mut graph, 0.1, &test_clock(0, 0));
+    for pair in queue.windows(2) {
+        let ((rear, rear_length), (front, front_length)) = (pair[0], pair[1]);
+        let need = 0.5 * (rear_length + front_length) + IDM_S_MIN;
+        let gap = agents.lane_distance[front] - agents.lane_distance[rear];
+        assert!(gap >= need - 0.01, "{rear} behind {front}: {gap:.3} < {need:.3}");
+    }
+    let halves: Vec<f32> = agents.lane_buckets[fwd_lane].iter().map(|e| e.2).collect();
+    assert_eq!(halves, [4.0, 3.0, 2.25, 3.0]);
+
+    // Capacity: standing nose to tail, vans take 6.1 m each and trucks 8.1 m.
+    let held = |half: f32| {
+        let mut bucket = Vec::new();
+        let mut d = half;
+        while d + half <= 122.0 {
+            if lane_attach_slot_clear(&bucket, d, half) {
+                bucket.push((d, bucket.len(), half));
+            }
+            d += 0.05;
+        }
+        bucket.len()
+    };
+    assert_eq!((held(3.0), held(4.0)), (19, 15));
+}

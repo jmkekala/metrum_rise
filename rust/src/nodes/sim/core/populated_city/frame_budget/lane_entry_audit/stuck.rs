@@ -18,6 +18,7 @@ use crate::simulation::economy::agents::tick::lane_half_length;
 use crate::simulation::economy::agents::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, AgentVec, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK, VEHICLE_FREIGHT_DELIVERY,
+    is_freight_carrier,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -44,7 +45,7 @@ fn on_trip(transit: u8) -> bool {
 fn kind(agents: &AgentVec, i: usize) -> &'static str {
     if agents.transit_mode[i] == MODE_WALK {
         "walker"
-    } else if agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY {
+    } else if is_freight_carrier(agents.vehicle_type[i]) {
         "truck"
     } else {
         "car"

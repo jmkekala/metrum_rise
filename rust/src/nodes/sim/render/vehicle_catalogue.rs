@@ -7,7 +7,8 @@
 //! - **Models** are sorted by qualified asset id, and each **look** is one model in one albedo
 //!   variant. A car's drawn bucket is `look * 4 + tier`, so a `u8` key holds [`MAX_LOOKS`].
 //! - **Which look and paint a vehicle gets** is a stable hash of its identity inside its body
-//!   class ([`VehicleCatalogue::pick`]): the simulation's vehicle type says only car or freight.
+//!   class ([`VehicleCatalogue::pick`]): the simulation's vehicle type says only car, delivery
+//!   van or freight truck ([`drawn_class`]).
 //!   Moving and parked cars call the same function with the same identity, so a car keeps its
 //!   look across the handoff. Another pack reshuffles the looks and changes no simulation result.
 //! - **Tiers** switch at the asset's `[[lods]]` starts, read once here; the snapshot compares a
@@ -259,11 +260,13 @@ impl VehicleCatalogue {
         catalogue
     }
 
-    /// The look and paint of a vehicle: `freight` draws from the truck class (then van, then
-    /// car, whichever has models), any other from the car class. `None` with no model at all.
-    pub(crate) fn pick(&self, freight: bool, identity: u64) -> Option<DrawnVehicle> {
+    /// The look and paint of a vehicle drawn as `class`: a truck draws from the truck class (then
+    /// van, then car, whichever has models), a van from van (then car, then truck, whose body would
+    /// reach into its neighbours in a van's place), a car from car, then van, then truck. `None`
+    /// with no model at all.
+    pub(crate) fn pick(&self, class: BodyClass, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
-        let model = self.pick_model(freight, hash)?;
+        let model = self.pick_model(class, hash)?;
         let entry = &self.models[usize::from(model)];
         let variant = entry.variants.rem(hash >> 24) as u8;
         // The paint from a second mix, so it does not follow the model's or variant's pick.
@@ -278,16 +281,17 @@ impl VehicleCatalogue {
 
     /// The model [`Self::pick`] gives a vehicle, alone (a parked car's ground support). O(models
     /// of the class).
-    pub(crate) fn model(&self, freight: bool, identity: u64) -> Option<u8> {
-        self.pick_model(freight, mix(identity))
+    pub(crate) fn model(&self, class: BodyClass, identity: u64) -> Option<u8> {
+        self.pick_model(class, mix(identity))
     }
 
-    // The model of the class `freight` draws from, by the identity's first mix.
-    fn pick_model(&self, freight: bool, hash: u64) -> Option<u8> {
-        let order: &[BodyClass] = if freight {
-            &[BodyClass::Truck, BodyClass::Van, BodyClass::Car]
-        } else {
-            &[BodyClass::Car, BodyClass::Van, BodyClass::Truck]
+    // The model of the first class `class` draws from that has one, by the identity's first mix.
+    fn pick_model(&self, class: BodyClass, hash: u64) -> Option<u8> {
+        let order = match class {
+            BodyClass::Car => [BodyClass::Car, BodyClass::Van, BodyClass::Truck],
+            BodyClass::Van => [BodyClass::Van, BodyClass::Car, BodyClass::Truck],
+            // Nothing simulated is drawn as a bus.
+            BodyClass::Truck | BodyClass::Bus => [BodyClass::Truck, BodyClass::Van, BodyClass::Car],
         };
         let class = order
             .iter()
@@ -380,6 +384,16 @@ pub(crate) fn turned([x, y, z]: [f32; 3]) -> [f32; 3] {
     [-x, y, -z]
 }
 
+/// The body class a simulated vehicle type is drawn as. O(1).
+fn drawn_class(vehicle_type: u8) -> BodyClass {
+    use crate::simulation::economy::agents::{VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN};
+    match vehicle_type {
+        VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
+        VEHICLE_FREIGHT_VAN => BodyClass::Van,
+        _ => BodyClass::Car,
+    }
+}
+
 // splitmix64's finaliser: identities that differ in one bit pick independently.
 fn mix(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -457,7 +471,6 @@ impl crate::nodes::sim::core::SimCore {
         distance_sq: Option<f32>,
         path: CarPath,
     ) -> (u8, [f32; 4]) {
-        use crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
         // A drop-off car is not the household car its row names (`PARK-34`).
         let trip = &self.agents.parking_trip[i];
         let identity = self
@@ -465,8 +478,8 @@ impl crate::nodes::sim::core::SimCore {
             .vehicle_visual(trip.vehicle)
             .filter(|_| !trip.drop_off)
             .map_or(self.agents.render_id[i], |(_, _, identity)| identity);
-        let freight = self.agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY;
-        let Some(drawn) = self.vehicle_catalogue.pick(freight, identity) else {
+        let class = drawn_class(self.agents.vehicle_type[i]);
+        let Some(drawn) = self.vehicle_catalogue.pick(class, identity) else {
             let (lamps, _) = self.car_signals(i, None, 0, distance_sq, path);
             return (0, [0.0, 0.0, lamps as f32, 0.0]);
         };
@@ -491,14 +504,12 @@ pub(crate) struct CatalogueLooks<'a>(pub(crate) &'a VehicleCatalogue);
 
 impl crate::simulation::parking::ParkedLooks for CatalogueLooks<'_> {
     fn look(&self, model: u8, _colour: u8, identity: u64) -> (u8, u8, [f32; 4]) {
-        let freight = model == crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
         self.0
-            .pick(freight, identity)
+            .pick(drawn_class(model), identity)
             .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, 0)))
     }
 
     fn ground_model(&self, model: u8, _colour: u8, identity: u64) -> u8 {
-        let freight = model == crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
-        self.0.model(freight, identity).unwrap_or(0)
+        self.0.model(drawn_class(model), identity).unwrap_or(0)
     }
 }

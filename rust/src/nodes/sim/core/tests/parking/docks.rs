@@ -483,9 +483,18 @@ fn dispatched_truck() -> (SimCore, u64, usize) {
 // Loads and dispatches shipment `id` of packaged food from building `source` to the first yard,
 // returning its truck.
 fn dispatch_shipment(core: &mut SimCore, id: u64, source: usize) -> usize {
-    use crate::simulation::economy::logistics::{
-        CarrierClass, Shipment, ShipmentEndpoint, ShipmentStatus,
-    };
+    let truck = crate::simulation::economy::logistics::CarrierClass::Truck;
+    dispatch_shipment_as(core, id, source, truck)
+}
+
+// [`dispatch_shipment`] by a carrier of `carrier_class`.
+fn dispatch_shipment_as(
+    core: &mut SimCore,
+    id: u64,
+    source: usize,
+    carrier_class: crate::simulation::economy::logistics::CarrierClass,
+) -> usize {
+    use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint, ShipmentStatus};
     let catalog = load_runtime_economy_catalog().unwrap();
     core.logistics.shipments.push(Shipment {
         id,
@@ -493,7 +502,7 @@ fn dispatch_shipment(core: &mut SimCore, id: u64, source: usize) -> usize {
         amount: 40.0,
         source: ShipmentEndpoint::Building(source),
         destination: ShipmentEndpoint::Building(0),
-        carrier_class: CarrierClass::Truck,
+        carrier_class,
         status: ShipmentStatus::InTransit,
         carrier: crate::simulation::economy::agents::AgentHandle::NONE,
         total_cost: 600.0,
@@ -856,6 +865,30 @@ fn a_truck_round_trips_a_save_at_every_phase_of_its_yard_trip() {
     // loaded alike.
     let live = save_and_continue(&mut core, "truck_queued_at_kerb", 100, 1, |_| {});
     assert!(live.iter().all(|t| t == &live[0] && t.3.contains("AtKerb")), "it waits");
+}
+
+// Two vans, one on the road behind a truck standing in the dock and one just dispatched, saved: the
+// loaded city continues as the live one, and both shipments and carriers are still a van's.
+#[test]
+fn vans_on_the_road_round_trip_a_save() {
+    use crate::simulation::economy::agents::{TRANSIT_NETWORK, VEHICLE_FREIGHT_VAN};
+    use crate::simulation::economy::logistics::{CarrierClass, ShipmentEndpoint};
+    let (mut core, _, _) = truck_at_dock();
+    let ShipmentEndpoint::Building(source) = core.logistics.shipments[0].source else {
+        panic!("a yard sent it");
+    };
+    let first = dispatch_shipment_as(&mut core, 1, source, CarrierClass::Van);
+    tick_truck_until(&mut core, first, |core, i| core.agents.transit[i] == TRANSIT_NETWORK);
+    dispatch_shipment_as(&mut core, 2, source, CarrierClass::Van);
+    for index in [1, 2] {
+        let live = save_and_continue(&mut core, "vans_on_the_road", 60, index, |_| {});
+        assert!(live.iter().any(|t| (t.0, t.1) != (live[0].0, live[0].1)), "it drives");
+        for shipment in &core.logistics.shipments[1..] {
+            let carrier = core.agents.resolve_agent(shipment.carrier).unwrap();
+            assert_eq!(shipment.carrier_class, CarrierClass::Van);
+            assert_eq!(core.agents.vehicle_type[carrier], VEHICLE_FREIGHT_VAN);
+        }
+    }
 }
 
 // A truck a save from before the line moved to the gate (`PARK-36`) left waiting at the kerb past
