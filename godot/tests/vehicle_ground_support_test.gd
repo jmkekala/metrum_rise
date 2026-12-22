@@ -84,6 +84,12 @@ func _run() -> void:
 	_expect_faces_outward(VehicleResources.new()._build_car_mesh(), "the box car without a vehicle pack")
 	for look in meshes.looks.size():
 		_expect_faces_outward(meshes.mesh_for_bucket(look * VehicleResources.TIERS), meshes.looks[look]["id"])
+	# The moving and the parked cars draw from a source each: a texture is on the GPU once.
+	var others := VehicleResources.new()
+	others.refresh(source)
+	var albedo: String = meshes.looks[0]["albedo"]
+	_expect(others._texture(albedo) != null and others._texture(albedo) == meshes._texture(albedo),
+		"two sources must share a texture (`RENDER-98`)")
 	# One look a model: its index is the model's ground profile, its tier 0 the drawn bucket.
 	var models: Array[String] = []
 	var buckets: Array[int] = []

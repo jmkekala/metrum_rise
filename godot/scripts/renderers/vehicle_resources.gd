@@ -36,6 +36,10 @@ var revision := -1
 var looks: Array = []
 var _tier_arrays: Dictionary = {}
 var _textures: Dictionary = {}
+# Every live texture by path, held weakly: the moving and the parked cars' renderers each keep a
+# source of their own, and a texture stays on the GPU once, for as long as one of them holds it
+# (`RENDER-98`).
+static var _shared_textures: Dictionary[String, WeakRef] = {}
 var _materials: Dictionary = {}
 var _tier_materials: Dictionary = {}
 var _lamp_materials: Dictionary = {}
@@ -247,11 +251,16 @@ func _tier_material(bucket: int) -> ShaderMaterial:
 func _texture(path: String) -> Texture2D:
 	if _textures.has(path):
 		return _textures[path]
-	var texture: Texture2D = null
+	var shared: WeakRef = _shared_textures.get(path)
+	var texture: Texture2D = shared.get_ref() if shared != null else null
+	if texture != null:
+		_textures[path] = texture
+		return texture
 	var image := Image.load_from_file(path)
 	if image != null and not image.is_empty():
 		image.generate_mipmaps()
 		texture = ImageTexture.create_from_image(image)
+		_shared_textures[path] = weakref(texture)
 	else:
 		push_error("Vehicle texture could not be read: " + path)
 	_textures[path] = texture
