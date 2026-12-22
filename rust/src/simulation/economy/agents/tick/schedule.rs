@@ -267,6 +267,46 @@ fn on_site_work_activity(profile: &WorkTimingProfile, seed: u32, minute: u16) ->
     }))
 }
 
+/// Minutes from `minute` of the day until a commuting driver on `profile`'s shift is home again
+/// (`ECON-37`), read from the same seeded minutes and commute estimate `maybe_schedule_work_trip`
+/// uses. From the home departure (arrival minus commute and buffer) to the shift's end with
+/// `at_work`: to the end, plus the commute. Within a commute after the end: the rest of the
+/// drive home. Otherwise `None`. The night shift wraps midnight. O(1), pure.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn work_return_minutes(
+    profile: &WorkTimingProfile,
+    seed: u32,
+    commute: u16,
+    at_work: bool,
+    minute: u16,
+) -> Option<u32> {
+    if profile.arrival_windows.is_empty()
+        || profile.arrival_windows.len() != profile.departure_windows.len()
+    {
+        return None;
+    }
+    let shift = (seed % profile.arrival_windows.len() as u32) as usize;
+    let arrival = stable_minute_in_window(profile, &profile.arrival_windows[shift], seed);
+    let end = stable_minute_in_window(
+        profile,
+        &profile.departure_windows[shift],
+        seed.rotate_left(11),
+    );
+    let day = u32::from(MINUTES_PER_DAY);
+    let commute = u32::from(commute.max(1));
+    let lead = (commute + u32::from(profile.reliability_buffer_minutes)) % day;
+    // Every minute as an offset modulo the day, so a span across midnight needs no second case.
+    let start = (u32::from(arrival) + day - lead) % day;
+    let (end, now) = (u32::from(end), u32::from(minute) % day);
+    let span = (end + day - start) % day;
+    let into_shift = (now + day - start) % day;
+    if at_work && into_shift < span {
+        return Some(span - into_shift + commute);
+    }
+    let since_end = (now + day - end) % day;
+    (since_end < commute).then(|| commute - since_end)
+}
+
 fn cached_departure_matches_assignment(
     current_building: usize,
     home_building: usize,
@@ -944,5 +984,72 @@ mod tests {
             assert_eq!(on_site_work_activity(profile, seed, end), Some(0));
         }
         assert_eq!(on_site_work_activity(profile, 2, 0), Some(1));
+    }
+
+    // One-minute windows, so every seed lands on the window's first minute.
+    fn shift_profile(arrival: u16, departure: u16, buffer: u16) -> WorkTimingProfile {
+        WorkTimingProfile {
+            id: "return_test".to_owned(),
+            arrival_windows: vec![MinuteWindow {
+                start_minute: arrival,
+                end_minute: arrival + 1,
+            }],
+            departure_windows: vec![MinuteWindow {
+                start_minute: departure,
+                end_minute: departure + 1,
+            }],
+            reliability_buffer_minutes: buffer,
+        }
+    }
+
+    #[test]
+    fn a_day_shift_driver_returns_at_the_shift_end_plus_the_commute() {
+        // Leaves home at 480 - 20 - 10 = 450, leaves work at 1,020.
+        let day = shift_profile(480, 1_020, 10);
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 450), Some(590));
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 600), Some(440));
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 1_019), Some(21));
+        // The scheduler reads an unknown estimate as one minute.
+        assert_eq!(work_return_minutes(&day, 7, 0, true, 600), Some(421));
+        // The seeded minutes are the scheduler's own.
+        let clock = one_shift_clock();
+        let profile = &clock.work_profiles[0];
+        assert_eq!(work_return_minutes(profile, 3, 30, true, 1_000), Some(50));
+    }
+
+    #[test]
+    fn a_night_shift_driver_returns_across_midnight() {
+        // 21:30 to 05:00: leaves home at 1,290 - 30 - 10 = 1,250.
+        let night = shift_profile(1_290, 300, 10);
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 1_250), Some(520));
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 1_300), Some(470));
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 0), Some(330));
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 100), Some(230));
+        assert_eq!(work_return_minutes(&night, 1, 30, false, 310), Some(20));
+    }
+
+    #[test]
+    fn outside_the_shift_span_there_is_no_return_time() {
+        let day = shift_profile(480, 1_020, 10);
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 449), None);
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 1_040), None);
+        assert_eq!(work_return_minutes(&day, 7, 20, false, 1_300), None);
+        // Within the span but not at work: the shift says nothing about the car.
+        assert_eq!(work_return_minutes(&day, 7, 20, false, 600), None);
+        let night = shift_profile(1_290, 300, 10);
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 1_249), None);
+        assert_eq!(work_return_minutes(&night, 1, 30, true, 600), None);
+        let mut broken = day.clone();
+        broken.departure_windows.clear();
+        assert_eq!(work_return_minutes(&broken, 7, 20, true, 600), None);
+    }
+
+    #[test]
+    fn a_driver_on_the_road_home_returns_after_the_rest_of_the_commute() {
+        let day = shift_profile(480, 1_020, 10);
+        assert_eq!(work_return_minutes(&day, 7, 20, false, 1_020), Some(20));
+        assert_eq!(work_return_minutes(&day, 7, 20, false, 1_030), Some(10));
+        assert_eq!(work_return_minutes(&day, 7, 20, true, 1_039), Some(1));
+        assert_eq!(work_return_minutes(&day, 7, 20, false, 1_040), None);
     }
 }
