@@ -1072,8 +1072,9 @@ The test is O(1) per searcher on top of the O(options) scan: no allocation and n
 city's households ranks before any other, after the carrying rule: the order of choice is
 `(carries, serves households, work score)`. Those workplaces are the stores, the service stores
 that sell to households and the city utilities (`serves_households`); factories, farms, mines and
-offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at its door,
-so it would always pay what it takes to hire; the rank is that outcome without a moving wage.
+offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at
+its door, so it would always pay what it takes to hire; the rank is that outcome without a moving
+wage.
 It decides who goes short when a city has more funded jobs than adults.
 
 - An adult without a job takes such an opening first, wherever it is; there is no distance limit.
@@ -1082,6 +1083,8 @@ It decides who goes short when a city has more funded jobs than adults.
 - An adult on such a job leaves it only for another such job, by the score, or under the carrying
   rule. After 2 unpaid days nothing holds it.
 - Moves go one way, so they do not cycle. Nothing is saved.
+- A job opened after the city's adults are all at work waits for the first lock to end, up to 9
+  days.
 
 **Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
 whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
@@ -1096,8 +1099,9 @@ bounds keep each scan local:
   door-to-network time plus straight-line travel at the top network speed) cannot beat the 24th
   option. Resident parking uses the conservative door-to-door straight-line bound, because its
   actual bay may use different network nodes than the door.
-- **Per-pair pruning.** Once 24 options are held, a workplace of the same group is routed only if one of its trip
-  candidates can finish within the 24th option's commute; candidates are routed in bound order.
+- **Per-pair pruning.** Once 24 options are held, a workplace of the 24th option's group is routed
+  only if one of its trip candidates can finish within that option's commute; candidates are
+  routed in bound order.
 
 Ranked options and commute seconds therefore match an exhaustive search; `commute_bounds.rs`
 checks over 10,000 building-end pairs. Resident quotes use the complete parking itinerary,
