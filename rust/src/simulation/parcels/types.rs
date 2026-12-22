@@ -416,9 +416,9 @@ fn normal_corners(given: &[[Point; 2]], outline: &[Point], clockwise: bool) -> V
 /// Which of the two split methods a profile asks for (`docs/parcels.md` section 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SplitMethod {
-    /// Rows of parcels along streets: houses and row houses.
+    /// Rows of parcels along streets: houses, row houses and apartment blocks.
     Strips,
-    /// Halving by oriented rectangles: apartment blocks, shops, city centre, industry.
+    /// Halving by oriented rectangles: shops, city centre, industry.
     BoxSplit,
 }
 
@@ -503,7 +503,13 @@ impl Profile {
     /// 17.70 x 21.44 m, with a margin), widths 18 to 28 m round 23 m, at most 40 m, strips 40 m
     /// deep.
     pub const HOUSES: Profile = Profile::strips(1, 18_000, 22_000, 23_000, 5_000, 40_000, 40_000);
-    /// City centre and apartment blocks: 24.71 x 15 m, grain 1,300 m2 (placeholder values).
+    /// Apartment blocks: 30 x 30 m, widths 30 to 40 m round 35 m, at most 60 m, strips 40 m deep
+    /// (`PARCEL-86`, `docs/parcels.md` 20.34, the user's decision of 2026-12-22): rows along the
+    /// street as houses have, each parcel for the narrowest apartment house, whose need is the
+    /// rectangle; a wider one takes two or three neighbours (section 10.2).
+    pub const APARTMENTS: Profile =
+        Profile::strips(17, 30_000, 30_000, 35_000, 5_000, 60_000, 40_000);
+    /// City centre: 24.71 x 15 m, grain 1,300 m2 (placeholder values).
     pub const CITY: Profile = Profile::box_split(12, 24_710, 15_000, 1_300_000_000);
     /// Industry: 21.1 x 27.5 m (placeholder rectangle), grain 8,000 m2, sized for the largest
     /// factory (`PARCEL-42` round UN2, `docs/parcels.md` 20.33 point 8, the user's decision of

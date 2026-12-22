@@ -3162,7 +3162,8 @@ rounds and are superseded as the state in force by these three tables.
 | Land use | Method | Why |
 | --- | --- | --- |
 | Houses and row houses (residential, low and medium) | Strips | Houses stand in rows of like depth along streets. |
-| Apartment blocks (residential, high), shops and city centre (commercial), industry | Box split | Large plots of mixed size that fill the block; no rows. |
+| Apartment blocks (residential, high) | Strips since `PARCEL-86` (the user, 2026-12-22), the box split before | The apartment houses made are slabs along a street, 30 m deep: rows of 30 to 40 m wide parcels, a wide house on two or three neighbours ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)). |
+| Shops and city centre (commercial), industry | Box split | Large plots of mixed size that fill the block; no rows. |
 
 The method is a field of the profile. Both methods share the building-rectangle rule
 ([section 6](#6-the-building-rectangle)), the exact geometry ([section 11](#11-exact-geometry)),
@@ -3198,7 +3199,7 @@ and a line, paint or saved row holding either is refused
 | --- | --- | --- | --- |
 | Residential, low | Strips | Houses | Real values from the shipped houses (`PARCEL-07`). |
 | Residential, medium | Strips | Houses: the same profile, so the same cut. Row houses take joined plots ([section 10.2](#102-strips)). | Confirmed (the user, 2026-12-06). The two shipped medium-density assets are row houses, wide on purpose. Smaller medium-density buildings are to come later; they will take single parcels of the same cut. |
-| Residential, high | Box split | Apartment blocks | Placeholder: no model exists. |
+| Residential, high | Strips | Apartment blocks | The user, 2026-12-22 (`PARCEL-86`): sized for the first apartment houses, needs of 30, 50 and 70 m by 30 m ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)). |
 | Commercial, low | Box split | Shops | Real values from the shipped shops (`PARCEL-07`). |
 | Commercial, medium and high | Box split | City centre | Placeholder: no model exists. |
 | Industrial (one land use, its assets at low density; `PARCEL-82`) | Box split | Industry | From the shipped factories. |
@@ -3230,7 +3231,8 @@ Values in force:
 | Profile | Building rectangle | Other values | Standing |
 | --- | --- | --- | --- |
 | Houses | 18 x 22 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | The user, 2026-12-08: the smallest generated house plot (17.70 x 21.44 m, `PARCEL-13` round P13a) with a margin, in round numbers ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). Was 14 x 18 m, decided 2026-12-05 as the floor for a house placed with generated surroundings. With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
-| City centre, apartment blocks | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no apartment or office model exists yet. |
+| Apartment blocks | 30 x 30 m | middle width 35 m, spread 5 m, greatest width 60 m, depth 40 m | The user, 2026-12-22 (`PARCEL-86`, [20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)): the rectangle is the smallest apartment house's need; was the city centre's placeholder. |
+| City centre | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no office model exists yet. |
 | Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
 
@@ -3240,7 +3242,8 @@ Each profile has an id that is mixed into the strips' hashed widths
 whole millimetres and square metres: houses id 1, 14,000 x 18,000 (18,000 x 22,000 since round
 P7b, [section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)); city centre and apartment
 blocks id 12, 24,710 x 15,000, grain 1,300; industry id 13, 21,100 x 27,500, grain 2,000; shops
-id 16, 23,350 x 32,500, grain 2,200. The drive width is 5,000 in every profile.
+id 16, 23,350 x 32,500, grain 2,200. Apartment blocks since `PARCEL-86`: id 17, 30,000 x 30,000,
+widths 30,000 to 40,000, greatest 60,000, depth 40,000. The drive width is 5,000 in every profile.
 
 The placeholders come from plot statistics of four Finnish cities. `PARCEL-07` part 1 computes
 values from the assets of each land use
@@ -8929,7 +8932,10 @@ a city with buildings on painted land is refused (below).
    same land, it stands (one parcel is taken when one will do). *Since round NP2* a joined plot's
    land is its *name*: going down the order, the least parcel of the plot that names no earlier
    plot; the first plot's name is its first parcel, and a plot all of whose parcels name earlier
-   plots has no name and is not offered.
+   plots has no name and is not offered. *Since `PARCEL-86`* on residential high every asset
+   walks its need's plots, whether or not a single parcel of the block holds its need, and at each
+   named plot it stands on it is weighed against the land's other assets by the selection tuple of
+   1, so every family gets its turn ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)); the other land uses are as above.
 3. *The order.* `DemandSpawnCandidateSortKey` gained `place`: a parcel's `frontage_t` along its
    attachment's edge, after the side and the "beside a building" rule; every cell lot has 0
    there, so the lots' order is unchanged. A parcel candidate sorts by its attachment's edge and
@@ -10795,11 +10801,11 @@ and its world polygon, and the store's blocks of large land have no entry
 U4 the store makes none ([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 **A cut** is a profile in force; land uses whose profiles in force are equal share it
-(`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
-houses (residential low and medium), city (residential high, commercial medium and high), shops
-(commercial low) and industry (industrial low, medium and high). By the profiles in force
-residential high shares the city cut, so decision 5's recolouring works between it and commercial
-medium and high too.
+(`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Since `PARCEL-86`
+there are five: houses (residential low and medium), apartments (residential high), shops
+(commercial low), city (commercial medium and high) and industry (industrial low). Before it
+residential high shared the city cut and decision 5's recolouring moved no parcel between it and
+commercial medium and high; now that recolouring cuts the land again ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
 
 **The cut of a block**, in this order:
 
@@ -10817,7 +10823,8 @@ medium and high too.
    nearest edge, the piece split there in two of the same run. A block zoned whole is not split,
    and nothing moves.
 2. **The cuts are made one after another**, in the order of each cut's least land-use id:
-   houses, city, shops, industry. For each cut with frontage zoned with one of its land uses:
+   houses, apartments, shops, city, industry (before `PARCEL-86`: houses, city, shops, industry).
+   For each cut with frontage zoned with one of its land uses:
    1. *Its copy of the block.* The outline of step 1. A piece of street edge zoned with a land use
       of this cut stays a street edge; every other piece of street edge becomes a land edge marked
       *unzoned curb*. Curb returns, land edges and dead-end flags are the block's. Each run of this
@@ -10844,7 +10851,9 @@ medium and high too.
       otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
       Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
       side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
-   3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
+   3. *Less the earlier cuts.* The strips take no land out: to a later strips cut (the apartments
+      after the houses, `PARCEL-86`) every built parcel, one in an earlier claim too, and every
+      earlier cut's free parcel is built land of section 9.1. For the box split: from the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
       profile's depth (40 m) of the copy's street edges: the shapes of [3.5](#35-large-land), step
@@ -10985,8 +10994,8 @@ maker, each with a third of the parcels built and then rezoned across cuts.
 
 ### 20.5 Rezoning and the life of a building
 
-- **Within a cut** (residential low to medium; commercial medium to high; residential high to
-  commercial medium): the copy and the cut do not change; each parcel's land use is read again.
+- **Within a cut** (residential low to medium; commercial medium to high; until `PARCEL-86` also
+  residential high to commercial medium): the copy and the cut do not change; each parcel's land use is read again.
 - **Across cuts**: the free parcels on the stretch are cut again by the new cut, in its order;
   built parcels stay. The old cut's run is shorter, so its parcels near the new end change; the
   rest of its run keeps its widths (hashed from its other end).
@@ -19800,6 +19809,81 @@ the scans, the drag and the Block click); the one house's window above is their 
 *Still open:* a take's undo runs one window a house (47 window cells against 20 in round
 PA44b's counter bar), though its time is below the control's.
 
+### 20.34 As built: rows of apartment parcels (`PARCEL-86`)
+
+**Settled by the user, 2026-12-22:** rows along the street for residential high; free parcels 30 to
+40 m wide and 40 m deep; a wide building takes two or three neighbours; every family of buildings
+gets its turn, on residential high only; shops take a corner they share with commercial medium or
+high. The first apartment houses need 30, 50 and 70 m of street by 30 m of depth.
+
+**The profile** (`types.rs` `Profile::APARTMENTS`): `strips(17, 30_000, 30_000, 35_000, 5_000,
+60_000, 40_000)`. Commercial medium and high keep `Profile::CITY` (id 16, a placeholder: no model).
+A street side's middle rest under twice the least width stays one piece (7.2), so at most one free
+parcel a side is wider than 40 m, by its own street under 60 m; on the inside of a bend, where the
+side lines draw together, a parcel takes more curb (measured below).
+
+**A second cut of strips.** Houses and apartments can share a block; the strips take no land out, so
+to the later of the two every built parcel, one that lies in the earlier cut's claim too, and every
+free parcel of the earlier cut is built land of 9.1 (`frontage/cut.rs`; before, a built parcel
+in an earlier claim was left out, which was right for the box split alone). The first strips cut and
+the box splits are byte for byte as they were. The order of the cuts follows the least land use
+(20.3), so shops now come before the city's cut and take a corner the two share. The apartments'
+parcels beside houses are a region's: when one is built others of the region may change
+(section 15, row 15, accepted 2026-12-06): with a third built, 17 of 356 and 5 of 373 on the test
+blocks changed, no house parcel, and none where apartments stand alone.
+
+**Every family gets its turn** (`growth.rs` `take_turns`, `ProfileName::takes_turns`, true for
+apartment blocks only). Before, a joined plot was asked only for an asset that no single parcel of
+the block holds, on its first standing plot only, and only where the naming parcel had no candidate:
+the 30 m family stands on every parcel, so little else would grow. Now each asset walks its need's
+plots, and at every plot it stands on it is compared, at the parcel that names the plot, with that
+land's best so far by the key single parcels use (`selection_key`: priority, then the hash of
+profile, land, release count and family). The least key takes the land. A need has no joined plot where one
+parcel carries it (10.2, rule 4), so the spawn's own reading (`free_land_plot`) finds the plot the
+scan took. No new state, nothing saved, `SAVE_VERSION` unchanged. Two candidates that share a parcel
+are settled at the spawn's minute as before: the later one is refused. The tool's `lots` query
+offers every standing named plot on such land (`cause.rs`).
+
+*Bound:* a block of `F` free parcels, `N` distinct needs, `J` joined plots walked and `A` assets
+costs `O(F x N + J)` placements, `J <= 5 F` a need (a parcel lies in two pairs and three threes),
+`O(J x A)` key comparisons and one cached site solve a win; tested: at most `6 F N` placements. The other land uses walk
+as before (byte-equal below).
+
+**A joined group is taken whole.** Two parcels are 60 to 80 m for a need of 50 m. That the rest goes
+to a free neighbour is the next round's.
+
+**Measured** on six blocks (100 x 80 to 300 x 200 m, all sides residential high) with the
+twelve first apartment houses (four families, three levels), grown full by the game's own
+scan (`grow_scan`, [agent tools](agent_tools.md)):
+
+| | Box split (before) | Rows, turns |
+| --- | --- | --- |
+| Free parcels; widest by its own street; over 45 m | 70; slabs and rests of any width | 73; 59.4 m; 5 (7 %) |
+| Buildings; free parcels left | 47; 25 | 49; 0 |
+| The 30, 50 and 70 m families | 81, 17, 2 % | 49, 33, 18 % |
+| Land over need; frontage no building needs | 2.33; 28 % | 1.70; 22 % |
+| 300 x 90 m block: buildings; left | 7; 6 | 10; 0 |
+
+100 m of one side: 3 free parcels (30.5, 30.5, 39 m), 2 buildings. Land 30, 31 and 32 m deep: 6 free
+parcels, 3 buildings, one of each family (before 3 to 4). A street of 100 m radius: 7 parcels
+outside; inside 3, of 53, 68 and 74 m of curb (rear 35 to 42 m), 2 buildings. All twelve houses
+pass their pose on every plot they are offered.
+
+**Tests.** `turn_tests.rs`: each land offers the least key of all assets that stand at it, against a
+walk of its own (which proves scan and spawn read one plot), the same on one worker and eight; the
+hours place every family, and releases give the free cut back. `sweeps.rs`
+`houses_and_apartments_share_a_block`: 299 test blocks, four patterns, bare and a third built, both
+checkers clean; by hand (`houses_and_apartments_share_the_games_blocks`) also the block maker's
+layouts and the benchmark city's 630 blocks. `open_tests.rs`: the seeded sequence with houses and apartments (seed 11), and every
+free parcel and pair built and released, equal the book from nothing.
+
+**Records that moved**, all by naming residential high: the sweeps' cuts from four to five (the city
+cut is named by commercial medium, was residential high; 9 patterns became 13); the profile tables of
+`land_use.rs`; the shallow strip's text (apartments ask 30 x 30 m); the gate and wall test of
+`parcel_life_cases.rs` stands on commercial medium (was residential high: a 20 m lot reaches no
+junction on a 30 m parcel), 6 parcels as before. Not moved: the four kernel columns, every pinned
+hash, the benchmark city's scan of houses, row houses, shops and industry (every
+count and the candidates' digest, both builds run side by side), and the reference save, which holds no zoning line.
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
@@ -23635,7 +23719,7 @@ shops' or factories' tests):
   the tool's joined plot asked the land use's need (above).
 - `vegetation_api/painted_land/yard_tests.rs`: round P13e2 had moved the authored-yard tests onto
   residential-medium copies of the houses; residential medium now has a recipe, so **their home
-  is residential-high land** (no recipe, the city centre's cut) with high-density copies. The
+  is residential-high land** (no recipe; the city centre's cut, since `PARCEL-86` rows of its own) with high-density copies. The
   city centre's box split holds four of those houses in the grid town's block, so the grid town
   places four there and four on the large land west of the grid; its lots stand further apart
   than `YARD_SHARE_M`, so the neighbours' test no longer finds two authored yards meeting (it

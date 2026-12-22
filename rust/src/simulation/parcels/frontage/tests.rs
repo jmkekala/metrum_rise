@@ -89,9 +89,9 @@ pub(super) fn zoning(sides: usize, pieces: &[(usize, i64, i64, LineValue)]) -> B
     z
 }
 
-/// The index of a cut in [`Cut::all`]'s order: 0 houses, 1 city, 2 shops, 3 industry.
+/// The index of a cut in [`CUT_USES`]: 0 houses, 1 city, 2 shops, 3 industry, 4 apartments.
 pub(super) fn cut_index(cut: Cut) -> usize {
-    Cut::all().position(|c| c == cut).unwrap()
+    CUT_USES.iter().position(|&u| cut.holds(u)).unwrap()
 }
 
 /// What the checks of a cut found and counted, summed over blocks.
@@ -99,11 +99,11 @@ pub(super) fn cut_index(cut: Cut) -> usize {
 pub(super) struct Tally {
     pub(super) blocks: u64,
     pub(super) refused: u64,
-    pub(super) parcels: [u64; 4],
-    pub(super) zoned_mm: [i64; 4],
-    pub(super) front_mm: [i64; 4],
-    pub(super) failed: [u64; 4],
-    pub(super) slivers: [u64; 4],
+    pub(super) parcels: [u64; 5],
+    pub(super) zoned_mm: [i64; 5],
+    pub(super) front_mm: [i64; 5],
+    pub(super) failed: [u64; 5],
+    pub(super) slivers: [u64; 5],
     pub(super) kernel: u64,
     pub(super) slab: u64,
     pub(super) outside: u64,
@@ -130,7 +130,7 @@ impl Tally {
     pub(super) fn add(&mut self, o: &Tally) {
         self.blocks += o.blocks;
         self.refused += o.refused;
-        for k in 0..4 {
+        for k in 0..5 {
             self.parcels[k] += o.parcels[k];
             self.zoned_mm[k] += o.zoned_mm[k];
             self.front_mm[k] += o.front_mm[k];
@@ -149,9 +149,9 @@ impl Tally {
     /// One line: per cut the parcels, the share of zoned frontage with a parcel, the cuts whose
     /// land could not be made and the parts without a parcel; then the faults.
     pub(super) fn line(&self) -> String {
-        let names = ["houses", "city", "shops", "industry"];
+        let names = ["houses", "city", "shops", "industry", "apartments"];
         let mut s = format!("blocks {} refused {}", self.blocks, self.refused);
-        for k in 0..4 {
+        for k in 0..5 {
             if self.zoned_mm[k] == 0 {
                 continue;
             }
@@ -401,10 +401,12 @@ pub(super) fn rounded_block(w: i64, h: i64) -> Block {
     .unwrap()
 }
 
-/// The land use of each cut in [`Cut::all`]'s order that names it.
-pub(super) const CUT_USES: [LandUse; 4] = [
+/// A land use of each cut ([`Cut::all`]), the number the sweeps' patterns name it by. The city's
+/// and the shops' numbers are older than their order: since `PARCEL-86` the shops are cut first.
+pub(super) const CUT_USES: [LandUse; 5] = [
     LandUse::ResidentialLow,
-    LandUse::ResidentialHigh,
+    LandUse::CommercialMedium,
     LandUse::CommercialLow,
     LandUse::IndustrialLow,
+    LandUse::ResidentialHigh,
 ];

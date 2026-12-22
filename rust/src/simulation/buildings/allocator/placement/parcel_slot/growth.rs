@@ -28,6 +28,15 @@
 //! The plot's name is still what the candidate names, so the landing and the preview find the
 //! plot the walk took (`free_land_plot`) and cut the same lot of it (`landing_plot`).
 //!
+//! **Every family gets its turn** (`PARCEL-86`, `docs/parcels.md` section 20.34), on the land
+//! uses whose profile takes turns (`ProfileName::takes_turns`: the apartment blocks). There a
+//! joined plot is weighed beside the single parcels, not only where no single parcel will do:
+//! every asset walks its need's plots, whether or not its need fits a single parcel elsewhere in
+//! the block, and at each name on whose plot it stands it is compared with that land's best so
+//! far by the one selection key ([`selection_key`]); the least key takes the land. A need has no
+//! joined plot where one parcel of it carries the need alone (section 10.2, rule 4), so the land
+//! still names one plot for an asset. The other land uses' walk is as described above.
+//!
 //! **The plot of a land at a later read** ([`free_land_plot`]): the parcel, when the asset's
 //! need fits it by its placement's own fit; else the plot of the parcel's block that the land
 //! names now for the need. Anything else is gone: the spawn is refused as `ParcelUnavailable`,
@@ -295,6 +304,9 @@ struct Scratch {
     asset: String,
     // the lot function's buffers (a lot at a landing)
     lot: LotScratch,
+    // per free parcel of the block, on a land use that takes turns: the best asset for its land
+    // so far, alone or on the joined plot it names
+    turns: Vec<Option<Turn>>,
 }
 
 // The best asset found for a land so far: its place among the profile's candidates, its
@@ -302,13 +314,27 @@ struct Scratch {
 // key, compared again without a copy) and its sort key.
 type Best = (usize, usize, DemandSpawnCandidateSortKey);
 
+// The best asset for a land that takes turns, and the joined plot it stands on: the place of its
+// need among the needs walked and of the plot in that need's walk; `None` on the parcel alone.
+type Turn = (Best, Option<(u32, u32)>);
+
+// One distinct need's plots as the scan walked them: every plot of its order, each placed once,
+// and the places of those with a name that stand, least land first.
+type Asked = (NeedKey, Vec<Walked>, Vec<u32>);
+
+// The block a scan's walk of joined plots reads: its key, the land use, the road block and its
+// normal form.
+type WalkedBlock<'a> = (u64, LandUse, &'a RoadBlock, &'a Block);
+
 impl BuildingAllocator {
     /// The candidates of growth on painted land for one zone slot (section 19.3, "a growth
     /// hour", steps 1 and 2): for every painted block, in parallel, each free parcel zoned with a
     /// land use of the zone (`only`, or every zone) offers its preferred asset among the legal
     /// assets whose need fits it, by today's selection tuple with the parcel's land and the
     /// block's generation; an asset whose need fits no single free parcel of its land use in
-    /// the block is offered the joined plot the picking rule gives it. Each candidate carries the
+    /// the block is offered the joined plot the picking rule gives it (on a land use that takes
+    /// turns every asset is weighed on every joined plot it stands on, module documentation).
+    /// Each candidate carries the
     /// road edge, side and place along it of its attachment, so it sorts with the cell lots'.
     /// Writes nothing: the site solves go to the shared feasibility cache, as the lots' do.
     ///
@@ -318,6 +344,9 @@ impl BuildingAllocator {
     /// each placed once: one lot function and at most two poses, and the walk's sort by land
     /// `O(J log J)`; rounds NP2 and P77-L4), each one fit, the attachment and a cached site solve
     /// per asset tried on it (an asset on a joined plot at most one a plot of its need's order);
+    /// on a land use that takes turns the `J` are those of every need no parcel carries where the
+    /// plot lies, at most `5 F` a need (a parcel lies in at most two pairs and three threes of
+    /// neighbours), and `O(J x A)` key comparisons;
     /// `O(B / p)` over the `B` painted blocks. With nothing painted: `O(1)`.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::simulation::buildings::allocator::placement) fn collect_parcel_spawn_candidates(
@@ -468,6 +497,8 @@ impl BuildingAllocator {
         s.state.resize(free, 0);
         s.fits.clear();
         s.fits.resize(total, false);
+        s.turns.clear();
+        s.turns.resize(free, None);
         let mut uses = [false; 10];
         // Single parcels, in the cut's order.
         for i in 0..free {
@@ -553,6 +584,11 @@ impl BuildingAllocator {
             }
             #[cfg(test)]
             ScanCounts::add(ua.assets.len(), s.poses.len());
+            if use_.profile().takes_turns() {
+                // weighed against the joined plots the land names, below
+                s.turns[i] = best.map(|best| (best, None));
+                continue;
+            }
             if let Some((ci, _, sort_key)) = best {
                 let asset_id = candidates.candidates[ci].qualified_id.clone();
                 out.push_zone_type(ua.zone_type, sort_key, candidate_of(land, asset_id));
@@ -573,32 +609,22 @@ impl BuildingAllocator {
             let Some(candidates) = assets_by_profile.get(&ua.profile) else {
                 continue;
             };
+            if use_.profile().takes_turns() {
+                let block = (key, use_, road_block, &whole);
+                self.take_turns(
+                    block, book, ua, candidates, zone_cell_m, graph, environment, s, out,
+                );
+                continue;
+            }
             // by land: the best asset and its plot's parcels
             let mut joined: Vec<(u64, Best, Vec<u32>)> = Vec::new();
-            // per distinct need: every plot of its order walked, each placed once, and the places
-            // of those with a name that stand, least land first
-            let mut asked: Vec<(NeedKey, Vec<Walked>, Vec<u32>)> = Vec::new();
+            let mut asked: Vec<Asked> = Vec::new();
             for (k, &(ci, need, priority)) in ua.assets.iter().enumerate() {
                 if s.fits[ua.offset + k] {
                     continue;
                 }
-                let need_key = need.key();
-                let at = match asked.iter().position(|a| a.0 == need_key) {
-                    Some(at) => at,
-                    None => {
-                        let order = book.plot_order(key, &joined_request(&need, key), use_);
-                        let to = (key, use_, road_block, &whole);
-                        let walked: Vec<Walked> = (order.into_iter().flatten())
-                            .map(|next| {
-                                let scratches = (&mut s.lot, &mut s.rect);
-                                Walked::of(book, next, to, &need, graph, scratches)
-                            })
-                            .collect();
-                        let least = least_land_first(&walked);
-                        asked.push((need_key, walked, least));
-                        asked.len() - 1
-                    }
-                };
+                let to = (key, use_, road_block, &whole);
+                let at = walk_plots(book, &need, to, graph, (&mut s.lot, &mut s.rect), &mut asked);
                 let (_, walked, least) = &asked[at];
                 // a plot with no name, or refused by its plot or its pose, is not in `least`
                 for &j in least {
@@ -656,6 +682,83 @@ impl BuildingAllocator {
                 && let Some(ua) = cut.land_use[i].and_then(|u| table[u.id() as usize].as_ref())
             {
                 out.availability[ua.zone_index].unusable_lots += 1;
+            }
+        }
+    }
+
+    // The candidates of one block's free parcels of a land use that takes turns (module
+    // documentation, every family gets its turn): the single parcels' bests of `s.turns` weighed
+    // against every asset of `ua` on every joined plot it stands on, at the plot's name, by the
+    // selection key; then one candidate a land with a best, in the cut's order. A plot of one
+    // parcel is not weighed again. A joined plot's members count as resolved, as a joined
+    // candidate's do elsewhere; a member with a candidate of its own keeps it, and the spawn's
+    // minute refuses the later of the two. `O(J x A)` key comparisons and at most one cached
+    // site solve per win; no allocation beyond the walked plots'.
+    #[allow(clippy::too_many_arguments)]
+    fn take_turns(
+        &self,
+        block: WalkedBlock<'_>,
+        book: &ParcelBook,
+        ua: &UseAssets<'_>,
+        candidates: &SpawnProfileAssetCandidates,
+        zone_cell_m: f32,
+        graph: &RegionGraph,
+        environment: BuildingSiteEnvironment<'_>,
+        s: &mut Scratch,
+        out: &mut DemandSpawnCandidateSortBuckets,
+    ) {
+        let (key, use_, ..) = block;
+        let Some(entry) = book.free_block(key) else {
+            return;
+        };
+        let mut asked: Vec<Asked> = Vec::new();
+        for &(ci, need, priority) in &ua.assets {
+            let at = walk_plots(book, &need, block, graph, (&mut s.lot, &mut s.rect), &mut asked);
+            let (_, walked, least) = &asked[at];
+            for &j in least {
+                let (Some(name), Some((plot, pose, _))) =
+                    (walked[j as usize].name, &walked[j as usize].placed)
+                else {
+                    continue;
+                };
+                // a single parcel was tried above; a land not offered takes nothing
+                if plot.parcels.len() < 2 || s.state[name as usize] != 1 {
+                    continue;
+                }
+                let tried = Tried {
+                    candidates,
+                    profile: ua.profile,
+                    land: entry.keys[name as usize],
+                    generation: plot.generation,
+                    zone_cell_m,
+                };
+                let turn = &mut s.turns[name as usize];
+                let mut best = turn.map(|(best, _)| best);
+                let before = best.map(|b| b.0);
+                let placed = (&need, pose);
+                self.try_parcel_asset(
+                    &tried, ci, priority, placed, graph, environment, &mut s.asset, &mut best,
+                );
+                if best.map(|b| b.0) != before {
+                    *turn = best.map(|best| (best, Some((at as u32, j))));
+                }
+            }
+        }
+        for i in 0..s.turns.len() {
+            if entry.cut.land_use[i] != Some(use_) {
+                continue;
+            }
+            let Some(((ci, _, sort_key), on)) = s.turns[i].take() else {
+                continue;
+            };
+            let asset_id = candidates.candidates[ci].qualified_id.clone();
+            out.push_zone_type(ua.zone_type, sort_key, candidate_of(entry.keys[i], asset_id));
+            s.state[i] = 2;
+            let plot = on.and_then(|(at, j)| asked[at as usize].1[j as usize].placed.as_ref());
+            for &m in plot.map_or(&[][..], |(plot, ..)| &plot.parcels) {
+                if let Some(state) = s.state.get_mut(m as usize) {
+                    *state = 2;
+                }
             }
         }
     }
@@ -960,7 +1063,7 @@ impl Walked {
     fn of(
         book: &ParcelBook,
         ordered: OrderedPlot,
-        (key, land_use, road_block, whole): (u64, LandUse, &RoadBlock, &Block),
+        (key, land_use, road_block, whole): WalkedBlock<'_>,
         need: &ParcelNeed<'_>,
         graph: &RegionGraph,
         (lot, scratch): (&mut LotScratch, &mut RectScratch),
@@ -983,6 +1086,30 @@ impl Walked {
             placed,
         }
     }
+}
+
+// The place in `asked` of `need`'s plots in the block `to`, walked now when no asset of the same
+// need asked before: each plot of the need's order placed once (`Walked::of`).
+fn walk_plots(
+    book: &ParcelBook,
+    need: &ParcelNeed<'_>,
+    to: WalkedBlock<'_>,
+    graph: &RegionGraph,
+    (lot, rect): (&mut LotScratch, &mut RectScratch),
+    asked: &mut Vec<Asked>,
+) -> usize {
+    let need_key = need.key();
+    if let Some(at) = asked.iter().position(|a| a.0 == need_key) {
+        return at;
+    }
+    let (key, land_use, ..) = to;
+    let order = book.plot_order(key, &joined_request(need, key), land_use);
+    let walked: Vec<Walked> = (order.into_iter().flatten())
+        .map(|next| Walked::of(book, next, to, need, graph, (&mut *lot, &mut *rect)))
+        .collect();
+    let least = least_land_first(&walked);
+    asked.push((need_key, walked, least));
+    asked.len() - 1
 }
 
 // The places in `walked` (a need's order of plots as the scan walked it) of the plots with a name
@@ -1106,7 +1233,8 @@ pub(crate) struct ScanCounts {
     pub(crate) on_lots: u64,
     /// Joined plots walked (round NP2): plots of a need's order the scan placed, each one plot
     /// to build and its pose (on its lot where one stands), once a scan and need; since round
-    /// P77-L4 every plot of the order of a need that fits no single free parcel.
+    /// P77-L4 every plot of the order of a need that fits no single free parcel; on a land use
+    /// that takes turns (`PARCEL-86`) of every need.
     pub(crate) joined: u64,
     /// Lots asked that the early test refused before any fit (round UN3); the others each ran
     /// the cut rectangle's fit.

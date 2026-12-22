@@ -425,27 +425,26 @@ fn a_painted_town_lives_for_weeks() {
 // ---------------------------------------------------------------------------------------------
 // Freight gates and walls that meet a road on parcels (the inventory's rows, step 6).
 
-// A 2 x 2 house with a freight gate 6 m wide on its front edge at local x `gate_x` and one
+// A 2 x 2 shop with a freight gate 6 m wide on its front edge at local x `gate_x` and one
 // loading bay in from it (the `ZONE-23` fixture's yard), its walls the part's box `walls`. Of
-// high density: a house on residential-low land stands on a generated plot (`PARCEL-13` round
-// P13c) and a house on residential-medium land on a row's (round P13r2), so the authored gate is
-// proven on residential-high land, which has no recipe.
-fn gated_house(name: &str, gate_x: f32) -> String {
+// medium density: commercial-medium land has no recipe, so the authored gate is proven there. It
+// was a house of high density until residential-high land got its own rows (`PARCEL-86`), whose
+// parcels, 30 m wide and more, hold a lot of 20 m clear of every junction.
+fn gated_shop(name: &str, gate_x: f32) -> String {
     format!(
         r#"
-asset_id = "building.residential.{name}"
+asset_id = "building.commercial.{name}"
 display_name = "Gated"
 
 [building]
 placement_mode = "zoned_private"
-zone_type = "residential"
-density = "high"
+zone_type = "commercial"
+density = "medium"
 lot_width_cells = 2
 lot_depth_cells = 2
 frontage_forward = [0, 0, -1]
 level = 1
-household_capacity = 1
-flat_size_m2 = 100.0
+economy_profile = "personal_service_small"
 
 [[mesh_parts]]
 name = "walls"
@@ -489,10 +488,10 @@ vertices = [[-10, -10], [10, -10], [10, 10], [-10, 10]]
 
 /// The inventory's freight gate and wall rows on parcels (`ZONE-19`, `ZONE-23`, step 6): placed
 /// on every free parcel of round G1b's row-house block (round P13c: a house block's houses take
-/// generated plots) through the tool's exact placement, a house
+/// generated plots) through the tool's exact placement, a shop
 /// whose freight gate's kerb cut would reach into a junction is refused for that parcel
 /// (`DrivewayAtJunction`), and one whose walls reach over its street is refused
-/// (`WallsOnRoad`), by the support solve lots and parcels share; the same house with its gate
+/// (`WallsOnRoad`), by the support solve lots and parcels share; the same shop with its gate
 /// at the other end, or its walls inside the lot, builds there.
 #[test]
 fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
@@ -507,17 +506,16 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
         ("walls_over", 5.0, over_road),
     ] {
         let mut manifest: crate::assets::AssetManifest =
-            toml::from_str(&gated_house(name, gate_x)).unwrap();
+            toml::from_str(&gated_shop(name, gate_x)).unwrap();
         manifest.validate().unwrap();
         manifest.mesh_parts[0].imported_bounds = Some(walls);
         core.allocator
             .registry
             .register("fixture", manifest, String::new());
     }
-    // a block north of the grid's middle painted residential high, whose land use keeps
-    // authored sites (round P13r2: residential medium, the row houses' block, has the row-house
-    // recipe)
-    fill(&mut core, LineValue::Land(LandUse::ResidentialHigh), 0.0, 100.0);
+    // a block north of the grid's middle painted commercial medium, whose land use keeps
+    // authored sites (no recipe) and the city centre's cut
+    fill(&mut core, LineValue::Land(LandUse::CommercialMedium), 0.0, 100.0);
     core.adopt_book_and_seal_take();
     let block = crate::simulation::parcels::book::tests::block_at(&core, 0.0, 100.0);
     let keys = core.parcels.free_block(block).unwrap().keys.clone();
@@ -532,7 +530,7 @@ fn freight_gates_and_walls_that_meet_a_road_refuse_an_asset_on_a_parcel() {
     let mut outcomes: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
     for &key in &keys {
         for name in ["gate_west", "gate_east", "walls_over"] {
-            let asset = format!("fixture:building.residential.{name}");
+            let asset = format!("fixture:building.commercial.{name}");
             let outcome = match place_on_free_parcel(&mut core, &asset, key) {
                 Ok(index) => {
                     assert!(core.bulldoze_building(index));
