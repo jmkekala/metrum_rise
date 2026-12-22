@@ -218,6 +218,8 @@ pub struct SimulationNode {
     pub(crate) water_patch_mesh_jobs: Arc<Mutex<WaterPatchMeshAsyncState>>,
     /// Main-thread presentation cache; never serialized or used by simulation decisions.
     pub(crate) building_lods: crate::nodes::sim::render::building_lod::spatial::SpatialBatches,
+    /// What the last pack load read, so a world load does not read it again (`RENDER-96`).
+    pub(crate) loaded_packs: Option<asset_api::LoadedPacks>,
     /// The building LOD batches' `RenderingServer` slots (`RENDER-32-L`), once
     /// `building_lods.gd` gave the scenario; presentation state like `building_lods`.
     pub(crate) building_draw: Option<building_lod_api::BuildingDraw>,
@@ -575,6 +577,7 @@ impl INode3D for SimulationNode {
             road_types: Mutex::new(None),
             water_patch_mesh_jobs,
             building_lods: Default::default(),
+            loaded_packs: None,
             building_draw: None,
             road_hydration: None,
             agent_lane: Default::default(),

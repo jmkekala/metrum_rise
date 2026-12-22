@@ -115,9 +115,8 @@ pub fn enabled_packs_stock_zones(dir_path: GString, enabled_pack_ids: &PackedStr
 }
 
 impl SimCore {
-    /// Replaces the registry with `(pack_id, manifest, asset_dir)` entries and refreshes every
-    /// building site, cell lot and entrance that depends on the catalog, and which zoning
-    /// profiles have stock.
+    /// Replaces the registry with `(pack_id, manifest, asset_dir)` entries and refreshes what
+    /// depends on it ([`Self::refresh_after_asset_registry`]).
     ///
     /// Treat every load as an authoritative registry refresh: asset editor moves, pack disables
     /// and deleted folders must remove stale qualified IDs too.
@@ -131,6 +130,13 @@ impl SimCore {
                 .registry
                 .register(&pack_id, manifest, asset_dir);
         }
+        self.refresh_after_asset_registry();
+    }
+
+    /// Brings the city in line with the registry: the vehicle catalogue, every building site,
+    /// cell lot and entrance that depends on the catalog, and which zoning profiles have stock.
+    /// Runs with a new registry, and for a loaded world with the registry it kept.
+    pub(crate) fn refresh_after_asset_registry(&mut self) {
         self.rebuild_vehicle_catalogue();
         // the houses on generated plots stand by their layouts made again (`PARCEL-13` P13c),
         // read from the book once its job is adopted; a city with no building on a parcel

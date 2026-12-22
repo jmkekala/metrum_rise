@@ -152,6 +152,37 @@ fn collect_assets(dir: &Path, out: &mut Vec<(AssetManifest, String)>, warnings: 
     }
 }
 
+/// Every file under a mods directory with its size and write time, in path order: two equal
+/// stamps mean a pack load would read the same files again. Reads no file. `O(files)`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PackStamp(Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>);
+
+impl PackStamp {
+    pub(crate) fn of(dir: &Path) -> Self {
+        let mut files = Vec::new();
+        Self::collect(dir, &mut files);
+        files.sort();
+        Self(files)
+    }
+
+    fn collect(
+        dir: &Path,
+        files: &mut Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            // Follows links, as the scan does; an unreadable file is stamped too.
+            match std::fs::metadata(&path) {
+                Ok(meta) if meta.is_dir() => Self::collect(&path, files),
+                Ok(meta) => files.push((path, meta.len(), meta.modified().ok())),
+                Err(_) => files.push((path, 0, None)),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +230,25 @@ name = "main"
 file = "lod0.glb"
 distance_min_m = 0.0
 "#;
+
+    #[test]
+    fn pack_stamp_changes_with_any_file_and_only_then() {
+        let dir = std::env::temp_dir().join(format!("metrum-pack-stamp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        write(&dir.join("pack/a/asset.toml"), "one");
+        write(&dir.join("pack/a/model.glb"), "mesh");
+        let first = PackStamp::of(&dir);
+        assert_eq!(first, PackStamp::of(&dir));
+        write(&dir.join("pack/a/model.glb"), "longer mesh");
+        let edited = PackStamp::of(&dir);
+        assert_ne!(first, edited);
+        write(&dir.join("pack/b.png"), "new");
+        let added = PackStamp::of(&dir);
+        assert_ne!(edited, added);
+        fs::remove_file(dir.join("pack/a/asset.toml")).unwrap();
+        assert_ne!(added, PackStamp::of(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn scan_nonexistent_dir_returns_warning() {

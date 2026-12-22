@@ -120,6 +120,34 @@ reuses the dawn fixture and selects the road or yard for measurement through
 `road-refactor.before` or `site-refactor.before`; all other command flags above remain the
 same.
 
+## One pack load per map load (RENDER-96)
+
+Opening a map read every building pack twice: once with the game scene and again after the world was
+in place, with every model imported anew. The second read is needed only when something changed.
+
+`SimulationNode::load_asset_packs` keeps a stamp of what it last read: each file under the mods
+directory with its size and write time, the selected packs and the registry revision. When all three
+match, no file is read. The registry keeps its assets under a new revision, so every cache keyed on
+it still starts over with the new world, and `refresh_after_asset_registry` brings the loaded city's
+sites, lots, entrances and zoning stock in line with it. The renderer keeps its imported meshes as
+long as `asset_files_revision()` is the same: it moves only when files were read or an asset changed.
+An edited, added or removed file, another selection or an asset editor save still causes a full load.
+
+Measured 2026-12-22 on an M2 Pro, release build, nine packs, maps loaded one after the other in one
+run, one run a side:
+
+| Map | Before | After |
+|---|---|---|
+| Town with 298 buildings, first map after the scene | 27.1 s | 3.6 s |
+| Small town save | 24.2 s | 1.6 s |
+| The first town again | 24.9 s | 1.9 s |
+| New small map | 24.6 s | 1.6 s |
+| The small town again | 24.2 s | 2.1 s |
+
+The pictures of 14 views matched and their triangles and building batches were identical. The game
+scene's own first load still reads the packs and models once and is not in the table; it grows with
+the packs.
+
 ## Window light reception — RENDER-10
 
 Terrain and site ground now receive screen-space indirect lighting from visible emissive
