@@ -189,7 +189,7 @@ fn assert_growth_continues_after_reload(source: GrowthScenario) {
 }
 
 // `fresh` makes the scenario the save loads into: its registry must hold the saved assets.
-fn assert_growth_continues_after_reload_into(
+pub(super) fn assert_growth_continues_after_reload_into(
     mut source: GrowthScenario,
     fresh: fn() -> GrowthScenario,
 ) {

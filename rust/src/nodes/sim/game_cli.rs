@@ -23,6 +23,20 @@ mod views;
 
 use std::time::Instant;
 
+/// The core of the scene `spec` (the tool's JSON) after its `ops`, its relative pack folders
+/// read from the crate's folder: for simulation tests on a tool scene.
+#[cfg(test)]
+pub(crate) fn scene_core(spec: &str) -> crate::nodes::sim::core::SimCore {
+    let build = || {
+        let spec = scene::SceneSpec::parse(spec)?;
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (entries, _) = packs::load_packs(&spec.packs, base)?;
+        scene::build(&spec, base, &entries)
+    };
+    let built: Outcome<scene::Built> = build();
+    built.unwrap_or_else(|failure| panic!("{failure:?}")).core
+}
+
 const USAGE: &str = "\
 metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
 

@@ -12,7 +12,8 @@ pub(super) struct Revalidation {
     funds_seen: Vec<u64>,
     owner_seen: Vec<u64>,
     receipt_seen: Vec<u64>,
-    funds: Vec<(usize, Funds)>,
+    // An account's free and census-held funds (`ECON-36`) before its first change.
+    funds: Vec<(usize, Funds, Funds)>,
     owners: Vec<(usize, usize)>,
     receipts: Vec<(usize, Receipt)>,
     pass: Pass,
@@ -28,7 +29,8 @@ struct Pass {
     funds_seen: Vec<u64>,
     owner_seen: Vec<u64>,
     receipt_seen: Vec<u64>,
-    funds: Vec<(usize, Funds)>,
+    // An account's free and census-held funds (`ECON-36`) before its first change.
+    funds: Vec<(usize, Funds, Funds)>,
     owners: Vec<(usize, usize)>,
     receipts: Vec<(usize, Receipt)>,
 }
@@ -84,6 +86,7 @@ impl ConsumerBudgets {
             journal.generation = 1;
         }
         journal.checkpoint = Some((self.committed.len(), self.free_receipt));
+        self.contested.begin_revalidation();
     }
 
     /// Publishes every accepted inner owner change together, discarding touched-row snapshots.
@@ -98,7 +101,7 @@ impl ConsumerBudgets {
 
     /// Visits original account values so routing restores only changed bucket entries.
     pub(super) fn visit_revalidation_funds(&self, mut visit: impl FnMut(usize, Funds)) {
-        for &(slot, funds) in &self.revalidation.funds {
+        for &(slot, funds, _) in &self.revalidation.funds {
             visit(slot, funds);
         }
     }
@@ -110,8 +113,10 @@ impl ConsumerBudgets {
         let Some((len, free)) = journal.checkpoint.take() else {
             return;
         };
-        for (slot, funds) in journal.funds.drain(..) {
+        self.contested.reject_revalidation();
+        for (slot, funds, held) in journal.funds.drain(..) {
             self.funds[slot] = funds;
+            self.held[slot] = held;
         }
         for (owner, first) in journal.owners.drain(..) {
             self.owners[owner] = first;
@@ -123,19 +128,22 @@ impl ConsumerBudgets {
         self.free_receipt = free;
     }
 
-    /// Retains the account's original quantity and spending before its first outer change.
+    /// Retains the account's original quantity and spending, free and census-held (`ECON-36`),
+    /// before its first outer change.
     pub(super) fn journal_funds(&mut self, slot: usize) {
         let journal = &mut self.revalidation;
         let pass = &mut journal.pass;
         if pass.checkpoint.is_some() && pass.funds_seen[slot] != pass.generation {
             pass.funds_seen[slot] = pass.generation;
-            pass.funds.push((slot, self.funds[slot]));
+            pass.funds.push((slot, self.funds[slot], self.held[slot]));
         }
         if !journal.is_active() || journal.funds_seen[slot] == journal.generation {
             return;
         }
         journal.funds_seen[slot] = journal.generation;
-        journal.funds.push((slot, self.funds[slot]));
+        journal
+            .funds
+            .push((slot, self.funds[slot], self.held[slot]));
     }
 
     /// Retains the original owner-chain head before committing any replacement receipts.
@@ -181,6 +189,7 @@ impl ConsumerBudgets {
     /// the live row counts and is retained across passes.
     pub(super) fn begin_pass(&mut self) {
         debug_assert!(self.staged.is_empty() && !self.revalidation.is_active());
+        debug_assert!(self.contested.is_empty(), "contests live inside one pass");
         let pass = &mut self.revalidation.pass;
         assert!(pass.checkpoint.is_none(), "planning passes do not nest");
         pass.generation = pass.generation.wrapping_add(1);
@@ -199,7 +208,7 @@ impl ConsumerBudgets {
 
     /// Visits each pass-touched account with its pre-pass quantity and spending.
     pub(super) fn visit_pass_funds(&self, mut visit: impl FnMut(usize, Funds)) {
-        for &(slot, funds) in &self.revalidation.pass.funds {
+        for &(slot, funds, _) in &self.revalidation.pass.funds {
             visit(slot, funds);
         }
     }
@@ -212,8 +221,10 @@ impl ConsumerBudgets {
         let Some((len, free, owners)) = pass.checkpoint.take() else {
             return;
         };
-        for (slot, funds) in pass.funds.drain(..) {
+        self.contested.clear();
+        for (slot, funds, held) in pass.funds.drain(..) {
             self.funds[slot] = funds;
+            self.held[slot] = held;
         }
         for (owner, first) in pass.owners.drain(..) {
             self.owners[owner] = first;
@@ -264,6 +275,10 @@ mod tests {
                 };
                 3
             ],
+            // The census's products (`ECON-36`), which no accept below writes: a release gives
+            // each receipt back in full whether a census holds it or not.
+            tags: vec![0; 3],
+            held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
             free_receipt: usize::MAX,
             ..Default::default()
@@ -366,6 +381,10 @@ mod tests {
                 };
                 3
             ],
+            // The census's products (`ECON-36`), which no accept below writes: a release gives
+            // each receipt back in full whether a census holds it or not.
+            tags: vec![0; 3],
+            held: vec![Funds::default(); 3],
             staged_slots: vec![usize::MAX; 3],
             free_receipt: usize::MAX,
             ..Default::default()

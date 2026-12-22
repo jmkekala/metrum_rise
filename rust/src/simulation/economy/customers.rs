@@ -9,6 +9,7 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 use rayon::prelude::*;
 
 pub(crate) mod business;
+mod contested;
 mod revalidation;
 mod routing;
 pub(crate) use routing::{ConsumerMarket, DirectConsumerQuoteKey, RefreshInputs, RefreshState};
@@ -30,6 +31,9 @@ struct Funds {
 struct Claim {
     slot: usize,
     previous: Funds,
+    // The account's census-held funds before the quote (`ECON-36`): a contested claim moves
+    // part of them to `funds`, and a rejection restores both.
+    previous_held: Funds,
     acquired: Funds,
 }
 
@@ -66,6 +70,8 @@ pub(crate) struct ConsumerBudgets {
     held: Vec<Funds>,
     // The claim pass count of the census that wrote `tags`.
     claim_passes: u8,
+    // What the open pass's contest rounds moved off the accounts' census receipts.
+    contested: contested::Contested,
     staged: Vec<Claim>,
     staged_slots: Vec<usize>,
     committed: Vec<Receipt>,
@@ -98,6 +104,7 @@ impl ConsumerBudgets {
         self.tags.clear();
         self.held.clear();
         self.claim_passes = 0;
+        self.contested.clear();
         self.staged.clear();
         self.staged_slots.clear();
         self.committed.clear();
@@ -301,6 +308,7 @@ impl ConsumerBudgets {
         self.tags.resize(self.funds.len(), 0);
         self.held.resize(self.funds.len(), Funds::default());
         self.claim_passes = 0;
+        self.contested.clear();
         self.staged.clear();
         self.staged.reserve(self.funds.len());
         self.staged_slots.resize(self.funds.len(), usize::MAX);
@@ -383,6 +391,7 @@ impl ConsumerBudgets {
         self.tags.clone_from(&source.tags);
         self.held.clone_from(&source.held);
         self.claim_passes = source.claim_passes;
+        self.contested.clone_from(&source.contested);
         self.staged.clear();
         self.staged.reserve(self.funds.len());
         self.staged_slots.clone_from(&source.staged_slots);
@@ -407,6 +416,7 @@ impl ConsumerBudgets {
             self.staged.push(Claim {
                 slot,
                 previous: self.funds[slot],
+                previous_held: self.held[slot],
                 acquired: Funds::default(),
             });
         }
@@ -420,8 +430,32 @@ impl ConsumerBudgets {
         while index != usize::MAX {
             let receipt = self.committed[index];
             self.stage(receipt.slot);
-            self.funds[receipt.slot].units += receipt.acquired.units;
-            self.funds[receipt.slot].gross_spending += receipt.acquired.gross_spending;
+            // A receipt gives back its whole quantity less what contests moved off the account
+            // this pass (`ECON-36`), so contested budget is not brought back twice; each moved
+            // unit is withheld from one release. What it gives back leaves `held`, so a contest
+            // cannot move it again. Without a contest the release is exact for every receipt.
+            let mut back = receipt.acquired;
+            let moved = self.contested.get(receipt.slot);
+            if moved.units > 0.0 || moved.gross_spending > 0.0 {
+                let kept = Funds {
+                    units: moved.units.min(back.units),
+                    gross_spending: moved.gross_spending.min(back.gross_spending),
+                };
+                back.units -= kept.units;
+                back.gross_spending -= kept.gross_spending;
+                self.contested.set(
+                    receipt.slot,
+                    Funds {
+                        units: moved.units - kept.units,
+                        gross_spending: moved.gross_spending - kept.gross_spending,
+                    },
+                );
+            }
+            let held = &mut self.held[receipt.slot];
+            held.units = (held.units - back.units).max(0.0);
+            held.gross_spending = (held.gross_spending - back.gross_spending).max(0.0);
+            self.funds[receipt.slot].units += back.units;
+            self.funds[receipt.slot].gross_spending += back.gross_spending;
             index = receipt.next;
         }
     }
@@ -660,6 +694,57 @@ impl ConsumerBudgets {
         units
     }
 
+    // The units of `household`'s account for `resource` a store proven in contest round
+    // `round` may take from its census claimer (`ECON-36`): the held funds' units at
+    // `gross_unit_price`, when the census first claimed the account in a later round. O(1).
+    fn contestable(&self, household: usize, resource: u16, round: u8, gross_unit_price: f32) -> f64 {
+        self.slot(household, resource).map_or(0.0, |slot| {
+            let held = self.held[slot];
+            if held.units <= 0.0 || self.tags[slot] <= round {
+                return 0.0;
+            }
+            held.units
+                .min(held.gross_spending / f64::from(gross_unit_price))
+        })
+    }
+
+    // A contested claim (`ECON-36`): at most `requested` of the units [`Self::contestable`]
+    // gives move from the account's held funds to its free funds and are claimed there, so a
+    // rejection, the revalidation and the pass restore both bit for bit (the journals keep the
+    // held funds beside the free ones). O(1).
+    fn claim_contested(
+        &mut self,
+        household: usize,
+        resource: u16,
+        round: u8,
+        requested: f64,
+        gross_unit_price: f32,
+    ) -> f64 {
+        let take = requested
+            .max(0.0)
+            .min(self.contestable(household, resource, round, gross_unit_price));
+        if take <= 0.0 {
+            return 0.0;
+        }
+        let slot = self.slot(household, resource).unwrap();
+        self.stage(slot);
+        let held = &mut self.held[slot];
+        let spending = (take * f64::from(gross_unit_price)).min(held.gross_spending);
+        held.units = (held.units - take).max(0.0);
+        held.gross_spending = (held.gross_spending - spending).max(0.0);
+        let moved = self.contested.get(slot);
+        self.contested.set(
+            slot,
+            Funds {
+                units: moved.units + take,
+                gross_spending: moved.gross_spending + spending,
+            },
+        );
+        self.funds[slot].units += take;
+        self.funds[slot].gross_spending += spending;
+        self.claim(household, resource, take, gross_unit_price)
+    }
+
     /// Commits a completely funded operation's customers in O(touched accounts).
     pub(crate) fn accept(&mut self) {
         if let Some(owner) = self.releasing_owner.take() {
@@ -669,6 +754,7 @@ impl ConsumerBudgets {
             self.staged_slots[claim.slot] = usize::MAX;
         }
         self.staged.clear();
+        self.contested.accept_quote();
         self.releasing_owner = None;
     }
 
@@ -677,8 +763,10 @@ impl ConsumerBudgets {
     pub(crate) fn reject(&mut self) {
         while let Some(claim) = self.staged.pop() {
             self.funds[claim.slot] = claim.previous;
+            self.held[claim.slot] = claim.previous_held;
             self.staged_slots[claim.slot] = usize::MAX;
         }
+        self.contested.reject_quote();
         self.releasing_owner = None;
     }
 

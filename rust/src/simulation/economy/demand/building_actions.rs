@@ -264,12 +264,14 @@ fn business_spawn_rejection(
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
-    store_sizes: &StoreSizes,
+    store_sizes: Option<&StoreSizes>,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     // The market leaves this store's customers to a store of another size (`ECON-32`): no
-    // probe, as for a store without customers.
-    if let Some(profile) = candidate_economy_profile(allocator, catalog, asset)
+    // probe, as for a store without customers. A contest proof (`store_sizes` `None`,
+    // `ECON-36`) has made its own size choice on the lot's quote.
+    if let Some(store_sizes) = store_sizes
+        && let Some(profile) = candidate_economy_profile(allocator, catalog, asset)
         && store_sizes.defers(profile.runtime_id, absorption)
     {
         supply.reject();
@@ -655,7 +657,9 @@ impl DemandSystem {
                     std::mem::take(&mut self.building_actions.use_plan_mut(use_kind).spawns);
                 let planned = spawns.len();
                 spawns.retain(|action| {
-                    // Cheat mode planned them without proofs.
+                    // Cheat mode planned them without proofs. A store a contest round selected
+                    // is proven again the same way: today's proof, then rounds 0, 1, ... until
+                    // one funds it (`ECON-36`).
                     (cheat
                         || business_spawn_rejection(
                             allocator,
@@ -668,10 +672,25 @@ impl DemandSystem {
                             completion_hour,
                             prices,
                             economy_tuning.owa_export_price_multiplier,
-                            &store_sizes,
+                            Some(&store_sizes),
                             supply,
                         )
-                        .is_none())
+                        .is_none()
+                        || (zone_type == ZoneType::Commercial
+                            && contest_reproof(
+                                ContestProof {
+                                    allocator,
+                                    catalog,
+                                    completion_hour,
+                                    prices,
+                                    exports: economy_tuning.owa_export_price_multiplier,
+                                },
+                                action,
+                                supply,
+                                &absorption_context,
+                                &self.workforce_reservations,
+                                &store_sizes,
+                            )))
                         && commit_business_spawn(
                             allocator,
                             catalog,
@@ -784,6 +803,9 @@ impl DemandSystem {
                 // Non-residential openings need customers and a possible source of labor.
                 // Cheat mode bypasses these ordinary viability gates explicitly.
                 let mut selected = Vec::new();
+                // Store lots today's proof refuses for customers or operating income, in
+                // candidate order, for the contest rounds (`ECON-36`).
+                let mut contest_lots = Vec::new();
                 // Fresh zoned assets are level one; preparation excludes higher levels.
                 let completion_hour = construction_duration_hours(zone_type, 1, economy_tuning);
                 let prices =
@@ -804,7 +826,7 @@ impl DemandSystem {
                                 completion_hour,
                                 prices,
                                 economy_tuning.owa_export_price_multiplier,
-                                &store_sizes,
+                                Some(&store_sizes),
                                 supply,
                             )
                         };
@@ -822,6 +844,11 @@ impl DemandSystem {
                             );
                             let Some(alternative) = alternative else {
                                 supply.reject();
+                                if zone_type == ZoneType::Commercial
+                                    && !matches!(reason, SpawnRejection::Workforce)
+                                {
+                                    contest_lots.push(parcel);
+                                }
                                 match reason {
                                     SpawnRejection::Customers => spawn_rejected_absorption += 1,
                                     SpawnRejection::OperatingIncome => {
@@ -855,6 +882,33 @@ impl DemandSystem {
                         continue;
                     }
                     selected.push(candidate.action);
+                }
+                if !self.cheat_max_demands_enabled && !contest_lots.is_empty() {
+                    let contest = ContestSlot {
+                        proof: ContestProof {
+                            allocator,
+                            catalog,
+                            completion_hour,
+                            prices,
+                            exports: economy_tuning.owa_export_price_multiplier,
+                        },
+                        zone_cell_m,
+                        profiles,
+                        graph,
+                        environment,
+                        spawn_assets: &spawn_assets,
+                        priorities: &contest_spawn_priorities(snapshot, catalog),
+                    };
+                    let opened = contest.select(
+                        &contest_lots,
+                        supply,
+                        &mut absorption_context,
+                        &mut self.workforce_reservations,
+                        &mut store_sizes,
+                    );
+                    #[cfg(test)]
+                    self.contest_openings.extend(opened.iter().cloned());
+                    selected.extend(opened.into_iter().map(|(action, _)| action));
                 }
                 selected
             };
@@ -1459,6 +1513,218 @@ impl DemandSystem {
                 .then(left.building_idx.cmp(&right.building_idx))
         });
         candidates
+    }
+}
+
+// The goods the contest rounds try on a lot (`ECON-36`, D4): every consumer good by the
+// currency of the snapshot's whole consumer demand for it, largest first; no new aggregate.
+fn contest_spawn_priorities(
+    snapshot: &DailyDemandSnapshot,
+    catalog: &RuntimeEconomyCatalog,
+) -> Vec<(ResourceRuntimeId, f32)> {
+    let mut priorities = snapshot
+        .committed_unmet_commercial_consumer_demand_by_resource
+        .clone();
+    for (resource, priority) in &mut priorities {
+        *priority = snapshot.output_absorption.consumer_demand(*resource)
+            * catalog.unit_price_for_resource(*resource).unwrap_or(0.0);
+    }
+    priorities.retain(|(_, demand)| *demand > EPSILON);
+    priorities.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    priorities
+}
+
+// What every contest proof of a commercial slot shares (`ECON-36`).
+#[derive(Clone, Copy)]
+struct ContestProof<'a> {
+    allocator: &'a BuildingAllocator,
+    catalog: &'a RuntimeEconomyCatalog,
+    completion_hour: u16,
+    prices: OperationPrices,
+    exports: f32,
+}
+
+impl ContestProof<'_> {
+    // One store asset's contest proof on `parcel` in `round`: the largest size of its good
+    // only, the class masks at its door, then today's proof with its quote in the round. A
+    // passing proof leaves its claims staged.
+    #[allow(clippy::too_many_arguments)]
+    fn prove(
+        self,
+        parcel: LandId,
+        asset: &str,
+        round: u8,
+        supply: &mut impl ProjectSupply,
+        absorption: &OutputAbsorptionContext,
+        workforce: &WorkforceReservations,
+        store_sizes: &StoreSizes,
+    ) -> Option<SpawnRejection> {
+        let profile = candidate_economy_profile(self.allocator, self.catalog, asset)?;
+        if !super::supply::is_contest_store(ZoneType::Commercial, profile, self.catalog)
+            || store_sizes.rank(profile.runtime_id) > 0
+            || !supply.contest_open(parcel, asset, round)
+        {
+            return Some(SpawnRejection::Customers);
+        }
+        supply.set_contest(Some(super::supply::ContestRound {
+            round,
+            fill_units: store_sizes.contest_fill_units(profile.runtime_id),
+        }));
+        let rejection = business_spawn_rejection(
+            self.allocator,
+            self.catalog,
+            absorption,
+            workforce,
+            ZoneType::Commercial,
+            parcel,
+            asset,
+            self.completion_hour,
+            self.prices,
+            self.exports,
+            None,
+            supply,
+        );
+        supply.set_contest(None);
+        rejection
+    }
+}
+
+// A planned store spawn today's proof refuses, proven again in the contest rounds (`ECON-36`):
+// rounds 0, 1, ... until one funds it, or none once its workers are short. A passing proof
+// leaves its claims staged. O(passes) proofs at most.
+fn contest_reproof(
+    proof: ContestProof<'_>,
+    action: &DemandSpawnAction,
+    supply: &mut impl ProjectSupply,
+    absorption: &OutputAbsorptionContext,
+    workforce: &WorkforceReservations,
+    store_sizes: &StoreSizes,
+) -> bool {
+    for round in 0..supply.contest_passes() {
+        let rejection = proof.prove(
+            action.parcel_id,
+            &action.asset_id,
+            round,
+            supply,
+            absorption,
+            workforce,
+            store_sizes,
+        );
+        match rejection {
+            None => return true,
+            Some(SpawnRejection::Workforce) => return false,
+            Some(_) => {}
+        }
+    }
+    false
+}
+
+// The commercial slot's contest rounds (`ECON-36`): what every lot's rounds share.
+struct ContestSlot<'a> {
+    proof: ContestProof<'a>,
+    zone_cell_m: f32,
+    profiles: &'a ZoningProfileRegistry,
+    graph: &'a RegionGraph,
+    environment: BuildingSiteEnvironment<'a>,
+    spawn_assets: &'a BTreeMap<u16, SpawnProfileAssetCandidates>,
+    priorities: &'a [(ResourceRuntimeId, f32)],
+}
+
+impl ContestSlot<'_> {
+    // The contest rounds over the store lots `lots` today's proof refused for customers or
+    // operating income, in candidate order: rounds outside, lots inside, so the lot that funds
+    // from the smallest ring opens. A lot is skipped in a round when no door of its store
+    // assets reaches a household claimed later than the round (the class masks); else its
+    // store assets, the largest size of each good only, in the selection order of the goods'
+    // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`)
+    // and today's proof, the crew retry included. A lot that opens, or is refused for
+    // workforce, leaves the rounds. Returns the opened spawns with their rounds, by (round,
+    // lot). O(passes × lots × store assets) mask checks plus the proofs of the lots that pass
+    // them.
+    fn select(
+        &self,
+        lots: &[LandId],
+        supply: &mut impl ProjectSupply,
+        absorption: &mut OutputAbsorptionContext,
+        workforce: &mut WorkforceReservations,
+        store_sizes: &mut StoreSizes,
+    ) -> Vec<(DemandSpawnAction, u8)> {
+        let mut opened = Vec::new();
+        let mut open = vec![true; lots.len()];
+        for round in 0..supply.contest_passes() {
+            for (lot, &parcel) in lots.iter().enumerate() {
+                if !open[lot] {
+                    continue;
+                }
+                let mut short_of_workers = false;
+                let prove = |asset: &str, supply: &mut _| {
+                    self.proof
+                        .prove(parcel, asset, round, supply, absorption, workforce, store_sizes)
+                };
+                let alternative = self.proof.allocator.select_demand_spawn_alternative(
+                    // No asset is excluded: every store asset of the lot may open.
+                    &DemandSpawnAction {
+                        parcel_id: parcel,
+                        asset_id: String::new(),
+                    },
+                    self.spawn_assets,
+                    self.zone_cell_m,
+                    self.profiles,
+                    self.graph,
+                    self.proof.catalog,
+                    self.priorities,
+                    self.environment,
+                    |asset| match prove(asset, &mut *supply) {
+                        Some(SpawnRejection::Workforce) => {
+                            short_of_workers = true;
+                            false
+                        }
+                        rejection => rejection.is_none(),
+                    },
+                );
+                let Some(action) = alternative else {
+                    supply.reject();
+                    open[lot] = !short_of_workers;
+                    continue;
+                };
+                // Selection can inspect another asset after finding its winner: the winner is
+                // proven again so that only its claims stay staged.
+                match prove(&action.asset_id, &mut *supply) {
+                    None => {}
+                    Some(rejection) => {
+                        open[lot] = !matches!(rejection, SpawnRejection::Workforce);
+                        continue;
+                    }
+                }
+                open[lot] = false;
+                if commit_business_spawn(
+                    self.proof.allocator,
+                    self.proof.catalog,
+                    &action.asset_id,
+                    self.proof.completion_hour,
+                    false,
+                    supply,
+                    absorption,
+                    workforce,
+                    store_sizes,
+                ) {
+                    crate::debug_log!(
+                        "economy",
+                        "contest_open parcel={:?} asset={} round={}",
+                        parcel,
+                        action.asset_id,
+                        round
+                    );
+                    opened.push((action, round));
+                }
+            }
+        }
+        opened
     }
 }
 

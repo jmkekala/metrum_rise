@@ -140,6 +140,8 @@ pub(crate) struct ConsumerMarket {
     claim_work: [u64; 2],
     // Claim calls so far, for the tools (`ECON-22`); monotonic, never read by any result.
     claim_calls: u64,
+    // Contested households visited and contest proofs quoted (`ECON-36`), monotonic.
+    contest_work: [u64; 2],
     // A refresh begun and not finished (`SIM-02-K`): its rows are partly rewritten, so the
     // next refresh begun withdraws the book first.
     refreshing: bool,
@@ -1337,8 +1339,115 @@ impl ConsumerMarket {
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> f64 {
-        self.last_claim_direct = true;
         self.claim_calls += 1;
+        self.claim_in_rings(
+            entrance,
+            resource,
+            requested,
+            gross_price,
+            rings,
+            None,
+            allocator,
+            network,
+            graph,
+        )
+    }
+
+    /// The contested claim of contest round `round` (`ECON-36`): as
+    /// [`Self::claim_reachable_in_rings`] (the same reach test and visit stamp, both modes, the
+    /// same ring order), over the households the class visit finds with a class above `round`
+    /// in `rings`, each giving at most the units its census-held funds afford when the census
+    /// first claimed it in a later round than `round`. Those units move from the held funds to
+    /// the free ones and are claimed there, so `reject`, the revalidation and the end of the
+    /// pass restore the book bit for bit. The class masks stay as published: a stale bit costs
+    /// one visit. O(visited contested households plus their route queries), no allocation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn claim_contested(
+        &mut self,
+        entrance: &BuildingEntrance,
+        resource: u16,
+        requested: f64,
+        gross_price: f32,
+        round: u8,
+        rings: (u32, Option<u32>),
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> f64 {
+        self.claim_in_rings(
+            entrance,
+            resource,
+            requested,
+            gross_price,
+            rings,
+            Some(round),
+            allocator,
+            network,
+            graph,
+        )
+    }
+
+    /// Whether any household of either mode's components at `entrance` holds a census claim
+    /// of `resource` first made in a later round than `round` (`ECON-36`), by the class
+    /// masks. O(log components).
+    pub(crate) fn holds_class_above(
+        &self,
+        entrance: &BuildingEntrance,
+        resource: u16,
+        round: u8,
+        graph: &RegionGraph,
+    ) -> bool {
+        let Some(&category) = self.budgets.category_by_resource.get(resource as usize) else {
+            return false;
+        };
+        let Some(components) = self.components.as_ref() else {
+            return false;
+        };
+        category < self.indices.len()
+            && [TransitFlags::FOOT, TransitFlags::CAR]
+                .into_iter()
+                .enumerate()
+                .any(|(mode, flag)| {
+                    self.indices[category][mode].has_class_members(
+                        components[mode].entrance_components(entrance, graph, flag),
+                        classes_above(round),
+                    )
+                })
+    }
+
+    /// The contest work so far (`ECON-36`): contested households visited and contest proofs
+    /// quoted. Monotonic, like [`Self::claim_work`]. O(1).
+    pub(crate) fn contest_work(&self) -> [u64; 2] {
+        self.contest_work
+    }
+
+    /// Counts one contest proof's household quote (`ECON-36`). O(1).
+    pub(crate) fn count_contest_proof(&mut self) {
+        self.contest_work[1] += 1;
+    }
+
+    /// The claim pass count of the census that wrote the book's tags (`ECON-36`): the
+    /// contest rounds of a store proof. O(1).
+    pub(crate) fn claim_passes(&self) -> u8 {
+        self.budgets.claim_passes
+    }
+
+    // The free claim (`contest` `None`) or the contested claim of a contest round over
+    // `rings`; see [`Self::claim_reachable_in_rings`] and [`Self::claim_contested`].
+    #[allow(clippy::too_many_arguments)]
+    fn claim_in_rings(
+        &mut self,
+        entrance: &BuildingEntrance,
+        resource: u16,
+        requested: f64,
+        gross_price: f32,
+        rings: (u32, Option<u32>),
+        contest: Option<u8>,
+        allocator: &BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> f64 {
+        self.last_claim_direct = true;
         let Some(&category) = self.budgets.category_by_resource.get(resource as usize) else {
             return 0.0;
         };
@@ -1352,9 +1461,10 @@ impl ConsumerMarket {
         let Some(components) = self.components.as_ref() else {
             return 0.0;
         };
-        if !self.indices[category]
-            .iter()
-            .any(ReachableBucketIndex::has_available)
+        if contest.is_none()
+            && !self.indices[category]
+                .iter()
+                .any(ReachableBucketIndex::has_available)
         {
             return 0.0;
         }
@@ -1394,103 +1504,110 @@ impl ConsumerMarket {
             {
                 reached_components[mode] = reached;
             }
-            self.indices[category][mode].scan_nearest_in_rings(
-                reached,
-                entrance.door_pos.x,
-                entrance.door_pos.y,
-                rings,
-                |event| {
-                    if claimed >= requested {
-                        return false;
+            let visitor = |event| {
+                if claimed >= requested {
+                    return false;
+                }
+                let ReachableBucketScanEvent::Item {
+                    item_idx: household,
+                } = event
+                else {
+                    return true;
+                };
+                if self.visited[household] == self.visit {
+                    return true;
+                }
+                self.visited[household] = self.visit;
+                match contest {
+                    None => self.claim_work[0] += 1,
+                    Some(_) => self.contest_work[0] += 1,
+                }
+                #[cfg(test)]
+                if trace {
+                    candidates += 1;
+                }
+                let open = match contest {
+                    None => self.budgets.available(household, resource, gross_price),
+                    Some(round) => {
+                        self.budgets
+                            .contestable(household, resource, round, gross_price)
                     }
-                    let ReachableBucketScanEvent::Item {
-                        item_idx: household,
-                    } = event
-                    else {
-                        return true;
-                    };
-                    if self.visited[household] == self.visit {
-                        return true;
+                };
+                if open <= 0.0 {
+                    return true;
+                }
+                let access = self.access[household];
+                let outward = shares_walk_group(
+                    access.walk_origins,
+                    access.walk_nodes,
+                    destination_groups,
+                    nodes,
+                );
+                let homeward = shares_walk_group(
+                    origin_groups,
+                    nodes,
+                    access.walk_destinations,
+                    access.walk_nodes,
+                );
+                let take = |budgets: &mut super::ConsumerBudgets, units| match contest {
+                    None => budgets.claim(household, resource, units, gross_price),
+                    Some(round) => {
+                        budgets.claim_contested(household, resource, round, units, gross_price)
                     }
-                    self.visited[household] = self.visit;
-                    self.claim_work[0] += 1;
+                };
+                if outward && homeward {
+                    let added = take(&mut self.budgets, requested - claimed);
+                    claimed += added;
                     #[cfg(test)]
-                    if trace {
-                        candidates += 1;
+                    if trace && added > 0.0 {
+                        direct_claims += 1;
                     }
-                    if self.budgets.available(household, resource, gross_price) <= 0.0 {
+                    return claimed < requested;
+                }
+                self.last_claim_direct = false;
+                self.claim_work[1] += 1;
+                #[cfg(test)]
+                if trace {
+                    fallback_needed += 1;
+                }
+                let [origin, destination] = fallback_ends.get_or_insert_with(|| {
+                    [
+                        BuildingTripEnds::at_entrance(entrance, true, network, graph),
+                        BuildingTripEnds::at_entrance(entrance, false, network, graph),
+                    ]
+                });
+                let home_origin = BuildingTripEnds::origin(access.home, allocator, network, graph);
+                let home_destination =
+                    BuildingTripEnds::destination(access.home, allocator, network, graph);
+                let mut reachable = |from: &BuildingTripEnds, to: &BuildingTripEnds| {
+                    if from.has_proven_walk_to(to, &self.walking) {
                         return true;
                     }
-                    let access = self.access[household];
-                    let outward = shares_walk_group(
-                        access.walk_origins,
-                        access.walk_nodes,
-                        destination_groups,
-                        nodes,
-                    );
-                    let homeward = shares_walk_group(
-                        origin_groups,
-                        nodes,
-                        access.walk_destinations,
-                        access.walk_nodes,
-                    );
-                    if outward && homeward {
-                        let added = self.budgets.claim(
-                            household,
-                            resource,
-                            requested - claimed,
-                            gross_price,
-                        );
-                        claimed += added;
-                        #[cfg(test)]
-                        if trace && added > 0.0 {
-                            direct_claims += 1;
-                        }
-                        return claimed < requested;
-                    }
-                    self.last_claim_direct = false;
-                    self.claim_work[1] += 1;
-                    #[cfg(test)]
-                    if trace {
-                        fallback_needed += 1;
-                    }
-                    let [origin, destination] = fallback_ends.get_or_insert_with(|| {
-                        [
-                            BuildingTripEnds::at_entrance(entrance, true, network, graph),
-                            BuildingTripEnds::at_entrance(entrance, false, network, graph),
-                        ]
-                    });
-                    let home_origin =
-                        BuildingTripEnds::origin(access.home, allocator, network, graph);
-                    let home_destination =
-                        BuildingTripEnds::destination(access.home, allocator, network, graph);
-                    let mut reachable = |from: &BuildingTripEnds, to: &BuildingTripEnds| {
-                        if from.has_proven_walk_to(to, &self.walking) {
-                            return true;
-                        }
-                        self.frontage_sensitive = true;
-                        from.can_reach(
-                            to,
-                            access.has_car,
-                            network,
-                            graph,
-                            &mut self.walking,
-                            &mut self.query,
-                        )
-                    };
-                    if (outward || reachable(&home_origin, destination))
-                        && (homeward || reachable(origin, &home_destination))
-                    {
-                        claimed += self.budgets.claim(
-                            household,
-                            resource,
-                            requested - claimed,
-                            gross_price,
-                        );
-                    }
-                    claimed < requested
-                },
-            );
+                    self.frontage_sensitive = true;
+                    from.can_reach(
+                        to,
+                        access.has_car,
+                        network,
+                        graph,
+                        &mut self.walking,
+                        &mut self.query,
+                    )
+                };
+                if (outward || reachable(&home_origin, destination))
+                    && (homeward || reachable(origin, &home_destination))
+                {
+                    claimed += take(&mut self.budgets, requested - claimed);
+                }
+                claimed < requested
+            };
+            let index = &self.indices[category][mode];
+            let (x, y) = (entrance.door_pos.x, entrance.door_pos.y);
+            match contest {
+                None => index.scan_nearest_in_rings(reached, x, y, rings, visitor),
+                Some(round) => {
+                    index.scan_class_in_rings(reached, x, y, rings, classes_above(round), visitor)
+                }
+            }
         }
         #[cfg(test)]
         if trace {
@@ -1632,6 +1749,12 @@ struct PassWalking {
     revision: Option<(u32, u64, u64)>,
     frontage_sensitive: bool,
     open: bool,
+}
+
+// The class mask of the census claim rounds after `round` (`ECON-36`): bits `round + 1` to
+// 63, the last of which also holds the whole claims of the staffing sweeps.
+fn classes_above(round: u8) -> u64 {
+    u64::MAX.checked_shl(u32::from(round) + 1).unwrap_or(0)
 }
 
 fn sync_account(

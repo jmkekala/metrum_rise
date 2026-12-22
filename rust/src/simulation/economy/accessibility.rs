@@ -570,6 +570,16 @@ impl ReachableBucketIndex {
         })
     }
 
+    /// Whether either entrance component has a member whose class mask meets `mask`
+    /// (`ECON-36`), available or not, in O(log components). Requires class masks.
+    pub(crate) fn has_class_members(&self, components: BuildingModeComponents, mask: u64) -> bool {
+        components.as_slice().iter().any(|component| {
+            self.by_component
+                .get(component)
+                .is_some_and(|&component| self.components[component].query_mask & mask != 0)
+        })
+    }
+
     /// Whether any indexed entry remains eligible, in O(1).
     pub(crate) fn has_available(&self) -> bool {
         self.available > 0
@@ -748,8 +758,6 @@ impl ReachableBucketIndex {
     /// classes counts in each, which can only stop the scan later). Requires
     /// [`Self::reset_query_masks`]; an index without class masks visits nothing. O(visited
     /// chunks + visited members × log bucket size), no allocation.
-    // `ECON-36` round B's contested claims are its first reader outside the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn scan_class_in_rings(
         &self,
         components: BuildingModeComponents,

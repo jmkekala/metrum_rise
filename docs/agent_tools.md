@@ -86,6 +86,8 @@ a `stage` row:
 | `"free_lots"`, `"bulldoze:I"` | every building bulldozed, the cell lots prepared again (a cells' city, until round Z1) and the parcel book adopted, so the built parcels are free land again; one building |
 | `"grow_full"` | `PARCEL-42` round UN1: the zoned free parcels built to full under today's rules with no demand asked (`street_scene::grow_full`): pass after pass each free parcel takes one of the assets whose placement stands on it now (which one by the parcel's key hashed), through growth's execution of a queued spawn (a joined plot or a lot at a landing included), built at once, until a pass places nothing; the row holds `placed`, `passes` and `buildings`. After `"free_lots"` it gives the land's capacity for `query ... land` |
 | `"fill_parking"` | a car in every free bay, the game's debug fill (no household's cars: a save drops them; the stills' `fill_parking` toggle fills them at load) |
+| `{"op":"border","at":[X,Z]}` | `ECON-36` round B: the game's border connection of the road end at the point (`check_border_candidate_internal`, then `set_border_connection_internal`: within 3 m of the world's edge); the row's `node` is the border node, -1 when no road end is there |
+| `"move_in"` | `ECON-36` round B: a family of two adults into every free household place of every home (`street_scene::move_in`, admitted as an immigrant family is, its members housed at the door at once); a street scene has no border, so the game's admission brings nobody. The row gives `families` and `households` |
 | `{"op":"run","hours":H}` (or `days`, `minutes`, `"until":"D:HH:MM"`; `speed`) | whole simulation frames at the core's speed (the fastest when paused); each day entered gives a day record (`query ... day`) |
 | `{"op":"walk","seconds":S}` | agent movement alone in the walker tests' 0.1 s ticks, the clock standing, until every door leg and yard walk under way has ended (default 600 s); a row per leg: `walked_m` along its way, `way_m`, `quoted_m`, ticks |
 | `{"op":"door_walkers","lot":L,"at":[0.12,0.5],"leaving":"alternate"}` | `PARK-40` W2: walkers on a building's door leg (`lot`, or `building` by index), leaving the door or arriving at the kerb (`true`, `false` or in turn), standing at fractions of the leg |
@@ -115,6 +117,8 @@ same city and day.
 ```json
 // scene spec: a street scene, or {"v":1,"save":"$DUMP","packs":[...],"ops":["free_lots","bulldoze:3"]},
 // or {"v":1,"city":{"residents":10000},"packs":["fixture:$WT"],"ops":[{"op":"run","days":14}]};
+// world.size (optional, ECON-36 round B) is the world's side in metres, 512 to 20480 (512 when left
+// out), for a scene of districts kilometres apart;
 // world.wave [range_m, wavelength_m] (optional, PARCEL-42 round YD2) lays an undulation over the
 // plane, crest to trough range_m, period wavelength_m along both axes, on the 8 m base samples
 {"v":1,"world":{"climb":0.08,"across":0.0},

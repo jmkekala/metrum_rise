@@ -934,6 +934,51 @@ members of given classes in the ring order of `scan_nearest_in_rings`, pruned by
 alone, not by availability, and stops at the components' last class member. Costs: O(1) per
 accepted claim, O(H x K) for the masks at publication, 17 bytes an account.
 
+**Contest rounds (`ECON-36` round B).** A store the planner proposes is proven in the census's
+own rounds when today's proof refuses it ([demand](demand.md#contest-rounds-econ-36)). The
+customer book gives such a proof, in contest round `a`, first the free budget of rings 0 to the
+census's cap of pass `a`, then the **contested claim**: the households the class visit finds in
+those rings with a class above `a` (`ConsumerMarket::claim_contested`, the free claim's reach test,
+visit stamp and ring order, both modes), each giving at most what its held funds afford at the
+store's price, when the census first claimed the account in a later pass than `a`. Those units
+move from the account's held funds to its free funds and are claimed there; the journals of a
+quote, a revalidation and the planning pass keep the held funds beside the free ones, so a
+rejection and the end of every pass restore the book bit for bit (the test builds' live-book
+fingerprints after each pass include `tags` and `held`). The class masks are not touched in a
+pass: a stale bit costs one visit. A release of an incumbent's receipts (a replacement's proof)
+gives each account its receipt back in full, less what contests have moved off that account in
+this pass (`customers/contested.rs`), so budget a contest has moved to a new store is not brought
+back twice; without a contest the release is exact for every receipt. A new store proven in round
+`a` is Open in pass `a` of the next census and claims, after every older store's turn, what is
+unclaimed in those rings: the budget the proof contested is what the census then offers it.
+
+**The gate rule.** The census finances a household claim at import prices of its own hour, while
+the proof may quote a cheaper local source at the proof's hour. A store the census refused there
+would lose the contested households to the top-up of the store that held them, so a contest proof
+must also pay its own plan at that gate **plus one worker's daily wage**:
+`OperatingCosts::for_plan`, the census's own cost function, with the proof's workers, activity,
+utilities, tax and carrier quote and with inputs at the dearest receiving hour, the import tariff
+times max(1, the freight profile's `outside_window_cost_multiplier`), and the profile's average
+daily wage, which the census pays every worker, the first one included
+(`SiteSupply::pays_census_gate`). It is one comparison a proof, O(recipe ports), with no state. A
+store proven on free budget is proven as before: nobody else claims its households.
+
+The margin is for the units a census quotes the store later: wages, and so the households' budgets,
+move with the staffing the store changes itself. A store on the gate's edge would then be refused
+outside the receiving window (without the margin the starter town opened a second grocery on 26.0
+units against about 25.9, refused every second night). A contest store keeps its claim at every hour
+while the sales a census quotes it fall short of the proof's by less than one daily wage at the
+same carrier fee.
+
+One limit is open (`ECON-36`): a proof in round `a` holds only that round's budget, while the census
+gives the open store the later rounds' budget too, so a second store of the same good could be
+proven on that rest and then find no customers. No scene does this with the margin.
+
+Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
+the rings inside its cap, and the caps double. The book counts contested households visited and
+contest proofs quoted (`contest_work`, monotonic like `claim_work`; `metrum-game query SAVE
+stores`).
+
 Hiring, daily payroll, worker shedding, store output, construction viability and household
 admission all read this census. Each census copies every building's funded jobs onto it
 (`funded_job_capacity`, saved). A worker is paid at its own daily phase while its workplace has
