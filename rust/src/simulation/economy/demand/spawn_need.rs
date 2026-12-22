@@ -370,7 +370,8 @@ impl OutputAbsorptionContext {
 }
 
 /// Share of a store's full daily volume the unmet demand must fill before a store of that size
-/// opens, when the registry can build another size of store for the same resource (`ECON-32`).
+/// opens, when the registry can build another size of store for the same resource (`ECON-32`),
+/// and the share a contest proof's quote must fill before any store opens (`ECON-49`).
 pub(super) const STORE_FILL_SHARE: f32 = 0.5;
 
 // One buildable store size: a `store` profile with a legal level-one asset, the resource it
@@ -433,24 +434,6 @@ impl StoreSizes {
                 .iter()
                 .filter(|size| size.resource == this.resource && size.units > this.units)
                 .count() as u32
-        })
-    }
-
-    /// The units a contest proof's quote of a `profile` store must reach at full crew
-    /// (`ECON-32`, `ECON-36`): [`STORE_FILL_SHARE`] of its daily volume when its good has
-    /// stores of several sizes, else 0 (any quote above zero). O(sizes).
-    pub(super) fn contest_fill_units(&self, profile: u16) -> f32 {
-        self.size(profile).map_or(0.0, |this| {
-            let sizes = self
-                .sizes
-                .iter()
-                .filter(|size| size.resource == this.resource)
-                .count();
-            if sizes > 1 {
-                STORE_FILL_SHARE * this.units
-            } else {
-                0.0
-            }
         })
     }
 
