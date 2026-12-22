@@ -5,12 +5,13 @@
 use super::super::super::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_DELIVERY,
+    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
 };
 use super::super::access::CROSSING_GIVE_UP_S;
 use super::super::claims::LaneClaimContext;
 use crate::config::{
-    CAR_BODY_LENGTH_M, IDM_S_MIN, IDM_T_HEAD, TRUCK_BODY_LENGTH_M, WALKER_BODY_LENGTH_M,
+    CAR_BODY_LENGTH_M, IDM_S_MIN, IDM_T_HEAD, TRUCK_BODY_LENGTH_M, VAN_BODY_LENGTH_M,
+    WALKER_BODY_LENGTH_M,
 };
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::determinism::stable_index;
@@ -40,16 +41,19 @@ pub(in crate::simulation::economy::agents::tick) enum ConnectorEntry {
 }
 
 /// Half the length an agent's body takes in a lane bucket (`TRAFFIC-38`), from its transit mode
-/// and vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight carrier
-/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, every other vehicle the `car` class. A lane
-/// distance is the body's centre, so two bodies on one lane are clear of each other when their
-/// distances differ by at least the sum of their half lengths. O(1), two compares.
+/// and vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight truck
+/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, a delivery van ([`VEHICLE_FREIGHT_VAN`]) the
+/// `van` class, every other vehicle the `car` class. A lane distance is the body's centre, so two
+/// bodies on one lane are clear of each other when their distances differ by at least the sum of
+/// their half lengths. O(1), at most three compares.
 #[inline(always)]
 pub(crate) fn lane_half_length(mode: u8, vehicle_type: u8) -> f32 {
     if mode == MODE_WALK {
         WALKER_BODY_LENGTH_M * 0.5
     } else if vehicle_type == VEHICLE_FREIGHT_DELIVERY {
         TRUCK_BODY_LENGTH_M * 0.5
+    } else if vehicle_type == VEHICLE_FREIGHT_VAN {
+        VAN_BODY_LENGTH_M * 0.5
     } else {
         CAR_BODY_LENGTH_M * 0.5
     }

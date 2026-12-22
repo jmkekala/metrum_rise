@@ -771,6 +771,94 @@ fn shared_economy_quotes_match_resident_mode_choice_and_respect_custody() {
     assert!(!ResidentMobility::for_agent(&parking, &agents, 1).eligible);
 }
 
+// The quotes `ECON-37` compares, as bits: the car quote to work and the trip times both ways.
+type HomeQuotes = (Option<([u64; 4], [u64; 9])>, Option<u16>, Option<u16>, bool);
+
+fn home_quotes(
+    m: &crate::simulation::economy::agents::tick::ResidentMobility<'_>,
+    allocator: &BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &std::sync::atomic::AtomicU32,
+) -> HomeQuotes {
+    (
+        m.car_quote(0, 1, allocator, network, graph, count)
+            .map(|quote| quote.bits()),
+        m.seconds(0, 1, allocator, network, graph, count),
+        m.seconds(1, 0, allocator, network, graph, count),
+        m.round_trip(0, 1, allocator, network, graph, count),
+    )
+}
+
+// `ECON-37` oracle: the car taken as parked at home quotes exactly what the real car quotes once
+// it stands free in that bay. The car is parked at work (bay W) first; `road_home` then sends it
+// home with the home bay H reserved. `shared`: H lies in the store's catchment.
+fn assert_home_oracle(home_x: f32, work_x: f32, road_home: bool, shared: bool) {
+    use crate::simulation::economy::agents::tick::ResidentMobility;
+    let (mut agents, mut parking, allocator, network, graph) = fixture_at(home_x, work_x, work_x);
+    let car = agents.parking_trip[0].vehicle;
+    let driver = agents.agent_handle(1);
+    let home_bay = parking.vehicle_place(car).unwrap();
+    let work = allocator.building_handles.handle(1).to_bits();
+    let work_bay = parking.first_free_candidate(work).unwrap().place;
+    assert!(parking.reserve(car, work_bay));
+    parking.release(car);
+    assert!(parking.occupy(car, work_bay));
+    if !road_home {
+        // The free home bay is the store's plain first choice exactly when the catchments share.
+        let plain = parking.first_free_candidate(work).map(|c| c.place);
+        assert_eq!(plain == Some(home_bay), shared);
+    }
+    if road_home {
+        assert!(parking.reserve_trip(car, driver, home_bay));
+        parking.set_moving(car, true);
+        parking.release(car);
+        assert!(parking.trip_reserved(car, home_bay));
+    }
+    let custody = (parking.vehicle_place(car), parking.borrowed_by(car));
+    let count = &agents.pathfind_count;
+    let assumed = ResidentMobility::assumed_at_home(&parking, &agents, 0, 0, &allocator).unwrap();
+    assert_eq!(assumed.assumed_source, Some(home_bay));
+    let hypothetical = home_quotes(&assumed, &allocator, &network, &graph, count);
+    assert_eq!(custody, (parking.vehicle_place(car), parking.borrowed_by(car)));
+
+    if road_home {
+        assert!(parking.occupy(car, home_bay));
+        parking.set_moving(car, false);
+        parking.finish_outing(car, driver);
+    } else {
+        assert!(parking.reserve(car, home_bay));
+        parking.release(car);
+        assert!(parking.occupy(car, home_bay));
+    }
+    let actual = ResidentMobility::for_agent(&parking, &agents, 0);
+    assert!(actual.eligible);
+    let real = home_quotes(&actual, &allocator, &network, &graph, count);
+    let quote = actual
+        .car_quote(0, 1, &allocator, &network, &graph, count)
+        .unwrap();
+    // The car's own former bay is the store's free bay in both worlds.
+    assert_eq!((quote.source, quote.destination), (home_bay, work_bay));
+    assert_eq!(hypothetical, real);
+}
+
+#[test]
+fn a_car_assumed_at_home_quotes_as_the_car_parked_there_when_home_and_store_share_bays() {
+    // Thirty metres apart, each bay lies in both doors' catchments.
+    assert_home_oracle(45.0, 75.0, false, true);
+}
+
+#[test]
+fn a_car_assumed_at_home_frees_its_bay_at_the_drivers_work() {
+    assert_home_oracle(45.0, 455.0, false, false);
+}
+
+#[test]
+fn a_car_assumed_at_home_on_the_road_home_books_its_own_reserved_bay() {
+    assert_home_oracle(45.0, 455.0, true, false);
+    assert_home_oracle(45.0, 75.0, true, true);
+}
+
 /// Services only route-buffer preparation events at the next tick boundary of these isolated
 /// fixtures, matching SimCore's schedule/retry boundary without constructing a gameplay world.
 pub(in crate::simulation::economy::agents) fn prepare_requested_routes(agents: &mut AgentSystem) {
@@ -1057,4 +1145,56 @@ fn parking_resident_border_recovery_cannot_create_a_car_door_leg() {
     assert_eq!(agents.current_building[i], 1);
     assert_eq!(agents.transit[i], TRANSIT_IN_BUILDING);
     assert!(parking.vehicle_place(car).is_none());
+}
+
+// `ECON-37`: the household car out on its driver's shift is due home at the shift's end plus
+// the commute; back home, it is no longer away; late, without a job or sold, no estimate.
+#[test]
+fn a_car_out_on_its_drivers_shift_is_due_home_after_the_shift_and_the_commute() {
+    use crate::simulation::economy::agents::tick::{NoCarReturn, ResidentMobility, car_return_minutes};
+    let (mut agents, mut parking, allocator, _network, _graph) = fixture_at(45.0, 455.0, 455.0);
+    let car = agents.parking_trip[0].vehicle;
+    let tuning = crate::simulation::economy::definitions::load_runtime_economy_tuning().unwrap();
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let clock = &tuning.operational_clock;
+    assert!(!ResidentMobility::for_agent(&parking, &agents, 0).car_away(), "the car is home");
+
+    // Member 1 drives to work and stays on shift there; member 0 is at home.
+    let driver = agents.agent_handle(1);
+    let work_bay = parking
+        .first_free_candidate(allocator.building_handles.handle(1).to_bits())
+        .unwrap()
+        .place;
+    assert!(parking.reserve_trip(car, driver, work_bay));
+    parking.set_moving(car, true);
+    parking.release(car);
+    assert!(parking.occupy(car, work_bay));
+    parking.set_moving(car, false);
+    agents.agents.work_building[1] = 1;
+    agents.agents.activity[1] = ACTIVITY_WORK;
+    agents.agents.schedule_seed[1] = 7;
+    agents.agents.cached_commute_minutes[1] = 20;
+    agents.agents.cached_schedule_work_building[1] = 1;
+    agents.agents.cached_work_profile_index[1] = 0;
+    assert!(ResidentMobility::for_agent(&parking, &agents, 0).car_away());
+
+    let at = |agents: &AgentSystem, minute| {
+        car_return_minutes(agents, &parking, car, &allocator, clock, &catalog, minute)
+    };
+    let (minute, wait) = (0..1_440)
+        .find_map(|m| at(&agents, m).ok().map(|wait| (m, wait)))
+        .expect("a minute of the shift");
+    assert!(wait > 20, "the shift's rest plus the commute");
+    // The estimate counts down with the clock and ends at the return: later is late.
+    assert_eq!(at(&agents, minute + 1), Ok(wait - 1));
+    let due = (u32::from(minute) + wait) % 1_440;
+    assert_eq!(at(&agents, due as u16), Err(NoCarReturn::OffShift));
+    agents.agents.activity[1] = ACTIVITY_HOME;
+    assert_eq!(at(&agents, minute), Err(NoCarReturn::OffShift), "off on another errand");
+    agents.agents.activity[1] = ACTIVITY_WORK;
+    agents.agents.work_building[1] = usize::MAX;
+    assert_eq!(at(&agents, minute), Err(NoCarReturn::NoJob), "the driver lost the job");
+
+    parking.remove_household_car(0);
+    assert!(!ResidentMobility::for_agent(&parking, &agents, 0).car_away(), "the car was sold");
 }

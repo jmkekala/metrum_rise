@@ -56,6 +56,12 @@ pub(super) fn rings(pass: usize, passes: usize, stage: Stage) -> (u32, Option<u3
     }
 }
 
+/// The chunk rings of contest round `round` of a census of `passes` claim passes (`ECON-36`):
+/// those a store with no accepted claim claims from in that pass. O(1).
+pub(crate) fn contest_rings(round: usize, passes: usize) -> (u32, Option<u32>) {
+    rings(round, passes, Stage::Open)
+}
+
 /// The financing a store held before a top-up, restored when financing refuses the top-up.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Kept {

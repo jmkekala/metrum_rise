@@ -19,8 +19,12 @@ impl SimCore {
     /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews.
     /// O(1) with nothing queued; see `HouseholdSystem::serve_housing_requests`.
     pub(super) fn serve_housing_request_queue(&mut self, quota: usize) {
-        self.households
-            .serve_housing_requests(quota, &mut self.agents, &mut self.allocator);
+        self.households.serve_housing_requests(
+            quota,
+            &mut self.agents,
+            &mut self.allocator,
+            &self.fiscal_policy,
+        );
     }
 
     /// One slot of the `restock requests` queue: plans up to `quota` restocks, then schedules

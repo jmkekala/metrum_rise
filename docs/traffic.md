@@ -219,16 +219,16 @@ Current constants:
 - `IDM_B = 6.0 m/s^2`
 - `IDM_T_HEAD = 0.5 s`
 - `IDM_S_MIN = 0.1 m`
-- body lengths by class (`TRAFFIC-38`): `CAR_BODY_LENGTH_M = 4.5 m`, `TRUCK_BODY_LENGTH_M =
-  8.0 m`, walkers `WALKER_BODY_LENGTH_M = 0.5 m`
+- body lengths by class (`TRAFFIC-38`): `CAR_BODY_LENGTH_M = 4.5 m`, `VAN_BODY_LENGTH_M = 6.0 m`,
+  `TRUCK_BODY_LENGTH_M = 8.0 m`, walkers `WALKER_BODY_LENGTH_M = 0.5 m`
 
 **Body length in a lane (`TRAFFIC-38`, as built 2026-11-21).** An agent's lane distance is the
 centre of its body (the drawn model's origin and a parking bay's centre are the body centre too).
 Its class comes from two saved columns, so nothing new is stored or saved: a walker
-(`transit_mode == MODE_WALK`) takes 0.5 m, a freight carrier (`vehicle_type ==
-VEHICLE_FREIGHT_DELIVERY`, the vehicle drawn as the truck, whether loaded or not) takes the
-`truck` class's 8.0 m, and every other vehicle the `car` class's 4.5 m. The `van` (6.0 m) and
-`bus` (12.0 m) classes have no simulated vehicle yet. A lane bucket entry is `(distance, agent,
+(`transit_mode == MODE_WALK`) takes 0.5 m, a freight truck (`vehicle_type ==
+VEHICLE_FREIGHT_DELIVERY`, whether loaded or not) the `truck` class's 8.0 m, a delivery van
+(`VEHICLE_FREIGHT_VAN`) the `van` class's 6.0 m, and every other vehicle the `car` class's 4.5 m.
+The `bus` (12.0 m) class has no simulated vehicle yet. A lane bucket entry is `(distance, agent,
 half length)` (`LaneEntry`): the half length fills the padding of the old `(f32, usize)` pair, so
 an entry stays 16 bytes and a test reads its neighbour's length from the entry it already loads.
 `lane_half_length(transit_mode, vehicle_type)` is the one source; the fill and every patch write

@@ -12,6 +12,7 @@ mod data;
 mod destinations;
 mod electricity;
 mod employment;
+mod home_level;
 mod job_board;
 mod membership;
 mod metrics;
@@ -38,6 +39,9 @@ pub(crate) use destinations::{
 };
 pub(crate) use electricity::ElectricityProfiles;
 pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
+pub(crate) use home_level::{
+    ALL_INCOME_LEVELS, HomeLevelTerms, home_level_index, income_allows_level,
+};
 pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
 pub(crate) use removal::HouseholdExitPolicy;

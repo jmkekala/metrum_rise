@@ -42,11 +42,11 @@ pub(in crate::simulation::economy::demand) enum FundedJobs<'a> {
     Published,
 }
 use crate::simulation::economy::households::{
-    CommercialActivitySums, CommercialActivityTerms, Household, HouseholdEssentials,
-    HouseholdSystem, active_worker_capacity_for_profile_with_floor_scale,
+    ALL_INCOME_LEVELS, CommercialActivitySums, CommercialActivityTerms, HomeLevelTerms, Household,
+    HouseholdEssentials, HouseholdSystem, active_worker_capacity_for_profile_with_floor_scale,
     affordable_consumer_residents, commercial_activity_floor, commercial_activity_sums_for_city,
-    household_is_housed, household_reserve_days, output_area_scale_for_building,
-    service_need_units_per_day,
+    household_is_housed, household_reserve_days, income_allows_level,
+    output_area_scale_for_building, service_need_units_per_day,
 };
 use crate::simulation::economy::logistics::collect_connected_border_nodes;
 use crate::simulation::economy::reduction::ordered_fold;
@@ -58,9 +58,10 @@ use crate::simulation::network::types::{TransitFlags, TransitType};
 use crate::simulation::zoning::ZoneType;
 use rayon::prelude::*;
 
-/// Housed households per residential building and their smallest reserve days, keyed by the
-/// building's handle slot and generation, so a snapshot folded over an hour stays valid while
-/// buildings move in the dense store (`SIM-02-I`). Readers look a building up in O(1).
+/// Housed households per residential building, their smallest reserve days and the home levels
+/// all of them pass the income test for (`ECON-40`), keyed by the building's handle slot and
+/// generation, so a snapshot folded over an hour stays valid while buildings move in the dense
+/// store (`SIM-02-I`). Readers look a building up in O(1).
 #[derive(Clone, Debug, Default)]
 pub(super) struct ResidentialOccupantSnapshot {
     // Per building handle slot; an entry of another generation belongs to a building that left.
@@ -72,12 +73,15 @@ struct OccupantEntry {
     generation: u32,
     households: u32,
     min_reserve_days: f32,
+    // Income bits ANDed over the households: bit L while every one passes level L's test.
+    income_levels: u8,
 }
 
 const NO_OCCUPANTS: OccupantEntry = OccupantEntry {
     generation: 0,
     households: 0,
     min_reserve_days: f32::INFINITY,
+    income_levels: ALL_INCOME_LEVELS,
 };
 
 impl ResidentialOccupantSnapshot {
@@ -90,9 +94,17 @@ impl ResidentialOccupantSnapshot {
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
+        let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+        let terms = HomeLevelTerms::new(catalog.as_ref(), tuning.as_ref(), &policy);
         let mut occupants = Self::default();
         for household in &households.households {
-            occupants.add_household(allocator, catalog.as_ref(), tuning.as_ref(), household);
+            occupants.add_household(
+                allocator,
+                catalog.as_ref(),
+                tuning.as_ref(),
+                &terms,
+                household,
+            );
         }
         occupants
     }
@@ -115,6 +127,17 @@ impl ResidentialOccupantSnapshot {
         self.entry(allocator, building_idx).min_reserve_days
     }
 
+    /// Whether every one of those households passes the income test for a home of `level`
+    /// (`ECON-40`); true without any. O(1).
+    pub(super) fn income_allows_level(
+        &self,
+        allocator: &BuildingAllocator,
+        building_idx: usize,
+        level: u8,
+    ) -> bool {
+        income_allows_level(self.entry(allocator, building_idx).income_levels, level)
+    }
+
     fn entry(&self, allocator: &BuildingAllocator, building_idx: usize) -> OccupantEntry {
         let (slot, generation) = building_key(&allocator.building_handles, building_idx);
         self.entries
@@ -129,12 +152,13 @@ impl ResidentialOccupantSnapshot {
     }
 
     // Counts a housed household at its home. O(1) amortized: the entries grow to the largest
-    // home handle slot and keep their storage when cleared.
+    // home handle slot and keep their storage when cleared. Its income bits cost O(levels).
     fn add_household(
         &mut self,
         allocator: &BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
+        terms: &HomeLevelTerms<'_>,
         household: &Household,
     ) {
         if household.member_count == 0 || !household_is_housed(household, allocator) {
@@ -162,6 +186,7 @@ impl ResidentialOccupantSnapshot {
             f32::INFINITY
         };
         entry.min_reserve_days = entry.min_reserve_days.min(reserve_days);
+        entry.income_levels &= terms.income_levels(household);
     }
 }
 
@@ -185,6 +210,8 @@ fn building_key(handles: &HandleTable<Building>, dense: usize) -> (u32, u32) {
 pub(super) struct UnhousedWorkforce {
     /// Current relocation affordability, evaluated by the ordinary household contract.
     pub(super) reserve_days: f32,
+    /// Home levels whose income test it passes: bit L for level L (`ECON-40`).
+    pub(super) income_levels: u8,
     /// Adults with no current workplace assignment; already employed adults are excluded.
     pub(super) workers: u32,
 }
@@ -197,12 +224,14 @@ impl UnhousedWorkforce {
         allocator: &BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
+        terms: &HomeLevelTerms<'_>,
     ) -> Option<Self> {
         (household.member_count > 0
             && (household.adult_count > 0 || household.elder_count > 0)
             && !household_is_housed(household, allocator))
         .then(|| Self {
             reserve_days: household_reserve_days(catalog, tuning, household),
+            income_levels: terms.income_levels(household),
             workers: u32::from(
                 household
                     .adult_count
@@ -402,11 +431,12 @@ pub(super) struct WorkforceView {
 impl WorkforceView {
     // Appends the saved form of a planning setup's workforce (`SIM-02-K`).
     pub(super) fn write_saved(&self, out: &mut Vec<u8>) {
-        use super::setup::{put_f32, put_len, put_u32};
+        use super::setup::{put_f32, put_len, put_u8, put_u32};
         put_u32(out, self.housed_unemployed);
         put_len(out, self.unhoused.len());
         for unhoused in &self.unhoused {
             put_f32(out, unhoused.reserve_days);
+            put_u8(out, unhoused.income_levels);
             put_u32(out, unhoused.workers);
         }
         let jobs = &self.jobs;
@@ -425,6 +455,7 @@ impl WorkforceView {
         for _ in 0..count {
             unhoused.push(UnhousedWorkforce {
                 reserve_days: reader.f32()?,
+                income_levels: reader.u8()?,
                 workers: reader.u32()?,
             });
         }
@@ -462,8 +493,9 @@ impl WorkforceView {
         households: &HouseholdSystem,
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
-        income_tax_rate: f32,
+        policy: &CityFiscalPolicy,
     ) {
+        let terms = HomeLevelTerms::new(catalog, tuning, policy);
         let census = &households.job_funding;
         let unhoused = &mut self.unhoused;
         // Three independent read-only passes, side by side (`SIM-02-K`).
@@ -493,7 +525,9 @@ impl WorkforceView {
                             // Indexed parallel collection preserves household priority.
                             unhoused.par_extend(households.households.par_iter().filter_map(
                                 |household| {
-                                    UnhousedWorkforce::of(household, allocator, catalog, tuning)
+                                    UnhousedWorkforce::of(
+                                        household, allocator, catalog, tuning, &terms,
+                                    )
                                 },
                             ));
                         },
@@ -507,7 +541,7 @@ impl WorkforceView {
                         |jobs, idx, building| {
                             jobs.add_workplace(
                                 catalog,
-                                income_tax_rate,
+                                policy.income_tax_rate,
                                 FundedJobs::Published,
                                 idx,
                                 building,
@@ -593,6 +627,7 @@ impl DailyDemandSnapshot {
     ) -> Self {
         let demand_sink_rates_by_resource = demand_sink_rates_by_resource(catalog);
         let activity_terms = CommercialActivityTerms::new(catalog);
+        let terms = HomeLevelTerms::new(catalog, tuning, fiscal_policy);
         // Main-thread policy changes reach here outside any pool (CODE-17).
         let totals = crate::thread_pools::install(|| SnapshotTotals {
             households: collect_household_snapshot_accumulator(
@@ -624,7 +659,7 @@ impl DailyDemandSnapshot {
                 .households
                 .par_iter()
                 .filter_map(|household| {
-                    UnhousedWorkforce::of(household, allocator, catalog, tuning)
+                    UnhousedWorkforce::of(household, allocator, catalog, tuning, &terms)
                 })
                 .collect(),
         });

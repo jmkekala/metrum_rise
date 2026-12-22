@@ -4309,6 +4309,156 @@ fn payload_limits_local_import_and_export_cargo_without_losing_stock_or_money() 
     }
 }
 
+/// A shipment of at most `van_payload_kg` goes by van and one batch more by truck, whichever of the
+/// three planners creates it, and its carrier is spawned as that vehicle.
+#[test]
+fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
+    use crate::simulation::economy::agents::{VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN};
+    let logistics = load_runtime_economy_tuning().unwrap().logistics.clone();
+    assert_eq!(logistics.van_payload_kg, 1200.0);
+    for (amount, class) in [
+        (50.0, CarrierClass::Van),
+        (1200.0, CarrierClass::Van),
+        (1200.0_f32.next_up(), CarrierClass::Truck),
+        (logistics.truck_payload_kg, CarrierClass::Truck),
+    ] {
+        assert_eq!(CarrierClass::for_load(amount, &logistics), class, "{amount} kg");
+    }
+    // `packaged_food` ships in 50 kg batches.
+    for (amount, class, vehicle) in [
+        (1200.0, CarrierClass::Van, VEHICLE_FREIGHT_VAN),
+        (1250.0, CarrierClass::Truck, VEHICLE_FREIGHT_DELIVERY),
+    ] {
+        for site in ["local", "import", "export"] {
+            let (graph, network, source_edge, destination_edge, _) = simple_graph_with_border();
+            let mut allocator = BuildingAllocator::new();
+            if site != "import" {
+                let asset =
+                    register_test_asset(&mut allocator, "test", "van_source", ZoneClass::Industrial);
+                allocator.buildings.push(make_building(
+                    &allocator,
+                    -50.0,
+                    ZoneType::Industrial,
+                    source_edge,
+                    &asset,
+                    10_000.0,
+                    0.0,
+                ));
+            }
+            let buyer = allocator.buildings.len();
+            if site != "export" {
+                let asset =
+                    register_test_asset(&mut allocator, "test", "van_buyer", ZoneClass::Commercial);
+                allocator.buildings.push(make_building(
+                    &allocator,
+                    50.0,
+                    ZoneType::Commercial,
+                    destination_edge,
+                    &asset,
+                    0.0,
+                    1_000_000.0,
+                ));
+            }
+            allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+            let mut shipments = ShipmentSystem::new();
+            let mut planning = super::planning::FreightPlanningContext::build(
+                &mut shipments,
+                &mut allocator,
+                &network,
+                &graph,
+            );
+            let (catalog, mut tuning) = (planning.catalog.clone(), planning.tuning.clone());
+            let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+            let price = catalog.unit_price_for_resource(food).unwrap();
+            let mut treasury = 0.0;
+            if site == "export" {
+                // The surplus fills the payload, so the payload sets the load.
+                std::sync::Arc::make_mut(&mut planning.tuning)
+                    .logistics
+                    .truck_payload_kg = amount;
+                shipments.create_profile_output_exports(
+                    &mut allocator,
+                    &network,
+                    &graph,
+                    480,
+                    &mut planning,
+                );
+            } else {
+                let tuning = std::sync::Arc::make_mut(&mut tuning);
+                let profile = super::resource::freight_profile_for_building(
+                    &catalog,
+                    tuning,
+                    &allocator.buildings[buyer],
+                )
+                .unwrap()
+                .clone();
+                let day = tuning.operational_clock.seconds_per_day;
+                let created = if site == "local" {
+                    shipments.try_local_supplier_for_resource(
+                        buyer,
+                        amount,
+                        false,
+                        50.0,
+                        food,
+                        &mut allocator,
+                        &network,
+                        &graph,
+                        &planning.border_nodes,
+                        price * 10.0,
+                        &mut planning.reservations,
+                        &planning.supplier_index,
+                        &planning.freight_components,
+                        &mut planning.route_cache,
+                        &profile,
+                        480,
+                        &catalog,
+                        &tuning.logistics,
+                        planning.max_freight_speed,
+                        day,
+                        &mut treasury,
+                    )
+                } else {
+                    shipments.try_owa_fallback_for_resource(
+                        buyer,
+                        amount,
+                        false,
+                        50.0,
+                        price,
+                        food,
+                        &mut allocator,
+                        &network,
+                        &graph,
+                        &planning.border_nodes,
+                        &mut planning.reservations,
+                        &mut planning.route_cache,
+                        &profile,
+                        480,
+                        &catalog,
+                        &tuning.logistics,
+                        day,
+                        &mut treasury,
+                    )
+                };
+                assert!(created, "{site} {amount}");
+            }
+            planning.finish(&mut shipments);
+            assert_eq!(shipments.shipments.len(), 1, "{site} {amount}");
+            let shipment = &shipments.shipments[0];
+            assert_eq!((shipment.amount, shipment.carrier_class), (amount, class), "{site}");
+            let mut agents = AgentSystem::new();
+            progress_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+            );
+            assert_eq!(agents.agents.vehicle_type, [vehicle], "{site} {amount}");
+            assert!(agents.freight_carrier_matches(0, shipments.shipments[0].id));
+        }
+    }
+}
+
 #[test]
 fn minimum_input_order_must_afford_the_carrier_as_well_as_the_goods() {
     for local in [false, true] {

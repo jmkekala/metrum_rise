@@ -100,10 +100,11 @@ macro_rules! bundled {
 
 // The bundled packs' assets beside the frozen ones, by pack and id: the parking lots (the hillside
 // fixture places the small one) and the vehicles, which the starter town registers too.
-const BUNDLED: [(&str, &str, &str); 4] = bundled!(
+const BUNDLED: [(&str, &str, &str); 5] = bundled!(
     ("parking", "building.parking.medium_lot"),
     ("parking", "building.parking.small_lot"),
     ("vehicles", "vehicle.civil.estate_compact"),
+    ("vehicles", "vehicle.utility.panel_van_large"),
     ("vehicles", "vehicle.utility.rigid_box_18t"),
 );
 

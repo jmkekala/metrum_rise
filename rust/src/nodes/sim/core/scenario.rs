@@ -24,6 +24,8 @@ mod census_cases;
 #[cfg(test)]
 mod congestion_cases;
 #[cfg(test)]
+mod contest_cases;
+#[cfg(test)]
 mod construction_cases;
 #[cfg(test)]
 mod freight_yard_cases;

@@ -13,7 +13,7 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
-use crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
+use crate::simulation::economy::agents::is_freight_carrier;
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
 
@@ -163,7 +163,7 @@ pub(super) fn drive(core: &mut SimCore, seconds: f32, trace: bool) -> Vec<Value>
         }
     }
     for (i, followed) in joins.iter().enumerate().filter(|(_, j)| !j.is_empty()) {
-        let vehicle = if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY {
+        let vehicle = if is_freight_carrier(core.agents.vehicle_type[i]) {
             "truck"
         } else {
             "car"

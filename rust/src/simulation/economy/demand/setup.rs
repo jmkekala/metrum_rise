@@ -101,7 +101,7 @@ impl DemandSystem {
                             households,
                             &catalog,
                             &tuning,
-                            fiscal_policy.income_tax_rate,
+                            fiscal_policy,
                         )
                     },
                     || {
@@ -219,6 +219,10 @@ impl DemandSystem {
 }
 
 // Little-endian fields of a saved planning setup.
+pub(super) fn put_u8(out: &mut Vec<u8>, value: u8) {
+    out.push(value);
+}
+
 pub(super) fn put_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
@@ -243,10 +247,16 @@ pub(super) fn put_str(out: &mut Vec<u8>, value: &str) {
 
 // Reads what the `put_*` helpers wrote, in order; `None` on a short or malformed buffer.
 pub(super) struct SavedReader<'a> {
-    rest: &'a [u8],
+    pub(super) rest: &'a [u8],
 }
 
 impl SavedReader<'_> {
+    pub(super) fn u8(&mut self) -> Option<u8> {
+        let (&head, tail) = self.rest.split_first()?;
+        self.rest = tail;
+        Some(head)
+    }
+
     pub(super) fn u32(&mut self) -> Option<u32> {
         let (head, tail) = self.rest.split_first_chunk::<4>()?;
         self.rest = tail;

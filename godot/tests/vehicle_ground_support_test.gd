@@ -79,7 +79,7 @@ func _run() -> void:
 				contacts.append(point)
 		_expect(not contacts.is_empty(), "%s must have tyre contacts" % models[model])
 		contacts_by_model.append(contacts)
-	_expect(models.size() == 2, "the estate and the truck: %s" % [models])
+	_expect(models.size() == 3, "the estate, the panel van and the truck: %s" % [models])
 
 	for side in [-1.0, 1.0]:
 		for rise in [-1.0, 1.0]:

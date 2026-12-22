@@ -11,7 +11,7 @@ use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::tick::CROSSING_GAVE_UP;
 use crate::simulation::economy::agents::{
     AgentVec, MODE_CAR, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION,
-    TRANSIT_NETWORK, VEHICLE_FREIGHT_DELIVERY,
+    TRANSIT_NETWORK, is_freight_carrier,
 };
 
 // Vehicle classes, in report order.
@@ -111,7 +111,7 @@ fn trace_long_leave(core: &SimCore, i: usize, wait: f32) {
         "PARK32_LONG_LEAVE {}",
         serde_json::json!({
             "day": core.time.day_index, "agent": agents.render_id[i], "wait_s": wait,
-            "truck": agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY, "edge": lane.edge_id,
+            "truck": is_freight_carrier(agents.vehicle_type[i]), "edge": lane.edge_id,
             "lanes": rows,
         })
     );
@@ -152,7 +152,7 @@ impl CrossingBook {
                 continue;
             }
             let class =
-                &mut self.classes[usize::from(agents.vehicle_type[i] == VEHICLE_FREIGHT_DELIVERY)];
+                &mut self.classes[usize::from(is_freight_carrier(agents.vehicle_type[i]))];
             if on_road(transit) {
                 let step = agents.speed[i] * dt;
                 row.metres += step;

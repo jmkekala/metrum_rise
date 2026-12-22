@@ -6,8 +6,12 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::MinuteLeveler;
-use crate::simulation::economy::agents::{AgentHandle, AgentSystem};
-use crate::simulation::economy::definitions::{ResourceRuntimeId, load_runtime_economy_tuning};
+use crate::simulation::economy::agents::{
+    AgentHandle, AgentSystem, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+};
+use crate::simulation::economy::definitions::{
+    LogisticsRuntimeTuning, ResourceRuntimeId, load_runtime_economy_tuning,
+};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::NodeType;
 
@@ -53,18 +57,40 @@ impl ShipmentEndpoint {
 pub enum CarrierClass {
     /// Baseline road freight carrier.
     Truck,
+    /// Delivery van, for a load of at most `runtime_tuning.logistics.van_payload_kg`.
+    Van,
 }
 
 impl CarrierClass {
+    /// The class that carries a shipment of `amount` kg: a van up to and with its payload, a truck
+    /// above it. Decided once, where the shipment is created. O(1).
+    pub(crate) fn for_load(amount: f32, tuning: &LogisticsRuntimeTuning) -> Self {
+        if amount <= tuning.van_payload_kg {
+            CarrierClass::Van
+        } else {
+            CarrierClass::Truck
+        }
+    }
+
+    /// The vehicle type a carrier of this class is spawned with.
+    pub(crate) fn vehicle_type(self) -> u8 {
+        match self {
+            CarrierClass::Truck => VEHICLE_FREIGHT_DELIVERY,
+            CarrierClass::Van => VEHICLE_FREIGHT_VAN,
+        }
+    }
+
     pub(crate) fn code(self) -> i64 {
         match self {
             CarrierClass::Truck => 0,
+            CarrierClass::Van => 1,
         }
     }
 
     pub(crate) fn from_code(code: i64) -> Option<Self> {
         match code {
             0 => Some(CarrierClass::Truck),
+            1 => Some(CarrierClass::Van),
             _ => None,
         }
     }

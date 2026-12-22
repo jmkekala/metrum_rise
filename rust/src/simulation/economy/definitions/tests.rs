@@ -142,7 +142,7 @@ fn runtime_tuning_enforces_day_duration_without_narrowing() {
 }
 
 #[test]
-fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
+fn runtime_tuning_rejects_bad_treasury_export_and_van_settings() {
     use super::validation::validate_runtime_tuning;
     let original = super::load_runtime_economy_tuning().unwrap();
     for value in [-1.0, f32::NAN, f32::INFINITY, 1.01] {
@@ -159,6 +159,41 @@ fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
         assert!(
             validate_runtime_tuning(&tuning).is_err(),
             "treasury accepted {value}"
+        );
+    }
+    for value in [-1.0, f32::NAN, original.logistics.truck_payload_kg + 1.0] {
+        let mut tuning = (*original).clone();
+        tuning.logistics.van_payload_kg = value;
+        assert!(
+            validate_runtime_tuning(&tuning).is_err(),
+            "van payload accepted {value}"
+        );
+    }
+}
+
+// `ECON-40`: one finite, non-negative income ratio per move-in level.
+#[test]
+fn runtime_tuning_rejects_invalid_home_income_ratios() {
+    use super::validation::validate_runtime_tuning;
+    let original = super::load_runtime_economy_tuning().unwrap();
+    assert_eq!(
+        original.households.residential_income_ratio_min_by_level,
+        [0.0, 2.0, 3.5]
+    );
+    for ratios in [
+        vec![0.0, -0.1, 3.5],
+        vec![0.0, 2.0, f32::NAN],
+        vec![0.0, f32::INFINITY, 3.5],
+        vec![],
+        vec![0.0, 2.0],
+        vec![0.0, 2.0, 3.5, 5.0],
+    ] {
+        let mut tuning = (*original).clone();
+        tuning.households.residential_income_ratio_min_by_level = ratios.clone();
+        assert!(
+            validate_runtime_tuning(&tuning)
+                .is_err_and(|error| error.contains("residential_income_ratio_min_by_level")),
+            "accepted {ratios:?}"
         );
     }
 }

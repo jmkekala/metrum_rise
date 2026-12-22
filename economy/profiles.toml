@@ -551,6 +551,8 @@ child_support_daily_benefit_per_child = 20.0
 [runtime_tuning.logistics]
 # Maximum cargo mass for one simulated freight vehicle; batching is per resource.
 truck_payload_kg = 20000.0
+# A shipment of at most this mass goes by delivery van, any other by truck.
+van_payload_kg = 1200.0
 dispatch_fee_currency = 4.0
 vehicle_hour_cost_currency = 4.0
 terminal_failure_attempts = 3
@@ -662,6 +664,11 @@ residential_move_in_min_reserve_days_by_level = [
     0.5,
     6.0,
     12.0,
+]
+residential_income_ratio_min_by_level = [
+    0.0,
+    2.0,
+    3.5,
 ]
 residential_stay_min_reserve_days_by_level = [
     0.5,
