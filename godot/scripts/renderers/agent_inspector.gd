@@ -50,6 +50,9 @@ var _panel_elapsed_s := 0.0
 var _following := true
 # True once the camera follows this inspection, so a camera that stopped was panned away.
 var _camera_engaged := false
+# False from a pick until the inspection's start line is on `events`: its details come with the
+# first refresh the core answers, which a busy core puts after the click (`UI-17`).
+var _start_logged := false
 
 func _ready() -> void:
 	simulation_node = get_node_or_null("../SimulationNode")
@@ -75,6 +78,7 @@ func try_inspect_at(world_pos: Vector3, screen_pos := Vector2.ZERO) -> bool:
 		end_inspection()
 		return false
 	render_id = picked
+	_start_logged = false
 	_route_key = ""
 	_route_elapsed_s = ROUTE_REFRESH_S
 	_panel_elapsed_s = PANEL_REFRESH_S
@@ -84,16 +88,6 @@ func try_inspect_at(world_pos: Vector3, screen_pos := Vector2.ZERO) -> bool:
 	if not _panel.visible:
 		_panel.open_near(screen_pos)
 	_refresh(0.0)
-	var details: Dictionary = simulation_node.get_agent_inspection(render_id)
-	if details.get("active", false):
-		MetrumDebug.log("events", "agent inspection: agent %d, %s, %s, home %s, work %s, destination %s" % [
-			render_id,
-			details["mode"],
-			details["state"],
-			AgentInspectorPanel.building_text(details["home"]),
-			AgentInspectorPanel.building_text(details["work"]),
-			AgentInspectorPanel.building_text(details["destination"]),
-		])
 	return true
 
 ## Ends the inspection; `reason` is logged on `events` when given. Returns `true` if an agent
@@ -138,6 +132,9 @@ func _refresh(delta: float) -> void:
 	if not details["active"]:
 		end_inspection(String(details.get("reason", "")))
 		return
+	if not _start_logged:
+		_start_logged = true
+		_log_start(details)
 	_follow(details.get("drawn_position", details["position"]))
 	_route_elapsed_s += delta
 	_panel_elapsed_s += delta
@@ -148,6 +145,17 @@ func _refresh(delta: float) -> void:
 		_panel_elapsed_s = 0.0
 		_panel.show_agent(details)
 		_panel.show_route(details, last_route)
+
+# One line on `events` naming the inspected agent and its trip.
+func _log_start(details: Dictionary) -> void:
+	MetrumDebug.log("events", "agent inspection: agent %d, %s, %s, home %s, work %s, destination %s" % [
+		render_id,
+		details["mode"],
+		details["state"],
+		AgentInspectorPanel.building_text(details["home"]),
+		AgentInspectorPanel.building_text(details["work"]),
+		AgentInspectorPanel.building_text(details["destination"]),
+	])
 
 func _rebuild_route(key: String) -> void:
 	var data: Dictionary = simulation_node.get_agent_route_lines(render_id)
