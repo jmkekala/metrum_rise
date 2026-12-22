@@ -430,7 +430,7 @@ impl DemandSystem {
                     households,
                     catalog.as_ref(),
                     economy_tuning.as_ref(),
-                    fiscal_policy.income_tax_rate,
+                    fiscal_policy,
                 );
                 None
             }
@@ -678,7 +678,7 @@ impl DemandSystem {
             households,
             &self.runtime_catalog,
             &self.runtime_tuning,
-            fiscal_policy.income_tax_rate,
+            fiscal_policy,
         );
     }
 

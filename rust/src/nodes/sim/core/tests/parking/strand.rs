@@ -138,7 +138,7 @@ fn a_moving_in_driver_whose_home_is_demolished_becomes_an_unhoused_household_and
     c.households
         .queue_every_household_for_test(slot, &mut c.agents, &c.allocator);
     c.households
-        .serve_housing_requests(8, &mut c.agents, &mut c.allocator);
+        .serve_housing_requests(8, &mut c.agents, &mut c.allocator, &c.fiscal_policy);
     assert_eq!(c.households.households[0].home_building_id, 0, "rehoused");
     for _ in 0..600 {
         c.step_frame(1.0 / 60.0);
@@ -275,7 +275,7 @@ fn a_family_left_homeless_on_its_way_in_by_an_older_save_loads_as_an_unhoused_ho
     c.households
         .queue_every_household_for_test(slot, &mut c.agents, &c.allocator);
     c.households
-        .serve_housing_requests(8, &mut c.agents, &mut c.allocator);
+        .serve_housing_requests(8, &mut c.agents, &mut c.allocator, &c.fiscal_policy);
     assert_ne!(
         c.households.households[0].home_building_id,
         usize::MAX,

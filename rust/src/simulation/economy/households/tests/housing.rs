@@ -5,6 +5,8 @@
 use super::support::*;
 use super::*;
 use crate::simulation::economy::demand::DemandSystem;
+use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::economy::households::home_level::{HomeLevelTerms, income_allows_level};
 
 fn exit_policy() -> super::super::HouseholdExitPolicy {
     DemandSystem::new().household_exit_policy()
@@ -1133,8 +1135,10 @@ fn housing_requests_leave_oldest_first_across_rehousings_and_reviews() {
     let (first, second) = (households.handles.handle(0), households.handles.handle(1));
     households.rehousing.push(9, second);
     households.housing_reviews.push(8, first);
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
     assert_eq!(
-        households.serve_housing_requests(1, &mut agents, &mut allocator),
+        households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal),
         1
     );
     assert!(
@@ -1143,7 +1147,7 @@ fn housing_requests_leave_oldest_first_across_rehousings_and_reviews() {
     );
     assert_eq!(households.rehousing.len(), 1);
     households.housing_reviews.push(9, second);
-    households.serve_housing_requests(1, &mut agents, &mut allocator);
+    households.serve_housing_requests(1, &mut agents, &mut allocator, &fiscal);
     assert!(
         households.rehousing.is_empty() && households.housing_reviews.len() == 1,
         "a household's rehousing goes before its review of the same slot"
@@ -1238,4 +1242,88 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
             );
         }
     }
+}
+
+// ECON-40: the table of the design, each household's recurring net income over its essential
+// cost at the level it reaches, with reserves for any level.
+#[test]
+fn the_income_test_puts_each_household_at_its_level() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let terms = HomeLevelTerms::new(&catalog, &tuning, &fiscal);
+    // Adults, children, gross wages, the level the ratio is priced at, ratio, level reached.
+    for (adults, children, gross, priced_at, ratio, reached) in [
+        (1, 0, 90.0, 2, "2.03", 2),
+        (1, 0, 60.0, 2, "1.35", 1),
+        (2, 0, 180.0, 2, "2.13", 2),
+        (2, 0, 90.0, 2, "1.06", 1),
+        (2, 2, 180.0, 2, "1.37", 1),
+        (1, 0, 125.0, 2, "2.81", 2),
+        (2, 2, 250.0, 2, "1.79", 1),
+        (1, 0, 180.0, 3, "3.80", 3),
+        (2, 0, 270.0, 3, "3.08", 2),
+        (2, 0, 360.0, 3, "4.11", 3),
+        (2, 2, 360.0, 3, "2.42", 2),
+    ] {
+        let mut family = make_household(usize::MAX, adults + children, 1_000.0, 3.0);
+        family.adult_count = adults;
+        family.child_count = children;
+        family.gross_daily_wages = gross;
+        let row = format!("{adults} adults, {children} children, wages {gross}");
+        assert_eq!(
+            format!(
+                "{:.2}",
+                terms.recurring_net_income(&family) / terms.essential_cost(&family, priced_at)
+            ),
+            ratio,
+            "{row}"
+        );
+        let levels = terms.income_levels(&family);
+        for level in 1..=3 {
+            assert_eq!(
+                terms.qualifies(&family, 1_000.0, level),
+                level <= reached,
+                "{row}, level {level}"
+            );
+            assert_eq!(income_allows_level(levels, level), level <= reached);
+            assert!(
+                !terms.qualifies(&family, 0.4, level),
+                "reserves still count"
+            );
+        }
+    }
+}
+
+// ECON-40: income opens the door to a higher level and never closes the home already taken.
+#[test]
+fn a_saver_moves_up_only_on_income_and_stays_without_it() {
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_residential_asset_with_capacity(&mut allocator, "test", "income", 1);
+    for level in 1..=2 {
+        let mut home = make_building(f32::from(level) * 20.0, ZoneType::Residential, &asset, 0.0);
+        home.level = level;
+        home.occupancy = u32::from(level == 1);
+        allocator.buildings.push(home);
+    }
+    allocator.rebuild_zone_index();
+    let mut households = HouseholdSystem::new();
+    let mut agents = AgentSystem::new();
+    households.households.push(make_household(0, 1, 100.0, 3.0));
+    let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+    agents.assign_household_id(agent, 0);
+    let mut home_on = |wages: f32, reserves: f32| {
+        let family = &mut households.households[0];
+        *family = Household {
+            gross_daily_wages: wages,
+            ..make_household(family.home_building_id, 1, reserves, 0.0)
+        };
+        households.resolve_household_housing(&mut agents, &mut allocator);
+        let family = &households.households[0];
+        (family.home_building_id, family.stay_failure_days)
+    };
+    assert_eq!(home_on(60.0, 100.0), (0, 0), "savings alone do not climb");
+    assert_eq!(home_on(90.0, 5.0), (0, 0), "nor income without the reserve");
+    assert_eq!(home_on(90.0, 100.0), (1, 0));
+    assert_eq!(home_on(0.0, 4.0), (1, 0), "staying reads the reserve only");
 }

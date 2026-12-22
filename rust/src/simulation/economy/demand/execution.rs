@@ -548,7 +548,7 @@ impl DemandSystem {
             households,
             &self.runtime_catalog,
             &self.runtime_tuning,
-            policy.income_tax_rate,
+            policy,
         );
         // Fixtures build their census with `JobFunding::refresh` at a minute of their own.
         self.lend_construction_epoch(

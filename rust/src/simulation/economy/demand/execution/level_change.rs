@@ -368,7 +368,7 @@ impl DemandSystem {
             households,
             &self.runtime_catalog,
             &self.runtime_tuning,
-            policy.income_tax_rate,
+            policy,
         );
         self.lend_construction_epoch(
             allocator,

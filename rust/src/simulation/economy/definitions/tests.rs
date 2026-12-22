@@ -163,6 +163,33 @@ fn runtime_tuning_rejects_nonfinite_treasury_and_export_settings() {
     }
 }
 
+// `ECON-40`: one finite, non-negative income ratio per move-in level.
+#[test]
+fn runtime_tuning_rejects_invalid_home_income_ratios() {
+    use super::validation::validate_runtime_tuning;
+    let original = super::load_runtime_economy_tuning().unwrap();
+    assert_eq!(
+        original.households.residential_income_ratio_min_by_level,
+        [0.0, 2.0, 3.5]
+    );
+    for ratios in [
+        vec![0.0, -0.1, 3.5],
+        vec![0.0, 2.0, f32::NAN],
+        vec![0.0, f32::INFINITY, 3.5],
+        vec![],
+        vec![0.0, 2.0],
+        vec![0.0, 2.0, 3.5, 5.0],
+    ] {
+        let mut tuning = (*original).clone();
+        tuning.households.residential_income_ratio_min_by_level = ratios.clone();
+        assert!(
+            validate_runtime_tuning(&tuning)
+                .is_err_and(|error| error.contains("residential_income_ratio_min_by_level")),
+            "accepted {ratios:?}"
+        );
+    }
+}
+
 // `ECON-35`: every shipped workplace requires no schooling. This stays until the education
 // track's workforce calendar counts adults by tier: before that a profile above `none` would be
 // built and never staffed, since every searcher is `none`.

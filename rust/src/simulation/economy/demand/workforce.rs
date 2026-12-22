@@ -14,10 +14,14 @@ use crate::simulation::buildings::allocator::{
 };
 use crate::simulation::economy::agents::MAX_ADULTS_PER_HOUSEHOLD;
 use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
-use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
+use crate::simulation::economy::definitions::{
+    HOME_LEVELS, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+};
 #[cfg(test)]
 use crate::simulation::economy::households::applicant_workers;
-use crate::simulation::economy::households::{applicant_places_and_members, level_tuning_value};
+use crate::simulation::economy::households::{
+    applicant_places_and_members, home_level_index, income_allows_level, level_tuning_value,
+};
 use crate::simulation::zoning::ZoneType;
 
 // A sum tree over operational hours, not buildings. A claim consumes the latest eligible
@@ -106,11 +110,13 @@ struct FutureHome {
 }
 
 // Leaves retain household order; subtree maxima find the first affordable claimant
-// in O(log U), even when authored thresholds are not monotone by housing level.
+// in O(log U), even when authored thresholds are not monotone by housing level. Each home level
+// keeps its own maxima, over the households whose income test it passes (`ECON-40`); a claim
+// leaves every level's, O(levels x log U).
 #[derive(Default)]
 struct DisplacedHouseholds {
     households: Vec<UnhousedWorkforce>,
-    maxima: Vec<f32>,
+    maxima: [Vec<f32>; HOME_LEVELS],
     leaves: usize,
 }
 
@@ -119,35 +125,43 @@ impl DisplacedHouseholds {
         self.households.clear();
         self.households.extend_from_slice(households);
         self.leaves = households.len().max(1).next_power_of_two();
-        self.maxima.resize(self.leaves * 2, f32::NEG_INFINITY);
-        self.maxima.fill(f32::NEG_INFINITY);
-        for (index, household) in households.iter().enumerate() {
-            self.maxima[self.leaves + index] = household.reserve_days + f32::EPSILON;
-        }
-        for node in (1..self.leaves).rev() {
-            self.maxima[node] = self.maxima[node * 2].max(self.maxima[node * 2 + 1]);
+        for (level, maxima) in (1_u8..).zip(&mut self.maxima) {
+            maxima.clear();
+            maxima.resize(self.leaves * 2, f32::NEG_INFINITY);
+            for (index, household) in households.iter().enumerate() {
+                if income_allows_level(household.income_levels, level) {
+                    maxima[self.leaves + index] = household.reserve_days + f32::EPSILON;
+                }
+            }
+            for node in (1..self.leaves).rev() {
+                maxima[node] = maxima[node * 2].max(maxima[node * 2 + 1]);
+            }
         }
     }
 
-    fn claim(&mut self, threshold: f32) -> Option<u32> {
-        if self.maxima[1] < threshold {
+    // The first household by priority that may take a home of `level`, which asks `threshold`
+    // reserve days; its free workers.
+    fn claim(&mut self, level: u8, threshold: f32) -> Option<u32> {
+        let maxima = &self.maxima[home_level_index(level)];
+        if maxima[1] < threshold {
             return None;
         }
-        let mut node = 1;
-        while node < self.leaves {
-            node *= 2;
-            if self.maxima[node] < threshold {
-                node += 1;
+        let mut leaf = 1;
+        while leaf < self.leaves {
+            leaf *= 2;
+            if maxima[leaf] < threshold {
+                leaf += 1;
             }
         }
-        let workers = self.households[node - self.leaves].workers;
-        self.maxima[node] = f32::NEG_INFINITY;
-        node /= 2;
-        while node > 0 {
-            self.maxima[node] = self.maxima[node * 2].max(self.maxima[node * 2 + 1]);
-            node /= 2;
+        for maxima in &mut self.maxima {
+            maxima[leaf] = f32::NEG_INFINITY;
+            let mut node = leaf / 2;
+            while node > 0 {
+                maxima[node] = maxima[node * 2].max(maxima[node * 2 + 1]);
+                node /= 2;
+            }
         }
-        Some(workers)
+        Some(self.households[leaf - self.leaves].workers)
     }
 }
 
@@ -603,7 +617,7 @@ impl WorkforceReservations {
             let mut remaining = home.slots;
             let mut workers = 0;
             while remaining > 0 && !self.displaced.households.is_empty() {
-                let Some(available) = self.displaced.claim(home.threshold) else {
+                let Some(available) = self.displaced.claim(home.level, home.threshold) else {
                     break;
                 };
                 workers += available;
@@ -927,6 +941,7 @@ impl BuildingHours {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::economy::households::ALL_INCOME_LEVELS;
 
     // Fits only singles; a single is a working adult four times in five.
     const SINGLE_FLAT_M2: f32 = 50.0;
@@ -1015,10 +1030,12 @@ mod tests {
         supply.displaced.reset(&[
             UnhousedWorkforce {
                 reserve_days: 5.0,
+                income_levels: ALL_INCOME_LEVELS,
                 workers: 0,
             },
             UnhousedWorkforce {
                 reserve_days: 40.0,
+                income_levels: ALL_INCOME_LEVELS,
                 workers: 7,
             },
         ]);
@@ -1040,11 +1057,36 @@ mod tests {
     }
 
     #[test]
+    fn displaced_households_take_a_level_their_income_allows_and_leave_every_level() {
+        let family = |workers, income_levels| UnhousedWorkforce {
+            reserve_days: 50.0,
+            income_levels,
+            workers,
+        };
+        let mut displaced = DisplacedHouseholds::default();
+        displaced.reset(&[family(1, 0b0010), family(2, 0b0110), family(3, 0b1110)]);
+        assert_eq!(
+            displaced.claim(2, 6.0),
+            Some(2),
+            "the first with level 2's bit"
+        );
+        assert_eq!(displaced.claim(3, 12.0), Some(3));
+        assert_eq!(displaced.claim(2, 6.0), None, "both are gone from level 2");
+        assert_eq!(displaced.claim(1, 0.5), Some(1), "and from level 1");
+        assert_eq!(displaced.claim(1, 0.5), None);
+        // The reserve still decides beside the bit, and a reset forgets the claims.
+        displaced.reset(&[family(4, 0b0110)]);
+        assert_eq!(displaced.claim(2, 60.0), None);
+        assert_eq!(displaced.claim(2, 6.0), Some(4));
+    }
+
+    #[test]
     fn optional_nonworker_home_cannot_be_skipped_to_manufacture_arrival_workers() {
         let mut supply = calendar(0);
         supply.arrivals_possible = true;
         supply.displaced.reset(&[UnhousedWorkforce {
             reserve_days: 5.0,
+            income_levels: ALL_INCOME_LEVELS,
             workers: 0,
         }]);
         supply.optional_selected.resize(3, false);
@@ -1104,6 +1146,7 @@ mod tests {
         let mut supply = calendar(0);
         supply.displaced.reset(&[UnhousedWorkforce {
             reserve_days: 5.0,
+            income_levels: ALL_INCOME_LEVELS,
             workers: 4,
         }]);
         supply.homes.push(home(12, 1, 0, 3, 2.0, None));
@@ -1120,6 +1163,7 @@ mod tests {
             let households = vec![
                 UnhousedWorkforce {
                     reserve_days: 5.0,
+                    income_levels: ALL_INCOME_LEVELS,
                     workers: 0
                 };
                 128

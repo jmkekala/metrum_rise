@@ -115,11 +115,13 @@ pub(super) fn residential_upgrade_viable(
         target_building.level,
     );
     let min_reserve_days = residential_occupants.min_reserve_days(allocator, building_idx);
-    if building.occupancy > 0 && min_reserve_days + EPSILON < required_reserve_days {
-        return false;
-    }
-
-    true
+    building.occupancy == 0
+        || (min_reserve_days + EPSILON >= required_reserve_days
+            && residential_occupants.income_allows_level(
+                allocator,
+                building_idx,
+                target_building.level,
+            ))
 }
 
 pub(super) fn residential_downgrade_viable(

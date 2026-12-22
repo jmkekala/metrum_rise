@@ -5,7 +5,7 @@
 use super::common::{duplicate_ids, validate_range};
 use crate::simulation::core::time::validate_day_duration;
 use crate::simulation::economy::definitions::runtime::{
-    MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
+    HOME_LEVELS, MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyTuning,
 };
 
 pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
@@ -199,6 +199,24 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
         0.0,
         f32::INFINITY,
     )?;
+    let income_ratios = &tuning.households.residential_income_ratio_min_by_level;
+    validate_nonempty_level_array(
+        income_ratios,
+        "runtime_tuning.households.residential_income_ratio_min_by_level",
+        0.0,
+        f32::INFINITY,
+    )?;
+    let move_in_levels = tuning
+        .households
+        .residential_move_in_min_reserve_days_by_level
+        .len();
+    if income_ratios.len() != move_in_levels || income_ratios.len() > HOME_LEVELS {
+        return Err(format!(
+            "runtime_tuning.households.residential_income_ratio_min_by_level must have one entry \
+             per level of residential_move_in_min_reserve_days_by_level ({move_in_levels}), at \
+             most {HOME_LEVELS}"
+        ));
+    }
     validate_nonempty_level_array(
         &tuning.households.residential_stay_min_reserve_days_by_level,
         "runtime_tuning.households.residential_stay_min_reserve_days_by_level",
