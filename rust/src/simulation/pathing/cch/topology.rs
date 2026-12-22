@@ -171,6 +171,7 @@ impl CchGraph {
         result.states = NodeSlices::from_rows(states);
         result.arrival_edges = incoming;
         result.departures = NodeSlices::from_rows(departures);
+        result.retained_chain = result.retained_chain_bound();
         result.node_order = order;
         // Cache only semantically distinct masks: identical enabled directed road types and
         // identical turn rules share a metric. Combined masks mean each edge may use any

@@ -2931,10 +2931,10 @@ well as queries at 10k/100k before acceptance. The user approved this stage and 
   compact copy of its ancestor list and labels, and a hit writes that copy back under a new epoch
   in O(H), relaxing no arc, so costs, ties and witnesses keep their bits. A lookup compares at
   most four keys. A forward sweep with a first-hop restriction is never kept, and a new hierarchy
-  drops all six. `prepare` reserves each copy for the longest union of ancestor chains one node's
-  arrival states or departure targets give (`retained_chain_bound`), so a prepared query still
-  allocates nothing. On the 30k parcels city (3,018 states) that is 168 states, 44 KB a scratch
-  beside 266 KB of dense labels; the bound takes about 0.3 ms per scratch and hierarchy. One
+  drops all six. The hierarchy's build finds the longest union of ancestor chains one node's
+  arrival states or departure targets give (`retained_chain_bound`, once per build); `prepare`
+  reserves each copy for it, so a prepared query still allocates nothing. On the 30k parcels city (3,018 states) that is 168 states, 44 KB a scratch
+  beside 266 KB of dense labels; the bound takes about 0.3 ms of the hierarchy's build. One
   baseline day's store scans run 105,579 sweeps for 145,205 searches, 221,898 with one kept sweep
   a side (counted in the same run).
 

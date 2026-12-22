@@ -183,7 +183,7 @@ impl<const N: usize> SweepSide<N> {
 #[derive(Debug, Default)]
 pub(crate) struct CchQueryScratch {
     revision: Option<(u32, usize)>,
-    // Labels reserved per kept sweep: `CchGraph::retained_chain_bound` of the hierarchy.
+    // Labels reserved per kept sweep: the hierarchy's `retained_chain`.
     chain: usize,
     fwd: SweepSide<KEPT_FORWARD>,
     bwd: SweepSide<KEPT_BACKWARD>,
@@ -203,13 +203,13 @@ impl Clone for CchQueryScratch {
 impl CchQueryScratch {
     /// Allocates worker storage only when the hierarchy changes: O(arrival states) dense labels
     /// and six kept sweeps of the hierarchy's longest endpoint chain
-    /// (`CchGraph::retained_chain_bound`, computed here).
+    /// (`CchGraph::retained_chain`, computed once by its build).
     pub(crate) fn prepare(&mut self, cch: &CchGraph, _graph: &RegionGraph) {
         let revision = (cch.build_generation, cch.parent.len());
         if self.revision == Some(revision) {
             return;
         }
-        self.chain = cch.retained_chain_bound();
+        self.chain = cch.retained_chain;
         self.reserve(cch.parent.len());
         self.revision = Some(revision);
     }
@@ -259,8 +259,8 @@ impl CchGraph {
     // So the largest union over each node's states and over each restricted node's departure
     // targets bounds every one. Ranks rise along a chain, so the lowest state of a union is
     // counted once and replaced by its parent until the chains meet; the rest is one depth.
-    // O(states + sum of chain lengths below the meeting), once per hierarchy and scratch.
-    fn retained_chain_bound(&self) -> usize {
+    // O(states + sum of chain lengths below the meeting), once per hierarchy, in its build.
+    pub(super) fn retained_chain_bound(&self) -> usize {
         let mut depth = vec![0_usize; self.parent.len()];
         for state in (0..depth.len()).rev() {
             let parent = self.parent[state];
@@ -1024,7 +1024,7 @@ mod endpoint_tests {
     fn the_retained_chain_bound_is_the_longest_endpoint_sweep() {
         for graph in [grid(), restricted_grid()] {
             let cch = CchGraph::build(&graph);
-            let bound = cch.retained_chain_bound();
+            let bound = cch.retained_chain;
             let mut data = SearchData::default();
             data.prepare(cch.parent.len());
             let mut longest = 0;
