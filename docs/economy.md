@@ -635,6 +635,17 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   O(1) for the estimate, plus at most one more store search (the same bounds as above) while
   the wait could still win. Unsaved counters since load in the `shoppers` query summary
   (`car_wait_work`), and each household row's `car_return_s` (or `car_return_none`, the cause).
+- Waiting for the car is not failing (`ECON-37`). A household already in `waiting_for_shopper`
+  whose car is still away with a return estimate, and whose hourly dispatch finds no store selling
+  on foot or by car, stays there while it has supplies: no failure, no cooldown. At zero stock, or
+  without an estimate, such a dispatch counts as a failure, so an empty wait ends with the pantry.
+  The state is read alone: a household that waited for a member to come home counts too.
+- The household decides again at the shopper's paced departure, up to 75 minutes after the
+  reservation. When the car is out with another member then, however the trip was planned, the
+  same comparison is taken to the reserved store. When waiting wins (strict), the stock goes back
+  to the store, the money to the household and the day's spending ledger, the shopper to its own
+  schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
+  before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work

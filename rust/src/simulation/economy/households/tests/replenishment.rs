@@ -5,7 +5,7 @@
 use super::support::*;
 use super::*;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING};
+use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING, AgentHandle};
 
 #[test]
 fn each_household_runs_one_hour_per_hour_at_its_own_phase() {
@@ -1757,13 +1757,8 @@ fn car_away_world(store_x: f32) -> CarAwayWorld {
         agents.parking_trip[member].vehicle = car;
     }
     // The driver took the car to work at the store's building and is on shift there.
-    let handle = agents.agent_handle(driver);
     let work_bay = parking.first_free_candidate(store).unwrap().place;
-    assert!(parking.reserve_trip(car, handle, work_bay));
-    parking.set_moving(car, true);
-    parking.release(car);
-    assert!(parking.occupy(car, work_bay));
-    parking.set_moving(car, false);
+    drive_car(&mut parking, car, agents.agent_handle(driver), work_bay);
     agents.current_building[driver] = 1;
     agents.activity[driver] = crate::simulation::economy::agents::ACTIVITY_WORK;
     agents.work_building[driver] = 1;
@@ -1786,7 +1781,81 @@ fn car_away_world(store_x: f32) -> CarAwayWorld {
     CarAwayWorld { households, allocator, agents, network, graph, parking, car, driver, home_bay, hour }
 }
 
+// Household car `car` driven by `driver` to the free bay `bay` and left there, still borrowed.
+fn drive_car(
+    parking: &mut crate::simulation::parking::ParkingSystem,
+    car: Handle<crate::simulation::parking::Vehicle>,
+    driver: AgentHandle,
+    bay: Handle<crate::simulation::parking::Place>,
+) {
+    assert!(parking.reserve_trip(car, driver, bay));
+    parking.set_moving(car, true);
+    parking.release(car);
+    assert!(parking.occupy(car, bay));
+    parking.set_moving(car, false);
+}
+
 impl CarAwayWorld {
+    fn bring_car_home(&mut self) {
+        let driver = self.agents.agent_handle(self.driver);
+        drive_car(&mut self.parking, self.car, driver, self.home_bay);
+        self.parking.finish_outing(self.car, driver);
+    }
+
+    fn take_car_to_work(&mut self) {
+        let work = self.allocator.building_handles.handle(1).to_bits();
+        let bay = self.parking.first_free_candidate(work).unwrap().place;
+        drive_car(&mut self.parking, self.car, self.agents.agent_handle(self.driver), bay);
+    }
+
+    fn slot(&self) -> u64 {
+        u64::from(self.hour) * crate::simulation::core::scheduler::SLOTS_PER_HOUR
+    }
+
+    // The world's hour of restocks with the shoppers left held, as before their departures.
+    fn dispatch(&mut self) {
+        let slot = self.slot();
+        self.households.queue_every_household_for_test(slot, &mut self.agents, &self.allocator);
+        self.households.serve_restock_requests(
+            slot, usize::MAX, &mut self.agents, &mut self.allocator, &self.network, &self.graph,
+            0.2, Some(&self.parking),
+        );
+    }
+
+    fn depart(&mut self) -> bool {
+        self.households.release_shopper(
+            self.slot(), 0, &mut self.agents, &mut self.allocator, &self.network, &self.graph,
+            Some(&self.parking),
+        )
+    }
+
+    // What a reservation moves: the store's supplies, the household's cash, the day's spending
+    // and failed trips, and the shopper's plan.
+    fn books(&self) -> (f32, f32, f32, u32, usize, bool) {
+        let supplies = household_supply_resource_runtime_id(&load_runtime_economy_catalog().unwrap());
+        let ledger = self.households.daily_ledgers.first();
+        (
+            self.allocator.buildings[1].inventory_units(supplies),
+            self.households.households[0].budget,
+            ledger.map_or(0.0, |l| l.shopping_spend),
+            ledger.map_or(0, |l| u32::from(l.shopper_trips_failed)),
+            self.agents.planned_target_building[0],
+            self.agents.departure_held(0),
+        )
+    }
+
+    fn empty_store(&mut self) {
+        let supplies = household_supply_resource_runtime_id(&load_runtime_economy_catalog().unwrap());
+        let stock = self.allocator.buildings[1].inventory_units(supplies);
+        self.allocator.buildings[1].remove_inventory_units(supplies, stock);
+    }
+
+    // The household's state, failure count and cooldown.
+    fn state(&self) -> (u8, u16, u16) {
+        let h = &self.households.households[0];
+        (h.replenishment_state, h.replenishment_failure_count, h.cooldown_hours)
+    }
+
     fn restock(&mut self, hour: u32) {
         self.households.run_household_replenishment_with_parking(
             &mut self.agents, &mut self.allocator, &self.network, &self.graph, hour, Some(&self.parking),
@@ -1870,14 +1939,7 @@ fn a_household_waits_for_its_car_at_the_dispatch_and_shops_once_it_is_back() {
     assert_eq!(world.households.car_wait_work, counts);
 
     // The car is back home: the next hour's dispatch is the ordinary one, by car.
-    let (car, home_bay, driver) = (world.car, world.home_bay, world.agents.agent_handle(world.driver));
-    let parking = &mut world.parking;
-    assert!(parking.reserve_trip(car, driver, home_bay));
-    parking.set_moving(car, true);
-    parking.release(car);
-    assert!(parking.occupy(car, home_bay));
-    parking.set_moving(car, false);
-    parking.finish_outing(car, driver);
+    world.bring_car_home();
     assert!(ResidentMobility::for_agent(&world.parking, &world.agents, 0).eligible);
     world.restock(world.hour + 1);
     let h = &world.households.households[0];
@@ -1896,4 +1958,123 @@ fn a_household_with_its_car_out_walks_to_a_near_store_at_once() {
     assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
     assert_eq!(h.reserved_store_building_id, 1);
     assert_eq!(world.households.car_wait_work, CarAwayWorld::one_dispatch(CAR_WALKS));
+}
+
+// `ECON-37`: waiting is not failing. A household waiting for its car that finds the stores sold
+// out keeps waiting while it has supplies; one out of supplies, one that was not waiting, or one
+// whose car has no return estimate, fails.
+#[test]
+fn a_household_waiting_for_its_car_keeps_waiting_while_no_store_sells() {
+    let mut world = car_away_world(2_500.0);
+    world.restock(world.hour);
+    assert_eq!(world.state(), (REPLENISHMENT_WAITING_FOR_SHOPPER, 0, 0));
+    world.empty_store();
+    world.restock(world.hour + 1);
+    assert_eq!(world.state(), (REPLENISHMENT_WAITING_FOR_SHOPPER, 0, 0));
+    // The driver is out on another errand: no estimate, so the empty hour is a failure.
+    world.agents.activity[world.driver] = ACTIVITY_SHOPPING;
+    world.restock(world.hour + 1);
+    assert_eq!(world.households.households[0].replenishment_failure_count, 1);
+
+    let mut world = car_away_world(2_500.0);
+    world.restock(world.hour);
+    world.empty_store();
+    let h = &mut world.households.households[0];
+    (h.stock, h.stock_days) = (0.0, 0.0);
+    world.restock(world.hour + 1);
+    assert_eq!(world.households.households[0].replenishment_failure_count, 1, "out of supplies");
+
+    let mut world = car_away_world(2_500.0);
+    world.empty_store();
+    world.restock(world.hour);
+    assert_eq!(world.households.households[0].replenishment_failure_count, 1, "it was not waiting");
+}
+
+// `ECON-37` at the paced departure: another member took the car after the reservation. The
+// reservation goes back whole and the household waits; no failure.
+#[test]
+fn a_car_gone_at_the_departure_returns_the_reservation_whole() {
+    let mut world = car_away_world(2_500.0);
+    world.bring_car_home();
+    let before = world.books();
+    world.dispatch();
+    assert_eq!(world.state(), (REPLENISHMENT_SHOPPING_TO_STORE, 0, 0));
+    assert_ne!(world.books(), before);
+    world.take_car_to_work();
+    assert!(!world.depart());
+    assert_eq!(world.state(), (REPLENISHMENT_WAITING_FOR_SHOPPER, 0, 0));
+    assert_eq!(world.books(), before);
+    let h = &world.households.households[0];
+    assert_eq!((h.reserved_store_building_id, h.reserved_amount, h.reserved_total_cost), (usize::MAX, 0.0, 0.0));
+}
+
+// `ECON-37` at the paced departure: the shopper leaves as it did when the wait does not win, the
+// car has no return estimate, or the car is home; and a shopper that left is refunded as before.
+#[test]
+fn the_shopper_leaves_unless_waiting_for_the_car_is_quicker() {
+    use crate::simulation::economy::agents::tick::{ResidentMobility, car_return_minutes};
+    let held = |store_x| {
+        let mut world = car_away_world(store_x);
+        world.bring_car_home();
+        world.dispatch();
+        assert_eq!(world.state().0, REPLENISHMENT_SHOPPING_TO_STORE);
+        world
+    };
+
+    // `wait + 2 x drive` against `2 x walk` to the second: equal leaves, one less waits.
+    let clock = load_runtime_economy_tuning().unwrap().operational_clock.clone();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    assert_eq!(clock.seconds_per_day, 1_440.0, "a minute is one clock second");
+    for (less, waits) in [(0, false), (1, true)] {
+        let mut world = held(700.0);
+        world.take_car_to_work();
+        let pathfinds = std::sync::atomic::AtomicU32::new(0);
+        let seconds = |mobility: ResidentMobility<'_>| {
+            u32::from(mobility.seconds(0, 1, &world.allocator, &world.network, &world.graph, &pathfinds).unwrap())
+        };
+        let walk = seconds(ResidentMobility::for_agent(&world.parking, &world.agents, 0));
+        let drive = seconds(
+            ResidentMobility::assumed_at_home(&world.parking, &world.agents, 0, 0, &world.allocator).unwrap(),
+        );
+        let wait_at = |world: &CarAwayWorld, hour: u32| {
+            car_return_minutes(&world.agents, &world.parking, world.car, &world.allocator, &clock, &catalog,
+                (hour * 60) as u16)
+        };
+        // In the shift's last hour the estimate moves with the driver's commute, minute for minute.
+        let commute = u32::from(world.agents.cached_commute_minutes[world.driver]);
+        world.hour = (0..24)
+            .filter(|&hour| wait_at(&world, hour).is_ok_and(|wait| wait > commute))
+            .min_by_key(|&hour| wait_at(&world, hour).unwrap())
+            .unwrap();
+        let wait = |world: &CarAwayWorld| wait_at(world, world.hour).unwrap();
+        let target = 2 * walk - 2 * drive - less;
+        world.agents.cached_commute_minutes[world.driver] = (commute + target - wait(&world)) as u16;
+        assert_eq!(wait(&world), target);
+        assert_eq!(world.depart(), !waits);
+        assert!(!world.agents.departure_held(0));
+    }
+
+    // No return estimate: the driver is out on another errand.
+    let mut world = held(2_500.0);
+    world.take_car_to_work();
+    world.agents.activity[world.driver] = ACTIVITY_SHOPPING;
+    assert!(world.depart());
+    // The car came home again before the departure.
+    let mut world = held(2_500.0);
+    world.take_car_to_work();
+    world.bring_car_home();
+    assert!(world.depart());
+    // A shopper already released is not called back by a stale event.
+    world.take_car_to_work();
+    assert!(world.depart());
+    assert_eq!(world.state(), (REPLENISHMENT_SHOPPING_TO_STORE, 0, 0));
+    // The shopper left the household: refunded, and a failure as before.
+    let mut world = held(2_500.0);
+    world.take_car_to_work();
+    let reserved = world.households.households[0].reserved_total_cost;
+    let budget = world.households.households[0].budget;
+    world.households.households[0].shopping_agent = AgentHandle::NONE;
+    assert!(!world.depart());
+    let h = &world.households.households[0];
+    assert_eq!((h.budget, h.replenishment_failure_count), (budget + reserved, 1));
 }

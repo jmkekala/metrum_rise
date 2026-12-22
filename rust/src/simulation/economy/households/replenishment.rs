@@ -909,7 +909,7 @@ impl HouseholdSystem {
         );
         for household in std::mem::take(&mut self.held_shoppers) {
             if let Some(hid) = self.handles.resolve(household) {
-                self.release_shopper(hid, agents, allocator);
+                self.release_shopper(slot, hid, agents, allocator, transit_network, graph, parking);
             }
         }
     }
@@ -1018,7 +1018,7 @@ impl HouseholdSystem {
         let shared_agents = &*agents;
         let shared_allocator = &*allocator;
         // The dispatch's minute of the day, for the household car's return estimate (`ECON-37`).
-        let minute = ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16;
+        let minute = slot_minute(slot);
         let plans: Vec<_> = crate::thread_pools::install(|| {
             batch
                 .par_iter()
@@ -1239,12 +1239,20 @@ impl HouseholdSystem {
     }
 
     /// Starts household `hid`'s held shopper towards its reserved store at its paced departure
-    /// slot (`SIM-02-E`). True while the trip goes on; a shopper that left is refunded.
+    /// slot (`SIM-02-E`). True while the trip goes on; a shopper that left is refunded. When the
+    /// household's car is out with another member, the household decides again
+    /// (`waits_for_car_at_departure`): waiting returns the reservation and counts no failure.
+    /// O(1), plus at most one walk and one car estimate with the car away.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn release_shopper(
         &mut self,
+        slot: u64,
         hid: usize,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+        parking: Option<&crate::simulation::parking::ParkingSystem>,
     ) -> bool {
         if self.households[hid].replenishment_state != REPLENISHMENT_SHOPPING_TO_STORE {
             return false;
@@ -1271,10 +1279,52 @@ impl HouseholdSystem {
             );
             return false;
         };
-        if agents.release_departure(agent_idx) {
-            crate::debug::work::add(crate::debug::work::Work::ShopperDispatches, 1);
+        if !agents.departure_held(agent_idx) {
+            return true;
         }
+        if let Some(parking) = parking
+            && waits_for_car_at_departure(
+                &self.households[hid],
+                agent_idx,
+                slot_minute(slot),
+                agents,
+                allocator,
+                transit_network,
+                graph,
+                parking,
+            )
+        {
+            self.return_reservation_and_wait(hid, agents, allocator);
+            return false;
+        }
+        agents.release_departure(agent_idx);
+        crate::debug::work::add(crate::debug::work::Work::ShopperDispatches, 1);
         true
+    }
+
+    // Gives household `hid`'s unstarted purchase back whole, stock, money and ledger, and leaves
+    // it waiting for its car (`ECON-37`): no failed trip, no failure, no cooldown. It runs in a
+    // trip event and touches none of the demand pass's journaled books. O(1).
+    fn return_reservation_and_wait(
+        &mut self,
+        hid: usize,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let catalog = load_runtime_economy_catalog()
+            .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+        self.ensure_daily_ledger_len();
+        let refund = self.households[hid].reserved_total_cost;
+        return_reservation(
+            &mut self.households[hid],
+            agents,
+            allocator,
+            household_supply_resource_runtime_id(&catalog),
+        );
+        self.households[hid].replenishment_state = REPLENISHMENT_WAITING_FOR_SHOPPER;
+        if let Some(ledger) = self.daily_ledgers.get_mut(hid) {
+            ledger.shopping_spend -= refund;
+        }
     }
 
     /// One check of household `hid`'s shopping trip (`SIM-02-E`): a shopper at the store picks
@@ -1423,7 +1473,7 @@ impl HouseholdSystem {
         let mut vat = 0.0;
         for household in std::mem::take(&mut self.held_shoppers) {
             if let Some(hid) = self.handles.resolve(household) {
-                self.release_shopper(hid, agents, allocator);
+                self.release_shopper(0, hid, agents, allocator, transit_network, graph, None);
             }
         }
         for hid in 0..self.households.len() {
@@ -1723,7 +1773,13 @@ fn plan_household_replenishment(
             search(true, Some(assumed), true, candidates, diagnostics).ok_or(CAR_NO_STORE)
         });
         diagnostics.car_wait.count(outcome);
-        if outcome == CAR_WAITS {
+        // A household already waiting that finds no store in either mode keeps waiting while it
+        // has supplies: an empty hour is no failure. Stock running out ends the wait.
+        let keeps_waiting = outcome == CAR_NO_STORE
+            && route_feasible_count == 0
+            && household.stock_days > 0.0
+            && household.replenishment_state == REPLENISHMENT_WAITING_FOR_SHOPPER;
+        if outcome == CAR_WAITS || keeps_waiting {
             return Some(ReplenishmentCandidatePlan {
                 household_id: hid,
                 shopper_agent_id: usize::MAX,
@@ -1743,6 +1799,68 @@ fn plan_household_replenishment(
         candidates: candidate_array,
         waits_for_car: false,
     })
+}
+
+// The authored minute of the day of `slot`.
+fn slot_minute(slot: u64) -> u16 {
+    ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16
+}
+
+// `ECON-37` at the paced departure: whether `household`, whose car another member has out,
+// waits for it instead of sending `shopper_agent_id` on foot, however the trip was planned. The dispatch's rule
+// (`car_away_wait_seconds`, `car_wait_outcome`) to the reserved store alone. O(1), plus at most
+// one walk and one car estimate with the car away.
+#[allow(clippy::too_many_arguments)]
+fn waits_for_car_at_departure(
+    household: &Household,
+    shopper_agent_id: usize,
+    minute: u16,
+    agents: &AgentSystem,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    parking: &crate::simulation::parking::ParkingSystem,
+) -> bool {
+    let mobility = ResidentMobility::for_agent(parking, agents, shopper_agent_id);
+    if !mobility.car_away() {
+        return false;
+    }
+    let catalog = load_runtime_economy_catalog()
+        .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+    let tuning = load_runtime_economy_tuning()
+        .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
+    // The dispatch counters count dispatches only.
+    let mut uncounted = CarWaitCounts::default();
+    let Some(wait) = car_away_wait_seconds(
+        Some(mobility),
+        agents,
+        allocator,
+        &tuning.operational_clock,
+        &catalog,
+        minute,
+        &mut uncounted,
+    ) else {
+        return false;
+    };
+    let home = household.home_building_id;
+    let seconds = |mobility: ResidentMobility<'_>| {
+        mobility
+            .seconds(
+                home,
+                household.reserved_store_building_id,
+                allocator,
+                transit_network,
+                graph,
+                &agents.pathfind_count,
+            )
+            .map(f32::from)
+    };
+    car_wait_outcome(wait, seconds(mobility), || {
+        let assumed =
+            ResidentMobility::assumed_at_home(parking, agents, shopper_agent_id, home, allocator)
+                .ok_or(CAR_NO_BAY)?;
+        seconds(assumed).ok_or(CAR_NO_STORE)
+    }) == CAR_WAITS
 }
 
 // `ECON-37`: the clock seconds (the trip estimates' unit) until the household car is home, when
@@ -2053,6 +2171,18 @@ fn cancel_replenishment_before_pickup(
     retry_cooldown_hours: u16,
     terminal_failure_count: u16,
 ) {
+    return_reservation(household, agents, allocator, household_supply_resource);
+    register_replenishment_failure(household, retry_cooldown_hours, terminal_failure_count);
+}
+
+// Returns a purchase not picked up yet: its stock to the store, its money to the household, and
+// the shopper to its own schedule. The household is left without a request. O(1).
+fn return_reservation(
+    household: &mut Household,
+    agents: &mut AgentSystem,
+    allocator: &mut BuildingAllocator,
+    household_supply_resource: u16,
+) {
     let store_idx = household.reserved_store_building_id;
     if store_idx < allocator.buildings.len() && household.reserved_amount > 0.0 {
         allocator.buildings[store_idx]
@@ -2065,7 +2195,6 @@ fn cancel_replenishment_before_pickup(
     }
     schedule_shopper_home(household, agents, ACTIVITY_HOME);
     clear_replenishment_request(household);
-    register_replenishment_failure(household, retry_cooldown_hours, terminal_failure_count);
 }
 
 fn cancel_replenishment_after_pickup(
