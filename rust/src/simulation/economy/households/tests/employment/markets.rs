@@ -3,6 +3,7 @@
 //! Populated mixed-market funding across independent freight and household catchments.
 
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::JobFunding;
@@ -248,7 +249,7 @@ fn production_market_chunks_match_full_census_after_input_changes() {
                 6 => market.catalog = std::sync::Arc::new((*market.catalog).clone()),
                 7 => market.allocator.bump_building_ref_revision(),
                 8 => {
-                    let authored = include_str!("../../../../../../../economy/profiles.toml");
+                    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
                     market.catalog = std::sync::Arc::new(
                         crate::simulation::economy::definitions::compile_test_catalog(authored)
                             .unwrap(),
@@ -296,7 +297,7 @@ fn import_plan_handoff_matches_cold_funding_after_input_changes() {
                 5 => market.allocator.set_work_area_scale(HOMES, 2.0),
                 6 => market.catalog = std::sync::Arc::new((*market.catalog).clone()),
                 7 => {
-                    let authored = include_str!("../../../../../../../economy/profiles.toml");
+                    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
                     market.catalog = std::sync::Arc::new(
                         crate::simulation::economy::definitions::compile_test_catalog(authored)
                             .unwrap(),
@@ -528,7 +529,7 @@ fn household_quote_prefix_reuse_matches_ordinary_requotation_through_market_chan
 fn household_cross_census_reuse_matches_fresh_claims_after_each_input_changes() {
     use crate::simulation::economy::definitions::compile_test_catalog;
 
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"grocery_basic\"")
         .unwrap();
@@ -825,7 +826,7 @@ fn freight_connectivity_and_frontage_prices_revalidate_populated_markets() {
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
     tuning.owa_import_price_multiplier = 1.2;
     tuning.owa_export_price_multiplier = 0.0;
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1032,7 +1033,7 @@ fn financing_links(
     use crate::simulation::economy::definitions::compile_test_catalog;
     use std::fmt::Write;
     assert!(length >= 2);
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();

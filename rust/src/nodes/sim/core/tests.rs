@@ -1578,6 +1578,7 @@ fn immediate_demand_plan_strips_spawns_only() {
 
 #[test]
 fn max_demand_cheat_runtime_queues_and_executes_rci_spawns() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let mut core = test_core();
     add_test_border_road(&mut core);
     register_parcel_test_asset(&mut core.allocator, "residential", ZoneType::Residential);
@@ -1789,6 +1790,7 @@ fn add_test_parallel_road(core: &mut SimCore, z: f32) {
 fn construction_execution_fixture_on(
     roads: &[f32],
 ) -> (SimCore, Vec<DemandSpawnAction>, Vec<DemandSpawnAction>) {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let mut core = test_core();
     add_test_border_road(&mut core);
     for &z in &roads[1..] {

@@ -1147,6 +1147,7 @@ fn start_site_in_window(firm: bool) -> (GrowthScenario, usize) {
 // twice.
 #[test]
 fn a_workplace_completed_after_the_copy_keeps_one_claim_until_a_census_sees_it() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let (mut scenario, site) = start_site_in_window(true);
     let core = &mut scenario.core;
     // Started in the window, the site completes in a later hour's window, after that copy.

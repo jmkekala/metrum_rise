@@ -12,6 +12,7 @@ use super::spawn_need::{
 use super::types::DemandUse;
 use super::*;
 use crate::simulation::zoning::ZoningProfileRegistry;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use std::sync::Arc;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{Anchor, AnchorType, BuildingData, MeshPart, PlacementMode, ZoneClass};
@@ -1329,6 +1330,7 @@ fn max_demand_cheat_plans_commercial_spawn_without_consumer_need() {
 
 #[test]
 fn industrial_opening_requires_enough_homes_ready_by_completion() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let mut allocator = BuildingAllocator::new();
     register_test_asset(&mut allocator, "industrial_labor", ZoneType::Industrial);
     let mut households = HouseholdSystem::new();

@@ -4,6 +4,7 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite};
 use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
 use crate::simulation::extraction::{ExtractorSite, ResourceExtractionSystem};
@@ -254,7 +255,9 @@ fn small_store_stock_targets_keep_two_batches_after_activity_scaling() {
 #[test]
 fn supported_producers_can_cover_imported_machinery_wages_and_taxes() {
     use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax, tax_amount};
-    let catalog = load_runtime_economy_catalog().unwrap();
+    // The shipped values: the water plants' crews are the thing this test reads.
+    let catalog =
+        crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
     // Existing grain/coal chains supply locally. New machinery, steel and metals use OWA.
