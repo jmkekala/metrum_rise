@@ -1092,24 +1092,38 @@ fn generated_candidate(
     // none the generator reads "not in a stand", so a yard, green land and a park take the open
     // planting. The paint is read only inside a stand: at most one raster read a candidate.
     let in_stand = generator.in_stand(x, z) && !core.painted(x, z);
-    let (species, density) = if canopy {
+    let (species, density, open) = if canopy {
         let species = if hash(cx, cz, salt.wrapping_add(5)).is_multiple_of(2) {
             SPECIES_CONIFER
         } else {
             SPECIES_BROADLEAF
         };
-        (species, generator.canopy_accept(in_stand))
+        (
+            species,
+            generator.canopy_accept(in_stand),
+            generator.canopy_accept(false),
+        )
     } else if hash(cx, cz, salt.wrapping_add(5)).is_multiple_of(8) {
         // Rocks are an accent, not ground cover: at bush density they read as
         // scattered debris across every open field. They are geology rather than
         // forest, so the density dial does not move them.
-        (SPECIES_ROCK, generator.rock_accept())
+        (SPECIES_ROCK, generator.rock_accept(), generator.rock_accept())
     } else {
         // Undergrowth fills the forest floor, which is where the sparse canopy
         // currently reads as isolated trees standing on lawn.
-        (SPECIES_BUSH, generator.understory_accept(in_stand))
+        (
+            SPECIES_BUSH,
+            generator.understory_accept(in_stand),
+            generator.understory_accept(false),
+        )
     };
-    if unit(cx, cz, salt.wrapping_add(6)) > density {
+    let roll = unit(cx, cz, salt.wrapping_add(6));
+    if roll > density {
+        return None;
+    }
+    // The lot of a building the player placed reads as painted land does (`VEG-44`). Asked last,
+    // and only of a plant that stands by its stand alone: one bounded site lookup.
+    if in_stand && roll > open && core.on_placed_lot(Vector2::new(x, z)) {
         return None;
     }
 
@@ -1123,6 +1137,30 @@ fn generated_candidate(
         // renderer, which is what every scattered plant did before the brush could pin one.
         variant: VARIANT_FROM_SEED,
     })
+}
+
+/// The generated trees whose stems stand inside the world quadrilateral `lot`, as a patch draws
+/// them: `query SAVE plants`' count of wild trees on a lot. The site index must be ready.
+/// O(canopy cells of its box).
+pub(crate) fn wild_trees_on(core: &SimCore, lot: &[Vector2; 4]) -> usize {
+    let (step, salt) = grid(core, VegetationLayer::Canopy);
+    let low = lot.iter().fold(lot[0], |a, &b| a.coord_min(b));
+    let high = lot.iter().fold(lot[0], |a, &b| a.coord_max(b));
+    let first = cell_at(low, VegetationLayer::Canopy, step);
+    let last = cell_at(high, VegetationLayer::Canopy, step);
+    (first.z..=last.z)
+        .flat_map(|z| (first.x..=last.x).map(move |x| (x, z)))
+        .filter(|&(x, z)| {
+            let layer = VegetationLayer::Canopy;
+            let cell = VegetationCell { layer, x, z };
+            !core.vegetation_edits.cell(cell).0
+                && evaluate_cell(core, cell, step, salt).is_some_and(|p| {
+                    let at = Vector2::new(p.x, p.z);
+                    let side = |i: usize| (lot[(i + 1) % 4] - lot[i]).cross(at - lot[i]);
+                    (0..4).all(|i| side(i) >= 0.0) || (0..4).all(|i| side(i) <= 0.0)
+                })
+        })
+        .count()
 }
 
 fn inside_world(core: &impl VegetationWorld, x: f32, z: f32) -> bool {

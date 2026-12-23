@@ -346,6 +346,7 @@ impl BuildingAllocator {
             front_dir: building.facing_dir,
             ramps: Default::default(),
             yard: Default::default(),
+            placed: building.parcel_id.is_none(),
         }
     }
 

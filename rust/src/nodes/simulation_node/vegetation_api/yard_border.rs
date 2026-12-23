@@ -728,17 +728,9 @@ fn beside_a_row(lines: &[BorderLine], plant: &Plant) -> bool {
 // the snap and half a module.
 const JOIN_REACH_M: f64 = (placement::HEDGE_SNAP_M + placement::HEDGE_MODULE_M * 0.5) as f64;
 
-// Whether the building whose yard is `key` still stands: a built parcel's building of that
-// build (no building stands on a zoning lot, `PARCEL-12` round Z2a1).
+// Whether the building of that build whose yard is `key` still stands. O(1).
 pub(super) fn yard_stands(core: &SimCore, key: YardKey) -> bool {
-    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
-        return false;
-    };
-    let index = (core.allocator.parcel_buildings.get(&id))
-        .and_then(|&handle| core.allocator.building_handles.resolve(handle));
-    index.is_some_and(|i| {
-        (core.allocator.buildings.get(i)).is_some_and(|b| b.build_generation == key.1)
-    })
+    core.allocator.yard_building(key).is_some()
 }
 
 /// The road edits' frontage (round P13k, `docs/parcels.md` section 21.3, step 8): of the houses

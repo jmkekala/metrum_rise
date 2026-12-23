@@ -6,7 +6,8 @@
 //! centre lies in a zoned parcel, free or built: round F2's derived raster), the generator reads
 //! "not in a stand" (`generated_candidate`): a parcel's yard outside its building's site shows
 //! the open planting, each plant still a hash of its grid cell and the saved seed. Land in no
-//! zoned parcel keeps its stands bit for bit. Nothing here is saved: the raster is derived from
+//! zoned parcel keeps its stands bit for bit, but for the lot of a building the player placed, which
+//! reads the same way from its site (`VEG-44`, `on_placed_lot`). Nothing here is saved: the raster is derived from
 //! the parcels, which are.
 //!
 //! **Its reads.** [`painted_at`] reads the texel that holds a candidate's exact position, once a

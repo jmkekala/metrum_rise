@@ -790,3 +790,142 @@ fn a_placement_bumps_the_patches_its_site_touches() {
         "the same placement in a street twice as long"
     );
 }
+
+// The planted house as a building the player places: its hedge and planting area on no land.
+const HAND_PLACED: &str = "kuopio-test:building.service.house_1_planted";
+
+// A level street with the hand-placed kind registered, everywhere inside a stand.
+fn placing_street() -> SimCore {
+    use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
+    let mut core = slope_street(Vector2::ZERO, YARD_LAND);
+    let mut manifest = core.allocator.registry.get(PLANTED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_planted".to_owned();
+    manifest.asset_set = Some("veg44_placed".to_owned());
+    crate::nodes::sim::core::street_scene::make_explicit(&mut manifest);
+    (core.allocator.registry).register(PACK, manifest, String::new());
+    let config = VegetationConfig {
+        coverage: 1.0,
+        ..core.vegetation.config
+    };
+    core.vegetation = VegetationGenerator::resolve(config, &core.config);
+    core
+}
+
+// The hand-placed house south of the street (the land north of it is zoned), its yard laid.
+fn place_by_hand(core: &mut SimCore) -> usize {
+    use crate::nodes::sim::core::street_scene::place_explicit;
+    let index = place_explicit(core, HAND_PLACED, Vector2::new(0.0, -20.0)).unwrap();
+    core.publish_pending_building_site_changes();
+    assert!(core.allocator.buildings[index].parcel_id.is_none());
+    index
+}
+
+fn record_of(core: &SimCore, index: usize) -> [Laid; 2] {
+    let key = core.allocator.yard_key(index).unwrap();
+    (core.vegetation_edits.yard_record(key)).map(|laid| laid.cloned().unwrap_or_default())
+}
+
+/// `VEG-44`: a building the player places lays its asset's hedge and plants its areas, module
+/// for module and plant for plant what the same event plants under a parcel's key of the same
+/// seed.
+#[test]
+fn a_placed_building_s_yard_is_planted_as_a_parcel_s() {
+    use crate::simulation::buildings::allocator::LandId;
+    use crate::simulation::buildings::allocator::yard::YardEvent;
+    let mut core = placing_street();
+    let index = place_by_hand(&mut core);
+    let land = LandId::built(77).raw();
+    core.allocator.buildings[index].applicant_seed = land;
+    let cell_m = core.config.zone_cell_m;
+    core.allocator.queue_border_again(index, cell_m);
+    publish_yards(&mut core);
+    let placed = record_of(&core, index);
+    assert!(placed[0].len() > 20 && placed[1].len() > 3, "{placed:?}");
+    for (cell, plant) in placed.iter().flatten() {
+        assert!(core.vegetation_edits.cell(*cell).1.contains(plant));
+    }
+    // the same yard under a parcel's key
+    core.allocator.queue_border_again(index, cell_m);
+    let Some(YardEvent::Placed { key, .. }) = core.allocator.pending_yards.last_mut() else {
+        panic!("a placed building's yard event");
+    };
+    *key = (land, 0);
+    publish_yards(&mut core);
+    assert_eq!(record_of(&core, index), [Vec::new(), Vec::new()]);
+    let parcel = (core.vegetation_edits.yard_record((land, 0))).map(|laid| laid.unwrap().clone());
+    assert_eq!(placed, parcel);
+}
+
+/// `VEG-44`: a demolition takes the placed building's yard, its undo plants the same one again,
+/// and a save and a load keep it under the same key, so a demolition after the load takes it.
+#[test]
+fn a_placed_building_s_yard_follows_its_demolition_undo_and_reload() {
+    let mut core = placing_street();
+    let bare = yard_hash(&core);
+    let index = place_by_hand(&mut core);
+    let (key, laid) = (core.allocator.yard_key(index).unwrap(), record_of(&core, index));
+    assert!(!laid[0].is_empty() && !laid[1].is_empty());
+    assert!(core.bulldoze_building(index));
+    core.publish_pending_building_site_changes();
+    assert_eq!(yard_hash(&core), bare, "nothing of the yard stays");
+    assert!(core.undo_action_internal());
+    let index = core.allocator.buildings.len() - 1;
+    assert_ne!(core.allocator.yard_key(index), Some(key), "a new handle");
+    assert_eq!(record_of(&core, index), laid, "the same yard again");
+
+    let path = std::env::temp_dir().join(format!("metrum-veg44-{}.sqlite", std::process::id()));
+    let path = path.to_str().unwrap();
+    core.save_game_settled_at(path, None, 0).unwrap();
+    let mut loaded = placing_street();
+    loaded.load_game_internal(path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(yard_hash(&core), yard_hash(&loaded), "at the load");
+    assert_eq!(record_of(&loaded, index), laid);
+    assert!(loaded.bulldoze_building(index));
+    loaded.publish_pending_building_site_changes();
+    assert_eq!(yard_hash(&loaded), bare, "nothing of the yard stays after a load");
+}
+
+/// `VEG-44`: inside a stand, the lot of a building the player placed keeps only the generator's
+/// open planting, as zoned land does; a patch snapshot reads the same.
+#[test]
+fn a_placed_lot_takes_the_open_planting() {
+    let mut core = placing_street();
+    let index = place_by_hand(&mut core);
+    prepare_sites(&mut core);
+    let lot = core.allocator.building_sites[index].lot_footprint_world;
+    let generated = |core: &SimCore| {
+        let mut found = Vec::new();
+        for layer in [VegetationLayer::Canopy, VegetationLayer::Understory] {
+            let (cell_m, salt) = grid(core, layer);
+            let (first, last) = (
+                cell_at(Vector2::new(-60.0, -80.0), layer, cell_m),
+                cell_at(Vector2::new(60.0, 0.0), layer, cell_m),
+            );
+            for z in first.z..=last.z {
+                for x in first.x..=last.x {
+                    let cell = VegetationCell { layer, x, z };
+                    if let Some(p) = generated_candidate(core, cell, cell_m, salt) {
+                        let roll = unit(x, z, salt.wrapping_add(6));
+                        found.push((in_quad(&lot, Vector2::new(p.x, p.z), 0.0), roll, p));
+                    }
+                }
+            }
+        }
+        found
+    };
+    let placed = generated(&core);
+    core.allocator.building_sites[index].placed = false;
+    let stand = generated(&core);
+    let open = |p: &Plant| match p.species {
+        3 => core.vegetation.rock_accept(),
+        2 => core.vegetation.understory_accept(false),
+        _ => core.vegetation.canopy_accept(false),
+    };
+    let expected: Vec<_> = (stand.iter())
+        .filter(|(inside, roll, p)| !inside || *roll <= open(p))
+        .copied()
+        .collect();
+    assert!(expected.len() < stand.len(), "a stand over the lot");
+    assert_eq!(placed, expected);
+}
