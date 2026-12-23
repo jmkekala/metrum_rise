@@ -174,7 +174,11 @@ impl ShipmentSystem {
                 amount: export_amount,
                 source: ShipmentEndpoint::Building(src_idx),
                 destination: ShipmentEndpoint::OwaBorder(best_border),
-                carrier_class: CarrierClass::for_load(export_amount, &tuning.logistics),
+                carrier_class: CarrierClass::for_load(
+                    catalog.ships_by_combination(output_port.resource_runtime_id),
+                    export_amount,
+                    &tuning.logistics,
+                ),
                 status: ShipmentStatus::InTransit,
                 carrier: crate::simulation::economy::agents::AgentHandle::NONE,
                 total_cost: total_revenue,

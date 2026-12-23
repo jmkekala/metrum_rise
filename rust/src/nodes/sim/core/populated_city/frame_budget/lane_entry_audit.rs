@@ -17,7 +17,7 @@ use super::{FRAME_DT_S, MINUTES_PER_DAY, absolute_minute};
 use super::{cache_dir, residents, snapshot, timing_mode};
 use crate::config::{CAR_BODY_LENGTH_M, IDM_S_MIN};
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::agents::tick::lane_half_length;
+use crate::simulation::economy::agents::tick::{LaneBody, lane_body};
 use crate::simulation::economy::agents::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK,
     TRANSIT_INTERSECTION, TRANSIT_NETWORK,
@@ -157,8 +157,8 @@ fn audit(core: &SimCore) -> serde_json::Value {
     // Metres of lane the cars on it need: each its body length and the standstill gap
     // (`TRAFFIC-38`).
     let mut need = vec![0.0_f32; lanes.len()];
-    // Each lane's rearmost and foremost body: (distance, half length).
-    let mut ends = vec![((f32::MAX, 0.0_f32), (f32::MIN, 0.0_f32)); lanes.len()];
+    // Each lane's rearmost and foremost body, with its centre.
+    let mut ends = vec![((f32::MAX, LaneBody::CAR), (f32::MIN, LaneBody::CAR)); lanes.len()];
     let mut at_start = vec![0_u32; lanes.len()];
     let (mut held, mut held_freight, mut held_at_attach) = (0_u32, 0_u32, 0_u32);
     let mut attach_lanes = Vec::new();
@@ -183,34 +183,35 @@ fn audit(core: &SimCore) -> serde_json::Value {
             continue;
         }
         count[lane] += 1;
-        let (d, half) = (
-            agents.lane_distance[i],
-            lane_half_length(agents.transit_mode[i], agents.vehicle_type[i]),
-        );
-        need[lane] += 2.0 * half + IDM_S_MIN;
+        let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
+        let d = body.centre(agents.lane_distance[i]);
+        need[lane] += 2.0 * body.half + IDM_S_MIN;
         let (rear, front) = &mut ends[lane];
         if d < rear.0 {
-            *rear = (d, half);
+            *rear = (d, body);
         }
         if d > front.0 {
-            *front = (d, half);
+            *front = (d, body);
         }
         at_start[lane] += u32::from(agents.lane_distance[i] < STACK_RADIUS_M);
     }
+    // The most the spacings on a lane may sum to (of a lane with bodies on it). Lane distances lie on the lane, so its bodies' spacings sum to at most L plus the rear body's
+    // reach behind its own, the front one's ahead of its own, and one gap.
+    let most = |lane: usize| {
+        let ((_, rear), (_, front)) = ends[lane];
+        lanes[lane].length + (rear.half + rear.back) + front.front() + IDM_S_MIN + 1e-3
+    };
     // A car's spacing: the fit reported for the worst lane and the room for one more car.
     let spacing = CAR_BODY_LENGTH_M + IDM_S_MIN;
     let (mut over_fit, mut over_slots, mut worst_ratio, mut worst_lane) =
         (0_u32, 0_u32, 0.0_f32, 0);
     let (mut stacked_lanes, mut stacked_cars, mut max_stack) = (0_u32, 0_u32, 0_u32);
     for (lane, &cars) in count.iter().enumerate() {
-        // Centres lie on the lane, so its bodies' spacings sum to at most L plus the two end
-        // bodies' halves and one gap: a lane is full past L, overfilled past that bound (as
-        // `floor(L / spacing)` cars, and one more, for cars of one class).
+        // A lane is full past L, overfilled past `most` (as `floor(L / spacing)` cars, and one
+        // more, for cars of one class).
         let length = lanes[lane].length;
-        let ((_, rear_half), (_, front_half)) = ends[lane];
         over_fit += u32::from(cars > 1 && need[lane] > length);
-        over_slots +=
-            u32::from(cars > 1 && need[lane] > length + rear_half + front_half + IDM_S_MIN + 1e-3);
+        over_slots += u32::from(cars > 1 && need[lane] > most(lane));
         let ratio = need[lane] / length.max(spacing);
         if ratio > worst_ratio {
             (worst_ratio, worst_lane) = (ratio, lane);
@@ -234,9 +235,7 @@ fn audit(core: &SimCore) -> serde_json::Value {
     let mut flagged = Vec::new();
     for (lane, &cars) in count.iter().enumerate() {
         let fit = ((lanes[lane].length / spacing).floor() as u32).max(1);
-        let ((_, rear_half), (_, front_half)) = ends[lane];
-        let overfilled =
-            cars > 1 && need[lane] > lanes[lane].length + rear_half + front_half + IDM_S_MIN + 1e-3;
+        let overfilled = cars > 1 && need[lane] > most(lane);
         if !overfilled && at_start[lane] < 2 {
             continue;
         }

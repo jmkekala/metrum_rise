@@ -8,7 +8,7 @@
 //! lane, distance and speed bits, which 1, 4 and 8 workers must share.
 
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::agents::tick::FailurePlaces;
+use crate::simulation::economy::agents::tick::{FailurePlaces, lane_body};
 use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
 use crate::simulation::network::lanes::LaneType;
 use std::collections::{BTreeMap, BTreeSet};
@@ -289,7 +289,11 @@ impl RingDay {
             watch.queue_peak = watch.queue_peak.max(bucket.len());
             let head = bucket
                 .last()
-                .filter(|head| head.0 + AT_END_M >= lanes[watch.lane].length)
+                .filter(|head| {
+                    let (mode, vehicle) =
+                        (core.agents.transit_mode[head.1], core.agents.vehicle_type[head.1]);
+                    head.0 + lane_body(mode, vehicle).back + AT_END_M >= lanes[watch.lane].length
+                })
                 .map_or(usize::MAX, |head| head.1);
             if head != watch.head {
                 if watch.head != usize::MAX {

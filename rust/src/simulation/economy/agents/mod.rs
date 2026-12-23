@@ -147,6 +147,9 @@ pub const MODE_SHIP_PASSENGER: u8 = 6;
 pub const VEHICLE_FREIGHT_DELIVERY: u8 = 4;
 /// Delivery van: the carrier of a shipment light enough for one (`CarrierClass::for_load`).
 pub const VEHICLE_FREIGHT_VAN: u8 = 5;
+/// Truck and trailer: the carrier of a resource whose economy entry names it
+/// (`CarrierClass::Combination`, `TRAFFIC-50`). Its lane distance is the truck's centre.
+pub const VEHICLE_FREIGHT_COMBINATION: u8 = 6;
 
 /// Whether a vehicle type is a shipment's carrier, truck or van. Both use the same docks, gates,
 /// kerb stops, waiting places and timeouts; only the lane length and the drawn model differ.

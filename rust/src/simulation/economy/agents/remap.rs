@@ -344,12 +344,13 @@ impl AgentSystem {
             };
 
             let room = self.agents.transit_mode[i] == MODE_WALK || {
-                let half = self.lane_half_length_of(i);
+                let body = self.lane_body_of(i);
+                let centre = body.centre(candidate.lane_d);
                 let cars = reattached.entry(candidate.lane_id).or_default();
-                let clear = lane_attach_slot_clear(cars, candidate.lane_d, half);
+                let clear = lane_attach_slot_clear(cars, centre, body.half);
                 if clear {
-                    let at = cars.partition_point(|car| car.0 < candidate.lane_d);
-                    cars.insert(at, (candidate.lane_d, i, half));
+                    let at = cars.partition_point(|car| car.0 < centre);
+                    cars.insert(at, (centre, i, body.half));
                 }
                 clear
             };

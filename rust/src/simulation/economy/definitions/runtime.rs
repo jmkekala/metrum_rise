@@ -273,6 +273,8 @@ pub(crate) struct ResourceMeasure {
     pub unit: QuantityUnit,
     /// Minimum freight batch in kg; services have no freight batch.
     pub shipment_batch_kg: f32,
+    /// Whether every load goes by truck and trailer (`carrier = "combination"`, `TRAFFIC-50`).
+    pub by_combination: bool,
 }
 
 /// One compiled runtime resource port.
@@ -621,6 +623,12 @@ impl RuntimeEconomyCatalog {
             .checked_sub(1)
             .and_then(|slot| self.resource_measures.get(slot as usize))
             .copied()
+    }
+
+    /// Whether every load of `resource` goes by truck and trailer. O(1).
+    pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
+        self.resource_measure(resource)
+            .is_some_and(|measure| measure.by_combination)
     }
 
     /// Returns one compiled runtime profile by authored id.

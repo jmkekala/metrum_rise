@@ -8,7 +8,7 @@ use super::runtime::{
     RuntimeServiceNeed,
 };
 use super::schema::{
-    AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourcePort,
+    AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourceCarrier, ResourcePort,
 };
 use super::validation::validate_range;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +71,7 @@ pub(super) fn compile_runtime_catalog(
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
+            by_combination: resource.carrier == Some(ResourceCarrier::Combination),
         });
         if let Some(price) = resource.import_unit_price_currency {
             if !price.is_finite() || price <= 0.0 {

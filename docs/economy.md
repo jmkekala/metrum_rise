@@ -298,7 +298,10 @@ affordability and payload, with O(1) arithmetic per candidate. A shipment of at 
 `runtime_tuning.logistics.van_payload_kg = 1200` goes by delivery van, any other by truck: one
 comparison when the shipment is created (`CarrierClass::for_load`), saved with it. The quote and the
 timeout do not depend on the vehicle; the van's lane length and picture are in
-[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). Vehicle volume is not modeled.
+[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
+"combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`; the
+load is still capped by `truck_payload_kg`); any other word fails the load, and no shipped resource
+sets it. Vehicle volume is not modeled.
 
 ### Profile kinds
 

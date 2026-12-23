@@ -6,6 +6,7 @@ mod idm;
 mod junction;
 mod lane_change;
 mod occupancy;
+mod tail;
 
 pub(crate) use idm::idm_acceleration;
 pub(super) use idm::{braking_speed_for_distance, idm_new_speed, limit_speed_change};
@@ -20,19 +21,24 @@ pub(super) use lane_change::{
 #[cfg(test)]
 pub(super) use lane_change::{cruise_lane_return_target, overtaking_lane_target};
 pub(in crate::simulation::economy::agents) use occupancy::lane_attach_slot_clear;
+#[cfg(test)]
 pub(crate) use occupancy::lane_half_length;
+pub(crate) use occupancy::{LaneBody, lane_body};
 pub(in crate::simulation::economy::agents) use occupancy::{OffLaneRow, off_lane_bucket_entries};
 pub(super) use occupancy::{
-    ConnectorEntry, claim_connector_entry, claim_lane_entry, crossing_gap_clear, idm_gap_bucket,
-    join_hold, lane_bucket_member,
+    ConnectorEntry, claim_connector_entry, claim_lane_entry, crossing_gap_clear, entry_lane_d,
+    idm_gap_bucket, join_hold, lane_bucket_member,
     lane_change_gap_clear, lane_entry_slot_clear, live_lane_bucket_transit, ring_entry_blocker,
 };
+#[cfg(test)]
+pub(in crate::simulation::economy::agents) use tail::tail_looks;
+pub(super) use tail::{TailRule, stopping_speed};
 
 #[cfg(test)]
 mod tests {
     use super::super::claims::LaneClaimContext;
     use super::{
-        ConnectorEntry, claim_connector_entry, connector_turn_speed, cruise_lane_return_target,
+        ConnectorEntry, LaneBody, claim_connector_entry, connector_turn_speed, cruise_lane_return_target,
         junction_car_speed, junction_entry_speed, lane_change_gap_clear,
         lane_change_length_for_speed, lane_change_target_toward, limit_speed_change,
         overtaking_lane_target,
@@ -109,7 +115,7 @@ mod tests {
         assert_eq!(
             claim_connector_entry(
                 0,
-                CAR_HALF,
+                LaneBody::CAR,
                 &mut candidates,
                 true,
                 0,
@@ -126,7 +132,7 @@ mod tests {
         assert_eq!(
             claim_connector_entry(
                 1,
-                CAR_HALF,
+                LaneBody::CAR,
                 &mut candidates,
                 true,
                 0,
@@ -144,7 +150,7 @@ mod tests {
         assert_eq!(
             claim_connector_entry(
                 0,
-                CAR_HALF,
+                LaneBody::CAR,
                 &mut candidates,
                 true,
                 0,
@@ -159,7 +165,7 @@ mod tests {
         assert_eq!(
             claim_connector_entry(
                 0,
-                CAR_HALF,
+                LaneBody::CAR,
                 &mut candidates,
                 false,
                 0,
@@ -287,7 +293,7 @@ mod tests {
                 has_access_plan: frontage,
                 blocked_time: 0.0,
                 cooldown: 0.0,
-                half: CAR_HALF,
+                body: LaneBody::CAR,
             };
             let change = |d, flagged| {
                 let network = if flagged { &network } else { &open };

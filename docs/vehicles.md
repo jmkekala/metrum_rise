@@ -27,6 +27,7 @@ its roadmap row. The owner accepted the plan on 2026-11-21.
 | Brake lights, indicators, reverse lamp, steered and rolling wheels (stage 1b) | as built | `RENDER-66` |
 | Low and high beam, hazard lights, later lamps, glass features | planned | `RENDER-67` |
 | Lane length by body class | as built | `TRAFFIC-38` |
+| Truck and trailer in its lane | as built, no shipped resource uses it | `TRAFFIC-50` |
 | Waiting position at junctions | planned | `TRAFFIC-39` |
 | Night lamps (glows, beams, the headlight pool) | as built, from the sidecar lenses | `RENDER-26` |
 
@@ -502,6 +503,46 @@ Wheels are 0.60 m across on every model. Length is about 0.57 of real, width abo
 about 0.9. A 1.8 m walker is 0.5 m taller than a sedan. Each model is 2,032 to 2,476 triangles,
 about 1,330 of them wheels.
 
+### Truck and trailer in its lane (`TRAFFIC-50`)
+
+**As built (2026-12-23), the simulation only; docks, gates and the picture come later.** One agent,
+`vehicle_type` 6, `CarrierClass::Combination` (saved code 2): no second body, no new column, no save
+change. A resource asks for it with `carrier = "combination"`; no shipped resource does.
+`metrum-game` stages one with `{"op":"truck","class":"combination"}`.
+
+| | Length | Lane distance is | Bucket entry | Half length |
+| --- | --- | --- | --- | --- |
+| Every other class | 0.5 to 8.0 m | the body's centre | the lane distance | half the length |
+| Combination | 25.0 m | the truck's centre, 5.0 m behind the front | 7.5 m behind it, the body's centre | 12.5 m |
+
+- `lane_body(mode, vehicle_type)` gives offset and half length; the offset is exactly 0 for every
+  other class, so its tests read the same bits as before. Two compares for a car. A crossing entry
+  (`PARK-32`) keeps the truck's point.
+- **The tail rule:** a lane's head keeps both half lengths and `IDM_S_MIN` to a long body ahead
+  across the lane end. The body ahead is the first in the next lane or, when that is an empty
+  connector, in its one exit lane. An entry is refused while that tail is nearer than the entering
+  body's front and the gap; the speed pass brakes the head to a stop point pulled back from (or
+  pushed past) the lane end by the same measure, and never lets one step pass it.
+- The head also keeps clear of a tail still over its own lane end while the truck is on another
+  connector out of that lane.
+- Only a body longer than a truck counts. `TRAFFIC-51` would extend the rule to every class.
+- Cost: `AgentSystem::combinations`, a count kept by spawn and removal and recounted at load and
+  undo (never saved), turns the rule on. At 0 the speed pass is the copy without it and an entry
+  test reads one empty pointer. Otherwise one look is O(1) and a head near its lane end adds the
+  connectors out of its lane; nothing allocates.
+- The gridlock check counts a head held short of its lane end by a tail as waiting for the tail's
+  lane, and gives it no detour (it cannot change its turn there).
+- No discretionary overtaking and no return lane change for the class; planned lane changes stay.
+
+Limits, not solved:
+
+- The look is two lanes deep: over a road lane shorter than about 12 m between two junctions a
+  follower can reach the trailer's last metres.
+- A roundabout entry, a driveway within 20 m before a junction and a lane change into a lane whose
+  end lies under a tail do not see it. Crossing streams pass through it, as through every vehicle.
+- On another connector only a truck still on that connector is seen: when it is already in its exit
+  lane (a connector under 20 m) the last metres over the lane end hold only its own followers.
+
 ### Lane length by body class (`TRAFFIC-38`)
 
 **As built (2026-11-21, landed on `dev` 2026-11-22).** The rules, the
@@ -511,7 +552,9 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
   half lengths plus `IDM_S_MIN`, plus the headway where a test adds it.
 - Class from saved columns, no new state and no save change: a walker 0.5 m, a freight truck
   (`vehicle_type` 4) the `truck` class 8.0 m, a delivery van (`vehicle_type` 5) the `van` class
-  6.0 m, every other vehicle the `car` class 4.5 m. The measurements below are from before the van,
+  6.0 m, a truck and trailer (`vehicle_type` 6) 25.0 m
+  ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class 4.5 m.
+  The measurements below are from before the van,
   when every freight carrier was a truck. Bus 12.0 m waits for a simulated vehicle.
 - Which carrier a shipment gets is one comparison of its mass
   ([freight payload](economy.md#resource-units-and-freight-payload)). A van is a truck in everything but its lane

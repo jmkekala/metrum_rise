@@ -25,6 +25,7 @@ mod walkers;
 
 use super::Outcome;
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::economy::logistics::CarrierClass;
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
@@ -50,7 +51,7 @@ enum Op {
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
     YardWalkers { target: Target, at: walkers::Fractions },
-    Truck { from: Target, to: Target },
+    Truck { from: Target, to: Target, class: CarrierClass },
     Commuter { from: Target, to: Target },
     Drive { seconds: f32, trace: bool },
     Zone(parcels::Zoning),
@@ -157,10 +158,14 @@ fn parse(op: &Value) -> Outcome<Op> {
             };
             Ok(Op::YardWalkers { target: target(op)?, at })
         }
-        "truck" | "commuter" => {
+        "truck" => {
+            known(op, &["from", "to", "class"])?;
+            let class = drive::carrier_class(op.get("class"))?;
+            Ok(Op::Truck { from: end(op, "from")?, to: end(op, "to")?, class })
+        }
+        "commuter" => {
             known(op, &["from", "to"])?;
-            let (from, to) = (end(op, "from")?, end(op, "to")?);
-            Ok(if kind == "truck" { Op::Truck { from, to } } else { Op::Commuter { from, to } })
+            Ok(Op::Commuter { from: end(op, "from")?, to: end(op, "to")? })
         }
         "drive" => {
             known(op, &["seconds", "trace"])?;
@@ -228,7 +233,7 @@ impl Stage<'_> {
         name: &str,
         from: Target,
         to: Target,
-        send: fn(&mut SimCore, usize, usize) -> Value,
+        send: impl FnOnce(&mut SimCore, usize, usize) -> Value,
     ) -> Outcome<Value> {
         Ok(match (self.building(from)?, self.building(to)?) {
             (Some(a), Some(b)) => send(self.core, a, b),
@@ -314,8 +319,10 @@ impl Stage<'_> {
                     };
                     self.report.push(row);
                 }
-                Op::Truck { from, to } => {
-                    let row = self.between("truck", from, to, drive::truck)?;
+                Op::Truck { from, to, class } => {
+                    let row = self.between("truck", from, to, |core, a, b| {
+                        drive::truck(core, a, b, class)
+                    })?;
                     self.report.push(row);
                 }
                 Op::Commuter { from, to } => {

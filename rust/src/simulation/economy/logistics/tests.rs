@@ -4309,6 +4309,20 @@ fn payload_limits_local_import_and_export_cargo_without_losing_stock_or_money() 
     }
 }
 
+/// Every carrier class reads back from its saved code and drives its own vehicle.
+#[test]
+fn a_carrier_class_reads_back_from_its_code() {
+    for (class, code, vehicle_type) in [
+        (CarrierClass::Truck, 0, 4),
+        (CarrierClass::Van, 1, 5),
+        (CarrierClass::Combination, 2, 6),
+    ] {
+        assert_eq!((class.code(), class.vehicle_type()), (code, vehicle_type));
+        assert_eq!(CarrierClass::from_code(code), Some(class));
+    }
+    assert_eq!(CarrierClass::from_code(3), None);
+}
+
 /// A shipment of at most `van_payload_kg` goes by van and one batch more by truck, whichever of the
 /// three planners creates it, and its carrier is spawned as that vehicle.
 #[test]
@@ -4322,7 +4336,13 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
         (1200.0_f32.next_up(), CarrierClass::Truck),
         (logistics.truck_payload_kg, CarrierClass::Truck),
     ] {
-        assert_eq!(CarrierClass::for_load(amount, &logistics), class, "{amount} kg");
+        assert_eq!(CarrierClass::for_load(false, amount, &logistics), class, "{amount} kg");
+        // A resource that names the combination goes by it whatever the amount.
+        assert_eq!(
+            CarrierClass::for_load(true, amount, &logistics),
+            CarrierClass::Combination,
+            "{amount} kg"
+        );
     }
     // `packaged_food` ships in 50 kg batches.
     for (amount, class, vehicle) in [

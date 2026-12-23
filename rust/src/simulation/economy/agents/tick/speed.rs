@@ -8,12 +8,14 @@ use super::lane_nav::planned_next_connector;
 use super::runtime::dispatch_agents;
 use super::slices::RawSlice;
 use super::traffic::{
-    LANE_CHANGE_MIN_LENGTH_M, OVERTAKE_MIN_SPEED_GAIN_MS, braking_speed_for_distance,
-    connector_turn_speed, idm_gap_bucket, idm_new_speed, lane_change_gap_clear,
-    lane_entry_slot_clear, lane_half_length, limit_speed_change, live_lane_bucket_transit,
-    overtake_follow_gap, planned_lane_change_target,
+    LANE_CHANGE_MIN_LENGTH_M, LaneBody, OVERTAKE_MIN_SPEED_GAIN_MS, TailRule,
+    braking_speed_for_distance, connector_turn_speed, idm_gap_bucket, idm_new_speed, lane_body,
+    lane_change_gap_clear, lane_entry_slot_clear, limit_speed_change, live_lane_bucket_transit,
+    overtake_follow_gap, planned_lane_change_target, stopping_speed,
 };
-use crate::config::{CAR_JUNCTION_SPEED_MS, DEFAULT_URBAN_ROAD_SPEED_MS, IDM_B};
+use crate::config::{
+    CAR_JUNCTION_SPEED_MS, COMBINATION_BODY_LENGTH_M, DEFAULT_URBAN_ROAD_SPEED_MS, IDM_B,
+};
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::network::TransitNetwork;
@@ -35,7 +37,25 @@ impl AgentSystem {
             self.reset_inactive_traffic_timers(delta, n);
             return;
         }
+        // Two copies of the pass, chosen once a tick, so that a car in a city without a
+        // combination pays nothing for the tail rule, not even a compare (`TRAFFIC-50`).
+        if self.combinations > 0 {
+            self.update_live_speeds::<true>(delta, transit_network, graph, n);
+        } else {
+            self.update_live_speeds::<false>(delta, transit_network, graph, n);
+        }
+    }
 
+    // The pass over every agent; with `TAILS` a lane's head also keeps clear of a combination's
+    // tail across its lane end. O(n log cars in a lane), plus with `TAILS` O(connectors out of
+    // the lane) for a head within its braking distance; allocation-free.
+    fn update_live_speeds<const TAILS: bool>(
+        &mut self,
+        delta: f32,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+        n: usize,
+    ) {
         {
             let s_transit_idm = RawSlice::new(&mut self.agents.transit);
             let s_tmode_idm = RawSlice::new(&mut self.agents.transit_mode);
@@ -55,6 +75,11 @@ impl AgentSystem {
             let s_speed_idm = RawSlice::new(&mut self.agents.speed);
             let vehicle_types: &[u8] = &self.agents.vehicle_type;
             let buckets: &Vec<Vec<LaneEntry>> = &self.lane_buckets;
+            let tails = if TAILS {
+                TailRule::new(self.combinations, &transit_network.lane_system)
+            } else {
+                TailRule::OFF
+            };
 
             dispatch_agents(n, |i| unsafe {
                 let cur_spd = *s_speed_idm.get(i);
@@ -76,11 +101,11 @@ impl AgentSystem {
                 let my_d = *s_lane_d_idm.get(i);
                 let eid = *s_cur_e_idm.get(i);
                 // A car's body (`TRAFFIC-38`): one byte read at this pass's own index.
-                let half = lane_half_length(tmode, vehicle_types[i]);
+                let body = lane_body(tmode, vehicle_types[i]);
 
                 let v_max = lane_speed_limit(transit, lid, eid, transit_network, graph);
                 let gap = if lid < buckets.len() {
-                    idm_gap_bucket(&buckets[lid], my_d, half)
+                    idm_gap_bucket(&buckets[lid], body.centre(my_d), body.half)
                 } else {
                     f32::MAX
                 };
@@ -113,13 +138,14 @@ impl AgentSystem {
                     transit,
                     lid,
                     my_d,
-                    half,
+                    body,
                     cur_spd,
                     v_max,
                     gap,
                     route,
                     lane_change,
                     transit_network,
+                    tails,
                     buckets,
                 ) {
                     target_speed = target_speed.min(cap);
@@ -128,7 +154,7 @@ impl AgentSystem {
                 let traffic_blocked = transit == TRANSIT_NETWORK
                     && *s_lane_change_from_idm.get(i) == u32::MAX
                     && cooldown <= 0.0
-                    && gap < overtake_follow_gap(cur_spd, half)
+                    && gap < overtake_follow_gap(cur_spd, body.half)
                     && cur_spd + OVERTAKE_MIN_SPEED_GAIN_MS < v_max;
                 if traffic_blocked {
                     *s_overtake_blocked_idm.get_mut(i) += delta;
@@ -137,7 +163,17 @@ impl AgentSystem {
                 }
 
                 // This phase reads only this agent's speed; the shared lane snapshot holds distances.
-                *s_speed_idm.get_mut(i) = limit_speed_change(cur_spd, target_speed, delta);
+                let mut speed = limit_speed_change(cur_spd, target_speed, delta);
+                if TAILS
+                    && gap == f32::MAX
+                    && let Some(stop_m) = tail_stop_m(
+                        transit, lid, my_d, body, cur_spd.max(v_max), route, transit_network,
+                        tails, buckets,
+                    )
+                {
+                    speed = speed_behind_tail(cur_spd, speed, stop_m, delta);
+                }
+                *s_speed_idm.get_mut(i) = speed;
             });
         }
     }
@@ -194,11 +230,12 @@ impl AgentSystem {
         }
         let (my_d, speed) = (agents.lane_distance[i], agents.speed[i]);
         let buckets = &self.lane_buckets;
-        let half = self.lane_half_length_of(i);
+        let body = self.lane_body_of(i);
+        let tails = TailRule::new(self.combinations, &transit_network.lane_system);
         let v_max = lane_speed_limit(transit, lid, agents.current_edge[i], transit_network, graph);
         let gap = buckets
             .get(lid)
-            .map_or(f32::MAX, |bucket| idm_gap_bucket(bucket, my_d, half));
+            .map_or(f32::MAX, |bucket| idm_gap_bucket(bucket, body.centre(my_d), body.half));
         let route = || self.planned_connector(i, transit_network, graph);
         let lane_change = || {
             (agents.lane_change_from_lane_id[i] == u32::MAX
@@ -210,24 +247,29 @@ impl AgentSystem {
                     )
                 })
         };
-        let cap = braking_cap(
+        let mut cap = braking_cap(
             transit,
             lid,
             my_d,
-            half,
+            body,
             speed,
             v_max,
             gap,
             route,
             lane_change,
             transit_network,
+            tails,
             buckets,
-        );
-        Some(SpeedOutlook {
-            v_max,
-            gap,
-            cap: cap.unwrap_or(f32::INFINITY),
-        })
+        )
+        .unwrap_or(f32::INFINITY);
+        if gap == f32::MAX
+            && let Some(stop_m) = tail_stop_m(
+                transit, lid, my_d, body, speed.max(v_max), route, transit_network, tails, buckets,
+            )
+        {
+            cap = cap.min(braking_speed_for_distance(0.0, stop_m));
+        }
+        Some(SpeedOutlook { v_max, gap, cap })
     }
 }
 
@@ -284,6 +326,55 @@ fn lane_speed_limit(
     }
 }
 
+// How far the head `body` of lane `lid`, at `my_d`, may drive before it stands behind a
+// combination's tail across its lane end (`TRAFFIC-50`): its way to the lane end and the room past
+// it, below zero once it is nearer than the standstill gap; `None` with no tail there, or with
+// the lane end too far off to brake for at `speed` yet. O(connectors out of the lane).
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn tail_stop_m(
+    transit: u8,
+    lid: usize,
+    my_d: f32,
+    body: LaneBody,
+    speed: f32,
+    route: impl FnOnce() -> Option<usize>,
+    transit_network: &TransitNetwork,
+    tails: TailRule<'_>,
+    buckets: &[Vec<LaneEntry>],
+) -> Option<f32> {
+    if !tails.is_on() {
+        return None;
+    }
+    let lane = transit_network.lane_system.lanes.get(lid)?;
+    let to_end = lane.length - my_d;
+    // The tail stands at most a combination's length nearer than the lane end.
+    if to_end > junction_brake_lookahead_m(speed) + COMBINATION_BODY_LENGTH_M {
+        return None;
+    }
+    let next = if transit == TRANSIT_INTERSECTION {
+        lane.next_lanes.first().copied()
+    } else {
+        route()
+    };
+    tails.ahead(lid, next, body, buckets).map(|tail| to_end + tail.room)
+}
+
+// The speed of a head that drives at `current` and would drive on at `speed`, `stop_m` short of
+// its stop point behind a tail: braking comfortably to stand there, and never past it in one step.
+// The tail only moves on, so a head held so from tick to tick never touches it. A tail that comes
+// to lie nearer all at once (its truck joined the exit lane from another arm) is braked for at the
+// ordinary rate.
+#[inline(always)]
+fn speed_behind_tail(current: f32, speed: f32, stop_m: f32, delta: f32) -> f32 {
+    let braked = speed.min(limit_speed_change(current, stopping_speed(stop_m, delta), delta));
+    if stop_m >= 0.0 {
+        braked.min(stop_m / delta)
+    } else {
+        braked
+    }
+}
+
 // The lowest speed the pass brakes a live car toward, if any: a connector head's blocked exit
 // lane, a road lane's junction approach and a blocked planned lane change. `route` gives the
 // planned connector and `lane_change` the planned detach lane and distance when a lane change
@@ -294,13 +385,14 @@ fn braking_cap(
     transit: u8,
     lid: usize,
     my_d: f32,
-    half: f32,
+    body: LaneBody,
     cur_spd: f32,
     v_max: f32,
     gap: f32,
     route: impl FnOnce() -> Option<usize>,
     lane_change: impl FnOnce() -> Option<(usize, f32)>,
     transit_network: &TransitNetwork,
+    tails: TailRule<'_>,
     buckets: &[Vec<LaneEntry>],
 ) -> Option<f32> {
     if transit == TRANSIT_INTERSECTION && gap == f32::MAX {
@@ -310,7 +402,7 @@ fn braking_cap(
         // connector head, no allocation.
         let connector = transit_network.lane_system.lanes.get(lid)?;
         let &exit_lane = connector.next_lanes.first()?;
-        if lane_entry_slot_clear(exit_lane, half, buckets) {
+        if lane_entry_slot_clear(exit_lane, body, tails, buckets) {
             return None;
         }
         let dist_to_end = (connector.length - my_d).max(0.0);
@@ -331,9 +423,9 @@ fn braking_cap(
             .get(connector_id)
             .map(|connector| {
                 let open = if connector.ring_entry.is_some() {
-                    ring_approach_clear(lid, connector_id, half, transit_network, buckets)
+                    ring_approach_clear(lid, connector_id, body, transit_network, tails, buckets)
                 } else {
-                    lane_entry_slot_clear(connector_id, half, buckets)
+                    lane_entry_slot_clear(connector_id, body, tails, buckets)
                 };
                 if open {
                     connector_turn_speed(connector)
@@ -355,7 +447,7 @@ fn braking_cap(
     {
         let target_gap_clear = buckets
             .get(target_lane_id)
-            .map(|bucket| lane_change_gap_clear(bucket, my_d, cur_spd, half))
+            .map(|bucket| lane_change_gap_clear(bucket, body.centre(my_d), cur_spd, body.half))
             .unwrap_or(false);
         if !target_gap_clear {
             let stop_before_lane_change =
