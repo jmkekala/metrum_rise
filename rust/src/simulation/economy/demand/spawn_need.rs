@@ -19,11 +19,14 @@ use crate::simulation::economy::operation::{
     working_capital_assets_at_prices,
 };
 
-/// Household capacity still needed after ready and committed homes are counted.
+/// First-level homes still needed after the ready and committed ones and those `freed` by
+/// families that move up ([`HomeLevelCounts::first_level_homes_freed`]) are counted; a home
+/// above the first level counts only by the home it frees (`ECON-52`).
 /// `incoming_households` comes from [`incoming_household_need`].
 pub(super) fn residential_missing_household_slots(
     snapshot: &DailyDemandSnapshot,
     incoming_households: u32,
+    freed: u32,
 ) -> u32 {
     let reserve_slots = residential_vacancy_reserve(snapshot.total_household_count);
     snapshot
@@ -32,8 +35,9 @@ pub(super) fn residential_missing_household_slots(
         .saturating_add(reserve_slots)
         .saturating_sub(
             snapshot
-                .vacant_household_slots
-                .saturating_add(snapshot.under_construction_household_slots),
+                .arrival_household_slots()
+                .saturating_add(snapshot.arrival_household_slots_in_building())
+                .saturating_add(freed),
         )
 }
 
@@ -121,6 +125,21 @@ pub(super) fn select_waiting_home_spawns(
         selected.push(action);
     }
     taken
+}
+
+/// The homes of the second level among the `ordered` ones. O(ordered).
+pub(super) fn second_level_homes(
+    allocator: &BuildingAllocator,
+    ordered: &[DemandSpawnAction],
+) -> u32 {
+    (ordered.iter())
+        .filter(|action| {
+            (allocator.registry.get(&action.asset_id))
+                .and_then(|entry| entry.manifest.building.as_ref())
+                .is_some_and(|building| building.level == 2)
+        })
+        .map(|action| allocator.registry.household_capacity(&action.asset_id))
+        .sum()
 }
 
 /// Selects actual homes in attachment order, stopping when their capacity covers the need.

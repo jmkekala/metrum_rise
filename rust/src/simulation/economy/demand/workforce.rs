@@ -304,6 +304,8 @@ impl WorkforceReservations {
         );
         self.hours.sort_unstable();
         self.hours.dedup();
+        // The last coordinate, after every deadline, holds the homes about to be freed.
+        self.hours.push(self.hours[self.hours.len() - 1].saturating_add(1));
         self.horizon = self.hours.len() - 1;
         self.new_start_hour = new_start_hour;
         let hours = self.hours.len();
@@ -450,6 +452,17 @@ impl WorkforceReservations {
             optional,
             arrival_workers: 0,
         });
+    }
+
+    /// Adds the first-level homes families moving up will free (`ECON-52`), after the homes: one
+    /// worker each, for which one is not known, at a coordinate of their own after every
+    /// deadline, as the better home must be finished and its family reviewed first. They meet
+    /// the jobs that stay open that long, so no more homes are ordered for them, and no project
+    /// with a deadline. O(1).
+    pub(super) fn add_freed_homes(&mut self, homes: u32) {
+        if self.arrivals_possible {
+            self.committed.add(self.horizon, homes);
+        }
     }
 
     /// The seed, applicant adults and members the calendar credits a proposed home with
@@ -1069,6 +1082,29 @@ mod tests {
         displaced.reset(&[family(4, 0b0110)]);
         assert_eq!(displaced.claim(2, 60.0), None);
         assert_eq!(displaced.claim(2, 6.0), Some(4));
+    }
+
+    // ECON-52: a home a family moving up will free meets a job that stays open, so no home is
+    // ordered for it, and never a project's deadline.
+    #[test]
+    fn a_home_about_to_be_freed_meets_an_open_job_and_no_deadline() {
+        for (freed, ordered) in [(0, 2), (1, 1), (2, 0)] {
+            let mut supply = calendar(0);
+            supply.arrivals_possible = true;
+            supply.jobs_by_hour[0].store(2, Ordering::Relaxed);
+            supply.optional_selected.resize(3, false);
+            for index in 0..3 {
+                supply
+                    .homes
+                    .push(home(12, 1, index as u64, 1, 2.0, Some(index)));
+            }
+            supply.add_freed_homes(freed);
+            assert!(!supply.can_claim(35, 1), "no deadline sees {freed} freed homes");
+            supply.reserve_existing();
+            supply.select_optional_homes();
+            let homes = (0..3).filter(|&index| supply.needs_home(index)).count();
+            assert_eq!(homes, ordered, "{freed} freed homes");
+        }
     }
 
     #[test]

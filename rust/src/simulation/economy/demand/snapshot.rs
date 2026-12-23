@@ -273,6 +273,15 @@ impl HomeLevelCounts {
             .saturating_sub(self.building[index])
     }
 
+    /// First-level homes that families moving up are about to free: one for each second-level
+    /// home free, in building or among the `ordered` ones of this hour, at most the families
+    /// that wait for one. A family that moves from the second level to the third frees none.
+    pub(super) fn first_level_homes_freed(&self, ordered: u32) -> u32 {
+        (self.free[0].saturating_add(self.building[0]))
+            .saturating_add(ordered)
+            .min(self.waiting[0])
+    }
+
     /// Whether a family waits for a home of `level`.
     pub(super) fn waits_for(&self, level: u8) -> bool {
         (usize::from(level).checked_sub(2))
@@ -648,6 +657,14 @@ impl DailyDemandSnapshot {
         (self.home_levels.free.iter()).fold(self.vacant_household_slots, |slots, &free| {
             slots.saturating_sub(free)
         })
+    }
+
+    /// Homes under construction or queued that an arriving family may take (`ECON-52`).
+    pub(super) fn arrival_household_slots_in_building(&self) -> u32 {
+        (self.home_levels.building.iter())
+            .fold(self.under_construction_household_slots, |slots, &homes| {
+                slots.saturating_sub(homes)
+            })
     }
 
     #[cfg(test)]

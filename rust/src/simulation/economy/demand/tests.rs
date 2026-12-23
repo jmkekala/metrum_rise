@@ -1114,12 +1114,12 @@ fn residential_need_counts_live_pull_and_committed_household_places() {
     let mut snapshot = vacant_admission_snapshot();
     snapshot.total_household_count = 8;
     snapshot.vacant_household_slots = 1;
-    assert_eq!(residential_missing_household_slots(&snapshot, 0), 0);
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 2);
+    assert_eq!(residential_missing_household_slots(&snapshot, 0, 0), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 2);
     snapshot.vacant_household_slots = 0;
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 3);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 3);
     snapshot.under_construction_household_slots = 6;
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 0);
 }
 
 #[test]
@@ -1129,9 +1129,9 @@ fn residential_need_includes_displaced_households_before_spare_capacity() {
     snapshot.unhoused_household_count = 40;
     snapshot.vacant_household_slots = 10;
     snapshot.under_construction_household_slots = 20;
-    assert_eq!(residential_missing_household_slots(&snapshot, 5), 25);
+    assert_eq!(residential_missing_household_slots(&snapshot, 5, 0), 25);
     snapshot.under_construction_household_slots = 45;
-    assert_eq!(residential_missing_household_slots(&snapshot, 5), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 5, 0), 0);
 }
 
 #[test]

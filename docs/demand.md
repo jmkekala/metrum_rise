@@ -415,7 +415,7 @@ Homes are built to cover a concrete household need:
 
 ```text
 missing_slots = unhoused households + incoming need + vacancy reserve
-              − (vacant homes + homes under construction)
+              − (vacant + in building + about to be freed homes of the first level)
 incoming need  = arriving households whose adults staff the net open jobs (below),
                  at least 1 for an empty connected town
 vacancy reserve = ceil(10% of households)
@@ -447,8 +447,17 @@ homes of level `L` their zoning profiles hold, by the same selection key, legali
 building's homes are at most `need[L]`, which falls by them (`select_waiting_home_spawns`): a new
 building stands only for families that fill it, and a remainder smaller than the smallest building
 on offer waits for more families. The zoning of the free land decides between houses, row houses
-and blocks. The lots not taken go on to `missing_slots`, which stays as it is: a better home free or
-in building stands for the first-level home its family will free. There is no pace of its own
+and blocks. The lots not taken go on to `missing_slots`, the first level's need, which is lowered by
+the first-level homes the moving families are about to free
+(`HomeLevelCounts::first_level_homes_freed`):
+
+```text
+freed = min(ordered this hour[2] + building[2] + free[2], waiting[2])
+```
+
+A family that moves from level 2 to level 3 frees no first-level home, and a home above the first
+level counts in `missing_slots` only through `freed`. The
+[workforce calendar](#workforce-calendar) counts the same homes. There is no pace of its own
 beyond the queue's one start a minute. With no free lot nothing is built and the families wait.
 Cost: the scan of the free lots once more for each level with a need, and O(U log U) for the `U`
 sites found; nothing when no family lacks a home.
@@ -681,6 +690,10 @@ workers per daily unit of the largest store selling it (`ECON-32`;
 `workforce::resident_store_labor`).
 A home above the first level is offered to no arrival, so ready, in building or queued it supplies
 no arriving worker (`ECON-52`); unhoused residents still claim it by its level's test.
+The first-level homes about to be [freed](#residential) supply one worker each, at an hour of their
+own after every deadline, since the better home must be finished and its family reviewed first.
+They meet jobs that stay open that long, so no home is ordered for those; a new workplace, with its
+deadline 8 or 12 hours away, is promised none of them and still has its own homes built.
 Individual future homes take whole store workers from a running total in matching order. Ready places are also counted
 by those adults.
 

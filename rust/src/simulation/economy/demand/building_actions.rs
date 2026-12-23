@@ -14,7 +14,7 @@ use super::spawn_need::{
     OutputAbsorptionContext, STORE_FILL_SHARE, StoreSizes, candidate_economy_profile,
     incoming_household_need, project_covers_operation, replacement_market_covers_operation,
     residential_missing_household_slots, residential_vacancy_reserve, select_residential_spawns,
-    select_waiting_home_spawns,
+    second_level_homes, select_waiting_home_spawns,
 };
 use super::supply::{ContestRound, ProjectSupply};
 use super::system::DemandSystem;
@@ -643,6 +643,12 @@ impl DemandSystem {
                 self.workforce_reservations
                     .add_home(allocator, economy_tuning, action, optional);
             }
+            self.workforce_reservations.add_freed_homes(
+                (snapshot.home_levels).first_level_homes_freed(second_level_homes(
+                    allocator,
+                    &self.building_actions.residential.spawns,
+                )),
+            );
             self.workforce_reservations.reserve_existing();
             // Business spawns, then upgrades, of earlier slots claim their workers, customers
             // and inputs again before this slot's decisions, in the single pass's order. One
@@ -759,6 +765,7 @@ impl DemandSystem {
             // (`ECON-52`): each also frees a first-level home. The lots they leave go on.
             let mut selected_homes = Vec::new();
             let mut upper_lands = BTreeSet::new();
+            let mut freed_homes = 0;
             if use_kind == DemandUse::Residential {
                 let upper = spawn_candidates
                     .iter()
@@ -774,6 +781,8 @@ impl DemandSystem {
                     &snapshot.home_levels,
                     &mut selected_homes,
                 );
+                freed_homes = (snapshot.home_levels)
+                    .first_level_homes_freed(second_level_homes(allocator, &selected_homes));
             }
             let spawn_candidate_count = spawn_candidates.len();
             if !upper_lands.is_empty() {
@@ -793,7 +802,7 @@ impl DemandSystem {
                     &spawn_candidates,
                 );
                 self.last_admission_diagnostics.incoming_household_need = incoming as f32;
-                let slots = residential_missing_household_slots(snapshot, incoming);
+                let slots = residential_missing_household_slots(snapshot, incoming, freed_homes);
                 if self.cheat_max_demands_enabled {
                     slots.max(1)
                 } else {
@@ -823,6 +832,7 @@ impl DemandSystem {
                     self.workforce_reservations
                         .add_home(allocator, economy_tuning, action, true);
                 }
+                self.workforce_reservations.add_freed_homes(freed_homes);
                 self.workforce_reservations.reserve_existing();
                 // Offered to every later slot's employers (`SIM-02-I`).
                 self.optional_homes = std::mem::take(&mut optional_homes);

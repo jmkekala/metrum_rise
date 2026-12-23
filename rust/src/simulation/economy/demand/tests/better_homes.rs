@@ -33,6 +33,7 @@ fn levels_built(home_levels: HomeLevelCounts, vacant: u32, book: Option<&ParcelB
     let mut snapshot = vacant_admission_snapshot();
     snapshot.vacant_household_slots = vacant;
     snapshot.home_levels = home_levels;
+    snapshot.under_construction_household_slots = home_levels.building.iter().sum();
     snapshot.open_job_slots = 0;
     snapshot.move_in_job_slots = 0;
     snapshot.move_in_job_equivalent_slots = 0.0;
@@ -69,7 +70,8 @@ fn levels_built(home_levels: HomeLevelCounts, vacant: u32, book: Option<&ParcelB
 }
 
 // ECON-52: a home building of a level is built when the families that lack a home of it fill it,
-// the highest level first; the lots left over go to the first level's need as before.
+// the highest level first. The lots left over go to the first level's need, less the first-level
+// homes the families moving to the second level free.
 #[test]
 fn growth_builds_a_better_home_only_for_the_families_that_fill_it() {
     let graph = graph_with_connected_border();
@@ -86,7 +88,12 @@ fn growth_builds_a_better_home_only_for_the_families_that_fill_it() {
         ([12, 0], [0, 0], [6, 0], 10, vec![2]),
         ([6, 0], [0, 6], [0, 6], 10, vec![2]),
         ([5, 0], [0, 0], [0, 0], 0, vec![1]),
-        ([6, 0], [0, 0], [0, 0], 0, vec![2, 1]),
+        ([6, 0], [0, 0], [0, 0], 0, vec![2]),
+        ([6, 0], [0, 0], [6, 0], 0, vec![]),
+        ([6, 0], [6, 0], [0, 0], 6, vec![]),
+        ([0, 6], [0, 0], [0, 0], 0, vec![3, 1]),
+        ([0, 6], [0, 0], [0, 6], 0, vec![1]),
+        ([0, 0], [6, 0], [0, 0], 6, vec![1]),
     ] {
         let home_levels = HomeLevelCounts {
             waiting,
