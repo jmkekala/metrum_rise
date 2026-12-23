@@ -45,7 +45,9 @@ pub(crate) use access::{gate_line_d, kerb_stop_beside};
 mod route_preview;
 mod runtime;
 mod schedule;
-pub(crate) use schedule::{NoCarReturn, agent_shift_end_minutes, car_return_minutes};
+pub(crate) use schedule::{
+    NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
+};
 mod scrub;
 mod slices;
 mod speed;

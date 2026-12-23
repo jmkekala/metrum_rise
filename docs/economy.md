@@ -590,9 +590,10 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
 - Checks run every 6 hours at a stable per-household offset hashed from home and household IDs,
   so households spread evenly over the check slots (`ECON-19`). A household at zero days may skip
   its offset if a store has stock.
-- A sale is claimed only together with an eligible shopper at home. An eligible shopper is an
-  adult or elder, in the home building, idle and not carrying another task. Otherwise the
-  household waits for a shopper without reserving stock or money.
+- A sale is claimed only together with an eligible shopper. An eligible shopper is an adult or
+  elder, in the home building, idle and not carrying another task, or else an adult at work near the
+  end of its shift (`ECON-38` below). Otherwise the household waits for a shopper without reserving
+  stock or money.
 - Candidate stores must pass both directed trips, `Home → Store` and `Store → Home`, under the
   shopper's real trip planner. Walking proofs answer most candidates from cached pedestrian
   components with identical results.
@@ -649,24 +650,34 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   to the store, the money to the household and the day's spending ledger, the shopper to its own
   schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
   before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
-- Counted, not switched on (`ECON-38`): a restock that would otherwise wait could go to an adult at
-  work on the way home. The worker is the first member in agent order that stands at work in its
-  workplace, may shop and has no trip planned, with its shift ending within 60 minutes
-  (`households/worker_shopping.rs`). No dispatch calls it yet, so restocks are unchanged. The store
-  search already takes a workplace as its origin: the time is work to store plus store to home, a
-  store is skipped when the two straight lines at top speed cannot beat the fourth kept time, and
-  the scan stops at a ring `r` when `r + max(0, r - D)` cannot either (`D` the line from work to
-  home). Unsaved counts since load in the `shoppers` query summary (`worker_trip_work`), each split
-  at a shift end within the hour and later: due phases with no one free at home and a member on
-  shift, waits for the car with its driver on shift, trips reserved from home with a member on
-  shift; and all trips reserved. A waiting household is due every hour, so a later shift end is
-  counted once an hour, one within the hour once. Cost: O(members) at a due phase with no one free
-  at home, at a wait for the car and at a reserved trip.
+- An adult at work shops on the way home (`ECON-38`). A restock that would otherwise wait, because
+  no member is free at home or for the car (`ECON-37`), goes to the first member in agent order that
+  stands at work in its workplace, may shop, has no trip planned and has its shift ending within 60
+  minutes (`households/worker_shopping.rs`), the period of a waiting household's dispatches. A
+  member free at home goes first and at once, whoever is at work. The stock and the money are
+  reserved as usual; the worker works on, leaves at the very slot the scheduler would have sent it
+  home at (`agent_shift_end_slot`) and goes work, store, home. It leaves whatever the household's
+  car does: the comparison at the departure is a home shopper's.
+  - The store is the claimer when the way work, claimer, home exists, else the quickest by work to
+    store plus store to home, in the worker's mode with the car where it stands
+    (`ResidentMobility::chain_seconds`). A store is skipped when the two straight lines at top speed
+    cannot beat the fourth kept time; the scan stops at a ring `r` when `r + max(0, r - D)` cannot
+    either (`D` the line from work to home). With no store on the way the household waits as it would
+    have, without a failure; a sale refused at the reservation is an ordinary failure.
+  - A purchase cancelled while its worker is held (the store closed or removed, the household
+    evicted) is refunded and the worker works on to its shift end. A job lost or a home moved
+    meanwhile does not end the trip. A worker whose store is its own workplace picks up when its
+    shift ends.
+  - Nothing new is saved: the trip is the household row, the agent's plan and hold, and the
+    departure event, as for a shopper at home. Cost: O(members) at a due phase or dispatch with no
+    member free at home and at a wait for the car, and at most one more store search in the last
+    hour of a shift. Unsaved counts since load in the `shoppers` query summary (`worker_trip_work`),
+    and each household row's `from` (home or work; null for a home shopper on its way).
 - An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
   budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
-  scheduler skips it. The shopper waits at home for its departure slot, picks up as soon as
+  scheduler skips it. A shopper at home waits there for its departure slot, picks up as soon as
   it reaches the store (VAT is collected then) and delivers as soon as it is home (`SIM-02-E`).
 - Each leg's deadline is its travel estimate plus the authored allowance. A timeout before pickup
   refunds; one after pickup records a failure. After 3 failures the household enters

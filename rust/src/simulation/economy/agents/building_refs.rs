@@ -371,8 +371,10 @@ impl AgentSystem {
                     self.agents.target_building[agent_idx] = usize::MAX;
                     needs_replan = true;
                 }
+                // Nor does a trip held to shop at the old workplace go with the job (`ECON-38`).
                 if self.agents.planned_target_building[agent_idx] == old_work
                     && (!work_is_home || self.agents.planned_activity[agent_idx] == 1)
+                    && !self.held_at_work(agent_idx)
                 {
                     self.agents.planned_target_building[agent_idx] = usize::MAX;
                     needs_replan = !on_access;
@@ -463,6 +465,9 @@ impl AgentSystem {
                 || self.agents.next_departure_target_building[i] == building_id
                 || self.agents.cached_schedule_work_building[i] == building_id;
             let mut clear_schedule_cache = cache_touches_building;
+            // A worker held to shop on its way home (`ECON-38`) loses the trip with its store,
+            // its home or its workplace; a store or home gone leaves it at work.
+            self.drop_trip_held_at_work(i);
 
             if self.agents.work_building[i] == building_id {
                 self.agents.work_building[i] = usize::MAX;
@@ -742,6 +747,11 @@ impl AgentSystem {
                         graph,
                     );
                 }
+            } else if self.agents.planned_target_building[agent_idx] == building_id
+                && self.drop_trip_held_at_work(agent_idx)
+            {
+                // Its store goes, its household is refunded, and it works on to its shift end
+                // (`ECON-38`).
             } else if self.agents.target_building[agent_idx] == building_id
                 || self.agents.planned_target_building[agent_idx] == building_id
             {

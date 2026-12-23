@@ -1041,12 +1041,13 @@ with format 138. The notes below are history.
   affordable home is a ring search over that level's chunks. Exits are served by the
   `departures` queue (part 3).
 - **Restock** (quota 64): after its hour a household queues its restock when the hourly pass's
-  test (`restock_due`) holds for the hour of its phase and a member is free to shop; its
-  shopper is the first eligible member in agent order. The queue plans a slot's requests in
+  test (`restock_due`) holds for the hour of its phase and a member is free to shop, at home or
+  at work with its shift ending within the hour (`ECON-38`); its shopper is the first eligible
+  member in agent order, one at home before one at work. The queue plans a slot's requests in
   parallel and reserves them in queue order against live store stock, from the
-  [household destinations](#snapshots). A reserved shopper leaves near its household handle's
-  slot of the hour ahead (`spread_slot`), in the least busy minute within 15 minutes (a second
-  `MinuteLeveler`). A household that moves while its shopper is still inside the old home
+  [household destinations](#snapshots). A shopper reserved at home leaves near its household
+  handle's slot of the hour ahead (`spread_slot`), in the least busy minute within 15 minutes (a
+  second `MinuteLeveler`); one reserved at work leaves at its shift end. A household that moves while its shopper is still inside the old home
   cancels and refunds the purchase first.
 - **Visits** (one a slot, paced by a credit): the phase's draw queues a visible service visit
   while fewer than 64 wait. The credit accrues 64 visits an hour (one every 15 slots) and holds
