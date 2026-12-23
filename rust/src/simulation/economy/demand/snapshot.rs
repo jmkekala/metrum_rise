@@ -21,8 +21,8 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::HandleTable;
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
-    RuntimeEconomyTuning,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, ResourceRuntimeId,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning,
 };
 #[cfg(test)]
 use crate::simulation::economy::definitions::{
@@ -151,8 +151,9 @@ impl ResidentialOccupantSnapshot {
         self.entries.clear();
     }
 
-    // Counts a housed household at its home. O(1) amortized: the entries grow to the largest
-    // home handle slot and keep their storage when cleared. Its income bits cost O(levels).
+    // Counts a housed household at its home and returns its reserve days; `None` for a household
+    // without a home. O(1) amortized: the entries grow to the largest home handle slot and keep
+    // their storage when cleared. Its income bits cost O(levels).
     fn add_household(
         &mut self,
         allocator: &BuildingAllocator,
@@ -160,9 +161,9 @@ impl ResidentialOccupantSnapshot {
         tuning: &RuntimeEconomyTuning,
         terms: &HomeLevelTerms<'_>,
         household: &Household,
-    ) {
+    ) -> Option<f32> {
         if household.member_count == 0 || !household_is_housed(household, allocator) {
-            return;
+            return None;
         }
         let (slot, generation) =
             building_key(&allocator.building_handles, household.home_building_id);
@@ -187,6 +188,7 @@ impl ResidentialOccupantSnapshot {
         };
         entry.min_reserve_days = entry.min_reserve_days.min(reserve_days);
         entry.income_levels &= terms.income_levels(household);
+        Some(reserve_days)
     }
 }
 
@@ -241,6 +243,38 @@ impl UnhousedWorkforce {
     }
 }
 
+/// Counts per home level above the lowest: level 2 first, then level 3.
+pub(super) type UpperLevelCounts = [u32; HOME_LEVELS - 1];
+
+/// The families waiting for a better home and the homes that meet them (`ECON-52`,
+/// `docs/demand.md#level-changes`), per level above the lowest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HomeLevelCounts {
+    /// Housed households of buildings with more than one home that may take a home one level
+    /// above theirs ([`HomeLevelTerms::qualifies`]), by that level.
+    pub(crate) waiting: UpperLevelCounts,
+    /// Vacant homes of ready buildings of the level.
+    pub(crate) free: UpperLevelCounts,
+    /// Homes of the level under construction or queued.
+    pub(crate) building: UpperLevelCounts,
+}
+
+// Adds `homes` to `level`'s count; the lowest level has none.
+pub(super) fn add_at_level(counts: &mut UpperLevelCounts, level: u8, homes: u32) {
+    if let Some(count) = usize::from(level)
+        .checked_sub(2)
+        .and_then(|index| counts.get_mut(index))
+    {
+        *count = count.saturating_add(homes);
+    }
+}
+
+fn merge_level_counts(counts: &mut UpperLevelCounts, other: UpperLevelCounts) {
+    for (count, other) in counts.iter_mut().zip(other) {
+        *count = count.saturating_add(other);
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct DailyDemandSnapshot {
     /// Existing residents who must claim eligible future homes before prospective arrivals.
@@ -254,6 +288,8 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) unhoused_household_ratio: f32,
     pub(super) zero_budget_household_ratio: f32,
     pub(super) under_construction_household_slots: u32,
+    /// The families waiting for a better home, by level (`ECON-52`); no decision reads them.
+    pub(super) home_levels: HomeLevelCounts,
     pub(super) constructing_by_use: [u32; 3],
     pub(super) queued_by_use: [u32; 3],
     pub(super) committed_unmet_commercial_consumer_demand_by_resource:
@@ -298,6 +334,16 @@ pub(super) struct SnapshotTotals {
 }
 
 impl SnapshotTotals {
+    /// The families waiting for a better home and the homes that meet them, queued homes not
+    /// among them yet.
+    pub(super) fn home_levels(&self) -> HomeLevelCounts {
+        HomeLevelCounts {
+            waiting: self.households.waiting_by_level,
+            free: self.buildings.free_by_level,
+            building: self.buildings.constructing_by_level,
+        }
+    }
+
     // Empties the totals and keeps their storage.
     fn clear(&mut self) {
         self.households = HouseholdSnapshotAccumulator::default();
@@ -643,7 +689,7 @@ impl DailyDemandSnapshot {
         // Main-thread policy changes reach here outside any pool (CODE-17).
         let totals = crate::thread_pools::install(|| SnapshotTotals {
             households: collect_household_snapshot_accumulator(
-                allocator, households, catalog, tuning, config,
+                allocator, households, catalog, tuning, config, &terms,
             ),
             buildings: collect_building_snapshot_accumulator(
                 allocator,
@@ -845,6 +891,7 @@ impl DailyDemandSnapshot {
             zero_budget_household_ratio,
             committed_unmet_commercial_consumer_demand_by_resource,
             under_construction_household_slots,
+            home_levels: totals.home_levels(),
             constructing_by_use: building_accumulator.constructing_by_use,
             queued_by_use: [0; 3],
             connected_border_count,
@@ -967,6 +1014,9 @@ struct BuildingSnapshotAccumulator {
     total_household_slots: u32,
     occupied_household_slots: u32,
     under_construction_household_slots: u32,
+    // Vacant homes of ready buildings and homes under construction, per upper level (`ECON-52`).
+    free_by_level: UpperLevelCounts,
+    constructing_by_level: UpperLevelCounts,
     constructing_by_use: [u32; 3],
     jobs: JobTotals,
     committed_output_capacity_by_resource: Vec<(ResourceRuntimeId, f32)>,
@@ -1026,9 +1076,11 @@ impl BuildingSnapshotAccumulator {
             {
                 self.constructing_by_use[index] += 1;
             }
+            let homes = allocator.registry.household_capacity(&building.asset_id);
             self.under_construction_household_slots = self
                 .under_construction_household_slots
-                .saturating_add(allocator.registry.household_capacity(&building.asset_id));
+                .saturating_add(homes);
+            add_at_level(&mut self.constructing_by_level, building.level, homes);
             if let Some(profile) = active_profile {
                 let scale = output_area_scale_for_building(building, profile);
                 for output_port in &profile.outputs {
@@ -1062,6 +1114,11 @@ impl BuildingSnapshotAccumulator {
                 .saturating_add(household_capacity);
             let occupied = building.occupancy.min(household_capacity);
             self.occupied_household_slots = self.occupied_household_slots.saturating_add(occupied);
+            add_at_level(
+                &mut self.free_by_level,
+                building.level,
+                household_capacity - occupied,
+            );
         }
 
         self.jobs
@@ -1143,6 +1200,8 @@ impl BuildingSnapshotAccumulator {
         self.under_construction_household_slots = self
             .under_construction_household_slots
             .saturating_add(other.under_construction_household_slots);
+        merge_level_counts(&mut self.free_by_level, other.free_by_level);
+        merge_level_counts(&mut self.constructing_by_level, other.constructing_by_level);
         self.jobs.merge(other.jobs);
         merge_resource_amounts(
             &mut self.committed_output_capacity_by_resource,
@@ -1211,9 +1270,33 @@ struct HouseholdSnapshotAccumulator {
     unhoused_household_count: u32,
     zero_budget_household_count: u32,
     persistent_exit_eligible_household_count: u32,
+    // Families waiting for a home one level above theirs, by that level (`ECON-52`).
+    waiting_by_level: UpperLevelCounts,
 }
 
 impl HouseholdSnapshotAccumulator {
+    // Counts a housed household that waits for a better home: its building has more than one
+    // home and it may take one a level higher, by the test its own housing review makes
+    // (`ECON-52`). The income half is asked first, so only a family that passes it needs its
+    // reserve days. O(1).
+    fn count_waiting(
+        &mut self,
+        allocator: &BuildingAllocator,
+        terms: &HomeLevelTerms<'_>,
+        household: &Household,
+        reserve_days: impl FnOnce() -> f32,
+    ) {
+        let home = household.home_building_id;
+        let level = allocator.buildings[home].level.max(1) + 1;
+        if usize::from(level) <= HOME_LEVELS
+            && terms.qualifies(household, f32::INFINITY, level)
+            && allocator.household_capacity(home) > 1
+            && terms.qualifies(household, reserve_days(), level)
+        {
+            add_at_level(&mut self.waiting_by_level, level, 1);
+        }
+    }
+
     fn absorb_household(
         &mut self,
         allocator: &BuildingAllocator,
@@ -1279,6 +1362,7 @@ impl HouseholdSnapshotAccumulator {
         self.persistent_exit_eligible_household_count = self
             .persistent_exit_eligible_household_count
             .saturating_add(other.persistent_exit_eligible_household_count);
+        merge_level_counts(&mut self.waiting_by_level, other.waiting_by_level);
     }
 }
 
@@ -1288,6 +1372,7 @@ fn collect_household_snapshot_accumulator(
     catalog: &RuntimeEconomyCatalog,
     tuning: &RuntimeEconomyTuning,
     config: &DemandConfig,
+    terms: &HomeLevelTerms<'_>,
 ) -> HouseholdSnapshotAccumulator {
     ordered_fold(
         &households.households,
@@ -1295,6 +1380,11 @@ fn collect_household_snapshot_accumulator(
         HouseholdSnapshotAccumulator::default,
         |accumulator, _, household| {
             accumulator.absorb_household(allocator, catalog, tuning, config, household);
+            if household.member_count > 0 && household_is_housed(household, allocator) {
+                accumulator.count_waiting(allocator, terms, household, || {
+                    household_reserve_days(catalog, tuning, household)
+                });
+            }
         },
         |mut merged, accumulator| {
             merged.merge(accumulator);
@@ -1312,8 +1402,12 @@ pub(super) fn collect_household_removal_diagnostics(
     tuning: &RuntimeEconomyTuning,
     config: &DemandConfig,
 ) -> super::diagnostics::HouseholdRemovalDiagnostics {
-    let counts =
-        collect_household_snapshot_accumulator(allocator, households, catalog, tuning, config);
+    // The exits read none of the waiting families' counts, so any policy's terms serve.
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning);
+    let terms = HomeLevelTerms::new(catalog, tuning, &policy);
+    let counts = collect_household_snapshot_accumulator(
+        allocator, households, catalog, tuning, config, &terms,
+    );
     let total = counts
         .housed_household_count
         .saturating_add(counts.unhoused_household_count)

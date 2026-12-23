@@ -819,6 +819,25 @@ Candidates must pass the economic viability gates in
 - **Conflicts:** when one building offers both directions, a selected upgrade wins the pass.
 - **Cheat mode** disables downgrades.
 
+**Families waiting for a better home (`ECON-52`, counted only).** A shared home building rises
+only when every family in it passes the next level's test, so a family that passes waits in it. The
+hourly snapshot counts, for levels 2 and 3 (`HomeLevelCounts`):
+
+- `waiting`: housed households whose building is one level lower, has more than one home, and which
+  may take a home of the level by the housing review's own test (`HomeLevelTerms::qualifies`,
+  reserves and [income](economy.md#income-test-for-a-home-level-econ-40)). A family counts once, for
+  the level just above its home's;
+- `free`: vacant homes of ready buildings of the level;
+- `building`: homes of the level under construction or queued, an entry counted once until the
+  queue consumes it.
+
+They are folded in the rolling snapshot's household and building chunks and in the construction
+epoch's whole-city fold: O(1) more per household and per building, no pass of their own and no
+allocation. The sweep reuses the reserve days it folds for the home; the whole-city fold reads
+them only for a family that passes the income half. No decision reads the counts yet. The
+`building action diagnostics` line of the residential slot ends with them:
+`homes_l2l3 waiting=[2, 3] free=[2, 3] building=[2, 3]`, level 2 first.
+
 ## Failed-site clearance
 
 A private site becomes clearable only when its business is deserted (see
@@ -865,6 +884,9 @@ The save stores:
   spawns by parcel and building key); a key whose road edge the save drops is skipped;
 - the last admission and removal diagnostics (`demand_diagnostics`, save format 104), because a
   load cannot recount what the actions slot saw;
+- the snapshot sweep's front and, within an hour, its back and next chunk (`demand_snapshot_*`,
+  `SIM-02-I`), with the counts of families waiting for a better home per level (save format 144,
+  `ECON-52`);
 - the setup a planning slot holds between its two halves (`demand_planning_setup`, save format
   106): the workforce, the spawn sites and the building candidates, so a load between a setup and
   its plan plans as the unloaded game does.

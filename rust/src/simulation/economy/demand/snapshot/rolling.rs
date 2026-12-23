@@ -281,8 +281,14 @@ impl SnapshotBuffer {
             {
                 totals.unhoused_workforce.push(workforce);
             }
-            self.occupants
-                .add_household(allocator, catalog, tuning, &home_levels, household);
+            if let Some(reserve_days) =
+                self.occupants
+                    .add_household(allocator, catalog, tuning, &home_levels, household)
+            {
+                totals
+                    .households
+                    .count_waiting(allocator, &home_levels, household, || reserve_days);
+            }
         }
     }
 
@@ -384,7 +390,10 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
         households.unhoused_household_count,
         households.zero_budget_household_count,
         households.persistent_exit_eligible_household_count,
-    ] {
+    ]
+    .into_iter()
+    .chain(households.waiting_by_level)
+    {
         put_u32(&mut out, value);
     }
     let buildings = &totals.buildings;
@@ -400,7 +409,11 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
         buildings.jobs.funded_worker_capacity,
         buildings.jobs.open_jobs_unfunded,
         buildings.jobs.over_funded_workers,
-    ] {
+    ]
+    .into_iter()
+    .chain(buildings.free_by_level)
+    .chain(buildings.constructing_by_level)
+    {
         put_u32(&mut out, value);
     }
     put_f32(&mut out, buildings.jobs.open_job_wage_sum);
@@ -463,6 +476,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         unhoused_household_count,
         zero_budget_household_count,
         persistent_exit_eligible_household_count,
+        waiting_by_level: reader.u32s()?,
     };
     let [
         total_household_slots,
@@ -477,6 +491,8 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         open_jobs_unfunded,
         over_funded_workers,
     ] = reader.u32s()?;
+    let free_by_level = reader.u32s()?;
+    let constructing_by_level = reader.u32s()?;
     let open_job_wage_sum = reader.f32()?;
     let committed_output_capacity_by_resource = reader.resource_amounts()?;
     let committed_commercial_output_capacity_by_resource = reader.resource_amounts()?;
@@ -485,6 +501,8 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         total_household_slots,
         occupied_household_slots,
         under_construction_household_slots,
+        free_by_level,
+        constructing_by_level,
         constructing_by_use: [
             constructing_residential,
             constructing_commercial,

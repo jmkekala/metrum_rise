@@ -987,6 +987,11 @@ impl DemandSystem {
                 constructing: snapshot.constructing_by_use[use_kind as usize],
                 queued: snapshot.queued_by_use[use_kind as usize],
                 housing_needed_slots,
+                home_levels: if use_kind == DemandUse::Residential {
+                    snapshot.home_levels
+                } else {
+                    Default::default()
+                },
                 spawn_planned: spawn_selected,
                 spawn_selected,
                 spawn_rejected_absorption,

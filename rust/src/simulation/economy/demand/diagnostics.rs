@@ -2,7 +2,7 @@
 
 //! Demand diagnostics snapshots and debug logging.
 
-use super::snapshot::DailyDemandSnapshot;
+use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
 use super::spawn_need::residential_vacancy_reserve;
 use super::system::DemandSystem;
 use super::types::DemandUse;
@@ -90,6 +90,9 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) queued: u32,
     /// Missing household places before this pass selects actual residential capacities.
     pub(crate) housing_needed_slots: u32,
+    /// Families waiting for a better home, and the homes free or in building for them
+    /// (`ECON-52`); zero for businesses.
+    pub(crate) home_levels: HomeLevelCounts,
     pub(crate) spawn_planned: usize,
     pub(crate) spawn_selected: usize,
     pub(crate) spawn_rejected_absorption: usize,
@@ -193,6 +196,21 @@ impl DemandSystem {
                 DemandUse::Commercial => "Commercial",
                 DemandUse::Industrial => "Industrial",
             };
+            // Only the residential line carries the families waiting for a better home (`ECON-52`).
+            let home_levels = |f: &mut std::fmt::Formatter<'_>| {
+                let HomeLevelCounts {
+                    waiting,
+                    free,
+                    building,
+                } = diagnostics.home_levels;
+                match use_kind {
+                    DemandUse::Residential => write!(
+                        f,
+                        " homes_l2l3 waiting={waiting:?} free={free:?} building={building:?}"
+                    ),
+                    _ => Ok(()),
+                }
+            };
             debug_log!(
                 "economy",
                 "building action diagnostics: day={} minute={} use={} \
@@ -205,7 +223,7 @@ impl DemandSystem {
                  downgrade_candidates={} downgrade_budget={:.3} \
                  downgrade_credit={:.3}->{:.3} downgrade_plan={} downgrade_selected={} \
                  despawn_candidates={} despawn_budget={:.3} \
-                 despawn_credit={:.3}->{:.3} despawn_plan={} despawn_selected={}",
+                 despawn_credit={:.3}->{:.3} despawn_plan={} despawn_selected={}{}",
                 day_index,
                 minute_of_day,
                 use_label,
@@ -235,6 +253,7 @@ impl DemandSystem {
                 diagnostics.despawn_credit_after,
                 diagnostics.despawn_planned,
                 diagnostics.despawn_selected,
+                std::fmt::from_fn(home_levels),
             );
         }
     }

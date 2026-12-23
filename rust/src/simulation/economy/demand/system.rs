@@ -896,6 +896,32 @@ impl DemandSystem {
         })
     }
 
+    /// The home level counts of the last finished sweep, and those of a sweep over one hour of
+    /// slots of the city as it stands (`ECON-52`).
+    #[cfg(test)]
+    pub(crate) fn home_level_counts_for_test(
+        &self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        policy: &CityFiscalPolicy,
+    ) -> [super::snapshot::HomeLevelCounts; 2] {
+        let inputs = SweepInputs {
+            allocator,
+            households,
+            config: &self.config,
+            catalog: &self.runtime_catalog,
+            tuning: &self.runtime_tuning,
+            policy,
+            treasury: 0.0,
+        };
+        let mut last = DemandSnapshotSweep::restore(&self.snapshot_sweep.save()).unwrap();
+        let mut now = DemandSnapshotSweep::default();
+        for slot in 0..crate::simulation::core::scheduler::SLOTS_PER_HOUR {
+            now.advance(slot, &inputs);
+        }
+        [&mut last, &mut now].map(|sweep| sweep.take_front(&inputs).totals.home_levels())
+    }
+
     /// Drops the snapshot front, so the next planning slot builds one from the current state:
     /// for subsystem tests that plan on hand-built state without the slot clock (`SIM-02-I`).
     #[cfg(test)]
