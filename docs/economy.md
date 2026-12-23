@@ -646,7 +646,8 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   to the store, the money to the household and the day's spending ledger, the shopper to its own
   schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
   before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
-- An unaffordable full refill becomes the largest affordable partial basket.
+- An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
+  budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
   scheduler skips it. The shopper waits at home for its departure slot, picks up as soon as

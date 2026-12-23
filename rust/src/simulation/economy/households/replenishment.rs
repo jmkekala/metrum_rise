@@ -2096,14 +2096,15 @@ fn apply_replenishment_plan(
         let amount = desired_amount
             .min(available_stock)
             .min(max_affordable_amount);
-        let total_cost = amount * gross_unit_price;
-        if amount > 0.0 && household.budget >= total_cost {
+        // The product can round above the budget it was divided from (`ECON-46`).
+        let total_cost = (amount * gross_unit_price).min(household.budget);
+        if amount > 0.0 {
             found_sale = Some((candidate, amount, total_cost));
             break;
         }
         if desired_amount <= 0.0 {
             diagnostics.rejected_zero_desired += 1;
-        } else if max_affordable_amount <= 0.0 || household.budget < total_cost {
+        } else if max_affordable_amount <= 0.0 {
             diagnostics.rejected_unaffordable += 1;
         } else {
             diagnostics.rejected_zero_amount += 1;

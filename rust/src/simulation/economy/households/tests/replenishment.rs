@@ -1180,6 +1180,60 @@ fn store_losing_household_supply_profile_before_pickup_restores_reservation() {
     );
 }
 
+// One restock of an empty household of two with `budget`, at a gross price of 25 + 8 % = 27.
+fn restock_with_budget(budget: f32) -> Household {
+    let household = Household {
+        home_building_id: 0,
+        power_arrears: Default::default(),
+        budget,
+        stock: 0.0,
+        member_count: 2,
+        child_count: 0,
+        adult_count: 2,
+        employed_adults: 0,
+        gross_daily_wages: 0.0,
+        shopping_has_car: false,
+        elder_count: 0,
+        consumption_rate: 1.0,
+        stock_days: 0.0,
+        replenishment_state: REPLENISHMENT_NEEDS,
+        cooldown_hours: 0,
+        replenishment_failure_count: 0,
+        reserved_store_building_id: usize::MAX,
+        reserved_amount: 0.0,
+        reserved_total_cost: 0.0,
+        shopping_agent: crate::simulation::economy::agents::AgentHandle::NONE,
+        shopping_timeout_hours_remaining: 0,
+        supply_store: usize::MAX,
+        stay_failure_days: 0,
+        unhoused_days_elapsed: 0,
+        replenishment_offset_hours: 0,
+        unemployment_days_elapsed: 0,
+    };
+    let (mut households, mut allocator, mut agents, network, graph) =
+        setup_replenishment_world(household, "budget_res", "budget_store", 50.0, 20.0);
+    households.run_household_operational_hour(&mut agents, &mut allocator, &network, &graph, 0, 0.08);
+    households.households.remove(0)
+}
+
+// `ECON-46`: 55 / 27 units times 27 rounds to 55.000004 in f32; the cost is at most the budget.
+#[test]
+fn a_budget_that_the_rounded_cost_exceeds_is_spent_whole() {
+    let h = restock_with_budget(55.0);
+    assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
+    assert_eq!((h.reserved_amount, h.reserved_total_cost), (55.0 / 27.0, 55.0));
+    assert_eq!(h.budget, 0.0);
+}
+
+#[test]
+fn a_budget_of_zero_or_below_buys_nothing() {
+    for budget in [0.0, -10.0] {
+        let h = restock_with_budget(budget);
+        assert_eq!((h.reserved_amount, h.reserved_total_cost, h.budget), (0.0, 0.0, budget));
+        assert_eq!(h.replenishment_failure_count, 1);
+    }
+}
+
 #[test]
 fn low_stock_household_can_buy_affordable_partial_restock() {
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
