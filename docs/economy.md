@@ -1409,6 +1409,12 @@ freight.
 - **Reorders:** inputs reorder below `reorder_threshold_days` toward `stock_target_days`, at most
   one open normal request per resource and buyer. Suppliers cap outbound reservations, and hourly
   review is not hourly trucks.
+- **Money for an order (`ECON-57`):** an order is paid at once and takes at most the budget less
+  one day's wages of the workers the business has (`input_purchase_budget`: O(1), no state). A new
+  factory reorders after its first export left and before the border pays it; without the rule that
+  order took the wages of those hours. A smaller order is rounded down to batches; under one batch
+  nothing is ordered, and the business asks again after the cooldown. City services order on the
+  treasury.
 - **Reservations:**
   - creating a shipment reserves source stock and buyer demand;
   - the planning slot loads the stock into the shipment at its end; the carrier leaves near a
@@ -1795,6 +1801,33 @@ the fiscal day's `cch_searches` fails (3.66 times from 10k to 30k against a 3.60
 `PERF-42`). The 30k baseline day makes 227,322 point searches for 242,975 and the fiscal day 207,340 for
 258,157; the cause was not traced. The branch's contract row is from the void session, so its counts stand and its times do not compare (30k hour mean 4.60 ms against a quiet
 3.94 on `dev`; the limit is 120 ms).
+
+#### Landing of `int-6` (`ECON-38`, `RENDER-101`, `PARK-49`, `PARCEL-83`, `PARCEL-86`)
+
+Level L, 2026-12-23, `dev` `5442efb27` (test binary `e8b6f5480bfd222d`) against `88ff151b9`
+(`0cd51e4bcdebb32e`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and two passes of C B B at 1x, each side on its own prepared cities. The control
+rows of K22 and the contract were timed with the second pass.
+
+| 30k city | `dev` | `int-6` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.059 ms | 3.118 ms | +1.9 %, over the 1.4 % tolerance |
+| 32x hourly slot, mean a frame | 0.971 ms | 0.995 ms | +2.4 %, level |
+| 32x p99 | 6.60 ms | 6.61 ms | +0.2 %, level |
+| 32x p99.9, worst unpreempted frame | 9.63, 9.99 ms | 9.41, 10.33 ms | level |
+| 32x frames over 8 ms | 12 | 12 | reported |
+| 1x mean frame, two passes | 0.889, 0.889 ms | 0.904, 0.901 ms | +1.7, +1.3 % |
+| 1x p99.9, two passes | 2.67, 2.90 ms | 2.75, 2.72 ms | level |
+| 1x worst unpreempted frame, each run | 7.15, 7.53 ms | 7.76, 8.14, 7.78, 7.81 ms | one run over 8 ms |
+| K22 road commit | 8.56 ms | 8.25 ms | one row a side |
+
+Two misses of the 8 ms frame are `PERF-38`'s. At 32x the worst frame fails on both sides, as before. At
+1x one of four runs of `int-6` reads 8.14 ms where both runs of `dev` pass. In all four runs it is the
+same frame, minute 1331 of the day with 4.7 to 5.0 ms of minute work, which is not among the slowest
+frames of `dev`; what that minute does was not traced. In the economy contract only the fiscal day's
+`cch_searches` fails (55,527 to 200,757, 3.62 times against a 3.605x limit; 57,320 to 209,834, 3.66
+times, on `dev`; `PERF-42`). `RENDER-101`'s frame bar passes: 1,000 drawn trains add 0.054 ms to the
+frame job, limit 0.3 ms.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

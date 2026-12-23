@@ -166,14 +166,26 @@ pub(crate) fn building_outputs_can_export_to_owa(
             ))
 }
 
-pub(super) fn input_purchase_budget(allocator: &BuildingAllocator, dest_idx: usize) -> f32 {
+// The money building `dest_idx` may put into one input order. A private business keeps one day's
+// wages of the workers it has: an order is paid at once, while the money of its own first
+// deliveries comes only at the border (`ECON-57`). City services order on the treasury. O(1).
+pub(super) fn input_purchase_budget(
+    allocator: &BuildingAllocator,
+    catalog: &RuntimeEconomyCatalog,
+    dest_idx: usize,
+) -> f32 {
     let Some(destination) = allocator.buildings.get(dest_idx) else {
         return 0.0;
     };
     if allocator.is_city_service_building(destination) {
         f32::MAX
     } else {
-        destination.operating_budget.max(0.0)
+        let daily_wages = catalog
+            .profile_by_runtime_id(destination.economy_profile_runtime_id)
+            .map_or(0.0, |profile| {
+                destination.worker_count as f32 * profile.average_daily_wage()
+            });
+        (destination.operating_budget - daily_wages).max(0.0)
     }
 }
 

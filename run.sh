@@ -485,10 +485,13 @@ def interrupted(signum, _frame):
 signal.signal(signal.SIGINT, interrupted)
 signal.signal(signal.SIGTERM, interrupted)
 
+# Straight to the descriptor: this thread outlives the test when a process it left behind keeps the
+# pipe open, and Python aborts at exit if a thread still holds the lock of `sys.stdout`.
 def pass_through():
     for line in child.stdout:
-        sys.stdout.buffer.write(line)
-        sys.stdout.buffer.flush()
+        rest = line
+        while rest:
+            rest = rest[os.write(1, rest):]
         if script_error.match(line):
             stop("hit a SCRIPT ERROR, after which Godot keeps running")
 

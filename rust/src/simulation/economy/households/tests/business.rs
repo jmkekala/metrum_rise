@@ -1168,6 +1168,111 @@ fn an_employer_that_cannot_pay_wages_two_windows_running_deserts() {
     }
 }
 
+// `ECON-57`: a food factory whose first export is still on the road to the border when it reorders
+// grain. Whatever hour its day is settled at, it pays every wage and its bills from the money the
+// order left, and never sells its stock in distress.
+#[test]
+fn a_food_factory_waiting_for_its_first_export_money_pays_its_wages() {
+    const LEG_HOURS: u32 = 5;
+    let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
+    let tuning = load_runtime_economy_tuning().expect("runtime economy tuning");
+    let resource = |id: &str| catalog.resource_runtime_id_for_id(id).unwrap();
+    let (grain, food) = (resource("grain"), resource("packaged_food"));
+    let (mut graph, network) = simple_work_graph();
+    graph.set_node_type(0, NodeType::Border);
+    for settled_at in 0..24 {
+        let mut allocator = BuildingAllocator::new();
+        let home = register_test_asset(&mut allocator, "test", "home", ZoneClass::Residential);
+        let factory = register_test_asset(&mut allocator, "test", "food", ZoneClass::Industrial);
+        allocator
+            .buildings
+            .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+        // Two days' output: one is kept, the other leaves in the first hour.
+        let mut building = make_building(50.0, ZoneType::Industrial, &factory, 1_200.0);
+        building.set_inventory_units(grain, 1_200.0);
+        building.set_inventory_units(resource("machinery"), 80.0);
+        building.operating_budget = 7_498.0;
+        building.worker_count = 24;
+        building.funded_job_capacity = 24;
+        allocator.buildings.push(building);
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        allocator.rebuild_zone_index();
+
+        let mut households = HouseholdSystem::new();
+        households.households.push(make_household(0, 24, 0.0, 0.0));
+        let mut agents = AgentSystem::new();
+        for _ in 0..24 {
+            let worker = agents.spawn_housed_agent(0, 0.0, 0.0);
+            agents.assign_household_id(worker, 0);
+            agents.assign_work_building(worker, 1, 0);
+        }
+        let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(&tuning);
+        let mut shipments = ShipmentSystem::new();
+        let mut treasury = 0.0;
+        let mut legs = std::collections::BTreeMap::new();
+        let mut grain_orders = std::collections::BTreeSet::new();
+        for hour in 0..72 {
+            produce_building_hour(&catalog, &mut allocator.buildings[1]);
+            households.run_electricity_hour(&mut allocator);
+            for shipment in &shipments.shipments {
+                let returning = shipment.status == ShipmentStatus::Returning;
+                let started = *legs.entry((shipment.id, returning)).or_insert(hour);
+                if hour - started < LEG_HOURS {
+                    continue;
+                }
+                let carrier = agents.resolve_agent(shipment.carrier).expect("a carrier");
+                agents.current_lane_id[carrier] = usize::MAX;
+                agents.current_path[carrier].clear();
+                match if returning { shipment.source } else { shipment.destination } {
+                    ShipmentEndpoint::Building(index) => {
+                        agents.transit[carrier] = TRANSIT_IN_BUILDING;
+                        agents.current_building[carrier] = index;
+                    }
+                    ShipmentEndpoint::OwaBorder(node) => agents.current_node[carrier] = node,
+                }
+            }
+            let minute = (hour % 24 * 60) as u16;
+            shipments.hourly_tick_with_trips(
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+                minute,
+                &mut treasury,
+            );
+            for shipment in &shipments.shipments {
+                if shipment.resource_runtime_id == grain && grain_orders.insert(shipment.id) {
+                    let left = allocator.buildings[1].operating_budget;
+                    assert!(left >= 2_160.0, "hour {hour}: {left} left of a grain order");
+                }
+            }
+            // One worker's daily phase an hour.
+            households.pay_agent_daily_wage(
+                (hour % 24) as usize,
+                &mut agents,
+                &mut allocator,
+                &catalog,
+                tuning.owa_distress_liquidation_multiplier,
+                0.0,
+                &mut treasury,
+            );
+            let factory = &allocator.buildings[1];
+            assert_eq!(factory.unpaid_cash_wages_in_window, 0, "hour {hour}, settled at {settled_at}");
+            if hour % 24 == settled_at {
+                let day = households.day_settlement();
+                households.settle_building_day(1, &mut allocator, &day, &policy, &mut treasury);
+                let factory = &allocator.buildings[1];
+                assert!(!factory.budget_distress, "hour {hour}, settled at {settled_at}");
+                allocator.roll_daily_accumulators(1);
+            }
+        }
+        let factory = &allocator.buildings[1];
+        assert_eq!(factory.worker_count, 24);
+        assert!(grain_orders.len() >= 2 && factory.inventory_units(grain) > 0.0);
+        assert!(factory.inventory_units(food) >= 600.0, "the kept day of food was not sold");
+    }
+}
+
 #[test]
 fn household_utility_owa_surcharge_uses_unified_multiplier() {
     let tuning = load_runtime_economy_tuning().expect("runtime economy tuning");

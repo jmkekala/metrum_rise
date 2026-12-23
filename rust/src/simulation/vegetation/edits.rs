@@ -243,8 +243,8 @@ pub struct VegetationEdits {
     blocks: HashSet<(VegetationLayer, i32, i32)>,
     // Advances with every patch generation, so one comparison says whether any moved.
     epoch: u64,
-    // The hedge modules each building's yard laid, by the building's parcel and build
-    // generation, so demolition removes exactly those and nothing a player drew.
+    // The hedge modules each building's yard laid, by the yard's key (`YardKey`: its parcel or
+    // its handle, and the build generation), so demolition removes exactly those and nothing a player drew.
     yard_hedges: BTreeMap<(u64, u32), Vec<(VegetationCell, AuthoredPlant)>>,
     // The plants each building's yard planting areas planted, keyed as `yard_hedges`.
     yard_planting: BTreeMap<(u64, u32), Vec<(VegetationCell, AuthoredPlant)>>,
@@ -410,7 +410,7 @@ impl VegetationEdits {
         }
     }
 
-    /// Records the hedge modules a building's yard laid, under its parcel and build generation.
+    /// Records the hedge modules a building's yard laid, under its yard's key (`YardKey`).
     pub(crate) fn record_yard_hedge(
         &mut self,
         key: (u64, u32),

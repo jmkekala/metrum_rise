@@ -1478,7 +1478,7 @@ vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. E
 surfaces. They are validated like surfaces: inside the lot, three or more vertices, non-zero area,
 no self-intersection. They do not cut the yard hedge.
 
-When a zoned building is placed, each area is filled on a jittered grid in the lot's frame: trees
+When a building is placed, each area is filled on a jittered grid in the lot's frame: trees
 (the brush's scattered broadleaf-led mix) about one per 50 m², shrubs (the six yard shrubs) about one
 per 14 m², mixed as a few trees among fewer shrubs and a few drifts of flowers, and flowers as a
 bed: a perennial (peony, lupine, phlox or summer bedding) about every 1.6 m² in drifts of one kind
@@ -1493,6 +1493,17 @@ vegetation, recorded per yard (save version `69`, table `yard_planting_plants`);
 standing goes with its building, and undoing a bulldoze plants the same set again. Plants the
 player added are never recorded. Planting costs O(area / spacing²) bounded clearance tests per
 area, each with a scan of the few dozen plants that area already planted, once per spawn.
+
+A building the player places (a school, a church, a water plant) lays the same hedge and plants the
+same areas (`VEG-44`). It stands on no parcel, so its yard is recorded under its stable handle: a
+yard's key is one number and the build generation, and a parcel's numbers and a handle's never meet
+(`YardOwner`). The number is saved in the yard tables' `parcel_id` column, whose format is
+unchanged. Its plants are seeded by the building's own saved seed, not by the handle, which is new
+after an undo: a bulldoze's undo plants the same set again. The wild vegetation reads its lot as
+zoned land, the open planting instead of a stand; as on a parcel, wild trees keep fully clear only
+of its pad and paving, so an open-planting tree may stand on a front lawn. The cost is one bounded site
+lookup for each wild plant that stands by its stand alone. A save made before keeps the hand-placed
+buildings it holds bare until they are placed again.
 
 Plants keep off the walls as hedges do (above): with a `footprint`, inside the parts' boxes only
 its solids and the 3 m strip round its outer ring (`BUILD-06` F3).

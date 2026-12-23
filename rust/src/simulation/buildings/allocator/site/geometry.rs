@@ -86,6 +86,8 @@ pub(super) fn site_radius_m(site: &BuildingSiteClient) -> f32 {
                 .flat_map(|surface| &surface.vertices_world),
         )
         .chain(site.planting_world.iter().flatten())
+        // the wild vegetation asks for a placed lot to its corners (`VEG-44`)
+        .chain(site.lot_footprint_world.iter().filter(|_| site.placed))
         .chain(
             (site.ramps.iter().flat_map(|ramp| ramp.rulings))
                 .flat_map(|ruling| [&ruling.pad, &ruling.road]),
