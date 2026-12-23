@@ -1107,19 +1107,21 @@ It decides who goes short when a city has more funded jobs than adults.
 **Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
 whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
 and lower building ID. The job board's members are indexed in two disjoint groups, those that
-serve households and the others; a search scans the first and then, only while it holds fewer than
-24 options, the second. Each scan is nearest first, so a search visits at most the members one
-scan of the whole board would reach plus the household-serving ones out to the 24th, and nothing
-extra where none is open. The groups are derived with the board's network side. Two exact lower
-bounds keep each scan local:
+serve households and the others; a search scans the first, then the second. At most 16 of the 24
+options (`JOB_SEARCH_SERVING_CANDIDATES`) serve households while there are others for the rest, so
+a farther job whose wage carries the household stays in the list however many shops have openings;
+with fewer others than places left, serving jobs fill them. Each scan is nearest first, so a
+search visits at most the household-serving members out to the 24th and the others out to the 24th,
+or to the 8th where 16 serve. The groups are derived with the board's network side. Two exact
+lower bounds keep each scan local:
 
 - **Ring stop.** Scanning 512 m chunk rings outward stops once the next ring's bound (the home's
-  door-to-network time plus straight-line travel at the top network speed) cannot beat the 24th
-  option. Resident parking uses the conservative door-to-door straight-line bound, because its
+  door-to-network time plus straight-line travel at the top network speed) cannot beat the
+  option a new one of the scanned group would push out. Resident parking uses the conservative door-to-door straight-line bound, because its
   actual bay may use different network nodes than the door.
-- **Per-pair pruning.** Once 24 options are held, a workplace of the 24th option's group is routed
-  only if one of its trip candidates can finish within that option's commute; candidates are
-  routed in bound order.
+- **Per-pair pruning.** Once 24 options are held, a workplace that would push out an option of its
+  own group is routed only if one of its trip candidates can finish within that option's commute;
+  candidates are routed in bound order.
 
 Ranked options and commute seconds therefore match an exhaustive search; `commute_bounds.rs`
 checks over 10,000 building-end pairs. Resident quotes use the complete parking itinerary,

@@ -4148,22 +4148,46 @@ fn a_wage_that_carries_the_household_ranks_before_whom_the_job_serves() {
     );
 }
 
-// The 24 ranked options are the household-serving members of the board by commute, wherever they
-// stand, then the others as they rank in a board without them, for the options left.
+// Thirty barbers near and one factory farther: the factory stays among the options, so the
+// parent whose household the barbers' 60 does not carry finds its 90 (`ECON-23`, `ECON-44`).
 #[test]
-fn household_serving_jobs_fill_the_ranked_options_before_nearer_ones() {
+fn many_household_serving_jobs_do_not_hide_the_wage_that_carries_the_household() {
+    let market = |children| {
+        let mut market = CarryMarket::with_jobs(
+            1,
+            children,
+            [("personal_service_small", 1), ("machinery_factory_basic", 1)],
+        );
+        for i in 0..29 {
+            let mut barber = market.allocator.buildings[CARRY_NEAR].clone();
+            barber.center_x = 21.0 + i as f32;
+            market.allocator.buildings.push(barber);
+        }
+        let lanes = &market.network.lane_system;
+        market.allocator.rebuild_entrance_cache(&market.graph, lanes);
+        market
+    };
+    assert_eq!(market(1).search(), CARRY_FAR);
+    assert_ne!(market(0).search(), CARRY_FAR, "60 carries a single adult, who serves");
+}
+
+// The 24 ranked options are the household-serving members of the board by commute, wherever they
+// stand, at most 16 of them while there are others, then the others as they rank in a board
+// without them, for the options left.
+#[test]
+fn household_serving_jobs_take_at_most_their_share_of_the_ranked_options() {
     use crate::simulation::economy::definitions::EducationTier;
     let catalog = load_runtime_economy_catalog().unwrap();
     let (graph, network) = work_graph_to(6_500.0);
-    let ranked = |shops: usize, has_car: bool| {
+    let ranked = |factories: usize, shops: usize, has_car: bool| {
         let mut allocator = BuildingAllocator::new();
         let home = register_test_asset(&mut allocator, "test", "rank_home", ZoneClass::Residential);
         let work = register_test_asset(&mut allocator, "test", "rank_work", ZoneClass::Commercial);
         allocator
             .buildings
             .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
-        // Forty factories over 2 km, then the shops over the next 3 km; wages are equal.
-        let factories = (0..40).map(|i| (50.0 + 50.0 * i as f32, "machinery_factory_basic"));
+        // The factories over 2 km, then the shops over the next 3 km; wages are equal.
+        let factories = (0..factories).map(|i| (50.0 + 50.0 * i as f32, "machinery_factory_basic"));
         let stores = (0..shops).map(|i| (2_300.0 + 100.0 * i as f32, "grocery_basic"));
         for (x, profile) in factories.chain(stores) {
             let mut job = make_building(x, ZoneType::Commercial, &work, 0.0);
@@ -4187,14 +4211,21 @@ fn household_serving_jobs_fill_the_ranked_options_before_nearer_ones() {
         )
     };
     for has_car in [false, true] {
-        let others = ranked(0, has_car);
-        assert_eq!(others.len(), 24);
-        for shops in [10, 30] {
-            let expected: Vec<usize> = (41..41 + shops)
-                .chain(others.iter().copied())
-                .take(24)
-                .collect();
-            assert_eq!(ranked(shops, has_car), expected, "shops={shops} has_car={has_car}");
+        for (factories, shops, serving) in [
+            (40, 10, 10),
+            (40, 20, 16),
+            (40, 30, 16),
+            (3, 20, 20),
+            (3, 30, 21),
+            (0, 30, 24),
+        ] {
+            let mut expected: Vec<usize> = (factories + 1..).take(serving).collect();
+            expected.extend(ranked(factories, 0, has_car).into_iter().take(24 - serving));
+            assert_eq!(
+                ranked(factories, shops, has_car),
+                expected,
+                "factories={factories} shops={shops} has_car={has_car}"
+            );
         }
     }
 }
