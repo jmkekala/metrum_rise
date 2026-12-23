@@ -735,6 +735,8 @@ fn customer_reservations_require_household_income() {
 // between the kiosk (25 kg a day) and the grocery (200 kg).
 #[test]
 fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
+    use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
+
     let catalog = load_runtime_economy_catalog().unwrap();
     let ids = ["grocery_kiosk", "fuel_station_small", "grocery_basic"];
     let mut allocator = BuildingAllocator::new();
@@ -755,6 +757,28 @@ fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
         [grocery, station, kiosk].map(|profile| sizes.rank(profile.runtime_id)),
         [0, 1, 2]
     );
+
+    // A resident's shopping is counted at the largest store of each good: the grocery's 15
+    // workers per 200 kg, though the station needs fewer per kg.
+    let mut labor = 0.0_f64;
+    for sink in catalog.all_profiles() {
+        if sink.kind != EconomyProfileRuntimeKind::DemandSink {
+            continue;
+        }
+        for input in &sink.inputs {
+            let resource = input.resource_runtime_id;
+            let id = ["grocery_basic", "personal_service_small", "health_essentials_small"]
+                .into_iter()
+                .find(|id| catalog.profile_for_id(id).unwrap().output_port(resource).is_some())
+                .unwrap();
+            let store = catalog.profile_for_id(id).unwrap();
+            let output = store.net_output_units_per_day(store.output_port(resource).unwrap());
+            labor += f64::from(sink.consumption_rate_per_resident)
+                * (f64::from(store.worker_capacity) / f64::from(output));
+        }
+    }
+    let counted = super::workforce::resident_store_labor(&catalog);
+    assert_eq!(counted.to_bits(), labor.to_bits(), "{counted} {labor}");
 
     let supplies = grocery.outputs[0].resource_runtime_id;
     // `demand` kg a day against `placed` stores of each profile.

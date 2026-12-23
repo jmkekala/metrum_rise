@@ -481,8 +481,9 @@ closes through the ordinary failure and removal rules. No other rule, state or s
 added.
 
 The gas station (`fuel_station_small`, `ECON-48`) is a third size for household supplies, 45 kg a
-day, filled at 22.5 kg. In the shipped pack the station stands where the kiosk stood; the kiosk
-and `grocery_kiosk` stay for the tests.
+day, filled at 22.5 kg. Its profile exists; the shipped pack's asset line, which puts the station
+where the kiosk stands, follows at the pack step. The kiosk and `grocery_kiosk` stay for the
+tests.
 
 **Measured (2026-11-22, release test binary of branch `kiosk`).** The packs shipped no kiosk, so
 the measurements added a synthetic one-cell kiosk to the test building pack (`METRUM_TEST_KIOSK=1`,
@@ -633,7 +634,8 @@ counter's value for a building placed outside the queue; an elder applicant supp
 ([offers](#household-admission), `ECON-28`). Arrivals also shop: each
 hour's arrival adults are reduced by `ceil(members × store labor per resident)`. Store labor per
 resident is the authored consumption rate of each resource households buy from stores, times the
-fewest workers per daily unit among the stores selling it (`workforce::resident_store_labor`).
+workers per daily unit of the largest store selling it (`ECON-32`;
+`workforce::resident_store_labor`).
 Individual future homes take whole store workers from a running total in matching order. Ready places are also counted
 by those adults.
 
