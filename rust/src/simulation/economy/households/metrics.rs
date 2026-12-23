@@ -1357,17 +1357,8 @@ pub(crate) fn applicant_offer(
 }
 
 /// Places `slots` of one home counted by the adults of the applicant offered each place,
-/// indexed `0..=MAX_ADULTS_PER_HOUSEHOLD`. A flat that fits no household counts nowhere.
-/// O(places).
-pub(crate) fn applicant_places_by_adults(
-    flat_size_m2: f32,
-    home_seed: usize,
-    slots: std::ops::Range<u32>,
-) -> [u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1] {
-    applicant_places_and_members(flat_size_m2, home_seed, slots).0
-}
-
-/// [`applicant_places_by_adults`] together with the applicants' total members. O(places).
+/// indexed `0..=MAX_ADULTS_PER_HOUSEHOLD`, together with the applicants' total members. A flat
+/// that fits no household counts nowhere. O(places).
 pub(crate) fn applicant_places_and_members(
     flat_size_m2: f32,
     home_seed: usize,
@@ -1391,7 +1382,8 @@ pub(crate) fn applicant_workers(
     home_seed: usize,
     slots: std::ops::Range<u32>,
 ) -> u32 {
-    applicant_places_by_adults(flat_size_m2, home_seed, slots)
+    applicant_places_and_members(flat_size_m2, home_seed, slots)
+        .0
         .iter()
         .enumerate()
         .map(|(adults, &places)| adults as u32 * places)

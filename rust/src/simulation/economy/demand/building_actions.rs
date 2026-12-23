@@ -1445,6 +1445,7 @@ impl DemandSystem {
 
     // The `kinds` of existing-building actions of `zone_type`'s buildings, or of every zone's
     // with `None`. O(B / p), parallel.
+    #[allow(clippy::too_many_arguments)]
     fn collect_existing_actions(
         &self,
         allocator: &BuildingAllocator,

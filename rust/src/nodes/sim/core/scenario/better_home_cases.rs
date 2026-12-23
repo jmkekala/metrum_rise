@@ -69,7 +69,7 @@ fn families_that_wait_move_into_one_new_building_and_leave_nobody_out() {
     };
     let before = homes(&core);
     assert_eq!(before.len(), 36);
-    let policy = core.fiscal_policy.clone();
+    let policy = core.fiscal_policy;
     let [_, now] =
         (core.demand).home_level_counts_for_test(&core.allocator, &core.households, &policy);
     assert!(now.waiting[0] >= 6, "{now:?}");
