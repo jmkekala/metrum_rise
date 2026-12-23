@@ -1382,6 +1382,12 @@ freight.
 - **Reorders:** inputs reorder below `reorder_threshold_days` toward `stock_target_days`, at most
   one open normal request per resource and buyer. Suppliers cap outbound reservations, and hourly
   review is not hourly trucks.
+- **Money for an order (`ECON-57`):** an order is paid at once and takes at most the budget less
+  one day's wages of the workers the business has (`input_purchase_budget`: O(1), no state). A new
+  factory reorders after its first export left and before the border pays it; without the rule that
+  order took the wages of those hours. A smaller order is rounded down to batches; under one batch
+  nothing is ordered, and the business asks again after the cooldown. City services order on the
+  treasury.
 - **Reservations:**
   - creating a shipment reserves source stock and buyer demand;
   - the planning slot loads the stock into the shipment at its end; the carrier leaves near a
