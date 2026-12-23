@@ -1639,6 +1639,32 @@ hour mean rises from 11.44 to 24.67 ms, which no limit covers: planning takes 51
 2,266 residents are employed for 634 and 2,546 shoppers leave for 348. That the busier city explains the
 whole rise is not shown.
 
+#### Landing of `int-4` (`ECON-43`, `ECON-49`, `ECON-50`, `BUILD-09`)
+
+Level L, 2026-12-23, `dev` `220d7fb5b` (test binary `5089cd2ee0dee6a8`) against `cf4047d88`
+(`b135928799177b3b`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities; the control's 1x, K22 and
+contract rows are the last landing's, the same binary on the same boot. The parked-car change that landed
+with it (`RENDER-99`) touches only the picture and was timed there.
+
+| 30k city | `dev` | `int-4` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.592 ms | 3.049 ms | -15.1 %, better |
+| 32x hourly slot, mean a frame | 1.402 ms | 1.011 ms | -27.8 %, better |
+| 32x p99 | 7.13 ms | 6.60 ms | -7.4 %, better |
+| 32x p99.9, worst unpreempted frame | 9.44, 10.97 ms | 9.18, 9.85 ms | level, better |
+| 32x frames over 8 ms | 13.5 | 11.5 | reported |
+| 1x mean frame, worst unpreempted frame | 0.990, 7.89 ms | 0.883, 7.32 ms | better, level |
+| 1x p99.9 | 3.40 ms | 2.88 ms | -15.3 %, better |
+| K22 road commit | 8.25 ms | 8.04 ms | -2.5 %, one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (64,514 to 260,455, 4.04 times against a 3.605x limit; 3.97 on
+`dev`, `PERF-42`); the baseline day passes again. The 30k baseline day has 242,974 point searches for
+412,840 and 8,430 shopper dispatches for 9,448: stores open with stock, so fewer shoppers look for a
+second store. The day takes 10.3 s for 11.8, but its hour mean rises from 2.75 to 3.95 ms, repeated in
+three quiet pairs and not explained; the limit is 120 ms.
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`
