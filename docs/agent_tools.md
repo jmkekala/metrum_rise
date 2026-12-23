@@ -325,7 +325,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `compare asset-check PACK --base T --branch T` | `compare asset-check $ARTIFACTS/mods/kuopio --base ctl --branch br` | Each side's `metrum-asset check --json` on every asset of a pack copy, times ignored |
 | `compare asset-check A B --tag T [--pair OLD=NEW]...` | `compare asset-check mods-before/kuopio mods-after/kuopio --tag br --pair building.x=building.x_setback` | One build's checks on two pack copies (before and after an edit), joined by asset folder; `ways.txt` is a row per asset with its door ways, spots' and docks' verdicts and every place's walks to the door and the street, A beside B, a removed asset joined to its replacement by `--pair` (`BUILD-07`) |
 | `compare place A B --tag T [--pair OLD=NEW]... [--sweep "ARGS"]` | `compare place mods-before/kuopio mods/kuopio --tag br --pair building.x=building.x_left` | Each asset's `metrum-game place` sweep on both pack copies (climb 0-26 %, level and 10 % across, both sides; or `--sweep`); `place.txt`: cells built, the steepest street and every cell A builds that B refuses with B's reason; one OLD may pair with several NEW. Exit 1 when B refuses a cell A builds (`BUILD-07`) |
-| `packs freeze --from COPY --tag T [--to GODOT_DIR]` | `packs freeze --from $ARTIFACTS/mods/kuopio --tag br` | The [frozen test pack](#frozen-test-pack-tools-57) written into this checkout from a pack copy: assets, bounds file, freeze record, digests |
+| `packs freeze --from COPY --tag T [--add ID[,ID]] [--to GODOT_DIR]` | `packs freeze --from $ARTIFACTS/mods/kuopio --tag br` | The [frozen test pack](#frozen-test-pack-tools-57) written into this checkout from a pack copy: assets, bounds file, freeze record, digests; `--add` puts only the named assets into the pack that stands |
 | `compare sim02 --base T\|recorded --branch T [--reuse]` | `compare sim02 --base recorded --branch br` | `sim02_gate.py envelope determinism` per side (`.run.lock`, then `.timing.lock` shared) and the day fingerprints; `recorded` is dev's record (below), no control build |
 | `record sim02 DIR [--to FILE]` | `record sim02 $ARTIFACTS/sim02-dev` | A SIM-02 run's day fingerprints and build as dev's record, `tools/sim02_fingerprints.json` |
 | `compare files A B [--key F,G] [--ignore K] [--worse F,G] [--tables]` | `compare files ctl.json br.json --key asset,climb,side` | Two product files or folders already on disk; `--tables` compares `.sqlite` saves table by table (row count and a digest of the rows in any order; `PERF-41`: two builds' benchmark cities) |
@@ -547,7 +547,7 @@ remain later work ([asset editor](asset_editor.md)).
 
 ## Frozen test pack (`TOOLS-57`)
 
-A frozen copy of sixteen live Kuopio assets in the repository, so an edit to the live pack never
+A frozen copy of eighteen live Kuopio assets in the repository, so an edit to the live pack never
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
@@ -559,12 +559,12 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 
 | What | Where | Rule |
 |---|---|---|
-| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
-| The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list |
+| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`, and since round L4b (2026-12-23) `steel_mill_1`, `electronics_plant_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
+| The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list; one `[[added]]` table for each later `--add` (its ids, its copy's commit and version, the date, the pack's new version) |
 | The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
 | The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
 | The city packs | `godot/tests/city_packs.txt` | the packs the test cities (the starter town and the unit tests) register, by folder, one a line: never every pack under a folder |
-| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all sixteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
+| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all eighteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
 (`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
@@ -593,6 +593,13 @@ $ARTIFACTS/mods/kuopio --tag T` (a build's `metrum-game` for the bounds): the fo
 whole, the version raised (`1.0.0` first, then the minor part), the record, bounds and digests
 written. Then every test reading the pack is run, a moved expectation listed with its reason, and,
 once the cities read the pack (TP3), `SIM-02` recorded again with a level-L session.
+
+**Add an asset.** `tools/game.py packs freeze --from COPY --tag T --add ID[,ID]` puts only the
+named assets into the folder that stands, by the same rules; no file of an earlier asset and no
+earlier bounds line changes. An id already frozen, or missing from the copy, is refused. Name the
+new ids in `FROZEN_ASSETS` (`tools/game.py`) and the library's list (`test_pack.rs`), after the
+others, and in the city stock when the cities are to hold them; the starter town registers every
+frozen asset but the kiosk, so run the same tests as after a refresh.
 
 **Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at
 commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work in progress

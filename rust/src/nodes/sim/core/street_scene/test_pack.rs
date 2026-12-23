@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The frozen test pack `kuopio-test` (`TOOLS-57`), embedded: its sixteen Kuopio assets'
+//! The frozen test pack `kuopio-test` (`TOOLS-57`), embedded: its Kuopio assets'
 //! manifests and every part's LOD0 bounds (`godot/tests/lod0_bounds.txt`, which also holds the
 //! bundled parking pack's), so the tests and `metrum-game` read the pack without its models
 //! (no Git LFS files) and a copied binary needs no source tree. `tools/game.py packs freeze`
@@ -34,7 +34,7 @@ macro_rules! frozen {
 }
 
 // The frozen assets' ids and manifests, `packs freeze`'s list (`FROZEN_ASSETS`) in its order.
-const FROZEN: [(&str, &str); 16] = frozen!(
+const FROZEN: [(&str, &str); 18] = frozen!(
     "building.residential.house_1",
     "building.residential.house_1_level_2",
     "building.residential.house_1_left",
@@ -51,6 +51,8 @@ const FROZEN: [(&str, &str); 16] = frozen!(
     "building.agricultural.grain_farm_1",
     "building.industrial.coal_mine_1",
     "building.power.power_plant_1",
+    "building.industrial.steel_mill_1",
+    "building.industrial.electronics_plant_1",
 );
 
 // The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's nine models with
@@ -392,7 +394,7 @@ mod tests {
         let mut ids: Vec<String> = FROZEN.iter().map(|(id, _)| format!("{TEST_PACK}:{id}")).collect();
         ids.push("parking:building.parking.small_lot".into());
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        assert_eq!(test_pack_entries(&ids, false).unwrap().len(), 17);
+        assert_eq!(test_pack_entries(&ids, false).unwrap().len(), FROZEN.len() + 1);
         assert_eq!(hillside_setback_entries().unwrap().len(), 7);
     }
 
