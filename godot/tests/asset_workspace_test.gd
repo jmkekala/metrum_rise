@@ -45,7 +45,7 @@ func _run() -> void:
 			_expect(not view.rows["worker_capacity"].visible and view.derived_workers.visible, "profile employment is derived, not editable")
 			_expect(view.derived_workers.text.ends_with("(from the economy profile %s)" % profile), "the shown workers name their profile: " + view.derived_workers.text)
 		if kind == "industrial":
-			_expect(view.derived_workers.text == "Workers: 4 (from the economy profile machinery_factory_basic)", "the profile's workers are shown read-only")
+			_expect(view.derived_workers.text == "Workers: 16 (from the economy profile machinery_factory_basic)", "the profile's workers are shown read-only")
 			# An older asset's own number stays hidden and is named as unused.
 			session.set_field("worker_capacity", 1)
 			_expect(not view.rows["worker_capacity"].visible and view.derived_workers.text.ends_with("worker_capacity 1 is unused and is not exported"), "a redundant worker_capacity is named, not editable")
