@@ -221,7 +221,9 @@ impl AgentSystem {
             self.clear_schedule_building_cache(agent_idx);
         }
 
-        if old_home_live && self.agents.current_building[agent_idx] == old_home {
+        // On its way out (`TRANSIT_ACCESS_EGRESS`) an agent still names the building it left, and a
+        // driver pulling out the one it drives to: it keeps the trip (`PARK-51`).
+        if old_home_live && self.is_inside(agent_idx, old_home) {
             self.leave_lane_buckets(agent_idx);
             self.agents.current_building[agent_idx] = new_home;
             self.agents.target_building[agent_idx] = usize::MAX;
@@ -295,7 +297,7 @@ impl AgentSystem {
             self.clear_schedule_building_cache(agent_idx);
         }
 
-        if self.agents.current_building[agent_idx] == old_home {
+        if self.is_inside(agent_idx, old_home) {
             self.leave_lane_buckets(agent_idx);
             self.agents.current_building[agent_idx] = usize::MAX;
             self.agents.target_building[agent_idx] = usize::MAX;
@@ -328,6 +330,12 @@ impl AgentSystem {
             // home and is reported (`TRAFFIC-19`).
             self.note_waiting_for_home(agent_idx);
         }
+    }
+
+    // Whether the agent stands inside `building`, not on an access path that names it. O(1).
+    fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
+        self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+            && self.agents.current_building[agent_idx] == building
     }
 
     // An agent on its access path keeps the trip it is on (`TRAFFIC-29`): off the road it has no

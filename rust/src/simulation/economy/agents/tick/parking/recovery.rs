@@ -298,7 +298,35 @@ impl AgentSystem {
             self.queue_parking_retry(i, 30);
             return;
         };
-        if trip.phase == ParkingTripPhase::PullOut {
+        if trip.phase == ParkingTripPhase::WalkToCar
+            && self.agents.transit[i] == TRANSIT_ACCESS_EGRESS
+        {
+            // The walk lost its plan before it reached the sidewalk (`PARK-53`): it is planned
+            // again from the bay or door it left. With that door gone too it goes on from the
+            // car, as a walk across a yard whose plan went does (`PARK-11`).
+            let Some(origin) = parking
+                .trip_entrance(trip, true, allocator, network, graph)
+                .or_else(|| allocator.entrances.get(self.agents.current_building[i]).cloned())
+            else {
+                self.agents.parking_trip[i].replan_needed = false;
+                return;
+            };
+            let count = &self.pathfind_count;
+            let Some(quote) = quote_parking_leg(
+                MODE_WALK, &origin, &destination, [0.0; 2], network, graph, count, None,
+            ) else {
+                self.queue_parking_retry(i, 30);
+                return;
+            };
+            let Some(plan) = self.materialize_parking_leg(
+                i, &quote, target, self.agents.activity[i], None, network, graph,
+            ) else {
+                return;
+            };
+            let position = (self.agents.pos_x[i], self.agents.pos_y[i]);
+            self.apply_parking_leg(i, plan, &origin);
+            (self.agents.pos_x[i], self.agents.pos_y[i]) = position;
+        } else if trip.phase == ParkingTripPhase::PullOut {
             let Some(origin) = parking.place_entrance(trip.source, allocator, network, graph)
             else {
                 self.queue_parking_retry(i, 30);
