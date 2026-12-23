@@ -24,10 +24,18 @@ use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Both factories of the frozen pack.
+/// The two factories the plot tests place and supply: the frozen pack's first two.
 pub(super) const FACTORIES: [&str; 2] = [
     "kuopio-test:building.industrial.machinery_factory_1",
     "kuopio-test:building.industrial.food_processing_factory_1",
+];
+
+// Every factory growth may stand on the town's industrial land (`TOOLS-57` L4b added two).
+const TOWN_FACTORIES: [&str; 4] = [
+    FACTORIES[0],
+    FACTORIES[1],
+    "kuopio-test:building.industrial.steel_mill_1",
+    "kuopio-test:building.industrial.electronics_plant_1",
 ];
 
 // The freight delivered to each factory (its inputs) and taken from it (its outputs, counted at
@@ -87,13 +95,13 @@ pub(super) fn with_food_factory(core: &mut SimCore) -> usize {
 // The factories of the town: every building of a factory asset.
 fn factories(core: &SimCore) -> Vec<usize> {
     (core.allocator.buildings.iter().enumerate())
-        .filter(|(_, b)| FACTORIES.contains(&b.asset_id.as_str()))
+        .filter(|(_, b)| TOWN_FACTORIES.contains(&b.asset_id.as_str()))
         .map(|(index, _)| index)
         .collect()
 }
 
-// The painted town with the food factory set on its industrial land, grown 12 hours, every
-// factory of the pack not standing then set on industrial land, then `observed` hours observed (freight, dock holders, parked cars at each
+// The painted town with the food factory set on its industrial land, grown 12 hours, each of
+// `FACTORIES` not standing then set on industrial land, then `observed` hours observed (freight, dock holders, parked cars at each
 // hour's end), a save and a load, and `after` hours beside the running game (`continue_alike`);
 // at the end the borders checked, an asset reload (rebuild path 3) and every factory on a
 // generated plot checked.

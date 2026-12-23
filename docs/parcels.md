@@ -23122,7 +23122,9 @@ the kerb, its deliveries at the kerb stop; so no asset of the new form is offere
 (`doors_tests.rs` `the_doors_pack_stands_on_cell_lots_without_a_site`).
 
 **The test pack** `godot/tests/mods/kuopio-doors` (pack id `kuopio-doors`, tests only, in no city):
-the nine frozen models with facts drafted in the new form, beside the frozen pack rather than in it,
+the frozen models with facts drafted in the new form (nine, and since `TOOLS-57` round L4b the
+steel mill and the electronics plant, whose two doors on one side face the industry recipe refuses
+without an authored bay), beside the frozen pack rather than in it,
 since the frozen folder is pinned by its digests and replaced whole by a refresh and the cities
 register the packs they name. Each manifest is the draft's rules on the frozen ledger's facts and
 role, written by the editor's export (`model_draft/doors_pack.rs`, which proves it byte for byte and

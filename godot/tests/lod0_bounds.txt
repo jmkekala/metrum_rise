@@ -12,8 +12,10 @@ kuopio-test:building.industrial.coal_mine_1	hiilisiilo_drive_through_lod0.glb	-1
 kuopio-test:building.industrial.coal_mine_1	kaivoskonttori_brick_lod0.glb	-8.3 0.0 -5.25	8.3 5.69375 5.25
 kuopio-test:building.industrial.coal_mine_1	kaivostorni_concrete_lod0.glb	-5.95 0.0 -3.8476777	5.95 21.94282 3.8476777
 kuopio-test:building.industrial.coal_mine_1	nostokonehuone_brick_lod0.glb	-4.9 0.0 -6.05	4.9 7.9 6.05
+kuopio-test:building.industrial.electronics_plant_1	elektroniikkatehdas_panel_hall_lod0.glb	-16.775 0.0 -11.465	16.775 9.9 11.465
 kuopio-test:building.industrial.food_processing_factory_1	tehdas_brick_gable_lod0.glb	-21.3 0.0 -14.125	21.3 10.042 14.125
 kuopio-test:building.industrial.machinery_factory_1	konepaja_element_monitors_lod0.glb	-16.483776 0.0 -12.7969	16.483776 15.25 12.7969
+kuopio-test:building.industrial.steel_mill_1	terassulatto_sheet_hall_lod0.glb	-21.0 0.0 -13.0	21.0 22.0 13.0
 kuopio-test:building.power.power_plant_1	hiilenvastaanotto_brick_shed_lod0.glb	-7.3 0.0 -11.4	7.3 18.817642 11.4
 kuopio-test:building.power.power_plant_1	muuntajakentta_walled_lod0.glb	-10.0 0.0 -6.0	10.0 10.9 6.0
 kuopio-test:building.power.power_plant_1	savupiippu_brick_round_lod0.glb	-3.4 0.0 -3.4	3.4 47.5 3.4

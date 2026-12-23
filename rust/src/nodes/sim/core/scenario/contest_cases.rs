@@ -19,21 +19,21 @@ fn homes(kind: &str, gap: i32, count: usize, side: i32, along: i32, edge: usize)
 }
 
 // Two districts 2.5 km apart on one road from a border: A (14 homes stand) and B (the rows `far`),
-// jobs on three industrial streets, every home full. A's shops are zoned on day 7, on the main
-// street's sides `shops` (-12, the side of A's homes, which the shops replace; 12, the free side),
-// and serve both districts; `ops` follow, on day 11.
-fn two_districts(far: &[Value], shops: &[i32], ops: &[Value]) -> GrowthScenario {
+// jobs on the first `industry` of three industrial frontages, every home full. A's shops are
+// zoned on day 7, on the main street's sides `shops` (-12, the side of A's homes, which the shops
+// replace; 12, the free side), and serve both districts; `ops` follow, on day 11.
+fn two_districts(far: &[Value], industry: usize, shops: &[i32], ops: &[Value]) -> GrowthScenario {
     let street = |from: [i32; 2], to: [i32; 2]| json!({"points": [from, to]});
     let mut lots = vec![homes("house_1", 0, 15, 1, -190, 1)];
     lots.extend_from_slice(far);
-    let mut all_ops = vec![
-        json!({"op": "border", "at": [-2047, 0]}),
-        json!("move_in"),
+    let frontages = [
         zone("industrial_low", [-1950, 12], [-1450, 12]),
         zone("industrial_low", [-1950, -12], [-1450, -12]),
         zone("industrial_low", [-1412, -850], [-1412, -60]),
-        json!({"op": "run", "days": 6}),
     ];
+    let mut all_ops = vec![json!({"op": "border", "at": [-2047, 0]}), json!("move_in")];
+    all_ops.extend_from_slice(&frontages[..industry]);
+    all_ops.push(json!({"op": "run", "days": 6}));
     all_ops.extend(shops.iter().map(|&z| zone("commercial_low", [-1380, z], [-1020, z])));
     all_ops.push(json!({"op": "run", "days": 4}));
     all_ops.extend_from_slice(ops);
@@ -63,6 +63,13 @@ fn zone(value: &str, from: [i32; 2], to: [i32; 2]) -> Value {
     json!({"op": "zone", "value": value, "from": from, "to": to})
 }
 
+// The industrial frontages beside the small district. The planner opens a shop only with workers no
+// workplace has claimed, and the factories open first: on all three frontages four food and six
+// machinery factories (192 jobs, `ECON-44`) hire every one of the scene's 188 adults and no shop
+// opens in A or B. One frontage of 500 m holds at most six factories of at most 24, 144 jobs, and
+// leaves the 40 workers of A's three shops and B's grocery at full crews.
+const SMALL_TOWN_INDUSTRY: usize = 1;
+
 // B's 80 homes: fewer residents than half a pharmacy's or a barber's customers.
 fn small_district() -> [Value; 3] {
     [
@@ -85,8 +92,8 @@ fn large_district() -> [Value; 4] {
 
 // The scene with commercial land zoned in B, whose households A's stores hold: the contest
 // rounds open there each store whose half they fill.
-fn far_district_with_land(far: &[Value], shops: &[i32]) -> GrowthScenario {
-    two_districts(far, shops, &[zone("commercial_low", [1490, -12], [1680, -12])])
+fn far_district_with_land(far: &[Value], industry: usize, shops: &[i32]) -> GrowthScenario {
+    two_districts(far, industry, shops, &[zone("commercial_low", [1490, -12], [1680, -12])])
 }
 
 // The stores the contest rounds open in B in `days` days, by asset, each with the fewer jobs of
@@ -176,16 +183,17 @@ fn funded_contest_stores(scenario: &mut GrowthScenario, days: u32) -> Vec<(Strin
 // grocery's half and neither a pharmacy's nor a barber's, which it is served by from A.
 #[test]
 fn a_small_far_district_opens_its_grocery_alone_funded_by_day_and_by_night() {
-    let funded = funded_contest_stores(&mut far_district_with_land(&small_district(), &[-12]), 3);
+    let mut scenario = far_district_with_land(&small_district(), SMALL_TOWN_INDUSTRY, &[-12]);
+    let funded = funded_contest_stores(&mut scenario, 3);
     let assets: Vec<&str> = funded.iter().map(|(asset, _)| asset.as_str()).collect();
     assert_eq!(assets, ["kuopio-test:building.commercial.grocery_store_1"]);
 }
 
 // `ECON-49`: a district whose health need is at least half a pharmacy's volume (60 units a day,
-// 375 residents) opens one, with at least half its crew.
+// 375 residents) opens one, with at least half its crew, beside a grocery of its own.
 #[test]
 fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
-    let mut scenario = far_district_with_land(&large_district(), &[-12, 12]);
+    let mut scenario = far_district_with_land(&large_district(), 3, &[-12, 12]);
     let core = &scenario.core;
     let residents: u32 = (core.households.households.iter())
         .filter(|home| {
@@ -201,6 +209,8 @@ fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
         .map(|&(_, jobs)| jobs)
         .collect();
     assert!(matches!(pharmacies[..], [jobs] if jobs >= 3), "{residents} residents: {funded:?}");
+    let grocery = "kuopio-test:building.commercial.grocery_store_1";
+    assert!(funded.iter().any(|(asset, _)| asset == grocery), "{residents} residents: {funded:?}");
 }
 
 // `ECON-36`: a save while a store a contest round opened is queued, not yet placed. Its next
@@ -208,7 +218,7 @@ fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
 // it, so the loaded town places it and grows as the saved one does.
 #[test]
 fn a_queued_contest_store_continues_identically_after_save_load() {
-    let mut source = far_district_with_land(&small_district(), &[-12]);
+    let mut source = far_district_with_land(&small_district(), SMALL_TOWN_INDUSTRY, &[-12]);
     let first_day = source.day();
     let queued = |core: &SimCore| {
         core.demand.contest_openings.iter().any(|(opened, _)| {
@@ -221,6 +231,51 @@ fn a_queued_contest_store_continues_identically_after_save_load() {
         source.core.step_frame(FRAME_DT_S);
     }
     super::balance_cases::assert_growth_continues_after_reload_into(source, || {
-        two_districts(&small_district(), &[-12], &[])
+        two_districts(&small_district(), SMALL_TOWN_INDUSTRY, &[-12], &[])
     });
+}
+
+// `ECON-36`: the pass's book holds for a store under construction the units and the crew the next
+// census gives it, so the lot beside it finds no customers. In the starter town a contest round
+// opens a second grocery on day 2, on households the census first gave the first grocery in a later
+// round, while the free budget of the growing town alone would fund it on a third of them.
+#[test]
+fn a_store_under_construction_holds_what_the_next_census_gives_it() {
+    let mut scenario = GrowthScenario::starter_town();
+    let grocery = "kuopio-test:building.commercial.grocery_store_1";
+    // Workers and share of the full output the last pass before the opening held for it.
+    let mut held = None;
+    let mut judged = false;
+    while scenario.day() < 5 {
+        scenario.core.step_frame(FRAME_DT_S);
+        let core = &scenario.core;
+        let opened = (core.demand.contest_openings.iter())
+            .filter(|(action, _)| action.asset_id == grocery)
+            .count();
+        assert!(opened <= 1, "day {}: a second lot opened beside the new grocery", scenario.day());
+        let groceries: Vec<usize> = (0..core.allocator.buildings.len())
+            .filter(|&index| core.allocator.buildings[index].asset_id == grocery)
+            .collect();
+        let [_, store] = groceries[..] else {
+            continue;
+        };
+        if core.allocator.buildings[store].is_under_construction() {
+            held = core.demand.constructing_plan_for_test(store).or(held);
+        } else if !judged && core.households.job_funding.saw_operating(store) {
+            judged = true;
+            let (workers, activity) = held.expect("the book held the store's claims");
+            let census = &core.households.job_funding;
+            let mut units = 0.0;
+            census.customers.visit_committed(|owner, _, _, claimed| {
+                if owner == store {
+                    units += claimed;
+                }
+            });
+            // The grocery's full crew sells 200 units a day.
+            let book = f64::from(activity) * 200.0;
+            assert_eq!(workers, census.capacities[store], "{book} units held, {units} claimed");
+            assert!((book - units).abs() < 0.05 * units, "{book} units held, {units} claimed");
+        }
+    }
+    assert!(judged, "a contest round opened a second grocery");
 }

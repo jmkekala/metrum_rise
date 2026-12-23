@@ -832,7 +832,7 @@ class PacksTests(Temp):
         record = game.tomllib.loads((pack / "freeze.toml").read_text())
         self.assertEqual((record["source_commit"], record["source_version"], record["source_uncommitted_paths"]),
                          ("ab" * 20, "0.3.0", 3))
-        self.assertEqual(len(record["assets"]), 16)
+        self.assertEqual(record["assets"], list(game.FROZEN_ASSETS))
         bounds = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
         self.assertEqual([line for line in bounds if not line.startswith("#")],
                          ["kuopio-test:building.residential.house_1\tm_lod0.glb\t-1.5 0 -2.0e-5\t1 3.25 2",
@@ -851,6 +851,55 @@ class PacksTests(Temp):
                                    "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.FAIL)
         self.assertIn("packs copy kuopio", err)
+
+    def test_freeze_add_leaves_the_frozen_assets_and_refuses_a_held_or_missing_one(self):
+        copy, godot = self.live_copy()
+        freeze = lambda *more, tag="br": run_main(["packs", "freeze", "--from", str(copy), "--tag", tag, "--to", str(godot),
+                                         "--round", str(self.round), *more], self.machine)
+        extra = "building.residential.house_9"
+        self.assertEqual(freeze("--add", extra)[0], game.FAIL)  # not in the copy
+        game.shutil.copytree(copy / "assets/building.residential.house_1", copy / "assets" / extra)
+        status, _, err = freeze("--add", extra)  # no frozen pack to add to
+        self.assertEqual((status, (godot / "tests").exists()), (game.FAIL, False), err)
+        self.assertEqual(freeze()[0], game.OK)
+        pack = godot / "tests/mods/kuopio-test"
+        hashes = lambda: {p.relative_to(godot).as_posix(): game.sha256(p) for p in (godot / "tests").rglob("*") if p.is_file()}
+        before = hashes()
+        lines = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
+        for refused in (game.FROZEN_ASSETS[0], f"{extra},{game.FROZEN_ASSETS[0]}", f"{extra},building.none_1", ""):
+            self.assertEqual(freeze("--add", refused)[0], game.FAIL, refused)
+        self.assertEqual(hashes(), before)
+        (copy / "model_sources" / f"{extra}.json").write_text("{}")
+        # The copy's other assets may have moved on: an add never reads them.
+        (copy / "assets" / game.FROZEN_ASSETS[0] / "asset.toml").write_text("changed")
+        # The staged pack holds the added asset alone, so that is all the bounds tool may name.
+        self.fake_build("add", {"metrum-game": f"""\
+            while [ "$1" != "--out" ]; do shift; done
+            printf '%s\\n' '{{"max":[1,2,3],"min":[0,0,0],"part":"kuopio-test:{extra}|m_lod0.glb"}}' \\
+              '{{"model_warnings":0,"parts":1}}' > $2
+            """})
+        status, out, err = freeze("--add", extra, tag="add")
+        self.assertEqual(status, game.OK, out + err)
+        after = hashes()
+        written = {"tests/mods/kuopio-test/pack.toml", "tests/mods/kuopio-test/freeze.toml",
+                   "tests/lod0_bounds.txt", "tests/frozen_pack.sha256"}
+        self.assertEqual({p for p in before if after.get(p) != before[p]}, written)
+        folder = f"tests/mods/kuopio-test/assets/{extra}"
+        self.assertEqual(set(after) - set(before),
+                         {f"{folder}/{name}" for name in ("asset.toml", "m_lod0.glb", "m_lod0.glb.import",
+                                                          "colours/m_albedo.png", "colours/m_albedo.png.import")}
+                         | {f"tests/mods/kuopio-test/model_sources/{extra}.json"})
+        self.assertEqual(game.tomllib.loads((pack / "pack.toml").read_text())["version"], "1.1.0")
+        record = game.tomllib.loads((pack / "freeze.toml").read_text())
+        self.assertEqual((record["version"], record["assets"]), ("1.0.0", [*game.FROZEN_ASSETS, extra]))
+        (added,) = record["added"]
+        self.assertEqual((added["assets"], added["source_commit"], added["source_commit_date"], added["source_version"],
+                          added["version"]), ([extra], "ab" * 20, "2026-12-02T17:26:26+02:00", "0.3.0", "1.1.0"))
+        now = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
+        self.assertEqual([line for line in now if extra not in line], lines)
+        self.assertEqual(len(now), len(lines) + 1)
+        self.assertEqual((godot / "tests/frozen_pack.sha256").read_text(), game.frozen_pack_digests(godot))
+        self.assertEqual(freeze("--add", extra)[0], game.FAIL)  # frozen now
 
     def test_freeze_refuses_the_players_pack(self):
         mods = Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods/kuopio"

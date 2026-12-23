@@ -595,6 +595,14 @@ impl DemandSystem {
         )
     }
 
+    /// Workers and share of its full output the last pass's book held for constructing building
+    /// `index`: `None` when its proof was refused, or once a later preparation reset the rows.
+    #[cfg(test)]
+    pub(crate) fn constructing_plan_for_test(&self, index: usize) -> Option<(u32, f32)> {
+        let plan = (*self.construction_execution.reservations.operations.get(index)?)?.plan;
+        Some((plan.workers, plan.activity))
+    }
+
     /// Workers the last epoch or planning pass reserved for constructing building `index`.
     #[cfg(test)]
     pub(crate) fn constructing_workers_for_test(&self, index: usize) -> u32 {

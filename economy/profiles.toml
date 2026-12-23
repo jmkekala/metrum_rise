@@ -191,7 +191,7 @@ worker_capacity = 15
 base_rate_units_per_day = 200.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 3.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
@@ -500,7 +500,7 @@ worker_capacity = 2
 base_rate_units_per_day = 25.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 # Two days between the reorder line and the target are 50 kg: one packaged-food batch, so a
 # delivery of 50 kg arrives about every two days.
 stock_target_days = 4.0
@@ -617,7 +617,7 @@ worker_capacity = 3
 base_rate_units_per_day = 45.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 4.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
@@ -852,9 +852,9 @@ owa_import_price_multiplier = 1.25
 owa_export_price_multiplier = 1.0
 owa_distress_liquidation_multiplier = 0.25
 startup_treasury_balance = 500000.0
-unemployment_daily_benefit_per_member = 30.0
+unemployment_daily_benefit_per_member = 35.0
 unemployment_max_days = 30
-pension_daily_benefit_per_elder = 30.0
+pension_daily_benefit_per_elder = 35.0
 child_support_daily_benefit_per_child = 30.0
 
 [runtime_tuning.logistics]
@@ -978,7 +978,7 @@ residential_move_in_min_reserve_days_by_level = [
 ]
 residential_income_ratio_min_by_level = [
     0.0,
-    2.0,
+    1.9,
     3.5,
 ]
 residential_stay_min_reserve_days_by_level = [

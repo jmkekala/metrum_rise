@@ -1057,8 +1057,10 @@ with format 138. The notes below are history.
   that stopped operating or of an agent who cannot work, then queues its search while it is in
   a building and unemployed, past its job lock or unpaid for two days. The queue runs a slot's
   searches together against the [job board](#snapshots): homes shared within the slot are
-  searched once, options rank as before, and plans apply resident workers with a job at home
-  first, then in agent order. Funded jobs come from each workplace's own row
+  searched once, options rank by the [order of jobs](economy.md#agents-supply-labor)
+  (a wage that carries the household, then a workplace that serves households, `ECON-44`, then the
+  score), and plans apply resident workers with a job at home first, then in agent order. Funded
+  jobs come from each workplace's own row
   (`Building::funded_job_capacity`). A searcher who keeps its job, including one whose better
   jobs filled first or who finds no open or reachable job, is locked again; the lock stays a
   day deadline. Job openings therefore go to seekers in the order of their hourly phase, as

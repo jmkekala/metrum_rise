@@ -459,7 +459,13 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         "start from a settled town"
     );
     let import_multiplier = core.demand.runtime_tuning().owa_import_price_multiplier;
-    let profiles = ["food_processor_basic", "machinery_factory_basic"];
+    // The factories the frozen pack offers industrial land (`TOOLS-57` L4b added two).
+    let profiles = [
+        "food_processor_basic",
+        "machinery_factory_basic",
+        "steel_mill_basic",
+        "electronics_plant_basic",
+    ];
     let min_workers = profiles
         .iter()
         .map(|id| catalog.profile_for_id(id).unwrap().worker_capacity)

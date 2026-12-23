@@ -37,7 +37,7 @@ fn physical_recipes_use_kg_and_authored_sales_values() {
     for (id, sales) in [
         ("grain_farm_basic", 96.0),
         ("food_processor_basic", 7200.0),
-        ("grocery_basic", 5000.0),
+        ("grocery_basic", 5400.0),
         ("machinery_factory_basic", 3360.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
@@ -293,7 +293,7 @@ fn runtime_tuning_rejects_invalid_home_income_ratios() {
     let original = super::load_runtime_economy_tuning().unwrap();
     assert_eq!(
         original.households.residential_income_ratio_min_by_level,
-        [0.0, 2.0, 3.5]
+        [0.0, 1.9, 3.5]
     );
     for ratios in [
         vec![0.0, -0.1, 3.5],
