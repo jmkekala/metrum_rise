@@ -18,6 +18,8 @@
 //! the patches whose candidates changed ([`bump_painted_patches`]); a crown coverage reads its
 //! nine patches' revisions, so it follows them. A load starts the vegetation over (the
 //! renderer's reset), so it bumps nothing.
+//! A placed lot bumps nothing either: its site change's bounds hold the whole lot, so every patch
+//! it meets takes a new terrain payload generation, which the vegetation follows (`VEG-44`).
 //!
 //! **The book's rule of access.** A road commit's job holds the paint until the next tick frame
 //! adopts it. Edits and the synchronous queries adopt first; a snapshot and the yards adopt when

@@ -929,3 +929,73 @@ fn a_placed_lot_takes_the_open_planting() {
     assert!(expected.len() < stand.len(), "a stand over the lot");
     assert_eq!(placed, expected);
 }
+
+/// `VEG-44`: every patch the lot of a hand-placed building meets is generated again when the
+/// building comes or goes, those its pad and paving never touch and with no plant of its own
+/// too. The route is the terrain payload revision: a site change's bounds hold the whole lot
+/// (`site_dirty_bounds`), each patch they meet takes a new payload generation
+/// (`mark_building_site_terrain_only_boxes`), and the vegetation's residency drops a patch whose
+/// terrain committed another generation than it was built with. So no vegetation revision
+/// moves. A building's placement has no undo and its removal's undo no redo: removed again.
+#[test]
+fn a_placed_lot_revises_every_patch_it_meets() {
+    use crate::nodes::sim::core::street_scene::{make_explicit, place_explicit};
+    // a 2,048 m world of four by four patches; the lot straddles the patch line x = 0, and the
+    // house in its middle stands clear of it
+    let mut core = blank_world(|_| {});
+    core.create_blank_world_internal(2048.0, 2048.0, 8.0, 0.0)
+        .expect("blank world");
+    install(&mut core);
+    add_street(&mut core, &[Vector2::new(-200.0, 0.0), Vector2::new(200.0, 0.0)]).unwrap();
+    // the house on a lot of 160 by 160 m, with no paving, hedge or planting area
+    let mut manifest = core.allocator.registry.get(PLANTED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_wide".to_owned();
+    manifest.asset_set = Some("veg44_wide".to_owned());
+    make_explicit(&mut manifest);
+    manifest.site_surfaces.clear();
+    let building = manifest.building.as_mut().unwrap();
+    (building.lot_width_cells, building.lot_depth_cells) = (16, 16);
+    building.yard_hedge = None;
+    building.yard_planting.clear();
+    core.allocator.registry.register(PACK, manifest, String::new());
+
+    // every patch's terrain payload generation, which its vegetation follows
+    let generations = |core: &SimCore| -> BTreeMap<(usize, usize), u64> {
+        (core.heightmap.render_patch_keys_for_world_bounds(-1024.0, -1024.0, 1024.0, 1024.0))
+            .into_iter()
+            .map(|(x, z)| ((x, z), core.terrain_payload_generation_for_patch(x, z)))
+            .collect()
+    };
+    let meets = |core: &SimCore, (x0, z0, x1, z1): (f32, f32, f32, f32)| {
+        core.heightmap.render_patch_keys_for_world_bounds(x0, z0, x1, z1)
+    };
+    let before = generations(&core);
+    let vegetation = core.vegetation_edits.epoch();
+    let asset = format!("{PACK}:building.service.house_1_wide");
+    let index = place_explicit(&mut core, &asset, Vector2::new(50.0, -90.0)).unwrap();
+    let site = &core.allocator.building_sites[index];
+    assert!(site.placed && site.surfaces.is_empty());
+    let lot = meets(&core, site.lot_bounds());
+    let beyond_pad = {
+        let pad = meets(&core, site.bounds());
+        lot.iter().filter(|key| !pad.contains(key)).count()
+    };
+    assert!(beyond_pad > 0, "a patch of the lot past the pad: {lot:?}");
+    assert!(lot.len() < before.len(), "{lot:?}");
+    let moved = |core: &SimCore, old: &BTreeMap<(usize, usize), u64>, what: &str| {
+        let new = generations(core);
+        for key in &lot {
+            assert!(new[key] > old[key], "{what}: patch {key:?} of the lot stays");
+        }
+        new
+    };
+    let placed = moved(&core, &before, "place");
+    assert!(core.bulldoze_building(index));
+    let removed = moved(&core, &placed, "bulldoze");
+    assert!(core.undo_action_internal());
+    let restored = moved(&core, &removed, "undo");
+    assert!(core.allocator.building_sites[core.allocator.buildings.len() - 1].placed);
+    assert!(core.bulldoze_building(core.allocator.buildings.len() - 1));
+    moved(&core, &restored, "bulldoze again");
+    assert_eq!(core.vegetation_edits.epoch(), vegetation, "no vegetation revision moves");
+}
