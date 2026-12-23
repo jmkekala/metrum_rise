@@ -10,8 +10,8 @@ use super::super::{cache_dir, residents, snapshot, timing_mode};
 use super::{detach_plans, in_play};
 use super::waits::wait_cycles;
 use crate::nodes::sim::core::populated_city::{
-    Factories,
-    PopulatedCity, crosses_for, fill_lots, side_m_for, street_grid_with_crosses, stroke_districts,
+    Factories, PopulatedCity, crosses_for, fill_lots, side_m_for, street_grid_with_crosses,
+    stroke_districts,
 };
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;

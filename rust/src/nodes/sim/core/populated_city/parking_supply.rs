@@ -231,7 +231,9 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // before it, for the record: [0x1865_a15b_a2f8_6b13, 0x0, 0xbbdb_c881_8bba_e73d].
     // `ECON-44`: a factory's places are one shift's crew (machinery 4 to 6, food 10 to 8) in a
     // court 2.5 m shallower; the first value was 0xa390_9daf_7e91_45d9, the others held.
-    let recorded = [0x792d_4cc6_0cac_4758, 0x0, 0xbbdb_c881_8bba_e73d];
+    // The fill then keeps only the factories its homes can staff, so the refused ones' bays go;
+    // the first value was 0x792d_4cc6_0cac_4758, the others held.
+    let recorded = [0xaff7_a4ca_c23a_13a9, 0x0, 0xbbdb_c881_8bba_e73d];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 
