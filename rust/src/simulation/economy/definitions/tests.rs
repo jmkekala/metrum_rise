@@ -293,7 +293,7 @@ fn runtime_tuning_rejects_invalid_home_income_ratios() {
     let original = super::load_runtime_economy_tuning().unwrap();
     assert_eq!(
         original.households.residential_income_ratio_min_by_level,
-        [0.0, 2.0, 3.5]
+        [0.0, 1.9, 3.5]
     );
     for ratios in [
         vec![0.0, -0.1, 3.5],

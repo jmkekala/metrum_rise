@@ -939,7 +939,7 @@ residential_move_in_min_reserve_days_by_level = [
 ]
 residential_income_ratio_min_by_level = [
     0.0,
-    2.0,
+    1.9,
     3.5,
 ]
 residential_stay_min_reserve_days_by_level = [

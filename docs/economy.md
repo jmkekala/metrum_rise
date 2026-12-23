@@ -793,12 +793,15 @@ essential_cost(L)    = members × essentials + home electricity + residential pr
 
 The essentials are `HouseholdEssentials`, the figures admission and `ECON-23` price a family with;
 unemployment benefit and savings do not count. The ratios are
-`runtime_tuning.households.residential_income_ratio_min_by_level`, shipped `[0.0, 2.0, 3.5]`: one
-finite, non-negative entry per move-in level, at most three. Level 1 asks for no income.
+`runtime_tuning.households.residential_income_ratio_min_by_level`, shipped `[0.0, 1.9, 3.5]`: one
+finite, non-negative entry per move-in level, at most three. Level 1 asks for no income. Level 2
+asked for 2.0 until 2026-12-23: with household supplies at 27 a single adult on 90 has 1.92 (2.03
+at 25), and the bar of 1.9 gives every household of the test's table the level it had at 25.
 
 | Household | Income / essential cost | Level |
 |---|---:|---:|
-| Single adult, wage 90 | 79.2 / 41.2 = 1.92 | 1 |
+| Single adult, wage 90 | 79.2 / 41.2 = 1.92 | 2 |
+| Single pensioner | 35.0 / 41.2 = 0.85 | 1 |
 | Couple and two children, both 90 | 218.4 / 153.7 = 1.42 | 1 |
 | Couple, both 180 | 316.8 / 81.4 = 3.89 | 3 |
 
