@@ -1498,6 +1498,7 @@ area, each with a scan of the few dozen plants that area already planted, once p
 most `4.8 m` tall) about one per 60 m², among a yard shrub about every 45 m². An apple
 tree clears paving and walls by its stem only, as in a garden, so draw the area in from a path its
 crown must not reach over (up to `2.9 m` from the stem, the leaning tree's `4.7 m` on one side).
+None is planted where a wild plant stands within its crown's radius.
 
 A building the player places (a school, a church, a water plant) lays the same hedge and plants the
 same areas (`VEG-44`). It stands on no parcel, so its yard is recorded under its stable handle: a
