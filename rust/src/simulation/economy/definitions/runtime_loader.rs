@@ -70,11 +70,7 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
         worker_capacity: "10",
         base_rate: "200.0",
         operating_kwh: "28.0",
-        inputs: &[
-            ("grain", "200.0"),
-            ("machinery", "2.0"),
-            ("business_services", "2.5"),
-        ],
+        inputs: &[("grain", "200.0"), ("machinery", "2.0")],
         outputs: &[("packaged_food", "200.0")],
     },
     FixtureProfile {
@@ -98,12 +94,7 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
         worker_capacity: "4",
         base_rate: "42.0",
         operating_kwh: "26.0",
-        inputs: &[
-            ("steel", "30.0"),
-            ("metals", "10.0"),
-            ("machinery", "2.0"),
-            ("business_services", "1.0"),
-        ],
+        inputs: &[("steel", "30.0"), ("metals", "10.0"), ("machinery", "2.0")],
         outputs: &[("machinery", "42.0")],
     },
     FixtureProfile {
@@ -115,7 +106,6 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
             ("iron_ore", "1600.0"),
             ("coal", "800.0"),
             ("machinery", "4.0"),
-            ("business_services", "3.0"),
         ],
         outputs: &[("steel", "1000.0")],
     },
@@ -188,7 +178,16 @@ pub(crate) fn fixture_profiles_source() -> String {
         pinned, expected,
         "every fixture value replaces a shipped line"
     );
+    // No fixture buys business services, and the office goes with the need (`ECON-41`): the need
+    // has its own tests on `business_service_town_source` and the shipped catalog.
     source
+        .split("\n\n")
+        .filter(|block| {
+            !block.contains("resource = \"business_services\"")
+                && !block.contains("id = \"office_small\"")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// The catalog the unit fixtures stand on: the shipped one with `fixture_profiles_source`'s
@@ -214,9 +213,7 @@ pub(crate) fn business_service_town_source() -> String {
         .split("[[profiles]]\n")
         .find(|block| block.starts_with("id = \"steel_mill_basic\""))
         .expect("steel mill profile");
-    // The mill's own need is left out: the buyer needs only `svc`.
     let buyer = mill
-        .replace("[[profiles.inputs]]\nresource = \"business_services\"\nunits_per_day = 3.0\n", "")
         .replace("id = \"steel_mill_basic\"", "id = \"svc_buyer\"")
         .replace("worker_capacity = 12", "worker_capacity = 24");
     format!(

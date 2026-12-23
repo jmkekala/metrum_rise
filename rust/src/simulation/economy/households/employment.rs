@@ -2581,8 +2581,9 @@ mod tests {
             "an office sells to businesses, not to households"
         );
         // An office job ranks with the factories, not with the shops.
-        let office = catalog.profile_for_id("office_small").unwrap();
-        assert!(!serves_households(&catalog, office));
+        let shipped = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+        let office = shipped.profile_for_id("office_small").unwrap();
+        assert!(!serves_households(&shipped, office));
     }
 
     #[test]
