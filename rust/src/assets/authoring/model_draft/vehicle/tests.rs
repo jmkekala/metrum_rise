@@ -349,6 +349,19 @@ fn the_three_timber_units_read_and_draft() {
     assert!(ledger_role(&inputs.role).get("towed").is_none());
 }
 
+// The cost of a drawn train by tier (`RENDER-101`): the three units' triangles.
+#[test]
+fn a_timber_train_has_the_triangles_its_cost_was_set_by() {
+    let mut train = [0; 4];
+    for (sidecar, _) in TIMBER_UNITS {
+        let sidecar: Value = serde_json::from_str(sidecar).unwrap();
+        for (tier, sum) in sidecar["lods"].as_array().unwrap().iter().zip(&mut train) {
+            *sum += tier["triangles"].as_u64().unwrap();
+        }
+    }
+    assert_eq!(train, [10_608, 3_984, 948, 160]);
+}
+
 #[test]
 fn the_timber_classes_refuse_what_their_rules_do() {
     type Edit = fn(&mut Value, &mut Value);

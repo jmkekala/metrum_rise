@@ -296,12 +296,14 @@ fn connector_color(
                 return EMPTY_COLOR;
             }
             out.occupied += 1;
-            let held = bucket.iter().any(|&(lane_d, agent, _)| {
-                waits_at_connector_end(lane_d, lane.length)
-                    && agents
-                        .speed
-                        .get(agent)
-                        .is_some_and(|&speed| speed < BLOCKED_SPEED_MS)
+            // By its lane distance: a truck and trailer's bucket entry is its body's centre, 7.5 m
+            // behind the point that waits at the end (`TRAFFIC-50`).
+            let held = bucket.iter().any(|&(_, agent, _)| {
+                agents
+                    .lane_distance
+                    .get(agent)
+                    .is_some_and(|&lane_d| waits_at_connector_end(lane_d, lane.length))
+                    && agents.speed[agent] < BLOCKED_SPEED_MS
             });
             if held {
                 out.blocked += 1;
@@ -397,7 +399,9 @@ impl SimCore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::economy::agents::{MODE_CAR, TRANSIT_INTERSECTION};
+    use crate::simulation::economy::agents::{
+        MODE_CAR, TRANSIT_INTERSECTION, VEHICLE_FREIGHT_COMBINATION,
+    };
     use crate::simulation::network::graph::Edge;
     use crate::simulation::network::types::{
         EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
@@ -633,8 +637,13 @@ mod tests {
             agents.transit_mode[agent] = MODE_CAR;
         }
         agents.speed[moving] = 4.0;
+        agents.lane_distance[moving] = 1.0;
+        // The held one a truck and trailer: its entry is its body's centre, behind its lane point.
+        let end = lanes.lanes[connectors[1]].length;
+        agents.vehicle_type[held] = VEHICLE_FREIGHT_COMBINATION;
+        agents.lane_distance[held] = end;
         agents.lane_buckets[connectors[0]].push((1.0, moving, 2.25));
-        agents.lane_buckets[connectors[1]].push((lanes.lanes[connectors[1]].length, held, 2.25));
+        agents.lane_buckets[connectors[1]].push((end - 7.5, held, 12.5));
         // Buckets are ignored until the snapshot is valid.
         assert_eq!(occupancy(&agents).occupied, 0);
         agents.lane_bucket_snapshot_valid = true;

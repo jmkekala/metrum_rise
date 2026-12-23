@@ -6,7 +6,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 // (bits 0-7 part, 8-15 surface, 16-23 paint), not in COLOR: the Compatibility renderer multiplies COLOR by the instance colour even for a
 // MultiMesh without colours, and that colour is then unwritten memory (`RENDER-70`). Each car's
 // data comes in INSTANCE_CUSTOM: x the front wheels' steer angle, y the wheels' roll angle (both
-// radians), z the 8 lamp bits, w the look word (6 paint bits, then 4 blink bits). Compatibility
+// radians), z the 8 lamp bits (bit 7 hides the load), w the look word (6 paint bits, then 4 blink bits). Compatibility
 // keeps custom data as half floats, so each whole number stays below 2048 and exact. The model
 // was turned half a turn about Y at load (cars drive along their -Z), so the wheel centres are in
 // that frame.
@@ -59,6 +59,9 @@ const int INDICATOR_LEFT = 4;
 const int INDICATOR_RIGHT = 8;
 const int REVERSE = 16;
 const int HIGH_BEAM = 32;
+// Bit 7 of the lamp byte: the model's `load` part is not drawn (Rust's `LOAD_HIDDEN`, `RENDER-101`).
+const int LOAD_HIDDEN = 128;
+const int LOAD_PART = 9;
 
 // The lit share of lamp surface `surface` (1 to 15; glass and plain faces stay dark) for the
 // lamp bits, the night value and the blink.
@@ -118,9 +121,10 @@ void vertex() {
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
 	// The fade's distance, so the shadow passes keep the tier the main view draws.
 	float eye = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
-	// Faded out, or another tier's car: every triangle collapses to the origin and rasterizes
-	// nothing.
-	if (draw_fade <= 0.0 || eye < tier_band_m.x || eye >= tier_band_m.y) {
+	// Faded out, another tier's car, or the load of an empty truck or trailer: every triangle
+	// collapses to the origin and rasterizes nothing.
+	if (draw_fade <= 0.0 || eye < tier_band_m.x || eye >= tier_band_m.y
+			|| (part == LOAD_PART && (lamps & LOAD_HIDDEN) != 0)) {
 		VERTEX = vec3(0.0);
 	}
 }

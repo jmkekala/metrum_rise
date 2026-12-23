@@ -2080,6 +2080,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- The drawn train `RENDER-101` (2026-12-23; [as built](vehicles.md#as-built-the-drawn-train-render-101)): the dolly and trailer follow the drawn truck, presentation only, and the logs are hidden on the way back. The bundled pack now has the three timber models.
 - A dock for a truck and trailer `PARK-49` (2026-12-23, [proof and rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a loading bay of class `combination` is proven for the 25 m train and used by it and by every truck; without one it stops at the kerb. No shipped asset has one. No save step.
 - Gas station forecourt `PARCEL-83` (2026-12-23, branch `fp-b`, for review; [rule](parcels.md#214-shops-and-industry), [as built](parcels.md#as-built-the-forecourt-parcel-83)): a shop whose model has a car passage along the street is laid with two gates, one asphalt forecourt under its canopy and parking places at the pump islands; no shipped shop has one, every other plot is unchanged, no save format change. Open until the pictures of a village station have been seen.
 - A restock costs at most the household's budget `ECON-46` (2026-12-23; [shopping](economy.md#household-replenishment)): a household that can pay for a partial basket is no longer refused by a rounding. Landed with the two entries below, level with `dev` in speed ([timing](economy.md#landing-of-int-5-econ-46-park-47-traffic-50-tools-72)); no save step.
