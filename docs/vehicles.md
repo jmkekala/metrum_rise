@@ -28,7 +28,7 @@ its roadmap row. The owner accepted the plan on 2026-11-21.
 | Low and high beam, hazard lights, later lamps, glass features | planned | `RENDER-67` |
 | Lane length by body class | as built | `TRAFFIC-38` |
 | Truck and trailer in its lane | as built, no shipped resource uses it | `TRAFFIC-50` |
-| Dolly and trailer drawn behind the truck | as built, no bundled model has them yet | `RENDER-101` |
+| Dolly and trailer drawn behind the truck | as built, with the bundled timber models | `RENDER-101` |
 | Waiting position at junctions | planned | `TRAFFIC-39` |
 | Night lamps (glows, beams, the headlight pool) | as built, from the sidecar lenses | `RENDER-26` |
 
@@ -72,7 +72,7 @@ results.
   pilot truck 2.53 m wide, nominal.
 
 **The last eight, as built (`TOOLS-72`):** they are read, drafted and checked; the bundled pack holds
-none of them yet. A timber truck draws a truck and trailer's agent with its towed units behind it
+the three timber units. A timber truck draws a truck and trailer's agent with its towed units behind it
 ([below](#as-built-the-drawn-train-render-101)); nothing draws or simulates the others. One table, `CLASS_RULES` in
 `rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
 classes keep their rules.
@@ -1000,6 +1000,9 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 | `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
+| `vehicles:vehicle.utility.timber_dolly` | the timber trailer's dolly, towed | `plain` |
+| `vehicles:vehicle.utility.timber_trailer` | the timber trailer's body, towed | `plain` |
+| `vehicles:vehicle.utility.timber_truck` | the timber truck, seats 2, tows the dolly and trailer | `plain` |
 
 The seven cars are of the `car` body class and fit its box; their arriving households use the class's
 door points (the estate's), whatever model is drawn. The panel van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
@@ -1016,10 +1019,10 @@ tools/vehicle_roles/import.sh <metrum_models checkout> <commit> --write
 A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/<asset_id>.json`
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
 with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
-`5dd0f5f`, and the seven cars (the estate again, for its new maps) from `088e682`;
+`5dd0f5f`, the seven cars (the estate again, for its new maps) from `088e682`
+and the three timber units from `4d17862`;
 without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
-with `towed` are drafted last, so a leader finds its followers. The roles of the three timber units
-are there (`TOOLS-72`); their assets are not imported yet.
+with `towed` are drafted last, so a leader finds its followers.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
 vehicle model at all, a procedural box car the size of the car class box draws every vehicle.
@@ -1061,7 +1064,8 @@ weight, the variant uniformly, the paint by palette weight (from a second mix) a
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
 allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
-panel van, and every freight truck the truck, about half of them `haulier`.
+panel van, every freight truck the truck, about half of them `haulier`, and every truck and trailer the timber
+truck with its dolly and trailer.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 
@@ -1315,7 +1319,7 @@ forward without it).
 ([`TRAFFIC-50`](#truck-and-trailer-in-its-lane-traffic-50)) is one agent at its truck's centre. Its
 dolly and trailer are presentation only: the agents' frame job keeps two points a drawn train
 (`rust/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
-bundled pack has no timber models yet; until then it is drawn as the rigid truck, alone.
+bundled pack's timber truck, dolly and trailer draw it.
 
 **The follow.** After the frame's cars are smoothed, solved and recorded, for each drawn truck whose
 model has `towed`, dolly first, then the trailer from the dolly's `tow`:

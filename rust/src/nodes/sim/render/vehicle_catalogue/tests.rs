@@ -11,19 +11,30 @@ fn bundled() -> VehicleCatalogue {
     VehicleCatalogue::from_registry(&bundled_registry())
 }
 
+// The bundled pack as it is for a player without the timber units' models.
+fn registry_without_timber() -> AssetRegistry {
+    registry_of(|id| !id.starts_with("vehicle.utility.timber_"))
+}
+
 fn bundled_registry() -> AssetRegistry {
+    registry_of(|_| true)
+}
+
+fn registry_of(keep: impl Fn(&str) -> bool) -> AssetRegistry {
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/bootstrap/mods");
     let mut registry = AssetRegistry::new();
     for pack in scan_pack_dir(&mods).packs {
         for (manifest, directory) in pack.assets {
-            registry.register(&pack.pack.pack_id, manifest, directory);
+            if keep(&manifest.asset_id) {
+                registry.register(&pack.pack.pack_id, manifest, directory);
+            }
         }
     }
     registry
 }
 
 // The bundled models by catalogue index (ids sorted): the seven cars with their spawn weights,
-// then the panel van and the truck.
+// then the panel van, the truck and the three timber units.
 const CARS: [(&str, f64); 7] = [
     ("estate_compact", 1.0),
     ("hatchback_compact", 1.0),
@@ -35,18 +46,22 @@ const CARS: [(&str, f64); 7] = [
 ];
 const VAN: u8 = 7;
 const TRUCK: u8 = 8;
+const TIMBER: [&str; 3] = ["timber_dolly", "timber_trailer", "timber_truck"];
+const TIMBER_TRUCK: u8 = TRUCK + 3;
 
 #[test]
-fn the_bundled_pack_gives_seven_cars_the_van_and_the_truck_in_ten_looks() {
+fn the_bundled_pack_gives_seven_cars_the_van_the_truck_and_the_timber_units_in_thirteen_looks() {
     let catalogue = bundled();
     let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.clone()).collect();
     let mut expected: Vec<_> = CARS.map(|(name, _)| format!("vehicles:vehicle.civil.{name}")).into();
     expected.push("vehicles:vehicle.utility.panel_van_large".to_owned());
     expected.push("vehicles:vehicle.utility.rigid_box_18t".to_owned());
+    expected.extend(TIMBER.map(|name| format!("vehicles:vehicle.utility.{name}")));
     assert_eq!(ids, expected);
     let looks: Vec<_> = catalogue.looks.iter().map(|l| (l.model, l.variant)).collect();
     let mut one_each: Vec<_> = (0..=TRUCK).map(|model| (model, 0)).collect();
     one_each.push((TRUCK, 1));
+    one_each.extend((TRUCK + 1..=TIMBER_TRUCK).map(|model| (model, 0)));
     assert_eq!(looks, one_each);
     let truck = &catalogue.models[usize::from(TRUCK)].data;
     assert_eq!(truck.variants[1].name, "haulier");
@@ -112,14 +127,16 @@ fn picks_are_stable_and_spread_over_variants_and_paints() {
 #[test]
 fn only_a_van_trip_draws_the_bundled_panel_van() {
     let catalogue = bundled();
+    let rigid = VehicleCatalogue::from_registry(&registry_without_timber());
     // Vehicle type 5 is the delivery van, 4 the freight truck.
     let van = drawn_class(5);
     for identity in 0..4000u64 {
         // A van and a truck never draw a car model; only a van draws the panel van.
         assert_eq!(catalogue.pick(van, identity).unwrap().model, VAN);
         assert_eq!(catalogue.pick(drawn_class(4), identity).unwrap().model, TRUCK);
-        // Without its own model a truck and trailer (type 6) is the rigid truck, alone.
-        assert_eq!(catalogue.pick(drawn_class(6), identity), catalogue.pick(drawn_class(4), identity));
+        // A truck and trailer (type 6) draws the timber truck; without its model the rigid truck.
+        assert_eq!(catalogue.pick(drawn_class(6), identity).unwrap().model, TIMBER_TRUCK);
+        assert_eq!(rigid.pick(drawn_class(6), identity), rigid.pick(drawn_class(4), identity));
         assert!(usize::from(catalogue.pick(drawn_class(0), identity).unwrap().model) < CARS.len());
     }
     // The model fits the van's lane length, and the freight row of the lot proof that proves
@@ -154,8 +171,8 @@ fn a_van_draws_from_van_models_then_cars_then_trucks() {
 #[test]
 fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
     use BodyClass::*;
-    let without = bundled();
-    let mut registry = bundled_registry();
+    let without = VehicleCatalogue::from_registry(&registry_without_timber());
+    let mut registry = registry_without_timber();
     for asset in crate::assets::authoring::model_draft::vehicle::tests::timber_assets() {
         registry.register("vehicles", asset, String::new());
     }
@@ -226,7 +243,7 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     assert_eq!(tail, Vector3::from_array(turned(lens(LampGroup::TailBrake))));
     assert!(tail.x > 0.0 && tail.z > 1.5, "{tail:?}");
     let supports = catalogue.ground_supports();
-    assert_eq!(supports.len(), 9);
+    assert_eq!(supports.len(), 12);
     // The nine plan-box samples and nine contact-patch points a wheel.
     assert_eq!(supports[0].contacts().len(), 9 + 36);
     assert!(supports[usize::from(TRUCK)].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));
