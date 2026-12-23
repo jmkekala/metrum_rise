@@ -2,13 +2,17 @@
 
 ## Graded terrain cells (TERRAIN-07-D) through the real shaders: a GL0 cell whose slot names a
 ## road seam is discarded exactly on the road's side and drawn elsewhere, and a base cell of the
-## base variant draws the whole tile. Requires a rendering display.
+## base variant draws the whole tile. A paving edge that runs along a lattice line ends on that line
+## in every row (`RENDER-103`). Requires a rendering display.
 extends SceneTree
 
 const GradedTiles := preload("res://scripts/renderers/terrain_graded_tiles.gd")
 const SIDE := 131
 const ATLAS_WIDTH := 256
 const ROAD_EDGE_M := 20.0
+# On a 0.5 m lattice line; the sample column on it is the paving's.
+const PAVING_EDGE_M := 35.5
+const PAVING_SIZE_PX := 512
 const BACKGROUND := Color(1.0, 0.0, 1.0)
 
 var _failures := 0
@@ -39,6 +43,27 @@ func _slot_pools() -> Array[Texture2DArray]:
 	texels.set_pixel(0, SIDE, Color(0.0, 1.0, 1.0, 2.0))
 	var rows := Image.create_empty(ATLAS_WIDTH, 1, false, Image.FORMAT_RGBAF)
 	rows.set_pixel(0, 0, Color(ROAD_EDGE_M, 0.0, ROAD_EDGE_M, 64.0))
+	var texel_array := Texture2DArray.new()
+	texel_array.create_from_images([texels])
+	var row_array := Texture2DArray.new()
+	row_array.create_from_images([rows])
+	return [texel_array, row_array]
+
+# One GL0 slot without a seam and with one material edge: paving (class 1) west of and on
+# x = PAVING_EDGE_M, the edge past both tile sides with the paving on its left (from north to
+# south), named by every sample within 2 m of it.
+func _paving_pools() -> Array[Texture2DArray]:
+	var texels := Image.create_empty(SIDE, SIDE + 1, false, Image.FORMAT_RGBAF)
+	for j in SIDE:
+		for i in SIDE:
+			var x := float(i - 1) * 0.5
+			var paving := 1.0 if x <= PAVING_EDGE_M else 0.0
+			var edge := 16.0 if absf(x - PAVING_EDGE_M) <= 2.0 else 0.0
+			texels.set_pixel(i, j, Color(0.0, 2.0, -1.0, edge + paving))
+	# The run at atlas layer 0: its edges from row 0, no seams, no lists.
+	texels.set_pixel(0, SIDE, Color(0.0, 0.0, 1.0, 1.0))
+	var rows := Image.create_empty(ATLAS_WIDTH, 1, false, Image.FORMAT_RGBAF)
+	rows.set_pixel(0, 0, Color(PAVING_EDGE_M, -1.5, PAVING_EDGE_M, 59.0))
 	var texel_array := Texture2DArray.new()
 	texel_array.create_from_images([texels])
 	var row_array := Texture2DArray.new()
@@ -78,9 +103,9 @@ func _cells(mesh: Mesh, material: ShaderMaterial, custom: Color, mode: float) ->
 	node.set_instance_shader_parameter("cell_lattice_anchor_hm", Vector2i.ZERO)
 	return node
 
-func _render(node: Node3D) -> Image:
+func _render(node: Node3D, size_px := 64) -> Image:
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(64, 64)
+	viewport.size = Vector2i(size_px, size_px)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = false
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -152,5 +177,19 @@ func _run() -> void:
 	for y in range(4, 60, 7):
 		for x in range(4, 60, 7):
 			_expect(not _is_background(image.get_pixel(x, y)), "a base cell must draw pixel %d,%d" % [x, y])
+	# The paving's side of its edge, through the grass mask (red: grass, class 0), which shares
+	# `cell_mask` with the terrain. The columns' centres stand 1/16 m on either side of the line;
+	# between the edge's ends (the rows below z = 59 lie past it).
+	var paving := _cells(tiles._meshes[0], _material("res://scripts/shaders/grass_graded_mask.gdshader", _paving_pools()), Color(0.0, 0.0, 0.0, 0.0), 0.0)
+	image = await _render(paving, PAVING_SIZE_PX)
+	var px_per_m := PAVING_SIZE_PX / 64
+	var outside := int(PAVING_EDGE_M * px_per_m)
+	var toothed := 0
+	var paved := 0
+	for y in range(4 * px_per_m, 58 * px_per_m):
+		toothed += int(image.get_pixel(outside, y).r < 0.5)
+		paved += int(image.get_pixel(outside - 1, y).r < 0.5)
+	_expect(toothed == 0, "the paving must end on its edge: %d of %d pixel rows outside it are paved" % [toothed, 54 * px_per_m])
+	_expect(paved == 54 * px_per_m, "the paving must reach its edge: %d of %d pixel rows" % [paved, 54 * px_per_m])
 	print("Graded cells shader tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
