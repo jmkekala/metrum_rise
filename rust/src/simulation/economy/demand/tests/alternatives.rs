@@ -615,8 +615,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if changed_inputs {
             recipe = recipe.replace("\"grain\"", "\"steel\"");
         }
-        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 13\nimport_unit_price_currency = 20.0\n";
-        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 14\nimport_unit_price_currency = 0.01\n";
+        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 18\nimport_unit_price_currency = 20.0\n";
+        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
         let upstream = authored[start..end]
             .replace("food_processor_basic", "dependent_grain")
             .replace("\"grain\"", "\"replacement_feed\"")
@@ -1332,7 +1332,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // Imported feed balances B's exports. Neither full recipe can finance imported cycle
     // inputs; the accepted live book must prove the two local purchases together.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 13\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 18\nimport_unit_price_currency = 0.01\n";
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the cycle's three recipes go by shipped profiles' ids, and those shipped
     // recipes stay in this test's catalog under other ids. Old and target have equal shipped

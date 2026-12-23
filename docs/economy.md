@@ -288,6 +288,11 @@ day.
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
 | `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 80/kg price; no import price, export only |
+| `logs` (13) | kg | 20,000 | Import-only, 0.10/kg reference price (`ECON-47`) |
+| `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
+| `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
+| `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
+| `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -330,6 +335,10 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
 | `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
 | `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 80 |
+| `sawmill_basic` | 24 | 40,000 kg logs + 6 kg machinery | 16,000 kg sawn timber | 0.53 |
+| `pulp_mill_basic` | 36 | 80,000 kg logs + 10 kg machinery | 20,000 kg pulp | 0.83 |
+| `paper_mill_small` | 16 | 5,000 kg pulp + 6 kg machinery | 5,000 kg paper | 1.85 |
+| `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
