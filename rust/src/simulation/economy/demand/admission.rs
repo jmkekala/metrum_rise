@@ -28,7 +28,7 @@ impl HouseholdAdmissionBudget {
     /// Reserves existing residents and pending arrivals before considering this batch.
     pub(super) fn from_snapshot(snapshot: &DailyDemandSnapshot, config: &DemandConfig) -> Self {
         Self {
-            unreserved_homes: snapshot.vacant_household_slots,
+            unreserved_homes: snapshot.arrival_household_slots(),
             worker_homes: 0,
             remaining_job_equivalents: snapshot.move_in_job_equivalent_slots,
             net_wage_per_day: snapshot.average_move_in_job_wage_per_day,
@@ -104,21 +104,21 @@ impl HouseholdAdmissionBudget {
 
     /// Arriving households needed to staff this budget's open jobs (`DEM-02-C`).
     ///
-    /// Walks the applicant stream admission examines this hour: offer `k` goes to vacancy
-    /// position `(seed + k) mod homes` in admission's cursor order with household seed
-    /// `seed + k`. Offers the income check refuses are skipped; each accepted offer is one home.
+    /// Walks the applicant stream admission examines this hour: offer `k` goes to the next
+    /// vacancy admission's cursor reaches with household seed `seed + k`. Offers the income check
+    /// refuses are skipped; each accepted offer is one home.
     /// The walk stops once accepted adults cover the open jobs, or after admission's offer
     /// bound for that many arrivals. Homes are not a limit here: the result is a need, not a
-    /// batch. `home(position)` yields `(home seed, flat size, level)`. O(offers walked), no
+    /// batch. `home(cursor)` yields the position it offers from the cursor on and the home there,
+    /// `(home seed, flat size, level)`; `None` when there is none. O(offers walked) calls, no
     /// allocation, and no routing: admission's border-route check is not repeated.
     pub(super) fn households_to_staff(
         &self,
         policy: &CityFiscalPolicy,
         seed: usize,
-        homes: usize,
-        home: impl Fn(usize) -> (usize, f32, u8),
+        home: impl Fn(usize) -> Option<(usize, (usize, f32, u8))>,
     ) -> u32 {
-        if homes == 0 || self.remaining_job_equivalents <= EPSILON {
+        if self.remaining_job_equivalents <= EPSILON {
             return 0;
         }
         let mut walk = Self {
@@ -130,10 +130,11 @@ impl HouseholdAdmissionBudget {
         let mut cursor = seed;
         let mut households = 0;
         for attempt in 0..applicant_offer_limit(jobs) {
-            let position = cursor % homes;
+            let Some((position, (home_seed, flat_size_m2, level))) = home(cursor) else {
+                break;
+            };
             // An accepted offer claims its place, so the next offer moves on as well.
             cursor = position + 1;
-            let (home_seed, flat_size_m2, level) = home(position);
             let Some((size, composition)) =
                 applicant_offer(flat_size_m2, home_seed, seed.saturating_add(attempt))
             else {
@@ -290,8 +291,9 @@ mod tests {
         };
         let couples = homes_offering(2, FLAT_M2, 64);
         let need = |homes: &[usize]| {
-            budget.households_to_staff(&policy, 0, homes.len(), |position| {
-                (homes[position], FLAT_M2, 1)
+            budget.households_to_staff(&policy, 0, |cursor| {
+                let position = cursor % homes.len();
+                Some((position, (homes[position], FLAT_M2, 1)))
             })
         };
         assert_eq!(need(&couples), 20);
@@ -302,8 +304,9 @@ mod tests {
             ..budget
         };
         assert_eq!(
-            unpaid.households_to_staff(&policy, 0, couples.len(), |position| {
-                (couples[position], FLAT_M2, 1)
+            unpaid.households_to_staff(&policy, 0, |cursor| {
+                let position = cursor % couples.len();
+                Some((position, (couples[position], FLAT_M2, 1)))
             }),
             0
         );

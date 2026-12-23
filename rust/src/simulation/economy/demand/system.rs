@@ -467,7 +467,7 @@ impl DemandSystem {
                 0
             } else {
                 snapshot
-                    .vacant_household_slots
+                    .arrival_household_slots()
                     .min(snapshot.move_in_job_slots.div_ceil(24).max(1))
             };
             let mut admission_diagnostics = HouseholdAdmissionDiagnostics::from_snapshot(&snapshot);

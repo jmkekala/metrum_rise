@@ -3,6 +3,7 @@
 //! Demand tests.
 
 mod alternatives;
+mod better_homes;
 mod rolling_snapshot;
 
 use super::spawn_need::{
@@ -1683,7 +1684,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         "queued_late_home",
         ZoneType::Residential,
         None,
-        3,
+        1,
     );
     let graph = graph_with_connected_border();
     let (_, book) = parcel_run(&graph, ZoneType::Residential);
@@ -1714,7 +1715,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     );
     workforce.reserve_existing();
     assert!(
-        !workforce.claim(12, 1),
+        !workforce.claim(1, 1),
         "the queued home cannot complete by this factory deadline"
     );
     // Each place supplies its applicant's adults net of the store workers their shopping
@@ -1749,7 +1750,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         None,
         |_| true,
     );
-    assert!(!workforce.claim(12, 1));
+    assert!(!workforce.claim(1, 1));
     assert!(workforce.claim(24, workers));
 }
 

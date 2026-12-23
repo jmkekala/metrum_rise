@@ -259,6 +259,28 @@ pub(crate) struct HomeLevelCounts {
     pub(crate) building: UpperLevelCounts,
 }
 
+impl HomeLevelCounts {
+    /// The levels above the lowest, highest first.
+    pub(super) fn levels_desc() -> impl Iterator<Item = u8> {
+        (2..=HOME_LEVELS as u8).rev()
+    }
+
+    /// Homes of `level` the waiting families still lack: none free and none coming.
+    pub(super) fn need(&self, level: u8) -> u32 {
+        let index = usize::from(level) - 2;
+        self.waiting[index]
+            .saturating_sub(self.free[index])
+            .saturating_sub(self.building[index])
+    }
+
+    /// Whether a family waits for a home of `level`.
+    pub(super) fn waits_for(&self, level: u8) -> bool {
+        (usize::from(level).checked_sub(2))
+            .and_then(|index| self.waiting.get(index))
+            .is_some_and(|&waiting| waiting > 0)
+    }
+}
+
 // Adds `homes` to `level`'s count; the lowest level has none.
 pub(super) fn add_at_level(counts: &mut UpperLevelCounts, level: u8, homes: u32) {
     if let Some(count) = usize::from(level)
@@ -288,7 +310,8 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) unhoused_household_ratio: f32,
     pub(super) zero_budget_household_ratio: f32,
     pub(super) under_construction_household_slots: u32,
-    /// The families waiting for a better home, by level (`ECON-52`); no decision reads them.
+    /// The families waiting for a better home, by level (`ECON-52`): growth's demand for homes
+    /// above the first level.
     pub(super) home_levels: HomeLevelCounts,
     pub(super) constructing_by_use: [u32; 3],
     pub(super) queued_by_use: [u32; 3],
@@ -620,6 +643,13 @@ impl WorkforceView {
 }
 
 impl DailyDemandSnapshot {
+    /// Vacant homes an arriving family may take: those of the first level (`ECON-52`).
+    pub(super) fn arrival_household_slots(&self) -> u32 {
+        (self.home_levels.free.iter()).fold(self.vacant_household_slots, |slots, &free| {
+            slots.saturating_sub(free)
+        })
+    }
+
     #[cfg(test)]
     pub(super) fn from_runtime(
         allocator: &BuildingAllocator,

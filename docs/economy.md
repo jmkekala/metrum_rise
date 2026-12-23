@@ -796,6 +796,9 @@ finite, non-negative entry per move-in level, at most three. Level 1 asks for no
 
 - **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
   changes a building's level by itself.
+- **Families of shared homes** that pass wait in their home until growth builds a building of the
+  level for them ([demand.md](demand.md#residential), `ECON-52`). Arriving families are offered
+  first-level homes only: their starting reserves are below every other level's threshold.
 - It holds wherever a household may take a home of a level: rehousing, the housing review's moves,
   the residential upgrade's occupant check and the workforce calendar's displaced households.
   Admission offers homes to arriving families by its own rule

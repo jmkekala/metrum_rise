@@ -272,7 +272,7 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 **Execution capacity.** With at least one connected border:
 
 ```text
-households_to_admit = min(vacant_homes, max(1, ceil(net_open_jobs / 24)))
+households_to_admit = min(vacant first-level homes, max(1, ceil(net_open_jobs / 24)))
 net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
                 − existing unemployed adults (including pending arrivals)
 ```
@@ -295,7 +295,10 @@ first, then keeps one finite budget for the batch:
 - the treasury coverage of transfers.
 
 **Offers.** The batch tries at most `max(16, 4 × capacity)` deterministic offers, walking the
-vacancies from an applicant seed that advances with simulation hours. A vacancy is offered first
+vacancies from an applicant seed that advances with simulation hours. Only first-level homes are
+offered (`ECON-52`, `BuildingAllocator::arrival_vacancy`): a better home asks reserves no arriving
+family has, and is for the [residents who wait for one](#level-changes). The walk passes over the
+others in O(log V) without spending an offer on them. A vacancy is offered first
 the family the [workforce calendar](#workforce-calendar) credited its first free place with: the
 applicant of the place's ordinal in its home (`households::applicant_offer`). Only if that family is
 refused is the same vacancy's next offer the hour's applicant, at the seed plus the offer's
@@ -420,17 +423,37 @@ vacancy reserve = ceil(10% of households)
 
 **Incoming need (`DEM-02-C`).** Admission charges every adult of an arriving family against the
 open jobs, so one home per job overbuilt housing. The planner instead walks the applicant stream
-admission examines this hour: offer `k` goes to vacancy position `(seed + k) mod vacancies` with
-household seed `seed + k`, where `seed = day × 24 + hour`. It runs each offer through a copy of
+admission examines this hour: offer `k` goes to the next first-level vacancy admission's cursor
+reaches from position `seed` on, around the list, with household seed `seed + k`, where `seed = day × 24 + hour`. It runs each offer through a copy of
 admission's income budget, skips the refused ones, and stops once the accepted families' adults
 cover the net open jobs. The accepted offers are the incoming need. Homes do not limit the walk;
-it is bounded by admission's own `max(16, 4 × net open jobs)` offers. Before any home is vacant,
-this pass's legal home sites, in attachment order, stand in for the homes the offers would
+it is bounded by admission's own `max(16, 4 × net open jobs)` offers. Before any such home is
+vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
 reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
-O(offers walked) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
+O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
 `HouseholdAdmissionBudget::households_to_staff`).
 
-Legal home sites are selected in attachment order until their actual household capacity covers
+**Homes for waiting families first (`ECON-52`).** The families that
+[wait for a better home](#level-changes) are growth's demand for homes of levels 2 and 3. Per level,
+level 3 first:
+
+```text
+need[L] = waiting[L] − free[L] − building[L], not below 0
+```
+
+While `need[L]` is above 0 the residential slot's scan reads the free lots once more with the
+homes of level `L` their zoning profiles hold, by the same selection key, legality and site cache
+(`collect_home_candidates_by_profile`). The slot takes such a site, in attachment order, when the
+building's homes are at most `need[L]`, which falls by them (`select_waiting_home_spawns`): a new
+building stands only for families that fill it, and a remainder smaller than the smallest building
+on offer waits for more families. The zoning of the free land decides between houses, row houses
+and blocks. The lots not taken go on to `missing_slots`, which stays as it is: a better home free or
+in building stands for the first-level home its family will free. There is no pace of its own
+beyond the queue's one start a minute. With no free lot nothing is built and the families wait.
+Cost: the scan of the free lots once more for each level with a need, and O(U log U) for the `U`
+sites found; nothing when no family lacks a home.
+
+Legal home sites of the first level are selected in attachment order until their actual household capacity covers
 the need. The remaining legal sites become optional homes. An optional home is built only if
 workforce planning pairs it with a workplace that needs its future residents.
 
@@ -656,6 +679,8 @@ hour's arrival adults are reduced by `ceil(members × store labor per resident)`
 resident is the authored consumption rate of each resource households buy from stores, times the
 workers per daily unit of the largest store selling it (`ECON-32`;
 `workforce::resident_store_labor`).
+A home above the first level is offered to no arrival, so ready, in building or queued it supplies
+no arriving worker (`ECON-52`); unhoused residents still claim it by its level's test.
 Individual future homes take whole store workers from a running total in matching order. Ready places are also counted
 by those adults.
 
@@ -701,10 +726,10 @@ A store's [refill crew](economy.md#funding-census-econ-17) (`ECON-24`) is one of
 jobs: it follows the store's sales, so the snapshot reads it in the store's active crew
 (`sales_store_crew`) and a new store's plan counts it, and the calendar charges it like any other
 job. It never opens with the shelf, so no job appears that the calendar did not see.
-"Unreserved ready homes", which non-worker arrivals and residential
-downgrades may use, are the places left after claimed workers fill single-adult places first.
-That keeps as many homes reserved as the claims could need. A downgrade retires the
-calendar workers of the places it removes. Counting adults costs O(free places) in a parallel
+"Unreserved ready homes", which non-worker arrivals may use, are the places left after claimed
+workers fill single-adult places first. That keeps as many homes reserved as the claims could
+need. A residential downgrade removes places above the first level alone, none of them the
+calendar's. Counting adults costs O(free places) in a parallel
 pass over the buildings, which a planning slot runs beside its site preparation (`SIM-02-K`), and
 O(1) per claim.
 
@@ -815,12 +840,18 @@ Candidates must pass the economic viability gates in
   and the knock-on financing of affected buyers and suppliers. A rejected proof restores
   everything.
 - **Residential downgrades** run after all growth claims. They may retire only ready homes left
-  after workplace claims, the 10% vacancy reserve and homes for unhoused households.
+  after workplace claims, the 10% vacancy reserve and homes for unhoused households. A home
+  building does not fall while a family waits for a home of its level (`ECON-52`): a new one stands
+  empty until the waiting families' reviews, up to a day.
 - **Conflicts:** when one building offers both directions, a selected upgrade wins the pass.
 - **Cheat mode** disables downgrades.
 
-**Families waiting for a better home (`ECON-52`, counted only).** A shared home building rises
-only when every family in it passes the next level's test, so a family that passes waits in it. The
+**Families waiting for a better home (`ECON-52`).** A shared home building rises only when every
+family in it passes the next level's test, so a family that passes waits in it, for a new building
+of that level that [growth builds for it](#residential). It moves at its daily housing review, to
+the nearest vacant home of the highest level it passes, whichever building it leaves; the poorer
+families stay, and the freed homes are the next arrivals'. Nobody leaves a home without a better
+one, and no building is emptied or replaced by the rule. The
 hourly snapshot counts, for levels 2 and 3 (`HomeLevelCounts`):
 
 - `waiting`: housed households whose building is one level lower, has more than one home, and which
@@ -834,7 +865,8 @@ hourly snapshot counts, for levels 2 and 3 (`HomeLevelCounts`):
 They are folded in the rolling snapshot's household and building chunks and in the construction
 epoch's whole-city fold: O(1) more per household and per building, no pass of their own and no
 allocation. The sweep reuses the reserve days it folds for the home; the whole-city fold reads
-them only for a family that passes the income half. No decision reads the counts yet. The
+them only for a family that passes the income half. Growth
+and the residential downgrades read them. The
 `building action diagnostics` line of the residential slot ends with them:
 `homes_l2l3 waiting=[2, 3] free=[2, 3] building=[2, 3]`, level 2 first.
 
