@@ -20397,9 +20397,10 @@ P13f); while today's manifests are read unedited its authored bay still reads as
    shop). 21.3's walk test for a front door (step 6): the porch strip from the box's face to the
    door, 1,200 wide, less its first 600 mm from the door, may not hold a point of an edge of the
    yard's walls (`NoWalk`).
-3. *The places* `m` = the economy profile's `worker_capacity` (kiosk 2, barber and salon 4,
-   pharmacy 6, grocery 15; *for review*), given by the caller (the game's
-   `worker_capacity_for_asset_with_catalog`); 1 to 255, else `Workers`.
+3. *The places* `m` = one shift's crew: the economy profile's `worker_capacity` over the shifts
+   of its work schedule, rounded up. Shops work one shift, so a place a worker (kiosk 2, barber
+   and salon 4, pharmacy 6, grocery 15; *for review*). Given by the caller, always from
+   `BuildingAllocator::staff_places_of`; 1 to 255, else `Workers`.
 4. *The loading door*: while manifests are read unedited, each `loading_bay` anchor a truck may
    stop at (class `freight` or none) is a door at its far end (position plus forward times
    length, the length `lot_proof`'s default of 5 m when none is stated), facing back along it.
@@ -20580,8 +20581,8 @@ their mirrors).
 1. *The building box* `[A0, A1] x [B0, B1]`: 21.3's input 1. `w = A1 - A0`, `d = B1 - B0`.
 2. *The main door*: the shop recipe's input 2 (on the front face, else `SideDoor`; the walk test,
    `NoWalk`).
-3. *The places* `m` = the economy profile's `worker_capacity` (machinery 16, food processing 24;
-   *for review*); 1 to 255, else `Workers`.
+3. *The places* `m` = one shift's crew, the shop recipe's input 3 (three shifts: machinery 6 of
+   16 workers, food processing 8 of 24; *for review*); 1 to 255, else `Workers`.
 4. *The loading doors*: each `loading_bay` anchor a truck may stop at is a door at its far end,
    facing back along it (the shop recipe's input 4), at most 3,500 wide. Its face by its outward
    direction `(fa, fb)`: front when `-fb >= |fa|`, back when `fb >= |fa|` (the 45 degree ties go
@@ -20965,8 +20966,8 @@ an explicit site and a land use without a recipe; validation of authored sites s
 
 **Field by field, as built (round P13f).** Nothing else of the table needed a new field: the
 households (`household_capacity`, the house recipe's places), the economy profile (its
-`worker_capacity` through `BuildingAllocator::worker_capacity_of`, a shop's and a factory's
-places), the land use (`zone_type` and `density`, `Recipe::serving`), `level` and `asset_set`
+`worker_capacity` and work schedule through `BuildingAllocator::staff_places_of`, a shop's and a
+factory's places), the land use (`zone_type` and `density`, `Recipe::serving`), `level` and `asset_set`
 (read by the registry, not by a recipe), the model parts (each part's box through
 `structure_footprint`, the recipe's building box; the footprint rings, the walls the walk test
 reads), `frontage_forward` (the plot need's front) and the looks are all in the manifest's types

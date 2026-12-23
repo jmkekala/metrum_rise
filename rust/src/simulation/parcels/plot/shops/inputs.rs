@@ -82,8 +82,8 @@ impl ShopInputs {
     /// The recipe's inputs of a registered asset (21.4): the frontage axis of its plot need; the
     /// building box as 21.3's input 1; the main door rounded to the millimetre (halves away from
     /// zero), which must open on the front face (`-fb >= |fa|`, else [`ShopRefusal::SideDoor`]);
-    /// the places `m = workers`, `1 ..= 255` (the caller reads the economy profile's
-    /// `worker_capacity`); the loading door.
+    /// the places `m = workers`, `1 ..= 255` (the caller reads
+    /// `BuildingAllocator::staff_places_of`); the loading door.
     ///
     /// **The loading door** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
     /// asset's `loading_door` anchors when it states any (round P13f); else each `loading_bay`

@@ -311,3 +311,19 @@ fn business_service_inputs_fail_the_load_where_the_rules_refuse_them() {
         assert!(error.contains(expected), "case {}: {error}", index + 1);
     }
 }
+
+// The staff's car places (`docs/parcels.md` 21.4): a workplace of one shift keeps a place a
+// worker, one of three shifts has a third of its crew, rounded up.
+#[test]
+fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let crew = |id: &str| {
+        let profile = catalog.profile_for_id(id).unwrap();
+        (profile.shifts, profile.shift_crew())
+    };
+    assert_eq!(crew("machinery_factory_basic"), (3, 6), "16 workers");
+    assert_eq!(crew("food_processor_basic"), (3, 8), "24 workers");
+    for id in ["grocery_basic", "grocery_kiosk", "personal_service_small", "health_essentials_small"] {
+        assert_eq!(crew(id), (1, catalog.profile_for_id(id).unwrap().worker_capacity), "{id}");
+    }
+}

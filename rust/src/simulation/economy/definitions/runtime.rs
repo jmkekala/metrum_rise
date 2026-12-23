@@ -350,6 +350,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub kind: EconomyProfileRuntimeKind,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
+    /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
+    pub shifts: u32,
     /// Optional authored freight timing profile id.
     pub freight_timing_profile: Option<String>,
     /// Fixed baseline unit sale price for the profile's main output.
@@ -406,6 +408,12 @@ pub(crate) struct EconomyProfileRuntime {
 }
 
 impl EconomyProfileRuntime {
+    /// One shift's crew: the authored worker slots shared over the schedule's shifts, rounded up;
+    /// every slot of a schedule of one shift. O(1).
+    pub(crate) fn shift_crew(&self) -> u32 {
+        self.worker_capacity.div_ceil(self.shifts)
+    }
+
     /// Checks the crop's area minimum for previews and commits, before land or cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {

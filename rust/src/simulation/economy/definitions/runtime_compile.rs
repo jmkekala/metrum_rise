@@ -20,11 +20,11 @@ pub(super) fn compile_runtime_catalog(
     authored_resources: &[EconomyResource],
     runtime_tuning: &RuntimeEconomyTuning,
 ) -> Result<RuntimeEconomyCatalog, String> {
-    let work_profile_ids: BTreeSet<&str> = runtime_tuning
+    let shifts_by_work_profile: BTreeMap<&str, u32> = runtime_tuning
         .operational_clock
         .work_profiles
         .iter()
-        .map(|profile| profile.id.as_str())
+        .map(|profile| (profile.id.as_str(), profile.arrival_windows.len() as u32))
         .collect();
     let freight_profile_ids: BTreeSet<&str> = runtime_tuning
         .operational_clock
@@ -91,7 +91,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if let Some(work_profile) = profile.work_schedule_profile.as_deref()
-            && !work_profile_ids.contains(work_profile)
+            && !shifts_by_work_profile.contains_key(work_profile)
         {
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
@@ -110,6 +110,9 @@ pub(super) fn compile_runtime_catalog(
         let runtime_id = u16::try_from(idx + 1)
             .map_err(|_| "runtime economy catalog exceeds u16 profile id range".to_owned())?;
         let mut compiled = compile_runtime_profile(runtime_id, profile, &catalog.resource_by_id)?;
+        if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
+            compiled.shifts = shifts_by_work_profile[work_profile].max(1);
+        }
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
             port.shipment_batch_kg =
                 catalog.resource_measures[port.resource_runtime_id as usize - 1].shipment_batch_kg;
@@ -437,6 +440,7 @@ fn compile_runtime_profile(
         id: profile.id.clone(),
         kind,
         work_schedule_profile: profile.work_schedule_profile.clone(),
+        shifts: 1,
         freight_timing_profile: profile.freight_timing_profile.clone(),
         unit_price_currency: profile.unit_price_currency,
         base_rate_units_per_day,

@@ -24,6 +24,7 @@ use crate::assets::asset::PlotNeed;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::scan_pack;
 use crate::assets::{AssetRegistry, ZoneClass};
+use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use rayon::prelude::*;
 use std::path::Path;
@@ -37,7 +38,7 @@ pub(super) struct PackShop {
 
 /// The commercial-low shops of the pack at `PLOT_PACK`, sorted by id, each part's bounds from
 /// its first level of detail as the game's bridge sets them, the places from the shipped
-/// economy catalog's `worker_capacity` of each shop's profile.
+/// economy catalog's staff places of each shop.
 pub(super) fn pack_shops() -> Vec<PackShop> {
     let pack = std::env::var_os("PLOT_PACK").expect("PLOT_PACK names the Kuopio pack's folder");
     let mut warnings = Vec::new();
@@ -57,14 +58,10 @@ pub(super) fn pack_shops() -> Vec<PackShop> {
         .iter()
         .map(|id| {
             let entry = registry.get(id).expect("a registered asset");
-            let profile = registry.economy_profile(id).expect("a profile");
-            let workers = catalog
-                .profile_for_id(profile)
-                .expect("a profile")
-                .worker_capacity;
+            let places = BuildingAllocator::staff_places_of(Some(entry), &catalog).expect("a profile");
             PackShop {
                 id: id.clone(),
-                inputs: ShopInputs::read(entry, workers).unwrap_or_else(|r| panic!("{id}: {r:?}")),
+                inputs: ShopInputs::read(entry, places).unwrap_or_else(|r| panic!("{id}: {r:?}")),
                 authored: entry.plot_need().expect("a need"),
             }
         })

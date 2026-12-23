@@ -32,7 +32,7 @@ type PackRow = (
 );
 
 /// The Kuopio pack's factories (0.3.1, read on 2026-12-08): id, building box `[A0, B0]`, `[A1,
-/// B1]`, the main door, the places (the economy profile's workers) and the loading doors on the
+/// B1]`, the main door, the places (one shift's crew) and the loading doors on the
 /// front, left and right faces, in the need's frame from the asset's origin, millimetres. Both
 /// front `+Z`; their main doors open on the front face.
 pub(super) const PACK: [PackRow; 2] = [
@@ -41,7 +41,7 @@ pub(super) const PACK: [PackRow; 2] = [
         [-14_300, -8_825],
         [28_300, 19_425],
         [13_500, -3_700],
-        24,
+        8,
         [None, Some([-14_400, 3_800]), None],
     ),
     (
@@ -49,7 +49,7 @@ pub(super) const PACK: [PackRow; 2] = [
         [-24_984, -5_594],
         [7_984, 20_000],
         [-12_600, -4_094],
-        16,
+        6,
         [None, None, Some([8_000, 6_600])],
     ),
 ];
