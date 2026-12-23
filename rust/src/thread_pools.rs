@@ -193,6 +193,43 @@ static BACKGROUND: SharedPool = SharedPool::new(Role::Background, || {
         .start_handler(|_| ROLE.set(Some(Role::Background)))
 });
 
+// The pools of the tests on the fixture economy catalog: a worker that starts there stands on it,
+// so the flag of a test thread reaches every worker its work can run on, nested and stolen jobs
+// included, and no other test's (`definitions::fixture_economy_catalog`).
+#[cfg(test)]
+static FIXTURE_SHARED: SharedPool = SharedPool::new(Role::Shared, || {
+    ThreadPoolBuilder::new()
+        .thread_name(|index| format!("metrum-fixture-{index}"))
+        .start_handler(|_| {
+            ROLE.set(Some(Role::Shared));
+            crate::simulation::economy::definitions::stand_on_fixture_economy();
+        })
+});
+#[cfg(test)]
+static FIXTURE_BACKGROUND: SharedPool = SharedPool::new(Role::Background, || {
+    ThreadPoolBuilder::new()
+        .thread_name(|index| format!("metrum-fixture-bg-{index}"))
+        .start_handler(|_| {
+            ROLE.set(Some(Role::Background));
+            crate::simulation::economy::definitions::stand_on_fixture_economy();
+        })
+});
+
+// The pool of `role` for the calling thread's work.
+fn pool(role: Role) -> &'static SharedPool {
+    #[cfg(test)]
+    if crate::simulation::economy::definitions::on_fixture_economy() {
+        return match role {
+            Role::Shared => &FIXTURE_SHARED,
+            Role::Background => &FIXTURE_BACKGROUND,
+        };
+    }
+    match role {
+        Role::Shared => &SHARED,
+        Role::Background => &BACKGROUND,
+    }
+}
+
 /// Whether the calling thread is a worker of one of the extension's pools. Such a thread must
 /// never block on work it did not start: a worker waiting in a join runs whatever it steals, so
 /// the work it would wait for, or a part of it, may lie lower on its own stack or on another
@@ -205,14 +242,14 @@ pub(crate) fn on_pool_worker() -> bool {
 /// outside every pool submits to the global pool: the caller blocks and does not steal other
 /// work. Runs inline when the caller already is a Rayon worker, or after [`stop`].
 pub(crate) fn install<R: Send>(op: impl FnOnce() -> R + Send) -> R {
-    SHARED.install(op)
+    pool(Role::Shared).install(op)
 }
 
 /// Runs `op` in the background pool and returns its result: [`install`] for work that belongs
 /// there, a pure job its owner finishes. Runs inline when the caller already is a Rayon worker,
 /// or after [`stop`].
 pub(crate) fn install_background<R: Send>(op: impl FnOnce() -> R + Send) -> R {
-    BACKGROUND.install(op)
+    pool(Role::Background).install(op)
 }
 
 /// `f` over `items`, results in the order of `items`: on the calling thread when `work` (the
@@ -239,14 +276,14 @@ pub(crate) fn map_short_on_caller<T: Sync, R: Send>(
 pub(crate) fn spawn(op: impl FnOnce() + Send + 'static) {
     #[cfg(test)]
     let op = spans::recorded(op, std::panic::Location::caller());
-    BACKGROUND.spawn(op);
+    pool(Role::Background).spawn(op);
 }
 
 /// Queues `op` on the shared pool without waiting for it: work whose owner joins it later in the
 /// same frame, off the frame's own thread meanwhile (the road tool's footprint hue, `ROAD-123`
 /// round HF2), so it must not wait behind the background pool's long jobs. [`stop`] waits for it.
 pub(crate) fn spawn_shared(op: impl FnOnce() + Send + 'static) {
-    SHARED.spawn(op);
+    pool(Role::Shared).spawn(op);
 }
 
 /// When each spawned job ran, for benchmarks that place a frame's stall against the background
@@ -426,6 +463,35 @@ mod tests {
         });
         assert!(pooled.iter().all(|&(_, index)| index.is_some()));
         assert_eq!(pooled.iter().map(|s| s.0).collect::<Vec<_>>(), want);
+    }
+
+    // A test thread on the fixture economy catalog takes it into both pools: into `install`, its
+    // nested jobs on every worker and spawned work; other threads' entries keep the shipped one.
+    #[test]
+    fn a_fixture_tests_catalog_reaches_every_worker_of_its_pools() {
+        use crate::simulation::economy::definitions::{
+            fixture_economy_catalog, load_runtime_economy_catalog,
+        };
+        let loaded = || load_runtime_economy_catalog().unwrap();
+        let shipped = loaded();
+        let fixture = fixture_economy_catalog().unwrap();
+        assert!(!Arc::ptr_eq(&shipped, &fixture));
+        let on_every_worker = |workers: Vec<Arc<_>>, catalog: &Arc<_>| {
+            workers.len() > 1 && workers.iter().all(|worker| Arc::ptr_eq(worker, catalog))
+        };
+        assert!(Arc::ptr_eq(&super::install(loaded), &fixture));
+        assert!(Arc::ptr_eq(&super::install_background(loaded), &fixture));
+        let shared = super::install(|| rayon::broadcast(|_| loaded()));
+        assert!(on_every_worker(shared, &fixture));
+        let background = super::install_background(|| rayon::broadcast(|_| loaded()));
+        assert!(on_every_worker(background, &fixture));
+        let (send, receive) = std::sync::mpsc::channel();
+        super::install(move || super::spawn(move || send.send(loaded()).unwrap()));
+        assert!(Arc::ptr_eq(&receive.recv().unwrap(), &fixture));
+        let elsewhere = std::thread::spawn(move || {
+            super::install(|| rayon::broadcast(|_| loaded()))
+        });
+        assert!(on_every_worker(elsewhere.join().unwrap(), &shipped));
     }
 
     #[test]

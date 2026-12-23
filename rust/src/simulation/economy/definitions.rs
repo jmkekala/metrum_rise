@@ -27,8 +27,8 @@ pub(crate) use runtime::{
 };
 #[cfg(test)]
 pub(crate) use runtime_loader::{
-    business_service_town_source, carrying_fixture_economy, compile_test_catalog,
-    fixture_economy_catalog, fixture_profiles_source,
+    business_service_town_source, compile_test_catalog, fixture_economy_catalog,
+    fixture_profiles_source, on_fixture_economy, stand_on_fixture_economy,
 };
 pub(crate) use runtime_loader::{load_runtime_economy_catalog, load_runtime_economy_tuning};
 pub(crate) use serde_helpers::deserialize_unsigned_from_number;
