@@ -5,7 +5,7 @@
 use super::super::super::super::claims::LaneClaimContext;
 use super::super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::super::traffic::{
-    claim_lane_entry, lane_entry_slot_clear, lane_half_length,
+    claim_lane_entry, lane_body, lane_entry_slot_clear,
 };
 use super::LaneEndAction;
 use crate::simulation::economy::agents::LaneEntry;
@@ -38,7 +38,8 @@ pub(super) unsafe fn exit_connector_lane(
                 if *slices.tmode.get(i) == MODE_CAR
                     && (!lane_entry_slot_clear(
                         tgt_road_lane,
-                        lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                        lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                        lane_claims.tails(),
                         lane_buckets,
                     ) || !claim_lane_entry(i, tgt_road_lane, lane_claims))
                 {

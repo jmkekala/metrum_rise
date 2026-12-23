@@ -8,6 +8,10 @@ use crate::config::{CAR_BODY_LENGTH_M, VAN_BODY_LENGTH_M};
 use crate::simulation::parking::validation::ProofClass;
 
 fn bundled() -> VehicleCatalogue {
+    VehicleCatalogue::from_registry(&bundled_registry())
+}
+
+fn bundled_registry() -> AssetRegistry {
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot/bootstrap/mods");
     let mut registry = AssetRegistry::new();
     for pack in scan_pack_dir(&mods).packs {
@@ -15,7 +19,7 @@ fn bundled() -> VehicleCatalogue {
             registry.register(&pack.pack.pack_id, manifest, directory);
         }
     }
-    VehicleCatalogue::from_registry(&registry)
+    registry
 }
 
 // The bundled models by catalogue index (ids sorted): the seven cars with their spawn weights,
@@ -141,6 +145,43 @@ fn a_van_draws_from_van_models_then_cars_then_trucks() {
     catalogue.classes[van as usize] = ClassModels::default();
     assert_eq!((catalogue.model(van, 7), catalogue.model(car, 7)), (Some(TRUCK), Some(TRUCK)));
     assert_eq!([0, 3, 4, 5].map(drawn_class), [car, car, truck, van]);
+}
+
+// The timber units beside the bundled models: the simulated vehicles draw what they drew, a timber
+// truck its own model, and the train's units are drawn by no pick.
+#[test]
+fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
+    use BodyClass::*;
+    let without = bundled();
+    let mut registry = bundled_registry();
+    for asset in crate::assets::authoring::model_draft::vehicle::tests::timber_assets() {
+        registry.register("vehicles", asset, String::new());
+    }
+    let with = VehicleCatalogue::from_registry(&registry);
+    // They sort after every bundled model: dolly, trailer, truck.
+    assert_eq!(with.models.len(), without.models.len() + 3);
+    let (dolly, trailer, timber) = (TRUCK + 1, TRUCK + 2, TRUCK + 3);
+    for identity in 0..1000u64 {
+        for class in [Car, Van, Truck] {
+            let (old, new) = (without.pick(class, identity).unwrap(), with.pick(class, identity).unwrap());
+            assert_eq!(old, new);
+            assert_eq!(without.models[usize::from(old.model)].id, with.models[usize::from(new.model)].id);
+        }
+        assert_eq!(with.model(TimberTruck, identity), Some(timber));
+        assert_eq!(with.model(PeatTruck, identity), Some(timber));
+        // Without its own models a timber or peat truck is drawn as a truck.
+        assert_eq!(without.pick(TimberTruck, identity), without.pick(Truck, identity));
+        assert_eq!(without.pick(PeatTruck, identity), without.pick(Truck, identity));
+        for class in [TimberDolly, TimberTrailer, PeatTrailer, Tractor, HarvesterWagon, WheelLoader] {
+            assert_eq!(with.pick(class, identity), None);
+        }
+    }
+    let leader = &with.models[usize::from(timber)];
+    assert_eq!((leader.tow, leader.eye), (Some([0.0, 0.9, 4.6]), None));
+    assert_eq!(leader.towed, [dolly, trailer]);
+    assert_eq!(with.models[usize::from(trailer)].eye, Some([0.0, 1.25, -8.7]));
+    assert!(with.models[..usize::from(timber)].iter().all(|model| model.towed.is_empty()));
+    assert_eq!(leader.palette, with.models[usize::from(TRUCK)].palette);
 }
 
 #[test]

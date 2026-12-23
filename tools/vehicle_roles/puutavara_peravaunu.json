@@ -1,0 +1,8 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.utility.timber_trailer",
+  "display_name": "Timber Trailer",
+  "vehicle_class": "utility",
+  "vehicle_family": "truck",
+  "seats": 0
+}

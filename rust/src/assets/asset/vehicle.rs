@@ -58,19 +58,224 @@ pub enum BodyClass {
     Truck,
     /// 12.00 × 2.55 × 3.20 m.
     Bus,
+    /// 10.00 × 2.55 × 4.20 m: the leader of a timber train.
+    TimberTruck,
+    /// 4.80 × 2.55 × 1.50 m: the front bogie and drawbar of a timber or peat trailer.
+    TimberDolly,
+    /// 12.90 × 2.55 × 4.20 m: a timber trailer's body, on its dolly.
+    TimberTrailer,
+    /// 10.00 × 2.55 × 4.20 m: the leader of a peat train.
+    PeatTruck,
+    /// 12.90 × 2.55 × 4.20 m: a peat trailer's body, on its dolly.
+    PeatTrailer,
+    /// 5.85 × 3.65 × 3.35 m: off the roads only.
+    Tractor,
+    /// 9.15 × 4.05 × 4.50 m: a tractor's peat harvester wagon.
+    HarvesterWagon,
+    /// 9.05 × 3.45 × 3.45 m: off the roads only.
+    WheelLoader,
 }
 
 impl BodyClass {
+    /// How many body classes there are.
+    pub const COUNT: usize = 12;
+
     /// The class box, length × width (without mirrors) × height, metres.
     pub fn box_m(self) -> [f32; 3] {
-        match self {
-            Self::Car => [4.50, 1.80, 1.95],
-            Self::Van => [6.00, 2.10, 2.70],
-            Self::Truck => [8.00, 2.55, 3.80],
-            Self::Bus => [12.00, 2.55, 3.20],
-        }
+        self.rules().box_m
+    }
+
+    /// The class's row of [`CLASS_RULES`].
+    pub(crate) fn rules(self) -> &'static ClassRules {
+        &CLASS_RULES[self as usize]
     }
 }
+
+/// What the facts sidecar states about the load box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CargoRule {
+    /// A load box or `null`; a load box names its door.
+    Optional,
+    /// A load box that names its door.
+    Stated,
+    /// A load box with this `door`, `None` for `null`.
+    Door(Option<&'static str>),
+    /// `null`.
+    Null,
+}
+
+/// Which doors a class has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DoorRule {
+    /// None listed, or both front doors and any others.
+    FrontPairIfListed,
+    /// Any.
+    Any,
+    /// Just these, in list order.
+    Exactly(&'static [(DoorRow, DoorSide)]),
+}
+
+/// What a body class's facts sidecar and pack asset must hold (docs/vehicles.md "Body classes").
+#[derive(Debug)]
+pub(crate) struct ClassRules {
+    /// The row's class, at the index `class as usize`.
+    pub(crate) class: BodyClass,
+    /// The class box, length × width × height, metres.
+    pub(crate) box_m: [f32; 3],
+    /// Whether it states the point where it is pinned to its leader.
+    pub(crate) eye: bool,
+    /// Whether it states the point where a follower is pinned to it.
+    pub(crate) tow: bool,
+    pub(crate) cargo: CargoRule,
+    pub(crate) doors: DoorRule,
+    /// Lamp groups it must have.
+    pub(crate) lamps: &'static [LampGroup],
+    /// Whether it must have `tail_brake`, or `tail` and `brake`.
+    pub(crate) tail_brake: bool,
+    /// One more lamp group it must have, with the refusal's words.
+    pub(crate) own_lamp: Option<(LampGroup, &'static str)>,
+    /// Whether it may have work lamps.
+    pub(crate) work_lamps: bool,
+    /// Whether a driver sits in it: 1 or more seats, else none.
+    pub(crate) driven: bool,
+}
+
+const FRONT_DOORS: &[(DoorRow, DoorSide)] =
+    &[(DoorRow::Front, DoorSide::Left), (DoorRow::Front, DoorSide::Right)];
+const REAR_CARGO_DOOR: (DoorRow, DoorSide) = (DoorRow::Cargo, DoorSide::Rear);
+
+/// Lamp groups every driven vehicle carries (besides tail and brake).
+const DRIVEN_LAMPS: &[LampGroup] = &[
+    LampGroup::IndicatorLeft,
+    LampGroup::IndicatorRight,
+    LampGroup::Reverse,
+    LampGroup::LowBeam,
+    LampGroup::HighBeam,
+    LampGroup::Daytime,
+];
+const TRAILER_LAMPS: &[LampGroup] =
+    &[LampGroup::IndicatorLeft, LampGroup::IndicatorRight, LampGroup::Marker];
+
+const CAR_RULES: ClassRules = ClassRules {
+    class: BodyClass::Car,
+    box_m: [4.50, 1.80, 1.95],
+    eye: false,
+    tow: false,
+    cargo: CargoRule::Optional,
+    doors: DoorRule::FrontPairIfListed,
+    lamps: DRIVEN_LAMPS,
+    tail_brake: true,
+    own_lamp: Some((LampGroup::Brake, "a car needs its high-mounted brake lamp (group brake)")),
+    work_lamps: false,
+    driven: true,
+};
+const TRUCK_RULES: ClassRules = ClassRules {
+    class: BodyClass::Truck,
+    box_m: [8.00, 2.55, 3.80],
+    cargo: CargoRule::Stated,
+    own_lamp: Some((LampGroup::Marker, "a truck needs its marker lamps")),
+    ..CAR_RULES
+};
+const TIMBER_TRUCK_RULES: ClassRules = ClassRules {
+    class: BodyClass::TimberTruck,
+    box_m: [10.00, 2.55, 4.20],
+    tow: true,
+    cargo: CargoRule::Door(None),
+    doors: DoorRule::Exactly(FRONT_DOORS),
+    ..TRUCK_RULES
+};
+const TIMBER_TRAILER_RULES: ClassRules = ClassRules {
+    class: BodyClass::TimberTrailer,
+    box_m: [12.90, 2.55, 4.20],
+    eye: true,
+    tow: false,
+    cargo: CargoRule::Door(None),
+    doors: DoorRule::Exactly(&[]),
+    lamps: TRAILER_LAMPS,
+    tail_brake: true,
+    own_lamp: None,
+    work_lamps: false,
+    driven: false,
+};
+const TRACTOR_RULES: ClassRules = ClassRules {
+    class: BodyClass::Tractor,
+    box_m: [5.85, 3.65, 3.35],
+    tow: true,
+    cargo: CargoRule::Null,
+    doors: DoorRule::Exactly(FRONT_DOORS),
+    own_lamp: None,
+    work_lamps: true,
+    ..CAR_RULES
+};
+
+/// The rules of every body class, by `BodyClass as usize`: the one table the sidecar reader and
+/// the pack check read.
+const CLASS_RULES: [ClassRules; BodyClass::COUNT] = [
+    CAR_RULES,
+    ClassRules {
+        class: BodyClass::Van,
+        box_m: [6.00, 2.10, 2.70],
+        cargo: CargoRule::Stated,
+        own_lamp: None,
+        ..CAR_RULES
+    },
+    TRUCK_RULES,
+    ClassRules {
+        class: BodyClass::Bus,
+        box_m: [12.00, 2.55, 3.20],
+        cargo: CargoRule::Stated,
+        doors: DoorRule::Any,
+        own_lamp: None,
+        ..CAR_RULES
+    },
+    TIMBER_TRUCK_RULES,
+    ClassRules {
+        class: BodyClass::TimberDolly,
+        box_m: [4.80, 2.55, 1.50],
+        tow: true,
+        cargo: CargoRule::Null,
+        lamps: &[LampGroup::Marker],
+        tail_brake: false,
+        ..TIMBER_TRAILER_RULES
+    },
+    TIMBER_TRAILER_RULES,
+    ClassRules {
+        class: BodyClass::PeatTruck,
+        cargo: CargoRule::Door(Some("rear")),
+        doors: DoorRule::Exactly(&[FRONT_DOORS[0], FRONT_DOORS[1], REAR_CARGO_DOOR]),
+        ..TIMBER_TRUCK_RULES
+    },
+    ClassRules {
+        class: BodyClass::PeatTrailer,
+        cargo: CargoRule::Door(Some("rear")),
+        doors: DoorRule::Exactly(&[REAR_CARGO_DOOR]),
+        ..TIMBER_TRAILER_RULES
+    },
+    TRACTOR_RULES,
+    ClassRules {
+        class: BodyClass::HarvesterWagon,
+        box_m: [9.15, 4.05, 4.50],
+        cargo: CargoRule::Null,
+        lamps: &[LampGroup::IndicatorLeft, LampGroup::IndicatorRight],
+        ..TIMBER_TRAILER_RULES
+    },
+    ClassRules {
+        class: BodyClass::WheelLoader,
+        box_m: [9.05, 3.45, 3.45],
+        tow: false,
+        doors: DoorRule::Exactly(&[FRONT_DOORS[0]]),
+        ..TRACTOR_RULES
+    },
+];
+
+// Every row stands at its class's index.
+const _: () = {
+    let mut index = 0;
+    while index < BodyClass::COUNT {
+        assert!(CLASS_RULES[index].class as usize == index);
+        index += 1;
+    }
+};
 
 /// A wheel's side, or a lamp's: always the driver's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -157,6 +362,8 @@ pub enum LampGroup {
     Sign,
     /// 15: outline marker of a truck or bus (reserved).
     Marker,
+    /// 16: work lamp on a tractor's or wheel loader's cab roof (reserved).
+    Work,
 }
 
 impl LampGroup {
@@ -270,15 +477,10 @@ pub const VEHICLE_TIERS: usize = 4;
 const BOX_TOLERANCE_M: f32 = 0.005;
 /// A wheel's centre height may differ from its radius by this much (contract: 1 mm).
 const GROUND_TOLERANCE_M: f32 = 0.001;
-/// Lamp groups every vehicle carries (besides tail and brake, checked apart).
-const REQUIRED_LAMPS: [LampGroup; 6] = [
-    LampGroup::IndicatorLeft,
-    LampGroup::IndicatorRight,
-    LampGroup::Reverse,
-    LampGroup::LowBeam,
-    LampGroup::HighBeam,
-    LampGroup::Daytime,
-];
+/// Most vehicles a leader may tow.
+const MAX_TOWED: usize = 2;
+/// What the heights of a `tow` and the `eye` pinned to it may differ by.
+const COUPLING_TOLERANCE_M: f32 = 0.02;
 
 /// Class-specific data for a vehicle asset (`[vehicle]`).
 #[derive(Debug, Clone, Deserialize)]
@@ -299,8 +501,18 @@ pub struct VehicleData {
     /// Share of this model among the models of its body class; positive.
     #[serde(default = "unit_weight")]
     pub spawn_weight: f32,
-    /// Seats, driver included: a value of the pack asset, not of the model.
+    /// Seats, driver included: a value of the pack asset, not of the model. 0 on a towed class.
     pub seats: u8,
+    /// Where a follower's `eye` is pinned, model frame, metres; `x` is 0. On the classes that tow.
+    #[serde(default)]
+    pub tow: Option<[f32; 3]>,
+    /// Where it is pinned to its leader's `tow`, model frame, metres; `x` is 0. On the towed
+    /// classes.
+    #[serde(default)]
+    pub eye: Option<[f32; 3]>,
+    /// The asset ids of what it tows, nearest first: vehicles of the same pack, at most two.
+    #[serde(default)]
+    pub towed: Vec<String>,
     /// The occlusion-roughness-metallic map, relative to the asset folder.
     pub orm: String,
     /// The emission map: lit lenses and the cabin picture on glass.
@@ -362,9 +574,14 @@ impl VehicleData {
         if !(self.spawn_weight.is_finite() && self.spawn_weight > 0.0) {
             return fail("spawn_weight must be positive".into());
         }
-        if self.seats == 0 {
-            return fail("seats must be 1 or more".into());
+        if self.body_class.rules().driven != (self.seats > 0) {
+            return fail(if self.seats == 0 {
+                "seats must be 1 or more".into()
+            } else {
+                format!("seats must be 0 for a {:?}", self.body_class)
+            });
         }
+        self.validate_coupling().or_else(fail)?;
         self.validate_wheels().or_else(fail)?;
         self.validate_lamps().or_else(fail)?;
         self.validate_doors().or_else(fail)?;
@@ -392,6 +609,41 @@ impl VehicleData {
         Ok(())
     }
 
+    // The coupling points its class has and no other, on the centre line; `towed` only with a `tow`.
+    fn validate_coupling(&self) -> Result<(), String> {
+        let rules = self.body_class.rules();
+        check_coupling_point("eye", self.eye, rules.eye)
+            .and_then(|()| check_coupling_point("tow", self.tow, rules.tow))
+            .map_err(|error| format!("{error} for a {:?}", self.body_class))?;
+        if self.towed.len() > MAX_TOWED || (self.tow.is_none() && !self.towed.is_empty()) {
+            return Err(format!("towed lists at most {MAX_TOWED} vehicles, and only with a tow point"));
+        }
+        Ok(())
+    }
+
+    /// The check of a `towed` list across a pack: `find` gives the pack's vehicle of an asset id.
+    /// Each follower exists and is pinned by its `eye` to the `tow` of the vehicle ahead, their
+    /// heights within 2 cm. O(towed), at most two lookups.
+    pub(crate) fn validate_towed<'a>(
+        &'a self,
+        find: impl Fn(&str) -> Option<&'a VehicleData>,
+    ) -> Result<(), String> {
+        let mut ahead = self;
+        for id in &self.towed {
+            let follower = find(id).ok_or_else(|| format!("towed '{id}' is not a vehicle of this pack"))?;
+            let tow = ahead.tow.ok_or_else(|| format!("towed '{id}' follows a vehicle without a tow point"))?;
+            let eye = follower.eye.ok_or_else(|| format!("towed '{id}' has no eye point"))?;
+            if (tow[1] - eye[1]).abs() > COUPLING_TOLERANCE_M {
+                return Err(format!(
+                    "towed '{id}' has its eye at {} m, the tow point ahead is at {} m",
+                    eye[1], tow[1]
+                ));
+            }
+            ahead = follower;
+        }
+        Ok(())
+    }
+
     // At least four wheels, parts 1, 2, ... in order, each resting on the ground.
     fn validate_wheels(&self) -> Result<(), String> {
         if !(4..=MAX_WHEELS).contains(&self.wheels.len()) {
@@ -414,13 +666,10 @@ impl VehicleData {
         Ok(())
     }
 
-    // Doors, when listed (docs/vehicles.md "Doors"): on the ground, in list order, a rear side only
-    // for a cargo door, side doors on their own side, the front row on both sides (any one door
-    // for a bus) and every row present on both sides mirrored within 1 mm.
+    // Doors (docs/vehicles.md "Doors"): on the ground, in list order, a rear side only for a cargo
+    // door, side doors on their own side, the class's own doors ([`DoorRule`]) and every row
+    // present on both sides mirrored within 1 mm.
     fn validate_doors(&self) -> Result<(), String> {
-        if self.doors.is_empty() {
-            return Ok(());
-        }
         for door in &self.doors {
             let [x, y, _] = door.centre;
             if door.centre.iter().any(|v| !v.is_finite())
@@ -450,9 +699,18 @@ impl VehicleData {
         let find = |row: DoorRow, side: DoorSide| {
             self.doors.iter().find(|door| door.row == row && door.side == side)
         };
-        let front = (find(DoorRow::Front, DoorSide::Left), find(DoorRow::Front, DoorSide::Right));
-        if self.body_class != BodyClass::Bus && (front.0.is_none() || front.1.is_none()) {
-            return Err("needs both front doors".into());
+        match self.body_class.rules().doors {
+            DoorRule::FrontPairIfListed => {
+                if !self.doors.is_empty() && FRONT_DOORS.iter().any(|&(row, side)| find(row, side).is_none()) {
+                    return Err("needs both front doors".into());
+                }
+            }
+            DoorRule::Any => {}
+            DoorRule::Exactly(doors) => {
+                if !self.doors.iter().map(|door| (door.row, door.side)).eq(doors.iter().copied()) {
+                    return Err(format!("doors of a {:?} must be just {doors:?}", self.body_class));
+                }
+            }
         }
         for row in [DoorRow::Front, DoorRow::Rear, DoorRow::Cargo] {
             if let (Some(left), Some(right)) = (find(row, DoorSide::Left), find(row, DoorSide::Right)) {
@@ -483,20 +741,52 @@ impl VehicleData {
                 return Err(format!("lamp {:?} needs a finite centre and a unit facing", lamp.group));
             }
         }
+        let rules = self.body_class.rules();
         let has = |group: LampGroup| self.lamps.iter().any(|lamp| lamp.group == group);
         let rear = has(LampGroup::TailBrake) || (has(LampGroup::Tail) && has(LampGroup::Brake));
-        if let Some(missing) = REQUIRED_LAMPS.into_iter().find(|&group| !has(group)) {
+        if let Some(missing) = rules.lamps.iter().find(|&&group| !has(group)) {
             return Err(format!("misses the required lamp group {missing:?}"));
         }
-        if !rear {
+        if rules.tail_brake && !rear {
             return Err("needs tail_brake lenses, or tail and brake lenses".into());
         }
-        if self.body_class == BodyClass::Car && !has(LampGroup::Brake) {
-            return Err("a car needs its high-mounted brake lamp (group brake)".into());
+        if let Some((_, words)) = rules.own_lamp.filter(|&(group, _)| !has(group)) {
+            return Err(words.into());
         }
-        if self.body_class == BodyClass::Truck && !has(LampGroup::Marker) {
-            return Err("a truck needs its marker lamps".into());
+        if !rules.work_lamps && has(LampGroup::Work) {
+            return Err(format!("work lamps are not for a {:?}", self.body_class));
         }
         Ok(())
+    }
+}
+
+/// Refuses a coupling point that is missing where its class has one, stated where it has none,
+/// not finite, or off the centre line.
+pub(crate) fn check_coupling_point(
+    name: &str,
+    point: Option<[f32; 3]>,
+    wanted: bool,
+) -> Result<(), String> {
+    match point {
+        None if wanted => Err(format!("coupling point {name} is required")),
+        Some(_) if !wanted => Err(format!("coupling point {name} is not allowed")),
+        Some(p) if p[0] != 0.0 || p.iter().any(|v| !v.is_finite()) => {
+            Err(format!("coupling point {name} must be finite with x 0"))
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_four_classes_keep_their_boxes() {
+        let boxes = [BodyClass::Car, BodyClass::Van, BodyClass::Truck, BodyClass::Bus].map(BodyClass::box_m);
+        assert_eq!(
+            boxes,
+            [[4.50, 1.80, 1.95], [6.00, 2.10, 2.70], [8.00, 2.55, 3.80], [12.00, 2.55, 3.20]]
+        );
     }
 }

@@ -298,7 +298,10 @@ affordability and payload, with O(1) arithmetic per candidate. A shipment of at 
 `runtime_tuning.logistics.van_payload_kg = 1200` goes by delivery van, any other by truck: one
 comparison when the shipment is created (`CarrierClass::for_load`), saved with it. The quote and the
 timeout do not depend on the vehicle; the van's lane length and picture are in
-[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). Vehicle volume is not modeled.
+[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
+"combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`; the
+load is still capped by `truck_payload_kg`); any other word fails the load, and no shipped resource
+sets it. Vehicle volume is not modeled.
 
 ### Profile kinds
 
@@ -646,7 +649,8 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   to the store, the money to the household and the day's spending ledger, the shopper to its own
   schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
   before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
-- An unaffordable full refill becomes the largest affordable partial basket.
+- An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
+  budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
   scheduler skips it. The shopper waits at home for its departure slot, picks up as soon as
@@ -1664,6 +1668,30 @@ the fiscal day's `cch_searches` fails (64,514 to 260,455, 4.04 times against a 3
 412,840 and 8,430 shopper dispatches for 9,448: stores open with stock, so fewer shoppers look for a
 second store. The day takes 10.3 s for 11.8, but its hour mean rises from 2.75 to 3.95 ms, repeated in
 three quiet pairs and not explained; the limit is 120 ms.
+
+#### Landing of `int-5` (`ECON-46`, `PARK-47`, `TRAFFIC-50`, `TOOLS-72`)
+
+Level L, 2026-12-23, `dev` `82183d83b` (test binary `a8f21c4b9b8c60f7`) against `5442efb27`
+(`e8b6f5480bfd222d`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities. The first session shared the
+machine with a test suite and is void; every row below but the branch's contract row is its rerun.
+
+| 30k city | `dev` | `int-5` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.119 ms | 3.109 ms | -0.3 %, level |
+| 32x hourly slot, mean a frame | 1.025 ms | 0.993 ms | -3.1 %, level |
+| 32x p99 | 6.76 ms | 6.88 ms | +1.8 %, level |
+| 32x p99.9, worst unpreempted frame | 10.11, 10.20 ms | 9.59, 9.62 ms | level |
+| 32x frames over 8 ms | 14 | 12 | reported |
+| 1x mean frame, worst unpreempted frame | 0.924, 7.23 ms | 0.943, 7.72 ms | level |
+| 1x p99.9 | 3.75 ms | 3.06 ms | level |
+| K22 road commit | 8.67 ms | 8.46 ms | one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (3.66 times from 10k to 30k against a 3.605x limit; 4.04 on `dev`,
+`PERF-42`). The 30k baseline day makes 227,322 point searches for 242,975 and the fiscal day 207,340 for
+258,157; the cause was not traced. The branch's contract row is from the void session, so its counts stand and its times do not compare (30k hour mean 4.60 ms against a quiet
+3.94 on `dev`; the limit is 120 ms).
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

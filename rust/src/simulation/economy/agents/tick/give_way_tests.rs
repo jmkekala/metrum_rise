@@ -6,7 +6,7 @@
 
 use super::super::data::AgentSystem;
 use super::gridlock::waited_for;
-use super::traffic::ring_entry_blocker;
+use super::traffic::{LaneBody, TailRule, ring_entry_blocker};
 use crate::config::{CAR_BODY_LENGTH_M, IDM_S_MIN};
 use crate::simulation::economy::agents::LaneEntry;
 
@@ -138,14 +138,14 @@ fn a_ring_entry_gives_way_to_each_of_its_three_holds_in_turn() {
     let ring_out = lanes[connector].next_lanes[0];
     let empty = vec![Vec::new(); lanes.len()];
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &empty),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &empty),
         None
     );
 
     let mut buckets = empty.clone();
     with_car(&mut buckets, circulating, lanes[circulating].length - 0.5);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         Some(circulating)
     );
 
@@ -153,13 +153,13 @@ fn a_ring_entry_gives_way_to_each_of_its_three_holds_in_turn() {
     let mut buckets = empty.clone();
     with_car(&mut buckets, ring_in, lanes[ring_in].length - gap + 0.01);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         Some(ring_in)
     );
     let mut buckets = empty.clone();
     with_car(&mut buckets, ring_in, lanes[ring_in].length - gap - 0.01);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         None
     );
     // A head standing at the lane's end is not arriving: it waits for its exit or for the two
@@ -167,21 +167,21 @@ fn a_ring_entry_gives_way_to_each_of_its_three_holds_in_turn() {
     let mut buckets = empty.clone();
     with_car(&mut buckets, ring_in, lanes[ring_in].length);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         None
     );
 
     let mut buckets = empty.clone();
     with_car(&mut buckets, ring_out, 1.0);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         Some(ring_out)
     );
     // A car past the slot leaves room ahead: this is the slot test, not the box rule.
     let mut buckets = empty;
     with_car(&mut buckets, ring_out, CAR_BODY_LENGTH_M + IDM_S_MIN + 0.1);
     assert_eq!(
-        ring_entry_blocker(connector, CAR_HALF, system, &buckets),
+        ring_entry_blocker(connector, LaneBody::CAR, system, &buckets),
         None
     );
 }
@@ -203,8 +203,8 @@ fn an_ordinary_connector_owes_no_give_way() {
     assert_eq!(system.ring_entry(exit), None);
     let mut buckets = vec![Vec::new(); lanes.len()];
     with_car(&mut buckets, entry.circulating as usize, 0.0);
-    assert_eq!(ring_entry_blocker(exit, CAR_HALF, system, &buckets), None);
-    assert!(ring_entry_blocker(entry_connector, CAR_HALF, system, &buckets).is_some());
+    assert_eq!(ring_entry_blocker(exit, LaneBody::CAR, system, &buckets), None);
+    assert!(ring_entry_blocker(entry_connector, LaneBody::CAR, system, &buckets).is_some());
 }
 
 // What the yield run records: the tick the circulating car left the connector ahead of the entry,
@@ -327,6 +327,7 @@ fn the_gridlock_check_sees_a_yielding_head_waiting_for_the_ring() {
             entry_lane,
             &site.network,
             &site.graph,
+            TailRule::OFF,
             &buckets,
         )
     };

@@ -12,7 +12,7 @@ use super::super::super::planning::{plan_border_network_replan, plan_network_rep
 use super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::access::CROSSING_GIVE_UP_S;
 use super::super::super::traffic::{
-    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_entry_slot_clear, lane_half_length,
+    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_body, lane_entry_slot_clear,
 };
 use super::super::super::trip_failures::FailureCause;
 use super::super::super::walk_lanes::WalkFrom;
@@ -84,13 +84,14 @@ pub(super) unsafe fn try_pending_lane_attach(
             *s_access_flags.get_mut(i) &= !ACCESS_LANE_ATTACH_PENDING;
             return false;
         };
-        let half = lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i));
+        let body = lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i));
+        let centre = body.centre(lane_d);
         let waited = slices.crossing_wait.get(i).max(0.0);
         // The tick a hold is taken no car following has seen it yet: a body that would run past
         // its line in this tick is let through.
         let hold = |lag: f32| {
             lane_buckets.get(lane_id).map(|bucket| {
-                join_hold(bucket, lane_d, half, i, |agent| *slices.speed.get(agent), lag)
+                join_hold(bucket, centre, body.half, i, |agent| *slices.speed.get(agent), lag)
             })
         };
         let clear = if waited >= CROSSING_GIVE_UP_S {
@@ -98,7 +99,7 @@ pub(super) unsafe fn try_pending_lane_attach(
         } else {
             lane_buckets
                 .get(lane_id)
-                .is_some_and(|bucket| lane_attach_slot_clear(bucket, lane_d, half))
+                .is_some_and(|bucket| lane_attach_slot_clear(bucket, centre, body.half))
         };
         if !clear || !claim_lane_entry(i, lane_id, lane_claims) {
             *slices.speed.get_mut(i) = 0.0;
@@ -169,7 +170,8 @@ pub(super) unsafe fn prepare_lane_entry(
                 if *s_tmode.get(i) != MODE_WALK
                     && (!lane_entry_slot_clear(
                         planned_detach_lane_id,
-                        lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                        lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                        lane_claims.tails(),
                         lane_buckets,
                     ) || !claim_lane_entry(i, planned_detach_lane_id, lane_claims))
                 {
@@ -407,10 +409,11 @@ pub(super) unsafe fn prepare_lane_entry(
                                             *s_tmode.get(i) == MODE_WALK
                                                 || (lane_entry_slot_clear(
                                                     lane,
-                                                    lane_half_length(
+                                                    lane_body(
                                                         *slices.tmode.get(i),
                                                         *slices.vehicle_type.get(i),
                                                     ),
+                                                    lane_claims.tails(),
                                                     lane_buckets,
                                                 ) && claim_lane_entry(i, lane, lane_claims))
                                         })

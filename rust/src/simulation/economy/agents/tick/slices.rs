@@ -151,7 +151,7 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) crossing_wait: RawSlice<f32>,
     pub(super) overtake_cooldown: RawSlice<f32>,
     pub(super) tmode: RawSlice<u8>,
-    // Read only: with `tmode`, the body's half length in a lane (`lane_half_length`).
+    // Read only: with `tmode`, the body in a lane (`lane_body`).
     pub(super) vehicle_type: RawSlice<u8>,
     pub(super) planned_activity: RawSlice<u8>,
     pub(super) path: RawSlice<Vec<u32>>,

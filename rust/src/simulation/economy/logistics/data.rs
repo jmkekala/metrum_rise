@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::MinuteLeveler;
 use crate::simulation::economy::agents::{
-    AgentHandle, AgentSystem, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+    AgentHandle, AgentSystem, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
+    VEHICLE_FREIGHT_VAN,
 };
 use crate::simulation::economy::definitions::{
     LogisticsRuntimeTuning, ResourceRuntimeId, load_runtime_economy_tuning,
@@ -59,13 +60,22 @@ pub enum CarrierClass {
     Truck,
     /// Delivery van, for a load of at most `runtime_tuning.logistics.van_payload_kg`.
     Van,
+    /// Truck and trailer, 25 m (`TRAFFIC-50`), for a resource whose economy entry names it.
+    Combination,
 }
 
 impl CarrierClass {
-    /// The class that carries a shipment of `amount` kg: a van up to and with its payload, a truck
-    /// above it. Decided once, where the shipment is created. O(1).
-    pub(crate) fn for_load(amount: f32, tuning: &LogisticsRuntimeTuning) -> Self {
-        if amount <= tuning.van_payload_kg {
+    /// The class that carries a shipment of `amount` kg: the combination for a resource that ships
+    /// by it (`RuntimeEconomyCatalog::ships_by_combination`), whatever the amount; else a van up to
+    /// and with its payload, a truck above it. Decided once, where the shipment is created. O(1).
+    pub(crate) fn for_load(
+        by_combination: bool,
+        amount: f32,
+        tuning: &LogisticsRuntimeTuning,
+    ) -> Self {
+        if by_combination {
+            CarrierClass::Combination
+        } else if amount <= tuning.van_payload_kg {
             CarrierClass::Van
         } else {
             CarrierClass::Truck
@@ -77,6 +87,7 @@ impl CarrierClass {
         match self {
             CarrierClass::Truck => VEHICLE_FREIGHT_DELIVERY,
             CarrierClass::Van => VEHICLE_FREIGHT_VAN,
+            CarrierClass::Combination => VEHICLE_FREIGHT_COMBINATION,
         }
     }
 
@@ -84,6 +95,7 @@ impl CarrierClass {
         match self {
             CarrierClass::Truck => 0,
             CarrierClass::Van => 1,
+            CarrierClass::Combination => 2,
         }
     }
 
@@ -91,6 +103,7 @@ impl CarrierClass {
         match code {
             0 => Some(CarrierClass::Truck),
             1 => Some(CarrierClass::Van),
+            2 => Some(CarrierClass::Combination),
             _ => None,
         }
     }

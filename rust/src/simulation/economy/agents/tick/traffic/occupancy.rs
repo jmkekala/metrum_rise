@@ -5,13 +5,14 @@
 use super::super::super::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+    VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
 };
 use super::super::access::CROSSING_GIVE_UP_S;
 use super::super::claims::LaneClaimContext;
+use super::tail::TailRule;
 use crate::config::{
-    CAR_BODY_LENGTH_M, IDM_S_MIN, IDM_T_HEAD, TRUCK_BODY_LENGTH_M, VAN_BODY_LENGTH_M,
-    WALKER_BODY_LENGTH_M,
+    CAR_BODY_LENGTH_M, COMBINATION_BODY_LENGTH_M, COMBINATION_LEAD_M, IDM_S_MIN, IDM_T_HEAD,
+    TRUCK_BODY_LENGTH_M, VAN_BODY_LENGTH_M, WALKER_BODY_LENGTH_M,
 };
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::determinism::stable_index;
@@ -40,27 +41,89 @@ pub(in crate::simulation::economy::agents::tick) enum ConnectorEntry {
     MissingConnection,
 }
 
-/// Half the length an agent's body takes in a lane bucket (`TRAFFIC-38`), from its transit mode
-/// and vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight truck
-/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, a delivery van ([`VEHICLE_FREIGHT_VAN`]) the
-/// `van` class, every other vehicle the `car` class. A lane distance is the body's centre, so two
-/// bodies on one lane are clear of each other when their distances differ by at least the sum of
-/// their half lengths. O(1), at most three compares.
-#[inline(always)]
-pub(crate) fn lane_half_length(mode: u8, vehicle_type: u8) -> f32 {
-    if mode == MODE_WALK {
-        WALKER_BODY_LENGTH_M * 0.5
-    } else if vehicle_type == VEHICLE_FREIGHT_DELIVERY {
-        TRUCK_BODY_LENGTH_M * 0.5
-    } else if vehicle_type == VEHICLE_FREIGHT_VAN {
-        VAN_BODY_LENGTH_M * 0.5
-    } else {
-        CAR_BODY_LENGTH_M * 0.5
+/// Half lengths above this are long bodies: a combination, and no other class (`TRAFFIC-50`).
+pub(super) const LONG_HALF_M: f32 = TRUCK_BODY_LENGTH_M * 0.5;
+
+/// The body an agent takes in a lane: where its centre lies against its lane distance, and half
+/// its length. A bucket entry holds the centre ([`Self::centre`]), so every spacing test between
+/// two bodies is on centres and half lengths, whatever their classes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LaneBody {
+    /// How far the body's centre lies behind its lane distance, metres. Exactly `0.0` for every
+    /// class but a combination, whose lane distance is its truck's centre (`TRAFFIC-50`).
+    pub back: f32,
+    /// Half the body's length, metres.
+    pub half: f32,
+}
+
+impl LaneBody {
+    /// The `car` class.
+    pub(crate) const CAR: LaneBody = LaneBody::about_its_centre(CAR_BODY_LENGTH_M);
+
+    const fn about_its_centre(length: f32) -> Self {
+        LaneBody { back: 0.0, half: length * 0.5 }
     }
+
+    /// The body's centre when its lane distance is `lane_d`: `lane_d` itself, bit for bit, for
+    /// every class but a combination.
+    #[inline(always)]
+    pub(crate) fn centre(self, lane_d: f32) -> f32 {
+        lane_d - self.back
+    }
+
+    /// How far the body reaches ahead of its lane distance.
+    #[inline(always)]
+    pub(crate) fn front(self) -> f32 {
+        self.half - self.back
+    }
+}
+
+/// The body an agent takes in a lane (`TRAFFIC-38`, `TRAFFIC-50`), from its transit mode and
+/// vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight truck
+/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, a delivery van ([`VEHICLE_FREIGHT_VAN`]) the
+/// `van` class, a truck and trailer ([`VEHICLE_FREIGHT_COMBINATION`]) the `combination` class,
+/// every other vehicle the `car` class. The one source of lane lengths: two bodies on one lane are
+/// clear of each other when their centres differ by at least the sum of their half lengths. O(1):
+/// two compares for a car, at most four.
+#[inline(always)]
+pub(crate) fn lane_body(mode: u8, vehicle_type: u8) -> LaneBody {
+    if mode == MODE_WALK {
+        LaneBody::about_its_centre(WALKER_BODY_LENGTH_M)
+    } else if vehicle_type < VEHICLE_FREIGHT_DELIVERY {
+        LaneBody::CAR
+    } else if vehicle_type == VEHICLE_FREIGHT_DELIVERY {
+        LaneBody::about_its_centre(TRUCK_BODY_LENGTH_M)
+    } else if vehicle_type == VEHICLE_FREIGHT_VAN {
+        LaneBody::about_its_centre(VAN_BODY_LENGTH_M)
+    } else {
+        debug_assert_eq!(vehicle_type, VEHICLE_FREIGHT_COMBINATION);
+        LaneBody {
+            back: COMBINATION_BODY_LENGTH_M * 0.5 - COMBINATION_LEAD_M,
+            half: COMBINATION_BODY_LENGTH_M * 0.5,
+        }
+    }
+}
+
+/// The lane distance of the body a bucket entry holds, from its centre and half length alone: for
+/// a test at a lane's end, where a body stands with its lane distance, not its centre. O(1).
+#[inline(always)]
+pub(in crate::simulation::economy::agents::tick) fn entry_lane_d(entry: &LaneEntry) -> f32 {
+    if entry.2 > LONG_HALF_M {
+        entry.0 + (entry.2 - COMBINATION_LEAD_M)
+    } else {
+        entry.0
+    }
+}
+
+/// Half the length [`lane_body`] gives an agent; tests read it.
+#[cfg(test)]
+pub(crate) fn lane_half_length(mode: u8, vehicle_type: u8) -> f32 {
+    lane_body(mode, vehicle_type).half
 }
 
 /// Returns the bumper-to-bumper gap from a body of half length `my_half` at `my_dist` to the
 /// nearest body ahead in a sorted lane bucket: the centre distance less both half lengths.
+/// `my_dist` is the body's centre ([`LaneBody::centre`]), as in every test here.
 pub(in crate::simulation::economy::agents::tick) fn idm_gap_bucket(
     bucket: &[LaneEntry],
     my_dist: f32,
@@ -74,7 +137,7 @@ pub(in crate::simulation::economy::agents::tick) fn idm_gap_bucket(
     }
 }
 
-/// Returns whether a body of half length `my_half` can occupy `attach_d` with the standstill gap
+/// Returns whether a body of half length `my_half` can put its centre at `attach_d` with the standstill gap
 /// ([`IDM_S_MIN`]) to the bodies behind and ahead, each pair spaced by both half lengths.
 pub(in crate::simulation::economy::agents) fn lane_attach_slot_clear(
     bucket: &[LaneEntry],
@@ -101,7 +164,8 @@ pub(in crate::simulation::economy::agents) fn lane_attach_slot_clear(
 /// (`PARK-32`): the slot is free ([`lane_attach_slot_clear`]), and the nearest body behind it,
 /// upstream in the lane's own direction, lies at least `approach_m(its agent)` more away, the
 /// distance it covers while the vehicle crosses. A body ahead needs only the slot: a queue
-/// standing past the crossing does not block it. O(log bucket).
+/// standing past the crossing does not block it. The crossing body lies across the lane, so
+/// `crossing_d` is its place for every class. O(log bucket).
 pub(in crate::simulation::economy::agents::tick) fn crossing_gap_clear(
     bucket: &[LaneEntry],
     crossing_d: f32,
@@ -149,7 +213,8 @@ pub(in crate::simulation::economy::agents) struct OffLaneRow {
 }
 
 /// The bucket entries, `(lane, distance, half length)`, of an agent off every lane: the lane it
-/// crosses, its body at its `lane_distance` ([`crossing_bucket_lane`]), and the lane it holds its
+/// crosses, its body at its `lane_distance` ([`crossing_bucket_lane`]; it lies across the lane,
+/// so a combination too is entered there and not at its centre), and the lane it holds its
 /// place in to join (`TRAFFIC-45`): a car or truck that has waited [`CROSSING_GIVE_UP_S`] to join
 /// its attach lane, at an access mouth or lane point (`ACCESS_EGRESS`) or held at its lane point
 /// off the lane (`ACCESS_LANE_ATTACH_PENDING`), holds a zero-length entry there, its stop line
@@ -160,9 +225,9 @@ pub(in crate::simulation::economy::agents) struct OffLaneRow {
 pub(in crate::simulation::economy::agents) fn off_lane_bucket_entries(
     row: OffLaneRow,
 ) -> [Option<(usize, f32, f32)>; 2] {
-    let half = lane_half_length(row.mode, row.vehicle_type);
-    let crossing =
-        crossing_bucket_lane(row.transit, row.crossing_lane).map(|lane| (lane, row.distance, half));
+    let body = lane_body(row.mode, row.vehicle_type);
+    let crossing = crossing_bucket_lane(row.transit, row.crossing_lane)
+        .map(|lane| (lane, row.distance, body.half));
     let joining = row.wait_s >= CROSSING_GIVE_UP_S
         && row.mode != MODE_WALK
         && row.attach_lane != u32::MAX
@@ -174,7 +239,7 @@ pub(in crate::simulation::economy::agents) fn off_lane_bucket_entries(
     // A vehicle at its mouth holds its far lane only while the lane it crosses is clear: its
     // `lane_distance` is below zero meanwhile.
     let stop = if crossing.is_some() {
-        join_line(row.attach_d, half)
+        join_line(body.centre(row.attach_d), body.half)
     } else {
         row.distance
     };
@@ -182,15 +247,15 @@ pub(in crate::simulation::economy::agents) fn off_lane_bucket_entries(
     [crossing, hold]
 }
 
-// The stop line of a join hold at `attach_d` for a body of half length `half`: its rear in its
-// slot less the standstill gap, never before the lane's start.
+// The stop line of a join hold whose body's centre goes to `attach_d`, half length `half`: its
+// rear in its slot less the standstill gap, never before the lane's start.
 #[inline(always)]
 fn join_line(attach_d: f32, half: f32) -> f32 {
     (attach_d - half - IDM_S_MIN).max(0.0)
 }
 
-/// A join hold (`TRAFFIC-45`) of agent `me`, a body of half length `half`, at `attach_d` in
-/// `bucket`: its stop line, and whether it may enter now. Its line is its rear in its slot less
+/// A join hold (`TRAFFIC-45`) of agent `me`, a body of half length `half`, its centre at
+/// `attach_d` in `bucket`: its stop line, and whether it may enter now. Its line is its rear in its slot less
 /// [`IDM_S_MIN`], never past the rear of the body just ahead. The nearest body behind it stops
 /// there, its car following stopping it as behind a body standing ahead, unless its front is
 /// already past the line, or would be after `lag` seconds at its speed `speed(agent)` (the tick
@@ -228,8 +293,12 @@ pub(in crate::simulation::economy::agents::tick) fn join_hold(
         .iter()
         .find(body)
         .is_none_or(|&(d, _, h)| d - attach_d >= h + half + IDM_S_MIN);
-    // A body across the slot with its centre between the line and the slot's centre.
-    let straddling = bucket[behind..ahead].iter().any(|entry| body(&entry));
+    // A body across the slot with its centre between the line and the slot's centre. A combination
+    // joining close to the lane's start may have its centre before it, short of the line: nothing
+    // lies between.
+    let straddling = bucket
+        .get(behind..ahead)
+        .is_some_and(|between| between.iter().any(|entry| body(&entry)));
     (stop.max(0.0), clear && !straddling)
 }
 
@@ -252,21 +321,27 @@ pub(in crate::simulation::economy::agents) fn lane_bucket_member(mode: u8, flags
     mode != MODE_WALK || flags & (ACCESS_PLAN_VALID | ACCESS_WALK_STRANDED) == ACCESS_PLAN_VALID
 }
 
-/// Returns whether a body of half length `my_half` can enter a connector or lane at distance zero.
+/// Returns whether `body` can enter a connector or lane at distance zero: its slot is free, and
+/// no long body ahead still has its tail there ([`TailRule`], `TRAFFIC-50`). The one entry test of
+/// the speed pass, the claims, the movement step and the gridlock check. O(log bucket); without a
+/// combination in the city the slot test alone, and one test of the rule's pointer once the slot
+/// is clear.
 #[inline(always)]
 pub(in crate::simulation::economy::agents::tick) fn lane_entry_slot_clear(
     lane_id: usize,
-    my_half: f32,
+    body: LaneBody,
+    tails: TailRule<'_>,
     lane_buckets: &[Vec<LaneEntry>],
 ) -> bool {
     lane_buckets
         .get(lane_id)
-        .map(|bucket| lane_attach_slot_clear(bucket, 0.0, my_half))
+        .map(|bucket| lane_attach_slot_clear(bucket, body.centre(0.0), body.half))
         .unwrap_or(false)
+        && tails.lets_in(lane_id, body, lane_buckets)
 }
 
 /// The lane an entry onto a roundabout ring gives way to now, `None` when `connector` is free to
-/// go or is no ring entry (`ROAD-62`), for an entering body of half length `my_half`: a car on the
+/// go or is no ring entry (`ROAD-62`), for an entering `body`: a car on the
 /// circulating connector, a ring lane head arriving within the lane-change gap of the node, or a
 /// blocked entry slot on the ring lane itself ("room ahead", the slot test a connector's exit makes, not the box rule). A head already
 /// standing at the end holds nothing back: if it waits for the ring, the circulating connector or
@@ -278,7 +353,7 @@ pub(in crate::simulation::economy::agents::tick) fn lane_entry_slot_clear(
 #[inline(never)]
 pub(in crate::simulation::economy::agents::tick) fn ring_entry_blocker(
     connector: usize,
-    my_half: f32,
+    body: LaneBody,
     lanes: &LaneSystem,
     lane_buckets: &[Vec<LaneEntry>],
 ) -> Option<usize> {
@@ -291,27 +366,26 @@ pub(in crate::simulation::economy::agents::tick) fn ring_entry_blocker(
     {
         return Some(circulating);
     }
-    if let Some(&(head_d, _, head_half)) =
-        lane_buckets.get(ring_in).and_then(|bucket| bucket.last())
-    {
-        let to_end_m = lanes.lanes[ring_in].length - head_d;
-        if to_end_m <= head_half + my_half + RING_ENTRY_HEAD_GAP_M
-            && to_end_m > RING_HEAD_STANDING_M
+    if let Some(head) = lane_buckets.get(ring_in).and_then(|bucket| bucket.last()) {
+        let length = lanes.lanes[ring_in].length;
+        if length - head.0 <= head.2 + body.half + RING_ENTRY_HEAD_GAP_M
+            && length - entry_lane_d(head) > RING_HEAD_STANDING_M
         {
             return Some(ring_in);
         }
     }
     let ring_out = *lanes.lanes[connector].next_lanes.first()?;
-    (!lane_entry_slot_clear(ring_out, my_half, lane_buckets)).then_some(ring_out)
+    // A ring lane is no connector: its own slot holds any tail there.
+    (!lane_entry_slot_clear(ring_out, body, TailRule::OFF, lane_buckets)).then_some(ring_out)
 }
 
-/// Whether a car of half length `my_half` may take `connector` as far as give-way on a roundabout
+/// Whether `body` may take `connector` as far as give-way on a roundabout
 /// ring goes: the one test the speed pass's lane-end hold, the entry claim and the gridlock check
 /// share.
 #[inline(always)]
 pub(in crate::simulation::economy::agents::tick) fn ring_entry_clear(
     connector: usize,
-    my_half: f32,
+    body: LaneBody,
     lanes: &LaneSystem,
     lane_buckets: &[Vec<LaneEntry>],
 ) -> bool {
@@ -319,12 +393,12 @@ pub(in crate::simulation::economy::agents::tick) fn ring_entry_clear(
         .lanes
         .get(connector)
         .is_none_or(|lane| lane.ring_entry.is_none())
-        || ring_entry_blocker(connector, my_half, lanes, lane_buckets).is_none()
+        || ring_entry_blocker(connector, body, lanes, lane_buckets).is_none()
 }
 
 /// Returns whether a target lane has a speed-scaled safe gap at the current distance for a body
-/// of half length `my_half`: to each neighbour both half lengths, the standstill gap and the
-/// headway at `speed`.
+/// of half length `my_half`, its centre at `target_d`: to each neighbour both half lengths, the
+/// standstill gap and the headway at `speed`.
 pub(in crate::simulation::economy::agents::tick) fn lane_change_gap_clear(
     bucket: &[LaneEntry],
     target_d: f32,
@@ -358,12 +432,11 @@ pub(in crate::simulation::economy::agents::tick) fn claim_lane_entry(
     lane_claims.claim_lane(agent_idx, lane_id)
 }
 
-/// Filters connector candidates to entries clear for a body of half length `my_half` and claims
-/// one without allocating.
+/// Filters connector candidates to entries clear for `body` and claims one without allocating.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::simulation::economy::agents::tick) fn claim_connector_entry(
     agent_idx: usize,
-    my_half: f32,
+    body: LaneBody,
     candidate_connectors: &mut Vec<usize>,
     any_routing_valid: bool,
     choice_seed: u64,
@@ -380,8 +453,8 @@ pub(in crate::simulation::economy::agents::tick) fn claim_connector_entry(
     }
 
     candidate_connectors.retain(|&lane_id| {
-        lane_entry_slot_clear(lane_id, my_half, lane_buckets)
-            && ring_entry_clear(lane_id, my_half, lanes, lane_buckets)
+        lane_entry_slot_clear(lane_id, body, lane_claims.tails(), lane_buckets)
+            && ring_entry_clear(lane_id, body, lanes, lane_buckets)
     });
     if candidate_connectors.is_empty() {
         return ConnectorEntry::Occupied;

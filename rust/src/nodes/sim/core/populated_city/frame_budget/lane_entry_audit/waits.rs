@@ -14,7 +14,7 @@ use super::{STACK_RADIUS_M, in_play};
 use crate::config::{CAR_BODY_LENGTH_M, IDM_S_MIN};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::LaneEntry;
-use crate::simulation::economy::agents::tick::lane_half_length;
+use crate::simulation::economy::agents::tick::{LaneBody, lane_body};
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, AgentVec,
     MODE_WALK, TRANSIT_NETWORK,
@@ -145,8 +145,9 @@ impl<'a> Occupancy<'a> {
         for i in 0..agents.len() {
             index_of.insert(agents.render_id[i], i);
             if in_play(agents, i) && agents.current_lane_id[i] < lane_count {
-                let half = lane_half_length(agents.transit_mode[i], agents.vehicle_type[i]);
-                buckets[agents.current_lane_id[i]].push((agents.lane_distance[i], i, half));
+                let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
+                let centre = body.centre(agents.lane_distance[i]);
+                buckets[agents.current_lane_id[i]].push((centre, i, body.half));
             }
         }
         for bucket in &mut buckets {
@@ -167,15 +168,41 @@ impl<'a> Occupancy<'a> {
         self.core
     }
 
-    // Half the length of car `i`'s body in a lane.
-    fn half(&self, i: usize) -> f32 {
+    // Car `i`'s body in a lane.
+    fn body(&self, i: usize) -> LaneBody {
         let agents = self.agents();
-        lane_half_length(agents.transit_mode[i], agents.vehicle_type[i])
+        lane_body(agents.transit_mode[i], agents.vehicle_type[i])
     }
 
-    // The car whose slot conflicts with a body of half length `half` placed at `d` of `lane`
-    // (nearer one first).
-    fn in_the_way(&self, lane: usize, d: f32, half: f32) -> Option<usize> {
+    // The centre of car `i`'s body on its lane.
+    fn centre(&self, i: usize) -> f32 {
+        self.body(i).centre(self.agents().lane_distance[i])
+    }
+
+    // The combination whose tail car `i`, first on `lane`, stands behind (`TRAFFIC-50`): the first
+    // body on a lane it enters next, or in that connector's exit lane.
+    fn tail_ahead(&self, i: usize, lane: usize) -> Option<usize> {
+        let lanes = &self.core.transit_network.lane_system.lanes;
+        let long = |lane: usize| {
+            let &(_, car, _) = self.buckets[lane].first()?;
+            (self.body(car).back > 0.0).then_some(car)
+        };
+        self.next_entries(i, lane)
+            .into_iter()
+            .chain(lanes[lane].next_lanes.iter().copied())
+            .find_map(|entry| {
+                long(entry).or_else(|| {
+                    (lanes[entry].edge_id == usize::MAX)
+                        .then(|| lanes[entry].next_lanes.first().and_then(|&exit| long(exit)))
+                        .flatten()
+                })
+            })
+    }
+
+    // The car whose slot conflicts with `body` placed at lane distance `d` of `lane` (nearer one
+    // first).
+    fn in_the_way(&self, lane: usize, d: f32, body: LaneBody) -> Option<usize> {
+        let (d, half) = (body.centre(d), body.half);
         let bucket = self.buckets.get(lane)?;
         let insert = bucket.partition_point(|entry| entry.0 < d);
         let clear = |entry: &LaneEntry| entry.2 + half + IDM_S_MIN;
@@ -288,13 +315,14 @@ impl<'a> Occupancy<'a> {
             return Step::Moving;
         }
         let bucket = &self.buckets[lane];
-        let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (d, i));
+        let centre = self.centre(i);
+        let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (centre, i));
         if let Some(&(leader_d, leader, _)) = bucket.get(slot + 1)
-            && leader_d - d < QUEUE_REACH_M
+            && leader_d - centre < QUEUE_REACH_M
         {
             return Step::Blocked(
                 leader,
-                format!("queued behind on lane {lane} ({:.1} m ahead)", leader_d - d),
+                format!("queued behind on lane {lane} ({:.1} m ahead)", leader_d - centre),
             );
         }
         if at_end {
@@ -302,7 +330,10 @@ impl<'a> Occupancy<'a> {
             if candidates.is_empty() {
                 return Step::Unexplained(format!("at the end of lane {lane} with no next entry"));
             }
-            return self.pick_blocker(&candidates, 0.0, self.half(i), "entry of lane");
+            return self.pick_blocker(&candidates, 0.0, self.body(i), "entry of lane");
+        }
+        if let Some(car) = self.tail_ahead(i, lane) {
+            return Step::Blocked(car, format!("behind the tail over the end of lane {lane}"));
         }
         Step::Unexplained("stopped mid-lane with no car ahead".into())
     }
@@ -313,7 +344,7 @@ impl<'a> Occupancy<'a> {
         let agents = self.agents();
         let lanes = &core.transit_network.lane_system.lanes;
         if let Some((lane, d)) = agents.pending_lane_attach(i) {
-            return match self.in_the_way(lane as usize, d, self.half(i)) {
+            return match self.in_the_way(lane as usize, d, self.body(i)) {
                 Some(car) => Step::Blocked(car, format!("attach slot of lane {lane} at {d:.1} m")),
                 None => {
                     Step::Unexplained(format!("attach slot of lane {lane} at {d:.1} m is clear"))
@@ -335,7 +366,7 @@ impl<'a> Occupancy<'a> {
         if candidates.is_empty() {
             return Step::Unexplained(format!("no first lane at node {node}"));
         }
-        self.pick_blocker(&candidates, 0.0, self.half(i), "first-lane entry of lane")
+        self.pick_blocker(&candidates, 0.0, self.body(i), "first-lane entry of lane")
     }
 
     // The car ring entry `lane` gives way to (`ROAD-62`): on the circulating connector, or the head
@@ -348,17 +379,19 @@ impl<'a> Occupancy<'a> {
         let head = self.buckets[ring_in].last();
         self.buckets[circulating]
             .first()
-            .or(head.filter(|head| lanes[ring_in].length - head.0 < RING_HOLDER_REACH_M))
+            .or(head.filter(|head| {
+                lanes[ring_in].length - self.agents().lane_distance[head.1] < RING_HOLDER_REACH_M
+            }))
             .map(|entry| entry.1)
     }
 
     // A car waits when every candidate entry has a car in the way; follow the slowest one.
-    fn pick_blocker(&self, candidates: &[usize], d: f32, half: f32, what: &str) -> Step {
+    fn pick_blocker(&self, candidates: &[usize], d: f32, body: LaneBody, what: &str) -> Step {
         let agents = self.agents();
         let mut best: Option<(usize, usize)> = None;
         for &lane in candidates {
             let Some(car) = self
-                .in_the_way(lane, d, half)
+                .in_the_way(lane, d, body)
                 .or_else(|| self.ring_entry_holder(lane))
             else {
                 return Step::Unexplained(format!(
@@ -453,11 +486,12 @@ impl<'a> Occupancy<'a> {
         };
         let d = agents.lane_distance[i];
         let bucket = &self.buckets[lane];
-        let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (d, i));
+        let centre = self.centre(i);
+        let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (centre, i));
         let queued = bucket
             .get(slot + 1)
             .is_some_and(|&(leader_d, _, leader_half)| {
-                leader_d - d < leader_half + self.half(i) + IDM_S_MIN + 0.3
+                leader_d - centre < leader_half + self.body(i).half + IDM_S_MIN + 0.3
             });
         let changing = agents.lane_change_from_lane_id[i] != u32::MAX;
         match (l.edge_id == usize::MAX, d + AT_END_M >= l.length, queued) {
@@ -964,7 +998,7 @@ impl WaitBook {
                         let bucket = &occ.buckets[entry];
                         (
                             entry,
-                            occ.in_the_way(entry, 0.0, occ.half(i)).is_none(),
+                            occ.in_the_way(entry, 0.0, occ.body(i)).is_none(),
                             bucket.len(),
                             bucket.first().map_or(u64::MAX, |f| agents.render_id[f.1]),
                         )
@@ -979,7 +1013,8 @@ impl WaitBook {
             }
             let (ahead, entries) = if lane < lanes.len() {
                 let bucket = &occ.buckets[lane];
-                let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (d, i));
+                let centre = occ.centre(i);
+                let slot = bucket.partition_point(|entry| (entry.0, entry.1) < (centre, i));
                 let ahead = bucket.get(slot + 1).map(|&(ahead_d, car, _)| {
                     serde_json::json!({"car": agents.render_id[car], "d": ahead_d, "v": agents.speed[car]})
                 });
@@ -995,7 +1030,7 @@ impl WaitBook {
                             "first_car": first_id, "first_d": first.map(|f| f.0),
                             "first_v": first.map(|f| agents.speed[f.1]),
                             "entered": previous.is_some_and(|p| Some(p) != first_id),
-                            "slot_clear": occ.in_the_way(entry, 0.0, occ.half(i)).is_none(),
+                            "slot_clear": occ.in_the_way(entry, 0.0, occ.body(i)).is_none(),
                         })
                     })
                     .collect();
@@ -1099,9 +1134,9 @@ impl Occupancy<'_> {
             let Some(exit) = exit else {
                 continue;
             };
-            let half = self.half(i);
-            let clear = self.in_the_way(succ, 0.0, half).is_none()
-                && (exit == succ || self.in_the_way(exit, 0.0, half).is_none());
+            let body = self.body(i);
+            let clear = self.in_the_way(succ, 0.0, body).is_none()
+                && (exit == succ || self.in_the_way(exit, 0.0, body).is_none());
             ways += u32::from(clear);
         }
         Some(ways)

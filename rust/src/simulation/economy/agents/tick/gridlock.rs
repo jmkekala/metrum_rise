@@ -26,10 +26,12 @@ use super::super::{
 };
 use super::lane_nav::{
     NextTarget, connector_targets_edge, connector_targets_lane, direct_vehicle_lane_to_edge,
-    direct_vehicle_lane_to_lane, lane_terminal_node, planned_next_target,
+    direct_vehicle_lane_to_lane, lane_terminal_node, planned_next_connector, planned_next_target,
 };
 use super::planning::{BuiltNetworkReplan, plan_border_network_replan, plan_network_replan};
-use super::traffic::{lane_entry_slot_clear, ring_entry_blocker};
+use super::traffic::{
+    LaneBody, TailRule, entry_lane_d, lane_body, lane_entry_slot_clear, ring_entry_blocker,
+};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::data::{AgentSystem, AgentVec};
@@ -389,6 +391,7 @@ impl AgentSystem {
         let agents = &self.agents;
         let buckets = &self.lane_buckets;
         let handles = &self.handles;
+        let tails = TailRule::new(self.combinations, &network.lane_system);
         let checker = &mut self.gridlock;
         crate::thread_pools::install(|| {
             checker
@@ -401,7 +404,7 @@ impl AgentSystem {
                 .for_each(|(chunk, (((out, head), head_check), head_since))| {
                     for offset in 0..out.len() {
                         let lane = chunk * SCAN_CHUNK + offset;
-                        out[offset] = waited_for(agents, lane, network, graph, buckets);
+                        out[offset] = waited_for(agents, lane, network, graph, tails, buckets);
                         if out[offset] == NONE {
                             continue;
                         }
@@ -529,9 +532,15 @@ impl AgentSystem {
         graph: &RegionGraph,
         parking: Option<&ParkingSystem>,
     ) -> bool {
-        let half = self.lane_half_length_of(i);
+        let body = self.lane_body_of(i);
         let agents = &self.agents;
         let lanes = &network.lane_system.lanes;
+        // Standing short of its lane end, it waits for a tail that lies over every way out
+        // (`TRAFFIC-50`): no detour helps it.
+        if agents.lane_distance[i] + AT_END_M < lanes[lane].length {
+            return false;
+        }
+        let tails = TailRule::new(self.combinations, &network.lane_system);
         let Some(planned) = head_target(agents, i, lane, network, graph) else {
             return false;
         };
@@ -559,8 +568,9 @@ impl AgentSystem {
                     entry_state(
                         lane,
                         NextTarget::Edge(exit_edge),
-                        half,
+                        body,
                         network,
+                        tails,
                         &self.lane_buckets
                     ),
                     Entry::Free
@@ -690,22 +700,27 @@ fn record_cycle(
 }
 
 // The lane `lane`'s head waits for, or `NONE`: the head is a car standing at the lane's end and
-// the entry it needs next is blocked. Connector heads wait for their exit lane's entry slot,
-// the test `exit_connector_lane` makes. O(node degree) per head at its end, O(1) otherwise.
+// the entry it needs next is blocked, or a car standing short of it behind a combination's tail
+// (`TRAFFIC-50`), which waits for the lane that holds the truck. Connector heads wait for their
+// exit lane's entry slot, the test `exit_connector_lane` makes. O(node degree) per head at its
+// end, O(1) otherwise.
 pub(super) fn waited_for(
     agents: &AgentVec,
     lane: usize,
     network: &TransitNetwork,
     graph: &RegionGraph,
+    tails: TailRule<'_>,
     buckets: &[Vec<LaneEntry>],
 ) -> u32 {
-    let Some(&(d, i, half)) = buckets[lane].last() else {
+    let Some(head) = buckets[lane].last() else {
         return NONE;
     };
+    let (d, i) = (entry_lane_d(head), head.1);
     // The lane's own fields first: most heads are not at their lane's end, and the agent columns
     // are random reads.
     let lanes = &network.lane_system.lanes;
-    if lanes[lane].lane_type != LaneType::Vehicle || d + AT_END_M < lanes[lane].length {
+    let short_of_end = d + AT_END_M < lanes[lane].length;
+    if lanes[lane].lane_type != LaneType::Vehicle || (short_of_end && !tails.is_on()) {
         return NONE;
     }
     let transit = agents.transit[i];
@@ -715,21 +730,61 @@ pub(super) fn waited_for(
     {
         return NONE;
     }
-    let blocker = if lanes[lane].edge_id == usize::MAX {
+    let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
+    let blocker = if short_of_end {
+        standing_behind_tail(agents, i, lane, body, network, graph, tails, buckets)
+    } else if lanes[lane].edge_id == usize::MAX {
         lanes[lane]
             .next_lanes
             .first()
             .copied()
-            .filter(|&exit| !lane_entry_slot_clear(exit, half, buckets))
+            .filter(|&exit| !lane_entry_slot_clear(exit, body, tails, buckets))
     } else {
         head_target(agents, i, lane, network, graph).and_then(|target| {
-            match entry_state(lane, target, half, network, buckets) {
+            match entry_state(lane, target, body, network, tails, buckets) {
                 Entry::Blocked(by) => Some(by),
                 Entry::Free | Entry::Missing => None,
             }
         })
     };
     blocker.map_or(NONE, |by| by as u32)
+}
+
+// The lane that holds the combination whose tail head `i` of `lane` stands behind, short of its
+// lane end: the stop point the speed pass holds it to (`speed_behind_tail`), within the slack a
+// head at its lane end has. O(node degree).
+#[allow(clippy::too_many_arguments)]
+#[cold]
+#[inline(never)]
+fn standing_behind_tail(
+    agents: &AgentVec,
+    i: usize,
+    lane: usize,
+    body: LaneBody,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    tails: TailRule<'_>,
+    buckets: &[Vec<LaneEntry>],
+) -> Option<usize> {
+    let this = &network.lane_system.lanes[lane];
+    let next = if this.edge_id == usize::MAX {
+        this.next_lanes.first().copied()
+    } else {
+        planned_next_connector(
+            lane,
+            agents.current_node[i],
+            &agents.current_path[i],
+            agents.current_path_index[i],
+            agents.access_flags[i],
+            agents.planned_detach_node[i],
+            agents.planned_detach_lane_id[i] as usize,
+            network,
+            graph,
+        )
+    };
+    let tail = tails.ahead(lane, next, body, buckets)?;
+    let stop_m = this.length - agents.lane_distance[i] + tail.room;
+    (tail.room < 0.0 && stop_m <= AT_END_M).then_some(tail.lane)
 }
 
 // Where road-lane head `i` goes after `lane`'s end under its route.
@@ -753,7 +808,7 @@ fn head_target(
     )
 }
 
-// Whether a car of half length `half` at the end of `from` can enter toward `target` now, with
+// Whether `body` at the end of `from` can enter toward `target` now, with
 // the tests the movement step makes: a direct pass-through lane's entry slot; else, among the
 // connectors that lead
 // there (only the shortest ones toward an edge), one whose entry slot is clear and which owes no
@@ -763,8 +818,9 @@ fn head_target(
 fn entry_state(
     from: usize,
     target: NextTarget,
-    half: f32,
+    body: LaneBody,
     network: &TransitNetwork,
+    tails: TailRule<'_>,
     buckets: &[Vec<LaneEntry>],
 ) -> Entry {
     let lanes = &network.lane_system.lanes;
@@ -773,7 +829,7 @@ fn entry_state(
         NextTarget::Lane(lane) => direct_vehicle_lane_to_lane(from, lane, network).then_some(lane),
     };
     if let Some(next) = direct {
-        return if lane_entry_slot_clear(next, half, buckets) {
+        return if lane_entry_slot_clear(next, body, tails, buckets) {
             Entry::Free
         } else {
             Entry::Blocked(next)
@@ -802,10 +858,11 @@ fn entry_state(
         {
             continue;
         }
-        let in_the_way = if lane_entry_slot_clear(connector, half, buckets) {
-            ring_entry_blocker(connector, half, &network.lane_system, buckets)
+        let in_the_way = if lane_entry_slot_clear(connector, body, tails, buckets) {
+            ring_entry_blocker(connector, body, &network.lane_system, buckets)
         } else {
-            Some(connector)
+            // The connector itself, or the exit lane whose combination still covers it.
+            Some(tails.on_way(connector, body, buckets).map_or(connector, |tail| tail.lane))
         };
         match in_the_way {
             None => return Entry::Free,
@@ -817,7 +874,7 @@ fn entry_state(
     blocker.map_or(Entry::Missing, Entry::Blocked)
 }
 
-/// Whether a car of half length `half` at the end of `from` may roll onto ring entry `connector`,
+/// Whether `body` at the end of `from` may roll onto ring entry `connector`,
 /// or a sibling the claim
 /// would take in its place: a one-lane arm fans onto both lanes of a two-lane ring, so the lane-end
 /// hold reads the same candidates as the claim. O(successors of `from`), no allocation. Out of line
@@ -826,8 +883,9 @@ fn entry_state(
 pub(super) fn ring_approach_clear(
     from: usize,
     connector: usize,
-    half: f32,
+    body: LaneBody,
     network: &TransitNetwork,
+    tails: TailRule<'_>,
     buckets: &[Vec<LaneEntry>],
 ) -> bool {
     let lanes = &network.lane_system.lanes;
@@ -837,7 +895,7 @@ pub(super) fn ring_approach_clear(
         .is_some_and(|&ring_out| {
             let target = NextTarget::Edge(lanes[ring_out].edge_id);
             matches!(
-                entry_state(from, target, half, network, buckets),
+                entry_state(from, target, body, network, tails, buckets),
                 Entry::Free
             )
         })

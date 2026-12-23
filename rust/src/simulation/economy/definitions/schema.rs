@@ -61,9 +61,21 @@ pub(super) struct EconomyResource {
     /// Minimum ordinary freight batch in kg, independent of vehicle payload; zero for services.
     #[serde(default)]
     pub(super) shipment_batch_kg: f32,
+    /// The vehicle every load of this resource goes by, whatever its amount; absent, the amount
+    /// chooses a van or a truck.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) carrier: Option<ResourceCarrier>,
     /// Reference price for import-only goods that have no producing profile yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) import_unit_price_currency: Option<f32>,
+}
+
+/// A vehicle a resource may name as its only carrier; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ResourceCarrier {
+    /// The truck and trailer (`CarrierClass::Combination`, `TRAFFIC-50`).
+    Combination,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

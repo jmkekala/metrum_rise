@@ -23,9 +23,9 @@ use std::sync::atomic::{AtomicU32, AtomicUsize};
 /// Stable reference to one agent (`docs/simulation.md#entity-handles`).
 pub(crate) type AgentHandle = Handle<Agent>;
 
-/// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): the agent's lane distance (its
-/// body's centre), its index, and half the length its body takes in the lane (`TRAFFIC-38`,
-/// `lane_half_length`). The half length fills the tuple's padding: an entry stays 16 bytes, and
+/// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): its body's centre (its lane
+/// distance, but for a combination, `TRAFFIC-50`), its index, and half the length its body takes
+/// in the lane (`TRAFFIC-38`, `lane_body`). The half length fills the tuple's padding: an entry stays 16 bytes, and
 /// a gap test reads its neighbour's length from the entry it already loads.
 pub type LaneEntry = (f32, usize, f32);
 const _: () = assert!(std::mem::size_of::<LaneEntry>() == 16);
@@ -225,7 +225,7 @@ pub struct AgentSystem {
     /// Running count of pathfinding calls this session, used for benchmark logging.
     pub pathfind_count: AtomicU32,
     /// Retained per-lane traffic occupancy snapshot for IDM gap lookup and lane entry checks.
-    /// Indexed by lane ID; each entry is `(lane_distance, agent_idx, half_length)`
+    /// Indexed by lane ID; each entry is `(body centre, agent_idx, half_length)`
     /// ([`LaneEntry`]) sorted ascending by dist.
     ///
     /// Contains physical current-lane occupancy plus source-lane ghost occupancy for active
@@ -254,6 +254,10 @@ pub struct AgentSystem {
     /// with a rebuild.
     #[cfg(test)]
     pub(crate) lane_bucket_patched: bool,
+    /// Combinations in the city (`TRAFFIC-50`): the gate of the tail rule (`TailRule`), kept by the
+    /// one insert and the one removal of an agent. Derived: counted again on load and after a
+    /// demolition undo.
+    pub(crate) combinations: usize,
     /// Per-tick reservation owner by lane ID; `usize::MAX` means unclaimed.
     /// Fixed lateral moves choose the lowest agent index in parallel before dynamic handoffs.
     pub lane_claim_owner: Vec<AtomicUsize>,
@@ -371,6 +375,7 @@ impl AgentSystem {
             lane_bucket_scratch: LaneBucketScratch::default(),
             #[cfg(test)]
             lane_bucket_patched: false,
+            combinations: 0,
             lane_claim_owner: Vec::new(),
             movement_claim_modes: Vec::new(),
             movement_deferred: Vec::new(),
@@ -421,6 +426,16 @@ impl AgentSystem {
         let render_id = self.next_render_id;
         self.next_render_id = self.next_render_id.saturating_add(1);
         render_id
+    }
+
+    /// Counts the combinations again after agents were placed in the store directly. O(agents).
+    pub(crate) fn recount_combinations(&mut self) {
+        self.combinations = self
+            .agents
+            .vehicle_type
+            .iter()
+            .filter(|&&vehicle_type| vehicle_type == super::VEHICLE_FREIGHT_COMBINATION)
+            .count();
     }
 
     /// Invalidates the retained lane occupancy snapshot after external lane-state mutation.

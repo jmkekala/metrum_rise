@@ -12,8 +12,8 @@ use super::lane_nav::{
     route_lane_group,
 };
 use super::traffic::{
-    LaneChangeParams, choose_lane_change, connector_turn_speed, junction_car_speed,
-    lane_attach_slot_clear, lane_change_finished, lane_entry_slot_clear, lane_half_length,
+    LaneChangeParams, TailRule, choose_lane_change, connector_turn_speed, junction_car_speed,
+    lane_attach_slot_clear, lane_body, lane_change_finished, lane_entry_slot_clear,
     planned_lane_change_target,
 };
 use crate::config::CAR_JUNCTION_SPEED_MS;
@@ -36,6 +36,8 @@ pub(in crate::simulation::economy::agents::tick) struct LaneClaimContext<'a> {
     modes: &'a [MovementClaimMode],
     // The serial part: an `Egress` step left to it may claim (`PERF-33`).
     serial_pass: bool,
+    // The tail rule of the tick, for the entry tests that lead to a claim (`TRAFFIC-50`).
+    tails: TailRule<'a>,
 }
 
 impl<'a> LaneClaimContext<'a> {
@@ -48,7 +50,22 @@ impl<'a> LaneClaimContext<'a> {
             owners,
             modes,
             serial_pass: false,
+            tails: TailRule::OFF,
         }
+    }
+
+    /// The same context with the tick's tail rule.
+    pub(in crate::simulation::economy::agents::tick) fn with_tails(
+        self,
+        tails: TailRule<'a>,
+    ) -> Self {
+        Self { tails, ..self }
+    }
+
+    /// The tick's tail rule.
+    #[inline(always)]
+    pub(in crate::simulation::economy::agents::tick) fn tails(&self) -> TailRule<'a> {
+        self.tails
     }
 
     /// The same reservations for the serial part, where an `Egress` step runs whole.
@@ -57,6 +74,7 @@ impl<'a> LaneClaimContext<'a> {
             owners: self.owners,
             modes: self.modes,
             serial_pass: true,
+            tails: self.tails,
         }
     }
 
@@ -125,6 +143,7 @@ struct ClaimPreparation<'a> {
     graph: &'a RegionGraph,
     lane_buckets: &'a [Vec<LaneEntry>],
     owners: &'a [AtomicUsize],
+    tails: TailRule<'a>,
     delta: f32,
 }
 
@@ -149,6 +168,7 @@ impl AgentSystem {
             delta,
             lane_buckets: &self.lane_buckets,
             owners: &self.lane_claim_owner,
+            tails: TailRule::new(self.combinations, &transit_network.lane_system),
         };
         let classify = |(chunk_idx, modes): (usize, &mut [MovementClaimMode])| {
             let start = chunk_idx * CLAIM_CLASSIFICATION_CHUNK;
@@ -217,7 +237,7 @@ fn first_entry_is_held(agents: &AgentVec, i: usize, p: &ClaimPreparation<'_>) ->
     }
     let node = agents.current_node[i];
     let path = &agents.current_path[i];
-    let half = lane_half_length(agents.transit_mode[i], agents.vehicle_type[i]);
+    let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
     let Some(&next) = path.get(agents.current_path_index[i]) else {
         // Zero-hop: the planned detach lane starts at this node.
         let detach_lane = agents.planned_detach_lane_id[i] as usize;
@@ -226,7 +246,7 @@ fn first_entry_is_held(agents: &AgentVec, i: usize, p: &ClaimPreparation<'_>) ->
             && detach_lane != usize::MAX
             && node == agents.planned_detach_node[i]
             && lane_origin_node(detach_lane, p.network, p.graph) == Some(node)
-            && !lane_entry_slot_clear(detach_lane, half, p.lane_buckets);
+            && !lane_entry_slot_clear(detach_lane, body, p.tails, p.lane_buckets);
     };
     let Some(edge_id) = p.graph.get_edge_between_nodes(node, next) else {
         return false;
@@ -240,7 +260,7 @@ fn first_entry_is_held(agents: &AgentVec, i: usize, p: &ClaimPreparation<'_>) ->
         let lane = &p.network.lane_system.lanes[id];
         if lane.is_fwd == forward && lane.lane_type == LaneType::Vehicle {
             any = true;
-            if lane_entry_slot_clear(id, half, p.lane_buckets) {
+            if lane_entry_slot_clear(id, body, p.tails, p.lane_buckets) {
                 return false;
             }
         }
@@ -278,8 +298,8 @@ fn classify_network_claims(
                     .lane_buckets
                     .get(attach_lane)
                     .is_some_and(|bucket| {
-                        let half = lane_half_length(agents.transit_mode[i], agents.vehicle_type[i]);
-                        !lane_attach_slot_clear(bucket, attach_d, half)
+                        let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
+                        !lane_attach_slot_clear(bucket, body.centre(attach_d), body.half)
                     });
             return if held {
                 MovementClaimMode::HeldEntry
@@ -383,7 +403,7 @@ fn agent_lane_change_target(
             has_access_plan: (agents.access_flags[i] & ACCESS_PLAN_VALID) != 0,
             blocked_time: agents.overtake_blocked_time_s[i],
             cooldown: agents.overtake_cooldown_s[i],
-            half: lane_half_length(agents.transit_mode[i], agents.vehicle_type[i]),
+            body: lane_body(agents.transit_mode[i], agents.vehicle_type[i]),
         },
         preparation.network,
         preparation.lane_buckets,

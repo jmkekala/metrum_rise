@@ -13,8 +13,8 @@ use crate::simulation::economy::logistics::{
     CarrierClass, Shipment, ShipmentEndpoint, ShipmentStatus,
 };
 
-/// A truck carrying a loaded shipment of packaged food from building `source` to building
-/// `destination`, dispatched now through [`dispatch_shipment`]: the game's carrier spawn and
+/// A carrier of class `class` with a loaded shipment of packaged food from building `source` to
+/// building `destination`, dispatched now through [`dispatch_shipment`]: the game's carrier spawn and
 /// plan. Returns the carrier agent; `None` when the logistics system refuses it (no route).
 ///
 /// [`dispatch_shipment`]: crate::simulation::economy::logistics::ShipmentSystem::dispatch_shipment
@@ -22,6 +22,7 @@ pub(crate) fn dispatch_truck(
     core: &mut SimCore,
     source: usize,
     destination: usize,
+    class: CarrierClass,
 ) -> Option<usize> {
     let catalog = load_runtime_economy_catalog().ok()?;
     let id = core.logistics.next_shipment_id;
@@ -31,7 +32,7 @@ pub(crate) fn dispatch_truck(
         amount: 40.0,
         source: ShipmentEndpoint::Building(source),
         destination: ShipmentEndpoint::Building(destination),
-        carrier_class: CarrierClass::Truck,
+        carrier_class: class,
         status: ShipmentStatus::InTransit,
         carrier: AgentHandle::NONE,
         total_cost: 600.0,

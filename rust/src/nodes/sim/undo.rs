@@ -1509,6 +1509,7 @@ impl SimCore {
         }
         // Restored records and the agents they displaced changed slots directly.
         self.agents.rebuild_household_members();
+        self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
 

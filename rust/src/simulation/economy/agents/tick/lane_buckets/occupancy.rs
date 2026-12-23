@@ -3,7 +3,8 @@
 //! Retained per-lane occupancy snapshot maintenance.
 //!
 //! The snapshot is a function of the agents' lane state: each live lane agent's
-//! `(lane_distance, index, half_length)` in its current lane's bucket (`LaneEntry`), except a walker standing with no route
+//! `(body centre, index, half_length)` in its current lane's bucket (`LaneEntry`; the centre is its
+//! `lane_distance` for every class but a combination, `lane_body`), except a walker standing with no route
 //! (`lane_bucket_member`, `TRAFFIC-37`), plus a source-lane ghost while a lane
 //! change is under way, plus the entries of an agent off every lane (`off_lane_bucket_entries`):
 //! an access agent crossing a lane in that lane's bucket at its `lane_distance` (`PARK-32`), and
@@ -15,7 +16,7 @@
 use super::super::runtime::PAR_THRESHOLD;
 use super::super::access::CROSSING_GIVE_UP_S;
 use super::super::traffic::{
-    LANE_CHANGE_FINISH_EPS_M, OffLaneRow, lane_bucket_member, lane_half_length,
+    LANE_CHANGE_FINISH_EPS_M, OffLaneRow, LaneBody, lane_body, lane_bucket_member,
     live_lane_bucket_transit, off_lane_bucket_entries,
 };
 use crate::config::IDM_S_MIN;
@@ -200,7 +201,9 @@ impl AgentSystem {
         let columns = self.entry_columns();
         if columns.on_lane(agent_idx, lane_count) {
             let lid = self.agents.current_lane_id[agent_idx];
-            let entry = |lane| (lane, self.agents.lane_distance[agent_idx], self.lane_half_length_of(agent_idx));
+            let body = self.lane_body_of(agent_idx);
+            let centre = body.centre(self.agents.lane_distance[agent_idx]);
+            let entry = |lane| (lane, centre, body.half);
             return [
                 Some(entry(lid)),
                 self.agent_source_lane_ghost_lid(agent_idx, lane_count, lid).map(entry),
@@ -216,17 +219,22 @@ impl AgentSystem {
             .map(|entry| entry.filter(|&(lane, _, _)| lane < lane_count))
     }
 
-    /// Half the length agent `agent_idx`'s body takes in a lane bucket ([`lane_half_length`]).
-    /// O(1), two column reads.
+    /// The body agent `agent_idx` takes in a lane ([`lane_body`]). O(1), two column reads.
     #[inline(always)]
+    pub(in crate::simulation::economy::agents) fn lane_body_of(&self, agent_idx: usize) -> LaneBody {
+        lane_body(
+            self.agents.transit_mode[agent_idx],
+            self.agents.vehicle_type[agent_idx],
+        )
+    }
+
+    /// Half the length of [`Self::lane_body_of`]; tests read it.
+    #[cfg(test)]
     pub(in crate::simulation::economy::agents) fn lane_half_length_of(
         &self,
         agent_idx: usize,
     ) -> f32 {
-        lane_half_length(
-            self.agents.transit_mode[agent_idx],
-            self.agents.vehicle_type[agent_idx],
-        )
+        self.lane_body_of(agent_idx).half
     }
 
     /// Inserts one entry at its sorted place, marking the lane dirty. O(bucket).
@@ -374,10 +382,11 @@ impl AgentSystem {
             if let Some(source_lid) =
                 self.agent_source_lane_ghost_lid(agent_idx, lane_count, current_lid)
             {
+                let body = self.lane_body_of(agent_idx);
                 let entry = (
-                    self.agents.lane_distance[agent_idx],
+                    body.centre(self.agents.lane_distance[agent_idx]),
                     agent_idx,
-                    self.lane_half_length_of(agent_idx),
+                    body.half,
                 );
                 self.insert_lane_entry(source_lid, entry);
             }
@@ -469,10 +478,10 @@ fn fill_lane_range(
             let agent = agent as usize;
             let lid = columns.lanes[agent];
             if live_lane_bucket_transit(columns.transit[agent]) && lid != usize::MAX {
-                // The body's half length, read at the index whose distance the fill already
-                // reads.
-                let half = lane_half_length(columns.modes[agent], columns.vehicle_types[agent]);
-                push(lid, (columns.distances[agent], agent, half), buckets, flags, &mut range.dirty);
+                // The body, read at the index whose distance the fill already reads.
+                let body = lane_body(columns.modes[agent], columns.vehicle_types[agent]);
+                let centre = body.centre(columns.distances[agent]);
+                push(lid, (centre, agent, body.half), buckets, flags, &mut range.dirty);
                 if input.change_from[agent] != u32::MAX
                     && columns.transit[agent] == TRANSIT_NETWORK
                 {
@@ -518,11 +527,18 @@ fn fill_lane_range(
                 continue;
             }
             let min_sep = bucket[j + 1].2 + bucket[j].2 + IDM_S_MIN;
-            let max_rear = (bucket[j + 1].0 - min_sep).max(0.0);
+            let max_rear = bucket[j + 1].0 - min_sep;
             lead_held = bucket[j].0 > max_rear;
             if lead_held {
-                bucket[j].0 = max_rear;
-                range.corrections.push((bucket[j].1, max_rear));
+                // Never back past its own lane distance 0, where the centre is `0.0` for every
+                // class but a combination. Only a body found too far on reads its class here.
+                let body = lane_body(columns.modes[rear], columns.vehicle_types[rear]);
+                let max_rear = max_rear.max(0.0 - body.back);
+                lead_held = bucket[j].0 > max_rear;
+                if lead_held {
+                    bucket[j].0 = max_rear;
+                    range.corrections.push((rear, max_rear + body.back));
+                }
             }
         }
         // Clamping at the lane start can tie a rear car with a leader of lower index; sorting
