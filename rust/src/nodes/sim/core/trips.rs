@@ -547,7 +547,15 @@ impl SimCore {
                 if let Some(hid) = self.households.handles.resolve(household)
                     && self
                         .households
-                        .release_shopper(hid, &mut self.agents, &mut self.allocator)
+                        .release_shopper(
+                            slot,
+                            hid,
+                            &mut self.agents,
+                            &mut self.allocator,
+                            &self.transit_network,
+                            &self.region_graph,
+                            Some(&self.parking),
+                        )
                 {
                     // Its arrival is noted, and the household's hourly phase times its leg out.
                 }

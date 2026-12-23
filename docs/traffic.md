@@ -2989,6 +2989,17 @@ the driveway, which debug builds stop on ("resident/move-in car leg must end at 
 door") and release builds skip, seating the driver at the door with its leg still a pull-in.
 Latent on `dev` too: `a_road_edit_under_a_pull_in_ends_it_in_its_bay` fails on `6d09be0c`.
 
+A level change of a building tows no car of its lot (`BUILD-09`): it waits while a car stands in,
+is booked into or leaves one of its places, or a truck holds a dock
+([level changes](demand.md#level-changes)). A drop-off car holds no place, so it does not make the
+change wait and may be moved with its stop; a car at the kerb where the new layout opens its drive
+is towed as at a road edit. A walker does not make it wait: its door, walk way and kerb point move
+under it, and it walks on without a jump. Off its access path it heads for the path's nearest point
+at its own speed (`advance_along_local_access_path`, O(points)); leaving, it joins the sidewalk beside
+the new kerb point; arriving, it leaves the sidewalk where it stands at the planned point and crosses from there
+(`entrance_moved_along`). A door that has not moved gives the same steps to the bit. Only a change
+that moves the building to another road edge drops the walk's plan, as a road edit does.
+
 ### Construction sites (`PERF-25`)
 
 A building under construction has no parking (the user's decision of 2026-11-16): its lot is not

@@ -11,11 +11,11 @@ use super::credits::advance_building_action_credit;
 use super::diagnostics::BuildingActionDiagnostics;
 use super::snapshot::{DailyDemandSnapshot, ResidentialOccupantSnapshot};
 use super::spawn_need::{
-    OutputAbsorptionContext, StoreSizes, candidate_economy_profile, incoming_household_need,
-    project_covers_operation, replacement_market_covers_operation,
+    OutputAbsorptionContext, STORE_FILL_SHARE, StoreSizes, candidate_economy_profile,
+    incoming_household_need, project_covers_operation, replacement_market_covers_operation,
     residential_missing_household_slots, residential_vacancy_reserve, select_residential_spawns,
 };
-use super::supply::ProjectSupply;
+use super::supply::{ContestRound, ProjectSupply};
 use super::system::DemandSystem;
 use super::types::{DemandUse, EPSILON};
 use super::viability::{
@@ -1550,15 +1550,15 @@ struct ContestProof<'a> {
 }
 
 impl ContestProof<'_> {
-    // One store asset's contest proof on `parcel` in `round`: the largest size of its good
-    // only, the class masks at its door, then today's proof with its quote in the round. A
+    // One store asset's contest proof on `parcel` in `contest`'s round: the largest size of its
+    // good only, the class masks at its door, then today's proof with its quote in the round. A
     // passing proof leaves its claims staged.
     #[allow(clippy::too_many_arguments)]
     fn prove(
         self,
         parcel: LandId,
         asset: &str,
-        round: u8,
+        contest: ContestRound,
         supply: &mut impl ProjectSupply,
         absorption: &OutputAbsorptionContext,
         workforce: &WorkforceReservations,
@@ -1567,14 +1567,11 @@ impl ContestProof<'_> {
         let profile = candidate_economy_profile(self.allocator, self.catalog, asset)?;
         if !super::supply::is_contest_store(ZoneType::Commercial, profile, self.catalog)
             || store_sizes.rank(profile.runtime_id) > 0
-            || !supply.contest_open(parcel, asset, round)
+            || !supply.contest_open(parcel, asset, contest.round)
         {
             return Some(SpawnRejection::Customers);
         }
-        supply.set_contest(Some(super::supply::ContestRound {
-            round,
-            fill_units: store_sizes.contest_fill_units(profile.runtime_id),
-        }));
+        supply.set_contest(Some(contest));
         let rejection = business_spawn_rejection(
             self.allocator,
             self.catalog,
@@ -1595,8 +1592,9 @@ impl ContestProof<'_> {
 }
 
 // A planned store spawn today's proof refuses, proven again in the contest rounds (`ECON-36`):
-// rounds 0, 1, ... until one funds it, or none once its workers are short. A passing proof
-// leaves its claims staged. O(passes) proofs at most.
+// rounds 0, 1, ... until one funds it, or none once its workers are short; no fill share, as it
+// was judged when the store was selected. A passing proof leaves its claims staged. O(passes)
+// proofs at most.
 fn contest_reproof(
     proof: ContestProof<'_>,
     action: &DemandSpawnAction,
@@ -1609,7 +1607,10 @@ fn contest_reproof(
         let rejection = proof.prove(
             action.parcel_id,
             &action.asset_id,
-            round,
+            ContestRound {
+                round,
+                fill_share: 0.0,
+            },
             supply,
             absorption,
             workforce,
@@ -1641,8 +1642,9 @@ impl ContestSlot<'_> {
     // from the smallest ring opens. A lot is skipped in a round when no door of its store
     // assets reaches a household claimed later than the round (the class masks); else its
     // store assets, the largest size of each good only, in the selection order of the goods'
-    // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`)
-    // and today's proof, the crew retry included. A lot that opens, or is refused for
+    // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`),
+    // which must fill `STORE_FILL_SHARE` of the store's daily volume (`ECON-49`), and today's
+    // proof, the crew retry included. A lot that opens, or is refused for
     // workforce, leaves the rounds. Returns the opened spawns with their rounds, by (round,
     // lot). O(passes × lots × store assets) mask checks plus the proofs of the lots that pass
     // them.
@@ -1662,9 +1664,13 @@ impl ContestSlot<'_> {
                     continue;
                 }
                 let mut short_of_workers = false;
+                let contest = ContestRound {
+                    round,
+                    fill_share: STORE_FILL_SHARE,
+                };
                 let prove = |asset: &str, supply: &mut _| {
                     self.proof
-                        .prove(parcel, asset, round, supply, absorption, workforce, store_sizes)
+                        .prove(parcel, asset, contest, supply, absorption, workforce, store_sizes)
                 };
                 let alternative = self.proof.allocator.select_demand_spawn_alternative(
                     // No asset is excluded: every store asset of the lot may open.

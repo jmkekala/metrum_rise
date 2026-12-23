@@ -100,6 +100,27 @@ def copy_pack(mods, pack_id, destination):
                         ignore=godot_isolated.without_git(source, 0))
 
 
+def ensure_extension_list(project):
+    """Writes `project`'s `.godot/extension_list.cfg` when there is none, as in a fresh worktree
+    whose `godot/.godot` no editor or import has made: without it Godot loads no extension and
+    the draft's script does not parse. With no `.godot` it is made in the project copy, so the
+    checkout stays as it was."""
+    target = project / ".godot" / "extension_list.cfg"
+    extensions = sorted(path.name for path in (project / "bin").glob("*.gdextension"))
+    if target.exists() or not extensions:
+        return
+    target.parent.mkdir(exist_ok=True)
+    target.write_text("".join(f"res://bin/{name}\n" for name in extensions), encoding="utf-8")
+
+
+def missing_library(project):
+    """What a run without a report should say when the game library is not in `bin/`."""
+    if any(path.suffix in (".so", ".dll", ".dylib") for path in (project / "bin").glob("*metrum_rise.*")):
+        return ""
+    return ("model_draft: godot/bin holds no game library: build it (cd rust && cargo build) and copy "
+            "it there, as run.sh does")
+
+
 def request(args, role, profile):
     """The draft request: native absolute paths, the role inline, the real packs folder only
     with `--write`."""
@@ -154,6 +175,7 @@ def main(argv=None):
         return 1
     keep = args.keep_profile
     try:
+        ensure_extension_list(project)
         copy_pack(args.mods, role["pack_id"], profile / "draft-mods")
         request_path = profile / "draft-request.json"
         report_path = profile / "draft-report.json"
@@ -165,6 +187,8 @@ def main(argv=None):
         if not report_path.is_file():
             print(run.stdout + run.stderr, file=sys.stderr)
             print(f"model_draft: {label(role)}: Godot exited {run.returncode} without a report", file=sys.stderr)
+            if missing_library(project):
+                print(missing_library(project), file=sys.stderr)
             keep = True
             return 1
         report = json.loads(report_path.read_text(encoding="utf-8"))

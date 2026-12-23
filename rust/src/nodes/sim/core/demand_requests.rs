@@ -272,8 +272,9 @@ impl SimCore {
 
     /// One slot of the `level changes` queue (`SIM-02-J`): up to `quota` proved level changes,
     /// oldest first. Each is applied only while its building has the door, profile, level and
-    /// asset its permit names and the target still fits; a stale permit is rejected and nothing
-    /// is proved again. The derived caches then equal a rebuild's (`PERF-38`): a clean entrance
+    /// asset its permit names, no vehicle uses its lot (`BUILD-09`) and the target still fits; a
+    /// stale permit is rejected, a lot in use drops the change until a later plan asks again,
+    /// and nothing is proved again. The derived caches then equal a rebuild's (`PERF-38`): a clean entrance
     /// cache re-derives each changed building's entrance and walk way as it is applied,
     /// O(changed), and the zone index kept across the changes returns its vacancy lists to
     /// building order and recomputes the admission order, O(V log V)
@@ -325,7 +326,31 @@ impl SimCore {
                     continue;
                 }
             };
-            let applied = self
+            // A vehicle in, booked into or holding a place or a dock of the lot (`BUILD-09`):
+            // the change is dropped, its pacing credit given back, and a later hour's plan
+            // asks again, so a new layout tows none of them. O(the building's places and docks).
+            let agents = &self.agents;
+            if self.parking.lot_in_use(request.building.to_bits(), |holder, dock| {
+                agents.holds_freight_dock(holder, dock)
+            }) {
+                self.demand.level_changes_lot_in_use += 1;
+                let target = self.allocator.registry.get(&request.target_asset_id);
+                if let Some(target) = target.and_then(|entry| entry.manifest.building.as_ref()) {
+                    self.demand.return_level_change_credit(
+                        &self.allocator.buildings[building_idx],
+                        target.level,
+                    );
+                }
+                debug_log!(
+                    "economy",
+                    "queued level change waits, lot in use: building={:#x} target={} slot={}",
+                    request.building.to_bits(),
+                    request.target_asset_id,
+                    request.slot
+                );
+                continue;
+            }
+            let change = self
                 .allocator
                 .apply_level_change_action(
                     building_idx,
@@ -339,8 +364,12 @@ impl SimCore {
                         // a house on a generated plot reads its saved rectangle (round P13c)
                         parcels: (!self.parcels.in_job()).then_some(&self.parcels),
                     },
-                )
-                .is_some();
+                );
+            let applied = change.is_some();
+            // the rectangle it stands on now, before anything is derived from it (`BUILD-09`)
+            if let Some((id, site)) = change.flatten() {
+                self.parcels.move_built_site(id, site);
+            }
             if applied && !self.parcels.in_job() {
                 // A building on a built parcel takes the attachment its new layout's rectangle
                 // projects onto, so it stands at its derivation for the next edit's repair on
@@ -359,12 +388,21 @@ impl SimCore {
                     building_idx,
                     request.target_asset_id
                 );
-            } else if entrances_clean {
-                self.allocator.rebuild_entrances_of(
-                    &[building_idx],
-                    &self.region_graph,
-                    &self.transit_network.lane_system,
+            } else {
+                debug_log!(
+                    "economy",
+                    "queued level change applied: building={:#x} target={} slot={}",
+                    request.building.to_bits(),
+                    request.target_asset_id,
+                    request.slot
                 );
+                if entrances_clean {
+                    self.allocator.rebuild_entrances_of(
+                        &[building_idx],
+                        &self.region_graph,
+                        &self.transit_network.lane_system,
+                    );
+                }
             }
             applied_any |= applied;
         }
@@ -402,6 +440,15 @@ impl SimCore {
             if stats.taken > 0 {
                 debug_log!(crate::debug::Channel::EconomyPhases, "{} {}", name, stats);
             }
+        }
+        // the changes above dropped because a vehicle used the lot
+        let lot_in_use = std::mem::take(&mut self.demand.level_changes_lot_in_use);
+        if lot_in_use > 0 {
+            debug_log!(
+                crate::debug::Channel::EconomyPhases,
+                "level_change_requests_hour lot_in_use={}",
+                lot_in_use
+            );
         }
     }
 }

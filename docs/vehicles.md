@@ -895,11 +895,18 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 
 | Asset | Model | Variants |
 | --- | --- | --- |
-| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5 | `plain` |
+| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_compact` | compact hatchback, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_small` | small hatchback, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.sedan_compact` | compact sedan, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_compact` | compact SUV, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
+| `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
 
-The van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
+The seven cars are of the `car` body class and fit its box; their arriving households use the class's
+door points (the estate's), whatever model is drawn. The panel van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
 ([which look a vehicle gets](#which-look-a-vehicle-gets)).
 
 The role files are `tools/vehicle_roles/<name>.json`. One command re-imports them from a commit
@@ -912,8 +919,8 @@ tools/vehicle_roles/import.sh <metrum_models checkout> <commit> --write
 
 A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/<asset_id>.json`
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
-with doors; the files are byte-identical to the earlier `428a413` import), the van from
-`5dd0f5f`;
+with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
+`5dd0f5f`, and the seven cars (the estate again, for its new maps) from `088e682`;
 without `--write` the command is a dry run.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
@@ -951,8 +958,8 @@ other vehicle from the car class; a splitmix64 hash of the identity picks the mo
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
-allocation. With the bundled pack every car is the estate in its own paint, every delivery van the
-panel van in its own paint, and every freight truck the truck, about half of them `haulier`.
+allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
+panel van, and every freight truck the truck, about half of them `haulier`.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 
@@ -1080,7 +1087,8 @@ buried, the lowest 0.3 mm under the 2 cm the solve lifts its support points (19.
   vertex.
 - Parked: four slots per chunk and look instead of one at first; since `RENDER-69` a far tier keeps
   one slot a chunk and look and a near tier one a 128 m cell with cars (1,758 slots on the 30k city
-  instead of 256), and each car draws at its own distance's tier.
+  instead of 256), and each car draws at its own distance's tier. Since `RENDER-99` a look with at
+  most 32 cars in a chunk is not split.
 - Not timed in this round (the owner batches timing); the prepared session is level F, see
   `TOOLS-41` in the roadmap's notes.
 
@@ -1508,6 +1516,37 @@ slots (72 % of the pool's 8,192 at 30k, so a larger city could fill it and have 
 more render CPU (Godot culls per instance: `RENDER-60`'s caster cells cost render CPU for the same
 reason) and twice the install time. 128 m cells are built. Installing one chunk again costs about
 22 µs on the Godot side with them (9 µs on `dev`).
+
+### A look with few cars is not split (`RENDER-99`)
+
+2026-12-23. With ten looks instead of three or four a chunk holds few cars of each, so 128 m cells gave
+almost every parked car a batch of its own in both near tiers: the 30k city (12,747 cars, 144 chunks)
+asked for 16,162 slots of the pool's 8,192. Chunks were refused, so their cars were not drawn, and each
+refused chunk was packed and sent again every frame (1.2 ms of the frame; `RENDER-100`). A look with at
+most `SPLIT_ABOVE_CARS` = 32 cars in a chunk now keeps one batch a near tier, and the pool's limit is
+16,384 slots. `parked_tier_batches_on_a_prepared_city`, ten looks:
+
+| Split only above | 30k slots | 30k shaded triangles a camera | Install all | 10k slots | 10k triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 (before) | 16,162 | 0.36 M | 18.5 ms | 5,504 | 0.24 M |
+| 8 cars | 14,386 | 0.39 M | 15.2 ms | 4,578 | 0.28 M |
+| 16 cars | 8,476 | 0.58 M | 10.1 ms | 2,644 | 0.46 M |
+| **32 cars** | 4,096 | 0.79 M | 6.3 ms | 1,752 | 0.59 M |
+| never | 4,020 | 0.79 M | 6.3 ms | 1,752 | 0.59 M |
+
+At 32 this city splits almost nothing; a car park or a city with more cars a look still does. Rendered, the
+same city running at 1x, unprofiled release builds in the order four looks, 16, 32, 32, 16, four looks
+(gamescope headless, builds held; medians of 180 frames of the still view and of the 1.5 s zoom in):
+
+| Cars | Still frame | Render CPU | GPU | Draw calls | Zoom in | Texture memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| four looks (the vehicle pack before) | 4.80, 4.80 ms | 2.46 ms | 3.31 ms | 4,305 | 5.84, 5.75 ms | 3,206 MiB |
+| ten looks, before the fix (earlier the same night) | 7.42, 7.08 ms | | 4.95 ms | 4,545 | 8.0 ms | 3,335 MiB |
+| ten looks, above 16 | 5.52, 5.49 ms | 2.86 ms | 3.54 ms | 4,721 | 6.56, 6.58 ms | 3,335 MiB |
+| **ten looks, above 32** | 5.40, 5.32 ms | 2.78 ms | 3.62 ms | 4,748 | 6.64, 6.31 ms | 3,335 MiB |
+
+16 and 32 read alike, so the one with half the slots is built. What is left of the new models' cost,
+0.6 ms a frame, comes with 440 more draw calls and 130 MiB more textures.
 
 ### Proof
 

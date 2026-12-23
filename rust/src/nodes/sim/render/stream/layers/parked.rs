@@ -25,9 +25,10 @@
 //! batches none of whose cars can be in the band: it is the band widened by the batch's reach, the
 //! farthest a car origin stands from the batch's centre, on both sides. The two near tiers split a
 //! chunk's cars by a fixed cell of the chunk ([`NEAR_CELLS`] a side), so their detailed meshes are
-//! shaded only for the cars of the few cells round the camera; the far tiers keep one batch a
-//! chunk. Nothing runs a frame for it; the cost is the rows uploaded four times when a chunk
-//! changes, the near tiers' through a counting sort by cell.
+//! shaded only for the cars of the few cells round the camera; the far tiers, and a look with at
+//! most [`SPLIT_ABOVE_CARS`] cars in the chunk (`RENDER-99`), keep one batch a chunk. Nothing runs
+//! a frame for it; the cost is the rows uploaded four times when a chunk changes, the near tiers'
+//! through a counting sort by cell.
 //!
 //! A chunk installs whole or not at all: its batches that left are hidden and its new ones drawn
 //! in the same call, and a chunk the pool cannot take (every slot of the limit live) sends
@@ -62,7 +63,7 @@ type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
 pub(crate) type ChunkKey = (i32, i32);
 
 /// Slots the layer may hold, live and spare (one instance each, no instance uniform).
-pub(crate) const SLOT_LIMIT: usize = 8_192;
+pub(crate) const SLOT_LIMIT: usize = 16_384;
 /// Spare slots kept for reuse.
 pub(crate) const SPARE_LIMIT: usize = 2_048;
 /// The paint layer's slots (one a parking chunk with paint) and spares.
@@ -81,8 +82,12 @@ pub(crate) const EDGE_BUCKET: u32 = 0;
 pub(crate) const EDGE_DRAW_DISTANCE_M: f32 = 300.0;
 /// Cells a side the near tiers split a parking chunk into (`RENDER-69`): 4, 128 m cells. Measured
 /// on the 30k city (`docs/vehicles.md`): 64 m cells shade 0.05 ms less on the GPU but take 3.3
-/// times the slots (5,860 of the pool's 8,192) and more render CPU.
+/// times the slots (5,860 for 1,758 with three looks) and more render CPU.
 pub(crate) const NEAR_CELLS: u16 = 4;
+/// The most cars of one look a chunk's near tier keeps in one batch (`RENDER-99`): more are split
+/// by [`NEAR_CELLS`]. Without it a chunk with a few cars of each of ten looks takes a batch a car.
+/// Measured on the 30k city (`docs/vehicles.md`).
+pub(crate) const SPLIT_ABOVE_CARS: u32 = 32;
 /// The tiers split by [`NEAR_CELLS`]: the two detailed ones.
 pub(crate) const NEAR_TIERS: u32 = 2;
 // `SceneLightingConfig.DYNAMIC_CASTER_EXTRA_CULL_MARGIN_M`, the cars' shadow policy.
@@ -140,6 +145,8 @@ pub(crate) struct ParkedLayer {
     cast_shadows: bool,
     // How far an instance draws: the cars' `CAR_DRAW_DISTANCE_M`, the paint's own.
     draw_distance: f32,
+    // The most rows a bucket with cells keeps in one batch a chunk; 0 splits every one.
+    split_above: u32,
     // Floats a row: a car's pose and custom data (`STRIDE`), a paint line's pose
     // (`PAINT_STRIDE`). The slots carry custom data when the rows do.
     stride: usize,
@@ -161,6 +168,7 @@ impl ParkedLayer {
             batches: Map::default(),
             cast_shadows: true,
             draw_distance,
+            split_above: 0,
             stride: STRIDE,
             parts: Vec::new(),
             split_rows: Vec::new(),
@@ -170,7 +178,14 @@ impl ParkedLayer {
 
     /// The parked cars' layer.
     pub(crate) fn cars() -> Self {
-        Self::new(SLOT_LIMIT, SPARE_LIMIT, CAR_DRAW_DISTANCE_M)
+        Self::new(SLOT_LIMIT, SPARE_LIMIT, CAR_DRAW_DISTANCE_M).splitting_above(SPLIT_ABOVE_CARS)
+    }
+
+    /// Splits a bucket with cells only in a chunk with more than `rows` of its rows; fewer stay
+    /// one batch.
+    pub(crate) fn splitting_above(mut self, rows: u32) -> Self {
+        self.split_above = rows;
+        self
     }
 
     /// The bay paint's layer: rows of the pose alone, no shadow casting.
@@ -295,8 +310,8 @@ impl ParkedLayer {
         true
     }
 
-    // Lists the install's batches in `parts`, sorted by key: a bucket drawn whole as itself, a
-    // split one as its cells with cars, their rows copied to `split_rows` by cell.
+    // Lists the install's batches in `parts`, sorted by key: a bucket drawn whole (one cell, or at
+    // most `split_above` rows) as itself, a split one as its cells with cars, their rows copied to `split_rows` by cell.
     // `O(poses + cells + B log B)`.
     fn split<'a>(&mut self, buckets: impl Iterator<Item = (u32, &'a [f32])>) {
         self.parts.clear();
@@ -306,8 +321,8 @@ impl ParkedLayer {
                 continue;
             }
             let cells = self.buckets[&bucket].cells;
-            if cells == 1 {
-                let count = (rows.len() / self.stride) as u32;
+            let count = (rows.len() / self.stride) as u32;
+            if cells == 1 || count <= self.split_above {
                 self.parts.push(Part { batch: (bucket, WHOLE), count, split: None });
             } else {
                 self.split_bucket(bucket, rows, cells);

@@ -130,13 +130,13 @@ fn town(build: bool) -> (SimCore, Option<u64>) {
     (core, handles)
 }
 
-fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
+pub(super) fn index_of(core: &SimCore, bits: u64) -> Option<usize> {
     (core.allocator.building_handles)
         .resolve(crate::simulation::core::handles::Handle::from_bits(bits))
 }
 
 // The registry of `core` less the asset `left_out`, or with its lot one cell deeper.
-fn changed_pack(
+pub(super) fn changed_pack(
     core: &SimCore,
     asset: &str,
     deeper: bool,
@@ -304,6 +304,111 @@ fn every_removal_leaves_nothing_behind_on_a_parcel() {
             &format!("{cause:?}: nothing left behind"),
         );
         eprintln!("PARCEL_LIFE removal {cause:?}: nothing left behind");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A level change (rebuild path 4 of `docs/parcels.md` 21.2, `BUILD-09`).
+
+// A house landed by growth's spawn on every free parcel of the house block that takes one, whole
+// or on a lot cut of it. Their handle bits, and whether each stands on a lot.
+pub(super) fn landed(core: &mut SimCore) -> Vec<(u64, bool)> {
+    use crate::simulation::economy::demand::DemandSpawnAction;
+    use crate::simulation::parcels::geom::twice_area;
+    core.adopt_book_and_seal_take();
+    let block = crate::simulation::parcels::book::tests::block_at(core, -100.0, -100.0);
+    let entry = core.parcels.free_block(block).unwrap();
+    let parcels: Vec<_> = (entry.keys.iter().zip(entry.free_parcels()))
+        .map(|(&key, parcel)| (key, twice_area(&parcel.polygon)))
+        .collect();
+    let mut houses = Vec::new();
+    for (key, area) in parcels {
+        let action = DemandSpawnAction {
+            parcel_id: crate::simulation::buildings::allocator::LandId::free(key),
+            asset_id: HOUSE.to_owned(),
+        };
+        let placed = core.allocator.execute_parcel_spawn(
+            &mut core.parcels,
+            &action,
+            Some(action.parcel_id.raw()),
+            core.config.zone_cell_m,
+            &core.zone_profiles,
+            &core.region_graph,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        );
+        if let Ok(index) = placed {
+            let built = &core.parcels.built().get(built_id(core, index)).unwrap().polygon;
+            houses.push((bits(core, index), twice_area(built) < area));
+        }
+    }
+    core.publish_pending_building_site_changes();
+    core.rebuild_building_entrances_internal();
+    core.adopt_book_and_seal_take();
+    houses
+}
+
+/// A level change through the hour's queue at its slots keeps the parcel: houses on whole
+/// parcels and on a lot cut of a wider parcel, `house_1` to a level 2 with its model. The land
+/// id, generation and applicant seed, the pose's bits, the built parcel's record and rectangle
+/// and the handle are as before, the generated plot passes its checks, and a day later no rezone
+/// grace runs.
+#[test]
+fn a_level_change_keeps_the_parcel_as_a_lot() {
+    use super::balance_cases::queue_fitting_level_change_skipping;
+    use crate::simulation::buildings::allocator::check_generated_plot;
+    use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+    let mut core = grid_town();
+    // `house_1` alone with a twin one level up: the pack's own level 2 has another model, whose
+    // pose differs by its origin
+    let (pack, manifest, dir) = (changed_pack(&core, "", false).into_iter())
+        .find(|(pack, manifest, _)| format!("{pack}:{}", manifest.asset_id) == HOUSE)
+        .unwrap();
+    let mut twin = manifest.clone();
+    twin.asset_id += "_level_2";
+    twin.building.as_mut().unwrap().level = 2;
+    core.replace_asset_registry(vec![(pack.clone(), manifest, dir.clone()), (pack, twin, dir)]);
+    let landed = landed(&mut core);
+    assert!([false, true].iter().all(|&lot| landed.iter().any(|h| h.1 == lot)), "{landed:?}");
+    let houses: Vec<u64> = landed.into_iter().map(|(house, _)| house).collect();
+    run_days(&mut core, SETTLE_DAYS);
+    let state = |core: &SimCore, bits: u64| {
+        let index = index_of(core, bits).expect("standing");
+        let b = &core.allocator.buildings[index];
+        let id = built_id(core, index);
+        let pose = [b.center_x, b.center_y, b.facing_dir.x, b.facing_dir.y].map(f32::to_bits);
+        let land = (b.parcel_id.raw(), b.build_generation, b.applicant_seed, b.plot_choice);
+        let built = core.parcels.built();
+        (land, pose, built.get(id).cloned(), built.site(id).copied())
+    };
+    let level = |core: &SimCore, bits| core.allocator.buildings[index_of(core, bits).unwrap()].level;
+    let before: Vec<_> = houses.iter().map(|&h| (state(&core, h), level(&core, h))).collect();
+    let mut queued = Vec::new();
+    for _ in &houses {
+        queued.push(
+            queue_fitting_level_change_skipping(&mut core, None, &queued).expect("one that fits"),
+        );
+    }
+    let mut changed: Vec<u64> = queued.iter().map(|&i| bits(&core, i)).collect();
+    changed.sort_unstable();
+    let mut all = houses.clone();
+    all.sort_unstable();
+    assert_eq!(changed, all);
+    let from = core.time.absolute_slot();
+    core.run_slots_through_for_test(from + 2 * SLOTS_PER_HOUR);
+    assert!(core.demand.level_change_requests.is_empty(), "served at its slots");
+    core.adopt_book_and_seal_take();
+    for (&house, (was, was_level)) in houses.iter().zip(before) {
+        assert_ne!(level(&core, house), was_level, "changed");
+        assert_eq!(state(&core, house), was);
+        check_generated_plot(&core, index_of(&core, house).unwrap(), "after the level change");
+    }
+    run_days(&mut core, 1);
+    for house in houses {
+        let b = &core.allocator.buildings[index_of(&core, house).unwrap()];
+        assert!(!b.pending_redevelopment && b.rezone_grace_days_remaining == 0, "no grace");
     }
 }
 

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::assets::scan_pack_dir;
-use crate::config::VAN_BODY_LENGTH_M;
+use crate::config::{CAR_BODY_LENGTH_M, VAN_BODY_LENGTH_M};
 use crate::simulation::parking::validation::ProofClass;
 
 fn bundled() -> VehicleCatalogue {
@@ -18,42 +18,86 @@ fn bundled() -> VehicleCatalogue {
     VehicleCatalogue::from_registry(&registry)
 }
 
+// The bundled models by catalogue index (ids sorted): the seven cars with their spawn weights,
+// then the panel van and the truck.
+const CARS: [(&str, f64); 7] = [
+    ("estate_compact", 1.0),
+    ("hatchback_compact", 1.0),
+    ("hatchback_small", 0.8),
+    ("sedan_compact", 0.8),
+    ("suv_compact", 0.8),
+    ("suv_mid", 0.7),
+    ("van_small_glazed", 0.3),
+];
+const VAN: u8 = 7;
+const TRUCK: u8 = 8;
+
 #[test]
-fn the_bundled_pack_gives_the_estate_the_van_and_the_truck_in_four_looks() {
+fn the_bundled_pack_gives_seven_cars_the_van_and_the_truck_in_ten_looks() {
     let catalogue = bundled();
-    let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        [
-            "vehicles:vehicle.civil.estate_compact",
-            "vehicles:vehicle.utility.panel_van_large",
-            "vehicles:vehicle.utility.rigid_box_18t",
-        ]
-    );
+    let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.clone()).collect();
+    let mut expected: Vec<_> = CARS.map(|(name, _)| format!("vehicles:vehicle.civil.{name}")).into();
+    expected.push("vehicles:vehicle.utility.panel_van_large".to_owned());
+    expected.push("vehicles:vehicle.utility.rigid_box_18t".to_owned());
+    assert_eq!(ids, expected);
     let looks: Vec<_> = catalogue.looks.iter().map(|l| (l.model, l.variant)).collect();
-    assert_eq!(looks, [(0, 0), (1, 0), (2, 0), (2, 1)]);
-    assert_eq!(catalogue.models[2].data.variants[1].name, "haulier");
-    assert!(!catalogue.models[2].data.variants[1].paint);
+    let mut one_each: Vec<_> = (0..=TRUCK).map(|model| (model, 0)).collect();
+    one_each.push((TRUCK, 1));
+    assert_eq!(looks, one_each);
+    let truck = &catalogue.models[usize::from(TRUCK)].data;
+    assert_eq!(truck.variants[1].name, "haulier");
+    assert!(!truck.variants[1].paint);
     assert_eq!(catalogue.models[0].tier_starts_m, [0.0, 30.0, 100.0, 398.0]);
+}
+
+#[test]
+fn every_car_fits_the_car_class_box() {
+    let catalogue = bundled();
+    let car = ProofClass::Car.proof();
+    for model in &catalogue.models[..CARS.len()] {
+        let [length, width, height] = model.size;
+        assert_eq!(model.data.body_class, BodyClass::Car, "{}", model.id);
+        assert!(length <= CAR_BODY_LENGTH_M, "{}: {length}", model.id);
+        assert!(width <= car.body_width && height <= car.clear_height, "{}: {width} {height}", model.id);
+    }
+}
+
+#[test]
+fn cars_draw_every_car_model_by_its_weight_and_keep_it_parked() {
+    let catalogue = bundled();
+    let car = drawn_class(0);
+    let mut picks = [0u32; CARS.len()];
+    const IDENTITIES: u64 = 20_000;
+    for identity in 0..IDENTITIES {
+        let moving = catalogue.pick(car, identity).unwrap();
+        // A parked car asks for the model alone, by the same identity.
+        assert_eq!(catalogue.model(car, identity), Some(moving.model));
+        picks[usize::from(moving.model)] += 1;
+    }
+    let total: f64 = CARS.iter().map(|&(_, weight)| weight).sum();
+    for ((name, weight), count) in CARS.into_iter().zip(picks) {
+        let (share, expected) = (f64::from(count) / IDENTITIES as f64, weight / total);
+        assert!(count > 0 && (share - expected).abs() <= 0.02, "{name}: {share} for {expected}");
+    }
 }
 
 #[test]
 fn picks_are_stable_and_spread_over_variants_and_paints() {
     let catalogue = bundled();
-    let mut truck_looks = [0; 4];
+    let mut truck_looks = [0; 10];
     let mut paints = [0; MAX_LOOKS];
     for identity in 0..4000u64 {
         let car = catalogue.pick(BodyClass::Car, identity).unwrap();
         assert_eq!(car, catalogue.pick(BodyClass::Car, identity).unwrap());
-        assert_eq!((car.look, car.model), (0, 0));
+        assert!(car.look == car.model && usize::from(car.model) < CARS.len());
         assert!(car.blink < 16);
         paints[usize::from(car.paint)] += 1;
         let truck = catalogue.pick(BodyClass::Truck, identity).unwrap();
-        assert_eq!(truck.model, 2);
+        assert_eq!(truck.model, TRUCK);
         truck_looks[usize::from(truck.look)] += 1;
     }
-    assert_eq!(truck_looks[..2], [0, 0]);
-    assert!(truck_looks[2] > 1500 && truck_looks[3] > 1500, "{truck_looks:?}");
+    assert_eq!(truck_looks[..8], [0; 8]);
+    assert!(truck_looks[8] > 1500 && truck_looks[9] > 1500, "{truck_looks:?}");
     let palette = catalogue.models[0].palette.len();
     assert!(paints[..palette].iter().all(|&n| n > 0), "{paints:?}");
     // White, the heaviest paint, is the most common.
@@ -67,13 +111,14 @@ fn only_a_van_trip_draws_the_bundled_panel_van() {
     // Vehicle type 5 is the delivery van, 4 the freight truck.
     let van = drawn_class(5);
     for identity in 0..4000u64 {
-        assert_eq!(catalogue.pick(van, identity).unwrap().model, 1);
-        assert_ne!(catalogue.pick(drawn_class(0), identity).unwrap().model, 1);
-        assert_ne!(catalogue.pick(drawn_class(4), identity).unwrap().model, 1);
+        // A van and a truck never draw a car model; only a van draws the panel van.
+        assert_eq!(catalogue.pick(van, identity).unwrap().model, VAN);
+        assert_eq!(catalogue.pick(drawn_class(4), identity).unwrap().model, TRUCK);
+        assert!(usize::from(catalogue.pick(drawn_class(0), identity).unwrap().model) < CARS.len());
     }
     // The model fits the van's lane length, and the freight row of the lot proof that proves
     // its docks and gates.
-    let [length, width, height] = catalogue.models[1].size;
+    let [length, width, height] = catalogue.models[usize::from(VAN)].size;
     let freight = ProofClass::Freight.proof();
     assert!(length <= VAN_BODY_LENGTH_M);
     assert!(width <= freight.body_width && height <= freight.clear_height);
@@ -88,13 +133,13 @@ fn a_van_draws_from_van_models_then_cars_then_trucks() {
     catalogue.classes[van as usize] = ClassModels::default();
     for identity in 0..200u64 {
         assert_eq!(catalogue.pick(van, identity), catalogue.pick(car, identity));
-        assert_eq!(catalogue.model(van, identity), Some(0));
     }
-    // The estate's model stands in for a van model, and for no car model at all.
+    let car_model = catalogue.model(car, 7);
+    // The car models stands in for a van model, and for no car model at all.
     catalogue.classes.swap(van as usize, car as usize);
-    assert_eq!((catalogue.model(van, 7), catalogue.model(truck, 7)), (Some(0), Some(2)));
+    assert_eq!((catalogue.model(van, 7), catalogue.model(truck, 7)), (car_model, Some(TRUCK)));
     catalogue.classes[van as usize] = ClassModels::default();
-    assert_eq!((catalogue.model(van, 7), catalogue.model(car, 7)), (Some(2), Some(2)));
+    assert_eq!((catalogue.model(van, 7), catalogue.model(car, 7)), (Some(TRUCK), Some(TRUCK)));
     assert_eq!([0, 3, 4, 5].map(drawn_class), [car, car, truck, van]);
 }
 
@@ -115,7 +160,7 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     let catalogue = bundled();
     let tier = |model, d: f32| catalogue.tier(model, d * d);
     assert_eq!([tier(0, 0.0), tier(0, 29.9), tier(0, 30.0), tier(0, 99.0), tier(0, 397.0), tier(0, 400.0)], [0, 0, 1, 1, 2, 3]);
-    assert_eq!([tier(2, 50.0), tier(2, 60.0), tier(2, 700.0), tier(2, 710.0)], [0, 1, 2, 3]);
+    assert_eq!([tier(TRUCK, 50.0), tier(TRUCK, 60.0), tier(TRUCK, 700.0), tier(TRUCK, 710.0)], [0, 1, 2, 3]);
     let estate = &catalogue.models[0];
     // The right (-X) low-beam lens, nose at -Z after the half turn; the right tail lamp at +Z.
     let lens = |group| {
@@ -128,10 +173,10 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     assert_eq!(tail, Vector3::from_array(turned(lens(LampGroup::TailBrake))));
     assert!(tail.x > 0.0 && tail.z > 1.5, "{tail:?}");
     let supports = catalogue.ground_supports();
-    assert_eq!(supports.len(), 3);
+    assert_eq!(supports.len(), 9);
     // The nine plan-box samples and nine contact-patch points a wheel.
     assert_eq!(supports[0].contacts().len(), 9 + 36);
-    assert!(supports[2].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));
+    assert!(supports[usize::from(TRUCK)].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));
 }
 
 #[test]

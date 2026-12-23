@@ -6,11 +6,11 @@
 ## type: 256 MB headless, where the renderer reports no discrete adapter), and Options' apply
 ## reaches the loaded world's stream node. Then a run-time change on a fresh 20 km blank world,
 ## paused: from every patch fitting to a budget below the built set and back, the releases and
-## the fill move the built count to the new places through their units, no frame's predicted
-## install ledger goes over its budget, and the debug console's `terrain` command reports it.
-## With `-- --benchmark` it checks instead that a benchmark run reads the default whatever is
-## stored. The settings file is restored. Headless; the game scene as the load flow builds it,
-## without its input and camera processing.
+## the fill move the built count to the new places through their units, in no frame do the
+## stream node's units go over the install budget as predicted, and the debug console's `terrain`
+## command reports it. With `-- --benchmark` it checks instead that a benchmark run reads the
+## default whatever is stored. The settings file is restored. Headless; the game scene as the load
+## flow builds it, without its input and camera processing.
 extends SceneTree
 
 const Settings = preload("res://scripts/core/game_settings.gd")
@@ -19,6 +19,9 @@ const SETTLE_TIMEOUT_MS := 90000
 # a corner) with the 256 pooled sets counted as places: about 800 of the 1,600 patches released.
 const SMALL_BUDGET_MB := 45.0
 const EYE := Vector2(-9000, -9000)
+# The sum of a frame's predictions goes through the ledger in two parts (the node's two passes), so
+# it may round past the budget it was admitted within: a nanosecond, far below any unit's cost.
+const LEDGER_ROUNDING_US := 0.001
 
 var _failures := 0
 
@@ -86,7 +89,7 @@ func _test_options_panel() -> void:
 
 # The change at run time: the setting applied through Options' group call, then the budget moved
 # below the built set and back with the stream node's own setter (the setting's presets do not bind
-# on a 20 km world), every frame's predicted ledger within its budget.
+# on a 20 km world), every frame's units of the stream node within the install budget as predicted.
 func _test_run_time_change() -> void:
 	var main: Node = load("res://scenes/Main.tscn").instantiate()
 	main.set_script(null)
@@ -150,18 +153,24 @@ func _test_run_time_change() -> void:
 	main.queue_free()
 	await process_frame
 
-# Frames until the patches settle and the fill and releases are done; every frame's predicted
-# install ledger within its budget. Answers the budget's last status.
+# Frames until the patches settle and the fill and releases are done; in every frame the stream
+# node's units within the install budget. Bounded is what the ledger decides, their cost as
+# predicted from fixed constants: the node admits a unit only within the budget (a frame's first
+# always runs, and none is predicted near a whole budget). The ledger's predicted total is not
+# bounded: the owners outside the node charge it their measured time, which a loaded machine
+# stretches without the ledger admitting anything (`TERRAIN-53`). Answers the budget's last status.
 func _settle(camera: Node, stream: Node, what: String, ledger := true) -> Dictionary:
 	var start := Time.get_ticks_msec()
 	var worst := 0.0
+	var worst_total := 0.0
 	var worst_measured := 0.0
 	var status: Dictionary = {}
 	while Time.get_ticks_msec() - start < SETTLE_TIMEOUT_MS:
 		camera.advance_motion(1.0 / 60.0)
 		await process_frame
 		status = stream.get_terrain_budget()
-		worst = maxf(worst, float(status.get("ledger_predicted_us", 0.0)))
+		worst = maxf(worst, float(status.get("ledger_stream_predicted_us", INF)))
+		worst_total = maxf(worst_total, float(status.get("ledger_predicted_us", 0.0)))
 		worst_measured = maxf(worst_measured, float(status.get("ledger_us", 0.0)))
 		var places := int(status.get("places", -1))
 		var releases_left := places >= 0 and (int(status.get("terrain_built", 0)) > places
@@ -169,13 +178,13 @@ func _settle(camera: Node, stream: Node, what: String, ledger := true) -> Dictio
 		if int(status.get("fill_left", 1)) == 0 and not releases_left \
 				and _terrain_settled(stream):
 			break
-	print("[terrain_memory_setting] %s: built %d/%d places %s counted %.1f MB, ledger predicted at most %.0f us, measured at most %.0f us"
+	print("[terrain_memory_setting] %s: built %d/%d places %s counted %.1f MB, stream units predicted at most %.1f us, ledger predicted at most %.0f us, measured at most %.0f us"
 		% [what, int(status.get("terrain_built", 0)), int(status.get("water_built", 0)), str(status.get("places", "-")),
-			float(status.get("counted_bytes", 0)) / 1e6, worst, worst_measured])
+			float(status.get("counted_bytes", 0)) / 1e6, worst, worst_total, worst_measured])
 	_expect(Time.get_ticks_msec() - start < SETTLE_TIMEOUT_MS, "%s must settle" % what)
 	if ledger:
-		_expect(worst <= float(status.get("ledger_budget_us", 2000.0)),
-			"%s: no frame's predicted ledger over its budget (%.0f us)" % [what, worst])
+		_expect(worst > 0.0 and worst <= float(status.get("ledger_budget_us", 0.0)) + LEDGER_ROUNDING_US,
+			"%s: no frame's stream units predicted over the install budget (%.3f us)" % [what, worst])
 	return status
 
 # Frames until the backdrop reports ready (or the settle timeout); answers its last status.

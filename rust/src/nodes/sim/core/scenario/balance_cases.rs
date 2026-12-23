@@ -1158,7 +1158,18 @@ pub(super) fn register_home_upgrades(core: &mut SimCore) {
 // fits, preferring `zone`. A deserted building, one awaiting its clearance, is skipped, as the
 // planner's viability checks skip it. Returns the building.
 fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Option<usize> {
-    queue_fitting_level_change_skipping(core, zone, &[])
+    let in_use = lots_in_use(core);
+    queue_fitting_level_change_skipping(core, zone, &in_use)
+}
+
+// The buildings whose lots a vehicle uses: their level changes are dropped (`BUILD-09`).
+fn lots_in_use(core: &SimCore) -> Vec<usize> {
+    (0..core.allocator.buildings.len())
+        .filter(|&index| {
+            let building = core.allocator.building_handles.handle(index).to_bits();
+            (core.parking).lot_in_use(building, |holder, dock| core.agents.holds_freight_dock(holder, dock))
+        })
+        .collect()
 }
 
 // `queue_fitting_level_change` past the buildings in `skip`.
@@ -1517,9 +1528,11 @@ fn level_changes_apply_one_a_minute_and_leave_the_caches_a_rebuild_gives() {
     // The hour's own changes, if any, go first.
     let queued = core.demand.level_change_requests.len() as u64 + 3;
     let mut changed = Vec::new();
+    let mut skip = lots_in_use(core);
     for _ in 0..3 {
-        let building = queue_fitting_level_change_skipping(core, None, &changed)
+        let building = queue_fitting_level_change_skipping(core, None, &skip)
             .expect("a level change that fits");
+        skip.push(building);
         changed.push(building);
     }
     let levels: Vec<_> = changed

@@ -429,7 +429,8 @@ busy connector can put the car on another lane; the drawing then follows from th
   this point.
 - `no route on the roads`: the agent is in a building or moving in from the world border.
 
-Starting logs the agent on `events`. The inspection ends on Esc, the window's close button, a
+Starting logs the agent on `events`, once, with the first refresh the core answers (`UI-17`: at
+the click itself it may be busy). The inspection ends on Esc, the window's close button, a
 click that hits no agent (the click then reaches the building inspector), a world load, or the
 agent's removal; the camera stays where it is. A removal is explained on `events`:
 
@@ -1125,8 +1126,8 @@ covers:
   window without toggling it, and keeps the camera there; Follow brings it back to the car;
 - the route: it starts at the car, reaches the far end of the road, measures the rest of it,
   and is drawn as a ribbon of six corners per segment;
-- while the car drives at 4x, the pivot sits on its drawn position (at least 80% of frames, never
-  more than 5 m off), a mouse wheel event over the world zooms with the window open, and orbit
+- while the car drives at 1x, the pivot sits on its drawn position (at least 80% of frames, never
+  more than 2.5 m off), a mouse wheel event over the world zooms with the window open, and orbit
   changes the view;
 - holding D through the Input singleton pans the camera, ends the follow and offers Follow,
   while the inspection, window and route stay and the camera stays where it was panned; Follow
@@ -1137,7 +1138,7 @@ covers:
 - a click beside the road ends a new inspection and reaches the building inspector;
 - a real Building Inspector window, open and then clicked, never keeps the keyboard, and WASD
   moves the camera while it is open;
-- the start line on `events`.
+- the start line on `events`, once an inspection, also when the core is busy at the click.
 
 Rust tests cover the rest:
 

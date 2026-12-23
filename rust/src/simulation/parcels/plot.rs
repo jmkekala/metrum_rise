@@ -67,7 +67,9 @@ use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
 use super::place::{PlacedSite, Plot, SavedSite};
-use super::rect::{FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest_where};
+use super::rect::{
+    FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest_where, rect_start_nearest,
+};
 #[cfg(doc)]
 use super::rect::rect_fit_room_longest;
 use super::types::BlockInput;
@@ -467,9 +469,45 @@ pub fn saved_frame_stands(polygon: &[Point], saved: &SavedSite) -> bool {
     len == 1 || !super::rect::run_turns(polygon, k, len, saved.dir)
 }
 
+/// The rectangle a level change stands on (`docs/parcels.md` section 21.2, path 4, `BUILD-09`):
+/// `saved`, the rectangle a building with the need `standing` stands on in the land `polygon`
+/// (world millimetres, counter-clockwise; its built parcel's), moved along its street line for
+/// the target's `need`. The middle is kept to half a frame unit, the start rounded down as a
+/// first placement's is. A target no wider and no deeper than the standing need stands there
+/// without a test; else it takes the start nearest to it at which its rectangle lies in the land
+/// while it still covers the standing width (or lies in it); `None` when there is no such start.
+/// The standing start is in that range, so whatever stands from the same corner stands.
+///
+/// `O(1)`, or [`rect_start_nearest`]'s cost for a larger target; no allocation once `scratch`
+/// has grown.
+pub fn level_change_site(
+    polygon: &[Point],
+    saved: &SavedSite,
+    standing: &PlotNeed,
+    need: &PlotNeed,
+    scratch: &mut RectScratch,
+) -> Option<SavedSite> {
+    let mut rect = saved.rect(need);
+    let low = rect.along;
+    // the start from the far end of the standing rectangle
+    let high = low + saved.rect(standing).width - rect.width;
+    rect.along = (low + high).div_euclid(2);
+    if need.width > standing.width || need.depth > standing.depth {
+        // the land stays in the world's frame: the anchor goes there instead
+        let anchor = [
+            rect.anchor[0] + saved.block_origin[0],
+            rect.anchor[1] + saved.block_origin[1],
+        ];
+        let range = (low.min(high), low.max(high));
+        rect.along =
+            rect_start_nearest(polygon, &FoundRect { anchor, ..rect }, range, scratch)?;
+    }
+    Some(SavedSite::of(saved.block_origin, &rect))
+}
+
 /// Whether the rectangle `saved` makes for `need` lies inside the land `polygon` (world
 /// millimetres, counter-clockwise), by the exact test (`inside_land`) in the frame's integer
-/// coordinates, a turn and a scaling of the block's: what a level change and a load ask of a
+/// coordinates, a turn and a scaling of the block's: what a load and an asset reload ask of a
 /// house's recipe rectangle resized in place (`docs/parcels.md` sections 21.3 and 21.12). `O(n)`
 /// for the polygon's `n` vertices, plus `inside_land`'s cost; allocates the turned polygon.
 pub fn rect_stands_in(polygon: &[Point], saved: &SavedSite, need: &PlotNeed) -> bool {

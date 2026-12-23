@@ -635,6 +635,17 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   O(1) for the estimate, plus at most one more store search (the same bounds as above) while
   the wait could still win. Unsaved counters since load in the `shoppers` query summary
   (`car_wait_work`), and each household row's `car_return_s` (or `car_return_none`, the cause).
+- Waiting for the car is not failing (`ECON-37`). A household already in `waiting_for_shopper`
+  whose car is still away with a return estimate, and whose hourly dispatch finds no store selling
+  on foot or by car, stays there while it has supplies: no failure, no cooldown. At zero stock, or
+  without an estimate, such a dispatch counts as a failure, so an empty wait ends with the pantry.
+  The state is read alone: a household that waited for a member to come home counts too.
+- The household decides again at the shopper's paced departure, up to 75 minutes after the
+  reservation. When the car is out with another member then, however the trip was planned, the
+  same comparison is taken to the reserved store. When waiting wins (strict), the stock goes back
+  to the store, the money to the household and the day's spending ledger, the shopper to its own
+  schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
+  before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
 - An unaffordable full refill becomes the largest affordable partial basket.
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
@@ -1155,6 +1166,10 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
   `stock_target_days` of funded sales, then produce at their census share, so the crew's whole
   workers create no surplus. Farms and mines staff to the exports and local buyers they can
   finance.
+- **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
+  (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
+  placed building; a level change keeps the shelf it finds. Without it a new city's households find
+  stores sold out for weeks. Every other profile opens empty.
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.
@@ -1623,6 +1638,32 @@ for 2.93 ms. More shopping is the likely cause of the misses, not profiled. In t
 hour mean rises from 11.44 to 24.67 ms, which no limit covers: planning takes 517 for 193 ms of the day,
 2,266 residents are employed for 634 and 2,546 shoppers leave for 348. That the busier city explains the
 whole rise is not shown.
+
+#### Landing of `int-4` (`ECON-43`, `ECON-49`, `ECON-50`, `BUILD-09`)
+
+Level L, 2026-12-23, `dev` `220d7fb5b` (test binary `5089cd2ee0dee6a8`) against `cf4047d88`
+(`b135928799177b3b`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities; the control's 1x, K22 and
+contract rows are the last landing's, the same binary on the same boot. The parked-car change that landed
+with it (`RENDER-99`) touches only the picture and was timed there.
+
+| 30k city | `dev` | `int-4` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.592 ms | 3.049 ms | -15.1 %, better |
+| 32x hourly slot, mean a frame | 1.402 ms | 1.011 ms | -27.8 %, better |
+| 32x p99 | 7.13 ms | 6.60 ms | -7.4 %, better |
+| 32x p99.9, worst unpreempted frame | 9.44, 10.97 ms | 9.18, 9.85 ms | level, better |
+| 32x frames over 8 ms | 13.5 | 11.5 | reported |
+| 1x mean frame, worst unpreempted frame | 0.990, 7.89 ms | 0.883, 7.32 ms | better, level |
+| 1x p99.9 | 3.40 ms | 2.88 ms | -15.3 %, better |
+| K22 road commit | 8.25 ms | 8.04 ms | -2.5 %, one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (64,514 to 260,455, 4.04 times against a 3.605x limit; 3.97 on
+`dev`, `PERF-42`); the baseline day passes again. The 30k baseline day has 242,974 point searches for
+412,840 and 8,430 shopper dispatches for 9,448: stores open with stock, so fewer shoppers look for a
+second store. The day takes 10.3 s for 11.8, but its hour mean rises from 2.75 to 3.95 ms, repeated in
+three quiet pairs and not explained; the limit is 120 ms.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
