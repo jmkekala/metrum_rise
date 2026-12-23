@@ -7,7 +7,7 @@
 //! start a fresh game or continue editing the world later.
 
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{DepositKind, ResourceDepositSystem};
 use crate::simulation::save::refusal::{RefusalKind, Refused};
 use crate::simulation::save::sqlite::write_sqlite_snapshot;
 use crate::simulation::terrain::{LEGACY_HEIGHT_UNIT_M, TerrainSystem};
@@ -252,44 +252,49 @@ fn write_world_definition(
     }
     drop(open_water_stmt);
 
-    let coal_dense = view.resource_deposits.clone_coal_richness_dense();
     let (resource_w, resource_h) = view.resource_deposits.grid_dimensions();
     let mut resource_stmt = tx.prepare(
         "INSERT INTO world_resource_deposit_chunks(resource_id, chunk_x, chunk_z, width_samples, height_samples, richness_blob_u16_le) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let chunk_cols = resource_w.div_ceil(chunk_size);
     let chunk_rows = resource_h.div_ceil(chunk_size);
-    for chunk_z in 0..chunk_rows {
-        for chunk_x in 0..chunk_cols {
-            let origin_x = chunk_x * chunk_size;
-            let origin_z = chunk_z * chunk_size;
-            let width_samples = (resource_w - origin_x).min(chunk_size);
-            let height_samples = (resource_h - origin_z).min(chunk_size);
-            let mut payload = Vec::with_capacity(width_samples * height_samples);
-            let mut touched = false;
+    for kind in DepositKind::ALL {
+        if !view.resource_deposits.has_deposits(kind) {
+            continue;
+        }
+        let dense = view.resource_deposits.clone_richness_dense(kind);
+        for chunk_z in 0..chunk_rows {
+            for chunk_x in 0..chunk_cols {
+                let origin_x = chunk_x * chunk_size;
+                let origin_z = chunk_z * chunk_size;
+                let width_samples = (resource_w - origin_x).min(chunk_size);
+                let height_samples = (resource_h - origin_z).min(chunk_size);
+                let mut payload = Vec::with_capacity(width_samples * height_samples);
+                let mut touched = false;
 
-            for local_z in 0..height_samples {
-                let row_start = (origin_z + local_z) * resource_w + origin_x;
-                let row_end = row_start + width_samples;
-                let row = &coal_dense[row_start..row_end];
-                if !touched && row.iter().any(|value| *value != 0) {
-                    touched = true;
+                for local_z in 0..height_samples {
+                    let row_start = (origin_z + local_z) * resource_w + origin_x;
+                    let row_end = row_start + width_samples;
+                    let row = &dense[row_start..row_end];
+                    if !touched && row.iter().any(|value| *value != 0) {
+                        touched = true;
+                    }
+                    payload.extend_from_slice(row);
                 }
-                payload.extend_from_slice(row);
-            }
 
-            if !touched {
-                continue;
-            }
+                if !touched {
+                    continue;
+                }
 
-            resource_stmt.execute(params![
-                COAL_RESOURCE_ID,
-                chunk_x as i64,
-                chunk_z as i64,
-                width_samples as i64,
-                height_samples as i64,
-                pack_u16_slice(&payload),
-            ])?;
+                resource_stmt.execute(params![
+                    kind.resource_id(),
+                    chunk_x as i64,
+                    chunk_z as i64,
+                    width_samples as i64,
+                    height_samples as i64,
+                    pack_u16_slice(&payload),
+                ])?;
+            }
         }
     }
     drop(resource_stmt);
@@ -492,51 +497,54 @@ pub(crate) fn load_world_definition_from_sqlite(
         let mut resource_stmt = conn.prepare(
             "SELECT chunk_x, chunk_z, width_samples, height_samples, richness_blob_u16_le FROM world_resource_deposit_chunks WHERE resource_id = ?1 ORDER BY chunk_z, chunk_x",
         )?;
-        let mut resource_rows = resource_stmt.query([COAL_RESOURCE_ID])?;
-        while let Some(row) = resource_rows.next()? {
-            let chunk_x = i64_to_usize(row.get(0)?)?;
-            let chunk_z = i64_to_usize(row.get(1)?)?;
-            let width_samples = i64_to_usize(row.get(2)?)?;
-            let height_samples = i64_to_usize(row.get(3)?)?;
-            let blob: Vec<u8> = row.get(4)?;
+        for kind in DepositKind::ALL {
+            let mut resource_rows = resource_stmt.query([kind.resource_id()])?;
+            while let Some(row) = resource_rows.next()? {
+                let chunk_x = i64_to_usize(row.get(0)?)?;
+                let chunk_z = i64_to_usize(row.get(1)?)?;
+                let width_samples = i64_to_usize(row.get(2)?)?;
+                let height_samples = i64_to_usize(row.get(3)?)?;
+                let blob: Vec<u8> = row.get(4)?;
 
-            if width_samples == 0 || height_samples == 0 {
-                return Err(WorldDefinitionError::custom(
-                    "world definition resource chunk has zero-sized payload",
-                ));
-            }
-            if width_samples > chunk_size || height_samples > chunk_size {
-                return Err(WorldDefinitionError::custom(
-                    "world definition resource chunk exceeds canonical chunk sample span",
-                ));
-            }
+                if width_samples == 0 || height_samples == 0 {
+                    return Err(WorldDefinitionError::custom(
+                        "world definition resource chunk has zero-sized payload",
+                    ));
+                }
+                if width_samples > chunk_size || height_samples > chunk_size {
+                    return Err(WorldDefinitionError::custom(
+                        "world definition resource chunk exceeds canonical chunk sample span",
+                    ));
+                }
 
-            let origin_x = chunk_x
-                .checked_mul(chunk_size)
-                .ok_or_else(|| WorldDefinitionError::custom("resource chunk_x overflow"))?;
-            let origin_z = chunk_z
-                .checked_mul(chunk_size)
-                .ok_or_else(|| WorldDefinitionError::custom("resource chunk_z overflow"))?;
-            if origin_x + width_samples > resource_w || origin_z + height_samples > resource_h {
-                return Err(WorldDefinitionError::custom(
-                    "world definition resource chunk falls outside world bounds",
-                ));
-            }
+                let origin_x = chunk_x
+                    .checked_mul(chunk_size)
+                    .ok_or_else(|| WorldDefinitionError::custom("resource chunk_x overflow"))?;
+                let origin_z = chunk_z
+                    .checked_mul(chunk_size)
+                    .ok_or_else(|| WorldDefinitionError::custom("resource chunk_z overflow"))?;
+                if origin_x + width_samples > resource_w || origin_z + height_samples > resource_h {
+                    return Err(WorldDefinitionError::custom(
+                        "world definition resource chunk falls outside world bounds",
+                    ));
+                }
 
-            let payload = unpack_u16_blob(&blob, width_samples * height_samples)?;
-            for local_z in 0..height_samples {
-                let row_start = local_z * width_samples;
-                let row_end = row_start + width_samples;
-                let payload_row = &payload[row_start..row_end];
-                for (local_x, value) in payload_row.iter().enumerate() {
-                    if *value == 0 {
-                        continue;
+                let payload = unpack_u16_blob(&blob, width_samples * height_samples)?;
+                for local_z in 0..height_samples {
+                    let row_start = local_z * width_samples;
+                    let row_end = row_start + width_samples;
+                    let payload_row = &payload[row_start..row_end];
+                    for (local_x, value) in payload_row.iter().enumerate() {
+                        if *value == 0 {
+                            continue;
+                        }
+                        resource_deposits.set_richness_at(
+                            kind,
+                            origin_x + local_x,
+                            origin_z + local_z,
+                            *value,
+                        );
                     }
-                    resource_deposits.set_coal_richness_at(
-                        origin_x + local_x,
-                        origin_z + local_z,
-                        *value,
-                    );
                 }
             }
         }
@@ -734,8 +742,10 @@ mod tests {
         terrain.set_height(4, 5, 7.5);
         terrain.set_height(9, 3, 1.0);
         let mut resource_deposits = ResourceDepositSystem::from_world_config(&config);
-        resource_deposits.set_coal_richness_at(2, 2, 450);
-        resource_deposits.set_coal_richness_at(7, 6, 900);
+        resource_deposits.set_richness_at(DepositKind::Coal, 2, 2, 450);
+        resource_deposits.set_richness_at(DepositKind::Coal, 7, 6, 900);
+        resource_deposits.set_richness_at(DepositKind::Peat, 7, 6, 300);
+        resource_deposits.set_richness_at(DepositKind::Peat, 20, 9, 1000);
 
         save_world_definition_to_sqlite(
             &path,
@@ -783,10 +793,29 @@ mod tests {
                 surface_elevation_m: 41.5,
             }]
         );
-        assert_eq!(
-            loaded.resource_deposits.clone_coal_richness_dense(),
-            resource_deposits.clone_coal_richness_dense()
-        );
+        for kind in DepositKind::ALL {
+            assert!(loaded.resource_deposits.has_deposits(kind));
+            assert_eq!(
+                loaded.resource_deposits.clone_richness_dense(kind),
+                resource_deposits.clone_richness_dense(kind)
+            );
+        }
+        // The loaded world writes the same file, byte for byte.
+        let again = temp_path("round_trip_again");
+        save_world_definition_to_sqlite(
+            &again,
+            WorldDefinitionView {
+                name: &loaded.name,
+                config: &loaded.config,
+                terrain: &loaded.terrain,
+                lake_fills: &loaded.lake_fills,
+                open_water_fills: &loaded.open_water_fills,
+                resource_deposits: &loaded.resource_deposits,
+            },
+        )
+        .expect("loaded world definition should save");
+        assert!(std::fs::read(&path).unwrap() == std::fs::read(&again).unwrap());
+        std::fs::remove_file(again).ok();
         std::fs::remove_file(path).ok();
     }
 
@@ -933,7 +962,7 @@ CREATE TABLE world_terrain_chunks(
         assert_eq!(loaded.name, "Legacy World");
         assert!(loaded.lake_fills.is_empty());
         assert!(loaded.open_water_fills.is_empty());
-        assert!(loaded.resource_deposits.coal_is_empty());
+        assert!(DepositKind::ALL.iter().all(|kind| !loaded.resource_deposits.has_deposits(*kind)));
         let conn = Connection::open(&path).unwrap();
         for invalid in [-1.0, 0.0] {
             conn.execute(

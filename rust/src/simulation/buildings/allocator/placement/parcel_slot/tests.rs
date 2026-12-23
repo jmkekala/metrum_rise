@@ -12,6 +12,7 @@ use crate::simulation::parcels::joined::PlotRequest;
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::types::Point;
+use crate::simulation::resources::DepositKind;
 use std::collections::BTreeMap;
 
 pub(crate) const HOUSE: &str = "kuopio-test:building.residential.house_1";
@@ -509,7 +510,8 @@ fn explicit_sites_fields_and_extraction_areas_are_taken_land() {
             origin + Vector2::new(0.0, 200.0),
         ];
         if mine {
-            assert!(core.paint_world_coal_deposit_internal(
+            assert!(core.paint_world_deposit_internal(
+                DepositKind::Coal,
                 origin + Vector2::new(100.0, 100.0),
                 160.0,
                 100.0,
@@ -1147,7 +1149,7 @@ fn the_tapped_book_equals_telling_everything() {
         .iter())
     .map(|point| point.y)
     .fold(f32::INFINITY, f32::min);
-    assert!(core.paint_world_coal_deposit_internal(Vector2::new(0.0, -70.0), 60.0, 100.0));
+    assert!(core.paint_world_deposit_internal(DepositKind::Coal, Vector2::new(0.0, -70.0), 60.0, 100.0));
     let area = vec![
         Vector2::new(-60.0, front - 1.0),
         Vector2::new(-60.0, -125.0),

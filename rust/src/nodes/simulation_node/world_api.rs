@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::nodes::camera_node::CameraNode;
+use crate::simulation::resources::DepositKind;
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -327,30 +328,45 @@ impl SimulationNode {
         markers
     }
 
-    /// Paints authored coal richness in a circular world-editor brush footprint.
+    /// Paints authored richness of the deposit kind `resource_id` (`coal`, `peat`) in a circular
+    /// world-editor brush footprint. Returns whether a cell changed; an id no deposit has
+    /// changes nothing.
     #[func]
-    pub fn paint_world_coal_deposit(
+    pub fn paint_world_deposit(
         &mut self,
+        resource_id: GString,
         pos: Vector2,
         radius_m: f32,
         richness_percent: f32,
     ) -> bool {
+        let Some(kind) = DepositKind::from_resource_id(&resource_id.to_string()) else {
+            return false;
+        };
         let mut core = self.lock_core();
-        core.paint_world_coal_deposit_internal(pos, radius_m, richness_percent)
+        core.paint_world_deposit_internal(kind, pos, radius_m, richness_percent)
     }
 
-    /// Erases authored coal richness in a circular world-editor brush footprint.
+    /// Erases authored richness of the deposit kind `resource_id` in a circular world-editor
+    /// brush footprint; other kinds stay. Returns whether a cell changed.
     #[func]
-    pub fn erase_world_coal_deposit(&mut self, pos: Vector2, radius_m: f32) -> bool {
+    pub fn erase_world_deposit(
+        &mut self,
+        resource_id: GString,
+        pos: Vector2,
+        radius_m: f32,
+    ) -> bool {
+        let Some(kind) = DepositKind::from_resource_id(&resource_id.to_string()) else {
+            return false;
+        };
         let mut core = self.lock_core();
-        core.erase_world_coal_deposit_internal(pos, radius_m)
+        core.erase_world_deposit_internal(kind, pos, radius_m)
     }
 
-    /// Returns authored coal richness as a terrain-sized RGBA8 overlay texture payload.
+    /// Returns the authored richness of every deposit kind as one terrain-sized RGBA8 overlay
+    /// texture payload.
     #[func]
-    pub fn get_world_coal_deposit_overlay_data(&self) -> PackedByteArray {
-        self.lock_core()
-            .get_world_coal_deposit_overlay_data_internal()
+    pub fn get_world_deposit_overlay_data(&self) -> PackedByteArray {
+        self.lock_core().get_world_deposit_overlay_data_internal()
     }
 
     /// Returns committed coal extraction polygons as a high-resolution L8 mask.

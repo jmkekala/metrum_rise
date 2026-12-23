@@ -19,7 +19,7 @@ use crate::simulation::grid::desirability::DesirabilitySystem;
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::TransitNetwork;
-use crate::simulation::resources::{RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
+use crate::simulation::resources::{DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use crate::simulation::water::WaterSystem;
@@ -115,26 +115,28 @@ impl SimCore {
         .map_err(|err| err.to_string())
     }
 
-    /// Paints authored coal deposit richness into the world.
-    pub(crate) fn paint_world_coal_deposit_internal(
+    /// Paints authored deposit richness of one kind into the world.
+    pub(crate) fn paint_world_deposit_internal(
         &mut self,
+        kind: DepositKind,
         pos: Vector2,
         radius_m: f32,
         richness_percent: f32,
     ) -> bool {
         let richness = richness_percent_to_storage(richness_percent);
         self.resource_deposits
-            .paint_coal_circle_world(pos.x, pos.y, radius_m, richness)
+            .paint_circle_world(kind, pos.x, pos.y, radius_m, richness)
     }
 
-    /// Erases authored coal deposit richness from the world.
-    pub(crate) fn erase_world_coal_deposit_internal(
+    /// Erases authored deposit richness of one kind from the world.
+    pub(crate) fn erase_world_deposit_internal(
         &mut self,
+        kind: DepositKind,
         pos: Vector2,
         radius_m: f32,
     ) -> bool {
         self.resource_deposits
-            .erase_coal_circle_world(pos.x, pos.y, radius_m)
+            .erase_circle_world(kind, pos.x, pos.y, radius_m)
     }
 
     /// Starts one transient authored lake-fill preview at the clicked terrain cell.

@@ -43,11 +43,14 @@ const WATER_FILL_SEED_RADIUS_M := 0.83
 const WATER_LAKE_MARKER_COLOR := Color(0.34, 0.80, 0.92, 0.88)
 const WATER_OPEN_WATER_MARKER_COLOR := Color(0.18, 0.48, 0.92, 0.88)
 const WATER_PREVIEW_MARKER_COLOR := Color(0.92, 0.97, 1.0, 0.92)
-const COAL_OVERLAY_MODE := 4
+const DEPOSITS_OVERLAY_MODE := 4
+# Resource ids of the deposit kinds Rust stores (`DepositKind`).
+const DEPOSIT_COAL := "coal"
+const DEPOSIT_PEAT := "peat"
 const DEFAULT_RESOURCE_DIAMETER_M := 120.0
 const MIN_RESOURCE_DIAMETER_M := 10.0
 const MAX_RESOURCE_DIAMETER_M := 500.0
-const DEFAULT_COAL_RICHNESS_PERCENT := 70.0
+const DEFAULT_RICHNESS_PERCENT := 70.0
 const SLOPE_GUIDE_START_COLOR := Color(0.98, 0.82, 0.34, 0.96)
 const SLOPE_GUIDE_END_COLOR := Color(0.34, 0.90, 1.0, 0.96)
 const SLOPE_GUIDE_LINE_COLOR := Color(0.90, 0.95, 1.0, 0.82)
@@ -89,6 +92,7 @@ enum Tool {
 	WATER_LAKE_FILL,
 	WATER_OPEN_WATER,
 	RESOURCE_COAL,
+	RESOURCE_PEAT,
 	RESOURCE_ERASE,
 }
 
@@ -121,6 +125,7 @@ var _preview_cancel_btn: Button
 var _resource_group_btn: Button
 var _resource_tool_panel: PanelContainer
 var _resource_coal_btn: Button
+var _resource_peat_btn: Button
 var _resource_erase_btn: Button
 var _resource_diameter_spin: SpinBox
 var _resource_richness_spin: SpinBox
@@ -242,6 +247,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_set_active_tool(Tool.RESOURCE_COAL)
 			KEY_9:
 				_set_active_tool(Tool.RESOURCE_ERASE)
+			KEY_0:
+				_set_active_tool(Tool.RESOURCE_PEAT)
 			KEY_ESCAPE:
 				_set_active_tool(Tool.NONE)
 			KEY_N:
@@ -514,6 +521,9 @@ func _build_ui() -> void:
 	_resource_coal_btn = _make_tool_button("Coal", Tool.RESOURCE_COAL)
 	resource_row.add_child(_resource_coal_btn)
 
+	_resource_peat_btn = _make_tool_button("Peat", Tool.RESOURCE_PEAT)
+	resource_row.add_child(_resource_peat_btn)
+
 	_resource_erase_btn = _make_tool_button("Erase", Tool.RESOURCE_ERASE)
 	resource_row.add_child(_resource_erase_btn)
 
@@ -540,7 +550,7 @@ func _build_ui() -> void:
 	richness_label.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
 	resource_row.add_child(richness_label)
 
-	_resource_richness_spin = _make_hud_spin_box(1.0, 100.0, 1.0, DEFAULT_COAL_RICHNESS_PERCENT)
+	_resource_richness_spin = _make_hud_spin_box(1.0, 100.0, 1.0, DEFAULT_RICHNESS_PERCENT)
 	_resource_richness_spin.value_changed.connect(_on_resource_control_changed)
 	_resource_richness_spin.focus_exited.connect(_release_resource_field_focus)
 	resource_row.add_child(_resource_richness_spin)
@@ -686,8 +696,10 @@ func _set_active_tool(tool: Tool) -> void:
 				_set_status("Open water tool active. Click to preview, press OK to confirm, Shift+Click removes nearest open water fill.")
 		Tool.RESOURCE_COAL:
 			_set_status("Coal deposit brush active. Paint authored coal richness onto the world.")
+		Tool.RESOURCE_PEAT:
+			_set_status("Peat deposit brush active. Paint authored peat richness onto the world.")
 		Tool.RESOURCE_ERASE:
-			_set_status("Coal deposit eraser active. Paint to clear authored coal.")
+			_set_status("Deposit eraser active. Paint to clear authored coal and peat.")
 		_:
 			_set_status("No active world-authoring tool.")
 	_debug_log("active_tool=%s" % Tool.keys()[_active_tool])
@@ -731,6 +743,8 @@ func _update_tool_buttons() -> void:
 		_resource_group_btn.button_pressed = _is_resource_tool(_active_tool)
 	if _resource_coal_btn:
 		_resource_coal_btn.button_pressed = _active_tool == Tool.RESOURCE_COAL
+	if _resource_peat_btn:
+		_resource_peat_btn.button_pressed = _active_tool == Tool.RESOURCE_PEAT
 	if _resource_erase_btn:
 		_resource_erase_btn.button_pressed = _active_tool == Tool.RESOURCE_ERASE
 	if _resource_tool_panel:
@@ -886,10 +900,16 @@ func _apply_resource_tool(erase_override: bool, click := false) -> void:
 
 	var world_pos := Vector2(intersection.x, intersection.z)
 	var changed := false
-	if _active_tool == Tool.RESOURCE_ERASE or erase_override:
-		changed = sim.erase_world_coal_deposit(world_pos, _resource_radius_m())
+	var kind := DEPOSIT_PEAT if _active_tool == Tool.RESOURCE_PEAT else DEPOSIT_COAL
+	if _active_tool == Tool.RESOURCE_ERASE:
+		for each_kind: String in [DEPOSIT_COAL, DEPOSIT_PEAT]:
+			if sim.erase_world_deposit(each_kind, world_pos, _resource_radius_m()):
+				changed = true
+	elif erase_override:
+		changed = sim.erase_world_deposit(kind, world_pos, _resource_radius_m())
 	else:
-		changed = sim.paint_world_coal_deposit(
+		changed = sim.paint_world_deposit(
+			kind,
 			world_pos,
 			_resource_radius_m(),
 			float(_resource_richness_spin.value)
@@ -980,7 +1000,11 @@ func _is_water_tool(tool: Tool) -> bool:
 	)
 
 func _is_resource_tool(tool: Tool) -> bool:
-	return tool == Tool.RESOURCE_COAL or tool == Tool.RESOURCE_ERASE
+	return (
+		tool == Tool.RESOURCE_COAL
+		or tool == Tool.RESOURCE_PEAT
+		or tool == Tool.RESOURCE_ERASE
+	)
 
 func _is_surface_fill_tool(tool: Tool) -> bool:
 	return tool == Tool.WATER_LAKE_FILL or tool == Tool.WATER_OPEN_WATER
@@ -989,9 +1013,9 @@ func _sync_resource_overlay_for_active_tool() -> void:
 	if not terrain:
 		return
 	if _is_resource_tool(_active_tool):
-		terrain.overlay_mode = COAL_OVERLAY_MODE
+		terrain.overlay_mode = DEPOSITS_OVERLAY_MODE
 		_mark_resource_overlay_dirty()
-	elif terrain.overlay_mode == COAL_OVERLAY_MODE:
+	elif terrain.overlay_mode == DEPOSITS_OVERLAY_MODE:
 		terrain.overlay_mode = 0
 		_mark_resource_overlay_dirty()
 
@@ -1542,6 +1566,9 @@ func _update_brush_preview() -> void:
 		Tool.RESOURCE_COAL:
 			fill_color = Color(0.08, 0.07, 0.06, 0.16)
 			ring_color = Color(0.95, 0.79, 0.46, 0.90)
+		Tool.RESOURCE_PEAT:
+			fill_color = Color(0.30, 0.17, 0.08, 0.16)
+			ring_color = Color(0.86, 0.62, 0.38, 0.90)
 		Tool.RESOURCE_ERASE:
 			fill_color = Color(0.42, 0.08, 0.06, 0.12)
 			ring_color = Color(1.0, 0.66, 0.58, 0.88)

@@ -2669,7 +2669,7 @@ func _update_overlay_texture() -> bool:
 	elif overlay_mode == 3:
 		overlay_bytes = simulation_node.get_desirability_image_data()
 	elif overlay_mode == 4:
-		overlay_bytes = simulation_node.get_world_coal_deposit_overlay_data()
+		overlay_bytes = simulation_node.get_world_deposit_overlay_data()
 
 	if overlay_bytes.is_empty():
 		overlay_image.fill(Color(0.0, 0.0, 0.0, 0.0))

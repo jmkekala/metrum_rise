@@ -41,7 +41,7 @@ use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{COAL_RESOURCE_ID, DepositKind, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::VegetationConfig;
 use crate::simulation::vegetation::edits::{
@@ -497,8 +497,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         .replace_baseline_depth_from_dense(&baseline_depth)
         .expect("baseline water depth dimensions should match");
     let mut resource_deposits = ResourceDepositSystem::from_world_config(&config);
-    resource_deposits.set_coal_richness_at(2, 3, 450);
-    resource_deposits.set_coal_richness_at(8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Coal, 2, 3, 450);
+    resource_deposits.set_richness_at(DepositKind::Coal, 8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Peat, 8, 7, 300);
+    resource_deposits.set_richness_at(DepositKind::Peat, 11, 4, 1000);
     let (mut graph, edge_id) = snapshot_test_graph();
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
@@ -1482,10 +1484,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.water.clone_baseline_depth_dense(),
         water.clone_baseline_depth_dense()
     );
-    assert_eq!(
-        loaded.resource_deposits.clone_coal_richness_dense(),
-        resource_deposits.clone_coal_richness_dense()
-    );
+    for kind in DepositKind::ALL {
+        assert!(loaded.resource_deposits.has_deposits(kind));
+        assert_eq!(
+            loaded.resource_deposits.clone_richness_dense(kind),
+            resource_deposits.clone_richness_dense(kind)
+        );
+    }
     assert_eq!(
         loaded.demand.households_to_admit_today,
         demand.households_to_admit_today

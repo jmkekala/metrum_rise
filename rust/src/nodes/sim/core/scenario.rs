@@ -82,6 +82,7 @@ use super::state::SimCore;
 use crate::assets::ZoneClass;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+use crate::simulation::resources::DepositKind;
 #[cfg(test)]
 use crate::simulation::zoning::ZoneType;
 
@@ -427,7 +428,8 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
         origin + Vector2::new(0.0, depth),
     ];
     if mine {
-        assert!(core.paint_world_coal_deposit_internal(
+        assert!(core.paint_world_deposit_internal(
+            DepositKind::Coal,
             origin + Vector2::new(width, depth) * 0.5,
             Vector2::new(width, depth).length() * 0.5 + 20.0,
             100.0,

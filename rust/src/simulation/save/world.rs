@@ -36,7 +36,7 @@ use crate::simulation::grid::data_grid::DataGrid;
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::resources::{
-    COAL_RESOURCE_ID, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
+    DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
 };
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
@@ -982,44 +982,49 @@ fn save_resource_deposits(
     tx: &Transaction,
     resource_deposits: &ResourceDepositSystem,
 ) -> SaveLoadResult<()> {
-    let coal_dense = resource_deposits.clone_coal_richness_dense();
     let (resource_w, resource_h) = resource_deposits.grid_dimensions();
     let mut resource_stmt = tx.prepare(
         "INSERT INTO resource_deposit_chunks(resource_id, chunk_x, chunk_z, width_samples, height_samples, richness_blob_u16_le) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let chunk_cols = resource_w.div_ceil(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
     let chunk_rows = resource_h.div_ceil(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-    for chunk_z in 0..chunk_rows {
-        for chunk_x in 0..chunk_cols {
-            let origin_x = chunk_x * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
-            let origin_z = chunk_z * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
-            let width_samples = (resource_w - origin_x).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-            let height_samples = (resource_h - origin_z).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-            let mut payload = Vec::with_capacity(width_samples * height_samples);
-            let mut touched = false;
+    for kind in DepositKind::ALL {
+        if !resource_deposits.has_deposits(kind) {
+            continue;
+        }
+        let dense = resource_deposits.clone_richness_dense(kind);
+        for chunk_z in 0..chunk_rows {
+            for chunk_x in 0..chunk_cols {
+                let origin_x = chunk_x * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
+                let origin_z = chunk_z * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
+                let width_samples = (resource_w - origin_x).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
+                let height_samples = (resource_h - origin_z).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
+                let mut payload = Vec::with_capacity(width_samples * height_samples);
+                let mut touched = false;
 
-            for local_z in 0..height_samples {
-                let row_start = (origin_z + local_z) * resource_w + origin_x;
-                let row_end = row_start + width_samples;
-                let row = &coal_dense[row_start..row_end];
-                if !touched && row.iter().any(|value| *value != 0) {
-                    touched = true;
+                for local_z in 0..height_samples {
+                    let row_start = (origin_z + local_z) * resource_w + origin_x;
+                    let row_end = row_start + width_samples;
+                    let row = &dense[row_start..row_end];
+                    if !touched && row.iter().any(|value| *value != 0) {
+                        touched = true;
+                    }
+                    payload.extend_from_slice(row);
                 }
-                payload.extend_from_slice(row);
-            }
 
-            if !touched {
-                continue;
-            }
+                if !touched {
+                    continue;
+                }
 
-            resource_stmt.execute(params![
-                COAL_RESOURCE_ID,
-                chunk_x as i64,
-                chunk_z as i64,
-                usize_to_i64(width_samples)?,
-                usize_to_i64(height_samples)?,
-                pack_u16_slice(&payload),
-            ])?;
+                resource_stmt.execute(params![
+                    kind.resource_id(),
+                    chunk_x as i64,
+                    chunk_z as i64,
+                    usize_to_i64(width_samples)?,
+                    usize_to_i64(height_samples)?,
+                    pack_u16_slice(&payload),
+                ])?;
+            }
         }
     }
     Ok(())
@@ -1158,11 +1163,9 @@ pub(super) fn load_resource_deposits(
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let resource_id: String = row.get(0)?;
-        if resource_id != COAL_RESOURCE_ID {
-            return Err(SaveLoadError::custom(format!(
-                "unsupported resource deposit id '{resource_id}'"
-            )));
-        }
+        let kind = DepositKind::from_resource_id(&resource_id).ok_or_else(|| {
+            SaveLoadError::custom(format!("unsupported resource deposit id '{resource_id}'"))
+        })?;
         let chunk_x = i64_to_usize(row.get(1)?)?;
         let chunk_z = i64_to_usize(row.get(2)?)?;
         let width_samples = i64_to_usize(row.get(3)?)?;
@@ -1208,7 +1211,8 @@ pub(super) fn load_resource_deposits(
                         "resource deposit richness exceeds canonical range",
                     ));
                 }
-                resource_deposits.set_coal_richness_at(
+                resource_deposits.set_richness_at(
+                    kind,
                     origin_x + local_x,
                     origin_z + local_z,
                     *value,
