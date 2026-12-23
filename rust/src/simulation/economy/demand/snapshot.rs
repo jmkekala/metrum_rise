@@ -259,6 +259,37 @@ pub(crate) struct HomeLevelCounts {
     pub(crate) building: UpperLevelCounts,
 }
 
+impl HomeLevelCounts {
+    /// The levels above the lowest, highest first.
+    pub(super) fn levels_desc() -> impl Iterator<Item = u8> {
+        (2..=HOME_LEVELS as u8).rev()
+    }
+
+    /// Homes of `level` the waiting families still lack: none free and none coming.
+    pub(super) fn need(&self, level: u8) -> u32 {
+        let index = usize::from(level) - 2;
+        self.waiting[index]
+            .saturating_sub(self.free[index])
+            .saturating_sub(self.building[index])
+    }
+
+    /// First-level homes that families moving up are about to free: one for each second-level
+    /// home free, in building or among the `ordered` ones of this hour, at most the families
+    /// that wait for one. A family that moves from the second level to the third frees none.
+    pub(super) fn first_level_homes_freed(&self, ordered: u32) -> u32 {
+        (self.free[0].saturating_add(self.building[0]))
+            .saturating_add(ordered)
+            .min(self.waiting[0])
+    }
+
+    /// Whether a family waits for a home of `level`.
+    pub(super) fn waits_for(&self, level: u8) -> bool {
+        (usize::from(level).checked_sub(2))
+            .and_then(|index| self.waiting.get(index))
+            .is_some_and(|&waiting| waiting > 0)
+    }
+}
+
 // Adds `homes` to `level`'s count; the lowest level has none.
 pub(super) fn add_at_level(counts: &mut UpperLevelCounts, level: u8, homes: u32) {
     if let Some(count) = usize::from(level)
@@ -288,7 +319,8 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) unhoused_household_ratio: f32,
     pub(super) zero_budget_household_ratio: f32,
     pub(super) under_construction_household_slots: u32,
-    /// The families waiting for a better home, by level (`ECON-52`); no decision reads them.
+    /// The families waiting for a better home, by level (`ECON-52`): growth's demand for homes
+    /// above the first level.
     pub(super) home_levels: HomeLevelCounts,
     pub(super) constructing_by_use: [u32; 3],
     pub(super) queued_by_use: [u32; 3],
@@ -620,6 +652,21 @@ impl WorkforceView {
 }
 
 impl DailyDemandSnapshot {
+    /// Vacant homes an arriving family may take: those of the first level (`ECON-52`).
+    pub(super) fn arrival_household_slots(&self) -> u32 {
+        (self.home_levels.free.iter()).fold(self.vacant_household_slots, |slots, &free| {
+            slots.saturating_sub(free)
+        })
+    }
+
+    /// Homes under construction or queued that an arriving family may take (`ECON-52`).
+    pub(super) fn arrival_household_slots_in_building(&self) -> u32 {
+        (self.home_levels.building.iter())
+            .fold(self.under_construction_household_slots, |slots, &homes| {
+                slots.saturating_sub(homes)
+            })
+    }
+
     #[cfg(test)]
     pub(super) fn from_runtime(
         allocator: &BuildingAllocator,
@@ -1275,9 +1322,8 @@ struct HouseholdSnapshotAccumulator {
 }
 
 impl HouseholdSnapshotAccumulator {
-    // Counts a housed household that waits for a better home: its building has more than one
-    // home and it may take one a level higher, by the test its own housing review makes
-    // (`ECON-52`). The income half is asked first, so only a family that passes it needs its
+    // Counts a housed household that waits for a better home: it may take one a level higher and
+    // leave its building for it, by the tests its own housing review makes (`ECON-52`). The income half is asked first, so only a family that passes it needs its
     // reserve days. O(1).
     fn count_waiting(
         &mut self,
@@ -1290,7 +1336,7 @@ impl HouseholdSnapshotAccumulator {
         let level = allocator.buildings[home].level.max(1) + 1;
         if usize::from(level) <= HOME_LEVELS
             && terms.qualifies(household, f32::INFINITY, level)
-            && allocator.household_capacity(home) > 1
+            && allocator.families_move_up_from(home)
             && terms.qualifies(household, reserve_days(), level)
         {
             add_at_level(&mut self.waiting_by_level, level, 1);

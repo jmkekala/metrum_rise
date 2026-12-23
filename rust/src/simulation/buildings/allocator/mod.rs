@@ -1614,6 +1614,13 @@ impl BuildingAllocator {
         self.registry.household_capacity(&b.asset_id)
     }
 
+    /// Whether a family of `building_idx` that passes a higher level's test leaves for a better
+    /// home (`ECON-52`): its building has more than one home. A one-home building rises in place
+    /// with its family instead. O(1).
+    pub(crate) fn families_move_up_from(&self, building_idx: usize) -> bool {
+        self.household_capacity(building_idx) > 1
+    }
+
     /// Rolls building `building_idx`'s daily accumulators at its daily phase (`SIM-02-G`): the
     /// finished 24-hour window becomes its `recent_*` values and the next window starts empty.
     /// O(1).

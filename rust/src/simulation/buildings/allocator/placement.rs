@@ -153,6 +153,17 @@ impl BuildingAllocator {
         self.spawn_asset_candidates_by_profile(profiles, catalog)
     }
 
+    /// The homes of `level` each residential profile may build, for the families waiting for one
+    /// (`ECON-52`): the same filter and selection order as the first-level assets'.
+    pub(crate) fn collect_home_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        level: u8,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, Some(level))
+    }
+
     /// The runtime ids, ascending, of the zoning profiles with at least one spawn candidate in
     /// the registry: the planning pass's own filter, so a profile left out here never spawns.
     ///
@@ -177,8 +188,21 @@ impl BuildingAllocator {
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
     ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, None)
+    }
+
+    // Every zone's first-level assets, or with `home_level` the homes of that level alone.
+    fn asset_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        home_level: Option<u8>,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
         let mut by_profile = BTreeMap::new();
         for profile in profiles.profiles() {
+            if home_level.is_some() && profile.zone_type != ZoneType::Residential {
+                continue;
+            }
             let Some(zone_class) = zone_type_to_zone_class(profile.zone_type) else {
                 continue;
             };
@@ -193,7 +217,7 @@ impl BuildingAllocator {
                 let Some(building) = entry.manifest.building.as_ref() else {
                     continue;
                 };
-                if !building.is_zoned_private() || building.level != 1 {
+                if !building.is_zoned_private() || building.level != home_level.unwrap_or(1) {
                     continue;
                 }
                 let Some(params) = self.asset_placement_params(qualified_id, catalog) else {

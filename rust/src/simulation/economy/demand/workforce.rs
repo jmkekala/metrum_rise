@@ -304,6 +304,8 @@ impl WorkforceReservations {
         );
         self.hours.sort_unstable();
         self.hours.dedup();
+        // The last coordinate, after every deadline, holds the homes about to be freed.
+        self.hours.push(self.hours[self.hours.len() - 1].saturating_add(1));
         self.horizon = self.hours.len() - 1;
         self.new_start_hour = new_start_hour;
         let hours = self.hours.len();
@@ -352,7 +354,7 @@ impl WorkforceReservations {
             }
             let hour = self.hours.binary_search(&project.completion_hour).unwrap();
             if project.household_slots > 0 && !match_displaced {
-                if arrivals_possible {
+                if arrivals_possible && offered_to_arrivals(project.level) {
                     self.homes_by_hour[hour]
                         .fetch_add(project.household_workers, Ordering::Relaxed);
                     self.members_by_hour[hour]
@@ -450,6 +452,17 @@ impl WorkforceReservations {
             optional,
             arrival_workers: 0,
         });
+    }
+
+    /// Adds the first-level homes families moving up will free (`ECON-52`), after the homes: one
+    /// worker each, for which one is not known, at a coordinate of their own after every
+    /// deadline, as the better home must be finished and its family reviewed first. They meet
+    /// the jobs that stay open that long, so no more homes are ordered for them, and no project
+    /// with a deadline. O(1).
+    pub(super) fn add_freed_homes(&mut self, homes: u32) {
+        if self.arrivals_possible {
+            self.committed.add(self.horizon, homes);
+        }
     }
 
     /// The seed, applicant adults and members the calendar credits a proposed home with
@@ -566,26 +579,6 @@ impl WorkforceReservations {
         (idle + singles + couples).saturating_sub(needed)
     }
 
-    /// Removes ready places, counted by their applicants' adults, left after workplace claims;
-    /// never local workers or future homes. Rejected downsizing leaves the calendar unchanged;
-    /// a successful claim costs O(log H).
-    pub(super) fn retire_ready_homes(
-        &mut self,
-        places: [u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1],
-    ) -> bool {
-        let workers = place_workers(&places);
-        if self.unreserved_ready_homes() < places.iter().sum::<u32>()
-            || self.committed.available(0) < u64::from(workers)
-        {
-            return false;
-        }
-        self.committed.take(0, workers);
-        for (ready, retired) in self.ready_places.iter_mut().zip(places) {
-            *ready.get_mut() -= retired;
-        }
-        true
-    }
-
     fn project_hour(&self, duration: u16) -> usize {
         self.hours
             .partition_point(|&hour| hour <= self.new_start_hour + u64::from(duration))
@@ -627,7 +620,7 @@ impl WorkforceReservations {
                 self.unemployed += workers;
                 workers = 0;
             }
-            if self.arrivals_possible {
+            if self.arrivals_possible && offered_to_arrivals(home.level) {
                 // Arrivals bring their applicants' adults, not one worker per place.
                 let end = home.first_slot + home.slots;
                 let (places, members) = applicant_places_and_members(
@@ -736,6 +729,13 @@ fn add_places(
     for (ready, &count) in ready.iter().zip(places) {
         ready.fetch_add(count, Ordering::Relaxed);
     }
+}
+
+// Whether admission offers arrivals a home of `level`, as its order does
+// (`BuildingAllocator::admission_size`): better homes wait for residents (`ECON-52`) and supply
+// no arriving workers.
+fn offered_to_arrivals(level: u8) -> bool {
+    level <= 1
 }
 
 // A building's first free place and capacity: a constructing building's places are all its
@@ -901,6 +901,9 @@ impl BuildingHours {
             });
             return;
         }
+        if !offered_to_arrivals(building.level) {
+            return;
+        }
         // Each free place supplies the adults of the applicant offered it.
         let (places, members) = applicant_places_and_members(
             flat_size_m2,
@@ -989,15 +992,14 @@ mod tests {
     }
 
     #[test]
-    fn downsizing_cannot_take_reserved_homes_workers_or_future_supply() {
+    fn ready_claims_reserve_their_homes_and_no_future_supply() {
         let mut supply = calendar(2);
         supply.committed.add(0, 5);
         *supply.ready_places[1].get_mut() = 5; // Five ready places offered to working singles.
         supply.committed.add(12, 8);
         assert!(supply.claim_ready(5)); // Two residents and three ready homes.
-        assert!(!supply.retire_ready_homes([0, 3, 0]));
         assert_eq!(supply.unreserved_ready_homes(), 2);
-        assert!(supply.retire_ready_homes([0, 2, 0]));
+        assert!(supply.claim_ready(2));
         assert!(!supply.claim_ready(1));
         assert!(supply.claim(12, 8));
     }
@@ -1042,6 +1044,7 @@ mod tests {
         ]);
         // Level one is more expensive here: eligibility must not assume monotone levels.
         supply.homes.push(home(18, 2, 1, 2, 2.0, None));
+        supply.homes.push(home(18, 1, 3, 1, 2.0, None));
         supply.homes.push(home(6, 1, 2, 1, 30.0, None));
         supply.reserve_existing();
         assert!(!supply.claim(5, 1));
@@ -1052,7 +1055,7 @@ mod tests {
         assert!(!supply.claim(6, 1));
         assert!(
             supply.claim(18, 1),
-            "only the unclaimed place supports an arrival"
+            "only the unclaimed first-level place supports an arrival"
         );
         assert!(!supply.claim(18, 1));
     }
@@ -1079,6 +1082,29 @@ mod tests {
         displaced.reset(&[family(4, 0b0110)]);
         assert_eq!(displaced.claim(2, 60.0), None);
         assert_eq!(displaced.claim(2, 6.0), Some(4));
+    }
+
+    // ECON-52: a home a family moving up will free meets a job that stays open, so no home is
+    // ordered for it, and never a project's deadline.
+    #[test]
+    fn a_home_about_to_be_freed_meets_an_open_job_and_no_deadline() {
+        for (freed, ordered) in [(0, 2), (1, 1), (2, 0)] {
+            let mut supply = calendar(0);
+            supply.arrivals_possible = true;
+            supply.jobs_by_hour[0].store(2, Ordering::Relaxed);
+            supply.optional_selected.resize(3, false);
+            for index in 0..3 {
+                supply
+                    .homes
+                    .push(home(12, 1, index as u64, 1, 2.0, Some(index)));
+            }
+            supply.add_freed_homes(freed);
+            assert!(!supply.can_claim(35, 1), "no deadline sees {freed} freed homes");
+            supply.reserve_existing();
+            supply.select_optional_homes();
+            let homes = (0..3).filter(|&index| supply.needs_home(index)).count();
+            assert_eq!(homes, ordered, "{freed} freed homes");
+        }
     }
 
     #[test]

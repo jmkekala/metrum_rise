@@ -3,7 +3,7 @@
 //! Building level-change viability gates.
 
 use super::credits::clamp01;
-use super::snapshot::ResidentialOccupantSnapshot;
+use super::snapshot::{HomeLevelCounts, ResidentialOccupantSnapshot};
 use super::types::EPSILON;
 use crate::assets::asset::ZoneClass;
 use crate::simulation::buildings::allocator::{
@@ -52,6 +52,7 @@ pub(super) fn building_is_viable_for_downgrade(
     allocator: &BuildingAllocator,
     economy_tuning: &RuntimeEconomyTuning,
     residential_occupants: &ResidentialOccupantSnapshot,
+    home_levels: &HomeLevelCounts,
     building_idx: usize,
 ) -> bool {
     let Some(building) = allocator.buildings.get(building_idx) else {
@@ -65,6 +66,7 @@ pub(super) fn building_is_viable_for_downgrade(
             allocator,
             economy_tuning,
             residential_occupants,
+            home_levels,
             building_idx,
         ),
         // Finances and customer/workforce claims are checked against the replacement during selection.
@@ -128,11 +130,17 @@ pub(super) fn residential_downgrade_viable(
     allocator: &BuildingAllocator,
     economy_tuning: &RuntimeEconomyTuning,
     residential_occupants: &ResidentialOccupantSnapshot,
+    home_levels: &HomeLevelCounts,
     building_idx: usize,
 ) -> bool {
     let Some(building) = allocator.buildings.get(building_idx) else {
         return false;
     };
+    // Its empty homes are for the families that wait for its level (`ECON-52`): a new building
+    // stands empty until their housing reviews, up to a day.
+    if home_levels.waits_for(building.level) {
+        return false;
+    }
     let household_capacity = allocator.household_capacity(building_idx);
     if household_capacity == 0 {
         return false;

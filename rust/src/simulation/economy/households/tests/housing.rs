@@ -702,6 +702,42 @@ fn upgrade_search_does_not_consume_same_or_lower_level_vacancy() {
     assert_eq!(agents.home_building[unhoused_agent], 1);
 }
 
+// ECON-52: a family that passes the next level's test leaves a shared building for a better home
+// and stays in a one-home building, which rises in place; one that lost its home takes any.
+#[test]
+fn only_a_family_of_a_shared_building_moves_up() {
+    for (homes, moves) in [(1, false), (6, true)] {
+        let mut households = HouseholdSystem::new();
+        households.households.push(make_household(0, 1, 30.0, 5.0));
+        households.households[0].gross_daily_wages = 180.0;
+        let mut allocator = BuildingAllocator::new();
+        for (asset, capacity, level, occupancy) in [("old", homes, 1, 1), ("better", 1, 2, 0)] {
+            let id =
+                register_test_residential_asset_with_capacity(&mut allocator, "test", asset, capacity);
+            let x = 20.0 * f32::from(level);
+            let mut home = make_building(x, ZoneType::Residential, &id, 0.0);
+            home.level = level;
+            home.occupancy = occupancy;
+            allocator.buildings.push(home);
+        }
+        allocator.rebuild_zone_index();
+        let mut agents = AgentSystem::new();
+        let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+        agents.assign_household_id(agent, 0);
+
+        households.resolve_household_housing(&mut agents, &mut allocator);
+        let home = households.households[0].home_building_id;
+        assert_eq!(home, usize::from(moves), "from a building of {homes}");
+
+        // Without a home, the same family takes the better one whatever it left.
+        allocator.release_vacancy(home);
+        households.households[0].home_building_id = usize::MAX;
+        agents.home_building[agent] = usize::MAX;
+        households.resolve_household_housing(&mut agents, &mut allocator);
+        assert_eq!(households.households[0].home_building_id, 1);
+    }
+}
+
 #[test]
 fn same_day_relocation_frees_home_for_later_household() {
     let mut households = HouseholdSystem::new();
@@ -718,7 +754,9 @@ fn same_day_relocation_frees_home_for_later_household() {
         "same_day_free_res",
         1,
     );
-    let mut old_home = make_building(0.0, ZoneType::Residential, &residential_asset, 0.0);
+    let shared_asset =
+        register_test_residential_asset_with_capacity(&mut allocator, "test", "same_day_old_res", 2);
+    let mut old_home = make_building(0.0, ZoneType::Residential, &shared_asset, 0.0);
     old_home.level = 1;
     old_home.occupancy = 1;
     let mut upgrade_home = make_building(20.0, ZoneType::Residential, &residential_asset, 0.0);
@@ -1308,7 +1346,7 @@ fn the_income_test_puts_each_household_at_its_level() {
 #[test]
 fn a_saver_moves_up_only_on_income_and_stays_without_it() {
     let mut allocator = BuildingAllocator::new();
-    let asset = register_test_residential_asset_with_capacity(&mut allocator, "test", "income", 1);
+    let asset = register_test_residential_asset_with_capacity(&mut allocator, "test", "income", 2);
     for level in 1..=2 {
         let mut home = make_building(f32::from(level) * 20.0, ZoneType::Residential, &asset, 0.0);
         home.level = level;

@@ -607,9 +607,6 @@ impl BuildingAllocator {
         if households_to_spawn == 0 {
             return 0;
         }
-        let Some(residential_slot) = baseline_private_zone_slot(ZoneType::Residential) else {
-            return 0;
-        };
         if self.dirty_index {
             self.rebuild_zone_index();
         }
@@ -624,7 +621,7 @@ impl BuildingAllocator {
         // The kept sweeps, refreshed by the batch's first applicant offer as they were built.
         let mut arrival = std::mem::take(&mut self.border_arrival);
         let mut arrival_current = false;
-        // Each lookup is O(1) over the existing vacancy index; rejection neither
+        // Each lookup is O(log V) over the existing vacancy order; rejection neither
         // reserves income nor prevents another home/family from being considered.
         let attempt_limit = applicant_offer_limit(households_to_spawn);
         let mut cursor = next_household_id;
@@ -634,12 +631,9 @@ impl BuildingAllocator {
             if launched == households_to_spawn {
                 break;
             }
-            let vacancies = &self.vacancy_index[residential_slot];
-            if vacancies.is_empty() {
+            let Some((position, home_idx)) = self.arrival_vacancy(cursor) else {
                 break;
-            }
-            let position = cursor % vacancies.len();
-            let home_idx = vacancies[position];
+            };
             cursor = position + 1;
             // A vacancy is offered first the applicant the workforce calendar credited its
             // first free place with, so the families that arrive bring the adults and members

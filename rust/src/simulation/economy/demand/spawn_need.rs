@@ -5,27 +5,28 @@
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::actions::{DemandSpawnAction, DemandSpawnCandidate};
 use super::admission::HouseholdAdmissionBudget;
-use super::snapshot::DailyDemandSnapshot;
+use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
 use super::types::{EPSILON, RESIDENTIAL_SPAWN_VACANT_SLOT_RESERVE_RATIO};
-use crate::simulation::buildings::allocator::{
-    Building, BuildingAllocator, baseline_private_zone_slot,
-};
+use crate::simulation::buildings::allocator::{Building, BuildingAllocator, LandId};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
-use crate::simulation::zoning::ZoneType;
+use std::collections::BTreeSet;
 
 use crate::simulation::economy::operation::{
     InputRequirement, InputSupplyCosts, OperatingCosts, OperationPlan, OperationPrices,
     working_capital_assets_at_prices,
 };
 
-/// Household capacity still needed after ready and committed homes are counted.
+/// First-level homes still needed after the ready and committed ones and those `freed` by
+/// families that move up ([`HomeLevelCounts::first_level_homes_freed`]) are counted; a home
+/// above the first level counts only by the home it frees (`ECON-52`).
 /// `incoming_households` comes from [`incoming_household_need`].
 pub(super) fn residential_missing_household_slots(
     snapshot: &DailyDemandSnapshot,
     incoming_households: u32,
+    freed: u32,
 ) -> u32 {
     let reserve_slots = residential_vacancy_reserve(snapshot.total_household_count);
     snapshot
@@ -34,8 +35,9 @@ pub(super) fn residential_missing_household_slots(
         .saturating_add(reserve_slots)
         .saturating_sub(
             snapshot
-                .vacant_household_slots
-                .saturating_add(snapshot.under_construction_household_slots),
+                .arrival_household_slots()
+                .saturating_add(snapshot.arrival_household_slots_in_building())
+                .saturating_add(freed),
         )
 }
 
@@ -43,9 +45,10 @@ pub(super) fn residential_missing_household_slots(
 ///
 /// One home per open job overbuilt housing: admission charges every adult of a household
 /// against the jobs. This walks admission's own applicant stream instead. Offers sample the
-/// residential vacancies admission will fill; with none, this pass's legal home candidates in
-/// attachment order stand in for the homes the offers would reach. An empty connected town
-/// still offers its first home. O(offers walked) <= O(max(16, 4 x open jobs)), no allocation.
+/// residential vacancies admission will fill (`BuildingAllocator::arrival_vacancy`); with none,
+/// this pass's legal first-level home candidates in attachment order stand in for the homes the
+/// offers would reach. An empty connected town still offers its first home.
+/// O(offers walked x log V) for at most max(16, 4 x open jobs) offers, no allocation.
 pub(super) fn incoming_household_need(
     snapshot: &DailyDemandSnapshot,
     allocator: &BuildingAllocator,
@@ -57,31 +60,32 @@ pub(super) fn incoming_household_need(
     if snapshot.connected_border_count == 0 {
         return 0;
     }
-    let vacancies = baseline_private_zone_slot(ZoneType::Residential)
-        .filter(|_| !allocator.dirty_index)
-        .map_or(&[][..], |slot| allocator.vacancy_index[slot].as_slice());
-    let households = if !vacancies.is_empty() {
-        budget.households_to_staff(policy, seed, vacancies.len(), |position| {
-            let home = vacancies[position];
-            (
+    let offered = !allocator.dirty_index && allocator.arrival_vacancy(seed).is_some();
+    let households = if offered {
+        budget.households_to_staff(policy, seed, |cursor| {
+            let (position, home) = allocator.arrival_vacancy(cursor)?;
+            let offer = (
                 allocator.applicant_seed(home),
                 allocator.flat_size_m2(home),
                 allocator.buildings[home].level,
-            )
+            );
+            Some((position, offer))
         })
     } else {
-        budget.households_to_staff(policy, seed, candidates.len(), |position| {
+        budget.households_to_staff(policy, seed, |cursor| {
+            let position = cursor.checked_rem(candidates.len())?;
             let action = &candidates[position].action;
             let level = allocator
                 .registry
                 .get(&action.asset_id)
                 .and_then(|entry| entry.manifest.building.as_ref())
                 .map_or(1, |building| building.level);
-            (
+            let offer = (
                 action.parcel_id.raw() as usize,
                 allocator.registry.flat_size_m2(&action.asset_id),
                 level,
-            )
+            );
+            Some((position, offer))
         })
     };
     households.max(u32::from(snapshot.total_household_count == 0))
@@ -90,6 +94,52 @@ pub(super) fn incoming_household_need(
 /// Vacant household places retained by both housing construction and downsizing.
 pub(super) fn residential_vacancy_reserve(households: u32) -> u32 {
     (households as f32 * RESIDENTIAL_SPAWN_VACANT_SLOT_RESERVE_RATIO).ceil() as u32
+}
+
+/// Selects the homes growth builds for the families that wait for a better one (`ECON-52`), from
+/// `upper`: the legal homes of the levels above the first, highest level first, each level in
+/// attachment order. A home building is taken when the families its level still lacks homes for
+/// fill it, one a land; the lands taken are returned, ascending. O(U log U) for the `U` offers.
+pub(super) fn select_waiting_home_spawns(
+    allocator: &BuildingAllocator,
+    upper: impl Iterator<Item = DemandSpawnCandidate>,
+    home_levels: &HomeLevelCounts,
+    selected: &mut Vec<DemandSpawnAction>,
+) -> BTreeSet<LandId> {
+    let mut taken = BTreeSet::new();
+    let mut at = (0, 0);
+    for DemandSpawnCandidate { action } in upper {
+        let Some(building) = (allocator.registry.get(&action.asset_id))
+            .and_then(|entry| entry.manifest.building.as_ref())
+        else {
+            continue;
+        };
+        if at.0 != building.level {
+            at = (building.level, home_levels.need(building.level));
+        }
+        let homes = allocator.registry.household_capacity(&action.asset_id);
+        if homes == 0 || homes > at.1 || !taken.insert(action.parcel_id) {
+            continue;
+        }
+        at.1 -= homes;
+        selected.push(action);
+    }
+    taken
+}
+
+/// The homes of the second level among the `ordered` ones. O(ordered).
+pub(super) fn second_level_homes(
+    allocator: &BuildingAllocator,
+    ordered: &[DemandSpawnAction],
+) -> u32 {
+    (ordered.iter())
+        .filter(|action| {
+            (allocator.registry.get(&action.asset_id))
+                .and_then(|entry| entry.manifest.building.as_ref())
+                .is_some_and(|building| building.level == 2)
+        })
+        .map(|action| allocator.registry.household_capacity(&action.asset_id))
+        .sum()
 }
 
 /// Selects actual homes in attachment order, stopping when their capacity covers the need.

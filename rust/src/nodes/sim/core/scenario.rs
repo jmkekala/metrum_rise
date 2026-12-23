@@ -20,6 +20,8 @@ mod balance_cases;
 #[cfg(test)]
 pub(super) mod border_cases;
 #[cfg(test)]
+mod better_home_cases;
+#[cfg(test)]
 mod census_cases;
 #[cfg(test)]
 mod congestion_cases;
