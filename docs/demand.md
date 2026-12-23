@@ -609,14 +609,27 @@ such lot keeps its far store and still shops.
   it holds no household budget. A lot that opens, or is refused for workforce, leaves the rounds.
   The slot's selection is phase 1's, then phase 2's by (round, candidate order). Cheat mode skips
   phase 2 as it skips the proofs.
-- **Planned, queued and constructing stores** are proven again the same way: the hour's planned
-  store spawns in each later slot's replay, and every pass's queued and constructing stores in
-  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: the store
-  was judged when it was selected). No queue state is saved: the queue order is the commit order,
-  so a project meets the book it was proven on, after a reload as before it.
+- **Planned, queued and constructing stores** are proven again in the contest rounds first: the
+  hour's planned store spawns in each later slot's replay, and every pass's queued and constructing
+  stores in queue order: rounds 0, 1, ... until one funds it, then, when none does or its workers
+  are short, today's proof (no fill share: the store was judged when it was selected). No queue
+  state is saved: the queue order is the commit order, so a project meets the book it was proven
+  on, after a reload as before it.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.
+
+**Why the rounds come before today's proof (2026-12-23).** The next census claims a store's
+households in those rounds, so the first round that funds the store gives the book what that census
+will, in units and in crew. Until then today's proof came first, and it passes on any small free
+budget. In the starter town, with supplies at 27, the second grocery opened in hour 38 in round 0
+on 137.6 units; while it was built the growing town's free budget alone funded it, on 17.8 units
+and 2 workers (56.0 and 5 at the end), and the book offered the rest, 124.4 units, to the lot beside
+it, which opened a third grocery in hour 40. The census of hour 47 gave the second grocery 150.8
+units and 12 workers, and the third had no customer from hour 49 on, never a worker, and was
+bankrupt on day 709. With the rounds first the book holds 149.0 units and 12 workers for the second
+in its last hours of construction, and no third opens
+(`a_store_under_construction_holds_what_the_next_census_gives_it`).
 
 **Why every contest store fills half its volume (`ECON-49`).** A service store has no freight and
 earns its wages from few customers, and a good with one store size had no fill bar here: a lot
@@ -642,6 +655,8 @@ comparison a proof; a round that scans
 walks only the rings inside its cap (the caps double, so a lot's rounds together walk at most
 about three times the uncapped walk today's proof makes) and visits contested households only
 until the output is covered, each O(1) plus a claim's reach test; no allocation in the visits.
+A store in the pipeline costs up to one contest proof a census pass before today's proof, in every
+pass until it stands, O(passes) proofs a store.
 The 10,000 and 30,000 populated cities have no free commercial lot, so no lot reaches a round.
 
 ### Workforce calendar

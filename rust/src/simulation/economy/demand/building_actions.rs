@@ -658,24 +658,9 @@ impl DemandSystem {
                     std::mem::take(&mut self.building_actions.use_plan_mut(use_kind).spawns);
                 let planned = spawns.len();
                 spawns.retain(|action| {
-                    // Cheat mode planned them without proofs. A store a contest round selected
-                    // is proven again the same way: today's proof, then rounds 0, 1, ... until
-                    // one funds it (`ECON-36`).
+                    // Cheat mode planned them without proofs. A planned store is proven in the
+                    // contest rounds first and by today's proof last (`ECON-36`), as a queued one.
                     (cheat
-                        || business_spawn_rejection(
-                            allocator,
-                            catalog,
-                            &absorption_context,
-                            &self.workforce_reservations,
-                            action.parcel_id,
-                            &action.asset_id,
-                            completion_hour,
-                            prices,
-                            economy_tuning.owa_export_price_multiplier,
-                            Some(&store_sizes),
-                            supply,
-                        )
-                        .is_none()
                         || (zone_type == ZoneType::Commercial
                             && contest_reproof(
                                 ContestProof {
@@ -690,7 +675,21 @@ impl DemandSystem {
                                 &absorption_context,
                                 &self.workforce_reservations,
                                 &store_sizes,
-                            )))
+                            ))
+                        || business_spawn_rejection(
+                            allocator,
+                            catalog,
+                            &absorption_context,
+                            &self.workforce_reservations,
+                            action.parcel_id,
+                            &action.asset_id,
+                            completion_hour,
+                            prices,
+                            economy_tuning.owa_export_price_multiplier,
+                            Some(&store_sizes),
+                            supply,
+                        )
+                        .is_none())
                         && commit_business_spawn(
                             allocator,
                             catalog,
@@ -1589,10 +1588,10 @@ impl ContestProof<'_> {
     }
 }
 
-// A planned store spawn today's proof refuses, proven again in the contest rounds (`ECON-36`):
-// rounds 0, 1, ... until one funds it, or none once its workers are short; no fill share, as it
-// was judged when the store was selected. A passing proof leaves its claims staged. O(passes)
-// proofs at most.
+// The contest part of a planned store spawn's proofs (`pipeline_proofs`, `ECON-36`): rounds 0, 1,
+// ... until one funds it, or none once its workers are short; no fill share, as it was judged when
+// the store was selected. A passing proof leaves its claims staged; a refused spawn is left to
+// today's proof. O(passes) proofs at most.
 fn contest_reproof(
     proof: ContestProof<'_>,
     action: &DemandSpawnAction,
@@ -1601,14 +1600,11 @@ fn contest_reproof(
     workforce: &WorkforceReservations,
     store_sizes: &StoreSizes,
 ) -> bool {
-    for round in 0..supply.contest_passes() {
+    for contest in super::supply::pipeline_proofs(supply.contest_passes()).flatten() {
         let rejection = proof.prove(
             action.parcel_id,
             &action.asset_id,
-            ContestRound {
-                round,
-                fill_share: 0.0,
-            },
+            contest,
             supply,
             absorption,
             workforce,

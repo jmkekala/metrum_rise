@@ -96,39 +96,33 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     scenario.run_days(30);
     let catalog = scenario.core.demand.runtime_catalog();
     let grocery_profile = catalog.profile_for_id("grocery_basic").unwrap().runtime_id;
-    // The town keeps one grocery, whose 200 kg a day cannot feed it: at a price of 27 it opens a
-    // third (two at 25), and with two left nothing would replace a lost one.
-    assert!(scenario.record().residents > 200, "{:?}", scenario.record());
-    let mut groceries: Vec<_> = (scenario.core.allocator.buildings.iter_mut())
-        .filter(|building| {
+    let failed = scenario
+        .core
+        .allocator
+        .buildings
+        .iter()
+        .position(|building| {
             building.economy_profile_runtime_id == grocery_profile && !building.is_deserted
         })
-        .collect();
-    groceries.pop();
-    // A one-off uninsured loss makes these firms insolvent. Ordinary settlement, bankruptcy,
+        .unwrap();
+    let building = &mut scenario.core.allocator.buildings[failed];
+    let identity = (building.parcel_id.raw(), building.build_generation);
+    // A one-off uninsured loss makes this firm insolvent. Ordinary settlement, bankruptcy,
     // employment, clearance and private entry must recover the category without player edits.
-    let failed: Vec<_> = (groceries.into_iter())
-        .map(|building| {
-            building.operating_budget = -1_000_000.0;
-            building.budget_distress = true;
-            (building.parcel_id.raw(), building.build_generation)
-        })
-        .collect();
-    assert!(!failed.is_empty());
+    building.operating_budget = -1_000_000.0;
+    building.budget_distress = true;
     let report = scenario.run_diagnosed_days(180);
     if let Ok(path) = std::env::var("METRUM_GROWTH_RECOVERY_REPORT") {
         std::fs::write(path, report.daily_report()).unwrap();
     }
-    for identity in failed {
-        let failed_firm = report
-            .business_outcomes()
-            .find(|firm| (firm.parcel_id, firm.generation) == identity)
-            .unwrap();
-        assert!(
-            failed_firm.bankrupt && failed_firm.removed,
-            "{failed_firm:?}"
-        );
-    }
+    let failed_firm = report
+        .business_outcomes()
+        .find(|firm| (firm.parcel_id, firm.generation) == identity)
+        .unwrap();
+    assert!(
+        failed_firm.bankrupt && failed_firm.removed,
+        "{failed_firm:?}"
+    );
     let replacements: Vec<_> = report
         .business_outcomes()
         .filter(|firm| firm.profile_id == "grocery_basic" && firm.startup_cash > 0.0)

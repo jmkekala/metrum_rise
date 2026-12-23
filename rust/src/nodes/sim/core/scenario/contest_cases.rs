@@ -234,3 +234,48 @@ fn a_queued_contest_store_continues_identically_after_save_load() {
         two_districts(&small_district(), SMALL_TOWN_INDUSTRY, &[-12], &[])
     });
 }
+
+// `ECON-36`: the pass's book holds for a store under construction the units and the crew the next
+// census gives it, so the lot beside it finds no customers. In the starter town a contest round
+// opens a second grocery on day 2, on households the census first gave the first grocery in a later
+// round, while the free budget of the growing town alone would fund it on a third of them.
+#[test]
+fn a_store_under_construction_holds_what_the_next_census_gives_it() {
+    let mut scenario = GrowthScenario::starter_town();
+    let grocery = "kuopio-test:building.commercial.grocery_store_1";
+    // Workers and share of the full output the last pass before the opening held for it.
+    let mut held = None;
+    let mut judged = false;
+    while scenario.day() < 5 {
+        scenario.core.step_frame(FRAME_DT_S);
+        let core = &scenario.core;
+        let opened = (core.demand.contest_openings.iter())
+            .filter(|(action, _)| action.asset_id == grocery)
+            .count();
+        assert!(opened <= 1, "day {}: a second lot opened beside the new grocery", scenario.day());
+        let groceries: Vec<usize> = (0..core.allocator.buildings.len())
+            .filter(|&index| core.allocator.buildings[index].asset_id == grocery)
+            .collect();
+        let [_, store] = groceries[..] else {
+            continue;
+        };
+        if core.allocator.buildings[store].is_under_construction() {
+            held = core.demand.constructing_plan_for_test(store).or(held);
+        } else if !judged && core.households.job_funding.saw_operating(store) {
+            judged = true;
+            let (workers, activity) = held.expect("the book held the store's claims");
+            let census = &core.households.job_funding;
+            let mut units = 0.0;
+            census.customers.visit_committed(|owner, _, _, claimed| {
+                if owner == store {
+                    units += claimed;
+                }
+            });
+            // The grocery's full crew sells 200 units a day.
+            let book = f64::from(activity) * 200.0;
+            assert_eq!(workers, census.capacities[store], "{book} units held, {units} claimed");
+            assert!((book - units).abs() < 0.05 * units, "{book} units held, {units} claimed");
+        }
+    }
+    assert!(judged, "a contest round opened a second grocery");
+}
