@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A 25 m truck and trailer (`TRAFFIC-50`) dispatched by the logistics system, saved and loaded.
+//! A 25 m truck and trailer (`TRAFFIC-50`) dispatched by the logistics system, saved and loaded, and
+//! drawn with its dolly and trailer (`RENDER-101`).
 
 use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
@@ -71,4 +72,80 @@ fn a_combination_saved_mid_junction_goes_on_as_the_running_game() {
         assert_eq!(core.agents.lane_buckets, loaded.agents.lane_buckets, "frame {frame}");
     }
     assert!(!crossing(&core), "the combination drove on");
+}
+
+// Drawn through the snapshot and the frame job, a combination on the road is the timber truck with
+// its dolly and trailer pinned behind it, all three carrying their load until the shipment is
+// delivered and empty on the way back. Without the timber models it is the rigid truck, alone.
+#[test]
+fn a_combination_is_drawn_with_its_trailer_loaded_out_and_empty_back() {
+    use crate::nodes::sim::core::RenderSnapshot;
+    use crate::nodes::sim::render::agent_frame::{AgentFrame, CAR_ROW, FrameView};
+    use crate::nodes::sim::render::vehicle_catalogue::{LOAD_HIDDEN, VehicleCatalogue};
+    use crate::simulation::economy::logistics::ShipmentStatus;
+    let mut core = blank_world(|_| {});
+    add_street(&mut core, &[Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)]).unwrap();
+    let ids = register_entries(&mut core, hillside_setback_entries());
+    let factory = ids.iter().find(|id| id.ends_with("machinery_factory_1")).unwrap();
+    let yards = [-110.0, 110.0]
+        .map(|along| place_kind_at(&mut core, factory, 0, along, 1.0, None).unwrap());
+    core.publish_road_tool_view();
+    core.time.speed_multiplier = 1.0;
+    let lead = dispatch_truck(&mut core, yards[0], yards[1], CarrierClass::Combination).unwrap();
+    for _ in 0..3_000 {
+        if core.agents.transit[lead] == crate::simulation::economy::agents::TRANSIT_NETWORK {
+            break;
+        }
+        core.step_frame(FRAME_DT_S);
+    }
+    let mut frame = AgentFrame::default();
+    let mut draw = |core: &mut SimCore| -> Vec<(u8, Vec<f32>)> {
+        let snapshot: RenderSnapshot = core.build_snapshot();
+        frame.take_snapshot(&snapshot);
+        frame.view = FrameView { alpha: 1.0, watch: -1, ..FrameView::default() };
+        frame.smooth_cars();
+        frame.finish();
+        (0..frame.smoother.bucket_count() as u8)
+            .map(|key| (key, frame.smoother.drawn_bucket(key).to_vec()))
+            .filter(|(_, rows)| !rows.is_empty())
+            .collect()
+    };
+    let mut registry = crate::assets::AssetRegistry::new();
+    let [truck, dolly, trailer] =
+        crate::assets::authoring::model_draft::vehicle::tests::timber_assets();
+    // The same truck as a pack without its followers has it.
+    let mut alone = truck.clone();
+    alone.vehicle.as_mut().unwrap().towed.clear();
+    registry.register("vehicles", alone, String::new());
+    core.vehicle_catalogue = VehicleCatalogue::from_registry(&registry);
+    assert_eq!(draw(&mut core).len(), 1);
+    for asset in [truck, dolly, trailer] {
+        registry.register("vehicles", asset, String::new());
+    }
+    core.vehicle_catalogue = VehicleCatalogue::from_registry(&registry);
+    core.vehicle_catalogue.revision = 2;
+    let id = core.agents.freight_shipment_id[lead];
+    let shipment = core.logistics.shipment_index(id).unwrap();
+    for (status, hidden) in [
+        (ShipmentStatus::InTransit, 0),
+        (ShipmentStatus::Returning, LOAD_HIDDEN),
+        (ShipmentStatus::InTransit, 0),
+    ] {
+        core.logistics.shipments[shipment].status = status;
+        let drawn = draw(&mut core);
+        // The looks by asset id: dolly, trailer, truck.
+        assert_eq!(drawn.iter().map(|(key, _)| *key).collect::<Vec<_>>(), [0, 4, 8]);
+        let origin = |k: usize| glam::Vec3::new(drawn[k].1[3], drawn[k].1[7], drawn[k].1[11]);
+        assert!((origin(2).distance(origin(0)) - 8.2).abs() < 0.01);
+        assert!((origin(2).distance(origin(1)) - 16.9).abs() < 0.02);
+        for (_, rows) in &drawn {
+            assert_eq!(rows.len(), CAR_ROW);
+            assert_eq!(rows[14] as u32 & LOAD_HIDDEN, hidden, "{status:?}");
+            assert_eq!(rows[14..], drawn[2].1[14..]);
+        }
+    }
+    // A rigid truck never carries the bit.
+    core.agents.vehicle_type[lead] = crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
+    core.logistics.shipments[shipment].status = ShipmentStatus::Returning;
+    assert!(draw(&mut core).iter().all(|(_, rows)| rows[14] as u32 & LOAD_HIDDEN == 0));
 }

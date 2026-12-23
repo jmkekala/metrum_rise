@@ -32,6 +32,9 @@ const TAIL_GLOW_RADIUS_M := 0.14
 # neither face shows; the shader fades the cone out below the top face. The vertical span keeps a
 # dipping or climbing road inside the box.
 const BEAM_REACH_M := 60.0
+# How far ahead of the tail lamps the box of a model without headlights starts: what the beam
+# shader pulls every box in to while it draws the tail glow alone.
+const TAIL_AHEAD_M := 0.5
 const TAIL_REACH_M := 4.0
 const BEAM_HALF_WIDTH_M := 42.0
 const BEAM_BELOW_M := 4.0
@@ -44,6 +47,8 @@ const GLOW_MATERIAL_KEY := "glow"
 # `GLOW_MATERIAL_KEY` and one beam material per `material_key` (it holds that model's lamps).
 # `head` and `tail` are the right-hand headlight and tail light centres.
 # `draw_fade_m`, when set, is the cars' draw distance fade band: the glows fade out with the car.
+# Without `headlights` (a towed trailer, `RENDER-101`) only the tail lamps glow and light the road,
+# and vehicle_headlights.gd finds no lamp to place a light at.
 ## The menu's pipeline prewarm templates (`RENDER-43`): the glow quads' shader on their format
 ## (positions, normals, CUSTOM0 as RGBA float, UVs) and the beam boxes' on positions.
 static func pipeline_prewarm_surfaces() -> Array:
@@ -52,21 +57,22 @@ static func pipeline_prewarm_surfaces() -> Array:
 		[PipelineTemplate.format_mesh(Mesh.ARRAY_FORMAT_VERTEX), PipelineTemplate.bare(BEAM_SHADER)]]
 
 static func add_surfaces(mesh: ArrayMesh, material_key: String, head_lamp: Vector3, tail_lamp: Vector3,
-		materials: Dictionary, draw_fade_m := Vector2.ZERO) -> void:
+		materials: Dictionary, draw_fade_m := Vector2.ZERO, headlights := true) -> void:
 	var body_surfaces := mesh.get_surface_count()
 	mesh.set_meta(BODY_SURFACES_META, body_surfaces)
 	mesh.set_meta(BODY_AABB_META, mesh.get_aabb())
 	var head := [head_lamp * Vector3(-1, 1, 1), head_lamp]
 	var tail := [tail_lamp * Vector3(-1, 1, 1), tail_lamp]
 	# The right-hand headlight, for vehicle_headlights.gd.
-	mesh.set_meta(HEAD_LAMP_META, head[1])
+	if headlights:
+		mesh.set_meta(HEAD_LAMP_META, head[1])
 	if not materials.has(GLOW_MATERIAL_KEY):
 		var glow := ShaderMaterial.new()
 		glow.shader = GLOW_SHADER
 		if draw_fade_m != Vector2.ZERO:
 			glow.set_shader_parameter("draw_fade_m", draw_fade_m)
 		materials[GLOW_MATERIAL_KEY] = glow
-	_add_glow_surface(mesh, head, tail, materials[GLOW_MATERIAL_KEY])
+	_add_glow_surface(mesh, head if headlights else [], tail, materials[GLOW_MATERIAL_KEY])
 	if not materials.has(material_key):
 		var beam := ShaderMaterial.new()
 		beam.shader = BEAM_SHADER
@@ -77,8 +83,11 @@ static func add_surfaces(mesh: ArrayMesh, material_key: String, head_lamp: Vecto
 		beam.set_shader_parameter("beam_above_m", BEAM_ABOVE_M)
 		beam.set_shader_parameter("beam_reach_m", BEAM_REACH_M)
 		beam.set_shader_parameter("beam_half_width_m", BEAM_HALF_WIDTH_M)
+		if not headlights:
+			beam.set_shader_parameter("head_energy", 0.0)
 		materials[material_key] = beam
-	_add_beam_surface(mesh, head[1].z, tail[1].z, materials[material_key])
+	var front: float = head[1].z - BEAM_REACH_M if headlights else tail[1].z - TAIL_AHEAD_M
+	_add_beam_surface(mesh, front, tail[1].z, materials[material_key])
 
 
 static func _add_glow_surface(mesh: ArrayMesh, head: Array, tail: Array, material: Material) -> void:
@@ -113,8 +122,7 @@ static func _add_glow_surface(mesh: ArrayMesh, head: Array, tail: Array, materia
 	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
 
-static func _add_beam_surface(mesh: ArrayMesh, head_z: float, tail_z: float, material: Material) -> void:
-	var front := head_z - BEAM_REACH_M
+static func _add_beam_surface(mesh: ArrayMesh, front: float, tail_z: float, material: Material) -> void:
 	var back := tail_z + TAIL_REACH_M
 	var box := BoxMesh.new()
 	box.size = Vector3(BEAM_HALF_WIDTH_M * 2.0, BEAM_BELOW_M + BEAM_ABOVE_M, back - front)

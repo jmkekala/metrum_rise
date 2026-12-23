@@ -118,6 +118,8 @@ fn only_a_van_trip_draws_the_bundled_panel_van() {
         // A van and a truck never draw a car model; only a van draws the panel van.
         assert_eq!(catalogue.pick(van, identity).unwrap().model, VAN);
         assert_eq!(catalogue.pick(drawn_class(4), identity).unwrap().model, TRUCK);
+        // Without its own model a truck and trailer (type 6) is the rigid truck, alone.
+        assert_eq!(catalogue.pick(drawn_class(6), identity), catalogue.pick(drawn_class(4), identity));
         assert!(usize::from(catalogue.pick(drawn_class(0), identity).unwrap().model) < CARS.len());
     }
     // The model fits the van's lane length, and the freight row of the lot proof that proves
@@ -144,7 +146,7 @@ fn a_van_draws_from_van_models_then_cars_then_trucks() {
     assert_eq!((catalogue.model(van, 7), catalogue.model(truck, 7)), (car_model, Some(TRUCK)));
     catalogue.classes[van as usize] = ClassModels::default();
     assert_eq!((catalogue.model(van, 7), catalogue.model(car, 7)), (Some(TRUCK), Some(TRUCK)));
-    assert_eq!([0, 3, 4, 5].map(drawn_class), [car, car, truck, van]);
+    assert_eq!([0, 3, 4, 5, 6].map(drawn_class), [car, car, truck, van, BodyClass::TimberTruck]);
 }
 
 // The timber units beside the bundled models: the simulated vehicles draw what they drew, a timber
@@ -182,6 +184,16 @@ fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
     assert_eq!(with.models[usize::from(trailer)].eye, Some([0.0, 1.25, -8.7]));
     assert!(with.models[..usize::from(timber)].iter().all(|model| model.towed.is_empty()));
     assert_eq!(leader.palette, with.models[usize::from(TRUCK)].palette);
+    // One look tows; its train is handed out only while a bucket of that look holds a truck.
+    assert!(without.trains.is_empty());
+    let [train] = &with.trains[..] else { panic!("one train") };
+    let looks = train.followers.iter().map(|follower| with.looks[usize::from(follower.look)].model);
+    assert_eq!(looks.collect::<Vec<_>>(), [dolly, trailer]);
+    let ids = |key: u8, ids: &[i64]| HashMap::from([(0, vec![3]), (key, ids.to_vec())]);
+    let key = bucket_key(train.look, 2);
+    assert!(with.trains_drawn(&ids(key, &[])).is_none());
+    assert!(with.trains_drawn(&ids(key - 4, &[1])).is_none());
+    assert!(with.trains_drawn(&ids(key, &[1])).is_some());
 }
 
 #[test]

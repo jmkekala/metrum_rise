@@ -66,6 +66,11 @@ pub(crate) fn vehicle_catalogue(
         );
         let head = model.lamp(&[LampGroup::LowBeam], 1.0);
         let tail = model.lamp(&[LampGroup::TailBrake, LampGroup::Tail], -1.0);
+        // A towed unit has no headlights, a dolly no rear lamps either: no light where no lens is
+        // (`RENDER-101`). Any other model without the lens has it at the usual place.
+        let towed = model.eye.is_some();
+        entry.set("has_head_lamp", head.is_some() || !towed);
+        entry.set("has_tail_lamp", tail.is_some() || !towed);
         let [length, width, height] = model.size;
         entry.set("head_lamp", head.unwrap_or(Vector3::new(width * 0.35, height * 0.45, -length * 0.5)));
         entry.set("tail_lamp", tail.unwrap_or(Vector3::new(width * 0.35, height * 0.45, length * 0.5)));
