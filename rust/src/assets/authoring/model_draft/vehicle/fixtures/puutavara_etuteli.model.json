@@ -1,0 +1,57 @@
+{
+  "schema": "metrum-model-facts",
+  "version": 3,
+  "kind": "vehicle",
+  "name": "puutavara_etuteli",
+  "path": "vehicles/timber_dolly/puutavara_etuteli",
+  "source": {"commit": "f0b949aab1f5828f570b6318de6063d5445abc43", "dirty": false, "blender": "5.3.1"},
+  "license": "CC-BY-4.0",
+  "bounds": {"min": [-1.26, 0.0, -1.1821], "max": [1.26, 1.244, 3.598]},
+  "body": {
+    "class": "timber_dolly",
+    "length_m": 4.7801,
+    "width_m": 2.52,
+    "width_mirrors_m": 2.52,
+    "height_m": 1.244,
+    "wheelbase_m": 1.34,
+    "front_overhang_m": 2.928,
+    "rear_overhang_m": 0.5121,
+    "ground_clearance_m": 0.43
+  },
+  "axles": [
+    {"z": 0.67, "track_m": 1.9, "steer": false, "twin": true},
+    {"z": -0.67, "track_m": 1.9, "steer": false, "twin": true}
+  ],
+  "wheels": [
+    {"id": "front_left", "part": 1, "axle": 0, "side": "left", "centre": [0.95, 0.5, 0.67], "radius_m": 0.5, "width_m": 0.6, "steer": false},
+    {"id": "front_right", "part": 2, "axle": 0, "side": "right", "centre": [-0.95, 0.5, 0.67], "radius_m": 0.5, "width_m": 0.6, "steer": false},
+    {"id": "rear_left", "part": 3, "axle": 1, "side": "left", "centre": [0.95, 0.5, -0.67], "radius_m": 0.5, "width_m": 0.6, "steer": false},
+    {"id": "rear_right", "part": 4, "axle": 1, "side": "right", "centre": [-0.95, 0.5, -0.67], "radius_m": 0.5, "width_m": 0.6, "steer": false}
+  ],
+  "attributes": {"set": "COLOR_0", "r": "part", "g": "surface", "b": "paint", "version": 1},
+  "lamps": [
+    {"group": "marker", "lamp": 15, "side": "left", "position": "side", "colour": "amber", "centre": [1.25, 0.88, 0.0], "facing": [1.0, 0.0, 0.0], "width_m": 0.12, "height_m": 0.05},
+    {"group": "marker", "lamp": 15, "side": "right", "position": "side", "colour": "amber", "centre": [-1.25, 0.88, 0.0], "facing": [-1.0, 0.0, 0.0], "width_m": 0.12, "height_m": 0.05}
+  ],
+  "glass": [],
+  "cargo": null,
+  "doors": [],
+  "coupling": {"eye": [0.0, 0.9, 3.6], "tow": [0.0, 1.25, 0.0]},
+  "interior": null,
+  "lods": [
+    {"file": "puutavara_etuteli_lod0.glb", "triangles": 1392, "sha256": "d788dc87e558fb0d7172a940d9c5521db42d73b1c190491638735cc9f17cafee", "wheel_parts": true, "lamp_ids": true, "glass_ids": false},
+    {"file": "puutavara_etuteli_lod1.glb", "triangles": 528, "sha256": "7af177fc3b59c726d5ddca6c5434031240dfda1d8e4c9ecdee99c6f01abc3892", "wheel_parts": true, "lamp_ids": true, "glass_ids": false},
+    {"file": "puutavara_etuteli_lod2.glb", "triangles": 120, "sha256": "16a71e252f045cef8069a6025b8d79f803b79f295d3608a4c198e0cbadcef1ec", "wheel_parts": false, "lamp_ids": true, "glass_ids": false},
+    {"file": "puutavara_etuteli_lod3.glb", "triangles": 20, "sha256": "5446b5f1d3b47ff5a44cd6f8f24349614c1c6d9aabe3e79dcc7353167d0b5749", "wheel_parts": false, "lamp_ids": false, "glass_ids": false}
+  ],
+  "textures": {
+    "orm": {"file": "puutavara_etuteli_orm.png", "sha256": "74e448853f2b3b97e03ecbe06735a83f9ecaf88bbc2a5bf6b0299c708f8b31af"},
+    "emission": {"file": "puutavara_etuteli_emission.png", "sha256": "f706075157e40cdd3d239527197ed92506462c75146c6380af15e66d0f6ad2b3"},
+    "normal": {"file": "puutavara_etuteli_normal.png", "sha256": "36e469035052bc4ce869e8054b37d6c371442d7811bf9a0fc50fc7252a1e3f02"}
+  },
+  "variants": [
+    {"name": "plain", "albedo": {"file": "puutavara_etuteli_albedo_plain.png", "sha256": "237aab8df047fa646153cf46759bdce6269de23b859b8072a10219f2a8f66dc9"}, "paint": true}
+  ],
+  "default_variant": "plain",
+  "preview": {"file": "preview.png", "sha256": "ea7c5b9f5ce534de72763888b142c523eb532e17eeae888dc6620c592cbe393b"}
+}

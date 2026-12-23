@@ -52,6 +52,14 @@ results.
 | `van` | 6.00 × 2.10 × 2.70 | a large panel van; uses freight gates and docks |
 | `truck` | 8.00 × 2.55 × 3.80 | the freight lot proof body, 2.6 × 8.0 m, clear height 4.0 m |
 | `bus` | 12.00 × 2.55 × 3.20 | a 12 m city bus (not ordered yet) |
+| `timber_truck` | 10.00 × 2.55 × 4.20 | leads a timber train |
+| `timber_dolly` | 4.80 × 2.55 × 1.50 | the front bogie and drawbar of a timber or peat trailer |
+| `timber_trailer` | 12.90 × 2.55 × 4.20 | the trailer's body, pinned on its dolly |
+| `peat_truck` | 10.00 × 2.55 × 4.20 | leads a peat train |
+| `peat_trailer` | 12.90 × 2.55 × 4.20 | the trailer's body, pinned on its dolly |
+| `tractor` | 5.85 × 3.65 × 3.35 | wider than a lane: field and yard only |
+| `harvester_wagon` | 9.15 × 4.05 × 4.50 | a tractor's peat harvester wagon, field and yard only |
+| `wheel_loader` | 9.05 × 3.45 × 3.45 | yard only |
 
 - Width is without mirrors. Mirrors may add 0.12 m a side on a car and 0.25 m on the others.
   Nothing but the mirrors reaches past the width: the validator takes vertices outside it, above
@@ -60,6 +68,22 @@ results.
 - Sizes are targets within ±0.05 m. A dimension whose target equals a class limit has the
   tolerance -0.05 to 0, so it is built slightly under: the pilot estate is 4.48 m long and the
   pilot truck 2.53 m wide, nominal.
+
+**The last eight, as built (`TOOLS-72`):** they are read, drafted and checked; the bundled pack holds
+none of them yet and nothing draws or simulates them. One table, `CLASS_RULES` in
+`rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
+classes keep their rules.
+
+| Class | `coupling` | `cargo` | `doors`, just these | Lamp groups required | `seats` |
+| --- | --- | --- | --- | --- | --- |
+| `timber_truck` | `tow` | a box, `door` `null` | both front | as `truck` | 1 or more |
+| `timber_dolly` | `eye`, `tow` | `null` | none | 15 | 0 |
+| `timber_trailer` | `eye` | a box, `door` `null` | none | 3 (or 1 and 2), 4, 5, 15 | 0 |
+| `peat_truck` | `tow` | a box, `door` `rear` | both front, rear cargo | as `truck` | 1 or more |
+| `peat_trailer` | `eye` | a box, `door` `rear` | rear cargo | as `timber_trailer` | 0 |
+| `tractor` | `tow` | `null` | both front | as every vehicle | 1 or more |
+| `harvester_wagon` | `eye` | `null` | none | 3 (or 1 and 2), 4, 5 | 0 |
+| `wheel_loader` | `null` | `null` | left front | as every vehicle | 1 or more |
 
 ### Fleet
 
@@ -119,8 +143,8 @@ as a **normalised `UNSIGNED_BYTE` `VEC4`**. There is no float form and no second
 
 | Channel | Meaning | Byte value |
 | --- | --- | --- |
-| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order) |
-| G | surface | `0` plain; `1..15` a lamp; `32..47` glass; other values unused |
+| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer, on every tier; `10` a wheel loader's front frame, `11` its lifting arms, `12` its bucket |
+| G | surface | `0` plain; `1..16` a lamp; `32..47` glass; other values unused |
 | B | paint | `255` on painted body panels, `0` elsewhere (glass, tyres, trim, lamps, plates) |
 | A | unused | `255` |
 
@@ -171,8 +195,10 @@ model has no glow, halo or beam geometry; the game adds those.
 | 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
+| 16 | `work` | white | a tractor's and a wheel loader's cab roof, front and rear; refused on every other class | reserved |
 
-- Every vehicle has 3 (or 1 and 2), 4, 5, 6, 7, 8 and 9. A car also has 2 on its high-mounted
+- Every vehicle but a towed one ([Body classes](#body-classes)) has 3 (or 1 and 2), 4, 5, 6, 7, 8
+  and 9. A car also has 2 on its high-mounted
   lamp, on the centre line, which is a lamp face and not glass. A truck also has 15.
 - Low beam, high beam and daytime are separate faces even inside one headlamp.
 - A lens is one connected group of faces of the same id, measured from LOD0. The sidecar lists
@@ -266,7 +292,8 @@ These replace the [earlier provisional tier numbers](#earlier-provisional-tier-n
 
 `export/<name>.model.json`, schema `metrum-model-facts`, **version 2** or **3**, with `"kind":
 "vehicle"`. Version 3 adds door positions ([Doors](#doors-sidecar-version-3-tools-43)); the game
-reads both. Building sidecars are versions 1 and 4, in the same version sequence (see
+reads both. Version 5 is a wheel loader's: version 3 plus `joints` (below, `TOOLS-72`). Building
+sidecars are versions 1 and 4, in the same version sequence (see
 [`buildings.md`](buildings.md#versions)). Metres, in the exported
 frame. Geometry and files only.
 
@@ -310,7 +337,7 @@ measured from its own files.
   own build states `cargo`, and may state `lamps`, `glass`, `coupling` or `interior` instead of
   the measured ones.
 - `bounds`: LOD0, mirrors included.
-- `body.class` is a size word (`car`, `van`, `truck`, `bus`); the game maps it to its own class.
+- `body.class` is a word of [Body classes](#body-classes); the game maps it to its own class.
   `wheelbase_m` runs from the first to the last axle; `ground_clearance_m` is the height of the
   lowest body point.
 - `axles`: front first; `twin` is true for an axle with twin wheels, one part a side.
@@ -330,8 +357,17 @@ measured from its own files.
 - `glass`: one entry per group present, with its id and area.
 - `lods`: all four tiers.
 - `cargo`: the load box of a van or truck, `{"min": [x, y, z], "max": [x, y, z], "door":
-  "rear"}`; `null` for a car, and a failure on a van or truck.
-- `coupling`: `null`; reserved for trailers (hitch point and kind).
+  "rear"}`; `null` for a car, and a failure on a van or truck. The key `door` is always there; a
+  timber unit's is `null`.
+- `coupling`: `null` on a class that neither tows nor is towed, else
+  `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
+  pinned to the `tow` of the vehicle ahead. The timber units: truck `tow` (0, 0.90, −4.60); dolly
+  `eye` (0, 0.90, 3.60), `tow` (0, 1.25, 0); trailer `eye` (0, 1.25, 8.70).
+- `joints` (version 5 only, and there required): one entry per moving part of a wheel loader, parts
+  10, 11, 12 in that order: `part`, `parent` (0 the body, or an earlier part), `point`, `axis` (a
+  unit vector within 0.01), `min_deg` ≤ 0 ≤ `max_deg` (0 is the exported pose, positive by the
+  right-hand rule) and `carries`, the wheel parts that move with it, each at most once. The reader
+  checks them and the draft does not copy them: nothing bends a loader yet.
 - `interior`: `null`, or `{"file": "…", "triangles": n, "sha256": "…"}` once a model ships the
   optional interior mesh; `null` in the pilot.
 - `textures.normal`: `null` when the model has no normal map.
@@ -372,7 +408,8 @@ no mesh, texture, vertex id or tier changes. Doors are painted seams of the body
 Validator checks, in the models repository: the front row exists on both sides and mirrors
 within 1 mm; rear and cargo rows mirror where both sides have one (a van with one sliding door is
 legal); a car, van or truck has both front doors, a bus at least one door; a van or truck has a
-cargo door on the side `cargo.door` names, no wider than the load box.
+cargo door on the side `cargo.door` names, no wider than the load box. The timber, peat and
+off-road classes have just the doors of their row in [Body classes](#body-classes).
 
 | Model | `side` | `row` | `centre` | `width_m` |
 | --- | --- | --- | --- | --- |
@@ -790,15 +827,20 @@ distance_max_m = 30.0
 [vehicle]
 vehicle_class = "civil"        # civil, police, fire, ambulance, utility, bus
 vehicle_family = "estate"      # sedan, hatchback, estate, suv, van, truck, bus; descriptive only
-body_class = "car"             # car, van, truck, bus: the box it must fit
+body_class = "car"             # a class of "Body classes": the box it must fit
 length_m = 4.48
 width_m = 1.79
 height_m = 1.468
-seats = 5                      # a pack value, not a model fact
+seats = 5                      # a pack value, not a model fact; 0 on a towed class
 spawn_weight = 1.0             # optional, default 1: the share among its class's models
 orm = "estate_compact_orm.png"
 emission = "estate_compact_emission.png"
 normal = "estate_compact_normal.png"   # optional
+# A train's units only: `tow` and `eye` are the sidecar's `coupling`, `towed` is the role's: asset ids
+# of this pack, nearest first, at most two.
+# tow = [0.0, 0.9, -4.6]
+# eye = [0.0, 0.9, 3.6]
+# towed = ["vehicle.utility.timber_dolly", "vehicle.utility.timber_trailer"]
 
 [[vehicle.variants]]           # the first is the default
 name = "plain"
@@ -845,7 +887,14 @@ and high beam, daytime, and `tail_brake` or `tail` and `brake`; a car's `brake`,
 doors, when listed: each on the ground (`y` 0 within 1 mm) with a positive width, in list order
 (front, rear, cargo; left before right; once each), a `rear` side only for a cargo door, a left
 door at `+X` and a right one at `-X`, both front doors on a car, van or truck (any one on a bus),
-and each row present on both sides mirrored within 1 mm. A vehicle without doors is legal.
+and each row present on both sides mirrored within 1 mm. A vehicle of those four classes without
+doors is legal. The other classes follow their row in [Body classes](#body-classes), coupling
+points and seats included.
+
+**Trains (`TOOLS-72`).** Once a pack's assets are read, each `towed` list is checked across them,
+O(vehicle assets) for the pack: every id is a vehicle of the same pack with an `eye`, the vehicle ahead of
+it has a `tow`, and the two heights agree within 0.02 m. A leader that fails is left out with a
+warning; its followers stay.
 
 **Doors in the game.** The asset's doors are for drawing and tooling. The simulation keeps its
 own door points per body class (`rust/src/simulation/parking/doors.rs`): a simulated car has no
@@ -864,19 +913,20 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
 
 ### Vehicle drafts
 
-`tools/model_draft.py` takes a version 2 or 3 `kind: "vehicle"` sidecar
+`tools/model_draft.py` takes a version 2, 3 or 5 `kind: "vehicle"` sidecar
 (`rust/src/assets/authoring/model_draft/vehicle.rs`, the draft's flow in
 `rust/src/nodes/asset_files/model_draft.rs`); see
 [the draft command](asset_editor.md#draft-command):
 
 - the reader is as strict as version 1's: unknown keys, another schema, version or kind, a
-  non-null `coupling`, other than four `.glb` tiers, an id attribute other than `COLOR_0` with
+  `coupling`, `cargo` or `joints` its class does not have or misses, other than four `.glb` tiers,
+  an id attribute other than `COLOR_0` with
   `part`, `surface`, `paint`, wheels out of part order or steering unlike their axle, a missing
   `cargo` on a van, truck or bus, and a file outside the export folder are refusals; a dirty
   source and a file whose SHA-256 differs from the sidecar's too; version 3 requires `doors` and
   version 2 may not have the key;
 - the vehicle role gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family`, `seats`, and
-  optionally `display_name`, `spawn_weight` and `paints`;
+  optionally `display_name`, `spawn_weight`, `paints` and `towed`;
 - the draft publishes the tiers, maps, albedos and the thumbnail through the editor's file plan,
   writes `asset.toml` (the default variant first) and the ledger
   `model_sources/<asset_id>.json`, and checks that the pack scanner loads the asset as a vehicle;
@@ -921,7 +971,9 @@ A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
 with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
 `5dd0f5f`, and the seven cars (the estate again, for its new maps) from `088e682`;
-without `--write` the command is a dry run.
+without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
+with `towed` are drafted last, so a leader finds its followers. The roles of the three timber units
+are there (`TOOLS-72`); their assets are not imported yet.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
 vehicle model at all, a procedural box car the size of the car class box draws every vehicle.
@@ -942,7 +994,8 @@ only fill values.
 (`SimCore::rebuild_vehicle_catalogue`, O(vehicle assets)): the models sorted by qualified asset
 id, and the **looks**, one per model and albedo variant. A car's bucket key is `look * 4 + tier`
 (a `u8` holds 64 looks). Per model: tier files and switch distances (the `[[lods]]` starts),
-wheels and lenses, the palette (linear colour) and its cumulative weights. Presentation only:
+wheels and lenses, the palette (linear colour) and its cumulative weights, and `tow`, `eye` and the
+model indices of `towed` (read by nothing yet, `TOOLS-72`). Presentation only:
 the simulation never reads it, nothing of it is saved, and a revision number counts rebuilds.
 
 GDScript reads it once a revision (`SimulationNode.get_vehicle_catalogue`): per look the tier
@@ -954,7 +1007,9 @@ and the size.
 `VehicleCatalogue::pick(class, identity)`: a freight truck (vehicle type 4) draws from the truck
 class (then van, then car, whichever has models), a delivery van (type 5) from the van class (then
 car, then truck: the truck's 7.9 m body would reach into its neighbours in a van's 6 m place), any
-other vehicle from the car class; a splitmix64 hash of the identity picks the model by spawn
+other vehicle from the car class; the class `timber_truck` has the order timber truck, truck, van,
+car, `peat_truck` the same after its own, no vehicle type asks for either yet, and the towed and
+off-road classes are never drawn by a pick; a splitmix64 hash of the identity picks the model by spawn
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no

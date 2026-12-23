@@ -3599,12 +3599,12 @@ information lines marked `info:`. Exit status: 0 drafted (and written), or an ex
 no stale line (information lines do not count); 1 refused, failed the acceptance check, or not
 run; 2 an existing asset with stale lines.
 
-**Vehicle mode (`TOOLS-41`, 2026-11-22).** A version 2 or 3 (with doors, `TOOLS-43`) sidecar
-with `"kind": "vehicle"` is
+**Vehicle mode (`TOOLS-41`, 2026-11-22).** A version 2, 3 (with doors, `TOOLS-43`) or 5
+(a wheel loader's, `TOOLS-72`) sidecar with `"kind": "vehicle"` is
 drafted as a `[vehicle]` asset instead, with the same flags, steps (the copy first, `--write`
 into the real pack, never over an existing asset), ledger, exit statuses and `--check`. Its role
 file gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family` and `seats`, and optionally
-`display_name`, `spawn_weight` and `paints` (sRGB `colour` and `weight` each). The summary's
+`display_name`, `spawn_weight`, `paints` (sRGB `colour` and `weight` each) and `towed`. The summary's
 draft line reads `vehicle: <body class> [length, width, height] m; tiers [triangles] from [tier
 starts] m; <n> wheels, <n> lenses; variants [...]`; a rerun on an existing vehicle reports the
 role values and the published tiers and maps that no longer match. The reader, the asset it
