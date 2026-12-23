@@ -345,6 +345,7 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
         place_kind_at, register_entries,
     };
     use crate::simulation::economy::agents::TRANSIT_ACCESS_EGRESS;
+    use crate::simulation::economy::logistics::CarrierClass;
     use crate::simulation::parking::turns::FREIGHT_GATE_RADIUS_M;
     let mut c = blank_world(|_| {});
     add_street(&mut c, &[Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)]).unwrap();
@@ -366,7 +367,7 @@ fn trucks_and_cars_turn_out_left_and_right_continuously() {
     let visited = [house_at(185.0), house_at(-185.0)];
     let mut vehicles = Vec::new();
     for (from, to) in [(0, 1), (1, 0), (0, 1)] {
-        vehicles.push(dispatch_truck(&mut c, yards[from], yards[to]).unwrap());
+        vehicles.push(dispatch_truck(&mut c, yards[from], yards[to], CarrierClass::Truck).unwrap());
     }
     let docked: Vec<bool> = vehicles
         .iter()
