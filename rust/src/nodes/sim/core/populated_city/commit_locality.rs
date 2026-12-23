@@ -822,6 +822,13 @@ fn profile_placements(core: &mut SimCore, background: usize) -> serde_json::Valu
             _ => {
                 let owner = resolve(core, mine);
                 let (x0, _, _) = lot_bounds(core, owner);
+                // An area needs a deposit under it (`ECON-51`).
+                core.paint_world_deposit_internal(
+                    crate::simulation::resources::DepositKind::Coal,
+                    Vector2::new((119.0 + x0) * 0.5, rear_z - 57.5),
+                    100.0,
+                    100.0,
+                );
                 (
                     rect(120.0, x0 - 1.0, rear_z - 120.0, rear_z + 5.0),
                     Some(owner),

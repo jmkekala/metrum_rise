@@ -68,6 +68,9 @@ pub(super) struct EconomyResource {
     /// Reference price for import-only goods that have no producing profile yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) import_unit_price_currency: Option<f32>,
+    /// Whether power plants burn this resource; a power profile has exactly one such input.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) power_fuel: bool,
 }
 
 /// A vehicle a resource may name as its only carrier; any other word fails the load.

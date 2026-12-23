@@ -34,6 +34,11 @@ pub(super) fn compile_runtime_catalog(
         .collect();
 
     let mut catalog = RuntimeEconomyCatalog::default();
+    let power_fuels: BTreeSet<ResourceRuntimeId> = authored_resources
+        .iter()
+        .filter(|resource| resource.power_fuel)
+        .map(|resource| resource.runtime_id)
+        .collect();
     let mut resources: Vec<_> = authored_resources.iter().collect();
     resources.sort_unstable_by_key(|resource| resource.runtime_id);
     for (idx, resource) in resources.into_iter().enumerate() {
@@ -124,6 +129,9 @@ pub(super) fn compile_runtime_catalog(
             port.shipment_batch_kg = measure.shipment_batch_kg;
             port.payload_kg = measure.payload_kg;
         }
+        if compiled.utility_service.as_deref() == Some("power") {
+            compiled.power_fuel = Some(power_fuel_input(&compiled, &power_fuels)?);
+        }
         split_service_inputs(&mut compiled, &catalog);
         validate_profile_units(&compiled, &catalog)?;
         if compiled.unit_price_currency > 0.0 {
@@ -155,6 +163,24 @@ pub(super) fn compile_runtime_catalog(
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     Ok(catalog)
+}
+
+// The one fuel among a power profile's inputs (`ECON-51`).
+fn power_fuel_input(
+    profile: &EconomyProfileRuntime,
+    power_fuels: &BTreeSet<ResourceRuntimeId>,
+) -> Result<ResourceRuntimeId, String> {
+    let mut fuels = profile
+        .inputs
+        .iter()
+        .filter(|port| power_fuels.contains(&port.resource_runtime_id));
+    match (fuels.next(), fuels.next()) {
+        (Some(port), None) if port.units_per_day > 0.0 => Ok(port.resource_runtime_id),
+        _ => Err(format!(
+            "profile '{}' power requires exactly one input of a power_fuel resource, with a positive amount",
+            profile.id
+        )),
+    }
 }
 
 // Moves a business's service-unit inputs out of `inputs` (`ECON-41`), so that every physical
@@ -416,15 +442,10 @@ fn compile_runtime_profile(
     let compiled_outputs =
         compile_resource_ports(profile, &profile.outputs, "output", resource_by_id)?;
     if profile.utility_service.as_deref() == Some("power")
-        && (profile.worker_capacity == 0
-            || kind != EconomyProfileRuntimeKind::UtilityProducer
-            || !profile
-                .inputs
-                .iter()
-                .any(|p| p.resource == "coal" && p.units_per_day > 0.0))
+        && (profile.worker_capacity == 0 || kind != EconomyProfileRuntimeKind::UtilityProducer)
     {
         return Err(format!(
-            "profile '{}' power requires worker capacity and a positive coal recipe",
+            "profile '{}' power requires worker capacity and a utility producer",
             profile.id
         ));
     }
@@ -469,6 +490,8 @@ fn compile_runtime_profile(
         consumption_rate_per_resident: profile.consumption_rate_per_resident,
         utility_service: profile.utility_service.clone(),
         utility_quantity_unit: profile.utility_quantity_unit,
+        // Bound to the marked resources by catalog compilation.
+        power_fuel: None,
         full_crew_residents: profile.full_crew_residents,
         inputs: compiled_inputs,
         outputs: compiled_outputs,

@@ -178,6 +178,73 @@ fn a_batch_above_the_carriers_payload_names_its_resource() {
     }
 }
 
+/// A power plant burns the one fuel its profile names (`ECON-51`): two fuels, none, or an amount
+/// of zero fail the load by the profile's name.
+#[test]
+fn a_power_profile_has_exactly_one_fuel_input() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let fuel = |id: &str| {
+        let fuel = catalog.profile_for_id(id).unwrap().power_fuel?;
+        catalog.resource_id_for_runtime_id(fuel)
+    };
+    assert_eq!(fuel("power_plant_basic"), Some("coal"));
+    assert_eq!(fuel("peat_power_plant_basic"), Some("peat"));
+    // The steel mill takes coal as a material.
+    for id in ["steel_mill_basic", "water_plant_basic"] {
+        assert_eq!(fuel(id), None, "{id}");
+    }
+    for (id, inputs, valid) in [
+        ("power_plant_basic", &[("coal", 10_800.0), ("machinery", 4.0)][..], true),
+        ("power_plant_basic", &[("peat", 24_000.0)], true),
+        ("power_plant_basic", &[("coal", 10_800.0), ("peat", 24_000.0)], false),
+        ("peat_power_plant_basic", &[("peat", 24_000.0), ("coal", 0.0)], false),
+        ("peat_power_plant_basic", &[("machinery", 4.0)], false),
+        ("peat_power_plant_basic", &[("peat", 0.0)], false),
+    ] {
+        let mut data: super::schema::ProfilesFile =
+            toml::from_str(include_str!("../../../../../economy/profiles.toml")).unwrap();
+        let profile = data.profiles.iter_mut().find(|p| p.id == id).unwrap();
+        let mut port = profile.inputs[0].clone();
+        profile.inputs = inputs
+            .iter()
+            .map(|&(resource, units)| {
+                port.resource = resource.to_owned();
+                port.units_per_day = units;
+                port.clone()
+            })
+            .collect();
+        let compiled = super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        );
+        match compiled {
+            Ok(_) => assert!(valid, "{id}: {inputs:?}"),
+            Err(error) => {
+                let named = error.contains(&format!("profile '{id}'")) && error.contains("power_fuel");
+                assert!(!valid && named, "{id}: {error}");
+            }
+        }
+    }
+}
+
+/// Bought fuel a kWh: a resource without an import price costs its seller's price at the outside
+/// multiplier, so peat costs 0.050 and coal 0.05625 (`ECON-51`).
+#[test]
+fn bought_peat_costs_a_twentieth_a_kilowatt_hour() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let tuning = super::load_runtime_economy_tuning().unwrap();
+    for (id, expected) in [("power_plant_basic", 0.05625), ("peat_power_plant_basic", 0.05)] {
+        let plant = catalog.profile_for_id(id).unwrap();
+        let fuel = plant.power_fuel.unwrap();
+        let kg_per_kwh =
+            plant.input_port(fuel).unwrap().units_per_day / plant.base_rate_units_per_day;
+        let price = catalog.unit_price_for_resource(fuel).unwrap();
+        let bought = kg_per_kwh * price * tuning.owa_import_price_multiplier;
+        assert!((bought - expected).abs() < 1e-6, "{id}: {bought}");
+    }
+}
+
 #[test]
 fn only_a_water_or_sewage_plant_is_staffed_by_load() {
     let catalog = super::load_runtime_economy_catalog().unwrap();

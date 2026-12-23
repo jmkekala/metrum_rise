@@ -2390,6 +2390,79 @@ fn starter_producer_restocks_and_pays_workers_from_sales(mine: bool) {
     );
 }
 
+// Registers `test:peat_works`: the coal mine's building on the peat field's profile
+// (`ECON-51`), until a pack binds one.
+fn register_peat_works(core: &mut SimCore) {
+    let mine = "kuopio-test:building.industrial.coal_mine_1";
+    let mut manifest = core.allocator.registry.get(mine).unwrap().manifest.clone();
+    manifest.asset_id = "peat_works".to_owned();
+    let building = manifest.building.as_mut().unwrap();
+    building.economy_profile = Some("peat_field_basic".into());
+    building.extractor.as_mut().unwrap().resource = "peat".into();
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+}
+
+/// `ECON-51` round PT-2: with no plant that burns peat a 60 ha field sells every load outside,
+/// its reserve falls by what it dug, the pit mask shows it, and the town saves the same bytes
+/// after a load.
+#[test]
+fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
+    use super::save_cases::{assert_same_bytes, save};
+    const WORLD_M: f32 = 4096.0;
+    let mut scenario = GrowthScenario::starter_town_in_world(WORLD_M);
+    let core = &mut scenario.core;
+    register_peat_works(core);
+    place_work_area_site(
+        core,
+        "test:peat_works",
+        Some(DepositKind::Peat),
+        60.0,
+        -1900.0,
+    );
+    assert_ne!(
+        core.get_coal_pit_overlay_world_bounds_internal(),
+        godot::prelude::Vector4::ZERO
+    );
+    let report = scenario.run_diagnosed_days(20);
+    verify_accounting(&report);
+    let trade = report.business_cash_flow("peat_field_basic", usize::MAX);
+    let site = &scenario.core.resource_extraction.sites()[0];
+    eprintln!(
+        "PEAT FIELD 20 days: dug {} of {} kg, exported {:.2}, payroll {:.2}, inputs {:.2}, cash change {:.2}",
+        site.extracted_units,
+        site.total_reserve_units,
+        trade.export_sales,
+        trade.payroll,
+        trade.input_purchases,
+        trade.operating_cash_change
+    );
+    assert!(trade.export_sales > 0.0 && trade.payroll > 0.0, "{report}");
+    assert_eq!(trade.local_sales, 0.0, "{report}");
+    assert!(
+        trade.export_sales <= f64::from(site.extracted_units) * 0.04 + 0.1,
+        "no more is sold than dug: {report}"
+    );
+    let path = |name: &str| {
+        std::env::temp_dir().join(format!("metrum-peat-{name}-{}.sqlite", std::process::id()))
+    };
+    let (first, second) = (path("first"), path("second"));
+    save(&mut scenario.core, &first);
+    let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+    register_peat_works(&mut loaded.core);
+    loaded
+        .core
+        .load_game_internal(first.to_str().unwrap())
+        .unwrap();
+    loaded.core.time.speed_multiplier = scenario.core.time.speed_multiplier;
+    save(&mut loaded.core, &second);
+    assert_same_bytes(&first, &second, "the save of the peat town loaded from it");
+    for path in [first, second] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "manual ECON-14 producer balance matrix; records failures as evidence before tuning"]
 fn producer_balance_matrix() {

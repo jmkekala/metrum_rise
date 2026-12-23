@@ -13,7 +13,7 @@ use godot::prelude::Vector2;
 
 /// Resource id used by authored coal deposits and the economy catalog.
 pub(crate) const COAL_RESOURCE_ID: &str = "coal";
-/// Resource id used by authored peat deposits.
+/// Resource id used by authored peat deposits and the economy catalog.
 pub(crate) const PEAT_RESOURCE_ID: &str = "peat";
 /// Maximum stored deposit richness. Editor percentages are normalized into this range.
 pub(crate) const RESOURCE_RICHNESS_MAX: u16 = 1000;
@@ -23,7 +23,7 @@ pub(crate) const RESOURCE_RICHNESS_MAX: u16 = 1000;
 pub(crate) enum DepositKind {
     /// Mined coal, the resource a mine extracts.
     Coal,
-    /// Peat ground; no building takes it yet (`ECON-51`).
+    /// Peat ground, the resource a peat field extracts (`ECON-51`).
     Peat,
 }
 

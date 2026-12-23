@@ -24,6 +24,7 @@ runtime_id = 3
 id = "coal"
 quantity_unit = "kg"
 shipment_batch_kg = 40.0
+power_fuel = true
 runtime_id = 4
 
 [[resources]]
@@ -110,6 +111,13 @@ runtime_id = 17
 id = "business_services"
 quantity_unit = "service"
 runtime_id = 18
+
+[[resources]]
+id = "peat"
+quantity_unit = "kg"
+shipment_batch_kg = 40.0
+power_fuel = true
+runtime_id = 19
 
 [[profiles]]
 id = "grain_farm_basic"
@@ -362,7 +370,7 @@ units_per_day = 4.0
 [[profiles]]
 id = "power_plant_basic"
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
-display_name = "Power Plant"
+display_name = "Coal Power Plant"
 kind = "utility_producer"
 description = "Basic coal-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
 worker_capacity = 20
@@ -845,6 +853,67 @@ units_per_day = 180.0
 
 [[profiles.inputs]]
 resource = "business_services"
+units_per_day = 4.0
+
+[[profiles]]
+# Operating power is per hectare, as every extractor's: 20 kWh a day at 60 ha.
+id = "peat_field_basic"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 0.33, per_resident_kwh_per_day = 0.0 }
+display_name = "Peat Works"
+kind = "extractor"
+description = "Deposit-backed peat works that cuts milled peat from a drawn field into on-site stock; authored output is kg per hectare/day."
+worker_capacity = 1
+worker_capacity_area_m2 = 100000.0
+area_worker_capacity_max = 12
+area_build_cost_per_hectare = 2000.0
+base_rate_units_per_day = 400.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 0.04
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.outputs]]
+resource = "peat"
+units_per_day = 400.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 0.05
+
+[[profiles]]
+id = "peat_power_plant_basic"
+electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Peat Power Plant"
+kind = "utility_producer"
+description = "Basic peat-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
+worker_capacity = 20
+power_capacity_kw = 1000.0
+wage_min_currency_per_day = 100.0
+wage_max_currency_per_day = 130.0
+unit_price_currency = 0.2
+stock_target_days = 3.0
+reorder_threshold_days = 1.5
+critical_threshold_days = 0.5
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+utility_service = "power"
+utility_quantity_unit = "kWh"
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+outputs = []
+
+[[profiles.inputs]]
+resource = "peat"
+units_per_day = 24000.0
+
+[[profiles.inputs]]
+resource = "machinery"
 units_per_day = 4.0
 
 [runtime_tuning]

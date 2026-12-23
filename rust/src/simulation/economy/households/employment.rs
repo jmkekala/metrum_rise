@@ -2577,6 +2577,7 @@ mod tests {
                 "wastewater_treatment_basic",
                 "grocery_kiosk",
                 "fuel_station_small",
+                "peat_power_plant_basic",
             ],
             "an office sells to businesses, not to households"
         );
