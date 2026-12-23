@@ -663,6 +663,7 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
         unhoused_workforce: Vec::new(),
         vacant_household_slots: 10,
         under_construction_household_slots: 0,
+        home_levels: Default::default(),
         constructing_by_use: [0; 3],
         queued_by_use: [0; 3],
         total_household_count: 4,

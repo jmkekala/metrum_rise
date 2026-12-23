@@ -680,3 +680,134 @@ fn saved_snapshots_keep_the_income_bits() {
         .write_saved(&mut resaved);
     assert_eq!(resaved, saved);
 }
+
+// ECON-52: the eleven households of the ECON-40 table, with reserves for any level, reach level
+// 2 or higher seven times and level 3 twice. They wait only in a building of several homes, for
+// the level above it, and only with that level's reserves.
+#[test]
+fn families_waiting_for_a_better_home_are_counted_by_level() {
+    let mut allocator = BuildingAllocator::new();
+    let shared = register_test_asset(&mut allocator, "waiting_shared", ZoneType::Residential);
+    let mut manifest = allocator.registry.get(&shared).unwrap().manifest.clone();
+    manifest.asset_id = "waiting_single".to_owned();
+    manifest.building.as_mut().unwrap().household_capacity = Some(1);
+    allocator.registry.register("test", manifest, String::new());
+    let single = "test:waiting_single".to_owned();
+    // Homes of one and of six at each level; the level 2 and 3 shared ones have 4 and 5 vacant.
+    for (level, asset, occupancy) in [
+        (1, &shared, 6),
+        (2, &shared, 2),
+        (3, &shared, 1),
+        (1, &single, 1),
+        (2, &single, 1),
+        (3, &single, 1),
+    ] {
+        let mut home = building(ZoneType::Residential, 0.0, occupancy, 0, asset.clone());
+        home.level = level;
+        allocator.buildings.push(home);
+    }
+    for (level, asset) in [(1, &shared), (2, &shared), (3, &single)] {
+        let mut site = building(ZoneType::Residential, 0.0, 0, 0, asset.clone());
+        site.level = level;
+        site.set_construction_hours_left(4);
+        allocator.buildings.push(site);
+    }
+    let mut left = building(ZoneType::Residential, 0.0, 0, 0, shared.clone());
+    left.level = 2;
+    left.is_deserted = true;
+    allocator.buildings.push(left);
+
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let graph = graph_with_connected_border();
+    for (home, budget, waiting) in [
+        (0, 10_000.0, [7, 0]),
+        (1, 10_000.0, [0, 2]),
+        (2, 10_000.0, [0, 0]),
+        (3, 10_000.0, [0, 0]),
+        (4, 10_000.0, [0, 0]),
+        (5, 10_000.0, [0, 0]),
+        (usize::MAX, 10_000.0, [0, 0]),
+        (0, 10.0, [0, 0]),
+    ] {
+        let mut households = HouseholdSystem::new();
+        for (adults, children, wages) in [
+            (1, 0, 90.0),
+            (1, 0, 60.0),
+            (2, 0, 180.0),
+            (2, 0, 90.0),
+            (2, 2, 180.0),
+            (1, 0, 125.0),
+            (2, 2, 250.0),
+            (1, 0, 180.0),
+            (2, 0, 270.0),
+            (2, 0, 360.0),
+            (2, 2, 360.0),
+        ] {
+            let mut family = housed_household(home, adults + children, budget, 0.0);
+            family.adult_count = adults;
+            family.child_count = children;
+            family.gross_daily_wages = wages;
+            households.households.push(family);
+        }
+        let inputs = SweepInputs {
+            allocator: &allocator,
+            households: &households,
+            config: &config,
+            catalog: &catalog,
+            tuning: &tuning,
+            policy: &policy,
+            treasury: TREASURY,
+        };
+        let mut sweep = DemandSnapshotSweep::default();
+        for slot in 0..SLOTS_PER_HOUR {
+            sweep.advance(slot, &inputs);
+        }
+        let mut loaded = DemandSnapshotSweep::restore(&sweep.save()).unwrap();
+        let swept = sweep.take_front(&inputs).totals.home_levels();
+        assert_eq!(swept.waiting, waiting, "home {home}, budget {budget}");
+        assert_eq!((swept.free, swept.building), ([4, 5], [6, 1]));
+        assert_eq!(loaded.take_front(&inputs).totals.home_levels(), swept);
+        let whole =
+            DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, TREASURY);
+        assert_eq!(whole.home_levels, swept);
+    }
+}
+
+// ECON-52: a queued home counts in building at its asset's level, until its entry is consumed.
+#[test]
+fn queued_homes_count_as_in_building_at_their_level() {
+    let mut allocator = BuildingAllocator::new();
+    let homes = [1, 2, 3].map(|level| {
+        let id = format!("queued_home_{level}");
+        register_family_asset(&mut allocator, &id, ZoneType::Residential, None, level)
+    });
+    let (_, book) = parcel_run_both_sides(&graph_with_connected_border(), ZoneType::Residential);
+    let land = free_land(&book, ZoneType::Residential);
+    let actions: Vec<_> = (homes.into_iter().zip(land))
+        .map(|(asset_id, parcel_id)| DemandSpawnAction {
+            parcel_id,
+            asset_id,
+        })
+        .collect();
+    let mut demand = DemandSystem::new();
+    set_queued_on(
+        &mut demand,
+        &allocator,
+        &book,
+        0,
+        (actions.iter().zip(1..)).map(|(action, due)| (due, ZoneType::Residential, action)),
+    );
+    assert_eq!(demand.queued_construction.len(), 3);
+    let reserved = |demand: &DemandSystem| {
+        let mut snapshot = vacant_admission_snapshot();
+        snapshot.home_levels.building = [2, 0];
+        snapshot.reserve_queued_construction(&demand.runtime_catalog, &demand.queued_construction);
+        snapshot.home_levels.building
+    };
+    assert_eq!(reserved(&demand), [8, 6]);
+    demand.retire_queued_construction(2, actions[2].parcel_id);
+    assert_eq!(reserved(&demand), [8, 0]);
+}
