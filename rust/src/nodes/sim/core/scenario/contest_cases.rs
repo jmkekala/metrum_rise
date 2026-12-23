@@ -190,7 +190,7 @@ fn a_small_far_district_opens_its_grocery_alone_funded_by_day_and_by_night() {
 }
 
 // `ECON-49`: a district whose health need is at least half a pharmacy's volume (60 units a day,
-// 375 residents) opens one, with at least half its crew.
+// 375 residents) opens one, with at least half its crew, beside a grocery of its own.
 #[test]
 fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
     let mut scenario = far_district_with_land(&large_district(), 3, &[-12, 12]);
@@ -209,6 +209,8 @@ fn a_far_district_that_fills_half_a_pharmacy_opens_one_with_half_its_crew() {
         .map(|&(_, jobs)| jobs)
         .collect();
     assert!(matches!(pharmacies[..], [jobs] if jobs >= 3), "{residents} residents: {funded:?}");
+    let grocery = "kuopio-test:building.commercial.grocery_store_1";
+    assert!(funded.iter().any(|(asset, _)| asset == grocery), "{residents} residents: {funded:?}");
 }
 
 // `ECON-36`: a save while a store a contest round opened is queued, not yet placed. Its next

@@ -209,10 +209,6 @@ units_per_day = 200.0
 resource = "household_supplies"
 units_per_day = 200.0
 
-[[profiles.inputs]]
-resource = "business_services"
-units_per_day = 3.75
-
 [[profiles]]
 id = "personal_service_small"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 4.0, per_resident_kwh_per_day = 0.0 }

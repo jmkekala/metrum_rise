@@ -355,8 +355,8 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
 100–130 power plant, 90–110 water, 160–200 office). Each processor, store and service store but
-the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
-day. The two water plants' workers are their full crews; they open
+the office and the grocery also buys [business services](#business-services-econ-41) (`ECON-41`),
+0.25 a worker a day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
 and 0.16 health equivalents per resident/day.
 
@@ -1308,12 +1308,14 @@ education requirement, no inputs, electricity 10 idle and 20 operating kWh a day
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
-outside price. Farms, mines, utilities, demand sinks and the office itself buy none.
+outside price. Farms, mines, utilities, demand sinks and the office itself buy none, and neither
+does the grocery (2026-12-23): its 187.5 a day left even a full grocery about 35 a day short of the
+[contest gate](demand.md#contest-rounds-econ-36), which prices its food at the dearest receiving hour and asks for one
+more day's wage, so no grocery could open beside a farther one.
 
 | Buyer | Need a day | Cost a day at the outside price |
 | --- | ---: | ---: |
 | `food_processor_basic` | 6 | 300 |
-| `grocery_basic` | 3.75 | 187.5 |
 | `grocery_kiosk` | 0.5 | 25 |
 | `fuel_station_small` | 0.75 | 37.5 |
 | `personal_service_small` | 1 | 50 |
