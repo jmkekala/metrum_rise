@@ -144,7 +144,7 @@ fn water_and_wastewater_plants_staffed_by_load_pay_for_themselves_from_600_resid
         let (cost, _) = net(residents);
         assert!(cost <= before + plants[0].average_daily_wage(), "{residents}: {cost}");
     }
-    for residents in [600, 1_200, 2_400] {
+    for residents in [600, 1_200, 1_400, 2_400] {
         let (cost, income) = net(residents);
         assert!(income >= cost, "{residents}: {income} against {cost}");
     }

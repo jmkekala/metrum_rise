@@ -1318,13 +1318,14 @@ freight.
 - **Water and wastewater plants are staffed by load (`ECON-44`).** A plant opens
   `ceil(worker_capacity × residents served / full_crew_residents)` positions, at least one shift's
   crew and at most its full crew. `full_crew_residents` is an optional profile key for a water or
-  sewage utility only, above zero; both plants ship with 1,200, so one plant of each opens 3 and 4
-  positions up to about 300 residents, 5 and 6 at 600 and 9 and 12 from 1,200. A profile without
-  the key opens every position. The housed residents are shared equally by the operating plants of
-  the service; a plant that does not operate yet counts itself, so it hires for the part it will
-  take over. The hourly funding census counts both once from its input copy, in one parallel pass
-  over buildings and households, and saves nothing new. A worker over the funded positions goes
-  unpaid and leaves after two days, as at any workplace. One worker still keeps the service.
+  sewage utility only, above zero; the water plant ships with 1,200 and the wastewater plant with
+  1,400, so one plant of each opens 3 and 4 positions up to about 300 residents, 5 and 6 at 600,
+  9 and 11 at 1,200 and 9 and 12 from 1,400. A profile without the key opens every position. The
+  housed residents are shared equally by the operating plants of the service; a plant that does not
+  operate yet counts itself, so it hires for the part it will take over. The hourly funding census
+  counts both once from its input copy, in one parallel pass over buildings and households, and
+  saves nothing new. A worker over the funded positions goes unpaid and leaves after two days, as at
+  any workplace. One worker still keeps the service.
 - **Electricity funding policy:** the citywide setting sets power-plant staffing; per-plant
   overrides survive citywide changes. Non-finite inputs are rejected.
 

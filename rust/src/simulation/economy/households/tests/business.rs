@@ -1687,7 +1687,8 @@ fn water_and_sewage_plants_open_positions_for_the_residents_they_serve() {
         (0, 3, 4),
         (300, 3, 4),
         (600, 5, 6),
-        (1_200, 9, 12),
+        (1_200, 9, 11),
+        (1_400, 9, 12),
         (2_400, 9, 12),
     ] {
         let (allocator, households) = plant_town(residents, 1);

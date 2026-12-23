@@ -110,7 +110,7 @@ fn only_a_water_or_sewage_plant_is_staffed_by_load() {
     let catalog = super::load_runtime_economy_catalog().unwrap();
     for (id, residents) in [
         ("water_plant_basic", Some(1_200)),
-        ("wastewater_treatment_basic", Some(1_200)),
+        ("wastewater_treatment_basic", Some(1_400)),
         ("power_plant_basic", None),
         ("grocery_basic", None),
     ] {
