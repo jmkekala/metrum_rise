@@ -50,13 +50,22 @@ fn conflicts_within(
 }
 
 /// Clearance radius for an authored plant, including the reduced tree radius in yard areas.
-pub(super) fn authored_radius(class: PlantClass, in_planting: bool) -> f32 {
+fn authored_radius(class: PlantClass, in_planting: bool) -> f32 {
     match class {
         PlantClass::Tree if in_planting => YARD_TREE_CLEAR_RADIUS_M,
         PlantClass::Landscape => LANDSCAPE_CLEAR_RADIUS_M,
         PlantClass::Tree => CANOPY_CLEAR_RADIUS_M,
         _ => 2.5,
     }
+}
+
+/// Clearance radius of `plant`, in the game and in the editor's preview: the disc of a garden
+/// plant's own stems (its sidecar's `stem`), else its class's ([`authored_radius`]). O(1).
+pub(super) fn plant_clear_radius(plant: &Plant, in_planting: bool) -> f32 {
+    garden_member(plant.species, plant.variant).map_or_else(
+        || authored_radius(PlantClass::of(plant.species, plant.variant), in_planting),
+        |member| member.clear_radius_m,
+    )
 }
 
 const ATTEMPTS: usize = 2;
@@ -111,9 +120,7 @@ pub(super) fn check_authored_site(
         PlantClass::Landscape | PlantClass::Garden => 1.0,
         _ => 1.6,
     };
-    // A garden plant clears the disc of its own stems (its sidecar's `stem`).
-    let radius = garden_member(plant.species, plant.variant)
-        .map_or_else(|| authored_radius(class, in_planting), |member| member.clear_radius_m);
+    let radius = plant_clear_radius(plant, in_planting);
     check_site(
         core,
         plant.x,

@@ -102,7 +102,7 @@ var _frontage_arrow: MeshInstance3D
 var _ground_grid: MeshInstance3D
 # The yard hedge rows a spawned building lays, drawn as the distant hedge boxes.
 # Yard planting kinds, which the editor keeps among the site surfaces, and their fill bucket.
-const PLANTING_KINDS := ["trees", "bushes", "mixed", "flowers"]
+const PLANTING_KINDS := ["trees", "bushes", "mixed", "flowers", "small_trees"]
 const PLANTING := "planting"
 var _planting_fill: StandardMaterial3D
 var _yard_hedge: MultiMeshInstance3D
@@ -1372,7 +1372,7 @@ func _site_surface_label(surface: Dictionary, material_index: int) -> String:
 
 func _site_surface_label_prefix(material: String) -> String:
 	if material in PLANTING_KINDS:
-		return "Planting: " + material
+		return "Planting: " + material.replace("_", " ")
 	match material:
 		"asphalt":
 			return "Asphalt"

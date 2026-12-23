@@ -170,8 +170,8 @@ func _surfaces(box: Control) -> void:
 	for material in ["asphalt", "concrete"]:
 		v.button(actions, "Add " + material, func(): e._menus.actions.create_from_controls(material))
 	# Planting areas: lawn a spawned house fills with its own trees, shrubs or flowers.
-	for plants in ["trees", "bushes", "mixed", "flowers"]:
-		v.button(actions, "Plant " + plants, func(): e._menus.actions.create_from_controls(plants))
+	for plants in ["trees", "bushes", "mixed", "flowers", "small_trees"]:
+		v.button(actions, "Plant " + plants.replace("_", " "), func(): e._menus.actions.create_from_controls(plants))
 	v._site_surface_list = ItemList.new()
 	v._site_surface_list.custom_minimum_size.y = 125
 	v._site_surface_list.item_selected.connect(e._on_site_surface_selected)

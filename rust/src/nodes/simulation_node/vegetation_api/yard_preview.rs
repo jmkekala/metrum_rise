@@ -27,9 +27,8 @@ impl HedgeSite for FlatYard {
     }
 
     fn hedge_clear(&self, plant: &Plant) -> bool {
-        let class = brush::PlantClass::of(plant.species, plant.variant);
-        let radius = placement::authored_radius(
-            class,
+        let radius = placement::plant_clear_radius(
+            plant,
             self.site
                 .contains_yard_planting(Vector2::new(plant.x, plant.z)),
         );
@@ -54,7 +53,7 @@ impl FlatYard {
     }
 
     fn occupied(&self, plant: &Plant) -> bool {
-        let radius = brush::PlantClass::of(plant.species, plant.variant).spacing();
+        let radius = brush::plant_spacing(plant.species, plant.variant);
         let pos = Vector2::new(plant.x, plant.z);
         let first = cell_at(
             pos - Vector2::splat(radius),

@@ -180,7 +180,7 @@ func _create_menu(ground: Variant) -> void:
 	var yards := _submenu(menu, "Yard surface")
 	for material in ["asphalt", "concrete"]: _item(yards, material.capitalize(), "create", {"kind": material}, valid, reason)
 	var planting := _submenu(menu, "Yard planting")
-	for plants in ["trees", "bushes", "mixed", "flowers"]: _item(planting, plants.capitalize(), "create", {"kind": plants}, valid, reason)
+	for plants in ["trees", "bushes", "mixed", "flowers", "small_trees"]: _item(planting, plants.capitalize(), "create", {"kind": plants}, valid, reason)
 
 func _reset() -> void:
 	popup.hide()
