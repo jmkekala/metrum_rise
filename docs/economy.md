@@ -520,7 +520,9 @@ order decides who is paid.
 
 - Unemployment benefit stops once every adult is employed (resetting the counter) or after the
   maximum duration. Exhausting it does not by itself cause departure.
-- Pension and child support depend only on age composition and need no valid home.
+- Pension and child support depend only on age composition and need no valid home. Child support is
+  30 a child a day (`ECON-55`): with the benefit of 30 a jobless adult with one child has 60 a day for
+  supplies of 54.
 
 #### Money source
 
