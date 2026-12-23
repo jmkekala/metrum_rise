@@ -4,7 +4,7 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::simulation::resources::{
-    COAL_RESOURCE_ID, DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
+    DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
 };
 use crate::utils::point_in_polygon;
 use godot::prelude::*;
@@ -30,7 +30,8 @@ impl SimCore {
         ))
     }
 
-    /// Returns committed coal extraction polygons as a high-resolution L8 pit mask.
+    /// Returns committed extraction polygons as a high-resolution L8 pit mask: coal pits, and
+    /// peat fields until they have their own look (`ECON-51` round PT-4).
     pub fn get_coal_pit_overlay_data_internal(&self) -> PackedByteArray {
         let Some((mask_sites, bounds)) = self.coal_pit_mask_sites_and_bounds() else {
             return PackedByteArray::new();
@@ -104,7 +105,9 @@ impl SimCore {
         let mut mask_sites = Vec::new();
         let mut bounds: Option<PolygonOverlayBounds> = None;
         for site in self.resource_extraction.sites() {
-            if site.resource_id != COAL_RESOURCE_ID || site.polygon_world.len() < 3 {
+            if DepositKind::from_resource_id(&site.resource_id).is_none()
+                || site.polygon_world.len() < 3
+            {
                 continue;
             }
             let Some(mask_site) =

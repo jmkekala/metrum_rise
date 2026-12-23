@@ -324,6 +324,25 @@ fn basic_industries_profit_from_exporting_all_output() {
     );
 }
 
+/// `ECON-51` round PT-2: a 60 ha field pays its six workers at the top wage and its machinery.
+#[test]
+fn a_sixty_hectare_peat_field_pays_its_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let profile = catalog.profile_for_id("peat_field_basic").unwrap();
+    assert_eq!(reference_scale(profile), 1.0, "the balance is one hectare's");
+    let hectare = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
+    let [sales, wages, machinery, left] =
+        [hectare.revenue, hectare.wages, hectare.input_cost, hectare.profit()].map(|v| v * 60.0);
+    eprintln!(
+        "peat_field_basic, 60 ha, top wage: sales {sales:.1} - wages {wages:.1} - machinery \
+         {machinery:.1} = {left:.1}/day"
+    );
+    for (value, paper) in [(sales, 960.0), (wages, 600.0), (machinery, 60.0), (left, 300.0)] {
+        assert!((value - paper).abs() < 0.01, "{value} against {paper}");
+    }
+}
+
 #[test]
 fn closed_chain_jobs_per_thousand_residents_matches_recorded_baseline() {
     let catalog = load_runtime_economy_catalog().unwrap();

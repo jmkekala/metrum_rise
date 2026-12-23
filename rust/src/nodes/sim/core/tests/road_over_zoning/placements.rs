@@ -25,6 +25,13 @@ struct Assets {
 fn register_assets(core: &mut SimCore) -> Assets {
     use crate::assets::asset::{BuildingExtractorData, BuildingFieldData};
     let lot = register_lot(core);
+    // Coal under the whole street: a mine's area needs a deposit (`ECON-51`).
+    assert!(core.paint_world_deposit_internal(
+        crate::simulation::resources::DepositKind::Coal,
+        Vector2::ZERO,
+        600.0,
+        100.0,
+    ));
     let farm = register_test_asset(&mut core.allocator, "zone11_farm", ZoneType::Industrial);
     let mut manifest = core.allocator.registry.get(&farm).unwrap().manifest.clone();
     let building = manifest.building.as_mut().unwrap();

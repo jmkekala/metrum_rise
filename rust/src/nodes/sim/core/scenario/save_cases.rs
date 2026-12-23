@@ -59,7 +59,7 @@ pub(super) fn differing_tables(first: &Path, second: &Path) -> Vec<String> {
     tables
 }
 
-fn assert_same_bytes(first: &Path, second: &Path, what: &str) {
+pub(super) fn assert_same_bytes(first: &Path, second: &Path, what: &str) {
     assert!(
         std::fs::read(first).unwrap() == std::fs::read(second).unwrap(),
         "{what}: tables differing in storage order: {:?}",

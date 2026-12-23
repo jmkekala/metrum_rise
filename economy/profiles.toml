@@ -111,6 +111,12 @@ id = "business_services"
 quantity_unit = "service"
 runtime_id = 18
 
+[[resources]]
+id = "peat"
+quantity_unit = "kg"
+shipment_batch_kg = 40.0
+runtime_id = 19
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -846,6 +852,36 @@ units_per_day = 180.0
 [[profiles.inputs]]
 resource = "business_services"
 units_per_day = 4.0
+
+[[profiles]]
+id = "peat_field_basic"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 20.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Peat Works"
+kind = "extractor"
+description = "Deposit-backed peat works that cuts milled peat from a drawn field into on-site stock; authored output is kg per hectare/day."
+worker_capacity = 1
+worker_capacity_area_m2 = 100000.0
+area_worker_capacity_max = 12
+area_build_cost_per_hectare = 2000.0
+base_rate_units_per_day = 400.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 0.04
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.outputs]]
+resource = "peat"
+units_per_day = 400.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 0.05
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25

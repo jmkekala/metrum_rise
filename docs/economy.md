@@ -294,6 +294,7 @@ day.
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, export only until a plant burns it (`ECON-51`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -322,7 +323,7 @@ Vehicle volume is not modeled.
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
 | `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
-| `extractor` | Player-drawn extraction area over a finite deposit (coal mine) |
+| `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
@@ -335,6 +336,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | --- | ---: | --- | --- | ---: |
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
+| `peat_field_basic` | 1 per 10 ha, at most 12 | 0.05 kg machinery per ha | 400 kg peat per ha | 0.04 |
 | `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
@@ -1284,7 +1286,7 @@ polygons; loading rebuilds the reservations.
 ### Machinery upkeep (`ECON-09`)
 
 Machinery is a recurring input, with no individual machines or wear timers:
-- farms use 0.1 kg/ha and mines 4 kg/ha;
+- farms use 0.1 kg/ha, mines 4 kg/ha and peat fields 0.05 kg/ha;
 - food processors and steel mills use 6 kg, the power plant 4 kg, and water and sewage plants
   0.5 kg each;
 - the factory keeps 8 kg of its own output.
@@ -1296,8 +1298,21 @@ operation and power generation need machinery stock as well as staff.
 Deposits: new full-richness coal deposits hold 480 kg/m², or 500 full-production days; older
 saves keep 6 kg/m². Editing a mine keeps its cumulative extraction and never replenishes it.
 A deposit has a kind, coal or peat, each in its own grid (`ECON-51` round PT-1); the reserve under
-an area reads the grid of its own kind, one O(1) read a cell. Peat ground can be painted and saved,
-but there is no `peat` resource and no building that takes it yet, and a mine reads coal only.
+an area reads the grid of its own kind, one O(1) read a cell.
+
+**Peat fields** (`ECON-51` round PT-2). A peat works is an extractor as a mine is, on peat ground.
+New full-richness ground holds 400 kg/m² (`PEAT_UNITS_PER_FULL_RICHNESS_M2`): at 400 kg a hectare a
+day a field lasts 10,000 game days, thinner ground proportionally fewer. The deposit kind of the
+building's resource picks the grid and a new site's density, O(1) a site. A field of 60 ha has 6
+workers and gives 24,000 kg a day from 240,000,000 kg; on paper at the top wage it sells 960, pays
+600 in wages and 60 for machinery and keeps 300. That leaves out power (20 operating kWh a hectare,
+300 a day at 60 ha bought outside), tax and freight: in a starter town with no power plant such a
+field about breaks even. Ditching costs 2,000 a hectare.
+No asset binds the profile yet, and no plant burns peat, so a field's peat is exported.
+
+An area with no deposit of its building's resource under it is refused, for coal and for peat, when
+drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
+partly on a deposit is taken. A saved area with no reserve still loads.
 
 ### Business services (`ECON-41`)
 
