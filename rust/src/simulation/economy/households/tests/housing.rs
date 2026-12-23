@@ -1257,7 +1257,7 @@ fn the_income_test_puts_each_household_at_its_level() {
     let terms = HomeLevelTerms::new(&catalog, &tuning, &fiscal);
     // Adults, children, gross wages, the level the ratio is priced at, ratio, level reached.
     for (adults, children, gross, priced_at, ratio, reached) in [
-        (1, 0, 90.0, 2, "1.92", 1),
+        (1, 0, 90.0, 2, "1.92", 2),
         (1, 0, 60.0, 2, "1.28", 1),
         (2, 0, 180.0, 2, "2.01", 2),
         (2, 0, 90.0, 2, "1.01", 1),
@@ -1296,6 +1296,12 @@ fn the_income_test_puts_each_household_at_its_level() {
             );
         }
     }
+    // A lone pensioner has 0.85 of its cost at level 2 and stays at level 1.
+    let mut pensioner = make_household(usize::MAX, 1, 1_000.0, 3.0);
+    (pensioner.adult_count, pensioner.elder_count) = (0, 1);
+    let ratio = terms.recurring_net_income(&pensioner) / terms.essential_cost(&pensioner, 2);
+    assert_eq!(format!("{ratio:.2}"), "0.85");
+    assert!(terms.qualifies(&pensioner, 1_000.0, 1) && !terms.qualifies(&pensioner, 1_000.0, 2));
 }
 
 // ECON-40: income opens the door to a higher level and never closes the home already taken.
