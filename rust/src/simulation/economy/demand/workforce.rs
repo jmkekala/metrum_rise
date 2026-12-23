@@ -687,8 +687,8 @@ impl WorkforceReservations {
 }
 
 /// Store workers one resident's authored consumption needs (`DEM-02-C`): for each resource
-/// households buy from stores, the consumption rate times the fewest workers per daily unit
-/// among the stores selling it. Arrivals offer their adults net of this labor, so stores
+/// households buy from stores, the consumption rate times the workers per daily unit of the
+/// largest store selling it (`ECON-32`; equal sizes: the first profile). Arrivals offer their adults net of this labor, so stores
 /// their shopping needs keep workers. O(profiles x ports), once per calendar reset.
 pub(super) fn resident_store_labor(catalog: &RuntimeEconomyCatalog) -> f64 {
     let mut labor = 0.0;
@@ -697,7 +697,7 @@ pub(super) fn resident_store_labor(catalog: &RuntimeEconomyCatalog) -> f64 {
             continue;
         }
         for input in &sink.inputs {
-            let per_unit = catalog
+            let largest = catalog
                 .all_profiles()
                 .iter()
                 .filter(|store| {
@@ -709,10 +709,11 @@ pub(super) fn resident_store_labor(catalog: &RuntimeEconomyCatalog) -> f64 {
                 .filter_map(|store| {
                     let port = store.output_port(input.resource_runtime_id)?;
                     let output = store.net_output_units_per_day(port);
-                    (output > 0.0).then(|| f64::from(store.worker_capacity) / f64::from(output))
+                    (output > 0.0).then_some((output, store.worker_capacity))
                 })
-                .min_by(f64::total_cmp);
-            if let Some(per_unit) = per_unit {
+                .reduce(|largest, next| if next.0 > largest.0 { next } else { largest });
+            if let Some((output, workers)) = largest {
+                let per_unit = f64::from(workers) / f64::from(output);
                 labor += f64::from(sink.consumption_rate_per_resident) * per_unit;
             }
         }
