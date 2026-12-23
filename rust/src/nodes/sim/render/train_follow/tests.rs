@@ -365,3 +365,40 @@ fn a_followers_bucket_that_becomes_a_cars_is_drawn_anew() {
         assert!(changed(&frame).is_empty());
     }
 }
+
+/// `RENDER-101`'s frame bar: what 1,000 moving trains add to the frame job's car part, its
+/// smoothing and recording, over the same 1,000 trucks alone. Median of 600 frames each, taken in
+/// turn on one thread. Prints `TRAIN_FRAME_US`.
+#[test]
+#[ignore = "frame job time of 1,000 drawn trains; release"]
+fn a_thousand_drawn_trains_in_the_frame_job() {
+    let trains = Arc::new(vec![timber()]);
+    let mut frames = [AgentFrame::default(), AgentFrame::default()];
+    let mut times = [Vec::new(), Vec::new()];
+    for k in 0..620 {
+        let trucks: Vec<_> = (0..1000)
+            .map(|truck| {
+                let a = 0.002 * f64::from(k) + f64::from(truck);
+                (0, truck as usize % 4, i64::from(truck), on_circle(30.0 + f64::from(truck), a))
+            })
+            .collect();
+        for (side, frame) in frames.iter_mut().enumerate() {
+            let mut snapshot = snapshot(&trains, &trucks);
+            if side == 0 {
+                snapshot.car_trains = None;
+            }
+            frame.take_snapshot(&snapshot);
+            frame.view = FrameView { alpha: 0.4, watch: -1, ..FrameView::default() };
+            let started = std::time::Instant::now();
+            frame.smooth_cars();
+            frame.finish();
+            times[side].push(started.elapsed().as_nanos() as f64 / 1000.0);
+        }
+    }
+    let [alone, trains] = times.map(|mut times| {
+        times.drain(..20);
+        times.sort_by(f64::total_cmp);
+        times[times.len() / 2]
+    });
+    eprintln!("TRAIN_FRAME_US alone {alone:.1} trains {trains:.1} added {:.1}", trains - alone);
+}

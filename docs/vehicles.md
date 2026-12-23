@@ -1360,8 +1360,10 @@ snapshot's early cull widens by that for this class alone. Drawn only.
 
 A follower bucket is written only in a frame that changed a truck bucket feeding it, and the
 follow is O(drawn trains) with every buffer reused. A train adds at most two buckets a tier. With the
-timber train's models a train has 10,608 / 3,984 / 948 / 160 triangles by tier. The frame job's time
-with 1,000 drawn trains is not measured yet.
+timber train's models a train has 10,608 / 3,984 / 948 / 160 triangles by tier. A city
+without a train draws what it drew: the drawn-product hashes of the 10k city are identical in eight
+views of 300 frames. The frame job's time with 1,000 drawn trains is not measured yet (the ignored
+release test `a_thousand_drawn_trains_in_the_frame_job` prints it).
 
 **Limits.** The follow takes one step a frame, so at 32x the cut in a corner is coarse. A
 truck that enters the view mid-turn has its trailer straight for the first metres. The camera cull
