@@ -790,7 +790,7 @@ finite, non-negative entry per move-in level, at most three. Level 1 asks for no
 | Household | Income / essential cost | Level |
 |---|---:|---:|
 | Single adult, wage 90 | 79.2 / 39.1 = 2.03 | 2 |
-| Couple and two children, both 90 | 198.4 / 145.1 = 1.37 | 1 |
+| Couple and two children, both 90 | 218.4 / 145.1 = 1.51 | 1 |
 | Couple, both 180 | 316.8 / 77.0 = 4.11 | 3 |
 
 - **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
@@ -1096,9 +1096,9 @@ required = (members × essentials + home electricity + property tax
 A job carries the household when its net wage reaches that. Unemployment benefit and savings do not
 count, and transfers are their full rates, not scaled by treasury reliability as in admission. With
 the shipped figures (35.33 a member, 0.25 a home, 2.00 property tax at level 1) a single adult needs
-37.58 net, a parent with one child 52.91 net (gross 60.2), so the 60-wage service job, 52.80 net,
-carries the first and just not the second. Beside a partner's 90 wage a second adult of a family of
-four needs 34.37.
+37.58 net and 5.33 more for each child, the part of its essentials that child support leaves. The
+60-wage service job, 52.80 net, carries a parent of two and just not a parent of three (53.58 net,
+gross 60.9). Beside a partner's 90 wage a second adult of a family of four needs 4.37.
 
 - An adult without a job takes a carrying job first and otherwise, as before, the best it has: the
   rule never leaves anyone unemployed who had an option. A job that fills first falls through to

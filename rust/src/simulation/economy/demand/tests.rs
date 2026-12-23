@@ -1993,7 +1993,9 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
-    let policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    // At the shipped support an average wage carries a parent of four; at this one it does not.
+    let mut policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    policy.child_support_per_child_per_day = 20.0;
     publish_census(&mut allocator, &mut households, &graph, 100_000.0);
     demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
     assert!(demand.households_to_admit_today > 0);
