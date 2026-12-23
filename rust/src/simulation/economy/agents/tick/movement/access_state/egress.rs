@@ -24,7 +24,8 @@ use super::super::super::traffic::{
 use super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use super::{
-    point, pulls_out_of_a_dock, reset_invalid_access_plan, stand_in_yard, step_along_access_path,
+    leaves_by_car, point, pulls_out_of_a_dock, reset_invalid_access_plan, stand_in_yard,
+    step_along_access_path,
 };
 use crate::config::AGENT_DRIVEWAY_SPEED_MS;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
@@ -84,6 +85,10 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         if defer && !plan_valid {
             return true;
         }
+        if !plan_valid && leaves_by_car(i, slices) {
+            stand_in_yard(i, slices);
+            return false;
+        }
         if b_id == usize::MAX || b_id >= allocator.buildings.len() {
             let pos = Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i));
             reset_invalid_access_plan(i, usize::MAX, pos, 0.0, slices);
@@ -102,8 +107,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         }
         if !plan_valid {
             // A road edit dropped a pull-out's plan (`clear_route_plan_after_road_edit`): the
-            // truck stops on its route out of the dock and plans again (`PARK-20`), where a
-            // car would go back inside its building.
+            // truck stops on its route out of the dock and plans again (`PARK-20`), as a
+            // resident's car does above. A walker goes back inside its building.
             if pulls_out_of_a_dock(i, slices) {
                 stand_in_yard(i, slices);
                 return false;
@@ -511,9 +516,9 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 lane: attach_lane_id,
                 lane_d: attach_lane_d,
             };
-            if pulls_out_of_a_dock(i, slices) {
-                // Its way onto the road is stale: it stops in the yard, and the parking phase's
-                // plan from the dock completes this record (`PARK-20`, `TRAFFIC-32`).
+            if pulls_out_of_a_dock(i, slices) || leaves_by_car(i, slices) {
+                // Its way onto the road is stale: it stops where it is, and the parking phase's
+                // plan of the leg completes this record (`PARK-20`, `PARK-53`, `TRAFFIC-32`).
                 record_failure(i, cause, FailureOutcome::ParkingRecovery, slices);
                 stand_in_yard(i, slices);
                 return false;

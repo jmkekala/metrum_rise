@@ -2991,6 +2991,14 @@ the driveway, which debug builds stop on ("resident/move-in car leg must end at 
 door") and release builds skip, seating the driver at the door with its leg still a pull-in.
 Latent on `dev` too: `a_road_edit_under_a_pull_in_ends_it_in_its_bay` fails on `6d09be0c`.
 
+Access egress has the same case for a resident leaving by car (`PARK-53`). On the walk to the car,
+before the sidewalk, or on the pull-out, an agent with its plan dropped, or its way onto the road
+gone stale, waits where it stands for the same tick's commit, which plans the leg again
+(`leaves_by_car`, `recover_parking_leg`): the walk from the door or bay it left, the pull-out from
+its bay. Before, it was put back indoors with its leg kept, and an agent indoors on a leg is never
+a departure candidate: it stayed in for good, with the household's car and a bay taken. Any other
+agent, on foot all the way, still goes back inside and leaves again.
+
 A level change of a building tows no car of its lot (`BUILD-09`): it waits while a car stands in,
 is booked into or leaves one of its places, or a truck holds a dock
 ([level changes](demand.md#level-changes)). A drop-off car holds no place, so it does not make the
@@ -3310,7 +3318,9 @@ carrier, just before the tick, O(cars changed × household members), O(arrival c
 no household owns yet. That moment matters: the economy reads `has_car` between ticks, so a
 reservation made in a commit shows from the next tick, as it did when a pass rewrote the column.
 Rows that change with no event, a load and an undo, ask the next tick for one O(agents) rebuild.
-Debug test builds check every tick of every test against the full scans these lists replaced.
+Debug test builds check every tick of every test against the full scans these lists replaced. The
+same scan asserts that no agent is indoors on a car's leg: only `None`, and a walk to the door that
+has just ended, may be found there.
 
 ### Recovery (`PARK-02`)
 
@@ -3413,6 +3423,9 @@ target has to know it:
 - **On an access path** the trip stays (`on_access_path`): a pull-in ends in its own bay and a walk
   at its own door, where a replan has no lane to start from. Inside, the ordinary schedule sends
   the agent on, home from a job that ended. A move to a new home waits for that door the same way.
+  So does a move, or the loss of the home, on the way out (`PARK-51`): the walk to the car and the
+  pull-out go on, although the agent's row still names the home it left, or on a drive home the one
+  it drives to. Only a member inside the old home moves with it at once.
 - **With nothing left**, no destination, no home and the building gone, the itinerary ends
   (`settle_without_car`): the car stays in its bay, or from the road goes off the map until a bay
   takes it, and the driver settles for the household's next home, as an evicted resident does. A

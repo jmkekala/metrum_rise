@@ -507,7 +507,7 @@ rejection of each exit candidate:
 | `no route from node N to building B: ...` | The replan found no exit candidate. Each candidate's rejection follows: `no road path from node N to node M`, `no lane by the door from node M`, `no turn into exit lane X at node M`, `no way from exit lane X to the door`, `no walkable path ...`, and so on. |
 | `building B no longer exists`, `the road beside building B (edge E) is gone` | The destination itself is gone. |
 | `planned exit from the road no longer legal (building B, lane X at d m), then ...` | The planned exit lane no longer serves the door, and the replan failed for the reason that follows. |
-| `planned way onto the road no longer legal (building B, lane X at d m)` | The planned entry onto the road no longer serves the door, so the agent goes back inside. |
+| `planned way onto the road no longer legal (building B, lane X at d m)` | The planned entry onto the road no longer serves the door, so the agent goes back inside, or, on the way out to its car or in it, plans the leg again from where it was (`PARK-53`). |
 | `no road path from node N to border node M` | A freight carrier's route to its border. |
 | `no route from border node M to building B` | A household moving in. |
 | `no route from building A to building B by car or on foot` | A departure that could not be planned (also `on foot (no car)`). |
