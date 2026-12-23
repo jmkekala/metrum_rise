@@ -70,7 +70,11 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
         worker_capacity: "10",
         base_rate: "200.0",
         operating_kwh: "28.0",
-        inputs: &[("grain", "200.0"), ("machinery", "2.0")],
+        inputs: &[
+            ("grain", "200.0"),
+            ("machinery", "2.0"),
+            ("business_services", "2.5"),
+        ],
         outputs: &[("packaged_food", "200.0")],
     },
     FixtureProfile {
@@ -94,7 +98,12 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
         worker_capacity: "4",
         base_rate: "42.0",
         operating_kwh: "26.0",
-        inputs: &[("steel", "30.0"), ("metals", "10.0"), ("machinery", "2.0")],
+        inputs: &[
+            ("steel", "30.0"),
+            ("metals", "10.0"),
+            ("machinery", "2.0"),
+            ("business_services", "1.0"),
+        ],
         outputs: &[("machinery", "42.0")],
     },
     FixtureProfile {
@@ -106,6 +115,7 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
             ("iron_ore", "1600.0"),
             ("coal", "800.0"),
             ("machinery", "4.0"),
+            ("business_services", "3.0"),
         ],
         outputs: &[("steel", "1000.0")],
     },
@@ -194,7 +204,7 @@ pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, St
 }
 
 /// The shipped catalog plus a business-service town (`ECON-41`), over
-/// `fixture_profiles_source`: service `svc` (id 18), office
+/// `fixture_profiles_source`: service `svc` (id 19), office
 /// `svc_office` (service store, 20 workers, 120 a day at 40) and buyer `svc_buyer` (processor,
 /// 24 workers, the steel mill's recipe plus 6 `svc` a day).
 #[cfg(test)]
@@ -204,7 +214,9 @@ pub(crate) fn business_service_town_source() -> String {
         .split("[[profiles]]\n")
         .find(|block| block.starts_with("id = \"steel_mill_basic\""))
         .expect("steel mill profile");
+    // The mill's own need is left out: the buyer needs only `svc`.
     let buyer = mill
+        .replace("[[profiles.inputs]]\nresource = \"business_services\"\nunits_per_day = 3.0\n", "")
         .replace("id = \"steel_mill_basic\"", "id = \"svc_buyer\"")
         .replace("worker_capacity = 12", "worker_capacity = 24");
     format!(
@@ -213,7 +225,7 @@ pub(crate) fn business_service_town_source() -> String {
 id = \"svc\"
 quantity_unit = \"service\"
 shipment_batch_kg = 0.0
-runtime_id = 18
+runtime_id = 19
 
 [[profiles]]
 id = \"svc_office\"

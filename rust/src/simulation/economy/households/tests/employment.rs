@@ -126,7 +126,7 @@ fn failed_expansion_retains_the_input_backing_of_a_local_funded_operation() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0")
         .replace("\"packaged_food\"", "\"premium_food\"");
     let ordinary = recipe.replace("food_processor_basic", "ordinary_processor");
-    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 18\nimport_unit_price_currency = 30.0\n";
+    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 30.0\n";
     let catalog = compile_test_catalog(&format!(
         "{authored}\n{resource}\n{cheap}\n{premium}\n{ordinary}"
     ))
@@ -1025,7 +1025,7 @@ fn household_and_business_customers_share_output_and_exact_recipe_activity() {
         );
     // The extra outside feed preserves the main recipe's mass balance while allowing a
     // business customer to buy the same resource that households consume.
-    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 18\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{recipe}\n[[profiles.inputs]]\nresource = \"mixed_feed\"\nunits_per_day = 180.0\n")).unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(&tuning);
@@ -1520,7 +1520,7 @@ fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
         .replace("food_processor_basic", "cycle_b")
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // The outside feed balances the 180 kg exported from the cycle; no recipe creates mass.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 18\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     let a = format!("{a}\n[[profiles.inputs]]\nresource = \"cycle_feed\"\nunits_per_day = 180.0\n");
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{a}\n{b}")).unwrap();
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();

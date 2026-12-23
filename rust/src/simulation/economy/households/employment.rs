@@ -2576,9 +2576,13 @@ mod tests {
                 "water_plant_basic",
                 "wastewater_treatment_basic",
                 "grocery_kiosk",
+                "fuel_station_small",
             ],
             "an office sells to businesses, not to households"
         );
+        // An office job ranks with the factories, not with the shops.
+        let office = catalog.profile_for_id("office_small").unwrap();
+        assert!(!serves_households(&catalog, office));
     }
 
     #[test]
