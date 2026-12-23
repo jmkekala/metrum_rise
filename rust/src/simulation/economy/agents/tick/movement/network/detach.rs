@@ -2,9 +2,11 @@
 
 //! Network-lane detach into local access ingress movement.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS};
+use super::super::super::super::{
+    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS, VEHICLE_FREIGHT_COMBINATION,
+};
 use super::super::super::access::{
-    CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, crossing_at, crossing_clear, gate_line_d,
+    CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, LinePlaces, crossing_at, crossing_clear, gate_line_d,
     local_access_point, local_access_side_label, entrance_moved_along,
 };
 use super::super::super::claims::LaneClaimContext;
@@ -96,7 +98,8 @@ pub(super) unsafe fn try_network_detach(
             let lines = slices.kerb_lines;
             let waiting = lines.partition_point(|&(b, _)| b <= trip.target)
                 - lines.partition_point(|&(b, _)| b < trip.target);
-            gate_line_d(planned_d, waiting)
+            let places = LinePlaces::of(allocator.freight_gate_takes_combination(trip.target));
+            gate_line_d(planned_d, waiting, places)
         });
         if reached_d < line_end.unwrap_or(planned_d)
             || route_continues_past_lane(
@@ -133,10 +136,16 @@ pub(super) unsafe fn try_network_detach(
         };
         if let Some((crossed, crossed_d)) = crossing {
             let half = lane_body(MODE_CAR, *slices.vehicle_type.get(i)).half;
+            // A truck and trailer never crosses (`PARK-49`): 20 m of it would still lie across the
+            // lane as its point leaves it. It asks for its way round at once and, should no road
+            // lead back, again each `CROSSING_GIVE_UP_S`, standing in its lane meanwhile.
+            let near_only = *slices.vehicle_type.get(i) == VEHICLE_FREIGHT_COMBINATION;
+            let asks = near_only && *slices.crossing_wait.get(i) == 0.0;
             // A car that gave up a crossing on this leg never waits for one again: should a later
             // replan bring it back to the far side, it gives up at once (no loop of waits).
             let gave_up = *slices.crossing_wait.get(i) == CROSSING_GAVE_UP;
             if gave_up
+                || near_only
                 // Entering runs in the parallel pass, where other cars' speeds are being
                 // written: the margin takes the lane's speed limit.
                 || !crossing_clear(crossed, crossed_d, half, transit_network, graph, lane_buckets, |_| None)
@@ -145,7 +154,7 @@ pub(super) unsafe fn try_network_detach(
                 if !gave_up {
                     *slices.crossing_wait.get_mut(i) += delta;
                 }
-                if gave_up || *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S {
+                if gave_up || asks || *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S {
                     if give_up_crossing(
                         i,
                         lane_id,
@@ -161,7 +170,7 @@ pub(super) unsafe fn try_network_detach(
                         return false;
                     }
                     // No way round: it waits on for a gap, counting afresh.
-                    *slices.crossing_wait.get_mut(i) = 0.0;
+                    *slices.crossing_wait.get_mut(i) = if near_only { delta } else { 0.0 };
                 }
                 *s_lane_d.get_mut(i) = detach_d.min(transit_network.lane_system.lanes[lane_id].length);
                 *s_speed.get_mut(i) = 0.0;

@@ -152,7 +152,7 @@ func _access(box: Control) -> void:
 	v._site_anchor_name_edit = v.text_field(body, "_anchor_name", "Name · authored")
 	v._site_anchor_name_edit.text_changed.connect(e._on_site_anchor_text_changed)
 	v._site_anchor_name_edit.text_changed.connect(func(_text): e._session.capture_geometry("Rename access point"))
-	v._site_anchor_vehicle_class_btn = v.choice_field(body, "_anchor_vehicle", "Vehicle class", ["car", "freight", "service"])
+	v._site_anchor_vehicle_class_btn = v.choice_field(body, "_anchor_vehicle", "Vehicle class", ["car", "freight", "combination", "service"])
 	v._site_anchor_vehicle_class_btn.item_selected.connect(e._on_site_anchor_vehicle_class_selected)
 	v._site_anchor_vehicle_class_btn.item_selected.connect(func(_index): e._session.capture_geometry("Change access class"))
 	v._site_anchor_x_spin = _position_number(body, "_anchor_x", "Position X (m)", e._on_site_anchor_spin_changed.bind("x"))

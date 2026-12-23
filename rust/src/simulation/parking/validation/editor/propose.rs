@@ -186,7 +186,7 @@ pub(crate) fn propose_car_route(
     }
     let mut expanded = 0;
     let mut best: Option<(Vec<Vector2>, f32, &str)> = None;
-    for &(name, path, inward) in &gates {
+    for &(name, path, inward, _) in &gates {
         let (found, count) = search(&ground, path, inward);
         expanded += count;
         let Some(steps) = found else { continue };
@@ -210,8 +210,8 @@ pub(crate) fn propose_car_route(
     let mut proposed = params.clone();
     proposed["anchors"][anchor]["route_in"] = json!(waypoints);
     let check = EditorLot::parse(&proposed, part_bounds);
-    let paths: Vec<_> = gates.iter().map(|&(_, path, _)| path).collect();
-    let inward: Vec<_> = gates.iter().map(|&(_, _, inward)| inward).collect();
+    let paths: Vec<_> = gates.iter().map(|&(_, path, ..)| path).collect();
+    let inward: Vec<_> = gates.iter().map(|&(_, _, inward, _)| inward).collect();
     let own: Vec<_> = waypoints
         .iter()
         .map(|&[x, z]| Vector2::new(x as f32, z as f32))

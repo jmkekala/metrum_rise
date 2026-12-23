@@ -36,11 +36,13 @@
 //! while no road leaves the gate, until its shipment's leg times out
 //! (`access_state.rs` `stand_in_yard`, `plan_way_out_of_dock` below).
 
-use super::super::super::{AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK};
+use super::super::super::{
+    AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK, VEHICLE_FREIGHT_COMBINATION,
+};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use super::super::access::{
-    KERB_QUEUE_SPACING_M, advance_along_local_access_path, gate_line_d, kerb_stop_beside,
+    CROSSING_GIVE_UP_S, LinePlaces, advance_along_local_access_path, gate_line_d, kerb_stop_beside,
     left_along, projected_lane_distance_for_entrance, same_side_car_lane,
 };
 use crate::simulation::buildings::allocator::BuildingEntrance;
@@ -76,13 +78,15 @@ impl AgentSystem {
         }
         match trip.phase {
             ParkingTripPhase::None
-                if !trip.replan_needed && allocator.freight_gates.contains_key(&trip.target) =>
+                if !trip.replan_needed
+                    && allocator.freight_gate_serves(trip.target, self.agents.vehicle_type[i]) =>
             {
                 self.commit_freight_gate(i, trip.target, parking, allocator, network, graph);
             }
             // Waiting at the kerb stop or on a drive-through way in: this commit's queue pass has
             // visited it already (`grant_docks_at_kerbs`, `PARK-36`).
-            ParkingTripPhase::AtKerb if allocator.freight_gates.contains_key(&trip.target) => {}
+            ParkingTripPhase::AtKerb
+                if allocator.freight_gate_serves(trip.target, self.agents.vehicle_type[i]) => {}
             ParkingTripPhase::PullIn if !trip.replan_needed => {
                 // The route's end, or a pull-in a road edit cut short (`PARK-11`): it ends in
                 // its bay, at the route's stop.
@@ -101,7 +105,8 @@ impl AgentSystem {
             ParkingTripPhase::PullOut => {
                 self.plan_way_out_of_dock(i, parking, allocator, network, graph);
             }
-            // The gate went before the carrier reached it, or a failure asked for recovery:
+            // The gate went before the carrier reached it, or no dock takes its class any more
+            // (`PARK-49`), or a failure asked for recovery:
             // it goes on as a carrier without a yard, to the door from where it stands.
             _ => self.leave_freight_yard(i, parking),
         }
@@ -133,7 +138,19 @@ impl AgentSystem {
             && parking.building_docks(building).any(|dock| dock == granted))
         .then_some(granted);
         let waiting = std::mem::take(&mut self.parking_work.kerb_queue);
-        let dock = granted.or_else(|| self.first_free_unlined_dock(building, parking, &waiting));
+        // PARK-49: no arrival takes a dock past a truck and trailer waiting at the kerb.
+        let passes = waiting.iter().any(|&(b, _, j)| {
+            let trip = &self.agents.parking_trip[j];
+            b == building
+                && self.agents.vehicle_type[j] == VEHICLE_FREIGHT_COMBINATION
+                && trip.phase == ParkingTripPhase::AtKerb
+                && trip.destination.is_none()
+        });
+        let dock = granted.or_else(|| {
+            (!passes)
+                .then(|| self.first_free_unlined_dock(i, building, parking, &waiting))
+                .flatten()
+        });
         let way_in = dock
             .is_none()
             .then(|| self.way_in_with_room(i, building, parking, network, &waiting))
@@ -152,6 +169,16 @@ impl AgentSystem {
         }
         // PARK-32: no line across the road from the gate.
         if on_lane && self.turn_for_near_line(i, building, allocator, network, graph) {
+            return;
+        }
+        // PARK-49: with no way round either, a truck and trailer stands on its lane, never across
+        // the road, and asks again on the retry wheel.
+        if on_lane
+            && self.agents.vehicle_type[i] == VEHICLE_FREIGHT_COMBINATION
+            && gate_line(building, allocator, network, graph)
+                .is_some_and(|(_, near, _)| near != self.agents.current_lane_id[i])
+        {
+            self.queue_parking_retry(i, CROSSING_GIVE_UP_S as u16);
             return;
         }
         if on_lane {
@@ -271,17 +298,19 @@ impl AgentSystem {
         trip.freight_gate && trip.phase == ParkingTripPhase::AtKerb && trip.destination == dock
     }
 
-    // The first dock of building `building` with no holder and no truck of `waiting` on its way
-    // in: a freed drive-through dock goes to the first truck of its own line (`PARK-36`). O(docks
-    // × W).
+    // The first dock of building `building` that takes truck `i`'s class (`PARK-49`) with no
+    // holder and no truck of `waiting` on its way in: a freed drive-through dock goes to the
+    // first truck of its own line (`PARK-36`). O(docks × W).
     fn first_free_unlined_dock(
         &self,
+        i: usize,
         building: u64,
         parking: &ParkingSystem,
         waiting: &[(u64, u32, usize)],
     ) -> Option<Handle<Place>> {
         parking.building_docks(building).find(|&dock| {
-            !self.holds_freight_dock(parking.dock_holder(dock), dock)
+            parking.dock_admits(dock, self.agents.vehicle_type[i])
+                && !self.holds_freight_dock(parking.dock_holder(dock), dock)
                 && !waiting.iter().any(|&(b, _, j)| b == building && self.waits_on_way_in(j, dock))
         })
     }
@@ -305,17 +334,21 @@ impl AgentSystem {
         let a = &self.agents;
         let (lane, d) = (a.planned_detach_lane_id[i] as usize, a.planned_detach_lane_d[i]);
         parking.building_docks(building).find(|&dock| {
-            if !parking.dock_leaves_forward(dock) || parking.dock_backs_in(dock) {
+            if !parking.dock_leaves_forward(dock)
+                || parking.dock_backs_in(dock)
+                || !parking.dock_admits(dock, a.vehicle_type[i])
+            {
                 return false;
             }
             let ahead = waiting
                 .iter()
                 .filter(|&&(b, _, j)| b == building && self.waits_on_way_in(j, dock))
                 .count();
-            let back = (ahead + 1) as f32 * KERB_QUEUE_SPACING_M;
+            let places = LinePlaces::of(parking.dock_takes_combination(dock));
+            let back = (ahead + 1) as f32 * places.spacing;
             parking
                 .maneuver_path(dock, lane, d, network, true, true)
-                .is_some_and(|path| way_in_place(path.as_slice(), back).is_some())
+                .is_some_and(|path| way_in_place(path.as_slice(), back, places.rear).is_some())
         })
     }
 
@@ -325,9 +358,10 @@ impl AgentSystem {
     /// trucks are taken in the order they reached the gate (`journey_start_time`, then agent
     /// order). One on the way in of a drive-through dock waits for that dock only: once it is
     /// free the first truck of its line is granted it and pulls on into the bay from where it
-    /// stands. One at the kerb takes the building's first free dock with no line on its way in
-    /// and pulls forward from where it stands into the gate and on into the dock, holding it,
-    /// with no plan: the line lies before the gate, so it never passes the gate and never drives
+    /// stands. The line at the kerb is never passed: while a truck and trailer waits there for a
+    /// dock of its class, no truck behind it is granted another (`PARK-49`). One at the kerb takes
+    /// the building's first free dock with no line on its way in and pulls forward from where it
+    /// stands into the gate and on into the dock, holding it, with no plan: the line lies before the gate, so it never passes the gate and never drives
     /// round the block. A truck that reaches the line meanwhile finds the docks granted, so it
     /// queues behind them. The trucks left waiting move up at driveway speed to their places in
     /// the line at the kerb (`gate_line_d`), never backwards, and at the yard speed along the way
@@ -364,6 +398,9 @@ impl AgentSystem {
         }));
         // Stamps are times since the start, never negative, so their bits order as they do.
         waiting.sort_unstable();
+        // The building whose kerb line's head has just found no dock: the trucks behind it wait.
+        // Where every dock takes every truck, none of them could find one either.
+        let mut stopped = None;
         for k in 0..waiting.len() {
             let (building, _, i) = waiting[k];
             let Some(index) = allocator.building_handles.resolve(Handle::from_bits(building))
@@ -384,7 +421,11 @@ impl AgentSystem {
                 }
                 continue;
             }
-            let Some(dock) = self.first_free_unlined_dock(building, parking, &waiting) else {
+            if stopped == Some(building) {
+                continue;
+            }
+            let Some(dock) = self.first_free_unlined_dock(i, building, parking, &waiting) else {
+                stopped = Some(building);
                 continue;
             };
             parking.set_dock_holder(dock, self.handles.handle(i));
@@ -403,8 +444,9 @@ impl AgentSystem {
 
     // The lines move up: each building's trucks still waiting, in their order, to their places,
     // at the kerb before the gate at driveway speed and on each drive-through way in at the yard
-    // speed. A truck at the kerb tracks its place along the gate's near lane in its
-    // `planned_detach_lane_d` (where it left the lane, then where it stands beside), from which
+    // speed. In a line for a dock a truck and trailer may use every "body and 1 m" below is that
+    // body's (`LinePlaces`, `PARK-49`). A truck at the kerb tracks its place along the gate's near
+    // lane in its `planned_detach_lane_d` (where it left the lane, then where it stands beside), from which
     // its pull-in starts; it only ever moves forward, and holds a body and 1 m short of the truck
     // ahead of it, the one before it in the line or one pulling into a dock of the building
     // (the one that has just left the line), as the ways in and the leaving lines (`PARK-32`)
@@ -421,12 +463,14 @@ impl AgentSystem {
     ) {
         let mut slot = 0;
         let mut gate = None;
+        let mut places = LinePlaces::TRUCK;
         // Where the truck ahead in the kerb line stands along the lane, once one has moved.
         let mut ahead_d = None;
         for (k, &(building, _, i)) in waiting.iter().enumerate() {
             if k == 0 || waiting[k - 1].0 != building {
                 slot = 0;
                 gate = gate_line(building, allocator, network, graph);
+                places = LinePlaces::of(allocator.freight_gate_takes_combination(building));
                 ahead_d = None;
             }
             if self.agents.parking_trip[i].phase != ParkingTripPhase::AtKerb {
@@ -444,9 +488,9 @@ impl AgentSystem {
                 }
                 // Its place, held a body and 1 m short of the truck ahead of it in the line, which
                 // has moved already this tick.
-                let mut place = gate_line_d(*gate_d, slot);
+                let mut place = gate_line_d(*gate_d, slot, places);
                 if let Some(ahead) = ahead_d {
-                    place = place.min(ahead - KERB_QUEUE_SPACING_M);
+                    place = place.min(ahead - places.spacing);
                 }
                 slot += 1;
                 let step = crate::config::AGENT_DRIVEWAY_SPEED_MS * delta;
@@ -467,7 +511,7 @@ impl AgentSystem {
                 // Nor nearer than a body and 1 m to a truck pulling into one of the building's
                 // docks, the one that has just left the line for the gate: it stands until that
                 // one is clear.
-                if !self.clear_of_pull_ins(building, parking, next) {
+                if !self.clear_of_pull_ins(building, parking, next, places.spacing) {
                     ahead_d = Some(self.agents.planned_detach_lane_d[i]);
                     continue;
                 }
@@ -484,7 +528,7 @@ impl AgentSystem {
                     .rev()
                     .take_while(|&&(b, _, _)| b == building)
                     .filter(|&&(_, _, j)| self.waits_on_way_in(j, line));
-                let places = ahead.clone().count() + 1;
+                let place = ahead.clone().count() + 1;
                 let next = ahead.next().map(|&(_, _, j)| j).or_else(|| {
                     self.handles
                         .resolve(parking.dock_holder(line))
@@ -501,13 +545,14 @@ impl AgentSystem {
                     continue;
                 };
                 let path = path.as_slice();
-                let mut back = places as f32 * KERB_QUEUE_SPACING_M;
+                let places = LinePlaces::of(parking.dock_takes_combination(line));
+                let mut back = place as f32 * places.spacing;
                 if let Some(j) = next {
                     let at_j = Vector2::new(a.pos_x[j], a.pos_y[j]);
-                    back = back.max(left_along(path, at_j) + KERB_QUEUE_SPACING_M);
+                    back = back.max(left_along(path, at_j) + places.spacing);
                 }
                 // A truck ahead still near the gate: it stands where it is until there is room.
-                let Some((points, count)) = way_in_place(path, back) else {
+                let Some((points, count)) = way_in_place(path, back, places.rear) else {
                     continue;
                 };
                 let step = crate::config::FREIGHT_YARD_SPEED_MS * delta;
@@ -519,17 +564,20 @@ impl AgentSystem {
     }
 
     /// The first active dock of the building whose handle bits are `building`, in anchor order,
-    /// with no holder: none recorded, or one whose trip no longer names it (`PARK-20`). The gate
+    /// that takes a carrier of `vehicle_type` ([`ParkingSystem::dock_admits`]), with no holder:
+    /// none recorded, or one whose trip no longer names it (`PARK-20`). The gate
     /// commit grants it, and a dispatch from the building spawns its carrier in it. O(docks of
     /// the building), no allocation.
     pub(crate) fn first_free_dock(
         &self,
         building: u64,
+        vehicle_type: u8,
         parking: &ParkingSystem,
     ) -> Option<Handle<Place>> {
-        parking
-            .building_docks(building)
-            .find(|&dock| !self.holds_freight_dock(parking.dock_holder(dock), dock))
+        parking.building_docks(building).find(|&dock| {
+            parking.dock_admits(dock, vehicle_type)
+                && !self.holds_freight_dock(parking.dock_holder(dock), dock)
+        })
     }
 
     /// Whether carrier `holder` still holds `dock`: it is alive and pulling into the dock,
@@ -592,17 +640,23 @@ impl AgentSystem {
     }
 
     // Whether a truck moving up the line before building `building`'s gate to `to` stays a body
-    // and 1 m (`KERB_QUEUE_SPACING_M`) clear of every truck pulling into one of the building's
+    // and 1 m (`spacing`, its line's) clear of every truck pulling into one of the building's
     // docks: the one that has just left the line for the gate, or one turning in from the lane.
     // A pull-in always ends in its bay, so the hold always ends. O(docks of the building).
-    fn clear_of_pull_ins(&self, building: u64, parking: &ParkingSystem, to: Vector2) -> bool {
+    fn clear_of_pull_ins(
+        &self,
+        building: u64,
+        parking: &ParkingSystem,
+        to: Vector2,
+        spacing: f32,
+    ) -> bool {
         parking.building_docks(building).all(|dock| {
             self.handles.resolve(parking.dock_holder(dock)).is_none_or(|j| {
                 let trip = &self.agents.parking_trip[j];
                 trip.phase != ParkingTripPhase::PullIn
                     || trip.destination != dock
                     || Vector2::new(self.agents.pos_x[j], self.agents.pos_y[j]).distance_to(to)
-                        >= KERB_QUEUE_SPACING_M
+                        >= spacing
             })
         })
     }
@@ -638,14 +692,14 @@ impl AgentSystem {
 // The place `back` metres back from the stop along a drive-through dock's way in (`PARK-36`),
 // where a waiting truck stands: `path` is the pull-in's polyline (the gate's lane point, then the
 // way in from the gate's road connection to the stop). Place `k` of the line is `k` spacings
-// (`KERB_QUEUE_SPACING_M`, a body and 1 m) back, so its truck stands 1 m behind the one in the
+// (`LinePlaces`, a body and 1 m) back, so its truck stands 1 m behind the one in the
 // bay or at the place ahead. Returns the polyline cut at the place, on the stack, along which a
 // waiting truck moves up and on which its pull-in goes on; `None` when the place's truck would
-// not stand wholly on the way in (half a body behind the place past the gate's road
+// not stand wholly on the way in (its body, `rear` behind the place, past the gate's road
 // connection): the way in is full. O(way points), no allocation.
-fn way_in_place(path: &[Vector2], back: f32) -> Option<([Vector2; MANEUVER_POINTS], usize)> {
+fn way_in_place(path: &[Vector2], back: f32, rear: f32) -> Option<([Vector2; MANEUVER_POINTS], usize)> {
     let way: f32 = path.get(1..)?.windows(2).map(|w| w[0].distance_to(w[1])).sum();
-    if back + crate::config::TRUCK_BODY_LENGTH_M * 0.5 > way {
+    if back + rear > way {
         return None;
     }
     // Back from the stop, segment by segment, to the one the place lies on.

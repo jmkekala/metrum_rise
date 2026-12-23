@@ -65,8 +65,13 @@ pub(super) fn report(asset: &Asset) -> Value {
         .map(|dock| {
             // `route` is the lot check's four-point summary; `way_in` and `way_out` the whole
             // proven ways (Driveway, waypoints, stop), as the editor draws them.
-            json!({"anchor": dock["anchor"], "name": label(dock), "route": dock["route"],
-                "way_in": dock.get("route_in"), "way_out": dock.get("route_out")})
+            let mut entry = json!({"anchor": dock["anchor"], "name": label(dock), "route": dock["route"],
+                "way_in": dock.get("route_in"), "way_out": dock.get("route_out")});
+            // A dock proven for a truck and trailer (`PARK-49`); a truck's names no class.
+            if let Some(class) = dock.get("class") {
+                entry["class"] = class.clone();
+            }
+            entry
         })
         .collect();
     let mut explanations = Vec::new();
@@ -340,8 +345,9 @@ pub(super) fn text(report: &Value) -> String {
     for dock in access["docks"].as_array().into_iter().flatten() {
         let _ = writeln!(
             out,
-            "  dock '{}': route {}",
+            "  dock '{}'{}: route {}",
             dock["name"].as_str().unwrap_or_default(),
+            if dock["class"] == "combination" { " (truck and trailer)" } else { "" },
             route_text(dock.get("way_in").filter(|way| way.is_array()).unwrap_or(&dock["route"]))
         );
     }

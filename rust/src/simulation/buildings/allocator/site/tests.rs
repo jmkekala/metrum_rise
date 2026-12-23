@@ -857,7 +857,7 @@ fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
     let mut part = MeshPart::single_lod0("hall", "hall.glb");
     part.imported_bounds = Some([[-5.0, 0.0, -2.0], [5.0, 6.0, 12.0]]);
     part.footprint = footprint;
-    let walls = crate::assets::asset::walls::asset_walls(&[part], [2.0, 4.0]).unwrap();
+    let walls = crate::assets::asset::walls::asset_walls(&[part], [2.0, 4.0, 4.5]).unwrap();
     let square = |h: f32| vec![Vector2::new(-h, -h), Vector2::new(h, -h), Vector2::new(h, h), Vector2::new(-h, h)];
     BuildingSiteClient {
         walls: Some(Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),

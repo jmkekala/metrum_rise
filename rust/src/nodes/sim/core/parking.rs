@@ -6,6 +6,7 @@ use super::SimCore;
 use crate::assets::AnchorType;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::types::EdgeClass;
+use crate::simulation::parking::validation::is_combination_class;
 use crate::simulation::parking::kerb::{KerbBlocker, kerb_bays, kerb_blockers};
 use crate::simulation::parking::{
     Bay, DockWay, ParkedPublication, PlaceSource, holds_parking, paint,
@@ -231,6 +232,7 @@ impl SimCore {
             &self.transit_network,
             &self.region_graph,
         );
+        self.derive_dock_classes(handle);
         let before = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
         self.rebuild_freight_gate(handle);
         let after = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
@@ -274,6 +276,17 @@ impl SimCore {
         }
     }
 
+    // The class of each of building `handle`'s dock rows from its loading bay's anchor (`PARK-49`):
+    // no save holds it. O(its dock rows).
+    fn derive_dock_classes(&mut self, handle: u64) {
+        let building = self.allocator.building_handles.resolve(Handle::from_bits(handle));
+        let site = building.and_then(|b| self.allocator.site_of(b));
+        self.parking.set_dock_classes(handle, |anchor| {
+            (site.as_ref().and_then(|site| site.anchors.get(anchor as usize)))
+                .is_some_and(|bay| is_combination_class(bay.vehicle_class.as_deref()))
+        });
+    }
+
     // Building `handle`'s freight gate from its dock rows: the gate its first dock's route
     // starts at, entered at that road connection, and left at its way out's end (`PARK-21`), or
     // at the same connection for docks a truck backs out of; its door the building's. No record
@@ -312,6 +325,8 @@ impl SimCore {
             Some(crate::simulation::buildings::allocator::FreightGate {
                 arrive: access(arrive, road),
                 leave: access(leave, road),
+                combination: (self.parking.building_docks(handle))
+                    .any(|dock| self.parking.dock_takes_combination(dock)),
                 elsewhere,
             })
         });
@@ -366,7 +381,7 @@ impl SimCore {
     }
 
     /// The docks' derived state after a load (`PARK-19`): the save holds its dock rows, whose
-    /// access and freight gates are rebuilt here, O(docks + their buildings' entrance
+    /// access, classes (`PARK-49`) and freight gates are rebuilt here, O(docks + their buildings' entrance
     /// derivations).
     pub(crate) fn restore_loaded_docks(&mut self) {
         for handle in self.parking.dock_buildings() {
@@ -376,6 +391,7 @@ impl SimCore {
                 &self.transit_network,
                 &self.region_graph,
             );
+            self.derive_dock_classes(handle);
             self.rebuild_freight_gate(handle);
         }
     }
@@ -430,27 +446,38 @@ impl SimCore {
 
     /// How each of building `index`'s published docks is driven, one inspector line per dock
     /// in anchor order (`PARK-21`): a drive-through names its exit, a dock backed out of says so,
-    /// and so does one backed into (`PARK-23`).
+    /// and so does one backed into (`PARK-23`). A dock a truck and trailer may use says so
+    /// (`PARK-49`); while one drives in the city, a building none of whose docks takes it says
+    /// where it stops.
     /// Empty for a building without docks. O(its docks).
     pub(crate) fn dock_drive_lines(&self, index: usize) -> Vec<String> {
         let Some(parts) = self.allocator.site_of(index) else {
             return Vec::new();
         };
         let handle = self.allocator.building_handles.handle(index).to_bits();
-        self.parking
+        let mut takes_combination = false;
+        let mut lines: Vec<_> = self
+            .parking
             .building_docks(handle)
             .filter_map(|dock| {
                 let bay = parts.anchors.get(self.parking.dock_anchor(dock)? as usize)?;
                 let name = if bay.name.is_empty() { "loading bay" } else { bay.name.as_str() };
-                Some(match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
+                let drive = match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
                     Some(exit) => format!("{name}: drive-through, leaves forward by '{exit}'"),
                     None if self.parking.dock_backs_in(dock) => {
                         format!("{name}: backs in, leaves forward through its gate")
                     }
                     None => format!("{name}: backs out through its gate"),
-                })
+                };
+                let combination = self.parking.dock_takes_combination(dock);
+                takes_combination |= combination;
+                Some(if combination { format!("{drive}; takes a truck and trailer") } else { drive })
             })
-            .collect()
+            .collect();
+        if self.agents.combinations > 0 && !lines.is_empty() && !takes_combination {
+            lines.push("no loading bay takes a truck and trailer: it stops at the kerb".to_owned());
+        }
+        lines
     }
 
     /// Every rejected lot's reasons as the parking panel lists them, `building <index>: <reason>`

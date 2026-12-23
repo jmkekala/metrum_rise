@@ -618,8 +618,14 @@ fn validate_anchor_vehicle_class(
 ) -> Result<(), ManifestError> {
     match vehicle_class.trim() {
         "car" | "freight" | "service" => Ok(()),
+        // A dock a truck and trailer drives through (`PARK-49`); its gates are `freight`.
+        "combination" if anchor.anchor_type == AnchorType::LoadingBay => Ok(()),
+        "combination" => Err(ManifestError::Validation(format!(
+            "asset_id '{}': anchor '{}' has vehicle_class 'combination', which only a loading_bay may carry",
+            asset_id, anchor.name
+        ))),
         other => Err(ManifestError::Validation(format!(
-            "asset_id '{}': anchor '{}' has invalid vehicle_class '{}'; expected car, freight, or service",
+            "asset_id '{}': anchor '{}' has invalid vehicle_class '{}'; expected car, freight, service, or combination for a loading_bay",
             asset_id, anchor.name, other
         ))),
     }

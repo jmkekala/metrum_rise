@@ -798,6 +798,13 @@ draw and list the results.
   export only when the asset has such a gate; otherwise it is a note on the bay, in amber in the
   access list and above its properties ("unused: no freight Driveway", or the narrow gate's
   reason when the freight driveway is under 4 m), and the asset still exports.
+- **A truck and trailer's bay** (`PARK-49`) is a loading bay of vehicle class `combination`, which
+  no other access point may carry. It is proven on its own row
+  ([rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a drive-through between two
+  freight Driveways at least 16 m wide, a 9 m strip of clear paving, bends of at most 15° on at
+  least 12 m (Add arc with radius 12 or more), the last 22 m straight along the bay, a bay at least
+  10 m long and Passages at least 4.5 m high. Trucks and vans use it too. `metrum-asset check` and
+  `explain` name the class.
 - **The preview** draws the selected loading bay's proven route, from the gate's road connection
   to the bay's centre, or its failed shape, and every passage as a dashed rectangle with a solid
   line across each open end. For a drive-through it draws the whole way in (blue), the way out

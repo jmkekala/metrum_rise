@@ -13,11 +13,8 @@ use crate::simulation::economy::agents::{TRANSIT_INTERSECTION, VEHICLE_FREIGHT_C
 use crate::simulation::economy::logistics::CarrierClass;
 use godot::prelude::Vector2;
 
-// Saved while its trailer lies across a junction, the game loads with the same lane buckets and
-// the tail rule on, and its vehicles, a truck behind the trailer among them, go on as in the
-// running game: the same lane, distance, speed and buckets after every frame, bit for bit.
-#[test]
-fn a_combination_saved_mid_junction_goes_on_as_the_running_game() {
+// Two factories on the north side of a street, west and east of its crossroads.
+fn street_with_two_yards() -> (SimCore, [usize; 2]) {
     let mut core = blank_world(|_| {});
     add_street(&mut core, &[Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)]).unwrap();
     let ids = register_entries(&mut core, hillside_setback_entries());
@@ -27,8 +24,31 @@ fn a_combination_saved_mid_junction_goes_on_as_the_running_game() {
     add_street(&mut core, &[Vector2::new(0.0, -200.0), Vector2::new(0.0, 200.0)]).unwrap();
     core.publish_road_tool_view();
     core.time.speed_multiplier = 1.0;
-    let lead = dispatch_truck(&mut core, yards[0], yards[1], CarrierClass::Combination).unwrap();
-    dispatch_truck(&mut core, yards[0], yards[1], CarrierClass::Truck).unwrap();
+    (core, yards)
+}
+
+// Sent east, against the lane beside both yards, a combination still leaves and enters by that
+// lane (`PARK-49`): it turns at both ends of the street, where a truck crosses and drives straight.
+#[test]
+fn a_combination_sent_against_its_lane_drives_round() {
+    let (mut core, [west, east]) = street_with_two_yards();
+    let long = dispatch_truck(&mut core, west, east, CarrierClass::Combination).unwrap();
+    let truck = dispatch_truck(&mut core, west, east, CarrierClass::Truck).unwrap();
+    let a = &core.agents;
+    let (near, far) = (a.planned_attach_lane_id[long], a.planned_attach_lane_id[truck]);
+    assert_ne!(near, far);
+    assert_ne!(a.planned_detach_lane_id[long], a.planned_detach_lane_id[truck]);
+}
+
+// Saved while its trailer lies across a junction, the game loads with the same lane buckets and
+// the tail rule on, and its vehicles, a truck behind the trailer among them, go on as in the
+// running game: the same lane, distance, speed and buckets after every frame, bit for bit.
+#[test]
+fn a_combination_saved_mid_junction_goes_on_as_the_running_game() {
+    let (mut core, yards) = street_with_two_yards();
+    // West, on the lane beside both yards: a combination leaves and enters by no other (`PARK-49`).
+    let lead = dispatch_truck(&mut core, yards[1], yards[0], CarrierClass::Combination).unwrap();
+    dispatch_truck(&mut core, yards[1], yards[0], CarrierClass::Truck).unwrap();
     assert_eq!(core.agents.vehicle_type[lead], VEHICLE_FREIGHT_COMBINATION);
     let crossing = |core: &SimCore| core.agents.transit[lead] == TRANSIT_INTERSECTION;
     for _ in 0..3_000 {

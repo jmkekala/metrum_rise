@@ -156,6 +156,7 @@ fn publish_docks(
             arrive: gate.clone(),
             leave: gate,
             elsewhere: Vec::new(),
+            combination: false,
         },
     );
 }
@@ -328,7 +329,11 @@ fn kerb_stop(yard: &Yard, building: usize) -> Vector2 {
 fn line_place(yard: &Yard, building: usize, slot: usize) -> Vector2 {
     let (gate, lane, gate_d) = gate_lane(yard, building);
     let lane = &yard.network.lane_system.lanes[lane];
-    let d = crate::simulation::economy::agents::tick::gate_line_d(gate_d, slot);
+    let handle = yard.allocator.building_handles.handle(building).to_bits();
+    let places = crate::simulation::economy::agents::tick::LinePlaces::of(
+        yard.allocator.freight_gate_takes_combination(handle),
+    );
+    let d = crate::simulation::economy::agents::tick::gate_line_d(gate_d, slot, places);
     let point = BuildingAllocator::sample_pos_on_lane(lane, d);
     crate::simulation::economy::agents::tick::kerb_stop_beside(&gate, &yard.graph, point)
         .unwrap()
@@ -1115,12 +1120,12 @@ fn a_removed_carrier_frees_its_dock_in_every_phase() {
             assert_eq!(yard.phase(carrier), phase);
             assert!(yard.holds(carrier, dock));
             let handle = yard.allocator.building_handles.handle(building).to_bits();
-            assert_eq!(yard.agents.first_free_dock(handle, &yard.parking), None);
+            assert_eq!(yard.agents.first_free_dock(handle, VEHICLE_FREIGHT_DELIVERY, &yard.parking), None);
             let removed = yard.handle(carrier);
             yard.agents.remove_freight_carrier(carrier, 0);
             assert!(yard.agents.resolve_agent(removed).is_none());
             assert_eq!(
-                yard.agents.first_free_dock(handle, &yard.parking),
+                yard.agents.first_free_dock(handle, VEHICLE_FREIGHT_DELIVERY, &yard.parking),
                 Some(dock),
                 "{phase:?}, spawned {spawned}"
             );
@@ -1175,9 +1180,10 @@ fn the_leg_timeout_ends_a_wait_in_the_yard_and_frees_the_dock() {
     assert_eq!(yard.status(0), ShipmentStatus::Fulfilled);
     assert!(yard.agents.resolve_agent(handle).is_none());
     let building = yard.allocator.building_handles.handle(1).to_bits();
-    assert_eq!(yard.agents.first_free_dock(building, &yard.parking), Some(dock));
+    assert_eq!(yard.agents.first_free_dock(building, VEHICLE_FREIGHT_DELIVERY, &yard.parking), Some(dock));
 }
 
+mod combination;
 mod drive_through;
 mod far_side;
 mod gate_line;

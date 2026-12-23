@@ -41,7 +41,7 @@ pub(crate) use access::{
     DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, kerb_queue_entrance, kerb_stop_entrance,
 };
 #[cfg(test)]
-pub(crate) use access::{gate_line_d, kerb_stop_beside};
+pub(crate) use access::{LinePlaces, gate_line_d, kerb_stop_beside};
 mod route_preview;
 mod runtime;
 mod schedule;
@@ -76,7 +76,7 @@ pub(crate) use planning::{
     SharedNetworkQuotes, TripEstimate, TripQueryScratch, building_origin_trip_is_feasible,
     estimate_building_origin_trip_seconds, estimate_building_origin_trip_seconds_with_scratch,
     estimate_trip_seconds_with_scratch, plan_building_origin_trip, plan_building_to_border_trip,
-    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_immigration_trip, plan_border_arrival,
+    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_border_arrival,
 };
 // The agent inspector draws the route the movement rules below would follow.
 pub(crate) use route_preview::{PlannedRoute, RouteEnd, planned_route, yard_walk_path, yard_walk_points};

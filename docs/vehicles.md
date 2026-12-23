@@ -542,7 +542,7 @@ about 1,330 of them wheels.
 
 ### Truck and trailer in its lane (`TRAFFIC-50`)
 
-**As built (2026-12-23), the simulation only; docks, gates and the picture come later.** One agent,
+**As built (2026-12-23), the simulation only; its docks are [`PARK-49`](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built), the picture comes later.** One agent,
 `vehicle_type` 6, `CarrierClass::Combination` (saved code 2): no second body, no new column, no save
 change. A resource asks for it with `carrier = "combination"`; no shipped resource does.
 `metrum-game` stages one with `{"op":"truck","class":"combination"}`.
