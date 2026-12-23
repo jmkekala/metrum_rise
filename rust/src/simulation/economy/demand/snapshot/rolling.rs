@@ -37,7 +37,7 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::HandleTable;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::definitions::{
-    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+    HOME_LEVELS, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
 };
 use crate::simulation::economy::demand::config::DemandConfig;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
@@ -271,11 +271,13 @@ impl SnapshotBuffer {
             totals
                 .activity
                 .add_household(activity, household, allocator);
-            if let Some(residents) =
-                budgets.affordable_residents(household, allocator, policy, &mut self.treasury)
-            {
-                totals.affordable_residents += residents;
-            }
+            budgets.add_affordable_residents(
+                household,
+                allocator,
+                policy,
+                &mut self.treasury,
+                &mut totals.affordable_residents,
+            );
             if let Some(workforce) =
                 UnhousedWorkforce::of(household, allocator, catalog, tuning, &home_levels)
             {
@@ -381,18 +383,19 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
     let put_f32 = |out: &mut Vec<u8>, value: f32| out.extend_from_slice(&value.to_le_bytes());
     let totals = &buffer.totals;
     let households = &totals.households;
-    for value in [
-        households.housed_resident_count,
-        households.housed_unemployed_count,
-        households.live_child_count,
-        households.live_elder_count,
-        households.housed_household_count,
-        households.unhoused_household_count,
-        households.zero_budget_household_count,
-        households.persistent_exit_eligible_household_count,
-    ]
-    .into_iter()
-    .chain(households.waiting_by_level)
+    for value in households
+        .housed_residents_by_class
+        .into_iter()
+        .chain([
+            households.housed_unemployed_count,
+            households.live_child_count,
+            households.live_elder_count,
+            households.housed_household_count,
+            households.unhoused_household_count,
+            households.zero_budget_household_count,
+            households.persistent_exit_eligible_household_count,
+        ])
+        .chain(households.waiting_by_level)
     {
         put_u32(&mut out, value);
     }
@@ -435,7 +438,9 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
     ] {
         put_f32(&mut out, value);
     }
-    out.extend_from_slice(&totals.affordable_residents.to_le_bytes());
+    for residents in totals.affordable_residents {
+        out.extend_from_slice(&residents.to_le_bytes());
+    }
     put_u32(&mut out, totals.unhoused_workforce.len() as u32);
     for workforce in &totals.unhoused_workforce {
         put_f32(&mut out, workforce.reserve_days);
@@ -457,8 +462,8 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
 
 fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
     let mut reader = Reader(bytes);
+    let housed_residents_by_class = reader.u32s()?;
     let [
-        housed_resident_count,
         housed_unemployed_count,
         live_child_count,
         live_elder_count,
@@ -468,7 +473,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         persistent_exit_eligible_household_count,
     ] = reader.u32s()?;
     let households = HouseholdSnapshotAccumulator {
-        housed_resident_count,
+        housed_residents_by_class,
         housed_unemployed_count,
         live_child_count,
         live_elder_count,
@@ -525,7 +530,10 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         stock_gap: reader.f32()?,
         retail_stock: reader.f32()?,
     };
-    let affordable_residents = f64::from_le_bytes(reader.take()?);
+    let mut affordable_residents = [0.0; HOME_LEVELS];
+    for residents in &mut affordable_residents {
+        *residents = f64::from_le_bytes(reader.take()?);
+    }
     let unhoused_workforce = (0..reader.len(9)?)
         .map(|_| {
             Ok(UnhousedWorkforce {

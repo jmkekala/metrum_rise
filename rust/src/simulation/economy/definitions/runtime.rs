@@ -400,6 +400,10 @@ pub(crate) struct EconomyProfileRuntime {
     pub critical_threshold_days: f32,
     /// Household-demand consumption rate used by abstract sink profiles.
     pub consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service; 1 is every home and the
+    /// only value of any other profile. A higher one is no essential: a household buys it from
+    /// what its essentials leave, and no test of what it can afford counts it.
+    pub home_level_min: u8,
     /// Which utility service this building provides ("power", "water", or "sewage").
     /// `None` for non-utility profiles.
     pub utility_service: Option<String>,
@@ -625,6 +629,9 @@ pub(crate) struct RuntimeEconomyCatalog {
     pub(super) cheapest_seller_prices: Vec<f32>,
     /// Whether some business needs the resource as a service input, by slot `runtime id - 1`.
     pub(super) business_services: Vec<bool>,
+    /// Lowest home level whose residents buy each resource, by slot `runtime id - 1`; 1 for a
+    /// resource no demand sink consumes.
+    pub(super) home_level_min_by_resource: Vec<u8>,
 }
 
 impl RuntimeEconomyCatalog {
@@ -728,6 +735,15 @@ impl RuntimeEconomyCatalog {
             .get(usize::from(resource))
             .copied()
             .unwrap_or(f32::INFINITY)
+    }
+
+    /// Lowest home class (level less 1) whose residents buy `resource`: 0 when every home does.
+    /// O(1).
+    pub(crate) fn home_class_min(&self, resource: ResourceRuntimeId) -> usize {
+        resource
+            .checked_sub(1)
+            .and_then(|slot| self.home_level_min_by_resource.get(usize::from(slot)))
+            .map_or(0, |&level| usize::from(level) - 1)
     }
 
     /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is

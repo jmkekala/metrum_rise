@@ -548,8 +548,8 @@ records equal `dev`'s. Since `TOOLS-57` TP3 the benchmark cities' frozen stock h
 asset before any household lives there, so at placement the setup has no census and no unmet
 demand; what it has is the population it will admit, `residents`. Its stand-in for the demand is
 that population times the households' consumption rates (the planner's own
-`demand_sink_rates_by_resource`; household supplies 1 kg a resident a day), with no business
-input need. Each fill round keeps the stores of the largest size of their good and counts them
+`demand_sink_rates_by_resource`; household supplies 1 kg a resident a day; since `ECON-63`
+only of what every home buys, as the setup knows no home levels), with no business input need. Each fill round keeps the stores of the largest size of their good and counts them
 first, as the fixture always placed them (no proof, so a pack with one store per good fills as
 before); then each smaller size in turn, a store kept only where `StoreSizes::defers`, the
 live rule, lets it open against that demand less the stores counted so far
@@ -915,7 +915,7 @@ The save stores:
   load cannot recount what the actions slot saw;
 - the snapshot sweep's front and, within an hour, its back and next chunk (`demand_snapshot_*`,
   `SIM-02-I`), with the counts of families waiting for a better home per level (save format 144,
-  `ECON-52`);
+  `ECON-52`) and the residents by home class (`ECON-63`);
 - the setup a planning slot holds between its two halves (`demand_planning_setup`, save format
   106): the workforce, the spawn sites and the building candidates, so a load between a setup and
   its plan plans as the unloaded game does.

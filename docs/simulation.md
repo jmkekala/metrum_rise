@@ -750,7 +750,8 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     totals the phases folded in phase order become the next hour's dispatch and coverage and
     service prices, the coal burned and the stock left go to the day's report, and the hour's
     collections join the pool, split by resource as they were priced. Undrawn money carries.
-  - **Saved:** `city_hour_state` and `service_sales_resources` as `REAL` columns, so the floats
+  - **Saved:** `city_hour_state`, `service_sales_classes` (the residents and gross per home
+    level, `ECON-63`) and `service_sales_resources` as `REAL` columns, so the floats
     continue bit for bit, and each store's recorded capacity and profile on its building row.
 - **Implemented in `SIM-02-G`:** slot `s` also visits the handles of daily phase `s mod 23,040`.
   Each entity settles its own 24-hour window there instead of at midnight.

@@ -265,6 +265,12 @@ invalid quantity units, freight batches on non-physical resources, oversized bat
 processing or retail recipes that create net material mass. Each resource appears at most once
 per port direction. A resource may appear on both sides for self-upkeep.
 
+A `demand_sink` may state `home_level_min` (1 to 3, default 1): only residents of homes of that
+level or higher buy it ([services](#services), `ECON-63`). Load failures, each naming the
+profile: a value outside the range; a value above 1 on `basic_household_demand`, on any other
+kind or on a sink whose resource is not a service; two sinks of one resource with different
+values.
+
 Resource `runtime_id`s are explicit, contiguous from 1 and persisted in saves: append new IDs and
 never renumber. Profile runtime IDs are append-only by authored order. Import-only resources may
 declare `import_unit_price_currency` until a producing profile owns their price.
@@ -730,6 +736,30 @@ hour's residents and store capacity allowed, up to its budget; each store at its
 share of the pool the last hour collected, by the capacity it recorded in that hour, which sets
 its activity for its electricity meter. Money a removed store did not draw carries into the next
 pool. The pool is saved and counted with city cash by the money-conservation checks.
+
+**Services by home level (`ECON-63`, 2026-12-24).** A resident buys a demand sink's service only
+in a home of its `home_level_min` or higher. No shipped sink states one yet, and the rule then
+moves nothing. One comparison, no household state:
+- **Never an essential.** A gated service is paid from what the essentials leave. The income test
+  for a home level (`ECON-40`), the reserve days, admission, job choice and the store labour an
+  arrival is charged read the sinks of level 1 only.
+- **Classes.** Resident counts are kept by home class: class `c` holds the homes of level `c + 1`
+  or higher, so class 0 is the count of all residents. `RuntimeEconomyCatalog::home_class_min`
+  names a resource's class, one for all its sinks.
+- **Pool.** The hour's end prices a resource on the residents of its class and sums the gross per
+  class. A household pays its members' share of each class up to its home's: at most three terms.
+  A family that moves down pays the lower home's share from its next phase. The collections are
+  split between the resources by gross, exact while households pay in full.
+- **Census.** The basket and each category's budget share are per home class, and a family's row
+  carries its class. A category above it gets an empty account, which no ring index holds, so no
+  claim visits it; the last category the class buys takes the remainder.
+- **Planner.** The demand snapshot folds housed residents and affordable baskets by class; a
+  resource's demand and unmet demand read its class. The setup fill of a prepared city knows no
+  home levels and counts its residents for ungated goods only.
+- **Cost.** O(1) more per household in the hourly payment, the budget walk and the snapshot's
+  chunk; O(resources) at the hour's end as before; no allocation.
+- **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
+  buffers' class counts.
 
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or

@@ -430,10 +430,14 @@ CREATE TABLE city_hour_state(
     electricity_capacity_kwh REAL NOT NULL,
     electricity_coal_burned_kg REAL NOT NULL,
     electricity_coal_stock_kg REAL NOT NULL,
-    service_residents INTEGER NOT NULL,
     service_gross_revenue REAL NOT NULL,
-    service_hour_residents INTEGER NOT NULL,
     service_hour_collected REAL NOT NULL
+);
+CREATE TABLE service_sales_classes(
+    home_class INTEGER PRIMARY KEY,
+    residents INTEGER NOT NULL,
+    gross REAL NOT NULL,
+    hour_residents INTEGER NOT NULL
 );
 CREATE TABLE service_sales_resources(
     resource_slot INTEGER PRIMARY KEY,

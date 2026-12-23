@@ -674,13 +674,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.electricity_hour.capacity_kwh = 1.0 / 3.0;
     households.electricity_hour.coal_burned_kg = 2.0_f64.sqrt();
     households.electricity_hour.coal_stock_kg = 7.25;
-    households.service_sales.residents = 9;
+    households.service_sales.residents = [9, 5, 2];
+    households.service_sales.gross_by_class = [1.0 / 3.0, 1.0 / 7.0, 0.0];
     households.service_sales.gross_revenue = 1.0 / 3.0;
     households.service_sales.gross_by_resource = vec![0.0, 1.0 / 3.0];
     households.service_sales.capacity_by_resource = vec![0.5, 0.1];
     households.service_sales.drawable_by_resource = vec![0.0, 0.1 + 0.2];
     households.service_sales.undrawn_by_resource = vec![-1e-9, 0.7_f64.sqrt()];
-    households.service_sales.hour_residents = 4;
+    households.service_sales.hour_residents = [4, 3, 1];
     households.service_sales.hour_capacity_by_resource = vec![0.25, 0.0];
     households.service_sales.hour_collected = 1.0 / 7.0;
     // A business-service pool holding money across the save (`ECON-41`).
@@ -1177,9 +1178,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         (
             restored.residents,
             restored.hour_residents,
-            restored.gross_revenue
+            restored.gross_revenue,
+            restored.gross_by_class
         ),
-        (saved.residents, saved.hour_residents, saved.gross_revenue)
+        (
+            saved.residents,
+            saved.hour_residents,
+            saved.gross_revenue,
+            saved.gross_by_class
+        )
     );
     assert_eq!(
         restored.hour_collected.to_bits(),

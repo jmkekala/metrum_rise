@@ -2800,7 +2800,7 @@ fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
     families[1].budget = 1_000_000.0;
     let buyers = |families: &[Household],
                   policy: &crate::simulation::economy::fiscal::CityFiscalPolicy| {
-        affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)
+        affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)[0]
     };
     // ECON-25: the second family's unemployment benefit funds part of its basket, its savings
     // none of it.
@@ -2852,7 +2852,7 @@ fn consumer_market_reserves_transfers_once_and_counts_the_unemployment_benefit()
         ..Default::default()
     };
     let buyers = |families: &[Household], treasury| {
-        affordable_consumer_residents(families, &allocator, &catalog, &tuning, &policy, treasury)
+        affordable_consumer_residents(families, &allocator, &catalog, &tuning, &policy, treasury)[0]
     };
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 100.0), 1.0);
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 0.0), 0.0);
@@ -2917,7 +2917,7 @@ fn census_budgets_record_the_shopping_wageless_adults_will_fund() {
     let mut customers = ConsumerBudgets::default();
     customers.reset(&families, &allocator, &catalog, &tuning, &policy, 100_000.0);
     let jobless =
-        affordable_consumer_residents(&families[..1], &allocator, &catalog, &tuning, &policy, 1e5);
+        affordable_consumer_residents(&families[..1], &allocator, &catalog, &tuning, &policy, 1e5)[0];
     assert!(jobless > 0.0 && jobless < 2.0, "{jobless}");
     assert!((customers.affordable_residents() - (3.0 + jobless)).abs() < 1e-9);
     assert!((customers.unfunded_wageless_residents() - (5.0 - jobless)).abs() < 1e-9);
@@ -2955,7 +2955,7 @@ fn a_jobless_adults_census_budget_is_the_benefit_paid_less_its_bills() {
             &tuning,
             &policy,
             &mut treasury,
-            |index, _, spending| out[index] = spending,
+            |index, _, _, spending| out[index] = spending,
         );
         out
     };
@@ -3010,7 +3010,7 @@ fn consumer_reservations_keep_family_money_quantities_and_exact_rollback_separat
     customers.reset(&families, &allocator, &catalog, &tuning, &policy, 100_000.0);
     assert_eq!(
         customers.affordable_residents(),
-        affordable_consumer_residents(&families, &allocator, &catalog, &tuning, &policy, 100_000.0)
+        affordable_consumer_residents(&families, &allocator, &catalog, &tuning, &policy, 100_000.0)[0]
     );
     assert_eq!(
         customers.available(1, resource, 1.0),
@@ -3816,7 +3816,7 @@ fn benchmark_consumer_income_forecast() {
         for round in 0..12 {
             let start = Instant::now();
             households.recount_every_household(black_box(&agents), &allocator);
-            let buyers = affordable_consumer_residents(
+            let [buyers, ..] = affordable_consumer_residents(
                 &households.households,
                 &allocator,
                 &catalog,

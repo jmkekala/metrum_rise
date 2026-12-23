@@ -44,6 +44,7 @@ pub(in crate::simulation::economy::demand) enum FundedJobs<'a> {
 use crate::simulation::economy::households::{
     ALL_INCOME_LEVELS, CommercialActivitySums, CommercialActivityTerms, HomeLevelTerms, Household,
     HouseholdEssentials, HouseholdSystem, active_worker_capacity_for_profile_with_floor_scale,
+    home_level_index,
     affordable_consumer_residents, commercial_activity_floor, commercial_activity_sums_for_city,
     household_is_housed, household_reserve_days, income_allows_level,
     output_area_scale_for_building, service_need_units_per_day,
@@ -329,7 +330,8 @@ pub(super) struct SnapshotTotals {
     households: HouseholdSnapshotAccumulator,
     buildings: BuildingSnapshotAccumulator,
     activity: CommercialActivitySums,
-    affordable_residents: f64,
+    // By home class: entry `c` counts homes of level `c + 1` or higher.
+    affordable_residents: [f64; HOME_LEVELS],
     unhoused_workforce: Vec<UnhousedWorkforce>,
 }
 
@@ -349,7 +351,7 @@ impl SnapshotTotals {
         self.households = HouseholdSnapshotAccumulator::default();
         self.buildings.clear();
         self.activity = CommercialActivitySums::default();
-        self.affordable_residents = 0.0;
+        self.affordable_residents = [0.0; HOME_LEVELS];
         self.unhoused_workforce.clear();
     }
 }
@@ -758,7 +760,6 @@ impl DailyDemandSnapshot {
             .activity
             .signal(CommercialActivityTerms::new(catalog));
         let household_accumulator = &totals.households;
-        let housed_resident_count = household_accumulator.housed_resident_count;
         let building_accumulator = &totals.buildings;
         let total_household_slots = building_accumulator.total_household_slots;
         let occupied_household_slots = building_accumulator.occupied_household_slots;
@@ -804,8 +805,9 @@ impl DailyDemandSnapshot {
             0,
             business_input_need_by_resource,
         );
-        let affordable_residents = totals.affordable_residents;
         for &(resource, rate) in &demand_sink_rates_by_resource {
+            let affordable_residents =
+                totals.affordable_residents[catalog.home_class_min(resource)];
             output_absorption
                 .add_demand_units(resource, (f64::from(rate) * affordable_residents) as f32);
         }
@@ -825,7 +827,9 @@ impl DailyDemandSnapshot {
             {
                 commercial_activity_signal.demand_units_per_day
             } else {
-                consumption_rate_per_resident * housed_resident_count as f32
+                let home_class = catalog.home_class_min(resource_runtime_id);
+                consumption_rate_per_resident
+                    * household_accumulator.housed_residents_by_class[home_class] as f32
             };
             if consumer_demand <= 0.0 {
                 continue;
@@ -1262,7 +1266,8 @@ fn collect_building_snapshot_accumulator(
 
 #[derive(Clone, Debug, Default)]
 struct HouseholdSnapshotAccumulator {
-    housed_resident_count: u32,
+    // By home class: entry `c` counts homes of level `c + 1` or higher.
+    housed_residents_by_class: [u32; HOME_LEVELS],
     housed_unemployed_count: u32,
     live_child_count: u32,
     live_elder_count: u32,
@@ -1319,9 +1324,10 @@ impl HouseholdSnapshotAccumulator {
             .saturating_add(household.elder_count as u32);
         if household_is_housed(household, allocator) {
             self.housed_household_count = self.housed_household_count.saturating_add(1);
-            self.housed_resident_count = self
-                .housed_resident_count
-                .saturating_add(household.member_count as u32);
+            let home = &allocator.buildings[household.home_building_id];
+            for residents in &mut self.housed_residents_by_class[..=home_level_index(home.level)] {
+                *residents = residents.saturating_add(household.member_count as u32);
+            }
             self.housed_unemployed_count = self.housed_unemployed_count.saturating_add(u32::from(
                 household
                     .adult_count
@@ -1342,9 +1348,13 @@ impl HouseholdSnapshotAccumulator {
     }
 
     fn merge(&mut self, other: Self) {
-        self.housed_resident_count = self
-            .housed_resident_count
-            .saturating_add(other.housed_resident_count);
+        for (residents, other) in self
+            .housed_residents_by_class
+            .iter_mut()
+            .zip(other.housed_residents_by_class)
+        {
+            *residents = residents.saturating_add(other);
+        }
         self.housed_unemployed_count = self
             .housed_unemployed_count
             .saturating_add(other.housed_unemployed_count);

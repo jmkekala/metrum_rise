@@ -1957,13 +1957,59 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
     );
     // The town is full by then: no arrival is still on its way.
     source.run_days(10);
+    let source = assert_city_hours_continue_after_reload(source, "city-hour");
+    assert!(source.core.households.electricity_hour.dispatch > 0.0);
+    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+}
+
+// `ECON-63`: a whole town whose personal services only homes of level 2 and higher buy. Every
+// other home stands at level 2; its families are the ones the hourly pool prices, the census
+// funds the barbers on them, and a save in mid-hour continues identically.
+#[test]
+fn a_town_with_a_gated_service_continues_identically_after_a_mid_hour_save_load() {
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
+    };
+    stand_on_test_economy(TestEconomy::GatedPersonalServices);
+    let mut source = GrowthScenario::starter_town();
+    // As above, nobody is on the way when the town saves.
+    source.run_days(8);
+    let homes = source.core.allocator.buildings.iter_mut();
+    for home in homes
+        .filter(|building| building.zone_type == ZoneType::Residential && building.occupancy > 0)
+        .step_by(2)
+    {
+        home.level = 2;
+    }
+    // The vacancy lists are kept by level.
+    source.core.allocator.rebuild_zone_index();
+    source.run_days(2);
+    let source = assert_city_hours_continue_after_reload(source, "gated-service");
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let service = catalog.resource_runtime_id_for_id("personal_services").unwrap();
+    assert_eq!(catalog.home_class_min(service), 1);
+    let sales = &source.core.households.service_sales;
+    let [all, upper, _] = sales.residents;
+    assert!(0 < upper && upper < all, "{upper} of {all} residents");
+    // What the hour sold is at most what the upper homes ask for: 0.10 a resident a day at 20.
+    let gross = sales.gross_by_resource[usize::from(service) - 1];
+    assert_eq!(gross, sales.gross_by_class[1]);
+    assert!(0.0 < gross && gross <= upper as f32 * 2.0 / 24.0 + 1e-3, "{gross}");
+}
+
+// Saves `source` in mid-hour, loads it into a fresh town and compares the hour's totals, the
+// sales pool and the cash and meters they move every frame for three hours. Returns the source.
+fn assert_city_hours_continue_after_reload(
+    mut source: GrowthScenario,
+    name: &str,
+) -> GrowthScenario {
     // Save with the hour's totals part-folded by the phases that already ran (`SIM-02-I`).
     while !(10..=50).contains(&(source.core.time.minute_of_day % 60)) {
         source.core.step_frame(FRAME_DT_S);
     }
     assert!(source.core.households.electricity_hour.demand_kwh > 0.0);
     let path = std::env::temp_dir().join(format!(
-        "metrum-city-hour-continuation-{}.sqlite",
+        "metrum-{name}-continuation-{}.sqlite",
         std::process::id()
     ));
     source
@@ -1996,8 +2042,7 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
         source.core.step_frame(FRAME_DT_S);
         loaded.core.step_frame(FRAME_DT_S);
     }
-    assert!(source.core.households.electricity_hour.dispatch > 0.0);
-    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+    source
 }
 
 // The hourly city totals, the sales pool and the cash and meters they move, bit for bit.
@@ -2013,13 +2058,13 @@ fn assert_city_hour_identical(left: &SimCore, right: &SimCore) {
             e.capacity_kwh.to_bits(),
             e.coal_burned_kg.to_bits(),
             e.coal_stock_kg.to_bits(),
-            u64::from(s.residents),
             u64::from(s.gross_revenue.to_bits()),
-            u64::from(s.hour_residents),
             s.hour_collected.to_bits(),
             h.coal_inventory_kg.to_bits(),
             h.day_totals.coal_consumed_kg.to_bits(),
         ];
+        bits.extend(s.residents.iter().chain(&s.hour_residents).map(|&n| u64::from(n)));
+        bits.extend(s.gross_by_class.iter().map(|v| u64::from(v.to_bits())));
         for values in [
             &s.gross_by_resource,
             &s.capacity_by_resource,

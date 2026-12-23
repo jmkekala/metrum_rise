@@ -23,19 +23,32 @@ static BUILTIN_RUNTIME: OnceLock<Result<RuntimeDefinitions, String>> = OnceLock:
 // workers all stand on the fixture (`thread_pools`).
 #[cfg(test)]
 thread_local! {
-    static ON_FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TEST_ECONOMY: std::cell::Cell<TestEconomy> =
+        const { std::cell::Cell::new(TestEconomy::Shipped) };
 }
 
-/// Whether the calling thread stands on the fixture catalog.
+/// The catalog `load_runtime_economy_catalog` returns on a test thread.
 #[cfg(test)]
-pub(crate) fn on_fixture_economy() -> bool {
-    ON_FIXTURE.get()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TestEconomy {
+    /// The shipped catalog.
+    Shipped,
+    /// `fixture_economy_catalog`.
+    Fixture,
+    /// The shipped catalog with personal services bought from home level 2 on.
+    GatedPersonalServices,
 }
 
-/// Puts the calling thread on the fixture catalog for good.
+/// The catalog the calling thread stands on.
 #[cfg(test)]
-pub(crate) fn stand_on_fixture_economy() {
-    ON_FIXTURE.set(true);
+pub(crate) fn test_economy() -> TestEconomy {
+    TEST_ECONOMY.get()
+}
+
+/// Puts the calling thread on `economy` for good.
+#[cfg(test)]
+pub(crate) fn stand_on_test_economy(economy: TestEconomy) {
+    TEST_ECONOMY.set(economy);
 }
 
 /// Compiles an isolated authored catalog for market tests without changing cached definitions.
@@ -195,7 +208,7 @@ pub(crate) fn fixture_profiles_source() -> String {
 /// `load_runtime_economy_catalog` returns it on the calling thread too.
 #[cfg(test)]
 pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
-    stand_on_fixture_economy();
+    stand_on_test_economy(TestEconomy::Fixture);
     static FIXTURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     FIXTURE
         .get_or_init(|| compile_test_catalog(&fixture_profiles_source()).map(Arc::new))
@@ -256,6 +269,66 @@ units_per_day = 6.0
     )
 }
 
+/// `fixture_profiles_source` plus a service only homes of level 2 or higher buy (`ECON-63`):
+/// service `leisure` (id 20), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
+/// `leisure_demand` (0.2 a resident a day = 2.4 of money).
+#[cfg(test)]
+pub(crate) fn gated_service_town_source() -> String {
+    format!(
+        "{}
+[[resources]]
+id = \"leisure\"
+quantity_unit = \"service\"
+shipment_batch_kg = 0.0
+runtime_id = 20
+
+[[profiles]]
+id = \"leisure_shop\"
+electricity = {{ idle_kwh_per_day = 2.0, operating_kwh_per_day = 4.0, per_resident_kwh_per_day = 0.0 }}
+display_name = \"Leisure\"
+kind = \"service_store\"
+worker_capacity = 10
+base_rate_units_per_day = 120.0
+wage_min_currency_per_day = 50.0
+wage_max_currency_per_day = 70.0
+unit_price_currency = 12.0
+work_schedule_profile = \"daytime_work\"
+
+[[profiles.outputs]]
+resource = \"leisure\"
+units_per_day = 120.0
+
+[[profiles]]
+id = \"leisure_demand\"
+display_name = \"Leisure Demand\"
+kind = \"demand_sink\"
+consumption_rate_per_resident = 0.2
+home_level_min = 2
+
+[[profiles.inputs]]
+resource = \"leisure\"
+units_per_day = 1.0
+",
+        fixture_profiles_source()
+    )
+}
+
+/// The shipped catalog with personal services bought from home level 2 on, for city tests: the
+/// frozen test pack has their stores.
+#[cfg(test)]
+fn gated_personal_services_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static GATED: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    GATED
+        .get_or_init(|| {
+            let shipped = include_str!("../../../../../economy/profiles.toml");
+            let id = "id = \"personal_service_demand\"\n";
+            assert_eq!(shipped.matches(id).count(), 1);
+            compile_test_catalog(&shipped.replace(id, &format!("{id}home_level_min = 2\n")))
+                .map(Arc::new)
+        })
+        .clone()
+}
+
 /// Loads the shipped economy-side runtime tuning from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
     Ok(Arc::clone(&runtime_definitions()?.tuning))
@@ -264,8 +337,10 @@ pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>,
 /// Loads the shipped compiled runtime economy catalog from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
     #[cfg(test)]
-    if ON_FIXTURE.get() {
-        return fixture_economy_catalog();
+    match test_economy() {
+        TestEconomy::Shipped => {}
+        TestEconomy::Fixture => return fixture_economy_catalog(),
+        TestEconomy::GatedPersonalServices => return gated_personal_services_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

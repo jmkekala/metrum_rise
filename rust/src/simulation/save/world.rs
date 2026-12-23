@@ -11,7 +11,9 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::core::scheduler::{LEVELER_MINUTES, MinuteLeveler};
-use crate::simulation::economy::definitions::{QuantityUnit, load_runtime_economy_catalog};
+use crate::simulation::economy::definitions::{
+    HOME_LEVELS, QuantityUnit, load_runtime_economy_catalog,
+};
 use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
@@ -415,7 +417,7 @@ pub(super) fn save_world(
     let electricity = &households.electricity_hour;
     let sales = &households.service_sales;
     tx.execute(
-        "INSERT INTO city_hour_state(singleton, electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_residents, service_gross_revenue, service_hour_residents, service_hour_collected) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO city_hour_state(singleton, electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_gross_revenue, service_hour_collected) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             electricity.dispatch,
             electricity.coverage,
@@ -423,12 +425,21 @@ pub(super) fn save_world(
             electricity.capacity_kwh,
             electricity.coal_burned_kg,
             electricity.coal_stock_kg,
-            i64::from(sales.residents),
             sales.gross_revenue,
-            i64::from(sales.hour_residents),
             sales.hour_collected,
         ],
     )?;
+    for home_class in 0..HOME_LEVELS {
+        tx.execute(
+            "INSERT INTO service_sales_classes(home_class, residents, gross, hour_residents) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                usize_to_i64(home_class)?,
+                i64::from(sales.residents[home_class]),
+                sales.gross_by_class[home_class],
+                i64::from(sales.hour_residents[home_class]),
+            ],
+        )?;
+    }
     let mut sales_stmt = tx.prepare(
         "INSERT INTO service_sales_resources(resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
@@ -1772,8 +1783,8 @@ pub(super) fn load_agriculture(
 fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLoadResult<()> {
     let electricity = &mut households.electricity_hour;
     let sales = &mut households.service_sales;
-    let (residents, hour_residents): (i64, i64) = conn.query_row(
-        "SELECT electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_residents, service_gross_revenue, service_hour_residents, service_hour_collected FROM city_hour_state WHERE singleton = 1",
+    conn.query_row(
+        "SELECT electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_gross_revenue, service_hour_collected FROM city_hour_state WHERE singleton = 1",
         [],
         |row| {
             electricity.dispatch = row.get(0)?;
@@ -1782,13 +1793,21 @@ fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLo
             electricity.capacity_kwh = row.get(3)?;
             electricity.coal_burned_kg = row.get(4)?;
             electricity.coal_stock_kg = row.get(5)?;
-            sales.gross_revenue = row.get(7)?;
-            sales.hour_collected = row.get(9)?;
-            Ok((row.get(6)?, row.get(8)?))
+            sales.gross_revenue = row.get(6)?;
+            sales.hour_collected = row.get(7)?;
+            Ok(())
         },
     )?;
-    sales.residents = i64_to_u32(residents)?;
-    sales.hour_residents = i64_to_u32(hour_residents)?;
+    for home_class in 0..HOME_LEVELS {
+        let (residents, hour_residents): (i64, i64);
+        (residents, sales.gross_by_class[home_class], hour_residents) = conn.query_row(
+            "SELECT residents, gross, hour_residents FROM service_sales_classes WHERE home_class = ?1",
+            [usize_to_i64(home_class)?],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        sales.residents[home_class] = i64_to_u32(residents)?;
+        sales.hour_residents[home_class] = i64_to_u32(hour_residents)?;
+    }
     let mut stmt = conn.prepare(
         "SELECT resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected FROM service_sales_resources ORDER BY resource_slot",
     )?;

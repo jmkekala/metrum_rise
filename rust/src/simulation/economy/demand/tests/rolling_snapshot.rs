@@ -143,7 +143,7 @@ fn an_hour_long_sweep_equals_the_whole_city_snapshot() {
     assert_eq!(format!("{composed:?}"), format!("{whole:?}"));
     assert!(!whole.unhoused_workforce.is_empty());
     assert!(whole.open_job_slots > 0 && whole.under_construction_household_slots > 0);
-    let unlimited = affordable_consumer_residents(
+    let [unlimited, ..] = affordable_consumer_residents(
         &households.households,
         &allocator,
         &catalog,
@@ -151,7 +151,7 @@ fn an_hour_long_sweep_equals_the_whole_city_snapshot() {
         &policy,
         f64::MAX,
     );
-    let limited = affordable_consumer_residents(
+    let [limited, ..] = affordable_consumer_residents(
         &households.households,
         &allocator,
         &catalog,
@@ -810,4 +810,79 @@ fn queued_homes_count_as_in_building_at_their_level() {
     assert_eq!(reserved(&demand), [8, 6]);
     demand.retire_queued_construction(2, actions[2].parcel_id);
     assert_eq!(reserved(&demand), [8, 0]);
+}
+
+// `ECON-63`: residents and affordable baskets fold by home class, a service bought from level 2
+// on reads its class for its demand and its gap, and a sweep saved in mid-hour folds the same
+// front.
+#[test]
+fn a_gated_services_demand_counts_the_residents_of_its_level() {
+    use crate::simulation::economy::definitions::{compile_test_catalog, gated_service_town_source};
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "classes_home", ZoneType::Residential);
+    let mut households = HouseholdSystem::new();
+    for (index, level) in [1, 1, 2, 3, 2].into_iter().enumerate() {
+        let mut building = building(ZoneType::Residential, 0.0, 1, 0, home.clone());
+        building.level = level;
+        allocator.buildings.push(building);
+        let mut family = housed_household(index, 2, 1_000.0, 0.0);
+        family.employed_adults = 2;
+        family.gross_daily_wages = 1_000.0;
+        households.households.push(family);
+    }
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = compile_test_catalog(&gated_service_town_source()).unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let inputs = SweepInputs {
+        allocator: &allocator,
+        households: &households,
+        config: &config,
+        catalog: &catalog,
+        tuning: &tuning,
+        policy: &policy,
+        treasury: TREASURY,
+    };
+    let mut sweep = DemandSnapshotSweep::default();
+    let mut loaded = DemandSnapshotSweep::default();
+    for slot in 0..SLOTS_PER_HOUR {
+        if slot == SLOTS_PER_HOUR / 2 {
+            loaded = DemandSnapshotSweep::restore(&sweep.save()).unwrap();
+        }
+        sweep.advance(slot, &inputs);
+        loaded.advance(slot, &inputs);
+    }
+    assert_eq!(sweep.save(), loaded.save());
+    let front = sweep.take_front(&inputs);
+    let snapshot = DailyDemandSnapshot::compose(
+        &front.totals,
+        &WorkforceView::of_totals(&front.totals),
+        &households,
+        1,
+        &catalog,
+        &tuning,
+        &policy,
+        TREASURY,
+    );
+    let resource = |id: &str| catalog.resource_runtime_id_for_id(id).unwrap();
+    for (id, demand) in [("leisure", 6.0 * 0.2), ("personal_services", 10.0 * 0.10)] {
+        assert_eq!(snapshot.output_absorption.unmet_units(resource(id)), demand, "{id}");
+        assert_eq!(
+            crate::simulation::economy::resource_totals::resource_amount(
+                &snapshot.committed_unmet_commercial_consumer_demand_by_resource,
+                resource(id),
+            ),
+            demand,
+            "{id}"
+        );
+    }
+    // An arrival's home is of level 1: its store labour counts no gated service.
+    let shipped = compile_test_catalog(
+        &crate::simulation::economy::definitions::fixture_profiles_source(),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::simulation::economy::demand::workforce::resident_store_labor(&catalog),
+        crate::simulation::economy::demand::workforce::resident_store_labor(&shipped)
+    );
 }
