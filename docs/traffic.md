@@ -231,8 +231,10 @@ VEHICLE_FREIGHT_DELIVERY`, whether loaded or not) the `truck` class's 8.0 m, a d
 The `bus` (12.0 m) class has no simulated vehicle yet. A lane bucket entry is `(distance, agent,
 half length)` (`LaneEntry`): the half length fills the padding of the old `(f32, usize)` pair, so
 an entry stays 16 bytes and a test reads its neighbour's length from the entry it already loads.
-`lane_half_length(transit_mode, vehicle_type)` is the one source; the fill and every patch write
-it, and the test-build rebuild check compares it.
+`lane_body(transit_mode, vehicle_type)` is the one source; the fill and every patch write it, and
+the test-build rebuild check compares it. A truck and trailer (`VEHICLE_FREIGHT_COMBINATION`, 25 m)
+is the one class whose lane distance is not its centre, and the one whose tail is looked for across
+a lane end: [`vehicles.md`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50).
 
 Every spacing is pairwise, the centre distance against both half lengths:
 
