@@ -598,7 +598,8 @@ once the cities read the pack (TP3), `SIM-02` recorded again with a level-L sess
 named assets into the folder that stands, by the same rules; no file of an earlier asset and no
 earlier bounds line changes. An id already frozen, or missing from the copy, is refused. Name the
 new ids in `FROZEN_ASSETS` (`tools/game.py`) and the library's list (`test_pack.rs`), after the
-others, and in the city stock when the cities are to hold them; the starter town registers every
+others, and in the city stock when the cities are to hold them. An asset with a ledger also enters
+the doors pack (`write_the_doors_pack`); the starter town registers every
 frozen asset but the kiosk, so run the same tests as after a refresh.
 
 **Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at

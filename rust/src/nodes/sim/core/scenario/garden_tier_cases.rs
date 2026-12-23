@@ -51,8 +51,10 @@ const OLD_APPLE_PRESET: i64 = 27;
 // one shift, and with business services to pay the first grocery is not there after the day; without
 // the three the old value returns; it was `0x0eece4e301a8d329`), and for the price of 27 for
 // household supplies (`ECON-41`: a grocery stands in construction after the day again; it was
-// `0x9370c6b4bc3e5742`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x53c88f3ac5394c9b;
+// `0x9370c6b4bc3e5742`), and for the steel mill and the electronics plant in the frozen pack
+// (`TOOLS-57` L4b: some of the town's factories are of the two new kinds; it was
+// `0x53c88f3ac5394c9b`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x41bbfe7ef8c6de3a;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then

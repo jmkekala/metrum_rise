@@ -144,7 +144,7 @@ mod tests {
         DOORS_PACK, TEST_PACK, doors_entries, frozen_entries, test_pack_manifest,
     };
     use crate::simulation::buildings::allocator::{BuildingAllocator, main_entrance_anchor};
-    use crate::simulation::parcels::plot::industry::{IndustryInputs, IndustryLayout};
+    use crate::simulation::parcels::plot::industry::{IndustryInputs, IndustryLayout, IndustryRefusal};
     use crate::simulation::parcels::plot::shops::ShopPlot;
 
     // The new form of a manifest: each freight `loading_bay` replaced by the `loading_door` the
@@ -222,7 +222,10 @@ mod tests {
 
     /// The doors pack's factories, drafted from their facts: each vehicle door is a loading door
     /// on a side face, standing up to 0.3 m inside the box in a recess (the food factory's) and
-    /// served at the face, so the industry recipe makes its side apron.
+    /// served at the face, so the industry recipe makes its side apron. The steel mill and the
+    /// electronics plant (`TOOLS-57` L4b) state two vehicle doors on one side face, which the
+    /// recipe refuses: the shipped assets name one of them by an authored loading bay, a draft
+    /// has none.
     #[test]
     fn the_drafted_factories_take_their_side_aprons() {
         for (_, manifest, _) in doors_entries().unwrap() {
@@ -230,9 +233,15 @@ mod tests {
                 continue;
             }
             let entry = entry(manifest);
-            let inputs = IndustryInputs::read(&entry, workers(&entry))
-                .unwrap_or_else(|why| panic!("{}: {why:?}", entry.manifest.asset_id));
-            assert_eq!(inputs.docks(), 1, "{}", entry.manifest.asset_id);
+            let id = entry.manifest.asset_id.as_str();
+            let docks = IndustryInputs::read(&entry, workers(&entry)).map(|inputs| inputs.docks());
+            let want = match id {
+                "building.industrial.steel_mill_1" | "building.industrial.electronics_plant_1" => {
+                    Err(IndustryRefusal::LoadingDoor)
+                }
+                _ => Ok(1),
+            };
+            assert_eq!(docks, want, "{id}");
         }
     }
 
@@ -287,7 +296,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert_eq!(checked, 25);
+        assert_eq!(checked, 29);
         let row = (doors_entries().unwrap().into_iter())
             .find(|(_, m, _)| m.asset_id == "building.residential.rowhouse_1")
             .unwrap()
@@ -303,7 +312,8 @@ mod tests {
 
     /// Bar P13f-3's draft: no asset of the doors pack states a site (no Driveway, parking, loading
     /// bay, paving or yard); the pharmacy states no loading door (its facts hold no vehicle door),
-    /// the grocery and both factories one each, the houses none.
+    /// the grocery and the machinery and food factories one each, the steel mill and the electronics
+    /// plant two each, the houses none.
     #[test]
     fn a_draft_for_a_recipe_writes_doors_and_no_site() {
         for (_, manifest, _) in doors_entries().unwrap() {
@@ -322,7 +332,10 @@ mod tests {
                 "{id}"
             );
             let doors = manifest.loading_doors(5.0).count();
-            let want = usize::from(id.contains("grocery") || id.contains("industrial"));
+            let want = match id.as_str() {
+                "building.industrial.steel_mill_1" | "building.industrial.electronics_plant_1" => 2,
+                _ => usize::from(id.contains("grocery") || id.contains("industrial")),
+            };
             assert_eq!(doors, want, "{id}");
         }
     }

@@ -1,0 +1,100 @@
+asset_id = "building.industrial.steel_mill_1"
+display_name = "Steel Mill"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 6
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "steel_mill_basic"
+
+[[mesh_parts]]
+name = "terassulatto_sheet_hall_lod0.glb"
+position = [0, 0, -7]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-21, 6], [-9, 6], [-9, 1], [-15, 1], [-15, -12.6], [9, -12.6], [9, 1], [20.7, 1], [20.7, 11], [-9, 11], [-9, 12.5], [-21, 12.5]],
+]
+
+[[mesh_parts.lods]]
+file = "terassulatto_sheet_hall_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "terassulatto_sheet_hall_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "terassulatto_sheet_hall_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "terassulatto_sheet_hall_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-10.95, 0, 5.5]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "loading_man"
+position = [20.7, 0, -3.5]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "loading_door"
+name = "loading"
+position = [20.7, 0, 0.4]
+forward = [1, 0, 0]
+width_m = 4
+
+[[anchors]]
+type = "loading_door"
+name = "scrap"
+position = [9, 0, -9.5]
+forward = [1, 0, 0]
+width_m = 4.5
+
+[building.appearance]
+default_scheme = "dark_brown"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brick_red"
+name = "Brick Red"
+
+[[building.appearance.schemes.overrides]]
+part = "terassulatto_sheet_hall_lod0.glb"
+materials = ["terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall"]
+albedo = "colours/terassulatto_sheet_hall_albedo_brick_red.png"
+
+[[building.appearance.schemes]]
+id = "dark_brown"
+name = "Dark Brown"
+
+[[building.appearance.schemes.overrides]]
+part = "terassulatto_sheet_hall_lod0.glb"
+materials = ["terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall"]
+albedo = "colours/terassulatto_sheet_hall_albedo_dark_brown.png"
+
+[[building.appearance.schemes]]
+id = "light_grey"
+name = "Light Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "terassulatto_sheet_hall_lod0.glb"
+materials = ["terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall", "terassulatto_sheet_hall"]
+albedo = "colours/terassulatto_sheet_hall_albedo_light_grey.png"

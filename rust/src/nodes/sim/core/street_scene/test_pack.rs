@@ -55,8 +55,8 @@ const FROZEN: [(&str, &str); 18] = frozen!(
     "building.industrial.electronics_plant_1",
 );
 
-// The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's nine models with
-// facts, drafted in the building's manifest contract of generated plots
+// The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's models with facts,
+// drafted in the building's manifest contract of generated plots
 // (`assets/authoring/model_draft/doors_pack.rs`). Not frozen and in no city.
 #[cfg(test)]
 macro_rules! doors {
@@ -75,13 +75,15 @@ macro_rules! doors {
 pub(crate) const DOORS_PACK: &str = "kuopio-doors";
 
 #[cfg(test)]
-const DOORS: [(&str, &str); 9] = doors!(
+const DOORS: [(&str, &str); 11] = doors!(
     "building.commercial.barber_1",
     "building.commercial.grocery_store_1",
     "building.commercial.kiosk_1",
     "building.commercial.pharmacy_1",
+    "building.industrial.electronics_plant_1",
     "building.industrial.food_processing_factory_1",
     "building.industrial.machinery_factory_1",
+    "building.industrial.steel_mill_1",
     "building.residential.house_1",
     "building.residential.house_1_level_2",
     "building.residential.rowhouse_1",
