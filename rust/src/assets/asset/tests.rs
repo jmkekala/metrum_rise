@@ -714,6 +714,22 @@ fn building_rejects_invalid_anchor_vehicle_class() {
     );
 }
 
+// `PARK-49`: the class of a truck and trailer's dock, and of nothing else.
+#[test]
+fn only_a_loading_bay_takes_the_combination_class() {
+    let with = |kind: &str| {
+        format!(
+            "{BUILDING_TOML}\n[[anchors]]\ntype = \"{kind}\"\nname = \"lane\"\nposition = [-3.0, 0.0, 4.0]\nforward = [0.0, 0.0, -1.0]\nwidth_m = 3.5\nlength_m = 10.0\nvehicle_class = \"combination\"\n"
+        )
+        .parse::<AssetManifest>()
+    };
+    with("loading_bay").unwrap();
+    for kind in ["driveway", "parking"] {
+        let error = with(kind).unwrap_err().to_string();
+        assert!(error.contains("'combination', which only a loading_bay may carry"), "{error}");
+    }
+}
+
 #[test]
 fn a_loading_bay_names_its_exit_and_carries_waypoints_and_nothing_else_does() {
     // `PARK-21`: the drive-through fields on a loading bay, with two freight Driveways.

@@ -654,3 +654,130 @@ fn a_proposed_route_solves_l2s_bay_1() {
     let error = propose_car_route(&params, &bounds, bay).err().unwrap();
     assert!(error.contains("The spot itself is rejected"), "{error}");
 }
+
+// `PARK-49`: the log yard module on an 80 m by 60 m lot facing +z: a 16 m gate in at x 30 and one
+// out at x -30, a quarter turn of 12 m in 7 chords each way, and between them a lane past a 10 m
+// bay of class `combination` whose stop, at x -14, has 32 m of it behind it. The paving is the
+// module's own: the two drives and the yard.
+fn log_yard() -> Value {
+    let gate = |name: &str, x: f32| {
+        json!({"anchor_type":"driveway", "name":name, "position":[x,0,30], "forward":[0,0,-1],
+            "width_m":16.0, "vehicle_class":"freight"})
+    };
+    // The quarter turn from the gate's line on to the lane, as the arc helper lays it.
+    let arc = [
+        [30.0, 18.0], [29.6991, 15.3297], [28.8116, 12.7934], [27.382, 10.5181],
+        [25.4819, 8.618], [23.2066, 7.1884], [20.6703, 6.3009], [18.0, 6.0],
+    ];
+    let out: Vec<_> = arc.iter().rev().map(|p| [-p[0], p[1]]).collect();
+    json!({"frontage_forward":[0,0,1], "lot_half_extents":[40,30], "mesh_parts":[],
+        "anchors":[
+        gate("log_gate_in", 30.0),
+        gate("log_gate_out", -30.0),
+        {"anchor_type":"loading_bay", "name":"log_lane", "position":[-9,0,6], "forward":[-1,0,0],
+            "width_m":3.5, "length_m":10.0, "vehicle_class":"combination",
+            "exit":"log_gate_out", "route_in":arc, "route_out":out}],
+        "site_surfaces":[
+        {"material":"asphalt", "vertices":[[22,20],[38,20],[38,30],[22,30]]},
+        {"material":"asphalt", "vertices":[[-38,20],[-22,20],[-22,30],[-38,30]]},
+        {"material":"asphalt", "vertices":[[-37,20],[39.2,20],[39.2,-29.15],[28.9,-29.15],
+            [28.9,-12],[-37,-12]]}]})
+}
+
+// The one rejection of `params`' dock: its reason, and its leg.
+fn refused(params: &Value, bounds: &[f32]) -> (String, Value) {
+    let payload = editor_lot_payload(params, bounds);
+    assert_eq!(payload["docks"], json!([]), "{payload}");
+    let rejected = &payload["dock_rejected"][0];
+    assert_eq!(rejected["blocks"], true, "{rejected}");
+    (rejected["reason"].as_str().unwrap().to_owned(), rejected["leg"].clone())
+}
+
+#[test]
+fn a_log_yard_proves_for_a_truck_and_trailer() {
+    let payload = editor_lot_payload(&log_yard(), &[]);
+    assert_eq!(payload["dock_rejected"], json!([]), "{payload}");
+    let dock = &payload["docks"][0];
+    assert_eq!(dock["class"], "combination");
+    assert_eq!(
+        (dock["arrive"].as_str(), dock["leave"].as_str()),
+        (Some("log_gate_in"), Some("log_gate_out"))
+    );
+    assert_eq!(dock["envelopes"], json!([]), "it turns on no spot");
+    // The same bay of class `freight` proves too, on a truck's row, and says no class.
+    let mut truck = log_yard();
+    truck["anchors"][2]["vehicle_class"] = json!("freight");
+    let payload = editor_lot_payload(&truck, &[]);
+    assert_eq!(payload["dock_rejected"], json!([]), "{payload}");
+    assert!(payload["docks"][0].get("class").is_none());
+}
+
+#[test]
+fn a_log_yard_is_refused_with_the_leg_or_part_a_truck_and_trailer_cannot_take() {
+    // A gate of 10 m, in or out.
+    for (gate, part) in [(0, "the way in from the Driveway"), (1, "the way out through the exit Driveway")] {
+        let mut params = log_yard();
+        params["anchors"][gate]["width_m"] = json!(10.0);
+        let (reason, leg) = refused(&params, &[]);
+        assert_eq!(
+            reason,
+            format!("no way to drive to this spot: {part} passes a 10 m gate: a truck and trailer needs a freight Driveway at least 16 m wide")
+                .trim_start_matches(if reason.starts_with("no way") { "" } else { "no way to drive to this spot: " })
+        );
+        assert!(leg.is_array(), "{reason}");
+    }
+    // No exit.
+    let mut params = log_yard();
+    let bay = params["anchors"][2].as_object_mut().unwrap();
+    bay.remove("exit");
+    bay.remove("route_out");
+    let (reason, _) = refused(&params, &[]);
+    assert!(reason.contains("never backs, so it needs an exit"), "{reason}");
+    // A half circle of 7 m on the way out: 14 chords, each within 15°.
+    let mut params = log_yard();
+    let mut out = vec![[-18.0, 6.0]];
+    out.extend((0..=14).map(|k| {
+        let angle = std::f32::consts::PI * k as f32 / 14.0;
+        [-23.0 - 7.0 * angle.sin(), 13.0 - 7.0 * angle.cos()]
+    }));
+    params["anchors"][2]["route_out"] = json!(out);
+    let (reason, leg) = refused(&params, &[]);
+    assert!(reason.contains("turns on a 7.0 m radius: a truck and trailer needs at least 12 m"), "{reason}");
+    assert!(leg.is_array());
+    // A way in that comes on to the bay's line 10 m before the stop, 20° askew.
+    let mut params = log_yard();
+    let (sin, cos) = 20.0_f32.to_radians().sin_cos();
+    params["anchors"][2]["route_in"] =
+        json!([[-4.0 + 12.0 * cos, 6.0 + 12.0 * sin], [-4.0, 6.0]]);
+    let (reason, leg) = refused(&params, &[]);
+    assert!(reason.contains("20° off the spot's direction 10.0 m before the stop"), "{reason}");
+    assert!(at(&leg[1], [-4.0, 6.0]), "{leg}");
+    // A corner on the way out.
+    let mut params = log_yard();
+    params["anchors"][2]["route_out"] = json!([[-30.0, 6.0]]);
+    let (reason, leg) = refused(&params, &[]);
+    assert!(reason.contains("bends by 90°"), "{reason}");
+    assert!(at(&leg[0], [-30.0, 6.0]), "{leg}");
+}
+
+// A gantry over the lane: 4.2 m clear lets a rigid truck under, 4.5 m a truck and trailer too.
+#[test]
+fn a_log_yards_gantry_is_clear_for_a_truck_and_trailer_from_four_and_a_half_metres() {
+    let under = |clear: f32, class: &str| {
+        let mut params = log_yard();
+        params["anchors"][2]["vehicle_class"] = json!(class);
+        params["mesh_parts"] = json!([{"name":"gantry", "position":[5,0,6],
+            "rotation_degrees":[0,0,0], "scale":1.0,
+            "passages":[{"name":"lane", "position":[2,0,0], "forward":[-1,0,0], "width_m":10.0,
+                "length_m":4.0, "clear_height_m":clear, "through":true}]}]);
+        (params, [-2.0, 0.0, -7.0, 2.0, 8.0, 7.0])
+    };
+    let (params, bounds) = under(4.2, "freight");
+    assert_eq!(editor_lot_payload(&params, &bounds)["dock_rejected"], json!([]));
+    let (params, bounds) = under(4.2, "combination");
+    let (reason, _) = refused(&params, &bounds);
+    assert!(reason.contains("the way into the spot from waypoint 8 hits the building"), "{reason}");
+    assert!(reason.contains("4.5 m high"), "{reason}");
+    let (params, bounds) = under(4.5, "combination");
+    assert_eq!(editor_lot_payload(&params, &bounds)["dock_rejected"], json!([]));
+}
