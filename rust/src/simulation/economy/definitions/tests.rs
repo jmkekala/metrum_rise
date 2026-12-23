@@ -37,7 +37,7 @@ fn physical_recipes_use_kg_and_authored_sales_values() {
     for (id, sales) in [
         ("grain_farm_basic", 96.0),
         ("food_processor_basic", 7200.0),
-        ("grocery_basic", 5000.0),
+        ("grocery_basic", 5400.0),
         ("machinery_factory_basic", 3360.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();

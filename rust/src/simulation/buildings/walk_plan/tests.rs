@@ -451,7 +451,7 @@ fn test_pack() -> Vec<(crate::assets::AssetManifest, Value, Vec<f32>)> {
 fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
     use rayon::prelude::*;
     let assets = test_pack();
-    assert_eq!(assets.len(), 16);
+    assert_eq!(assets.len(), 18);
     let run = |threads: usize| -> Vec<String> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
@@ -516,6 +516,8 @@ fn the_games_door_way_is_the_editors_way() {
             "building.agricultural.grain_farm_1",
             "building.industrial.coal_mine_1",
             "building.power.power_plant_1",
+            "building.industrial.steel_mill_1",
+            "building.industrial.electronics_plant_1",
         ],
         "{changed:?}"
     );

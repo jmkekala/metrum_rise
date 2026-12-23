@@ -1257,17 +1257,17 @@ fn the_income_test_puts_each_household_at_its_level() {
     let terms = HomeLevelTerms::new(&catalog, &tuning, &fiscal);
     // Adults, children, gross wages, the level the ratio is priced at, ratio, level reached.
     for (adults, children, gross, priced_at, ratio, reached) in [
-        (1, 0, 90.0, 2, "2.03", 2),
-        (1, 0, 60.0, 2, "1.35", 1),
-        (2, 0, 180.0, 2, "2.13", 2),
-        (2, 0, 90.0, 2, "1.06", 1),
-        (2, 2, 180.0, 2, "1.51", 1),
-        (1, 0, 125.0, 2, "2.81", 2),
-        (2, 2, 250.0, 2, "1.93", 1),
-        (1, 0, 180.0, 3, "3.80", 3),
-        (2, 0, 270.0, 3, "3.08", 2),
-        (2, 0, 360.0, 3, "4.11", 3),
-        (2, 2, 360.0, 3, "2.55", 2),
+        (1, 0, 90.0, 2, "1.92", 1),
+        (1, 0, 60.0, 2, "1.28", 1),
+        (2, 0, 180.0, 2, "2.01", 2),
+        (2, 0, 90.0, 2, "1.01", 1),
+        (2, 2, 180.0, 2, "1.42", 1),
+        (1, 0, 125.0, 2, "2.67", 2),
+        (2, 2, 250.0, 2, "1.82", 1),
+        (1, 0, 180.0, 3, "3.61", 3),
+        (2, 0, 270.0, 3, "2.92", 2),
+        (2, 0, 360.0, 3, "3.89", 3),
+        (2, 2, 360.0, 3, "2.41", 2),
     ] {
         let mut family = make_household(usize::MAX, adults + children, 1_000.0, 3.0);
         family.adult_count = adults;
@@ -1326,7 +1326,7 @@ fn a_saver_moves_up_only_on_income_and_stays_without_it() {
         (family.home_building_id, family.stay_failure_days)
     };
     assert_eq!(home_on(60.0, 100.0), (0, 0), "savings alone do not climb");
-    assert_eq!(home_on(90.0, 5.0), (0, 0), "nor income without the reserve");
-    assert_eq!(home_on(90.0, 100.0), (1, 0));
+    assert_eq!(home_on(100.0, 5.0), (0, 0), "nor income without the reserve");
+    assert_eq!(home_on(100.0, 100.0), (1, 0));
     assert_eq!(home_on(0.0, 4.0), (1, 0), "staying reads the reserve only");
 }

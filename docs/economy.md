@@ -336,8 +336,8 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
 | `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
-| `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
-| `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
+| `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 27 |
+| `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 27 |
 | `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
 | `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
 | `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 83 |
@@ -350,7 +350,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
-| `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
+| `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
 | `office_small` | 20 | — | 125 service (business services) | 40 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
@@ -360,9 +360,15 @@ day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
 and 0.16 health equivalents per resident/day.
 
+**Why household supplies cost 27.** At 25 the grocery's business services, 187.5 a day at full
+crew, left even a full grocery short of the [contest gate](demand.md#contest-rounds-econ-36), which
+prices its food at the dearest receiving hour and asks for one more day's wage: no grocery opened
+beside a farther one. In the small far district 26 fails as well and 27 passes. The grocery, the
+kiosk and the gas station sell the one good at the one price (2026-12-23).
+
 **Kiosk (`ECON-32`).** `grocery_kiosk` is the grocery's goods at a small scale: two workers (the
 owner asked for one to three), 25 kg a day (12.5 kg a worker against the grocery's 13.3), the
-grocery's price 25 and wages 80-100, the `daytime_work` and `daytime_receive` profiles, and
+grocery's price 27 and wages 80-100, the `daytime_work` and `daytime_receive` profiles, and
 electricity idle 2 and operating 3 kWh a day (a fridge, a till and lights; about a quarter of the
 grocery's 8/12, as its one lot cell is a quarter of the grocery's four). Its stock target is 4
 days and its reorder line 2 days: the 2 days between them are 50 kg, one packaged-food batch, so a
@@ -503,9 +509,9 @@ the live policy.
 | Household VAT | 8% | Added to store purchases, reserved with the shopping payment and collected at pickup. Seller revenue excludes it. Business purchases pay none. |
 | Business profit tax | 10% | At the building's daily phase, on `max(0, operating_budget − baseline)` after its window's flows; the baseline then resets. No loss carryforward; startup equity is never taxed. |
 | Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. City-owned and unzoned buildings pay none. |
-| Unemployment benefit | 30/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
-| Pension | 30/day | Per elder |
-| Child support | 20/day | Per child |
+| Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
+| Pension | 35/day | Per elder |
+| Child support | 30/day | Per child |
 
 Daily budget history keeps separate buckets for each tax, each property class and each transfer.
 Pending transaction taxes roll into the report at the daily close.
@@ -521,8 +527,11 @@ order decides who is paid.
 - Unemployment benefit stops once every adult is employed (resetting the counter) or after the
   maximum duration. Exhausting it does not by itself cause departure.
 - Pension and child support depend only on age composition and need no valid home. Child support is
-  30 a child a day (`ECON-55`): with the benefit of 30 a jobless adult with one child has 60 a day for
-  supplies of 54.
+  30 a child a day (`ECON-55`): with the benefit of 35 a jobless adult with one child has 65 a day for
+  supplies of 58.32.
+- Benefit and pension are 35 a day since supplies cost 27 (2026-12-23; 30 before): one member's
+  supplies cost 29.16. The benefit stays below the lowest net wage, the barber's 52.80. Neither
+  opens a level 2 home: a lone pensioner's income is 0.85 of its essential cost there, not 2.0.
 
 #### Money source
 
@@ -789,9 +798,9 @@ finite, non-negative entry per move-in level, at most three. Level 1 asks for no
 
 | Household | Income / essential cost | Level |
 |---|---:|---:|
-| Single adult, wage 90 | 79.2 / 39.1 = 2.03 | 2 |
-| Couple and two children, both 90 | 218.4 / 145.1 = 1.51 | 1 |
-| Couple, both 180 | 316.8 / 77.0 = 4.11 | 3 |
+| Single adult, wage 90 | 79.2 / 41.2 = 1.92 | 1 |
+| Couple and two children, both 90 | 218.4 / 153.7 = 1.42 | 1 |
+| Couple, both 180 | 316.8 / 81.4 = 3.89 | 3 |
 
 - **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
   changes a building's level by itself.
@@ -818,10 +827,10 @@ families on `dev` 180f28bcc (traced at every review, eviction and rehousing) wer
 kind:
 
 - A family of four with one worker earns 79.20 net a day and nets about +61 from its daily
-  settlement (transfers less bills); its essentials cost 129.16 a day, so its income covers
-  them. Its review found 61 in cash, 0.47 days against the level-1 stay reserve of 0.5, two days
-  running, and evicted it with no level-1 home it could move into on 0.47 days. Its next wage
-  lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
+  settlement (transfers less bills); its essentials cost 129.16 a day (137.16 since supplies
+  cost 27), so its income covers them. Its review found 61 in cash, 0.47 days against the level-1
+  stay reserve of 0.5, two days running, and evicted it with no level-1 home it could move into
+  on 0.47 days. Its next wage lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
   three of ten rehousings the very home it had left). Its next shop emptied the purse again:
   evicted every other day, unhoused one to seven hours each time.
 - In the 30,000 baseline city ten evictions of seven such families (one family three times, one
@@ -845,9 +854,9 @@ envelope runs, `RAYON_NUM_THREADS=6`, the fix built on `dev` 180f28bcc):
 | 30,000 fiscal stress | 583 → 0 | 2 → 0 | 1 → 0 | from day 4: employed 417 → 425 and out-of-stock households 14,376 → 14,346 at the end |
 
 Most stay failures were new families on days 2 to 5: an immigrant's starting cash (15 a member)
-is under half a day of essentials (about 32 a member), its starting pantry (3 days) is not, so
-a new family now passes its first reviews, and a family whose home goes on its way in
-(`ECON-29`, [`demand.md`](demand.md#household-admission)) is rehoused at its next hourly phase
+is under half a day of essentials (about 32 a member, 34 since supplies cost 27), its starting
+pantry (3 days) is not, so a new family now passes its first reviews, and a family whose home goes
+on its way in (`ECON-29`, [`demand.md`](demand.md#household-admission)) is rehoused at its next hourly phase
 instead of waiting for a wage.
 No reference violations, departures or trip failures in either build. Upgrade moves and the
 residential upgrade's occupant check read the same reserve, so a family with a full pantry now
@@ -1036,7 +1045,9 @@ same carrier fee.
 
 One limit is open (`ECON-36`): a proof in round `a` holds only that round's budget, while the census
 gives the open store the later rounds' budget too, so a second store of the same good could be
-proven on that rest and then find no customers. No scene does this with the margin.
+proven on that rest and then find no customers. At a price of 27 for supplies the starter town does
+this: its third grocery, opened on day 3 opposite the first, never gets a worker and is bankrupt on
+day 709, so the two-year growth test fails (2026-12-23, open). At 25 no scene did.
 
 Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
 the rings inside its cap, and the caps double. The book counts contested households visited and
@@ -1095,10 +1106,10 @@ required = (members × essentials + home electricity + property tax
 
 A job carries the household when its net wage reaches that. Unemployment benefit and savings do not
 count, and transfers are their full rates, not scaled by treasury reliability as in admission. With
-the shipped figures (35.33 a member, 0.25 a home, 2.00 property tax at level 1) a single adult needs
-37.58 net and 5.33 more for each child, the part of its essentials that child support leaves. The
-60-wage service job, 52.80 net, carries a parent of two and just not a parent of three (53.58 net,
-gross 60.9). Beside a partner's 90 wage a second adult of a family of four needs 4.37.
+the shipped figures (37.49 a member, 0.25 a home, 2.00 property tax at level 1) a single adult needs
+39.74 net and 7.49 more for each child, the part of its essentials that child support leaves. The
+60-wage service job, 52.80 net, carries a parent of one and just not a parent of two (54.72 net,
+gross 62.2). Beside a partner's 90 wage a second adult of a family of four needs 13.01.
 
 - An adult without a job takes a carrying job first and otherwise, as before, the best it has: the
   rule never leaves anyone unemployed who had an option. A job that fills first falls through to
