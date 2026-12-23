@@ -121,7 +121,11 @@ impl ShipmentSystem {
                 amount: choice.amount,
                 source: ShipmentEndpoint::Building(choice.supplier_idx),
                 destination: ShipmentEndpoint::Building(dest_idx),
-                carrier_class: CarrierClass::for_load(choice.amount, logistics_tuning),
+                carrier_class: CarrierClass::for_load(
+                    catalog.ships_by_combination(resource_runtime_id),
+                    choice.amount,
+                    logistics_tuning,
+                ),
                 status: ShipmentStatus::InTransit,
                 carrier: crate::simulation::economy::agents::AgentHandle::NONE,
                 total_cost: choice.total_cost,

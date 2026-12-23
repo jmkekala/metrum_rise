@@ -105,6 +105,39 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
     );
 }
 
+/// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`); any other word fails
+/// the load, and no shipped resource names one.
+#[test]
+fn a_resource_may_only_name_the_combination_as_its_carrier() {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    let with_carrier = |word: &str| {
+        let named = format!("[[resources]]\ncarrier = \"{word}\"\n");
+        toml::from_str::<super::schema::ProfilesFile>(&shipped.replacen("[[resources]]\n", &named, 1))
+    };
+    let compile = |data: &super::schema::ProfilesFile| {
+        super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        )
+        .unwrap()
+    };
+    let named = with_carrier("combination").unwrap();
+    let catalog = compile(&named);
+    let flagged = |catalog: &super::RuntimeEconomyCatalog| -> Vec<bool> {
+        (named.resources.iter())
+            .map(|r| catalog.ships_by_combination(catalog.resource_runtime_id_for_id(&r.id).unwrap()))
+            .collect()
+    };
+    let flags = flagged(&catalog);
+    assert!(flags[0] && flags[1..].iter().all(|&flag| !flag), "{flags:?}");
+    for word in ["truck", "van", "barge", ""] {
+        assert!(with_carrier(word).is_err(), "carrier {word:?}");
+    }
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    assert!(flagged(&catalog).iter().all(|&flag| !flag), "no shipped resource names a carrier");
+}
+
 #[test]
 fn carrier_prices_must_be_finite_and_nonnegative() {
     let tuning = super::load_runtime_economy_tuning().unwrap();
