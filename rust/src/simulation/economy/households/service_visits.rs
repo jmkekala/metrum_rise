@@ -129,22 +129,25 @@ impl ServiceVisitIndex<'_> {
             return;
         }
         let mut shortlist = ShoppingShortlist::<SERVICE_VISIT_SEARCH_CANDIDATES>::default();
+        let home = home_access.or_else(|| {
+            self.walking.map(|walking| {
+                prepare_walking_access(home_idx, allocator, transit_network, graph, walking)
+            })
+        });
         let routes = ShoppingRoutes {
+            origin_idx: home_idx,
             home_idx,
             has_car,
             mobility,
             walking: self.walking,
-            home: home_access.or_else(|| {
-                self.walking.map(|walking| {
-                    prepare_walking_access(home_idx, allocator, transit_network, graph, walking)
-                })
-            }),
+            origin: home,
+            home,
             allocator,
             transit_network,
             graph,
             pathfind_count,
         };
-        let search = QuickestSearch::new(allocator, home_idx, has_car, bounds);
+        let search = QuickestSearch::new(allocator, home_idx, home_idx, has_car, bounds);
         CandidateVisits::with(|visits| {
             visits.begin_query(self.services.entries.len());
             // Live stores inspected, and stores passed over because they left or stopped hosting.

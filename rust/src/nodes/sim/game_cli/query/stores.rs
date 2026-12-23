@@ -203,6 +203,11 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
         // walks by the comparison, walks with no free bay at home, walks with no store by car,
         // walks without a return estimate: no driver, no job, no shift, off shift].
         "car_wait_work": core.households.car_wait_work,
+        // Restocks an adult at work could carry on the way home (`ECON-38`), counted only: [no
+        // one free at home and a member's shift ends within the hour, ends later; waits for the
+        // car whose driver's shift ends within the hour, later; trips reserved from home while a
+        // member's shift ends within the hour, later; all trips reserved].
+        "worker_trip_work": core.households.worker_trip_work.0,
         "car_top_speed": crate::simulation::economy::accessibility::max_speed_for_modes(
             &core.region_graph,
             crate::simulation::network::types::TransitFlags::FOOT

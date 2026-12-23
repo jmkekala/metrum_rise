@@ -649,6 +649,19 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   to the store, the money to the household and the day's spending ledger, the shopper to its own
   schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
   before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
+- Counted, not switched on (`ECON-38`): a restock that would otherwise wait could go to an adult at
+  work on the way home. The worker is the first member in agent order that stands at work in its
+  workplace, may shop and has no trip planned, with its shift ending within 60 minutes
+  (`households/worker_shopping.rs`). No dispatch calls it yet, so restocks are unchanged. The store
+  search already takes a workplace as its origin: the time is work to store plus store to home, a
+  store is skipped when the two straight lines at top speed cannot beat the fourth kept time, and
+  the scan stops at a ring `r` when `r + max(0, r - D)` cannot either (`D` the line from work to
+  home). Unsaved counts since load in the `shoppers` query summary (`worker_trip_work`), each split
+  at a shift end within the hour and later: due phases with no one free at home and a member on
+  shift, waits for the car with its driver on shift, trips reserved from home with a member on
+  shift; and all trips reserved. A waiting household is due every hour, so a later shift end is
+  counted once an hour, one within the hour once. Cost: O(members) at a due phase with no one free
+  at home, at a wait for the car and at a reserved trip.
 - An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
   budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.

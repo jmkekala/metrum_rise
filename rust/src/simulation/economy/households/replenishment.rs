@@ -11,6 +11,7 @@ use super::metrics::{
     household_supply_resource_runtime_id, household_supply_unit_price, stable_hash64, stock_days,
 };
 use crate::debug_log;
+use super::worker_shopping::{WORKER_CAR_WAIT, WorkerShift};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
@@ -190,13 +191,14 @@ impl HouseholdHourTuning {
 /// planner, which always allows walking, then succeeds too. False means only unproven.
 pub(super) fn proven_shopping_walk(
     walking: Option<&PedestrianReachability>,
-    home: Option<&BuildingWalkingAccess>,
+    origin: Option<&BuildingWalkingAccess>,
     store: Option<&BuildingWalkingAccess>,
+    home: Option<&BuildingWalkingAccess>,
 ) -> bool {
-    let (Some(_), Some(home), Some(store)) = (walking, home, store) else {
+    let (Some(_), Some(origin), Some(store), Some(home)) = (walking, origin, store, home) else {
         return false;
     };
-    home.proves_to(*store) && store.proves_to(*home)
+    origin.proves_to(*store) && store.proves_to(*home)
 }
 
 /// Prepares compact walking proofs; the ordinary fallback still prepares complete trip ends.
@@ -218,13 +220,17 @@ pub(super) fn prepare_walking_access(
         })
 }
 
-/// One household's trip estimate and round-trip test in its shopper's mode, shared by its
-/// restock and service visit scans.
+/// One household's trip estimate and feasibility test in its shopper's mode, shared by its
+/// restock and service visit scans. From home (`origin_idx == home_idx`) the estimate is the
+/// trip to the store and the test the round trip; from a workplace (`ECON-38`) both are of the
+/// chain work, store, home.
 pub(super) struct ShoppingRoutes<'a> {
     pub(super) mobility: Option<ResidentMobility<'a>>,
+    pub(super) origin_idx: usize,
     pub(super) home_idx: usize,
     pub(super) has_car: bool,
     pub(super) walking: Option<&'a PedestrianReachability>,
+    pub(super) origin: Option<BuildingWalkingAccess>,
     pub(super) home: Option<BuildingWalkingAccess>,
     pub(super) allocator: &'a BuildingAllocator,
     pub(super) transit_network: &'a TransitNetwork,
@@ -234,15 +240,42 @@ pub(super) struct ShoppingRoutes<'a> {
 
 impl ShoppingRoutes<'_> {
     // The estimated seconds to `store_idx` in the shopper's mode, as the leg deadline reads
-    // them (`shopping_leg_budget_hours`); `None` when no trip is found. One trip estimate.
+    // them (`shopping_leg_budget_hours`), and from a workplace on to home; `None` when no trip
+    // is found. One trip estimate from home, two from a workplace.
     pub(super) fn seconds(&self, store_idx: usize) -> Option<u16> {
+        if self.chained() {
+            return self.chain_seconds(store_idx);
+        }
         if let Some(mobility) = self.mobility {
             mobility.seconds(self.home_idx, store_idx, self.allocator, self.transit_network,
                 self.graph, self.pathfind_count)
         } else {
-            estimate_building_origin_trip_seconds(self.home_idx, store_idx, self.has_car,
-                self.allocator, self.transit_network, self.graph, self.pathfind_count, None)
+            self.unparked_seconds(self.home_idx, store_idx)
         }
+    }
+
+    // Whether the shopper starts elsewhere than at home.
+    fn chained(&self) -> bool {
+        self.origin_idx != self.home_idx
+    }
+
+    fn chain_seconds(&self, store_idx: usize) -> Option<u16> {
+        if let Some(mobility) = self.mobility {
+            return mobility.chain_seconds(self.origin_idx, store_idx, self.home_idx,
+                self.allocator, self.transit_network, self.graph, self.pathfind_count);
+        }
+        let to_store = self.unparked_seconds(self.origin_idx, store_idx)?;
+        Some(to_store.saturating_add(self.unparked_seconds(store_idx, self.home_idx)?))
+    }
+
+    fn unparked_seconds(&self, from: usize, to: usize) -> Option<u16> {
+        estimate_building_origin_trip_seconds(from, to, self.has_car, self.allocator,
+            self.transit_network, self.graph, self.pathfind_count, None)
+    }
+
+    // `feasible` for a store `seconds` has just timed: a timed chain has both its legs.
+    fn timed_is_feasible(&self, store_idx: usize) -> bool {
+        self.chained() || self.feasible(store_idx)
     }
 
     // Exact: the same answer as `shopping_route_is_feasible`, without a path search
@@ -257,8 +290,16 @@ impl ShoppingRoutes<'_> {
                 walking,
             )
         });
-        if proven_shopping_walk(self.walking, self.home.as_ref(), store_access.as_ref()) {
+        if proven_shopping_walk(
+            self.walking,
+            self.origin.as_ref(),
+            store_access.as_ref(),
+            self.home.as_ref(),
+        ) {
             return true;
+        }
+        if self.chained() {
+            return self.chain_seconds(store_idx).is_some();
         }
         if let Some(mobility) = self.mobility {
             mobility.round_trip(self.home_idx, store_idx, self.allocator,
@@ -299,10 +340,13 @@ impl StoreSupplyIndex<'_> {
     // The restock's store choice (`ECON-22` part S): the census claimer when it sells supplies
     // now and the round trip is feasible (one test, no scan); otherwise the
     // `GROCERY_SEARCH_CANDIDATES` quickest stocked stores in the shopper's mode, by
-    // [`scan_quickest`] over the foot buckets and, in a car, the car buckets.
+    // [`scan_quickest`] over the foot buckets and, in a car, the car buckets. The shopper
+    // starts at `origin_idx`: home, or its workplace on the way home (`ECON-38`), where trip
+    // and time are the chain's (`ShoppingRoutes`).
     #[allow(clippy::too_many_arguments)]
     fn fill_route_feasible_candidates(
         &self,
+        origin_idx: usize,
         home_idx: usize,
         has_car: bool,
         bounds: ModeBounds,
@@ -321,20 +365,24 @@ impl StoreSupplyIndex<'_> {
         time_first: bool,
     ) -> Option<f32> {
         candidates.clear();
-        if home_idx >= allocator.buildings.len() {
+        if home_idx.max(origin_idx) >= allocator.buildings.len() {
             return None;
         }
         let mut shortlist = ShoppingShortlist::<GROCERY_SEARCH_CANDIDATES>::default();
+        let access = |idx| {
+            walking.map(|walking| {
+                prepare_walking_access(idx, allocator, transit_network, graph, walking)
+            })
+        };
+        let home = home_access.or_else(|| access(home_idx));
         let routes = ShoppingRoutes {
+            origin_idx,
             home_idx,
             has_car,
             mobility,
             walking,
-            home: home_access.or_else(|| {
-                walking.map(|walking| {
-                    prepare_walking_access(home_idx, allocator, transit_network, graph, walking)
-                })
-            }),
+            origin: if origin_idx == home_idx { home } else { access(origin_idx) },
+            home,
             allocator,
             transit_network,
             graph,
@@ -355,23 +403,23 @@ impl StoreSupplyIndex<'_> {
         }
 
         diagnostics.scans += 1;
-        let search = QuickestSearch::new(allocator, home_idx, has_car, bounds);
+        let search = QuickestSearch::new(allocator, origin_idx, home_idx, has_car, bounds);
         CandidateVisits::with(|visits| {
             visits.begin_query(self.stores.entries.len());
             // Live stores inspected, and stores passed over because they left or sold out.
             let mut inspected = [0; 2];
-            let home_foot_components =
-                foot_components.building_components(allocator, graph, home_idx, TransitFlags::FOOT);
-            let home_car_components = has_car.then(|| {
+            let origin_foot_components =
+                foot_components.building_components(allocator, graph, origin_idx, TransitFlags::FOOT);
+            let origin_car_components = has_car.then(|| {
                 if let Some(mobility) = mobility {
-                    mobility.components(home_idx, car_components, allocator, transit_network, graph)
+                    mobility.components(origin_idx, car_components, allocator, transit_network, graph)
                 } else {
-                    car_components.building_components(allocator, graph, home_idx, TransitFlags::CAR)
+                    car_components.building_components(allocator, graph, origin_idx, TransitFlags::CAR)
                 }
             });
             for (buckets, components) in [
-                (&self.stores.foot_buckets, Some(home_foot_components)),
-                (&self.stores.car_buckets, home_car_components),
+                (&self.stores.foot_buckets, Some(origin_foot_components)),
+                (&self.stores.car_buckets, origin_car_components),
             ] {
                 let Some(components) = components else {
                     continue;
@@ -388,7 +436,7 @@ impl StoreSupplyIndex<'_> {
                     &mut diagnostics.scan,
                     |position| self.live_store(allocator, position),
                     |store_idx| routes.seconds(store_idx),
-                    |store_idx| routes.feasible(store_idx),
+                    |store_idx| routes.timed_is_feasible(store_idx),
                 );
             }
         });
@@ -411,10 +459,13 @@ pub(super) struct ModeBounds {
 /// speed: every leg of a trip, the doors' local legs included, runs at most at that speed.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct QuickestSearch {
-    // The home's centre, which the ring scan measures from, and its door.
+    // The origin's centre, which the ring scan measures from, and its door.
     centre: (f32, f32),
     door: (f32, f32),
-    // The home's centre-to-door offset plus the largest of a listed destination: what a
+    // From a workplace (`ECON-38`): the home's door, where the trip ends, and its straight
+    // line from the origin's door. `None` from home, whose time is the trip to the store.
+    end: Option<((f32, f32), f32)>,
+    // The origin's centre-to-door offset plus the largest of a listed destination: what a
     // centre-to-centre ring distance gives up as a door-to-door bound.
     door_offsets: f32,
     // The mode's top speed, m/s: the car's when the shopper can take the car, else walking.
@@ -422,26 +473,52 @@ pub(super) struct QuickestSearch {
 }
 
 impl QuickestSearch {
-    /// The search from building `home_idx` in the shopper's mode. O(1).
+    /// The search from building `origin_idx` in the shopper's mode, on to home `home_idx`
+    /// when that is another building. O(1).
     pub(super) fn new(
         allocator: &BuildingAllocator,
+        origin_idx: usize,
         home_idx: usize,
         has_car: bool,
         bounds: ModeBounds,
     ) -> Self {
-        let home = &allocator.buildings[home_idx];
-        let centre = (home.center_x, home.center_y);
-        let door = allocator
-            .entrances
-            .get(home_idx)
-            .map_or(centre, |entrance| (entrance.door_pos.x, entrance.door_pos.y));
+        let centre_and_door = |idx: usize| {
+            let building = &allocator.buildings[idx];
+            let centre = (building.center_x, building.center_y);
+            let door = allocator
+                .entrances
+                .get(idx)
+                .map_or(centre, |entrance| (entrance.door_pos.x, entrance.door_pos.y));
+            (centre, door)
+        };
+        let (centre, door) = centre_and_door(origin_idx);
+        let end = (origin_idx != home_idx).then(|| {
+            let home = centre_and_door(home_idx).1;
+            (home, (home.0 - door.0).hypot(home.1 - door.1))
+        });
         Self {
             centre,
             door,
+            end,
             door_offsets: (centre.0 - door.0).hypot(centre.1 - door.1)
                 + bounds.destination_door_offset,
             top_speed: bounds.speeds[usize::from(has_car)],
         }
+    }
+
+    // The least metres of a trip by way of the store door `store`: its straight line, and from
+    // a workplace the one on to home.
+    fn metres_by(&self, store: (f32, f32)) -> f32 {
+        let line = |door: (f32, f32)| (store.0 - door.0).hypot(store.1 - door.1);
+        line(self.door) + self.end.map_or(0.0, |(home, _)| line(home))
+    }
+
+    // The least metres of a trip by way of any store whose centre is `ring` metres or more
+    // from the origin's. From a workplace the leg home is at least the leg to the store less
+    // the line from work to home (triangle inequality).
+    fn metres_beyond_ring(&self, ring: f32) -> f32 {
+        let line = (ring - self.door_offsets).max(0.0);
+        line + self.end.map_or(0.0, |(_, to_home)| (line - to_home).max(0.0))
     }
 
     // Whether a trip of at least `metres` straight line cannot beat a kept time of `seconds`,
@@ -469,8 +546,8 @@ impl QuickestScanCounts {
 }
 
 /// One bucket index's part of a quickest-destination search (`ECON-22` part S step 2). Visits
-/// destinations ring by ring from the home's centre; estimates one only while its door-to-door
-/// straight line could still beat the `N`th kept time, and keeps the `N` quickest whose round
+/// destinations ring by ring from the origin's centre; estimates one only while its door-to-door
+/// straight line (from a workplace, on to home too) could still beat the `N`th kept time, and keeps the `N` quickest whose round
 /// trip is feasible, ties to the lower building index; stops when the next ring's nearest
 /// point, less both doors' offsets, cannot beat it either. The kept stores therefore equal a
 /// ranking of every reachable destination by `seconds`. `live` maps an entry to its building
@@ -512,8 +589,7 @@ pub(super) fn scan_quickest<const N: usize>(
                 counts.rejected_unreachable += 1;
                 return true;
             };
-            let line = (entrance.door_pos.x - search.door.0)
-                .hypot(entrance.door_pos.y - search.door.1);
+            let line = search.metres_by((entrance.door_pos.x, entrance.door_pos.y));
             if shortlist.len() == N && search.beyond(line, shortlist.worst_distance()) {
                 counts.rejected_outside_shortlist += 1;
                 return true;
@@ -539,7 +615,7 @@ pub(super) fn scan_quickest<const N: usize>(
         } => {
             shortlist.len() < N
                 || !search.beyond(
-                    (next_min_distance_sq.sqrt() - search.door_offsets).max(0.0),
+                    search.metres_beyond_ring(next_min_distance_sq.sqrt()),
                     shortlist.worst_distance(),
                 )
         }
@@ -684,20 +760,24 @@ pub(super) fn insert_shopping_candidate(
 }
 
 impl HouseholdSystem {
-    /// The stores a restock search from building `home_idx` keeps in the mode `has_car`, with
-    /// no claimer and no parking, quickest first, and its trip estimates (`ECON-22` part S
-    /// oracle test).
+    /// The stores a restock search from building `origin_idx` for a household living in
+    /// `home_idx` keeps, with no claimer, quickest first, and its trip estimates: in the mode
+    /// `has_car` without parking, or as `mobility` with it (`ECON-22` part S oracle tests).
     #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn quickest_stores_for_test(
         &mut self,
+        origin_idx: usize,
         home_idx: usize,
         has_car: bool,
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        mobility: Option<ResidentMobility<'_>>,
     ) -> (Vec<usize>, u32) {
         let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
-        let front = self.destination_front(0, allocator, transit_network, graph, &catalog, None);
+        let parking = mobility.map(|mobility| mobility.parking);
+        let front = self.destination_front(0, allocator, transit_network, graph, &catalog, parking);
         let store_index = StoreSupplyIndex {
             stores: &front.stores,
             catalog: &catalog,
@@ -712,6 +792,7 @@ impl HouseholdSystem {
         let mut candidates = Vec::with_capacity(GROCERY_SEARCH_CANDIDATES);
         let mut diagnostics = ReplenishmentDiagnostics::default();
         store_index.fill_route_feasible_candidates(
+            origin_idx,
             home_idx,
             has_car,
             bounds,
@@ -726,7 +807,7 @@ impl HouseholdSystem {
             usize::MAX,
             &mut candidates,
             &mut diagnostics,
-            None,
+            mobility,
             false,
         );
         // The kept list never outgrows the plan's buffer.
@@ -1063,7 +1144,21 @@ impl HouseholdSystem {
         self.ensure_daily_ledger_len();
         self.handles.register_appended(self.households.len());
         let mut diagnostics = std::mem::take(&mut self.replenishment_hour);
-        for (plan, plan_diagnostics) in plans {
+        let shift = WorkerShift {
+            clock: &tuning.operational_clock,
+            catalog: &catalog,
+            minute,
+        };
+        for (&(_, hid), (plan, plan_diagnostics)) in batch.iter().zip(plans) {
+            // Dry counts of `ECON-38`: nothing here reads them.
+            if plan_diagnostics.car_wait.0[CAR_WAITS] > 0
+                && let Some(parking) = parking
+            {
+                let left = shift.driver_minutes(
+                    agents, parking, allocator, hid, &self.households[hid],
+                );
+                self.worker_trip_work.count(WORKER_CAR_WAIT, left);
+            }
             for (total, work) in self.restock_search_work.iter_mut().zip([
                 plan_diagnostics.attempts,
                 plan_diagnostics.scans,
@@ -1104,6 +1199,10 @@ impl HouseholdSystem {
                 parking,
             );
             if reserved {
+                let worker = shift.first_worker(
+                    agents, allocator, household_id, &self.households[household_id],
+                );
+                self.worker_trip_work.count_reserved(worker.map(|(_, left)| left));
                 self.held_shoppers.push(self.handles.handle(household_id));
             }
         }
@@ -1716,6 +1815,7 @@ fn plan_household_replenishment(
     let search = |has_car, mobility, time_first, candidates: &mut Vec<usize>, diagnostics: &mut ReplenishmentDiagnostics| {
         store_index.fill_route_feasible_candidates(
             household.home_building_id,
+            household.home_building_id,
             has_car,
             bounds,
             allocator,
@@ -1802,7 +1902,7 @@ fn plan_household_replenishment(
 }
 
 // The authored minute of the day of `slot`.
-fn slot_minute(slot: u64) -> u16 {
+pub(super) fn slot_minute(slot: u64) -> u16 {
     ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16
 }
 
