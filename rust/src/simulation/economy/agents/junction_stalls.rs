@@ -7,7 +7,7 @@
 //! lane occupancy snapshot, so cost is O(occupied lanes + cars on connectors) once per simulated
 //! second, and nothing is spent while no detector exists.
 
-use super::tick::lane_attach_slot_clear;
+use super::tick::{LaneBody, lane_attach_slot_clear};
 use super::{AgentSystem, MODE_CAR, TRANSIT_INTERSECTION};
 use crate::simulation::network::lanes::{LaneSystem, LaneType};
 use std::collections::HashMap;
@@ -162,7 +162,7 @@ impl JunctionStallDetector {
                 continue;
             }
             let bucket = &agents.lane_buckets[lane_id];
-            for (slot, &(lane_d, agent, _)) in bucket.iter().enumerate() {
+            for (slot, &(_, agent, _)) in bucket.iter().enumerate() {
                 if agent >= agents.agents.len()
                     || agents.current_lane_id[agent] != lane_id
                     || agents.transit[agent] != TRANSIT_INTERSECTION
@@ -170,6 +170,7 @@ impl JunctionStallDetector {
                 {
                     continue;
                 }
+                let lane_d = agents.lane_distance[agent];
                 let render_id = agents.render_id[agent];
                 let watch = self.watched.entry(render_id).or_insert(Watch {
                     lane_id,
@@ -220,8 +221,8 @@ fn stall_cause(
 ) -> StallCause {
     let lane = &lanes.lanes[lane_id];
     let bucket = &agents.lane_buckets[lane_id];
-    if waits_at_connector_end(bucket[slot].0, lane.length) {
-        return exit_cause(agents, lanes, lane_id, bucket[slot].2);
+    if waits_at_connector_end(agents.lane_distance[agent], lane.length) {
+        return exit_cause(agents, lanes, lane_id, agents.lane_body_of(agent));
     }
     if let Some(&(leader_d, leader, _)) = bucket.get(slot + 1) {
         return StallCause::QueuedBehind {
@@ -235,8 +236,13 @@ fn stall_cause(
 }
 
 // Mirrors the exit check in `exit_connector_lane`: the exit lane's entry slot must be clear for
-// the stalled body, of half length `half`.
-fn exit_cause(agents: &AgentSystem, lanes: &LaneSystem, lane_id: usize, half: f32) -> StallCause {
+// the stalled `body`.
+fn exit_cause(
+    agents: &AgentSystem,
+    lanes: &LaneSystem,
+    lane_id: usize,
+    body: LaneBody,
+) -> StallCause {
     let Some(&exit_lane) = lanes.lanes[lane_id].next_lanes.first() else {
         return StallCause::NoExit;
     };
@@ -244,7 +250,7 @@ fn exit_cause(agents: &AgentSystem, lanes: &LaneSystem, lane_id: usize, half: f3
         .lane_buckets
         .get(exit_lane)
         .map_or(&[][..], Vec::as_slice);
-    if lane_attach_slot_clear(bucket, 0.0, half) {
+    if lane_attach_slot_clear(bucket, body.centre(0.0), body.half) {
         return StallCause::ExitClaimLost { exit_lane };
     }
     // The bucket is sorted by distance, so the first car is the one nearest the entry.

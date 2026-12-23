@@ -19,7 +19,7 @@ use super::super::super::planning::plan_network_replan;
 use super::super::network::apply_network_replan;
 use super::super::super::slices::{MovementSlices, enter_lane, hold_for_lane_attach};
 use super::super::super::traffic::{
-    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_half_length,
+    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_body, LaneBody,
 };
 use super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
@@ -235,7 +235,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                     attach_lane_id,
                     attach_lane_d,
                     reached_handoff,
-                    lane_half_length(MODE_CAR, *slices.vehicle_type.get(i)),
+                    lane_body(MODE_CAR, *slices.vehicle_type.get(i)),
                     *slices.crossing_wait.get(i),
                     delta,
                     transit_network,
@@ -249,7 +249,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 return true;
             }
             if let Some((crossed, crossed_d)) = crossing {
-                let half = lane_half_length(MODE_CAR, *slices.vehicle_type.get(i));
+                let body = lane_body(MODE_CAR, *slices.vehicle_type.get(i));
+                let attach_centre = body.centre(attach_lane_d);
                 // A crossing test runs in the serial part, after the parallel part wrote every
                 // lane car's speed: the margin takes the speed of the body behind the crossing,
                 // so a standing or crawling queue that leaves the slot free lets it in, where a
@@ -257,7 +258,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 // only when the test fails on the buckets alone (`lane_step`), and reads no speed.
                 let speed = |agent: usize| Some(*s_speed.get(agent));
                 let clear = |lane, d| {
-                    crossing_clear(lane, d, half, transit_network, graph, lane_buckets, speed)
+                    crossing_clear(lane, d, body.half, transit_network, graph, lane_buckets, speed)
                 };
                 // Holding its place in its target lane (`TRAFFIC-45`), its stop line standing
                 // there since the last tick, it needs the slot free with the bodies behind held.
@@ -265,14 +266,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let placed = waited >= CROSSING_GIVE_UP_S && *slices.lane_d.get(i) >= 0.0;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_lane_d, half, i, |agent| *s_speed.get(agent), lag)
+                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let target_open = || {
                     if placed {
                         hold(0.0).is_some_and(|(_, ready)| ready)
                     } else {
-                        clear(attach_lane_id, attach_lane_d)
+                        clear(attach_lane_id, attach_centre)
                     }
                 };
                 if !defer
@@ -368,11 +369,12 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 // lane (`TRAFFIC-45`): it enters once its slot is free ahead with the bodies
                 // behind held, and meanwhile its stop line stays in `lane_distance` (at the line
                 // itself while it holds a crossed lane there).
-                let half = lane_half_length(*s_tmode.get(i), *slices.vehicle_type.get(i));
+                let body = lane_body(*s_tmode.get(i), *slices.vehicle_type.get(i));
+                let attach_centre = body.centre(attach_lane_d);
                 let holding = *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_lane_d, half, i, |agent| *s_speed.get(agent), lag)
+                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let attach_allowed = if *s_tmode.get(i) == MODE_CAR {
@@ -381,7 +383,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                     } else {
                         lane_buckets
                             .get(attach_lane_id)
-                            .is_some_and(|bucket| lane_attach_slot_clear(bucket, attach_lane_d, half))
+                            .is_some_and(|bucket| lane_attach_slot_clear(bucket, attach_centre, body.half))
                     };
                     open && claim_lane_entry(i, attach_lane_id, lane_claims)
                 } else {
@@ -540,7 +542,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
 /// Whether a car's egress step, ending at the mouth or past it (`crossing`, the lane it would
 /// cross there) or at its lane point (`reached_handoff`), may test or claim a lane, give up a
 /// crossing, or take or move a join hold (`TRAFFIC-45`), this tick: the steps the serial part
-/// runs (`PERF-33`). `half` is the car's half length, `waited` its crossing wait before the
+/// runs (`PERF-33`). `body` is the car's body in a lane, `waited` its crossing wait before the
 /// step: every step that ends with the wait at `CROSSING_GIVE_UP_S` or more is serial. A
 /// crossing whose test fails on the buckets alone fails whatever the speeds the serial test
 /// reads: the margin behind is a body's speed, never below zero, times a positive time, so the
@@ -552,7 +554,7 @@ fn lane_step(
     attach_lane: usize,
     attach_d: f32,
     reached_handoff: bool,
-    half: f32,
+    body: LaneBody,
     waited: f32,
     delta: f32,
     network: &TransitNetwork,
@@ -562,9 +564,9 @@ fn lane_step(
     let Some((crossed, crossed_d)) = crossing else {
         return reached_handoff;
     };
-    let open = |lane, d| crossing_clear(lane, d, half, network, graph, lane_buckets, |_| Some(0.0));
+    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_| Some(0.0));
     waited + delta >= CROSSING_GIVE_UP_S
-        || (open(crossed, crossed_d) && open(attach_lane, attach_d))
+        || (open(crossed, crossed_d) && open(attach_lane, body.centre(attach_d)))
 }
 
 /// A resident's car that waited [`CROSSING_GIVE_UP_S`] at its access mouth to cross the road

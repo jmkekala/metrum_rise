@@ -7,7 +7,7 @@ use super::determinism::{stable_index, stable_unit_f32};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
-    age_group_can_work, is_freight_carrier,
+    VEHICLE_FREIGHT_COMBINATION, age_group_can_work, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -1129,6 +1129,8 @@ impl AgentSystem {
         let moved_household = self.unlink_for_swap_remove(index);
         self.swap_remove_lane_bucket_agent(index);
         self.handles.swap_remove(index, self.agents.len());
+        self.combinations -=
+            usize::from(self.agents.vehicle_type[index] == VEHICLE_FREIGHT_COMBINATION);
         self.agents.swap_remove(index);
         self.relink_after_swap_remove(index, moved_household);
         self.repair_inspection_after_remove(index, last, reason);
@@ -1214,6 +1216,7 @@ impl AgentSystem {
 
     fn insert_agent(&mut self, agent: Agent) -> usize {
         let index = self.agents.len();
+        self.combinations += usize::from(agent.vehicle_type == VEHICLE_FREIGHT_COMBINATION);
         self.agents.push(agent);
         if self.parking_retries.capacity() < self.agents.len() { self.parking_retries.reserve(self.agents.len() - self.parking_retries.len()); }
         if self.completed_parking_deliveries.capacity() < self.agents.len() {

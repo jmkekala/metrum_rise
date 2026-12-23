@@ -13,7 +13,7 @@ use super::super::super::lane_nav::{
 };
 use super::super::super::planning::plan_network_replan;
 use super::super::super::slices::MovementSlices;
-use super::super::super::traffic::{claim_lane_entry, lane_half_length};
+use super::super::super::traffic::{claim_lane_entry, lane_body};
 use super::apply_network_replan;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::economy::agents::LaneEntry;
@@ -132,7 +132,7 @@ pub(super) unsafe fn try_network_detach(
             None
         };
         if let Some((crossed, crossed_d)) = crossing {
-            let half = lane_half_length(MODE_CAR, *slices.vehicle_type.get(i));
+            let half = lane_body(MODE_CAR, *slices.vehicle_type.get(i)).half;
             // A car that gave up a crossing on this leg never waits for one again: should a later
             // replan bring it back to the far side, it gives up at once (no loop of waits).
             let gave_up = *slices.crossing_wait.get(i) == CROSSING_GAVE_UP;

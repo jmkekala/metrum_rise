@@ -13,7 +13,7 @@
 
 use super::super::TRANSIT_IMMIGRATING;
 use super::super::data::AgentSystem;
-use super::traffic::{connector_turn_speed, lane_attach_slot_clear, ring_entry_blocker};
+use super::traffic::{LaneBody, connector_turn_speed, lane_attach_slot_clear, ring_entry_blocker};
 use crate::config::{CAR_BODY_LENGTH_M, DEFAULT_URBAN_ROAD_SPEED_MS, IDM_S_MIN, IDM_T_HEAD};
 
 // A car's half length (`TRAFFIC-38`): every car of this fixture is a household car.
@@ -407,7 +407,7 @@ fn tally_holds(site: &Site, agents: &AgentSystem, sources: &[Source], holds: &mu
                 reason = Some(9);
                 break;
             };
-            match ring_entry_blocker(connector, CAR_HALF, system, buckets) {
+            match ring_entry_blocker(connector, LaneBody::CAR, system, buckets) {
                 None => {
                     reason = Some(9);
                     break;

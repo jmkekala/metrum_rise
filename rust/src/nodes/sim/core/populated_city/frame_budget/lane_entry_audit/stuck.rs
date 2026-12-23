@@ -14,7 +14,7 @@
 use super::waits::{Occupancy, Outcome, Step, resolve};
 use crate::config::IDM_S_MIN;
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::agents::tick::lane_half_length;
+use crate::simulation::economy::agents::tick::lane_body;
 use crate::simulation::economy::agents::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, AgentVec, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK, VEHICLE_FREIGHT_DELIVERY,
@@ -32,7 +32,7 @@ const SAMPLES: usize = 12;
 
 // Half the length an agent's body takes in a lane.
 fn body_half(agents: &AgentVec, i: usize) -> f32 {
-    lane_half_length(agents.transit_mode[i], agents.vehicle_type[i])
+    lane_body(agents.transit_mode[i], agents.vehicle_type[i]).half
 }
 
 fn on_trip(transit: u8) -> bool {
@@ -88,8 +88,8 @@ impl FlowBook {
     /// Prints the fixture's short lanes against the body lengths once.
     pub(super) fn short_lanes(core: &SimCore) {
         let lanes = &core.transit_network.lane_system.lanes;
-        let truck = 2.0 * lane_half_length(1, VEHICLE_FREIGHT_DELIVERY) + IDM_S_MIN;
-        let car = 2.0 * lane_half_length(1, 0) + IDM_S_MIN;
+        let truck = 2.0 * lane_body(1, VEHICLE_FREIGHT_DELIVERY).half + IDM_S_MIN;
+        let car = 2.0 * lane_body(1, 0).half + IDM_S_MIN;
         let mut rows = BTreeMap::<&str, [u32; 4]>::new();
         let mut shortest = BTreeMap::<&str, f32>::new();
         for lane in lanes {

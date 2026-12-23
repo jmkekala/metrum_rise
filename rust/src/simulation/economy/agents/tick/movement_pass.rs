@@ -6,6 +6,7 @@ use super::TripQueryScratch;
 use super::claims::LaneClaimContext;
 use super::runtime::{PAR_THRESHOLD, dispatch_agents_with_owned_scratch};
 use super::slices::MovementSlices;
+use super::traffic::TailRule;
 use super::trip_failures::FailureSink;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
@@ -69,7 +70,8 @@ impl AgentSystem {
         slices.failures = FailureSink::new(std::mem::take(&mut self.trip_failures.buffer));
 
         let lane_buckets = &self.lane_buckets;
-        let lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes);
+        let lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes)
+            .with_tails(TailRule::new(self.combinations, &transit_network.lane_system));
         let sim_time = self.sim_time;
         let economy_tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));

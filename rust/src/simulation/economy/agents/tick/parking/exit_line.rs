@@ -27,7 +27,7 @@ use super::super::super::{
     ACCESS_LANE_ATTACH_PENDING, AgentHandle, AgentSystem, TRANSIT_ACCESS_EGRESS, TRANSIT_NETWORK,
 };
 use super::super::access::left_along;
-use super::super::traffic::lane_half_length;
+use super::super::traffic::{LaneBody, lane_body};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase};
 use godot::prelude::Vector2;
@@ -49,7 +49,7 @@ pub(in super::super) struct ExitEntry {
     agent: AgentHandle,
     index: usize,
     pos: Vector2,
-    half: f32,
+    body: LaneBody,
     // Its polyline's last leg, mouth to lane point, and its whole length.
     hop: f32,
     length: f32,
@@ -220,7 +220,7 @@ impl AgentSystem {
             agent,
             index: i,
             pos,
-            half: lane_half_length(a.transit_mode[i], a.vehicle_type[i]),
+            body: lane_body(a.transit_mode[i], a.vehicle_type[i]),
             hop,
             length,
         });
@@ -239,7 +239,12 @@ fn hold_line(line: &[ExitEntry], holds: &mut Vec<(usize, f32)>) {
     let mut ahead: Option<&ExitEntry> = None;
     let mut first_parked = true;
     for e in line {
-        let behind = |a: &ExitEntry| e.hop + a.m + a.half + e.half + EXIT_LINE_GAP_M;
+        // `m` runs against the way, so a body's centre lies `back` further from the mouth than its
+        // own point.
+        let half = |entry: &ExitEntry| entry.body.half;
+        let behind = |a: &ExitEntry| {
+            e.hop + (a.m + a.body.back) + half(a) + half(e) + EXIT_LINE_GAP_M - e.body.back
+        };
         if !e.parked {
             if let Some(a) = ahead {
                 holds.push((e.index, behind(a).max(0.0)));
@@ -251,8 +256,8 @@ fn hold_line(line: &[ExitEntry], holds: &mut Vec<(usize, f32)>) {
         // body and 1 m ahead of where it stands, along the way and in a straight line (beside
         // its place the two ways may run side by side); else it stays, its hold its whole way.
         let room = ahead.is_none_or(|a| {
-            let gap = a.half + e.half + EXIT_LINE_GAP_M;
-            a.m + gap <= e.m && a.pos.distance_to(e.pos) >= gap
+            let gap = half(a) + half(e) + EXIT_LINE_GAP_M;
+            (a.m + a.body.back) + gap <= e.m + e.body.back && a.pos.distance_to(e.pos) >= gap
         });
         let hold = match ahead {
             Some(a) if first_parked && room => behind(a).max(0.0),
@@ -277,7 +282,7 @@ pub(in super::super) fn exit_hold(holds: &[(usize, f32)], i: usize) -> Option<f3
 
 #[cfg(test)]
 mod tests {
-    use super::{ExitEntry, hold_line};
+    use super::{ExitEntry, LaneBody, hold_line};
     use crate::simulation::economy::agents::AgentHandle;
     use godot::prelude::Vector2;
 
@@ -291,7 +296,7 @@ mod tests {
             agent: AgentHandle::NONE,
             index,
             pos: Vector2::new(m, 0.0),
-            half: 2.25,
+            body: LaneBody::CAR,
             hop: 3.0,
             length,
         }

@@ -14,6 +14,7 @@ use crate::simulation::pathing::cch::CchGraph;
 use crate::simulation::zoning::ZoneType;
 use godot::prelude::{Vector2, Vector3};
 
+mod combination;
 mod crossing;
 mod joining;
 mod departure;
