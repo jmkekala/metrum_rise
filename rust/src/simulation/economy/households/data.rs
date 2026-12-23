@@ -126,7 +126,7 @@ pub(crate) struct CityDayTotals {
     pub(crate) pensions: f64,
     /// Child support paid from the treasury.
     pub(crate) child_support: f64,
-    /// Coal burned by power plants in the day's hourly dispatches.
+    /// Fuel burned by power plants in the day's hourly dispatches, whatever each burns.
     pub(crate) coal_consumed_kg: f64,
     /// Operational providers that settled, by utility service; the next day's water and sewage
     /// coverage reads it.
@@ -277,7 +277,7 @@ pub struct HouseholdSystem {
     pub(crate) day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
     pub(crate) last_day_totals: CityDayTotals,
-    /// Coal stocked at power plants at the latest hourly dispatch, for the budget report.
+    /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
     pub(crate) coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
     /// `housing requests` queue after the rehousings (`SIM-02-J`). Saved in order.

@@ -24,6 +24,7 @@ runtime_id = 3
 id = "coal"
 quantity_unit = "kg"
 shipment_batch_kg = 40.0
+power_fuel = true
 runtime_id = 4
 
 [[resources]]
@@ -115,6 +116,7 @@ runtime_id = 18
 id = "peat"
 quantity_unit = "kg"
 shipment_batch_kg = 40.0
+power_fuel = true
 runtime_id = 19
 
 [[profiles]]
@@ -368,7 +370,7 @@ units_per_day = 4.0
 [[profiles]]
 id = "power_plant_basic"
 electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
-display_name = "Power Plant"
+display_name = "Coal Power Plant"
 kind = "utility_producer"
 description = "Basic coal-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
 worker_capacity = 20
@@ -883,6 +885,36 @@ units_per_day = 400.0
 [[profiles.inputs]]
 resource = "machinery"
 units_per_day = 0.05
+
+[[profiles]]
+id = "peat_power_plant_basic"
+electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Peat Power Plant"
+kind = "utility_producer"
+description = "Basic peat-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
+worker_capacity = 20
+power_capacity_kw = 1000.0
+wage_min_currency_per_day = 100.0
+wage_max_currency_per_day = 130.0
+unit_price_currency = 0.2
+stock_target_days = 3.0
+reorder_threshold_days = 1.5
+critical_threshold_days = 0.5
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+utility_service = "power"
+utility_quantity_unit = "kWh"
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+outputs = []
+
+[[profiles.inputs]]
+resource = "peat"
+units_per_day = 24000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 4.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25

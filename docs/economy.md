@@ -279,7 +279,7 @@ day.
 | `household_supplies` (1) | kg | 40 | Retail basket; 1 kg per resident/day |
 | `packaged_food` (2) | kg | 50 | |
 | `grain` (3) | kg | 50 | |
-| `coal` (4) | kg | 40 | Extracted from finite deposits |
+| `coal` (4) | kg | 40 | Extracted from finite deposits; a power plant's fuel (`power_fuel`) |
 | `health_essentials` (5) | service | — | Aggregate service capacity, never freight |
 | `personal_services` (6) | service | — | Aggregate service capacity, never freight |
 | `machinery` (7) | kg | 40 | Equipment and spare parts |
@@ -294,7 +294,7 @@ day.
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
-| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, export only until a plant burns it (`ECON-51`) |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -350,6 +350,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
+| `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
@@ -357,7 +358,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plant, 90–110 water, 160–200 office). Each processor, store and service store but
+100–130 power plants, 90–110 water, 160–200 office). Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -1287,7 +1288,7 @@ polygons; loading rebuilds the reservations.
 
 Machinery is a recurring input, with no individual machines or wear timers:
 - farms use 0.1 kg/ha, mines 4 kg/ha and peat fields 0.05 kg/ha;
-- food processors and steel mills use 6 kg, the power plant 4 kg, and water and sewage plants
+- food processors and steel mills use 6 kg, a power plant 4 kg, and water and sewage plants
   0.5 kg each;
 - the factory keeps 8 kg of its own output.
 
@@ -1308,7 +1309,7 @@ workers and gives 24,000 kg a day from 240,000,000 kg; on paper at the top wage 
 600 in wages and 60 for machinery and keeps 300, before tax and freight. Its power is small (0.33
 operating kWh a hectare, 20 a day at 60 ha: about 5 a day bought outside). Ditching costs 2,000 a
 hectare.
-No asset binds the profile yet, and no plant burns peat, so a field's peat is exported.
+No asset binds the profile yet. A peat plant buys the field's peat; the rest is exported.
 
 An area with no deposit of its building's resource under it is refused, for coal and for peat, when
 drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
@@ -1392,10 +1393,21 @@ Power, water and sewage are networked services resolved independently per servic
 freight.
 
 - **Power** is dispatched hourly against metered kWh demand. Connected plants generate the least
-  of demand, staffed capacity (50 kW per worker) and available coal (0.45 kg/kWh). Unmet demand
-  is imported. Each phase meters with the last finished hour's coverage and each plant generates
-  that hour's dispatch of its current capacity (`SIM-02-I`), so a change in demand or capacity
-  reaches both one hour later. A home's standby load splits equally among its household places.
+  of demand, staffed capacity (50 kW per worker) and its fuel in stock (0.45 kg coal or 1 kg
+  peat a kWh). Unmet demand is imported. Each phase meters with the last finished hour's coverage
+  and each plant generates that hour's dispatch of its current capacity (`SIM-02-I`), so a change
+  in demand or capacity reaches both one hour later. A home's standby load splits equally among its
+  household places.
+- **Fuel** (`ECON-51` round PT-3): a resource with `power_fuel = true` (coal, peat) is a power
+  plant's fuel, and a `power` profile must have exactly one such input with a positive amount, or
+  the load fails with the profile's name. It is compiled onto the profile (`power_fuel`), and a
+  plant's phase reads it there: O(1) a plant an hour, no allocation. Coal and peat plants share one
+  dispatch fraction in proportion to their capacity; the cheaper fuel is not burned first. A plant
+  without its fuel has no capacity, and the others carry the load. Fuel a kWh: coal 0.045 mined and
+  0.056 bought, peat 0.040 from a field and 0.050 bought. On paper a full peat plant at the top
+  wage sells 4,800 a day, burns 960 of peat, pays 80 for machinery and 2,600 in wages, and keeps
+  1,160, before freight and its own power. The report's "Fuel Stock" and "Fuel Burned" are kg over
+  all plants, whatever they burn; their saved columns still say coal (`ECON-61`).
 - **Water and sewage** are local when a staffed connected provider settled operational in the
   last closed calendar day; otherwise they fall back to the `OWA`. Providers share that day's
   local receipts (`SIM-02-G`).
