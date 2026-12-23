@@ -869,6 +869,7 @@ fn painted_town_poses(core: &SimCore) -> (u64, u32, u32, u32) {
                 let (on_lot, pose) = super::growth::landing_pose(
                     need,
                     &super::plot_of(&plot),
+                    None,
                     land,
                     block,
                     given,

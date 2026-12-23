@@ -19,6 +19,7 @@ use super::blocks::TAKE_OUT_SEAM_MM;
 use super::box_split::cut::{CutHalf, CutScratch, Ring, TAG_CUT, cut_in_two};
 use super::check::{frontage_flags, frontage_length, road_edge_flags};
 use super::geom::{cross, dot, isqrt, len2, sub, twice_area};
+use super::place::side_frontage;
 use super::rect::{FoundRect, RectScratch, rect_fit, rect_fit_room, rect_fit_room_longest};
 use super::types::{Block, Parcel, Point, Profile};
 
@@ -46,6 +47,17 @@ pub enum LotRefusal {
     BuildingOff,
 }
 
+/// A strips' group a landing may cut a lot of (`PARCEL-86`, `docs/parcels.md` section 20.34):
+/// its street side and the free parcels its rest may go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupEnds {
+    /// The side the group fronts on, as an index into the sides of the block its cut was given.
+    pub side: u32,
+    /// The places among the block's parcels of the free parcels beside the group on its street:
+    /// the one its frontage follows and the one that follows it; `None` where none is free.
+    pub beside: [Option<u32>; 2],
+}
+
 /// What [`landing_lot`] reuses, and where it writes the lot it finds.
 #[derive(Clone, Debug, Default)]
 pub struct LotScratch {
@@ -63,6 +75,9 @@ pub struct LotScratch {
     pub lot_front: Vec<bool>,
     /// The rest left free, counter-clockwise from its smallest vertex.
     pub rest: Vec<Point>,
+    /// The free parcel the rest goes to ([`group_lot`]): its place among the block's parcels.
+    /// `None` for a rest that is a parcel of its own.
+    pub beside: Option<u32>,
 }
 
 /// The lot of a landing on the free parcel `polygon` (its street flags `front` against the
@@ -100,15 +115,42 @@ pub fn landing_lot(
     need: (i64, i64),
     s: &mut LotScratch,
 ) -> Result<bool, LotRefusal> {
-    let w = profile.rect_width;
-    if lot_out_of_reach(polygon, front, need.0.max(w) + w) {
+    group_lot(whole, polygon, front, profile, need, None, s)
+}
+
+/// [`landing_lot`] on a strips' group with `ends` (`docs/parcels.md` section 20.34, the rest of a
+/// group): an end whose rest has less street than the profile's width, so is no parcel of its
+/// own, passes too where a free parcel stands beside the group on the rest's side. The rest is
+/// that parcel's then ([`LotScratch::beside`]): section 9.1, step 3 gives the parcel up beside
+/// the lot and the block's next cut lays both again. The lot's street flags are its edges on
+/// the group's side, as the group's are. With `ends` `None` it is [`landing_lot`]. Its bound.
+pub fn group_lot(
+    whole: &Block,
+    polygon: &[Point],
+    front: &[bool],
+    profile: &Profile,
+    need: (i64, i64),
+    ends: Option<&GroupEnds>,
+    s: &mut LotScratch,
+) -> Result<bool, LotRefusal> {
+    if lot_out_of_reach(polygon, front, lot_reach(profile, need.0, ends)) {
         return Err(LotRefusal::NoRoom);
     }
-    landing_lot_by_fit(whole, polygon, front, profile, need, s)
+    lot_by_fit(whole, polygon, front, profile, need, ends, s)
+}
+
+/// The least length along its street of land a lot for a need `need_width` wide is cut of: the
+/// cut rectangle's width and the profile's for the rest, or the rectangle's alone where a parcel
+/// beside the land takes the rest. `O(1)`.
+pub fn lot_reach(profile: &Profile, need_width: i64, ends: Option<&GroupEnds>) -> i64 {
+    let w = profile.rect_width;
+    let taken = ends.is_some_and(|e| e.beside.iter().any(Option::is_some));
+    need_width.max(w) + if taken { 0 } else { w }
 }
 
 // [`landing_lot`] past its early test: rules 2 to 4 from the cut rectangle's fit on. The tests
 // compare it with [`landing_lot`] on every parcel of the record sets (the early test is exact).
+#[cfg(test)]
 pub(in crate::simulation::parcels) fn landing_lot_by_fit(
     whole: &Block,
     polygon: &[Point],
@@ -117,6 +159,20 @@ pub(in crate::simulation::parcels) fn landing_lot_by_fit(
     need: (i64, i64),
     s: &mut LotScratch,
 ) -> Result<bool, LotRefusal> {
+    lot_by_fit(whole, polygon, front, profile, need, None, s)
+}
+
+// [`group_lot`] past its early test.
+fn lot_by_fit(
+    whole: &Block,
+    polygon: &[Point],
+    front: &[bool],
+    profile: &Profile,
+    need: (i64, i64),
+    ends: Option<&GroupEnds>,
+    s: &mut LotScratch,
+) -> Result<bool, LotRefusal> {
+    s.beside = None;
     let (w, d) = (profile.rect_width, profile.rect_depth);
     let (cw, cd) = (need.0.max(w), need.1.max(d));
     let (found, room) =
@@ -126,14 +182,14 @@ pub(in crate::simulation::parcels) fn landing_lot_by_fit(
     s.ring.tags.clear();
     s.ring.tags.resize(polygon.len(), TAG_CUT);
     road_edge_flags(whole, polygon, &mut s.road);
-    let ends = if corner_is_high(polygon, front, &s.road, found.dir) {
+    let order = if corner_is_high(polygon, front, &s.road, found.dir) {
         [true, false]
     } else {
         [false, true]
     };
     let mut first = None;
-    for high in ends {
-        match lot_at_end(whole, polygon, front, &found, room, profile, need, high, s) {
+    for high in order {
+        match lot_at_end(whole, polygon, front, &found, room, profile, need, ends, high, s) {
             Ok(()) => return Ok(high),
             Err(why) => first = first.or(Some(why)),
         }
@@ -203,8 +259,7 @@ pub fn corner_is_high(polygon: &[Point], front: &[bool], road: &[bool], u: Point
     let mut any = false;
     for i in (0..n).filter(|&i| road[i]) {
         let e = sub(polygon[(i + 1) % n], polygon[i]);
-        let (c, k) = (cross(u, e), dot(u, e));
-        if front[i] && k > 0 && c * c * 1_000_000 <= SQUARE_TAN2_MILLIONTHS * k * k {
+        if front[i] && runs_with(u, e) {
             continue;
         }
         // both ends beyond the middle: `2 t > lo + hi`
@@ -218,7 +273,14 @@ pub fn corner_is_high(polygon: &[Point], front: &[bool], road: &[bool], u: Point
     any
 }
 
-// The tests of one end (rule 4); on success the lot, its flags and the rest are in `s`.
+/// Whether `e` runs the way of `u` within 10 degrees (round S2's measure of "square"). `O(1)`.
+pub(super) fn runs_with(u: Point, e: Point) -> bool {
+    let (c, k) = (cross(u, e), dot(u, e));
+    k > 0 && c * c * 1_000_000 <= SQUARE_TAN2_MILLIONTHS * k * k
+}
+
+// The tests of one end (rule 4); on success the lot, its flags, the rest and the parcel it goes
+// to are in `s`.
 #[allow(clippy::too_many_arguments)]
 fn lot_at_end(
     whole: &Block,
@@ -228,6 +290,7 @@ fn lot_at_end(
     room: i128,
     profile: &Profile,
     need: (i64, i64),
+    ends: Option<&GroupEnds>,
     high: bool,
     s: &mut LotScratch,
 ) -> Result<(), LotRefusal> {
@@ -250,7 +313,10 @@ fn lot_at_end(
             tmax - found.along - found.width,
         )
     };
-    if left <= 0 || left * left < w as i128 * w as i128 * l2 {
+    // the free parcel beside the group on the rest's side of the lot, with the group's side
+    let next = ends.and_then(|e| Some((e.beside[usize::from(!high)]?, e.side)));
+    let narrow = left * left < w as i128 * w as i128 * l2;
+    if left <= 0 || (narrow && next.is_none()) {
         return Err(LotRefusal::NoRoom);
     }
     let ring = std::slice::from_ref(&s.ring);
@@ -283,10 +349,20 @@ fn lot_at_end(
     };
     from_smallest(&s.halves[rest].ring.points, &mut s.rest);
     frontage_flags(whole, &s.rest, &mut s.flags);
-    if frontage_length(&s.rest, &s.flags) < w
+    let mut beside = None;
+    if narrow
+        || frontage_length(&s.rest, &s.flags) < w
         || rect_fit(&s.rest, &s.flags, w, d, &mut s.rect).is_none()
     {
-        return Err(LotRefusal::RestNoParcel);
+        // no parcel of its own: the parcel beside takes it where 9.1, step 3 gives that one up,
+        // for more than 2 mm and less than the profile's width of the side's street
+        let (next, side) = next.ok_or(LotRefusal::RestNoParcel)?;
+        side_frontage(whole, &s.rest, side, &mut s.flags);
+        let street = frontage_length(&s.rest, &s.flags);
+        if street <= 2 || street >= w {
+            return Err(LotRefusal::RestNoParcel);
+        }
+        beside = Some(next);
     }
     // a lot is a parcel by the kernel's test too: it stands when it is freed alone
     from_smallest(&s.halves[lot].ring.points, &mut s.lot);
@@ -296,9 +372,13 @@ fn lot_at_end(
     {
         return Err(LotRefusal::LotNoParcel);
     }
+    if let Some(ends) = ends {
+        side_frontage(whole, &s.lot, ends.side, &mut s.lot_front);
+    }
     if rect_fit_room(&s.lot, &s.lot_front, need.0, need.1, &mut s.rect).is_none() {
         return Err(LotRefusal::BuildingOff);
     }
+    s.beside = beside;
     Ok(())
 }
 
@@ -359,7 +439,14 @@ const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
 /// cut's built parcel (`PARCEL-45`); the points of a polygon within `d` of its outline have an
 /// area of at most `d` times its perimeter. `O(n)`.
 pub fn rest_in_parcels(rest: &[Point], new_area: i128) -> bool {
-    new_area > 0 && (new_area - twice_area(rest)).abs() <= 2 * perimeter(rest) * REST_REACH_MM
+    rings_in_parcels(&[rest], new_area)
+}
+
+// [`rest_in_parcels`] for the land of several rings that share no area.
+fn rings_in_parcels(rings: &[&[Point]], new_area: i128) -> bool {
+    let want: i128 = rings.iter().map(|r| twice_area(r)).sum();
+    let reach: i128 = rings.iter().map(|r| perimeter(r)).sum();
+    new_area > 0 && (new_area - want).abs() <= 2 * reach * REST_REACH_MM
 }
 
 // The perimeter of the ring `ring` in millimetres, each edge's length rounded up. `O(n)`.
@@ -431,6 +518,25 @@ pub fn lot_cut_stands(before: &[Parcel], cut: usize, after: &[Parcel], rest: &[P
 /// + F log k)` for the plot's `k` parcels.
 pub fn plot_cut_stands(before: &[Parcel], plot: &[u32], after: &[Parcel], rest: &[Point]) -> bool {
     plot_kept_outside(before, plot, after).is_some_and(|area| rest_in_parcels(rest, area))
+}
+
+/// [`plot_cut_stands`] for a lot of a strips' group whose rest goes to the free parcel at the
+/// place `beside` of `before` ([`group_lot`]): that parcel may change too, and the new free
+/// parcels hold its land and the rest's together. The bound of [`plot_cut_stands`].
+pub fn beside_cut_stands(
+    before: &[Parcel],
+    (plot, beside): (&[u32], u32),
+    after: &[Parcel],
+    rest: &[Point],
+) -> bool {
+    let Some(next) = before.get(beside as usize) else {
+        return false;
+    };
+    let mut moved = plot.to_vec();
+    moved.push(beside);
+    moved.sort_unstable();
+    plot_kept_outside(before, &moved, after)
+        .is_some_and(|area| rings_in_parcels(&[rest, &next.polygon], area))
 }
 
 /// The first half of [`plot_cut_stands`]: when every free parcel of `before` outside the plot

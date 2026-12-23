@@ -64,6 +64,8 @@ mod lot_tests;
 #[cfg(test)]
 mod lot_open_tests;
 #[cfg(test)]
+mod group_lot_tests;
+#[cfg(test)]
 mod joined_lot_tests;
 #[cfg(test)]
 mod least_land_tests;

@@ -214,47 +214,44 @@ pub fn place_site(
 /// `side`. For a valid group these are its edges on its side and leg: by condition 3 every
 /// parcel's edges on that side lie on one leg. `flags` is cleared and refilled.
 ///
-/// `O(m s)` for `m` polygon edges and `s` street edges; a street edge whose box is more than
-/// 2 mm from the polygon's box is passed over after `O(1)`.
+/// `O(m s)` for `m` polygon edges and `s` street edges (`street_side`).
 pub fn side_frontage(block: &Block, polygon: &[Point], side: u32, flags: &mut Vec<bool>) {
     let m = polygon.len();
     flags.clear();
-    flags.resize(m, false);
-    let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
-    for q in polygon {
-        for c in 0..2 {
-            lo[c] = lo[c].min(q[c]);
-            hi[c] = hi[c].max(q[c]);
-        }
-    }
+    flags.extend((0..m).map(|i| street_side(block, polygon[i], polygon[(i + 1) % m]) == Some(side)));
+}
+
+/// The side of the first street edge of `block` in outline order that the edge from `a` to `b`
+/// passes the frontage test of section 6 against, or `None`. `O(s)` for `s` street edges, one
+/// whose box is more than 2 mm from the edge's passed over after `O(1)`.
+pub(super) fn street_side(block: &Block, a: Point, b: Point) -> Option<u32> {
+    let lo = [a[0].min(b[0]), a[1].min(b[1])];
+    let hi = [a[0].max(b[0]), a[1].max(b[1])];
     let outline = block.outline();
     let n = outline.len();
-    for (i, flag) in flags.iter_mut().enumerate() {
-        let (a, b) = (polygon[i], polygon[(i + 1) % m]);
-        let first = (0..n).find(|&e| {
-            let (u, w) = (outline[e], outline[(e + 1) % n]);
-            if block.edge_kinds()[e] != EdgeKind::Street
-                || block.edge_sides()[e] == NO_SIDE
-                || u[0].min(w[0]) > hi[0] + 2
-                || u[0].max(w[0]) < lo[0] - 2
-                || u[1].min(w[1]) > hi[1] + 2
-                || u[1].max(w[1]) < lo[1] - 2
-            {
-                return false;
-            }
-            // both ends within the street edge's extent, on its line or left of it by at most
-            // the lattice rounding, and running the same way
-            let d = sub(w, u);
-            let l2 = len2(d);
-            let on = |p: Point| {
-                let c = cross(d, sub(p, u));
-                let t = dot(sub(p, u), d);
-                c >= 0 && c * c <= 2 * l2 && t >= 0 && t <= l2
-            };
-            dot(sub(b, a), d) > 0 && on(a) && on(b)
-        });
-        *flag = first.is_some_and(|e| block.edge_sides()[e] == side);
-    }
+    let first = (0..n).find(|&e| {
+        let (u, w) = (outline[e], outline[(e + 1) % n]);
+        if block.edge_kinds()[e] != EdgeKind::Street
+            || block.edge_sides()[e] == NO_SIDE
+            || u[0].min(w[0]) > hi[0] + 2
+            || u[0].max(w[0]) < lo[0] - 2
+            || u[1].min(w[1]) > hi[1] + 2
+            || u[1].max(w[1]) < lo[1] - 2
+        {
+            return false;
+        }
+        // both ends within the street edge's extent, on its line or left of it by at most
+        // the lattice rounding, and running the same way
+        let d = sub(w, u);
+        let l2 = len2(d);
+        let on = |p: Point| {
+            let c = cross(d, sub(p, u));
+            let t = dot(sub(p, u), d);
+            c >= 0 && c * c <= 2 * l2 && t >= 0 && t <= l2
+        };
+        dot(sub(b, a), d) > 0 && on(a) && on(b)
+    })?;
+    Some(block.edge_sides()[first])
 }
 
 // The size in frame units of a side of `mm` millimetres in a frame of `|dir|^2 = l2`: the least

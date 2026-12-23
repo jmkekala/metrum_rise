@@ -335,6 +335,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
 100–130 power plant, 90–110 water). The two water plants' workers are their full crews; they open

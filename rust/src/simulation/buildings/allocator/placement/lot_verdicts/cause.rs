@@ -305,7 +305,7 @@ pub(crate) struct JoinVerdict {
     /// which the query does not read.
     pub(crate) offered: bool,
     /// The land a landing on it takes, twice its area in square millimetres (as the scan's walk
-    /// compares it, exactly): the lot the lot function cuts of a joined plot of the box split
+    /// compares it, exactly): the lot the lot function cuts of a joined plot that gives lots
     /// where the asset's pose stands on the lot (`PARCEL-77`; the land the kept land may add at
     /// the landing not counted), else the plot's.
     pub(crate) land_twice_mm2: i128,
@@ -391,7 +391,7 @@ impl BuildingAllocator {
                         } else if !piece.sound {
                             (Some("unsound".to_owned()), "unsound")
                         } else {
-                            // the plot as a landing reads it: a joined plot of the box split on
+                            // the plot as a landing reads it: a joined plot that gives lots on
                             // its lot where the pose stands on one
                             if parcel_slot::lot_on_node(&plot) {
                                 let (lot, rect) = (&mut lot, &mut scratch);

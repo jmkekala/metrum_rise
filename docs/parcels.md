@@ -4522,7 +4522,8 @@ plot becomes one built parcel like any other. A building that lands by growth on
 the box split takes a lot of it, as a landing on one free parcel does ([section
 20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28), rules 2 to 8, on the node's polygon as
 it stands); the rest is free land again. A strips' group ([10.2](#102-strips)) is taken whole as
-before (`PARCEL-77`).
+before (`PARCEL-77`), except on residential high (`PARCEL-86`): there it gives a lot too, and a
+rest too narrow for a parcel goes to the free parcel beside ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
 
 ### 10.1 Box split
 
@@ -14753,7 +14754,8 @@ fit finds, all lengths compared as exact integers.
    a landing by growth of every class on one free parcel (houses, row houses and authored
    sites too); joined plots and a building the player places still take their land as before.
    **Widened by `PARCEL-77` (2026-12-17):** and a landing by growth on a joined plot of the box
-   split ([section 10](#10-joined-plots)); a strips' group is taken whole.
+   split ([section 10](#10-joined-plots)); a strips' group is taken whole, except on residential
+   high since `PARCEL-86` ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
    A corner parcel's lot stands at the corner end first.
 2. **The lot.** The cut rectangle is `C = max(W_R, W_p) x max(D_R, D_p)`: the building's
    rectangle or the profile's, the larger on each side. It is found on the whole parcel by the
@@ -19852,29 +19854,59 @@ costs `O(F x N + J)` placements, `J <= 5 F` a need (a parcel lies in two pairs a
 `O(J x A)` key comparisons and one cached site solve a win; tested: at most `6 F N` placements. The other land uses walk
 as before (byte-equal below).
 
-**A joined group is taken whole.** Two parcels are 60 to 80 m for a need of 50 m. That the rest goes
-to a free neighbour is the next round's.
+**The rest of a group** (round HDP-B2, 2026-12-23; the same land use only, by the same
+`takes_turns`). Two parcels are 60 to 80 m for a need of 50 m. The building takes a lot of its need's
+width by 20.28's rules 2 to 5 (`lot::group_lot`), its street flags the group's side only:
+
+1. A rest that is a parcel (30 m or more of street, the rectangle fits) is free land again.
+2. A rest with less than 30 m of street goes to the free parcel beside it. The lot stands at the end
+   (corner end first, else the low end) whose rest has such a neighbour: a free parcel of the land
+   use whose street edge on the same side starts or ends at the group's own end point and runs on
+   within 10 degrees, so never one round a street corner (`FreeBlock::group_ends`). 9.1, step 3
+   already gives that parcel up beside the lot, and step 5 lays rest and parcel again: one parcel
+   of 40 to 59 m, or two. No kernel rule changed.
+3. With no free parcel beside the rest the group is taken whole: under 30 m of side yard on a
+   straight street.
+
+The kernel's trial (20.28, rule 6) decides as before, with one change: the parcel beside may change
+too, and the new free parcels must hold its land and the rest's together (`lot::beside_cut_stands`).
+When another free parcel would move (the parcel beside is one of several of a region) the
+group is taken whole. The free cut is a function of the block and its built parcels (9.1), so any
+order of landings and releases gives it back. Nothing new is saved. The widened parcel is a
+region's: it joins nothing (10.2).
+
+*Bound:* a group posed costs one pass over the block's free parcels for the two beside
+(`O(F n)` point comparisons), one lot function and at most two poses. The scan reads the lot in the
+worker's buffers and copies nothing for it, so the growth slot allocates nothing new; the
+box split's joined plots no longer copy theirs there either. At the landing: one union to
+check the group and the one block cut a landing costs, two when the trial refuses.
 
 **Measured** on six blocks (100 x 80 to 300 x 200 m, all sides residential high) with the
 twelve first apartment houses (four families, three levels), grown full by the game's own
 scan (`grow_scan`, [agent tools](agent_tools.md)):
 
-| | Box split (before) | Rows, turns |
-| --- | --- | --- |
-| Free parcels; widest by its own street; over 45 m | 70; slabs and rests of any width | 73; 59.4 m; 5 (7 %) |
-| Buildings; free parcels left | 47; 25 | 49; 0 |
-| The 30, 50 and 70 m families | 81, 17, 2 % | 49, 33, 18 % |
-| Land over need; frontage no building needs | 2.33; 28 % | 1.70; 22 % |
-| 300 x 90 m block: buildings; left | 7; 6 | 10; 0 |
+| | Box split (before) | Rows, turns, groups whole | Rows, turns, lots of groups |
+| --- | --- | --- | --- |
+| Free parcels; widest by its own street; over 45 m | 70; slabs and rests of any width | 73; 59.4 m; 5 (7 %) | the same |
+| Buildings; free parcels left | 47; 25 | 49; 0 | 60; 0 |
+| The 30, 50 and 70 m families | 81, 17, 2 % | 49, 33, 18 % | 63, 20, 17 % |
+| Land over need; frontage no building needs | 2.33; 28 % | 1.70; 22 % | 1.50; 12 % |
+| 300 x 90 m block: buildings; left | 7; 6 | 10; 0 | 12; 0 |
 
 100 m of one side: 3 free parcels (30.5, 30.5, 39 m), 2 buildings. Land 30, 31 and 32 m deep: 6 free
-parcels, 3 buildings, one of each family (before 3 to 4). A street of 100 m radius: 7 parcels
-outside; inside 3, of 53, 68 and 74 m of curb (rear 35 to 42 m), 2 buildings. All twelve houses
+parcels; 4, 4 and 3 buildings (groups whole: 3). A street of 100 m radius: 7 parcels
+outside; inside 3, of 53, 68 and 74 m of curb (rear 35 to 42 m), 2 buildings; there a lot's line often
+meets the street more than 10 degrees off square, so groups are taken whole with up to 48 m of
+curb beyond the need. All twelve houses
 pass their pose on every plot they are offered.
 
 **Tests.** `turn_tests.rs`: each land offers the least key of all assets that stand at it, against a
 walk of its own (which proves scan and spawn read one plot), the same on one worker and eight; the
-hours place every family, and releases give the free cut back. `sweeps.rs`
+hours place every family, and releases give the free cut back. `group_lot_tests.rs`: slabs of 30, 50
+and 80 m (a pair, a three) round five places in every order of landing and of release, with a free
+parcel beside and with none, give the free cut back with no land lost at any step; on the open street and on
+blocks of 200 x 150 and 300 x 90 m grown full, no single release leaves land in no parcel; the book equals
+the book from nothing after every step. `sweeps.rs`
 `houses_and_apartments_share_a_block`: 299 test blocks, four patterns, bare and a third built, both
 checkers clean; by hand (`houses_and_apartments_share_the_games_blocks`) also the block maker's
 layouts and the benchmark city's 630 blocks. `open_tests.rs`: the seeded sequence with houses and apartments (seed 11), and every
