@@ -281,3 +281,220 @@ fn version_3_carries_doors_into_the_asset_and_version_2_still_reads() {
         assert!(derive(&inputs, &fixture.mods(), &fixture.root.join("work")).is_err(), "{what} accepted");
     }
 }
+
+// The three timber units' sidecars as models commit 4d17862 has them, their role files, and the
+// unit's place in the train. Their listed files are not in the fixture, so no hash is checked.
+const TIMBER_UNITS: [(&str, &str); 3] = [
+    (
+        include_str!("fixtures/puutavara_auto.model.json"),
+        include_str!("../../../../../../tools/vehicle_roles/puutavara_auto.json"),
+    ),
+    (
+        include_str!("fixtures/puutavara_etuteli.model.json"),
+        include_str!("../../../../../../tools/vehicle_roles/puutavara_etuteli.json"),
+    ),
+    (
+        include_str!("fixtures/puutavara_peravaunu.model.json"),
+        include_str!("../../../../../../tools/vehicle_roles/puutavara_peravaunu.json"),
+    ),
+];
+const TRUCK: usize = 0;
+const DOLLY: usize = 1;
+const TRAILER: usize = 2;
+
+/// The drafted `asset.toml` of a timber unit after `edit` of its sidecar and role, read back
+/// through the pack-load checks.
+fn timber_toml(unit: usize, edit: impl FnOnce(&mut Value, &mut Value)) -> Result<String, String> {
+    let (sidecar, role) = TIMBER_UNITS[unit];
+    let mut sidecar: Value = serde_json::from_str(sidecar).unwrap();
+    let mut role: Value = serde_json::from_str(role).unwrap();
+    edit(&mut sidecar, &mut role);
+    drafted(sidecar, role)
+}
+
+fn drafted(sidecar: Value, role: Value) -> Result<String, String> {
+    let toml = asset_toml(&VehicleFacts::from_value(sidecar)?, &VehicleRole::parse(role)?);
+    AssetManifest::from_str(&toml).map_err(|e| e.to_string())?;
+    Ok(toml)
+}
+
+/// The timber train's three drafted assets: truck, dolly, trailer.
+pub(crate) fn timber_assets() -> [AssetManifest; 3] {
+    [TRUCK, DOLLY, TRAILER].map(|unit| AssetManifest::from_str(&timber_toml(unit, |_, _| {}).unwrap()).unwrap())
+}
+
+#[test]
+fn the_three_timber_units_read_and_draft() {
+    let [truck, dolly, trailer] = timber_assets().map(|asset| (asset.asset_id.clone(), asset.vehicle.unwrap()));
+    assert_eq!(
+        [&truck.0, &dolly.0, &trailer.0],
+        ["vehicle.utility.timber_truck", "vehicle.utility.timber_dolly", "vehicle.utility.timber_trailer"]
+    );
+    let (truck, dolly, trailer) = (truck.1, dolly.1, trailer.1);
+    assert_eq!(
+        [truck.body_class, dolly.body_class, trailer.body_class],
+        [BodyClass::TimberTruck, BodyClass::TimberDolly, BodyClass::TimberTrailer]
+    );
+    assert_eq!([truck.seats, dolly.seats, trailer.seats], [2, 0, 0]);
+    assert_eq!((truck.eye, truck.tow), (None, Some([0.0, 0.9, -4.6])));
+    assert_eq!((dolly.eye, dolly.tow), (Some([0.0, 0.9, 3.6]), Some([0.0, 1.25, 0.0])));
+    assert_eq!((trailer.eye, trailer.tow), (Some([0.0, 1.25, 8.7]), None));
+    assert_eq!(truck.towed, ["vehicle.utility.timber_dolly", "vehicle.utility.timber_trailer"]);
+    assert_eq!([truck.doors.len(), dolly.doors.len(), trailer.doors.len()], [2, 0, 0]);
+    // A vehicle that tows nothing says nothing of it, in its asset or its ledger's role.
+    let fixture = VehicleFixture::new();
+    let inputs = fixture.inputs();
+    let toml = asset_toml(&inputs.facts, &inputs.role);
+    assert!(["tow", "eye", "towed"].iter().all(|key| !toml.contains(&format!("\n{key} = "))));
+    assert!(ledger_role(&inputs.role).get("towed").is_none());
+}
+
+#[test]
+fn the_timber_classes_refuse_what_their_rules_do() {
+    type Edit = fn(&mut Value, &mut Value);
+    let front_door = || json!([{"side": "left", "row": "front", "centre": [1.2, 0.0, 4.0], "width_m": 0.9}]);
+    assert!(timber_toml(TRAILER, |s, _| s["doors"] = front_door()).unwrap_err().contains("doors of a TimberTrailer"));
+    let refusals: [(&str, usize, Edit, &str); 14] = [
+        ("a dolly with cargo", DOLLY, |s, _| {
+            s["cargo"] = json!({"min": [-1, 1, -1], "max": [1, 2, 1], "door": null});
+        }, "cargo must be null"),
+        ("a trailer without cargo", TRAILER, |s, _| s["cargo"] = Value::Null, "cargo must be stated"),
+        ("a timber load with a door", TRUCK, |s, _| s["cargo"]["door"] = json!("rear"), "cargo.door"),
+        ("a truck without a door key", TRUCK, |s, _| {
+            s["cargo"].as_object_mut().unwrap().remove("door");
+        }, "door"),
+        ("a peat trailer without its door", TRAILER, |s, _| s["body"]["class"] = json!("peat_trailer"), "cargo.door"),
+        ("a truck without doors", TRUCK, |s, _| s["doors"] = json!([]), "doors of a TimberTruck"),
+        ("a truck without coupling", TRUCK, |s, _| s["coupling"] = Value::Null, "coupling must be stated"),
+        ("a dolly without its tow", DOLLY, |s, _| {
+            s["coupling"].as_object_mut().unwrap().remove("tow");
+        }, "tow is required"),
+        ("a trailer with a tow", TRAILER, |s, _| s["coupling"]["tow"] = json!([0, 1, -2]), "tow is not allowed"),
+        ("another coupling key", TRUCK, |s, _| s["coupling"]["kind"] = json!("hitch"), "unknown field"),
+        ("a tow off the centre line", TRUCK, |s, _| s["coupling"]["tow"][0] = json!(0.1), "x 0"),
+        ("a dolly without markers", DOLLY, |s, _| {
+            for lamp in s["lamps"].as_array_mut().unwrap() {
+                (lamp["group"], lamp["lamp"]) = (json!("plate"), json!(12));
+            }
+        }, "Marker"),
+        ("a seat on a trailer", TRAILER, |_, r| r["seats"] = json!(1), "seats must be 0"),
+        ("a towed list on a trailer", TRAILER, |_, r| {
+            r["towed"] = json!(["vehicle.utility.timber_dolly"]);
+        }, "only with a tow point"),
+    ];
+    for (what, unit, edit, words) in refusals {
+        let error = timber_toml(unit, edit).expect_err(what);
+        assert!(error.contains(words), "{what}: {error}");
+    }
+    // The old classes keep their refusal of a coupling.
+    let error = facts_with(|s| s["coupling"] = json!({"tow": [0, 0.5, -2]})).unwrap_err();
+    assert_eq!(error, "sidecar coupling is reserved for trailers and must be null");
+}
+
+// The pilot's sidecar as a wheel loader's: version 5, the left door alone, three joints.
+fn loader(edit: impl FnOnce(&mut Value)) -> Result<String, String> {
+    let fixture = VehicleFixture::new();
+    let mut sidecar = fixture.sidecar.clone();
+    let joint = |part: u8, parent: u8, carries: Value| {
+        json!({"part": part, "parent": parent, "point": [0, 0.9, 0], "axis": [0, 1, 0],
+               "min_deg": -40, "max_deg": 40, "carries": carries})
+    };
+    sidecar["version"] = json!(5);
+    sidecar["body"]["class"] = json!("wheel_loader");
+    sidecar["doors"] = json!([estate_doors()[0]]);
+    sidecar["joints"] = json!([joint(10, 0, json!([1, 2])), joint(11, 10, json!([])), joint(12, 11, json!([]))]);
+    let mut lamps = sidecar["lamps"].as_array().unwrap().clone();
+    lamps.push(lens("work", 16, "left", 0.4, 0.5, 1.0));
+    sidecar["lamps"] = json!(lamps);
+    edit(&mut sidecar);
+    drafted(sidecar, fixture.role())
+}
+
+#[test]
+fn a_wheel_loader_reads_at_version_5_with_its_joints() {
+    let toml = loader(|_| {}).unwrap();
+    assert!(!toml.contains("joint") && toml.contains("body_class = \"wheel_loader\""));
+    type Edit = fn(&mut Value);
+    let refusals: [(&str, Edit, &str); 12] = [
+        ("version 3 with joints", |s| s["version"] = json!(3), "joints are required in version 5"),
+        ("version 5 without joints", |s| {
+            s.as_object_mut().unwrap().remove("joints");
+        }, "joints are required in version 5"),
+        ("a car at version 5", |s| s["body"]["class"] = json!("car"), "wheel loader's"),
+        ("a loader at version 3", |s| {
+            s["version"] = json!(3);
+            s.as_object_mut().unwrap().remove("joints");
+        }, "wheel loader's"),
+        ("a joint out of part order", |s| s["joints"].as_array_mut().unwrap().swap(1, 2), "in that order"),
+        ("a later parent", |s| s["joints"][1]["parent"] = json!(12), "earlier part"),
+        ("a long axis", |s| s["joints"][0]["axis"] = json!([0, 1.1, 0]), "unit axis"),
+        ("limits past the pose", |s| s["joints"][0]["min_deg"] = json!(5), "min_deg"),
+        ("a wheel carried twice", |s| s["joints"][1]["carries"] = json!([2]), "carried twice"),
+        ("a wheel that is not there", |s| s["joints"][1]["carries"] = json!([5]), "not a wheel part"),
+        ("two doors", |s| s["doors"] = json!([estate_doors()[0], estate_doors()[1]]), "doors of a WheelLoader"),
+        ("cargo", |s| s["cargo"] = json!({"min": [0, 0, 0], "max": [1, 1, 1], "door": "rear"}), "cargo must be null"),
+    ];
+    for (what, edit, words) in refusals {
+        let error = loader(edit).expect_err(what);
+        assert!(error.contains(words), "{what}: {error}");
+    }
+    // Work lamps are the off-road machines' alone.
+    let error = timber_toml(TRUCK, |s, _| {
+        let work = lens("work", 16, "left", 0.4, 0.5, 1.0);
+        s["lamps"].as_array_mut().unwrap().push(work);
+    });
+    assert!(error.unwrap_err().contains("work lamps"));
+}
+
+#[test]
+fn a_pack_load_checks_a_train_across_its_assets() {
+    let fixture = VehicleFixture::new();
+    // The pack's vehicles and warnings with `tomls` as its assets.
+    let load = |tomls: &[String]| {
+        let assets = fixture.mods().join(PACK).join("assets");
+        let _ = fs::remove_dir_all(&assets);
+        for (index, toml) in tomls.iter().enumerate() {
+            let folder = assets.join(index.to_string());
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("asset.toml"), toml).unwrap();
+        }
+        let scan = crate::assets::scan_pack_dir(&fixture.mods());
+        let ids: Vec<_> = scan.packs[0].assets.iter().map(|(asset, _)| asset.asset_id.clone()).collect();
+        (ids, scan.warnings)
+    };
+    let unit = |unit: usize| timber_toml(unit, |_, _| {}).unwrap();
+    let (ids, warnings) = load(&[unit(TRUCK), unit(DOLLY), unit(TRAILER)]);
+    assert_eq!((ids.len(), warnings), (3, vec![]));
+    // Eyes 0.05 m off the tow point ahead; 0.015 m passes.
+    let raised = |unit: usize, y: f32| timber_toml(unit, |s, _| s["coupling"]["eye"][1] = json!(y)).unwrap();
+    assert_eq!(load(&[unit(TRUCK), raised(DOLLY, 0.915), unit(TRAILER)]).1.len(), 0);
+    let towing = |ids: Value| timber_toml(TRUCK, |_, r| r["towed"] = ids).unwrap();
+    let (dolly, trailer) = ("vehicle.utility.timber_dolly", "vehicle.utility.timber_trailer");
+    let refusals = [
+        ("a missing follower", vec![unit(TRUCK), unit(DOLLY)], "is not a vehicle of this pack"),
+        ("a dolly's eye off", vec![unit(TRUCK), raised(DOLLY, 0.95), unit(TRAILER)], "has its eye at"),
+        ("a trailer's eye off", vec![unit(TRUCK), unit(DOLLY), raised(TRAILER, 1.30)], "has its eye at"),
+        ("a follower without an eye", vec![towing(json!(["vehicle.utility.timber_truck"]))], "has no eye point"),
+        (
+            "a follower behind one without a tow",
+            vec![
+                timber_toml(TRUCK, |s, r| {
+                    s["coupling"]["tow"][1] = json!(1.25);
+                    r["towed"] = json!([trailer, dolly]);
+                })
+                .unwrap(),
+                unit(DOLLY),
+                unit(TRAILER),
+            ],
+            "without a tow point",
+        ),
+    ];
+    for (what, tomls, words) in refusals {
+        // Only the leader is left out; its followers still load.
+        let (ids, warnings) = load(&tomls);
+        assert_eq!((ids.len(), warnings.len()), (tomls.len() - 1, 1), "{what}: {warnings:?}");
+        assert!(!ids.contains(&"vehicle.utility.timber_truck".to_owned()), "{what}");
+        assert!(warnings[0].contains(words), "{what}: {}", warnings[0]);
+    }
+    assert!(timber_toml(TRUCK, |_, r| r["towed"] = json!([dolly, trailer, trailer])).is_err());
+}

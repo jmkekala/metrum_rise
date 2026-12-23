@@ -57,6 +57,16 @@ pub(crate) struct CatalogueModel {
     /// The radius the wheels roll with, metres: the first wheel's (the pilot pair's wheels are
     /// all one size); 0 without wheels.
     pub(crate) wheel_radius_m: f32,
+    /// Where a follower's `eye` is pinned, in the turned frame. Like `eye` and `towed`, nothing
+    /// draws a train yet (`TOOLS-72`).
+    #[allow(dead_code)]
+    pub(crate) tow: Option<[f32; 3]>,
+    /// Where it is pinned to its leader's `tow`, in the turned frame.
+    #[allow(dead_code)]
+    pub(crate) eye: Option<[f32; 3]>,
+    /// The models it tows, nearest first; empty when one of them has no model here.
+    #[allow(dead_code)]
+    pub(crate) towed: Vec<u8>,
     // Palette weights.
     paint: Weights,
     // The number of albedo variants.
@@ -135,7 +145,7 @@ pub(crate) struct VehicleCatalogue {
     pub(crate) models: Vec<CatalogueModel>,
     pub(crate) looks: Vec<Look>,
     // Per body class (index `BodyClass as usize`): spawn weights and model indices.
-    classes: [ClassModels; 4],
+    classes: [ClassModels; BodyClass::COUNT],
 }
 
 // A body class's models and their spawn weights.
@@ -253,17 +263,38 @@ impl VehicleCatalogue {
                 palette: palette.iter().map(|&(c, _)| c.map(srgb_to_linear)).collect(),
                 axles: Axles::of(&data.wheels),
                 wheel_radius_m: data.wheels.first().map_or(0.0, |wheel| wheel.radius_m),
+                tow: data.tow.map(turned),
+                eye: data.eye.map(turned),
+                towed: Vec::new(),
                 data,
                 first_look,
             });
         }
+        catalogue.resolve_towed();
         catalogue
+    }
+
+    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models + towed log models).
+    fn resolve_towed(&mut self) {
+        for index in 0..self.models.len() {
+            let model = &self.models[index];
+            let Some((pack, _)) = model.id.split_once(':') else {
+                continue;
+            };
+            let find = |asset: &String| {
+                let id = format!("{pack}:{asset}");
+                self.models.binary_search_by(|m| m.id.cmp(&id)).ok().map(|found| found as u8)
+            };
+            let towed: Option<Vec<u8>> = model.data.towed.iter().map(find).collect();
+            self.models[index].towed = towed.unwrap_or_default();
+        }
     }
 
     /// The look and paint of a vehicle drawn as `class`: a truck draws from the truck class (then
     /// van, then car, whichever has models), a van from van (then car, then truck, whose body would
-    /// reach into its neighbours in a van's place), a car from car, then van, then truck. `None`
-    /// with no model at all.
+    /// reach into its neighbours in a van's place), a car from car, then van, then truck. A timber
+    /// truck falls back to a truck's order and a peat truck to a timber truck's; the towed and the
+    /// off-road classes are never drawn by a pick. `None` with no model at all.
     pub(crate) fn pick(&self, class: BodyClass, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
         let model = self.pick_model(class, hash)?;
@@ -287,11 +318,15 @@ impl VehicleCatalogue {
 
     // The model of the first class `class` draws from that has one, by the identity's first mix.
     fn pick_model(&self, class: BodyClass, hash: u64) -> Option<u8> {
-        let order = match class {
-            BodyClass::Car => [BodyClass::Car, BodyClass::Van, BodyClass::Truck],
-            BodyClass::Van => [BodyClass::Van, BodyClass::Car, BodyClass::Truck],
+        use BodyClass::*;
+        let order: &[BodyClass] = match class {
+            Car => &[Car, Van, Truck],
+            Van => &[Van, Car, Truck],
             // Nothing simulated is drawn as a bus.
-            BodyClass::Truck | BodyClass::Bus => [BodyClass::Truck, BodyClass::Van, BodyClass::Car],
+            Truck | Bus => &[Truck, Van, Car],
+            TimberTruck => &[TimberTruck, Truck, Van, Car],
+            PeatTruck => &[PeatTruck, TimberTruck, Truck, Van, Car],
+            TimberDolly | TimberTrailer | PeatTrailer | Tractor | HarvesterWagon | WheelLoader => &[],
         };
         let class = order
             .iter()
@@ -431,7 +466,7 @@ fn default_palette(class: BodyClass) -> Vec<([f32; 3], f32)> {
             ([0.31, 0.21, 0.14], 2.0),
             ([0.85, 0.55, 0.10], 1.0),
         ],
-        BodyClass::Truck | BodyClass::Bus => vec![
+        _ => vec![
             ([0.92, 0.92, 0.91], 50.0),
             ([0.62, 0.08, 0.07], 12.0),
             ([0.10, 0.22, 0.48], 12.0),

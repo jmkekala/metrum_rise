@@ -1,27 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Vehicle drafts (`TOOLS-41`, docs/vehicles.md "Facts sidecar" and docs/asset_editor.md "Draft
-//! command"): the version 2 or 3 `kind: "vehicle"` facts sidecar (3 adds `doors`, `TOOLS-43`),
-//! read as strictly as version 1, the vehicle role, and the `[vehicle]` asset a draft publishes. No lot, door or parking rule
-//! applies. Runs once per draft command: O(file size) to read, O(listed file bytes) to hash.
+//! command"): the version 2, 3 or 5 `kind: "vehicle"` facts sidecar (3 adds `doors`, `TOOLS-43`; 5
+//! a wheel loader's `joints`, `TOOLS-72`), read as strictly as version 1, the vehicle role, and
+//! the `[vehicle]` asset a draft publishes. No lot, door or parking rule applies. Runs once per
+//! draft command: O(file size) to read, O(listed file bytes) to hash.
 
 use super::report::{self, Line};
 use super::sidecar::{Bounds, FileRef, SCHEMA, Source};
 use crate::assets::authoring::files::safe_relative;
+use crate::assets::asset::{CargoRule, check_coupling_point};
 use crate::assets::{AssetManifest, BodyClass, VehicleLamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The sidecar versions a vehicle export may carry: 2, and 3 with its `doors` (`TOOLS-43`).
-pub(crate) const VERSIONS: [u64; 2] = [2, 3];
+/// The sidecar versions a vehicle export may carry: 2, 3 with its `doors` (`TOOLS-43`), and 5, a
+/// wheel loader's, with its `joints` too (`TOOLS-72`).
+pub(crate) const VERSIONS: [u64; 3] = [2, 3, 5];
+/// The parts of a version 5 sidecar's `joints`, in list order: front frame, arms, bucket.
+const JOINT_PARTS: [u8; 3] = [10, 11, 12];
 /// The tier bands of a 4.5 m car (docs/vehicles.md "Tiers"); a model's are these scaled by its
 /// length over [`REFERENCE_LENGTH_M`], so a tier switches at the same size on screen.
 const TIER_STARTS_M: [f32; 4] = [0.0, 30.0, 100.0, 400.0];
 const REFERENCE_LENGTH_M: f32 = 4.5;
 
-/// A version 2 or 3 vehicle sidecar. `lamps` and `doors` reuse the pack schema's lens and door
+/// A version 2, 3 or 5 vehicle sidecar. `lamps` and `doors` reuse the pack schema's lens and door
 /// tables, whose keys are the sidecar's. Every key is read so that the reader stays strict; the
 /// draft copies only some.
 #[allow(dead_code)]
@@ -43,11 +48,14 @@ pub(crate) struct VehicleFacts {
     pub(crate) lamps: Vec<VehicleLamp>,
     pub(crate) glass: Vec<Glass>,
     pub(crate) cargo: Option<Cargo>,
-    /// Version 3 only, and there required; version 2 has no such key.
+    /// Required from version 3 on; version 2 has no such key.
     #[serde(default)]
     pub(crate) doors: Option<Vec<crate::assets::VehicleDoor>>,
-    /// Reserved for trailers; must be `null`.
+    /// Read by [`VehicleFacts::coupling_points`]; `null` on a class that neither tows nor is towed.
     pub(crate) coupling: Option<Value>,
+    /// Version 5 only, and there required.
+    #[serde(default)]
+    pub(crate) joints: Option<Vec<Joint>>,
     pub(crate) interior: Option<Interior>,
     pub(crate) lods: Vec<Tier>,
     pub(crate) textures: Textures,
@@ -123,7 +131,32 @@ pub(crate) struct Glass {
 pub(crate) struct Cargo {
     pub(crate) min: [f32; 3],
     pub(crate) max: [f32; 3],
-    pub(crate) door: String,
+    /// The key is required; `null` only where the class's rule says so.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) door: Option<String>,
+}
+
+/// The points a train is pinned by, model frame, metres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Coupling {
+    pub(crate) eye: Option<[f32; 3]>,
+    pub(crate) tow: Option<[f32; 3]>,
+}
+
+/// One bending joint of a wheel loader. Checked only: nothing bends it yet.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Joint {
+    pub(crate) part: u8,
+    /// 0 for the body, else an earlier joint's part.
+    pub(crate) parent: u8,
+    pub(crate) point: [f32; 3],
+    pub(crate) axis: [f32; 3],
+    pub(crate) min_deg: f32,
+    pub(crate) max_deg: f32,
+    /// Wheel parts that move with it.
+    pub(crate) carries: Vec<u8>,
 }
 
 // Every key is read so that the reader stays strict; the draft copies only some.
@@ -184,6 +217,9 @@ pub(crate) struct VehicleRole {
     /// sRGB colour and weight; absent takes the body class's default palette.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paints: Option<Vec<RolePaint>>,
+    /// The asset ids of what it tows, nearest first, in the same pack.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) towed: Vec<String>,
 }
 
 /// One palette entry of a role, as `[[vehicle.paints]]` takes it.
@@ -213,9 +249,13 @@ impl VehicleFacts {
                 value["version"], value["kind"]
             ));
         }
-        // Version 3 is version 2 plus `doors`, so the key decides between them.
-        if (version == Some(3)) != value.get("doors").is_some() {
+        // Version 3 is version 2 plus `doors`, and version 5 is version 3 plus `joints`, so the
+        // keys decide between them.
+        if (version != Some(2)) != value.get("doors").is_some() {
             return Err("sidecar doors are required in version 3 and not allowed in version 2".into());
+        }
+        if (version == Some(5)) != value.get("joints").is_some() {
+            return Err("sidecar joints are required in version 5 and not allowed in another".into());
         }
         let facts: Self = serde_json::from_value(value).map_err(|e| format!("sidecar: {e}"))?;
         facts.check()?;
@@ -286,9 +326,7 @@ impl VehicleFacts {
         {
             return Err("sidecar attributes must be COLOR_0 with r part, g surface, b paint, version 1".into());
         }
-        if self.coupling.is_some() {
-            return Err("sidecar coupling is reserved for trailers and must be null".into());
-        }
+        self.coupling_points()?;
         if self.lods.len() != crate::assets::VEHICLE_TIERS
             || self.lods.iter().any(|lod| !lod.file.to_ascii_lowercase().ends_with(".glb"))
         {
@@ -319,11 +357,84 @@ impl VehicleFacts {
                 ));
             }
         }
-        if self.cargo.is_none() && self.body.class != BodyClass::Car {
-            return Err("sidecar cargo must be stated for a van, truck or bus".into());
-        }
+        self.check_cargo()?;
+        self.check_joints()?;
         if !self.variants.iter().any(|v| v.name == self.default_variant) {
             return Err("sidecar default_variant names no variant".into());
+        }
+        Ok(())
+    }
+
+    /// The sidecar's `coupling`, checked against the class's rule: the points it has, each on the
+    /// centre line, and no other.
+    pub(crate) fn coupling_points(&self) -> Result<Coupling, String> {
+        let rules = self.body.class.rules();
+        let Some(value) = &self.coupling else {
+            return if rules.eye || rules.tow {
+                Err(format!("sidecar coupling must be stated for a {:?}", self.body.class))
+            } else {
+                Ok(Coupling::default())
+            };
+        };
+        if !rules.eye && !rules.tow {
+            return Err("sidecar coupling is reserved for trailers and must be null".into());
+        }
+        let coupling = Coupling::deserialize(value).map_err(|e| format!("sidecar coupling: {e}"))?;
+        check_coupling_point("eye", coupling.eye, rules.eye)
+            .and_then(|()| check_coupling_point("tow", coupling.tow, rules.tow))
+            .map_err(|e| format!("sidecar {e} for a {:?}", self.body.class))?;
+        Ok(coupling)
+    }
+
+    fn check_cargo(&self) -> Result<(), String> {
+        let door = self.cargo.as_ref().map(|cargo| cargo.door.as_deref());
+        match (self.body.class.rules().cargo, door) {
+            (CargoRule::Optional | CargoRule::Null, None) | (CargoRule::Optional | CargoRule::Stated, Some(Some(_))) => {
+                Ok(())
+            }
+            (CargoRule::Door(wanted), Some(door)) if door == wanted => Ok(()),
+            (CargoRule::Stated, None) => Err("sidecar cargo must be stated for a van, truck or bus".into()),
+            (CargoRule::Null, Some(_)) => Err(format!("sidecar cargo must be null for a {:?}", self.body.class)),
+            (CargoRule::Door(_), None) => Err(format!("sidecar cargo must be stated for a {:?}", self.body.class)),
+            (CargoRule::Door(wanted), Some(door)) => Err(format!(
+                "sidecar cargo.door of a {:?} must be {wanted:?}, not {door:?}",
+                self.body.class
+            )),
+            (CargoRule::Optional | CargoRule::Stated, Some(None)) => Err("sidecar cargo.door must not be null".into()),
+        }
+    }
+
+    // A wheel loader's joints, and no other class's: one a part in part order, each hung on the body
+    // or an earlier part, its exported pose within its limits, no wheel carried twice.
+    fn check_joints(&self) -> Result<(), String> {
+        if (self.body.class == BodyClass::WheelLoader) != self.joints.is_some() {
+            return Err("sidecar version 5 with joints is a wheel loader's, and only its".into());
+        }
+        let Some(joints) = &self.joints else {
+            return Ok(());
+        };
+        if !joints.iter().map(|joint| joint.part).eq(JOINT_PARTS) {
+            return Err(format!("sidecar joints must be parts {JOINT_PARTS:?} in that order"));
+        }
+        let mut carried = Vec::new();
+        for joint in joints {
+            let part = joint.part;
+            if joint.parent != 0 && !(JOINT_PARTS[0]..part).contains(&joint.parent) {
+                return Err(format!("sidecar joint {part} must have parent 0 or an earlier part"));
+            }
+            let length = joint.axis.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if joint.point.iter().any(|v| !v.is_finite()) || (length - 1.0).abs() > 0.01 {
+                return Err(format!("sidecar joint {part} needs a finite point and a unit axis"));
+            }
+            if !(joint.min_deg <= 0.0 && joint.max_deg >= 0.0) {
+                return Err(format!("sidecar joint {part} must have min_deg <= 0 <= max_deg"));
+            }
+            for &wheel in &joint.carries {
+                if carried.contains(&wheel) || !self.wheels.iter().any(|w| w.part == wheel) {
+                    return Err(format!("sidecar joint {part} carries {wheel}, not a wheel part or carried twice"));
+                }
+                carried.push(wheel);
+            }
         }
         Ok(())
     }
@@ -343,6 +454,9 @@ impl VehicleRole {
             .map_err(|_| format!("role vehicle_class '{}' is not a vehicle class", role.vehicle_class))?;
         serde_json::from_value::<crate::assets::VehicleFamily>(json!(role.vehicle_family))
             .map_err(|_| format!("role vehicle_family '{}' is not a vehicle family", role.vehicle_family))?;
+        if let Some(id) = role.towed.iter().find(|id| !crate::assets::is_valid_asset_id(id)) {
+            return Err(format!("role towed '{id}' is not an asset id"));
+        }
         if role.display_name.trim().is_empty() {
             role.display_name = super::sidecar::default_display_name(&role.asset_id);
         }
@@ -424,7 +538,7 @@ pub(crate) fn derive(inputs: &VehicleInputs, mods: &Path, work: &Path) -> Result
         .map(|v| super::tenth_mm(f64::from(v)));
     let summary = json!({
         "vehicle": {
-            "body_class": format!("{:?}", facts.body.class).to_lowercase(),
+            "body_class": snake(&facts.body.class),
             "size_m": size_m,
             "tiers": facts.lods.iter().map(|lod| lod.triangles).collect::<Vec<_>>(),
             "tier_starts_m": tier_starts(facts.body.length_m),
@@ -460,7 +574,7 @@ fn asset_toml(facts: &VehicleFacts, role: &VehicleRole) -> String {
         text(&role.asset_id),
         text(&role.display_name),
         text(super::rules::THUMBNAIL_FILE),
-        text(&format!("{:?}", facts.body.class).to_lowercase()),
+        text(&snake(&facts.body.class)),
     );
     let starts = tier_starts(facts.body.length_m);
     for (index, lod) in facts.lods.iter().enumerate() {
@@ -475,7 +589,7 @@ fn asset_toml(facts: &VehicleFacts, role: &VehicleRole) -> String {
          width_m = {}\nheight_m = {}\nseats = {}\norm = {}\nemission = {}\n",
         text(&role.vehicle_class),
         text(&role.vehicle_family),
-        text(&format!("{:?}", body.class).to_lowercase()),
+        text(&snake(&body.class)),
         body.length_m,
         body.width_m,
         body.height_m,
@@ -488,6 +602,16 @@ fn asset_toml(facts: &VehicleFacts, role: &VehicleRole) -> String {
     }
     if let Some(normal) = &facts.textures.normal {
         out += &format!("normal = {}\n", text(&normal.file));
+    }
+    let coupling = facts.coupling_points().expect("checked when the sidecar was read");
+    for (key, point) in [("tow", coupling.tow), ("eye", coupling.eye)] {
+        if let Some(point) = point {
+            out += &format!("{key} = {}\n", vec(point));
+        }
+    }
+    if !role.towed.is_empty() {
+        let ids: Vec<_> = role.towed.iter().map(|id| text(id)).collect();
+        out += &format!("towed = [{}]\n", ids.join(", "));
     }
     // The default variant first: it is the one a car without a variant pick shows.
     let mut variants: Vec<_> = facts.variants.iter().collect();
@@ -592,6 +716,14 @@ pub(crate) fn existing(pack: &Path, inputs: &VehicleInputs) -> Option<Vec<Line>>
                 "role",
                 "vehicle",
                 format!("the asset has {old_words}; the role and sidecar give {new_words}"),
+            ));
+        }
+        let train = |v: &crate::assets::VehicleData| format!("{:?}", (v.tow, v.eye, &v.towed));
+        if train(old) != train(new) {
+            lines.push(report::line(
+                "role",
+                "towed",
+                format!("the asset has tow, eye, towed {}; the role and sidecar give {}", train(old), train(new)),
             ));
         }
     }
