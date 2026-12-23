@@ -5215,7 +5215,8 @@ fn a_shipped_office_proposal_returns_the_live_books() {
     use crate::simulation::economy::hiring::JobFunding;
     use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
     use crate::simulation::network::TransitNetwork;
-    let catalog = load_runtime_economy_catalog().unwrap();
+    // The shipped catalog, not this module's fixture: the office is in the shipped one only.
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
     let mut graph = graph_with_connected_border();
