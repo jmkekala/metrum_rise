@@ -1758,7 +1758,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   existing village services, area-based producer costs and explicit resource units extend that foundation.
   Production/freight economics now replace fixed outside buying caps; validation is in progress. Next resolve varied-town affordability,
   define funded activities and simplify demand around unmet capacity.
-  - The private local-consumption comparison gives 144.50 jobs per 1,000 residents with 20 ha
+  - The private local-consumption comparison gives 139.83 jobs per 1,000 residents with 20 ha
     reference grain farms, mostly
     food retail/processing. Additional meshes do not create customers; new activities need
     affordable spending or explicit external/public funding.
@@ -2080,6 +2080,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- Factory crews that match the buildings `ECON-44` (built 2026-12-23, not landed; [catalog](economy.md#shipped-catalog), [order of jobs](economy.md#agents-supply-labor), [factory opening](demand.md#commercial-and-industrial)): a machinery factory employs 16 and a food factory 24, with goods in proportion. A job that serves households is taken before a factory's, a factory may open with one shift's crew, car places count one shift, and water and wastewater plants staff by the residents they serve. The starter town grows to 323 residents without a bankruptcy in two years. `SAVE_VERSION` 143, older saves refused.
 - An adult at work shops on the way home `ECON-38` (landed 2026-12-23; [shopping](economy.md#household-replenishment), [timing](economy.md#landing-of-int-6-econ-38-render-101-park-49-parcel-83-parcel-86)): a restock that would otherwise wait for someone to come home, or for the car, goes to a member whose shift ends within the hour, who leaves at the shift end and goes work, store, home. A member free at home still goes first. In the 10,000 and 30,000 cities 25 and 21 % of the shopping trips now start at work and household-days without stock fall from 404 to 50 and from 396 to 180 over nine days. No save step.
 - The drawn train `RENDER-101` (2026-12-23; [as built](vehicles.md#as-built-the-drawn-train-render-101)): the dolly and trailer follow the drawn truck, presentation only, and the logs are hidden on the way back. The bundled pack now has the three timber models.
 - A dock for a truck and trailer `PARK-49` (2026-12-23, [proof and rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a loading bay of class `combination` is proven for the 25 m train and used by it and by every truck; without one it stops at the kerb. No shipped asset has one. No save step.

@@ -24,8 +24,10 @@ mod producer_ledger;
 mod starter_ledger;
 
 /// Closed-chain jobs per 1,000 residents for the shipped profiles. Update it deliberately when
-/// a tuning change moves the figure; `ECON-14` is expected to.
-const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 144.65;
+/// a tuning change moves the figure; `ECON-14` is expected to. It was 144.65: `ECON-44`'s food
+/// factory makes 25 kg a worker instead of 20 (50 jobs become 40), and the offices that sell the
+/// chain's businesses their services (`ECON-41`) add 5.19.
+const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.83;
 
 /// Privately run profiles whose payroll must be covered by sales.
 fn is_business(kind: EconomyProfileRuntimeKind) -> bool {

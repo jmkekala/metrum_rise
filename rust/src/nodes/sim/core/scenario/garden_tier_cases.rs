@@ -46,8 +46,11 @@ const OLD_APPLE_PRESET: i64 = 27;
 // `0xb2a1583d4b58ff75`), and by round p12-F1 (`PARCEL-12`: the starter town on parcels has cross
 // streets of 400 m half length, so it grows otherwise; it was `0xd53c1605e840e1c0`), and by round
 // P76 (`PARCEL-76`: four factories' yards whose lines the land crosses deeper than their strip pave
-// the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x0eece4e301a8d329;
+// the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`), and
+// for `ECON-44` and `ECON-41` (the larger crews house more families, a workplace's car places count
+// one shift, and with business services to pay the first grocery is not there after the day; without
+// the three the old value returns; it was `0x0eece4e301a8d329`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x9370c6b4bc3e5742;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then
