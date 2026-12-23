@@ -68,7 +68,7 @@ impl ShipmentSystem {
             allow_emergency,
             shipment_batch_kg,
             resource_runtime_id,
-            input_purchase_budget(allocator, dest_idx),
+            input_purchase_budget(allocator, catalog, dest_idx),
             allocator,
             transit_network,
             graph,

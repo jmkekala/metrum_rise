@@ -5010,6 +5010,104 @@ fn owa_border_fallback_scales_import_to_affordable_amount() {
     assert!(allocator.buildings[0].operating_budget < 1_500.0);
 }
 
+// `ECON-57`: an input order leaves one day's wages of the workers a private business has. A city
+// service orders on the treasury
+// (`city_service_owa_fuel_import_debits_treasury_not_building_budget`).
+#[test]
+fn a_private_input_order_leaves_a_days_wages_in_the_till() {
+    let (graph, network, industrial_edge, commercial_edge, _) = simple_graph_with_border();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    // The first order of a building of `profile` with `workers` and `cash`, `stock` of its first
+    // input and full of machinery: its source and amount, and the cash left. With `supplier`, a
+    // food factory full of packaged food stands beside it.
+    let order = |profile_id: &str, workers: u32, cash: f32, stock: f32, supplier: bool| {
+        let profile = catalog.profile_for_id(profile_id).unwrap();
+        let (zone, class, edge) = if profile_id == "grocery_basic" {
+            (ZoneType::Commercial, ZoneClass::Commercial, commercial_edge)
+        } else {
+            (ZoneType::Industrial, ZoneClass::Industrial, industrial_edge)
+        };
+        let mut allocator = BuildingAllocator::new();
+        let asset = register_test_asset_with_profile(
+            &mut allocator,
+            "test",
+            "wages_kept_buyer",
+            class,
+            Some(profile_id),
+        );
+        let mut buyer = make_building(&allocator, 50.0, zone, edge, &asset, 0.0, cash);
+        buyer.worker_count = workers;
+        buyer.set_inventory_units(profile.inputs[0].resource_runtime_id, stock);
+        let machinery = catalog.resource_runtime_id_for_id("machinery").unwrap();
+        if profile.input_port(machinery).is_some() {
+            buyer.set_inventory_units(machinery, 80.0);
+        }
+        allocator.buildings.push(buyer);
+        if supplier {
+            let asset =
+                register_test_asset(&mut allocator, "test", "supplier", ZoneClass::Industrial);
+            let zone = ZoneType::Industrial;
+            let supplier =
+                make_building(&allocator, -50.0, zone, industrial_edge, &asset, 800.0, 0.0);
+            allocator.buildings.push(supplier);
+        }
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        allocator.rebuild_zone_index();
+        let mut shipments = ShipmentSystem::new();
+        create_profile_input_shipments_for_test(
+            &mut shipments,
+            &mut allocator,
+            &network,
+            &graph,
+            480,
+        );
+        let first = shipments.shipments.iter().find(|shipment| {
+            shipment.destination == ShipmentEndpoint::Building(0)
+        });
+        (
+            first.map(|shipment| (shipment.source, shipment.amount)),
+            allocator.buildings[0].operating_budget,
+        )
+    };
+
+    for (profile_id, stock, supplier) in [
+        ("food_processor_basic", 0.0, false),
+        ("grocery_basic", 0.0, true),
+    ] {
+        let profile = catalog.profile_for_id(profile_id).unwrap();
+        let batch = profile.inputs[0].shipment_batch_kg;
+        let (full, left) = order(profile_id, 0, 100_000.0, stock, supplier);
+        let (source, full_amount) = full.expect("a funded order");
+        assert_eq!(supplier, source == ShipmentEndpoint::Building(1));
+        let cost = 100_000.0 - left;
+        let batch_cost = cost / full_amount * batch;
+        let wages = 6.0 * profile.average_daily_wage();
+
+        let cash = cost + wages * 0.5;
+        let (short, left) = order(profile_id, 6, cash, stock, supplier);
+        let (_, amount) = short.expect("a smaller order");
+        assert!(amount < full_amount && amount % batch == 0.0, "{amount}");
+        assert!(left >= wages && left < wages + 2.0 * batch_cost, "{left}");
+        // Without workers there are no wages to keep.
+        assert_eq!(order(profile_id, 0, cash, stock, supplier).0, full);
+
+        // Money for a batch or for the wages, not for both: no order, and the money stays.
+        let cash = wages + batch_cost * 0.5;
+        assert!(cash > batch_cost);
+        assert_eq!(order(profile_id, 6, cash, stock, supplier), (None, cash));
+    }
+
+    // The paper mill's first pulp reorder, after three and a half days' wages of its opening
+    // money: the order was 10,375 of 10,080 and left the till empty.
+    let mill = catalog.profile_for_id("paper_mill_small").unwrap();
+    let wages = mill.worker_capacity as f32 * mill.average_daily_wage();
+    let (pulp, left) = order("paper_mill_small", mill.worker_capacity, wages * 3.5, 9_900.0, false);
+    let (_, amount) = pulp.expect("a pulp order");
+    assert!(amount >= mill.inputs[0].units_per_day, "{amount} kg is less than a day");
+    assert!(left >= wages, "{left} of {wages} left");
+    assert!(order("paper_mill_small", 0, wages * 3.5, 9_900.0, false).1 < wages);
+}
+
 #[test]
 fn industrial_processor_requests_input_imports() {
     let (graph, network, industrial_edge, _commercial_edge, _border_node) =
