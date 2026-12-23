@@ -1669,6 +1669,30 @@ the fiscal day's `cch_searches` fails (64,514 to 260,455, 4.04 times against a 3
 second store. The day takes 10.3 s for 11.8, but its hour mean rises from 2.75 to 3.95 ms, repeated in
 three quiet pairs and not explained; the limit is 120 ms.
 
+#### Landing of `int-5` (`ECON-46`, `PARK-47`, `TRAFFIC-50`, `TOOLS-72`)
+
+Level L, 2026-12-23, `dev` `82183d83b` (test binary `a8f21c4b9b8c60f7`) against `5442efb27`
+(`e8b6f5480bfd222d`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities. The first session shared the
+machine with a test suite and is void; every row below but the branch's contract row is its rerun.
+
+| 30k city | `dev` | `int-5` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.119 ms | 3.109 ms | -0.3 %, level |
+| 32x hourly slot, mean a frame | 1.025 ms | 0.993 ms | -3.1 %, level |
+| 32x p99 | 6.76 ms | 6.88 ms | +1.8 %, level |
+| 32x p99.9, worst unpreempted frame | 10.11, 10.20 ms | 9.59, 9.62 ms | level |
+| 32x frames over 8 ms | 14 | 12 | reported |
+| 1x mean frame, worst unpreempted frame | 0.924, 7.23 ms | 0.943, 7.72 ms | level |
+| 1x p99.9 | 3.75 ms | 3.06 ms | level |
+| K22 road commit | 8.67 ms | 8.46 ms | one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (3.66 times from 10k to 30k against a 3.605x limit; 4.04 on `dev`,
+`PERF-42`). The 30k baseline day makes 227,322 point searches for 242,975 and the fiscal day 207,340 for
+258,157; the cause was not traced. The branch's contract row is from the void session, so its counts stand and its times do not compare (30k hour mean 4.60 ms against a quiet
+3.94 on `dev`; the limit is 120 ms).
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`
