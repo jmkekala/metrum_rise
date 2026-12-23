@@ -19,11 +19,19 @@ pub enum YardPlantKind {
     Mixed,
     /// A flower bed: peony, lupine, phlox, hydrangea, rhododendron and summer bedding plants.
     Flowers,
+    /// Small trees, none over 6 m: the garden's apple trees among a few yard shrubs.
+    SmallTrees,
 }
 
 impl YardPlantKind {
     /// Every kind, in editor order.
-    pub const ALL: [Self; 4] = [Self::Trees, Self::Bushes, Self::Mixed, Self::Flowers];
+    pub const ALL: [Self; 5] = [
+        Self::Trees,
+        Self::Bushes,
+        Self::Mixed,
+        Self::Flowers,
+        Self::SmallTrees,
+    ];
 
     /// Parses the manifest and editor spelling.
     pub fn from_name(name: &str) -> Option<Self> {
@@ -37,6 +45,7 @@ impl YardPlantKind {
             Self::Bushes => "bushes",
             Self::Mixed => "mixed",
             Self::Flowers => "flowers",
+            Self::SmallTrees => "small_trees",
         }
     }
 }

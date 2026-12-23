@@ -1464,13 +1464,13 @@ A building asset may mark lawn areas its yard grows trees, shrubs or flowers in 
 
 ```toml
 [[building.yard_planting]]
-plants = "trees"                                     # trees | bushes | mixed | flowers
+plants = "trees"                                     # trees | bushes | mixed | flowers | small_trees
 name = "back yard"                                   # optional editor label
 vertices = [[-9, -14], [9, -14], [9, -6.5], [-9, -6.5]]
 ```
 
 The editor keeps planting areas among the yard surfaces (Site → Surfaces, `Plant trees`, `Plant
-bushes`, `Plant mixed`, `Plant flowers`, or Create → Yard planting), as a surface whose material is the plant kind,
+bushes`, `Plant mixed`, `Plant flowers`, `Plant small trees`, or Create → Yard planting), as a surface whose material is the plant kind,
 so they are drawn, dragged and edited like paving and preview as a green wash. Their labels are
 near-white in the dark theme and near-black in the light one, not the wash's green, which
 vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. Export writes them as
@@ -1493,6 +1493,11 @@ vegetation, recorded per yard (save version `69`, table `yard_planting_plants`);
 standing goes with its building, and undoing a bulldoze plants the same set again. Plants the
 player added are never recorded. Planting costs O(area / spacing²) bounded clearance tests per
 area, each with a scan of the few dozen plants that area already planted, once per spawn.
+
+`small_trees` (`VEG-45`) is for a lawn in front of a facade: the garden's three apple trees (at
+most `4.8 m` tall) about one per 60 m², among a yard shrub about every 45 m². An apple
+tree clears paving and walls by its stem only, as in a garden, so draw the area in from a path its
+crown must not reach over (up to `2.9 m` from the stem, the leaning tree's `4.7 m` on one side).
 
 A building the player places (a school, a church, a water plant) lays the same hedge and plants the
 same areas (`VEG-44`). It stands on no parcel, so its yard is recorded under its stable handle: a

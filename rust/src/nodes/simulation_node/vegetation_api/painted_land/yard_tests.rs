@@ -856,6 +856,72 @@ fn a_placed_building_s_yard_is_planted_as_a_parcel_s() {
     assert_eq!(placed, parcel);
 }
 
+/// `VEG-45`: a placed building's small-trees area grows apple trees and shrubs clear of its
+/// paving, and the asset editor's preview plans the same plants for the same seed.
+#[test]
+fn small_trees_grow_clear_of_paving_and_as_the_preview_shows() {
+    use crate::nodes::sim::core::street_scene::place_explicit;
+    use crate::nodes::simulation_node::vegetation_api::yard_preview;
+    use crate::simulation::vegetation::edits::garden_member;
+    let mut core = placing_street();
+    core.vegetation.config.enabled = false;
+    let mut manifest = core.allocator.registry.get(HAND_PLACED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_small_trees".to_owned();
+    manifest.asset_set = Some("veg45_placed".to_owned());
+    let building = manifest.building.as_mut().unwrap();
+    building.yard_hedge = None;
+    building.yard_planting[0].plants = YardPlantKind::SmallTrees;
+    // a metre inside the lot: the preview knows no street, whose sidewalk meets the front line
+    for v in building.yard_planting[0].vertices.iter_mut().flatten() {
+        *v -= v.signum();
+    }
+    let surfaces: Vec<_> = (manifest.site_surfaces.iter())
+        .map(|s| serde_json::json!({"material": "concrete", "vertices": s.vertices}))
+        .chain([serde_json::json!({"material": "small_trees",
+            "vertices": building.yard_planting[0].vertices})])
+        .collect();
+    let data = serde_json::json!({"lot_width_cells": building.lot_width_cells,
+        "lot_depth_cells": building.lot_depth_cells, "site_surfaces": surfaces});
+    let (parts, frontage) = (manifest.mesh_parts.clone(), manifest.building_frontage_forward());
+    assert!(!manifest.site_surfaces.is_empty(), "a yard with paving");
+    core.allocator.registry.register(PACK, manifest, String::new());
+    let asset = "kuopio-test:building.service.house_1_small_trees";
+    let index = place_explicit(&mut core, asset, Vector2::new(0.0, -20.0)).unwrap();
+    core.publish_pending_building_site_changes();
+    let (mut apples, mut shrubs) = (0, 0);
+    for seed in 0..24 {
+        core.allocator.buildings[index].applicant_seed = seed;
+        let cell_m = core.config.zone_cell_m;
+        core.allocator.queue_border_again(index, cell_m);
+        publish_yards(&mut core);
+        let [_, planted] = record_of(&core, index);
+        let b = &core.allocator.buildings[index];
+        let site = &core.allocator.building_sites[index];
+        let shown = yard_preview::plan(&data, &parts, seed);
+        assert_eq!(planted.len(), shown.len(), "seed {seed}");
+        for ((_, plant), shown) in planted.iter().zip(&shown) {
+            let at = Vector2::new(plant.x, plant.z);
+            let want = crate::simulation::buildings::allocator::building_local_xz_pos(
+                b,
+                [shown.x, 0.0, shown.z],
+                frontage,
+            );
+            assert!(at.distance_to(want) < 0.001, "seed {seed}: {at} {want}");
+            assert_eq!(
+                (plant.species, plant.variant, plant.yaw, plant.scale),
+                (shown.species, shown.variant, shown.yaw, shown.scale)
+            );
+            let stem = garden_member(plant.species, plant.variant);
+            let room = stem.map_or(0.0, |member| member.clear_radius_m);
+            for offset in [Vector2::ZERO, Vector2::new(room, 0.0), Vector2::new(0.0, -room)] {
+                assert!(!site.blocks_yard_plant(at + offset), "seed {seed}: {at}");
+            }
+            *(if stem.is_some() { &mut apples } else { &mut shrubs }) += 1;
+        }
+    }
+    assert!(apples > 24 && shrubs > 12, "{apples} apple trees, {shrubs} shrubs");
+}
+
 /// `VEG-44`: a demolition takes the placed building's yard, its undo plants the same one again,
 /// and a save and a load keep it under the same key, so a demolition after the load takes it.
 #[test]

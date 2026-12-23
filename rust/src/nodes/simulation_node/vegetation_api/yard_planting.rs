@@ -37,8 +37,13 @@ const TREE_PRESETS: &[i64] = &[9];
 const SHRUB_PRESETS: &[i64] = &[11, 12, 13, 14, 15, 16];
 const FLOWERING_SHRUB_PRESETS: &[i64] = &[23, 24];
 const PERENNIAL_PRESETS: &[i64] = &[20, 21, 22, 25];
+// The garden's apple trees by its shares (`APPLE_MEMBERS`): the old tree twice, the leaning and
+// the young tree once each.
+const APPLE_PRESETS: &[i64] = &[27, 27, 29, 30];
 
 const TREE_RADIUS_M: f32 = 1.5;
+// With a shrub's own room, a shrub stands outside the old apple tree's crown (2.66 m).
+const APPLE_RADIUS_M: f32 = 2.0;
 const SHRUB_RADIUS_M: f32 = 0.7;
 const PERENNIAL_RADIUS_M: f32 = 0.35;
 
@@ -98,6 +103,23 @@ const FLOWERS: &[Pass] = &[
         radius_m: PERENNIAL_RADIUS_M,
     },
 ];
+// Apple trees about one per 60 m² (`VEG-45`), a shrub about every 45 m² between them.
+const SMALL_TREES: &[Pass] = &[
+    Pass {
+        spacing_m: 6.0,
+        accept: 0.6,
+        presets: APPLE_PRESETS,
+        drift: 1,
+        radius_m: APPLE_RADIUS_M,
+    },
+    Pass {
+        spacing_m: 4.0,
+        accept: 0.35,
+        presets: SHRUB_PRESETS,
+        drift: 1,
+        radius_m: SHRUB_RADIUS_M,
+    },
+];
 
 // How far a candidate may stray from its grid cell's centre, as a share of the spacing.
 const JITTER: f32 = 0.35;
@@ -128,7 +150,13 @@ pub(super) fn plant_area(
 ) -> Vec<(VegetationCell, Plant)> {
     let (cell_m, _) = grid(core, VegetationLayer::Canopy);
     plan_area(yard_seed(core, key), index, area, |plant| {
-        if !placement::authored_clear(core, &plant) || placement::occupied(core, &plant) {
+        // an apple tree takes the garden's tests: no wild plant stands under its crown
+        let clear = if garden_member(plant.species, plant.variant).is_some() {
+            check_garden(core, &plant, garden_room(&plant)).is_ok()
+        } else {
+            placement::authored_clear(core, &plant) && !placement::occupied(core, &plant)
+        };
+        if !clear {
             return None;
         }
         let cell = cell_at(
@@ -157,6 +185,7 @@ pub(super) fn plan_area<T>(
         YardPlantKind::Bushes => BUSHES,
         YardPlantKind::Mixed => MIXED,
         YardPlantKind::Flowers => FLOWERS,
+        YardPlantKind::SmallTrees => SMALL_TREES,
     };
     let Some((min, max)) = bounds(&area.polygon) else {
         return Vec::new();
@@ -639,5 +668,101 @@ mod tests {
             (hedges.len(), plants.len(), fingerprint),
             (81, 904, 15_976_650_839_350_838_468)
         );
+    }
+
+    // FNV-1a over what `kind` plants on a 36 m square under each key of `keys`.
+    fn kind_hash(kind: YardPlantKind, keys: std::ops::Range<u64>) -> (usize, u64) {
+        let area = YardPlantingArea {
+            plants: kind,
+            polygon: vec![[-18.0, -18.0], [18.0, -18.0], [18.0, 18.0], [-18.0, 18.0]],
+            origin: Vector2::new(300.0, -200.0),
+            basis_x: Vector2::RIGHT,
+            basis_z: Vector2::DOWN,
+        };
+        let (mut count, mut hash) = (0, 0xcbf29ce484222325u64);
+        for key in keys {
+            for plant in plan_area((key, 3), key as usize % 5, &area, Some) {
+                count += 1;
+                for word in [
+                    plant.x.to_bits(),
+                    plant.z.to_bits(),
+                    plant.yaw.to_bits(),
+                    plant.scale.to_bits(),
+                    plant.species.into(),
+                    plant.variant.into(),
+                ] {
+                    hash = (hash ^ u64::from(word)).wrapping_mul(0x100000001b3);
+                }
+            }
+        }
+        (count, hash)
+    }
+
+    /// `VEG-45`: a small-trees area grows the garden's three apple trees and yard shrubs only,
+    /// none over 6 m, no shrub under a crown, the same ones each time.
+    #[test]
+    fn small_trees_are_apple_trees_and_shrubs() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../godot/assets/models/vegetation/garden/garden.json"
+        );
+        let garden: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let height = |name: &str| {
+            let members = garden["members"].as_array().unwrap();
+            let member = members.iter().find(|m| m["name"] == name).unwrap();
+            member["height_m"].as_f64().unwrap() as f32
+        };
+        // lilac to juniper, as stored pins; the lilac, the tallest, is 4.7 m at scale 1.35
+        let shrubs = 7..=12;
+        let area = YardPlantingArea {
+            plants: YardPlantKind::SmallTrees,
+            polygon: vec![[-18.0, -18.0], [18.0, -18.0], [18.0, 18.0], [-18.0, 18.0]],
+            origin: Vector2::ZERO,
+            basis_x: Vector2::RIGHT,
+            basis_z: Vector2::DOWN,
+        };
+        let mut apples = std::collections::BTreeMap::new();
+        let mut shrub_count = 0;
+        for key in 0..64 {
+            let plants = plan_area((key, 0), 0, &area, Some);
+            assert_eq!(plants, plan_area((key, 0), 0, &area, Some));
+            for plant in &plants {
+                assert_eq!(plant.species, 2);
+                assert!(plant.scale <= 1.101, "{}", plant.scale);
+                if let Some(member) = garden_member(plant.species, plant.variant) {
+                    assert!(member.name.starts_with("omenapuu"), "{}", member.name);
+                    assert!(height(member.name) * plant.scale < 6.0);
+                    *apples.entry(member.name).or_insert(0) += 1;
+                    let at = Vector2::new(plant.x, plant.z);
+                    assert!(plants.iter().all(|other| {
+                        !shrubs.contains(&other.variant)
+                            || at.distance_to(Vector2::new(other.x, other.z)) >= 2.7
+                    }));
+                } else {
+                    assert!(shrubs.contains(&plant.variant), "{}", plant.variant);
+                    shrub_count += 1;
+                }
+            }
+        }
+        let trees: i32 = apples.values().sum();
+        assert_eq!(apples.len(), 3, "{apples:?}");
+        // 1296 m² a yard: 36 grid cells at 0.6, less what keeps 4 m apart
+        assert!((64 * 14..=64 * 23).contains(&trees), "{apples:?}");
+        assert!((64 * 8..trees).contains(&shrub_count), "{shrub_count} {apples:?}");
+    }
+
+    /// `VEG-45`: the kinds before the small trees plant what they planted before it, bit for bit
+    /// (recorded on `int-7` before the change).
+    #[test]
+    fn the_first_four_kinds_keep_their_plants() {
+        let got = YardPlantKind::ALL[..4].iter().map(|&kind| kind_hash(kind, 0..64));
+        let recorded = [
+            (1626, 3_794_291_532_617_936_295),
+            (5467, 16_383_968_387_403_624_158),
+            (19268, 2_873_914_642_047_422_097),
+            (44333, 14_016_224_783_287_133_309),
+        ];
+        assert_eq!(got.collect::<Vec<_>>(), recorded);
     }
 }
