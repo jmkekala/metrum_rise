@@ -620,7 +620,7 @@ fn one_household_below_a_level_clears_its_buildings_income_bit() {
             .push(building(ZoneType::Residential, 0.0, 2, 0, home.clone()));
     }
     let mut households = HouseholdSystem::new();
-    for (home, wages) in [(0, 180.0), (0, 90.0), (1, 180.0), (1, 60.0)] {
+    for (home, wages) in [(0, 180.0), (0, 100.0), (1, 180.0), (1, 60.0)] {
         let mut household = housed_household(home, 1, 1_000.0, 3.0);
         household.gross_daily_wages = wages;
         households.households.push(household);

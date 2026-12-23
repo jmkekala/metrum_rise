@@ -705,7 +705,7 @@ mod tests {
             (
                 "industrial",
                 "food_processor_basic",
-                "Workers: 10 (from the economy profile food_processor_basic)",
+                "Workers: 24 (from the economy profile food_processor_basic)",
             ),
             (
                 "farm",

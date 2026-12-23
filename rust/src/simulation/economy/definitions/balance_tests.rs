@@ -24,8 +24,10 @@ mod producer_ledger;
 mod starter_ledger;
 
 /// Closed-chain jobs per 1,000 residents for the shipped profiles. Update it deliberately when
-/// a tuning change moves the figure; `ECON-14` is expected to.
-const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 144.65;
+/// a tuning change moves the figure; `ECON-14` is expected to. It was 144.65: `ECON-44`'s food
+/// factory makes 25 kg a worker instead of 20 (50 jobs become 40), and the offices that sell the
+/// chain's businesses their services (`ECON-41`) add 5.19.
+const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.83;
 
 /// Privately run profiles whose payroll must be covered by sales.
 fn is_business(kind: EconomyProfileRuntimeKind) -> bool {
@@ -357,7 +359,7 @@ fn electronics_plant_is_solvent_at_top_wage_on_imported_inputs() {
 }
 
 #[test]
-fn gas_station_store_earns_247_a_day_at_top_wage() {
+fn gas_station_store_earns_337_a_day_at_top_wage() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let station = catalog.profile_for_id("fuel_station_small").unwrap();
@@ -370,7 +372,7 @@ fn gas_station_store_earns_247_a_day_at_top_wage() {
         balance.service_cost,
         balance.profit()
     );
-    assert!((balance.profit() - 247.5).abs() < 1.0, "{:.1}", balance.profit());
+    assert!((balance.profit() - 337.5).abs() < 1.0, "{:.1}", balance.profit());
 }
 
 // The accepted wood design: at least 450 a day before the service, at least 280 with it bought.

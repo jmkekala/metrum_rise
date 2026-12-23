@@ -8,7 +8,7 @@
 //! daily accounting. See `docs/economy.md#econ-12-growth-scenario` and
 //! `docs/demand.md#exit-criteria`.
 
-use metrum_rise::nodes::sim::core::{GrowthDayRecord, GrowthReport, GrowthScenario};
+use metrum_rise::nodes::sim::core::{GrowthBusinessCashFlow, GrowthDayRecord, GrowthReport, GrowthScenario};
 
 const DAYS_PER_YEAR: u32 = 365;
 
@@ -158,6 +158,16 @@ fn read_only_observer_preserves_growth() {
     assert_eq!(plain, diagnosed);
 }
 
+/// The most that receipts read from the firms' lifetime `Building::revenue`, an `f32`, can differ
+/// from the sum of the same deliveries in `f64`. Each delivery is one addition, rounded to the
+/// nearest `f32`: at most half the step between two values at the sum. Steps grow with the
+/// value, so none is larger than at the firms' largest revenue. The daily differences are exact.
+fn receipts_rounding(flow: &GrowthBusinessCashFlow) -> f64 {
+    let largest = flow.largest_revenue as f32;
+    let half_step = f64::from(largest.next_up() - largest) / 2.0;
+    f64::from(flow.export_deliveries + flow.local_deliveries) * half_step
+}
+
 #[test]
 fn starter_town_funds_industry_services_households_and_city_for_two_years() {
     let report = GrowthScenario::starter_town().run_diagnosed_days(2 * DAYS_PER_YEAR);
@@ -198,9 +208,12 @@ fn starter_town_funds_industry_services_households_and_city_for_two_years() {
                 last_year.export_sales > 0.0 && last_year.input_purchases > 0.0,
                 "{profile}: {report}"
             );
+            let gap = last_year.sales - last_year.local_sales - last_year.export_sales;
+            let limit = receipts_rounding(&last_year);
             assert!(
-                (last_year.sales - last_year.local_sales - last_year.export_sales).abs() < 0.1,
-                "industrial receipts must come from delivered sales: {profile}: {report}"
+                gap.abs() <= limit,
+                "industrial receipts must come from delivered sales: {profile}: \
+                 {gap} beyond the rounding {limit}: {report}"
             );
         }
     }

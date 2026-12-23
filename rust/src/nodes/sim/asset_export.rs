@@ -2048,7 +2048,7 @@ mod tests {
                         "test-pack:building.industrial.mill",
                         &catalog
                     ),
-                    Some(10)
+                    Some(24)
                 );
             }
         }

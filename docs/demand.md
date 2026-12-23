@@ -163,6 +163,20 @@ Fresh results; release build.
   proposals off a waiting store's crew held industry at 110 jobs and still left the grocery
   2 workers short.
 
+**The two towns with `ECON-44`'s crews (2026-12-23, test build, `rust/tests/growth_scenario.rs`).** The
+figures above are of their dates; with four food factories of 24 and eight machinery factories of 16
+the same land now holds about three times the people:
+
+| | Starter town, day 731 | Producer town, day 365 |
+| --- | ---: | ---: |
+| Households / residents | 175 / 323 | 182 / 336 |
+| Employed / jobs | 254 / 264 | 264 / 271 |
+| Food / machinery factories, all open since the first days | 4 / 8 | 4 / 8 |
+| Groceries | 2 | 2 |
+| Bankruptcies | 0 | 0 |
+
+The starter town stands so from day 365 on, so its second year shows stability, not growth.
+
 ## Growth loop
 
 Each hourly demand pass does the following:
