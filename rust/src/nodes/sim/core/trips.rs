@@ -613,7 +613,10 @@ impl SimCore {
                 }
             }
             TripEvent::ArrivalDeparture { carrier } => {
+                // The event of a carrier the prepared city placed at home finds a resident, whose
+                // hold is its shopping trip's (`PARK-52`).
                 if let Some(agent_idx) = self.agents.resolve_agent(carrier)
+                    && self.agents.pending_household_size[agent_idx] > 0
                     && self.agents.departure_held(agent_idx)
                 {
                     if !self.agents.start_parking_move_in(agent_idx, &mut self.parking,
