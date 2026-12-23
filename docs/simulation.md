@@ -2113,6 +2113,36 @@ The economy contract's hour means triple within their limits (30k 3.05 to 9.73 m
 Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
 Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
 
+### Factories the city can staff (`ECON-44`)
+
+Since the factories' larger crews (2026-12-23, branch `wp5-cities`, for review) the fill no longer
+puts a factory on every industrial parcel. Once a pass's homes and shops stand, each factory
+spawn, in plan order, claims its whole crew from growth's workforce calendar
+(`DemandSystem::retain_setup_staffed_spawns`): the adults of the placed homes' applicants, less the
+store workers their shopping needs and the crews already placed. A factory whose crew is not there
+is dropped and its parcel stays free. The claim is `O(B / p + S log H)` a pass, setup only.
+`populated_city.rs` is a source of the fixture revision, so every prepared city has a new key.
+
+Fresh runs, release `metrum-game`, 14 days from day 3; the control is the branch point, where the
+fill took every parcel (the branch with the claim off saves the control's bytes):
+
+| | 10k control | 10k | 30k control | 30k |
+| --- | ---: | ---: | ---: | ---: |
+| Factories placed (dropped) | 886 | 401 (485) | 2,430 | 1,138 (1,292) |
+| Employed, day 17 | 8,791 | 8,794 | 25,300 | 25,303 |
+| Funded jobs still open, day 17 | 9,475 | 8 | 25,343 | 3 |
+| Food factories bankrupt | 4 | 0 | 1 | 8 |
+| Household-days without stock, 14 days | 9.7 | 29.9 | 6,307 | 731 |
+
+Failed trips: none in any run. The 8 bankruptcies at 30k are an open point: those factories had
+their whole crew from day 2, paid about 2,200 a day before their first full export sale (day 5 or 6)
+and ran out of cash; the control's failures at 10k go the same way. At 10k three one-worker
+households wait for a shopper from day 9 on, against one household in the control.
+
+`factory_staffing::an_over_built_town_staffs_its_groceries_first` (ignored; run explicitly) keeps
+the shortage: a 1,500 town with a factory on every parcel, 2,336 factory jobs for 1,264 workers,
+staffs all 60 funded grocery jobs by the end of its two warm-up days.
+
 ### The city change of `ZONE-27` and the stock's LOD0 bounds
 
 The benchmark cities moved once more on 2026-12-03 (branch `zone-27`, for review; the user's
