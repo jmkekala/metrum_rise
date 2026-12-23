@@ -273,8 +273,17 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 
 ```text
 households_to_admit = min(vacant_homes, max(1, ceil(net_open_jobs / 24)))
-net_open_jobs = funded open jobs − existing unemployed adults (including pending arrivals)
+net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
+                − existing unemployed adults (including pending arrivals)
 ```
+
+**Workers held over funding (`ECON-44`).** A census can cut a store's funded jobs below its staff,
+for example when a second store opens beside it. The store keeps the workers until its own daily
+wages release them, a day or two later, and they then need the open jobs of other workplaces. So the
+town's open jobs are its funded jobs not yet filled, less those workers; admission, housing need and
+the workforce calendar all read this one count. Counted per workplace without it, a producer town
+admitted 270 adults for 265 funded jobs. The count is one subtraction per workplace in the existing
+scan and one in the snapshot (`JobTotals::over_funded_workers`), saved with the sweep.
 
 This is execution capacity, not approval. Without a border, nobody is admitted.
 
