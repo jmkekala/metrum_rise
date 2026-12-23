@@ -476,7 +476,7 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             f64::from(profile.zoned_startup_budget(
                 &catalog,
                 core.demand.runtime_tuning().owa_import_price_multiplier,
-            )) / f64::from(profile.worker_capacity)
+            )) / f64::from(profile.least_opening_crew())
         })
         .fold(0.0, f64::max);
 
@@ -503,6 +503,20 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     assert!(
         !entrants.is_empty(),
         "new viable industrial opportunity must actually open: {report}"
+    );
+    // A factory opens with one shift's crew at least (`ECON-44`), so the supplied workers bound
+    // the factories by that crew, and their owners' equity with them.
+    let least_crews: u32 = entrants
+        .iter()
+        .map(|firm| {
+            let profile = catalog.profile_for_id(&firm.profile_id).unwrap();
+            profile.least_opening_crew()
+        })
+        .sum();
+    assert!(
+        least_crews <= supplied_workers,
+        "entry opened {} factories needing {least_crews} workers at one shift each for only {supplied_workers} supplied workers: {report}",
+        entrants.len()
     );
     let owner_spent: f64 = entrants.iter().map(|firm| firm.startup_cash).sum();
     assert!(
@@ -535,8 +549,15 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             "the new project must open promptly: {firm:?}"
         );
         assert!(
+            firm.permitted_crew >= profile.least_opening_crew(),
+            "each entrant opens on a permit for one shift's crew at least: {firm:?}"
+        );
+        let permitted_worker_hours =
+            f64::from(firm.permitted_crew) * f64::from(firm.operating_hours);
+        assert!(
             firm.capacity_worker_hours > 0.0
-                && firm.staffed_worker_hours >= firm.capacity_worker_hours * 0.95,
+                && firm.staffed_worker_hours
+                    >= permitted_worker_hours.min(firm.capacity_worker_hours) * 0.95,
             "reserved workers must become actual sustained staffing: {firm:?}"
         );
         assert!(

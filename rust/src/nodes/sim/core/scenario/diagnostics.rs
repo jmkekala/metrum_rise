@@ -181,6 +181,8 @@ pub struct GrowthReport {
     previous_build_cost: f64,
     unrecorded_opening_build_cost: f64,
     support_days: u32,
+    // The workers permitted to the queued spawn that starts now, for the firm it places.
+    starting_crew: u32,
     stranded_members: String,
     // Shortage lines of the household windows closed since the last calendar close.
     stranded_today: String,
@@ -200,6 +202,9 @@ pub struct GrowthBusinessOutcome {
     pub generation: u32,
     /// Site centre in world metres, also identifying explicit sites.
     pub centre: [f32; 2],
+    /// Workers its construction permit claimed, a part crew when the town could not house the
+    /// whole one (`ECON-44`); zero for a firm that stood before the observer or had no permit.
+    pub permitted_crew: u32,
     /// Initial cash already present when the observer was attached.
     pub opening_cash: f64,
     /// Owner capital provided after attachment, including replacements.
@@ -276,6 +281,7 @@ impl GrowthReport {
             unrecorded_opening_build_cost: core.treasury.lifetime_build_cost
                 - core.treasury.ledger_build_cost,
             support_days: core.demand.runtime_tuning().unemployment_max_days,
+            starting_crew: 0,
             stranded_members: String::new(),
             stranded_today: String::new(),
             unobserved_payroll: core.households.day_totals.private_payroll,
@@ -393,6 +399,7 @@ impl GrowthReport {
             day.closures += u32::from(now.deserted && !before.deserted);
         } else {
             // Placement is observed before the first production/freight tick.
+            outcome.permitted_crew = self.starting_crew;
             day.startup_cash += now.cash;
             outcome.startup_cash += now.cash;
             // Parcel generation advances on demolition. This subset identifies
@@ -900,8 +907,19 @@ impl EconomyObserver for GrowthReport {
         }
     }
 
+    // A spawn on free land is permitted under its proposal's id and stands under its new
+    // parcel's, so the permit is read from the queue entry before the start.
+    fn construction_starting(&mut self, core: &SimCore, id: u64) {
+        self.starting_crew = core
+            .pending_demand_spawns
+            .iter()
+            .find(|pending| pending.id == id)
+            .map_or(0, |pending| core.demand.permitted_crew(pending.action.parcel_id));
+    }
+
     fn buildings_changed(&mut self, core: &SimCore) {
         self.sample_businesses(core, Sample::Boundary);
+        self.starting_crew = 0;
     }
 
     fn hourly_economy(&mut self, core: &SimCore) {

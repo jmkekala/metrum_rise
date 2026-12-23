@@ -273,6 +273,7 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) unfunded_shoppers: f64,
     pub(super) existing_child_count: u32,
     pub(super) existing_elder_count: u32,
+    /// Funded jobs not yet filled, less the workers held over funding elsewhere (`ECON-44`).
     pub(super) open_job_slots: u32,
     pub(super) move_in_job_slots: u32,
     pub(super) move_in_job_equivalent_slots: f32,
@@ -311,11 +312,14 @@ impl SnapshotTotals {
 /// physical, funded and unfunded worker capacities.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct JobTotals {
+    // Summed per workplace; [`DailyDemandSnapshot::compose`] nets `over_funded_workers` off it.
     open_job_slots: u32,
     open_job_wage_sum: f32,
     physical_worker_capacity: u32,
     funded_worker_capacity: u32,
     open_jobs_unfunded: u32,
+    // Workers held over their workplace's funded jobs, until its daily wages release them.
+    over_funded_workers: u32,
 }
 
 impl JobTotals {
@@ -378,6 +382,9 @@ impl JobTotals {
                 .open_jobs_unfunded
                 .saturating_add(physical_worker_capacity.saturating_sub(funded_worker_capacity));
         }
+        self.over_funded_workers = self
+            .over_funded_workers
+            .saturating_add(filled_workers.saturating_sub(funded_worker_capacity));
         if physical_worker_capacity > 0 {
             self.physical_worker_capacity = self
                 .physical_worker_capacity
@@ -410,6 +417,9 @@ impl JobTotals {
         self.open_jobs_unfunded = self
             .open_jobs_unfunded
             .saturating_add(other.open_jobs_unfunded);
+        self.over_funded_workers = self
+            .over_funded_workers
+            .saturating_add(other.over_funded_workers);
     }
 }
 
@@ -445,6 +455,7 @@ impl WorkforceView {
         put_u32(out, jobs.physical_worker_capacity);
         put_u32(out, jobs.funded_worker_capacity);
         put_u32(out, jobs.open_jobs_unfunded);
+        put_u32(out, jobs.over_funded_workers);
     }
 
     // Reads what [`Self::write_saved`] wrote; `None` on a malformed buffer.
@@ -465,6 +476,7 @@ impl WorkforceView {
             physical_worker_capacity: reader.u32()?,
             funded_worker_capacity: reader.u32()?,
             open_jobs_unfunded: reader.u32()?,
+            over_funded_workers: reader.u32()?,
         };
         Some(Self {
             housed_unemployed,
@@ -707,12 +719,16 @@ impl DailyDemandSnapshot {
         let under_construction_household_slots =
             building_accumulator.under_construction_household_slots;
         let JobTotals {
-            open_job_slots,
+            open_job_slots: unfilled_job_slots,
             open_job_wage_sum,
             physical_worker_capacity,
             funded_worker_capacity,
             open_jobs_unfunded,
+            over_funded_workers,
         } = workforce.jobs;
+        // Workers held over funding take the open jobs of other workplaces when their employer
+        // releases them, so no household may be admitted for those jobs (`ECON-44`).
+        let open_job_slots = unfilled_job_slots.saturating_sub(over_funded_workers);
         let committed_commercial_output_capacity_by_resource =
             &building_accumulator.committed_commercial_output_capacity_by_resource;
         let business_input_need_by_resource = &building_accumulator.business_input_need_by_resource;
@@ -790,10 +806,10 @@ impl DailyDemandSnapshot {
             clamp01(zero_budget_household_count as f32 / total_household_count as f32)
         };
         let net_open_job_slots = open_job_slots.saturating_sub(existing_unemployed_member_count);
-        let net_open_job_wage_sum = if open_job_slots == 0 {
+        let net_open_job_wage_sum = if unfilled_job_slots == 0 {
             0.0
         } else {
-            open_job_wage_sum * net_open_job_slots as f32 / open_job_slots as f32
+            open_job_wage_sum * net_open_job_slots as f32 / unfilled_job_slots as f32
         };
         // A household cannot finance its arrival with jobs its own future spending might
         // create. Only existing open jobs enter admission's finite recurring-income budget.

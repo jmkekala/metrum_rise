@@ -1952,6 +1952,48 @@ fn job_funding_changes_do_not_release_employed_workers_to_new_projects() {
 }
 
 #[test]
+fn workers_held_over_funding_are_taken_off_the_open_jobs_of_other_stores() {
+    let mut allocator = BuildingAllocator::new();
+    let store = register_test_asset(&mut allocator, "netted_store", ZoneType::Commercial);
+    for _ in 0..2 {
+        allocator
+            .buildings
+            .push(building(ZoneType::Commercial, 0.0, 0, 0, store.clone()));
+    }
+    allocator.rebuild_zone_index();
+    let mut households = HouseholdSystem::new();
+    let graph = graph_with_connected_border();
+    let config = load_builtin_demand_config().unwrap();
+    let mut wages = Vec::new();
+    // The cut store releases its workers at its own daily wages; until then they hold a claim on
+    // the entrant's jobs (`ECON-44`).
+    for (funded, workers, open) in [
+        ([10, 12], [15, 0], 7),
+        ([10, 12], [10, 0], 12),
+        ([10, 12], [9, 0], 13),
+        ([1, 3], [15, 0], 0),
+        ([0, 12], [15, 0], 0),
+        ([0, 15], [12, 0], 3),
+    ] {
+        households.job_funding.capacities = funded.to_vec();
+        for index in 0..2 {
+            households.job_funding.set_activity(index, 1.0);
+            allocator.buildings[index].worker_count = workers[index];
+        }
+        let snapshot =
+            DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
+        assert_eq!(snapshot.funded_worker_capacity, funded.iter().sum::<u32>());
+        assert_eq!(snapshot.open_job_slots, open, "{funded:?} {workers:?}");
+        assert_eq!(snapshot.move_in_job_slots, open);
+        if open > 0 {
+            wages.push(snapshot.average_move_in_job_wage_per_day);
+        }
+    }
+    // The net count scales the wage sum with the jobs, so the mean wage stays the store's.
+    assert!(wages[0] > 0.0 && wages.iter().all(|wage| (wage - wages[0]).abs() < 1.0e-3));
+}
+
+#[test]
 fn unhoused_employees_do_not_consume_housed_unemployed_workers() {
     let mut allocator = BuildingAllocator::new();
     let home = register_test_asset(&mut allocator, "unemployment_home", ZoneType::Residential);
