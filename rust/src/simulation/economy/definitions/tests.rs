@@ -37,7 +37,7 @@ fn physical_recipes_use_kg_and_authored_sales_values() {
     for (id, sales) in [
         ("grain_farm_basic", 96.0),
         ("food_processor_basic", 7200.0),
-        ("grocery_basic", 5000.0),
+        ("grocery_basic", 5400.0),
         ("machinery_factory_basic", 3360.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
@@ -366,7 +366,7 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
     assert!(catalog.business_service(svc));
     // The one before is the shipped `business_services`; the one before that a physical good.
     assert!(!catalog.business_service(svc - 2));
-    // Every shipped processor and store but the office and the grocery buys 0.25 a worker a day.
+    // Every shipped processor and store but the office buys 0.25 a worker a day.
     let shipped = super::load_runtime_economy_catalog().unwrap();
     let needy: Vec<(&str, f32)> = shipped
         .all_profiles()
@@ -377,6 +377,7 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
         needy,
         [
             ("food_processor_basic", 6.0),
+            ("grocery_basic", 3.75),
             ("personal_service_small", 1.0),
             ("health_essentials_small", 1.5),
             ("machinery_factory_basic", 4.0),

@@ -97,7 +97,7 @@ fn household_replenishment_uses_one_visible_shopper_trip() {
         allocator.buildings[1].inventory_units(household_supplies),
         40.0
     );
-    assert_eq!(households.households[0].budget, 30.0);
+    assert!((households.households[0].budget - 8.4).abs() < 0.001);
     assert_eq!(agents.planned_target_building[shopper], 1);
     assert_eq!(agents.planned_activity[shopper], 2);
 
@@ -108,7 +108,7 @@ fn household_replenishment_uses_one_visible_shopper_trip() {
         REPLENISHMENT_SHOPPING_RETURNING
     );
     assert_eq!(households.households[0].stock, 0.0);
-    assert!((allocator.buildings[1].revenue - 250.0).abs() < 0.001);
+    assert!((allocator.buildings[1].revenue - 270.0).abs() < 0.001);
     assert_eq!(agents.planned_target_building[shopper], 0);
     assert_eq!(agents.planned_activity[shopper], ACTIVITY_SHOPPING);
 
@@ -1493,7 +1493,7 @@ fn store_losing_household_supply_profile_before_pickup_restores_reservation() {
     );
 }
 
-// One restock of an empty household of two with `budget`, at a gross price of 25 + 8 % = 27.
+// One restock of an empty household of two with `budget`, at a gross price of 27 + 8 % = 29.16.
 fn restock_with_budget(budget: f32) -> Household {
     let household = Household {
         home_building_id: 0,
@@ -1529,12 +1529,12 @@ fn restock_with_budget(budget: f32) -> Household {
     households.households.remove(0)
 }
 
-// `ECON-46`: 55 / 27 units times 27 rounds to 55.000004 in f32; the cost is at most the budget.
+// `ECON-46`: 59 / 29.16 units times 29.16 rounds to 59.000004 in f32; the cost is at most the budget.
 #[test]
 fn a_budget_that_the_rounded_cost_exceeds_is_spent_whole() {
-    let h = restock_with_budget(55.0);
+    let h = restock_with_budget(59.0);
     assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
-    assert_eq!((h.reserved_amount, h.reserved_total_cost), (55.0 / 27.0, 55.0));
+    assert_eq!((h.reserved_amount, h.reserved_total_cost), (59.0 / 29.16, 59.0));
     assert_eq!(h.budget, 0.0);
 }
 

@@ -49,8 +49,10 @@ const OLD_APPLE_PRESET: i64 = 27;
 // the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`), and
 // for `ECON-44` and `ECON-41` (the larger crews house more families, a workplace's car places count
 // one shift, and with business services to pay the first grocery is not there after the day; without
-// the three the old value returns; it was `0x0eece4e301a8d329`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x9370c6b4bc3e5742;
+// the three the old value returns; it was `0x0eece4e301a8d329`), and for the price of 27 for
+// household supplies (`ECON-41`: a grocery stands in construction after the day again; it was
+// `0x9370c6b4bc3e5742`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x53c88f3ac5394c9b;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then

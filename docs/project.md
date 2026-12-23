@@ -1758,7 +1758,7 @@ Vegetation painting now uses live, clumped darts with separate tree, ground-cove
   existing village services, area-based producer costs and explicit resource units extend that foundation.
   Production/freight economics now replace fixed outside buying caps; validation is in progress. Next resolve varied-town affordability,
   define funded activities and simplify demand around unmet capacity.
-  - The private local-consumption comparison gives 136.83 jobs per 1,000 residents with 20 ha
+  - The private local-consumption comparison gives 139.83 jobs per 1,000 residents with 20 ha
     reference grain farms, mostly
     food retail/processing. Additional meshes do not create customers; new activities need
     affordable spending or explicit external/public funding.

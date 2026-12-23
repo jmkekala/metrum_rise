@@ -192,7 +192,7 @@ worker_capacity = 15
 base_rate_units_per_day = 200.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 3.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
@@ -208,6 +208,10 @@ units_per_day = 200.0
 [[profiles.outputs]]
 resource = "household_supplies"
 units_per_day = 200.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 3.75
 
 [[profiles]]
 id = "personal_service_small"
@@ -497,7 +501,7 @@ worker_capacity = 2
 base_rate_units_per_day = 25.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 # Two days between the reorder line and the target are 50 kg: one packaged-food batch, so a
 # delivery of 50 kg arrives about every two days.
 stock_target_days = 4.0
@@ -614,7 +618,7 @@ worker_capacity = 3
 base_rate_units_per_day = 45.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 4.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5

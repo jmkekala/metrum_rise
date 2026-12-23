@@ -4034,7 +4034,7 @@ impl CarryMarket {
 
 #[test]
 fn a_family_passes_a_job_that_cannot_carry_it_while_one_that_can_is_open() {
-    assert_eq!(CarryMarket::new(1, 3, 1).search(), CARRY_FAR);
+    assert_eq!(CarryMarket::new(1, 2, 1).search(), CARRY_FAR);
     assert_eq!(
         CarryMarket::new(1, 0, 1).search(),
         CARRY_NEAR,
@@ -4044,17 +4044,17 @@ fn a_family_passes_a_job_that_cannot_carry_it_while_one_that_can_is_open() {
 
 #[test]
 fn a_family_with_no_carrying_job_open_still_takes_the_job() {
-    assert_eq!(CarryMarket::new(1, 3, 0).search(), CARRY_NEAR);
+    assert_eq!(CarryMarket::new(1, 2, 0).search(), CARRY_NEAR);
 }
 
 #[test]
 fn a_family_on_a_job_that_cannot_carry_it_moves_when_one_opens() {
     assert_eq!(
-        CarryMarket::new(1, 3, 1).on_the_near_job().search(),
+        CarryMarket::new(1, 2, 1).on_the_near_job().search(),
         CARRY_FAR
     );
     assert_eq!(
-        CarryMarket::new(1, 3, 0).on_the_near_job().search(),
+        CarryMarket::new(1, 2, 0).on_the_near_job().search(),
         CARRY_NEAR,
         "with nothing better open the family keeps the job"
     );
@@ -4067,11 +4067,10 @@ fn a_family_on_a_job_that_cannot_carry_it_moves_when_one_opens() {
 
 #[test]
 fn a_second_adult_counts_the_first_adults_wage() {
-    // Alone, the 60 wage would have to carry half of the family: too little for nine, a size no
-    // home of the game holds, since child support covers most of a child's essentials.
-    assert_eq!(CarryMarket::new(2, 7, 1).search(), CARRY_FAR);
+    // Alone, the 60 wage would have to carry half of a family of six: too little.
+    assert_eq!(CarryMarket::new(2, 4, 1).search(), CARRY_FAR);
     // Beside a 90 wage it is enough, so the shorter commute wins.
-    let mut market = CarryMarket::new(2, 7, 1);
+    let mut market = CarryMarket::new(2, 4, 1);
     market.households.households[0].employed_adults = 1;
     market.households.households[0].gross_daily_wages = 90.0;
     assert_eq!(market.search(), CARRY_NEAR);
@@ -4123,16 +4122,16 @@ fn a_household_serving_worker_stays_beside_a_nearer_exporter() {
 
 #[test]
 fn a_wage_that_carries_the_household_ranks_before_whom_the_job_serves() {
-    // A parent of three needs just more than the barber's 60; the factory pays 90.
+    // A parent of two needs just more than the barber's 60; the factory pays 90.
     let jobs = [("personal_service_small", 1), ("machinery_factory_basic", 1)];
-    assert_eq!(CarryMarket::with_jobs(1, 3, jobs).search(), CARRY_FAR);
+    assert_eq!(CarryMarket::with_jobs(1, 2, jobs).search(), CARRY_FAR);
     assert_eq!(
-        CarryMarket::with_jobs(1, 3, jobs).on_the_near_job().search(),
+        CarryMarket::with_jobs(1, 2, jobs).on_the_near_job().search(),
         CARRY_FAR,
         "the family leaves the barber for the wage it needs"
     );
     assert_eq!(
-        CarryMarket::with_jobs(1, 3, jobs)
+        CarryMarket::with_jobs(1, 2, jobs)
             .on_job(CARRY_FAR, 90.0)
             .search(),
         CARRY_FAR,
@@ -4166,7 +4165,7 @@ fn many_household_serving_jobs_do_not_hide_the_wage_that_carries_the_household()
         market.allocator.rebuild_entrance_cache(&market.graph, lanes);
         market
     };
-    assert_eq!(market(3).search(), CARRY_FAR);
+    assert_eq!(market(2).search(), CARRY_FAR);
     assert_ne!(market(0).search(), CARRY_FAR, "60 carries a single adult, who serves");
 }
 
