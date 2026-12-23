@@ -801,7 +801,8 @@ draw and list the results.
 - **A truck and trailer's bay** (`PARK-49`) is a loading bay of vehicle class `combination`, which
   no other access point may carry. It is proven on its own row
   ([rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a drive-through between two
-  freight Driveways at least 16 m wide, a 9 m strip of clear paving, bends of at most 15° on at
+  freight Driveways at least 16 m wide, a 9 m strip of clear paving (3.5 m between walls from 28 m after
+  a bend to 16 m before the next, `PARK-50`), bends of at most 15° on at
   least 12 m (Add arc with radius 12 or more), the last 22 m straight along the bay, a bay at least
   10 m long and Passages at least 4.5 m high. Trucks and vans use it too. `metrum-asset check` and
   `explain` name the class.

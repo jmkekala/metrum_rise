@@ -402,3 +402,206 @@ fn a_thousand_drawn_trains_in_the_frame_job() {
     });
     eprintln!("TRAIN_FRAME_US alone {alone:.1} trains {trains:.1} added {:.1}", trains - alone);
 }
+
+// A drive heading `heading` from `at`, both in the ground's (x, z): its points as it goes on.
+struct Drive {
+    at: glam::DVec2,
+    heading: f64,
+    points: Vec<[f32; 2]>,
+}
+
+impl Drive {
+    fn go(&mut self, metres: f64) {
+        self.at += metres * glam::DVec2::from_angle(self.heading);
+        self.points.push(self.at.as_vec2().to_array());
+    }
+
+    // Turns by `degrees` on 12 m in chords that bend by at most 15°.
+    fn turn(&mut self, degrees: f64) {
+        if degrees == 0.0 {
+            return;
+        }
+        let chords = (degrees.abs() / 15.0).floor() + 1.0;
+        let step = degrees.to_radians() / chords;
+        for _ in 0..chords as usize {
+            self.heading += step * 0.5;
+            self.go(24.0 * (step.abs() * 0.5).sin());
+            self.heading += step * 0.5;
+        }
+    }
+}
+
+// The distance between two convex plans, zero when they meet.
+fn gap(a: &[glam::Vec2; 4], b: &[glam::Vec2; 4]) -> f32 {
+    // Either a side of one separates them, or no corner lies clear of the other.
+    let corner = |p: glam::Vec2, shape: &[glam::Vec2; 4]| {
+        (0..4)
+            .map(|k| {
+                let (from, side) = (shape[k], shape[(k + 1) % 4] - shape[k]);
+                p.distance(from + side * ((p - from).dot(side) / side.length_squared()).clamp(0.0, 1.0))
+            })
+            .fold(f32::INFINITY, f32::min)
+    };
+    let apart = |a: &[glam::Vec2; 4], b: &[glam::Vec2; 4]| {
+        (0..4).any(|k| {
+            let normal = (a[(k + 1) % 4] - a[k]).perp();
+            let inner = (a[(k + 2) % 4] - a[k]).dot(normal).signum();
+            b.iter().all(|&p| (p - a[k]).dot(normal) * inner < 0.0)
+        })
+    };
+    if !apart(a, b) && !apart(b, a) {
+        return 0.0;
+    }
+    let near = |a: &[glam::Vec2; 4], b: &[glam::Vec2; 4]| a.iter().map(|&p| corner(p, b)).fold(f32::INFINITY, f32::min);
+    near(a, b).min(near(b, a))
+}
+
+// The timber train drawn along `line`, `step` metres a frame: its least distance to `walls`.
+fn drawn_clearance(line: &[glam::Vec2], step_m: f32, walls: &[[glam::Vec2; 4]]) -> f32 {
+    // Half widths (the truck's with its mirrors) and the plan's ends ahead of and behind each
+    // model's origin: `puutavara_auto`, `_etuteli` and `_peravaunu`, lod 0.
+    const BODIES: [[f32; 3]; 3] = [[1.5, 4.975, 4.975], [1.26, 3.598, 1.182], [1.26, 9.86, 2.6]];
+    let train = timber();
+    let mut follow = TrainFollow::default();
+    let mut least = f32::INFINITY;
+    let mut along = 0.0;
+    for leg in line.windows(2) {
+        let length = leg[0].distance(leg[1]);
+        let nose = (leg[1] - leg[0]) / length;
+        while along < length {
+            let at = leg[0] + nose * along;
+            let truck = row(Vec3::new(at.x, 0.0, at.y), (-nose.x).atan2(-nose.y));
+            let poses = step(&mut follow, &train, &truck);
+            let drawn = [&truck[..POSE], &poses[0][..], &poses[1][..]];
+            for ([half, ahead, behind], pose) in BODIES.iter().zip(drawn) {
+                let (o, n) = (origin(pose), nose_of(pose));
+                let (o, side) = (glam::Vec2::new(o.x, o.z), n.perp() * *half);
+                let (front, back) = (o + n * *ahead, o - n * *behind);
+                let plan = [front + side, front - side, back - side, back + side];
+                for wall in walls {
+                    least = least.min(gap(&plan, wall));
+                }
+            }
+            along += step_m;
+        }
+        along -= length;
+    }
+    least
+}
+
+fn nose_of(pose: &[f32]) -> glam::Vec2 {
+    let nose = nose(pose);
+    glam::Vec2::new(nose.x, nose.z)
+}
+
+// `PARK-50`: the narrow strip never lets the drawn train touch a wall. Drives of every kind the
+// proof admits, a hall as long and then as narrow as it admits on each, and the train drawn
+// through it at 1x, at a slow frame and at 32x (3 m/s, 60 frames a second).
+#[test]
+fn a_train_drawn_through_the_tightest_hall_the_proof_admits_touches_no_wall() {
+    use crate::simulation::parking::turns::{FREIGHT_TURN_RADIUS_M, rounded_line};
+    use crate::simulation::parking::validation::hall::{HALL_HALF_DEPTH_M, Hall, dock, hall_lot};
+    use godot::prelude::Vector2;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    // The hall on either side of its lane.
+    let hall_walls = |hall: Hall| {
+        [1.0, -1.0].map(|side| {
+            let (near, far) = (hall.z + side * hall.width * 0.5, hall.z + side * HALL_HALF_DEPTH_M);
+            let [east, west] = hall.mouths;
+            [(east, near), (west, near), (west, far), (east, far)].map(|(x, z)| glam::Vec2::new(x, z))
+        })
+    };
+    let mut least = (f32::INFINITY, String::new());
+    // A plain quarter turn, or one the other way first; the slight bends within the hall.
+    for (swing_in, swing_out) in [(0.0, 0.0), (45.0, 0.0), (0.0, 45.0), (45.0, 45.0)] {
+        for slight in [&[][..], &[(-2.0, 1.0)], &[(-2.0, -2.0)], &[(13.0, 2.0)], &[(13.0, -2.0)], &[(0.5, 1.0), (13.0, -1.0)]] {
+            // Heading -z from the street into the lot, a right turn on to the lane, heading -x.
+            let mut way = Drive { at: glam::DVec2::new(60.0, 30.0), heading: -FRAC_PI_2, points: vec![] };
+            way.go(8.0);
+            way.turn(swing_in);
+            way.turn(-90.0 - swing_in);
+            let bend_in = way.at;
+            assert!((way.heading + PI).abs() < 1e-9);
+            // The lane: 29 m to the hall, whose stop is 6 m in; slight bends by their metres from it.
+            way.go(29.0 + 6.0);
+            let stop = way.at.as_vec2().to_array();
+            let route_in = way.points[..way.points.len() - 1].to_vec();
+            way.points.clear();
+            let mut from = 0.0;
+            let mut turned = 0.0;
+            for &(at, degrees) in slight.iter().filter(|(at, _)| *at > 0.0) {
+                way.go(at - from);
+                way.heading += f64::to_radians(degrees);
+                (from, turned) = (at, turned + degrees);
+            }
+            way.go(34.0 - from);
+            let bend_out = way.at;
+            way.turn(swing_out);
+            way.turn(-90.0 - turned - swing_out);
+            let exit = way.at.x as f32;
+            let mut route_in = route_in;
+            // A slight bend before the stop: the way in's last leg comes on to the lane askew.
+            let mut start = bend_in;
+            if let Some(&(at, degrees)) = slight.iter().find(|(at, _)| *at < 0.0) {
+                let corner = glam::DVec2::new(f64::from(stop[0]) - at, f64::from(stop[1]));
+                let shift = f64::to_radians(degrees).tan() * (bend_in.x - corner.x);
+                // The whole approach moves aside and turns with that leg; its bends keep within 15°.
+                for p in &mut route_in {
+                    p[1] += shift as f32;
+                }
+                start.y += shift;
+                route_in.push(corner.as_vec2().to_array());
+            }
+            let prove = |mouths: [f32; 2], width: f32| {
+                let hall = Hall { mouths, z: stop[1], width };
+                let lot = hall_lot(hall, [60.0, exit], stop, [&route_in, &way.points]);
+                dock(&lot).map(|entry| (hall, entry))
+            };
+            let mouths = [start.x as f32 - 28.2, bend_out.x as f32 + 16.2];
+            let (hall, entry) = (0..200)
+                .find_map(|k| prove(mouths, 3.5 + 0.01 * k as f32).ok())
+                .unwrap_or_else(|| {
+                    let why = prove(mouths, 5.5).err();
+                    panic!("no hall for {swing_in} {swing_out} {slight:?}: {why:?}")
+                });
+            let mut points: Vec<Vector2> = Vec::new();
+            for key in ["route_in", "route_out"] {
+                for p in entry[key].as_array().unwrap() {
+                    let p = Vector2::new(p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32);
+                    if points.last() != Some(&p) {
+                        points.push(p);
+                    }
+                }
+            }
+            // The street, 2 m out, before the gate and after the exit.
+            let last = points.len() - 1;
+            points[0].y = 32.0;
+            points[last].y = 32.0;
+            points.insert(0, points[0] + Vector2::new(40.0, 0.0));
+            points.push(points[last + 1] + Vector2::new(-40.0, 0.0));
+            let line: Vec<_> = rounded_line(&points, FREIGHT_TURN_RADIUS_M)
+                .into_iter()
+                .map(|p| glam::Vec2::new(p.x, p.y))
+                .collect();
+            // A mouth 8 m after the bend, which the proof refuses, the train does touch.
+            let mouths = [bend_in.x as f32 - 8.0, hall.mouths[1]];
+            assert!(prove(mouths, hall.width).is_err());
+            assert_eq!(drawn_clearance(&line, 0.2, &hall_walls(Hall { mouths, ..hall })), 0.0);
+            let walls = hall_walls(hall);
+            for step_m in [0.05, 0.2, 1.6] {
+                let clearance = drawn_clearance(&line, step_m, &walls);
+                let case = format!(
+                    "{clearance:.3} m: swings {swing_in} {swing_out}, bends {slight:?}, a lane of {:.2} m from {:?}, {step_m} m a frame",
+                    hall.width, hall.mouths
+                );
+                assert!(clearance > 0.0, "{case}");
+                if clearance < least.0 {
+                    least = (clearance, case);
+                }
+            }
+        }
+    }
+    // The truck's mirrors in the 3.5 m strip: 1.5 m of 1.75.
+    assert!(least.0 > 0.2, "{}", least.1);
+}

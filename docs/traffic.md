@@ -4469,6 +4469,19 @@ The row holds the path of the truck: on 12 m the trailer cuts 4.3 m inside it, s
 covers the whole train. A gantry over it needs a Passage at least 4.5 m clear. The car and freight
 rows, and every shipped asset's result, are bit for bit as before.
 
+**Straight through a hall** (`PARK-50`, `route/straight.rs`). Walls must clear only 3.5 m where the
+drive, way in and way out as one, has run straight for 28 m and runs straight on for 16 m: the bends
+in that reach sum to at most 2°, the turn off and on to the street counting over the lot's first and
+last 10 m. Legs are proven piece by piece. The 9 m stay for other bays and for the paving, which
+follows the 3.5 m inside a Passage. A hall `h` long needs `44 + h` metres between its bends.
+
+- *Run-in.* After a 12 m turn the trailer's axles lie 6.1 m off the lane and close on it by e every
+  8.7 m: the tail is inside the strip after 15.5 m, 3 m later at 32x (1.6 m a frame), and 9.5 m more
+  (8.7 ln 3) leave a third of what the strip allows it, the rest for bends of 2°: 28 m.
+- *Run-out.* A bend swings the tail out before it: 11.3 m behind the turntable and the 4.6 m the
+  truck's tow lies behind its centre, 16 m. The timber train drawn through the tightest hall the
+  proof admits, on 24 drives at 0.05 to 1.6 m a frame, keeps 0.25 m from its walls.
+
 **In the game.** A dock's class is derived from its anchor when the lot is published and after a
 load (`SimCore::derive_dock_classes`); nothing is saved. A truck and trailer is planned to a freight
 gate, granted a dock and spawned in one only where a dock takes its class; anywhere else it uses

@@ -3,6 +3,7 @@
 //! Shared asset-local parking proofs; frontage connections are supplied only by the city.
 
 use super::geometry::{covered, overlaps, rectangle};
+use crate::assets::asset::{MeshPart, passage::passage_rectangle};
 use crate::config::{CAR_BODY_LENGTH_M, TRUCK_BODY_LENGTH_M};
 use godot::prelude::Vector2;
 
@@ -22,7 +23,7 @@ pub(super) use route::{
 #[cfg(test)]
 pub(crate) use route::arc_waypoints;
 #[cfg(test)]
-pub(crate) use editor::{editor_params, editor_payload};
+pub(crate) use editor::{editor_params, editor_payload, hall};
 
 #[derive(Clone, Copy)]
 pub(super) struct AnchorBay {
@@ -130,6 +131,24 @@ pub(crate) struct LongDrive {
     /// How far before the stop the way in must already run along the bay, within the bend limit:
     /// the trailer follows straight into its place.
     pub straight_before_stop: f32,
+    /// Where the drive needs less room between walls.
+    pub straight_run: StraightRun,
+}
+
+/// Where a truck and trailer has run straight for so long that its trailer follows in line, and
+/// what it needs there between walls (`PARK-50`).
+pub(crate) struct StraightRun {
+    /// The strip's width there, against walls only.
+    pub strip_width: f32,
+    /// How far before the place a bend still counts.
+    pub run_in: f32,
+    /// How far after the place a bend already counts.
+    pub run_out: f32,
+    /// What the bends that count may add up to, in degrees.
+    pub max_bend_deg: f32,
+    /// How much of the lot's first and last metres the turn off and on to the street is drawn over:
+    /// `COMBINATION_GATE_RADIUS_M`.
+    pub gate_turn: f32,
 }
 
 impl ProofClass {
@@ -215,6 +234,19 @@ const CLASS_TABLE: [VehicleProof; 3] = [
         long_drive: Some(LongDrive {
             min_radius: 12.0,
             straight_before_stop: 22.0,
+            // The drawn train (`RENDER-101`) after a turn of 12 m: its trailer's axles lie 6.1 m
+            // beside the straight when its turntable comes on to it and close on it by e every
+            // 8.7 m, so that its tail, 11.3 m behind the turntable, is inside the strip 15.5 m
+            // on, and 18.5 m on at 1.6 m a frame (32x). 9.5 m more (8.7 ln 3) leave a third of
+            // what the strip allows it, the rest for bends of 2°: 28 m. The next bend swings the
+            // tail out: its 11.3 m and the 4.6 m of the truck's tow behind its centre, 16 m.
+            straight_run: StraightRun {
+                strip_width: 3.5,
+                run_in: 28.0,
+                run_out: 16.0,
+                max_bend_deg: 2.0,
+                gate_turn: 10.0,
+            },
         }),
         noun: "truck and trailer",
         turn_room: "",
@@ -326,8 +358,8 @@ pub(super) fn validate_bay(
             None,
         ));
     }
-    let blocked = |foot: &[Vector2]| {
-        sweep_blocked(row, foot, support, &collision, |foot| {
+    let blocked = |feet: [&[Vector2]; 3]| {
+        sweep_blocked(row, feet, support, &collision, |foot| {
             meets_other_bay(foot, slot, footprints, others)
         })
     };
@@ -371,7 +403,7 @@ pub(super) fn validate_bay(
         });
         let failure = corridors
             .chain(turns)
-            .find_map(|(part, shape)| blocked(&shape).map(|cause| (part, cause, shape)));
+            .find_map(|(part, shape)| blocked([&shape; 3]).map(|cause| (part, cause, shape)));
         match failure {
             None => return Ok((path, Some(gate))),
             Some(failure) => {
@@ -426,9 +458,16 @@ fn drive_rejection(
             row.bend_limit_deg
         ),
         _ if row.long_drive.is_some() => format!(
-            "a {noun} needs a {width} m strip of clear paving along it, {} m high, reaching {} m past both ends",
+            "a {noun} needs a {width} m strip of clear paving along it, {} m high, reaching {} m past both ends{}",
             row.clear_height,
-            row.body_length * 0.5
+            row.body_length * 0.5,
+            row.long_drive.as_ref().map_or(String::new(), |long| {
+                let run = &long.straight_run;
+                format!(
+                    "; between walls {} m do where it has run straight for {} m and runs straight on for {} m",
+                    run.strip_width, run.run_in, run.run_out
+                )
+            })
         ),
         _ => format!(
             "a {noun} needs a {width} m strip of clear paving along it, reaching half a {noun} length ({} m) past both ends",
@@ -506,24 +545,43 @@ fn meets_other_bay(
         || others.iter().any(|b| overlaps(foot, b))
 }
 
+// The cause `sweep_blocked` gives for a wall.
+const HITS_STRUCTURE: &str = "hits the building or another structure";
+
 // What blocks a swept shape of the class, if anything: unpaved ground first, then a structure,
-// then another bay. O(local polygon overlay work + bays).
+// then another bay. The shape is given for each of the three in turn, the same one but for a truck
+// and trailer on a straight run (`PARK-50`). O(local polygon overlay work + bays).
 fn sweep_blocked(
     row: &VehicleProof,
-    foot: &[Vector2],
+    [paving, walls, bays]: [&[Vector2]; 3],
     support: &[Vec<[f64; 2]>],
     collision: &impl Fn(&[Vector2]) -> bool,
     other_bay: impl Fn(&[Vector2]) -> bool,
 ) -> Option<&'static str> {
-    if !covered(foot, support) {
+    if !covered(paving, support) {
         Some("leaves the paved yard")
-    } else if collision(foot) {
-        Some("hits the building or another structure")
-    } else if other_bay(foot) {
+    } else if collision(walls) {
+        Some(HITS_STRUCTURE)
+    } else if other_bay(bays) {
         Some(row.crosses_bay)
     } else {
         None
     }
+}
+
+/// The ground of every passage of `parts` clear for `class`, without the eaves margins that cut its
+/// walls, as four asset-local corners each. O(passages).
+pub(super) fn lot_passages(
+    parts: &[MeshPart],
+    class: ProofClass,
+) -> impl Iterator<Item = [[f32; 2]; 4]> + '_ {
+    parts.iter().flat_map(move |part| {
+        part.passages
+            .iter()
+            .filter(move |passage| passage.clear_height_m >= class.proof().clear_height)
+            .filter_map(move |passage| passage_rectangle(part, passage, false))
+            .map(|[a, b]| [a, [b[0], a[1]], b, [a[0], b[1]]])
+    })
 }
 
 // A Driveway admits freight by its `vehicle_class` alone (owner decision 11). O(1).

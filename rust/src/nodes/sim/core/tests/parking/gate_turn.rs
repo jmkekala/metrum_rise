@@ -274,6 +274,9 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
         COMBINATION_GATE_RADIUS_M,
         COMBINATION_GATE_LANE_OFFSET_M,
     );
+    // The lot proof takes the same turn for a bend (`PARK-50`).
+    let row = crate::simulation::parking::validation::ProofClass::Combination.proof();
+    assert_eq!(row.long_drive.as_ref().unwrap().straight_run.gate_turn, COMBINATION_GATE_RADIUS_M);
     for ((vehicle_type, radius, beside), egress) in
         [truck, combination].into_iter().flat_map(|class| [(class, false), (class, true)])
     {
