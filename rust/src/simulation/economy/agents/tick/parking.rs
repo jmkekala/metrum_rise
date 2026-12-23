@@ -3,8 +3,8 @@
 //! Ordered private-car departures and parking phase boundaries; movement uses the existing FSM.
 
 use super::super::{
-    AGE_CHILD, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_IN_BUILDING,
+    AGE_CHILD, AgentHandle, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS,
+    TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
 };
 use super::planning::{
     BuiltTripPlan, ParkingLegQuote, quote_bay_walk, ParkingQuote, SharedNetworkQuotes, TripQueryScratch,
@@ -12,9 +12,12 @@ use super::planning::{
 };
 use super::trip_failures::FailureOutcome;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::core::handles::Handle;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::parking::stats::DepartureOutcome;
-use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, route_budget};
+use crate::simulation::parking::{
+    ParkingSystem, ParkingTrip, ParkingTripPhase, Vehicle, route_budget,
+};
 use std::sync::atomic::AtomicU32;
 mod candidates;
 mod drop_off;
@@ -108,6 +111,23 @@ fn next_parking_leg(
 // Walking wins an exact tie against the car's cost with its preference overhead.
 fn walk_is_quicker(walk: Option<&ParkingLegQuote>, car: &ParkingQuote) -> bool {
     walk.is_some_and(|walk| walk.seconds() <= car.mode_choice_seconds)
+}
+
+// Whether `driver` leaves building `origin` (handle bits) on foot although `quote` offers the car.
+// The driver who brought the car takes it along while it stands by the door they leave from, or it
+// would stay there when the way back is long by road (`PARK-47`). O(1), plus O(k) over the origin's
+// catchment for a driver holding the car.
+fn walks_instead(
+    walk: Option<&ParkingLegQuote>,
+    quote: &ParkingQuote,
+    car: Handle<Vehicle>,
+    driver: AgentHandle,
+    origin: u64,
+    parking: &ParkingSystem,
+) -> bool {
+    walk_is_quicker(walk, quote)
+        && !(parking.borrowed_by(car) == Some(driver)
+            && parking.walk_to_car_seconds(origin, quote.source).is_some())
 }
 
 impl ParkingTripPhase {
@@ -410,6 +430,7 @@ impl AgentSystem {
         let trip = self.agents.parking_trip[i];
         let borrower = self.handles.handle(i);
         let target_handle = allocator.building_handles.handle(target).to_bits();
+        let origin_handle = allocator.building_handles.handle(current).to_bits();
         let adult = self.agents.age_group[i] != AGE_CHILD;
         // The bays are read now, from what the visits before this one left: the requote rule.
         let quote = parking_trip_bays(trip.vehicle, borrower, adult, target, parking, allocator)
@@ -425,7 +446,13 @@ impl AgentSystem {
         // Tentatively `Drove`; corrected below if the drive leg or reservation fails.
         let mut outcome = match &quote {
             None => parking.walk_reason(trip.vehicle, adult, target_handle),
-            Some(quote) if walk_is_quicker(walk.as_ref(), quote) => DepartureOutcome::WalkingFaster,
+            Some(quote)
+                if walks_instead(
+                    walk.as_ref(), quote, trip.vehicle, borrower, origin_handle, parking,
+                ) =>
+            {
+                DepartureOutcome::WalkingFaster
+            }
             Some(_) => DepartureOutcome::Drove,
         };
         if let Some(quote) = quote
