@@ -145,7 +145,7 @@ fn funded_contest_stores(scenario: &mut GrowthScenario, days: u32) -> Vec<(Strin
                     &load_runtime_economy_catalog().unwrap(),
                     &load_runtime_economy_tuning().unwrap(),
                     &core.fiscal_policy,
-                    &core.electricity_funding_by_building(),
+                    &core.service_funding_by_building(),
                     core.treasury.balance,
                     minute,
                 );

@@ -25,7 +25,9 @@ use crate::assets::asset::validation::ZONE_CELL_M;
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use crate::assets::scanner::scan_pack;
 use crate::assets::{AssetRegistry, ZoneClass};
-use crate::simulation::buildings::allocator::required_flat_support_footprint_local;
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, required_flat_support_footprint_local,
+};
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use rayon::prelude::*;
 use std::path::Path;
@@ -41,7 +43,7 @@ pub(super) struct PackFactory {
 
 /// The industrial-low factories of the pack at `PLOT_PACK`, sorted by id, each part's bounds
 /// from its first level of detail as the game's bridge sets them, the places from the shipped
-/// economy catalog's `worker_capacity` of each factory's profile.
+/// economy catalog's staff places of each factory.
 pub(super) fn pack_factories() -> Vec<PackFactory> {
     let pack = std::env::var_os("PLOT_PACK").expect("PLOT_PACK names the Kuopio pack's folder");
     let mut warnings = Vec::new();
@@ -61,11 +63,7 @@ pub(super) fn pack_factories() -> Vec<PackFactory> {
         .iter()
         .map(|id| {
             let entry = registry.get(id).expect("a registered asset");
-            let profile = registry.economy_profile(id).expect("a profile");
-            let workers = catalog
-                .profile_for_id(profile)
-                .expect("a profile")
-                .worker_capacity;
+            let places = BuildingAllocator::staff_places_of(Some(entry), &catalog).expect("a profile");
             let building = entry.manifest.building.as_ref().expect("a building");
             let (hw, hd) = (
                 f32::from(building.lot_width_cells) * ZONE_CELL_M * 0.5,
@@ -81,7 +79,7 @@ pub(super) fn pack_factories() -> Vec<PackFactory> {
             };
             PackFactory {
                 id: id.clone(),
-                inputs: IndustryInputs::read(entry, workers)
+                inputs: IndustryInputs::read(entry, places)
                     .unwrap_or_else(|r| panic!("{id}: {r:?}")),
                 authored: entry.plot_need().expect("a need"),
                 authored_pad: [extent(0), extent(1)],

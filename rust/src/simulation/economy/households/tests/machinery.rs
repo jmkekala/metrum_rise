@@ -4,6 +4,7 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite};
 use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
 use crate::simulation::extraction::{ExtractorSite, ResourceExtractionSystem};
@@ -254,7 +255,9 @@ fn small_store_stock_targets_keep_two_batches_after_activity_scaling() {
 #[test]
 fn supported_producers_can_cover_imported_machinery_wages_and_taxes() {
     use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax, tax_amount};
-    let catalog = load_runtime_economy_catalog().unwrap();
+    // The shipped values: the water plants' crews are the thing this test reads.
+    let catalog =
+        crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
     // Existing grain/coal chains supply locally. New machinery, steel and metals use OWA.
@@ -265,8 +268,8 @@ fn supported_producers_can_cover_imported_machinery_wages_and_taxes() {
         ("food_processor_basic", ZoneType::Industrial, 0.0),
         ("machinery_factory_basic", ZoneType::Industrial, 0.0),
         ("power_plant_basic", ZoneType::None, 23590.0),
-        ("water_plant_basic", ZoneType::None, 200.0),
-        ("wastewater_treatment_basic", ZoneType::None, 250.0),
+        ("water_plant_basic", ZoneType::None, 0.0),
+        ("wastewater_treatment_basic", ZoneType::None, 0.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         let mut building = make_building(0.0, zone, "test:balance", 0.0);
@@ -276,7 +279,19 @@ fn supported_producers_can_cover_imported_machinery_wages_and_taxes() {
         } else {
             1.0
         };
-        let workers = physical_worker_capacity_for_profile(&building, profile);
+        // A plant staffed by load: its full crew and the residents that crew serves (`ECON-44`).
+        let (workers, service_sales) = match profile.full_crew_residents {
+            Some(residents) => (
+                load_staffed_positions(profile, residents, u64::from(residents), 1),
+                residents as f32 * tuning.households.water_sewage_cost_per_member_per_day
+                    / 2.0
+                    / profile.unit_price_currency,
+            ),
+            None => (
+                physical_worker_capacity_for_profile(&building, profile),
+                service_sales,
+            ),
+        };
         let sales = service_sales
             + profile
                 .outputs

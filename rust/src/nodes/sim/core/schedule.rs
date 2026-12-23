@@ -1031,6 +1031,7 @@ impl SimCore {
                     let start = Instant::now();
                     record_crash_phase_for_core(self, "demand spawn tick");
                     let (day_index, minute_of_day) = slot_calendar(slot);
+                    observer.construction_starting(self, id);
                     let spawned = run_sim_phase("demand spawn tick", || {
                         self.start_pending_demand_spawn(id, day_index, minute_of_day)
                     });

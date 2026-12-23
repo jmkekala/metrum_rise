@@ -1680,7 +1680,7 @@ impl BuildingAllocator {
     /// [`Self::worker_capacity_for_asset_with_catalog`] of a registry entry (`None`: an asset not
     /// registered, which has no workers): its economy profile's worker capacity in `catalog`,
     /// `None` for a profile that does not resolve; else the manifest's own count, 0 without one.
-    /// What the shop recipe's places read at registration (`AssetPlots::read`). O(1).
+    /// O(1).
     pub(crate) fn worker_capacity_of(
         entry: Option<&crate::assets::AssetEntry>,
         catalog: &RuntimeEconomyCatalog,
@@ -1695,6 +1695,22 @@ impl BuildingAllocator {
             return None;
         }
         Some(building.and_then(|b| b.worker_capacity).unwrap_or(0))
+    }
+
+    /// The staff's car places of a generated plot, the one rule every reader calls
+    /// (`docs/parcels.md` 21.4): one shift's crew of the asset's economy profile
+    /// (`EconomyProfileRuntime::shift_crew`), so a workplace of one shift has a place a worker;
+    /// a manifest's own count as it is. `None` as [`Self::worker_capacity_of`]. O(1).
+    pub(crate) fn staff_places_of(
+        entry: Option<&crate::assets::AssetEntry>,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> Option<u32> {
+        let profile = entry
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .and_then(|building| building.economy_profile.as_deref())
+            .and_then(|id| catalog.profile_for_id(id));
+        let workers = Self::worker_capacity_of(entry, catalog)?;
+        Some(profile.map_or(workers, |profile| profile.shift_crew()))
     }
 
     /// Returns physical worker slots for a placed building, including its committed work area.

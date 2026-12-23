@@ -19,7 +19,9 @@ use super::spawn_need::{OutputAbsorptionContext, candidate_economy_profile};
 use super::supply::{ProjectReservations, SiteSupply};
 use super::system::DemandSystem;
 use super::workforce::WorkforceReservations;
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, BuildingEntrance, LandId,
+};
 use crate::simulation::core::stable_hash64;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::JobFunding;
@@ -418,6 +420,15 @@ impl DemandSystem {
         } else {
             SpawnPermit::Denied
         }
+    }
+
+    /// Workers the last planning slot's permit claimed for the project on `parcel`: 0 when it
+    /// was refused, or no such project was queued. For the growth observer. O(log Q).
+    pub(crate) fn permitted_crew(&self, parcel: LandId) -> u32 {
+        let queued = &self.construction_execution.reservations.queued_workers;
+        queued
+            .binary_search_by_key(&parcel, |&(parcel, _)| parcel)
+            .map_or(0, |index| queued[index].1)
     }
 
     /// Checks a queued spawn at its start before its owner's equity is spent (`SIM-02-I`): a

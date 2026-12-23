@@ -180,7 +180,7 @@ mod tests {
     fn workers(entry: &AssetEntry) -> u32 {
         let catalog =
             crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
-        BuildingAllocator::worker_capacity_of(Some(entry), &catalog).unwrap()
+        BuildingAllocator::staff_places_of(Some(entry), &catalog).unwrap()
     }
 
     /// Bar P13f-2: a building stated by its loading doors alone gives its recipe the plot its

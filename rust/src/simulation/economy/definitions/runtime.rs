@@ -352,6 +352,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub kind: EconomyProfileRuntimeKind,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
+    /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
+    pub shifts: u32,
     /// Optional authored freight timing profile id.
     pub freight_timing_profile: Option<String>,
     /// Fixed baseline unit sale price for the profile's main output.
@@ -396,6 +398,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub utility_service: Option<String>,
     /// Physical measure of utility throughput and billing; absent for non-utilities.
     pub utility_quantity_unit: Option<QuantityUnit>,
+    /// Residents a full crew of a water or sewage plant serves; its positions follow the
+    /// residents it serves (`ECON-44`). `None` opens every position at any load.
+    pub full_crew_residents: Option<u32>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.
@@ -408,6 +413,22 @@ pub(crate) struct EconomyProfileRuntime {
 }
 
 impl EconomyProfileRuntime {
+    /// One shift's crew: the authored worker slots shared over the schedule's shifts, rounded up;
+    /// every slot of a schedule of one shift. O(1).
+    pub(crate) fn shift_crew(&self) -> u32 {
+        self.worker_capacity.div_ceil(self.shifts)
+    }
+
+    /// Fewest workers a private project of this profile opens with when the town cannot house its
+    /// crew (`DEM-02-C`): any worker for a store or a service store, one shift's crew for a
+    /// factory, whose line needs its hands (`ECON-44`). O(1).
+    pub(crate) fn least_opening_crew(&self) -> u32 {
+        match self.kind {
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore => 1,
+            _ => self.shift_crew(),
+        }
+    }
+
     /// Checks the crop's area minimum for previews and commits, before land or cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {

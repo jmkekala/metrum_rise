@@ -333,7 +333,7 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
         if !id.starts_with("building.commercial") {
             continue;
         }
-        let workers = BuildingAllocator::worker_capacity_of(Some(&entry), &catalog).unwrap();
+        let workers = BuildingAllocator::staff_places_of(Some(&entry), &catalog).unwrap();
         let plot = ShopPlot::read(&entry, workers).unwrap_or_else(|why| panic!("{id}: {why:?}"));
         let stated = (entry.manifest.anchors.iter())
             .filter(|a| a.anchor_type == AnchorType::ServiceDoor)

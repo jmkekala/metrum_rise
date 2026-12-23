@@ -57,7 +57,7 @@ impl IndustryInputs {
     /// plot need; the building box as 21.3's input 1; the main door rounded to the millimetre
     /// (halves away from zero), which must open on the front face (`-fb >= |fa|`, else
     /// [`IndustryRefusal::SideDoor`]); the places `m = workers`, `1 ..= 255` (the caller reads
-    /// the economy profile's `worker_capacity`); the loading doors.
+    /// `BuildingAllocator::staff_places_of`); the loading doors.
     ///
     /// **The loading doors** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
     /// asset's `loading_door` anchors when it states any (round P13f), each served at the face it

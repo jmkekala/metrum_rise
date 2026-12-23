@@ -324,20 +324,21 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | --- | ---: | --- | --- | ---: |
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
-| `food_processor_basic` | 10 | 200 kg grain + 2 kg machinery | 200 kg packaged food | 12 |
+| `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
-| `machinery_factory_basic` | 4 | 30 kg steel + 10 kg metals + 2 kg machinery | 42 kg machinery (40 net) | 20 |
-| `steel_mill_basic` | 12 | 1,600 kg iron ore + 800 kg coal + 4 kg machinery | 1,000 kg steel | 3.2 |
+| `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
+| `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
 | `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 80 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
-| `water_plant_basic` | 3 | 0.5 kg machinery | provider presence | 2.0/m³ |
-| `wastewater_treatment_basic` | 3 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
+| `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plant, 90–110 water). Household demand sinks: 1 kg supplies, 0.10 personal-service
+100–130 power plant, 90–110 water). The two water plants' workers are their full crews; they open
+positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
 and 0.16 health equivalents per resident/day.
 
 **Kiosk (`ECON-32`).** `grocery_kiosk` is the grocery's goods at a small scale: two workers (the
@@ -1040,8 +1041,8 @@ Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This
 matches the labor pool admission assumes. Employed adults reconsider when their job lock expires
-(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, or to
-[carry their household](#agents-supply-labor):
+(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, to
+[carry their household](#agents-supply-labor) or to a workplace that serves households:
 
 ```text
 work_score = 0.35 × income_pressure + 0.35 × supply_pressure + 0.20 − 0.10 × commute_penalty
@@ -1085,16 +1086,40 @@ that job, it does not swap it with a single adult on a better one.
 The test is O(1) per searcher on top of the O(options) scan: no allocation and no route query.
 `HouseholdEssentials` is built once per search batch, O(profile ports²), allocation-free.
 
+**Jobs that serve households come first.** An opening at a workplace whose customers are the
+city's households ranks before any other, after the carrying rule: the order of choice is
+`(carries, serves households, work score)`. Those workplaces are the stores, the service stores
+that sell to households and the city utilities (`serves_households`); factories, farms, mines and
+offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at
+its door, so it would always pay what it takes to hire; the rank is that outcome without a moving
+wage.
+It decides who goes short when a city has more funded jobs than adults.
+
+- An adult without a job takes such an opening first, wherever it is; there is no distance limit.
+- An adult on another job moves to one at its next search after its lock ends, whatever its
+  savings or commute, unless it would trade a carrying wage for one that does not carry.
+- An adult on such a job leaves it only for another such job, by the score, or under the carrying
+  rule. After 2 unpaid days nothing holds it.
+- Moves go one way, so they do not cycle. Nothing is saved.
+- A job opened after the city's adults are all at work waits for the first lock to end, up to 9
+  days.
+
 **Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
-commute penalty, then higher wage, capacity, vacancy and lower building ID. Two exact lower bounds
-keep searches local:
+whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
+and lower building ID. The job board's members are indexed in two disjoint groups, those that
+serve households and the others; a search scans the first and then, only while it holds fewer than
+24 options, the second. Each scan is nearest first, so a search visits at most the members one
+scan of the whole board would reach plus the household-serving ones out to the 24th, and nothing
+extra where none is open. The groups are derived with the board's network side. Two exact lower
+bounds keep each scan local:
 
 - **Ring stop.** Scanning 512 m chunk rings outward stops once the next ring's bound (the home's
   door-to-network time plus straight-line travel at the top network speed) cannot beat the 24th
   option. Resident parking uses the conservative door-to-door straight-line bound, because its
   actual bay may use different network nodes than the door.
-- **Per-pair pruning.** Once 24 options are held, a workplace is routed only if one of its trip
-  candidates can finish within the 24th option's commute; candidates are routed in bound order.
+- **Per-pair pruning.** Once 24 options are held, a workplace of the 24th option's group is routed
+  only if one of its trip candidates can finish within that option's commute; candidates are
+  routed in bound order.
 
 Ranked options and commute seconds therefore match an exhaustive search; `commute_bounds.rs`
 checks over 10,000 building-end pairs. Resident quotes use the complete parking itinerary,
@@ -1225,8 +1250,9 @@ polygons; loading rebuilds the reservations.
 
 Machinery is a recurring input, with no individual machines or wear timers:
 - farms use 0.1 kg/ha and mines 4 kg/ha;
-- food processors use 2 kg, the power plant 4 kg, and water and sewage plants 0.5 kg each;
-- the factory keeps 2 kg of its own output.
+- food processors and steel mills use 6 kg, the power plant 4 kg, and water and sewage plants
+  0.5 kg each;
+- the factory keeps 8 kg of its own output.
 
 Consumption follows actual production. An idle producer consumes nothing. A depleted mine loses
 its productive area, jobs and machinery demand, but keeps its pit and stock. Water and sewage
@@ -1306,6 +1332,17 @@ freight.
 - Private businesses pay daily even into a negative budget. Unpaid amounts are recorded as owed,
   never as collected revenue.
 - City-owned providers deposit fees into the treasury, and `OWA` fallback spend leaves the city.
+- **Water and wastewater plants are staffed by load (`ECON-44`).** A plant opens
+  `ceil(worker_capacity × residents served / full_crew_residents)` positions, at least one shift's
+  crew and at most its full crew. `full_crew_residents` is an optional profile key for a water or
+  sewage utility only, above zero; the water plant ships with 1,200 and the wastewater plant with
+  1,400, so one plant of each opens 3 and 4 positions up to about 300 residents, 5 and 6 at 600,
+  9 and 11 at 1,200 and 9 and 12 from 1,400. A profile without the key opens every position. The
+  housed residents are shared equally by the operating plants of the service; a plant that does not
+  operate yet counts itself, so it hires for the part it will take over. The hourly funding census
+  counts both once from its input copy, in one parallel pass over buildings and households, and
+  saves nothing new. A worker over the funded positions goes unpaid and leaves after two days, as at
+  any workplace. One worker still keeps the service.
 - **Electricity funding policy:** the citywide setting sets power-plant staffing; per-plant
   overrides survive citywide changes. Non-finite inputs are rejected.
 

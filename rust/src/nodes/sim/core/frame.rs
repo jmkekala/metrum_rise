@@ -20,6 +20,8 @@ pub(crate) const FRAME_DT_S: f64 = 1.0 / 60.0;
 /// Read-only boundaries used by the headless economy report. The live path uses `()`;
 /// monomorphization removes its empty callbacks, without storing telemetry in `SimCore`.
 pub(super) trait EconomyObserver {
+    /// The queued spawn of this id is about to start: placed, rejected or left waiting.
+    fn construction_starting(&mut self, _core: &SimCore, _id: u64) {}
     fn buildings_changed(&mut self, _core: &SimCore) {}
     fn hourly_economy(&mut self, _core: &SimCore) {}
     fn freight_delivered(

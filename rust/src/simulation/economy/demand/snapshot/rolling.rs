@@ -399,6 +399,7 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
         buildings.jobs.physical_worker_capacity,
         buildings.jobs.funded_worker_capacity,
         buildings.jobs.open_jobs_unfunded,
+        buildings.jobs.over_funded_workers,
     ] {
         put_u32(&mut out, value);
     }
@@ -474,6 +475,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
         physical_worker_capacity,
         funded_worker_capacity,
         open_jobs_unfunded,
+        over_funded_workers,
     ] = reader.u32s()?;
     let open_job_wage_sum = reader.f32()?;
     let committed_output_capacity_by_resource = reader.resource_amounts()?;
@@ -494,6 +496,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
             physical_worker_capacity,
             funded_worker_capacity,
             open_jobs_unfunded,
+            over_funded_workers,
         },
         committed_output_capacity_by_resource,
         committed_commercial_output_capacity_by_resource,

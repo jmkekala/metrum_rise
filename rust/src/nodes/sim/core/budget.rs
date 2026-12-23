@@ -13,9 +13,10 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::{
-    active_worker_capacity_for_profile_with_floor_scale, effective_service_funding,
+    ServiceFunding, ServiceFundingBasis, active_worker_capacity_for_profile_with_floor_scale,
+    effective_service_funding,
     scaled_output_buffer_capacity_units_for_building, scaled_output_units_per_day_for_building,
-    service_funded_worker_capacity, write_electricity_funding_by_building,
+    service_funded_worker_capacity, write_service_funding_by_building,
 };
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
@@ -561,14 +562,13 @@ impl SimCore {
         )
     }
 
-    pub(crate) fn electricity_funding_by_building(&self) -> Vec<f32> {
-        let mut funding = vec![1.0; self.allocator.buildings.len()];
-        let Ok(catalog) = load_runtime_economy_catalog() else {
-            return funding;
-        };
-        write_electricity_funding_by_building(
+    /// Every building's service funding in the live city. O(B + H), parallel.
+    pub(crate) fn service_funding_by_building(&self) -> Vec<ServiceFunding> {
+        let mut funding = Vec::new();
+        write_service_funding_by_building(
             &self.allocator.buildings,
-            &catalog,
+            &self.households.households,
+            self.demand.runtime_catalog(),
             self.service_policy.electricity_funding,
             &mut funding,
         );
@@ -578,7 +578,7 @@ impl SimCore {
     /// Releases the service workers the live funding no longer pays for, at once. The funded
     /// jobs follow at the next census publication ([`Self::follow_census_policy`]).
     pub(crate) fn apply_service_funding_staffing_policy(&mut self) {
-        let funding = self.electricity_funding_by_building();
+        let funding = self.service_funding_by_building();
         self.households.enforce_service_funding_staffing(
             &mut self.agents,
             &mut self.allocator,
@@ -603,7 +603,14 @@ impl SimCore {
                 .runtime_catalog()
                 .profile_by_runtime_id(building.economy_profile_runtime_id)
         {
-            let funding = self.effective_electricity_funding_for_building(building_idx);
+            // A plant staffed by load opens one shift's crew until a census counts its residents.
+            let funding = if profile.full_crew_residents.is_some() {
+                ServiceFunding::Positions(profile.shift_crew())
+            } else if profile.utility_service.as_deref() == Some("power") {
+                ServiceFunding::Share(self.effective_electricity_funding_for_building(building_idx))
+            } else {
+                ServiceFunding::Full
+            };
             self.households.job_funding.register_pending_service(
                 building_idx,
                 building,
@@ -631,7 +638,7 @@ impl SimCore {
             );
             return;
         }
-        let funding = self.electricity_funding_by_building();
+        let funding = self.service_funding_by_building();
         self.households.job_funding.refresh(
             &self.allocator,
             &self.households.households,
@@ -899,7 +906,12 @@ impl SimCore {
     pub(super) fn daily_city_flow_diagnostics(&self) -> DailyCityFlowDiagnostics {
         let mut diagnostics = DailyCityFlowDiagnostics::default();
         let catalog = self.demand.runtime_catalog();
-        let city_funding = self.service_policy.electricity_funding;
+        let service_funding = ServiceFundingBasis::new(
+            &self.allocator.buildings,
+            &self.households.households,
+            catalog,
+            self.service_policy.electricity_funding,
+        );
 
         for (building_idx, building) in self.allocator.buildings.iter().enumerate() {
             let household_capacity = self.allocator.household_capacity(building_idx);
@@ -955,16 +967,9 @@ impl SimCore {
                 profile,
                 building.commercial_activity_floor_scale,
             );
-            // Only a power producer reads its funding, from its own override or the city's;
-            // computed here, as the one building it is, without a per-call vector.
             let active_worker_capacity = service_funded_worker_capacity(
                 active_worker_capacity,
-                profile,
-                0,
-                &[effective_service_funding(
-                    building.service_funding_override,
-                    city_funding,
-                )],
+                service_funding.funding(catalog, building),
             );
             let active_worker_capacity = active_budget_backed_worker_capacity(
                 self.allocator.is_city_service_building(building),
@@ -1206,7 +1211,7 @@ impl SimCore {
         let Ok(catalog) = load_runtime_economy_catalog() else {
             return;
         };
-        let service_funding_by_building = self.electricity_funding_by_building();
+        let service_funding_by_building = self.service_funding_by_building();
         let reserved_outbound = self
             .logistics
             .reserved_outbound_view(catalog.resource_count());
@@ -1237,15 +1242,12 @@ impl SimCore {
                 })
                 .unwrap_or(0);
             let funded_worker_capacity = profile
-                .map(|p| {
+                .map_or(0, |_| {
                     service_funded_worker_capacity(
                         active_worker_capacity,
-                        p,
-                        idx,
-                        &service_funding_by_building,
+                        service_funding_by_building[idx],
                     )
-                })
-                .unwrap_or(0);
+                });
             let budget_worker_capacity = profile
                 .map(|p| {
                     let wage = p.average_daily_wage();

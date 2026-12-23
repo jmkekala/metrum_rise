@@ -273,8 +273,17 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 
 ```text
 households_to_admit = min(vacant_homes, max(1, ceil(net_open_jobs / 24)))
-net_open_jobs = funded open jobs − existing unemployed adults (including pending arrivals)
+net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
+                − existing unemployed adults (including pending arrivals)
 ```
+
+**Workers held over funding (`ECON-44`).** A census can cut a store's funded jobs below its staff,
+for example when a second store opens beside it. The store keeps the workers until its own daily
+wages release them, a day or two later, and they then need the open jobs of other workplaces. So the
+town's open jobs are its funded jobs not yet filled, less those workers; admission, housing need and
+the workforce calendar all read this one count. Counted per workplace without it, a producer town
+admitted 270 adults for 265 funded jobs. The count is one subtraction per workplace in the existing
+scan and one in the snapshot (`JobTotals::over_funded_workers`), saved with the sweep.
 
 This is execution capacity, not approval. Without a border, nobody is admitted.
 
@@ -447,6 +456,17 @@ before any claim is committed:
    share of its output from the customer book, so the remaining customers stay available to
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
+
+   **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
+   a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
+   food processing 8). With fewer workers than that it does not open; with more it opens with those
+   the calendar can house, makes their share of its output and receives its ordinary opening
+   equity. Such a factory claims every worker left at its completion, and while it is queued or
+   under construction every later pass reserves its whole crew before any new project: another
+   opens only once standing, constructing or planned homes hold the first one's whole crew. In a
+   growing town that can be the next hour, so its first factories open one an hour on part crews
+   and all fill as the homes do. The hour's check of the queue lets one factory through with a
+   part crew.
 
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and

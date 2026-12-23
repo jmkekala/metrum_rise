@@ -1060,7 +1060,8 @@ with format 138. The notes below are history.
   first, then in agent order. Funded jobs come from each workplace's own row
   (`Building::funded_job_capacity`). A searcher who keeps its job, including one whose better
   jobs filled first or who finds no open or reachable job, is locked again; the lock stays a
-  day deadline.
+  day deadline. Job openings therefore go to seekers in the order of their hourly phase, as
+  intended (`ECON-45`): when jobs are short, those who search late in the hour stay jobless.
 - **Queue-free slots** (`SIM-02-K` part 5, ninth commit; `QUEUE_FREE_SLOTS` in
   `nodes/sim/core/schedule.rs`): the hour's four planning setups (0, 16, 32, 48) and plans (8, 24,
   40, 56), the removal window's first slot (64) and the census book's three preparation slots

@@ -486,7 +486,7 @@ mod tests {
         };
         let domestic = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, _| 0.0);
         let exports = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, units| units);
-        assert_eq!(exports.overhead, 32.0 * 2.0 + 3.0 + 4.0 + 5.0);
+        assert_eq!(exports.overhead, 88.0 * 2.0 + 3.0 + 4.0 + 5.0);
         assert!(
             (exports.freight - domestic.freight - 12.0).abs() < 0.001,
             "one daily food export pays a complete carrier contract"
@@ -531,8 +531,8 @@ mod tests {
         );
         let steel = catalog.resource_runtime_id_for_id("steel").unwrap();
         let metals = catalog.resource_runtime_id_for_id("metals").unwrap();
-        let expected = (30.0 * catalog.unit_price_for_resource(steel).unwrap()
-            + 10.0 * catalog.unit_price_for_resource(metals).unwrap())
+        let expected = (120.0 * catalog.unit_price_for_resource(steel).unwrap()
+            + 40.0 * catalog.unit_price_for_resource(metals).unwrap())
             * 1.25;
         assert!((costs.inputs - f64::from(expected)).abs() < 0.001);
     }

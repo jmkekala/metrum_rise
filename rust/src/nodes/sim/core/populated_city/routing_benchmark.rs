@@ -667,7 +667,7 @@ fn benchmark_populated_funding_preparation() {
     let core = &mut city.core;
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
-    let service = core.electricity_funding_by_building();
+    let service = core.service_funding_by_building();
     let mut samples = Vec::with_capacity(repeats);
     let before = core.logistics.node_cache_counts_for_test();
     profile_control("enable");

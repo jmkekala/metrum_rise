@@ -506,10 +506,13 @@ impl SimulationNode {
             dict.set("business_status", GString::from(business_status));
             dict.set("business_profit_today", profit_today as f64);
             dict.set("business_profit_yesterday", b.last_day_profit as f64);
-            dict.set(
-                "business_active_worker_capacity",
-                factors.active_worker_capacity as i32,
-            );
+            // A plant staffed by load shows the positions the last census funded.
+            let open_positions = if profile.full_crew_residents.is_some() {
+                factors.active_worker_capacity.min(b.funded_job_capacity)
+            } else {
+                factors.active_worker_capacity
+            };
+            dict.set("business_active_worker_capacity", open_positions as i32);
             dict.set(
                 "business_production_ratio",
                 factors.throughput_factor as f64,

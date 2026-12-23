@@ -36,9 +36,9 @@ fn physical_recipes_use_kg_and_authored_sales_values() {
     }
     for (id, sales) in [
         ("grain_farm_basic", 96.0),
-        ("food_processor_basic", 2400.0),
+        ("food_processor_basic", 7200.0),
         ("grocery_basic", 5000.0),
-        ("machinery_factory_basic", 840.0),
+        ("machinery_factory_basic", 3360.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         assert!(
@@ -136,6 +136,40 @@ fn a_resource_may_only_name_the_combination_as_its_carrier() {
     }
     let catalog = super::load_runtime_economy_catalog().unwrap();
     assert!(flagged(&catalog).iter().all(|&flag| !flag), "no shipped resource names a carrier");
+}
+
+#[test]
+fn only_a_water_or_sewage_plant_is_staffed_by_load() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    for (id, residents) in [
+        ("water_plant_basic", Some(1_200)),
+        ("wastewater_treatment_basic", Some(1_400)),
+        ("power_plant_basic", None),
+        ("grocery_basic", None),
+    ] {
+        assert_eq!(catalog.profile_for_id(id).unwrap().full_crew_residents, residents);
+    }
+    for (id, residents, valid) in [
+        ("water_plant_basic", 800, true),
+        ("water_plant_basic", 0, false),
+        ("wastewater_treatment_basic", 0, false),
+        ("power_plant_basic", 1_200, false),
+        ("grocery_basic", 1_200, false),
+    ] {
+        let mut data: super::schema::ProfilesFile =
+            toml::from_str(include_str!("../../../../../economy/profiles.toml")).unwrap();
+        data.profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .unwrap()
+            .full_crew_residents = Some(residents);
+        let compiled = super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        );
+        assert_eq!(compiled.is_ok(), valid, "{id} at {residents}");
+    }
 }
 
 #[test]
@@ -342,5 +376,28 @@ fn business_service_inputs_fail_the_load_where_the_rules_refuse_them() {
             panic!("case {} must fail the load", index + 1);
         };
         assert!(error.contains(expected), "case {}: {error}", index + 1);
+    }
+}
+
+// The staff's car places (`docs/parcels.md` 21.4): a workplace of one shift keeps a place a
+// worker, one of three shifts has a third of its crew, rounded up. A factory opens with as many
+// at least (`ECON-44`), a store or a service store with any worker.
+#[test]
+fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let crew = |id: &str| {
+        let profile = catalog.profile_for_id(id).unwrap();
+        (profile.shifts, profile.shift_crew())
+    };
+    let least = |id: &str| catalog.profile_for_id(id).unwrap().least_opening_crew();
+    assert_eq!(crew("machinery_factory_basic"), (3, 6), "16 workers");
+    assert_eq!(crew("food_processor_basic"), (3, 8), "24 workers");
+    assert_eq!(
+        ["machinery_factory_basic", "food_processor_basic", "steel_mill_basic"].map(least),
+        [6, 8, 6]
+    );
+    for id in ["grocery_basic", "grocery_kiosk", "personal_service_small", "health_essentials_small"] {
+        assert_eq!(crew(id), (1, catalog.profile_for_id(id).unwrap().worker_capacity), "{id}");
+        assert_eq!(least(id), 1, "{id}");
     }
 }

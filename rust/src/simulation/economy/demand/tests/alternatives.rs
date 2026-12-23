@@ -197,6 +197,7 @@ fn snapshot_uses_funded_recipe_activity_instead_of_rounded_jobs_or_owner_assets(
 
 #[test]
 fn construction_shares_live_queued_and_placed_local_input_claims() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     use crate::simulation::economy::logistics::ShipmentSystem;
     use crate::simulation::network::TransitNetwork;
     use std::sync::Arc;
@@ -536,10 +537,10 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
     use crate::simulation::network::TransitNetwork;
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the replacement recipe goes by a shipped processor's id, whose shipped recipe
-    // stays in this test's catalog under another id. Its shipped places (4) are fewer than the
-    // old factory's (10), so the target's layout stands in the old factory's plot.
+    // stays in this test's catalog under another id. Its places (2, one shift of the fixture's 4
+    // workers) are fewer than the old factory's (4, of 10), so the target's layout stands in the old factory's plot.
     const REPLACEMENT: &str = "machinery_factory_basic";
-    let authored = include_str!("../../../../../../economy/profiles.toml").replace(
+    let authored = crate::simulation::economy::definitions::fixture_profiles_source().replace(
         &format!("id = \"{REPLACEMENT}\""),
         &format!("id = \"{REPLACEMENT}_shipped\""),
     );
@@ -1295,6 +1296,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
 
 #[test]
 fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     use super::super::spawn_need::replacement_market_covers_operation;
     use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
     use crate::simulation::economy::definitions::compile_test_catalog;
@@ -1304,7 +1306,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
     use crate::simulation::economy::operation::OperatingCosts;
     use crate::simulation::network::TransitNetwork;
 
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();

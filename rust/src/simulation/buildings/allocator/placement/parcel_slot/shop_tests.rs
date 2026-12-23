@@ -323,12 +323,11 @@ pub(super) fn check_limits(limits: &[CourtLimits], land_use: LandUse) {
 /// deep or deeper than the one before, and the first is round P13e2's layout (byte 0).
 #[test]
 fn every_rung_of_every_shop_stands_flat() {
-    check_rungs_flat(&SHOPS, LandUse::CommercialLow, &[]);
+    check_rungs_flat(&SHOPS, LandUse::CommercialLow);
 }
 
-// `every_rung_of_every_shop_stands_flat` for `assets` on `land_use`'s land; the rungs `unheld`
-// (asset, walk, step) are deeper than the fixture's parcel holds and refused `NoFit`.
-pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&str, Walk, u8)]) {
+// `every_rung_of_every_shop_stands_flat` for `assets` on `land_use`'s land.
+pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse) {
     use crate::simulation::parcels::plot::court_ladder;
     for &asset in assets {
         let core = slope_street(Vector2::ZERO, asset);
@@ -352,10 +351,6 @@ pub(super) fn check_rungs_flat(assets: &[&str], land_use: LandUse, unheld: &[(&s
                 ..Forced::default()
             };
             let placed = court_on_slope(asset, land_use, Vector2::ZERO, force);
-            if unheld.contains(&(asset, form.walk(), form.step())) {
-                assert_eq!(placed.map(|_| ()), Err("NoFit".to_owned()), "{asset} {form:?}");
-                continue;
-            }
             let (places, docks, taken) =
                 placed.unwrap_or_else(|why| panic!("{asset} {form:?}: {why}"));
             assert_eq!(taken, form, "{asset}");

@@ -1525,7 +1525,7 @@ fn power_service_funding_sheds_workers_to_funded_capacity() {
         agents.assign_work_building(agent, 1, 0);
     }
 
-    households.enforce_service_funding_staffing(&mut agents, &mut allocator, &[1.0, 0.05]);
+    households.enforce_service_funding_staffing(&mut agents, &mut allocator, &[ServiceFunding::Full, ServiceFunding::Share(0.05)]);
 
     assert_eq!(allocator.buildings[1].worker_count, 1);
     assert_eq!(agents.work_building[a0], 1);
@@ -1551,7 +1551,7 @@ fn benchmark_funded_staffing() {
             let mut template = make_building(20.0, ZoneType::Industrial, "test:funding_bench", 0.0);
             template.economy_profile_runtime_id = profile.runtime_id;
             allocator.buildings = vec![template; count.div_ceil(capacity)];
-            let funding = vec![0.5; allocator.buildings.len()];
+            let funding = vec![ServiceFunding::Share(0.5); allocator.buildings.len()];
             let mut agents = AgentSystem::new();
             for _ in 0..count {
                 agents.spawn_housed_agent(usize::MAX, 0.0, 0.0);
@@ -1633,5 +1633,122 @@ fn benchmark_household_utility_settlement() {
             "household_utility households={count} median_ms={:.3}",
             samples[5]
         );
+    }
+}
+
+// A house of `residents` people and `plants` water and wastewater plants on one road.
+fn plant_town(residents: u16, plants: usize) -> (BuildingAllocator, Vec<Household>) {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "load_home", ZoneClass::Residential);
+    allocator
+        .buildings
+        .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+    for (name, id) in [
+        ("load_water", "water_plant_basic"),
+        ("load_sewage", "wastewater_treatment_basic"),
+    ] {
+        let asset = register_test_utility_asset(&mut allocator, "test", name, id);
+        for _ in 0..plants {
+            let mut plant = make_building(20.0, ZoneType::None, &asset, 0.0);
+            plant.economy_profile_runtime_id = catalog.profile_for_id(id).unwrap().runtime_id;
+            plant.worker_count = 1;
+            plant.set_inventory_units(
+                catalog.resource_runtime_id_for_id("machinery").unwrap(),
+                80.0,
+            );
+            allocator.buildings.push(plant);
+        }
+    }
+    // Residents without a home are not served.
+    let households = vec![
+        make_household(0, residents, 0.0, 0.0),
+        make_household(usize::MAX, 500, 0.0, 0.0),
+    ];
+    (allocator, households)
+}
+
+fn plant_funding(allocator: &BuildingAllocator, households: &[Household]) -> Vec<ServiceFunding> {
+    let mut funding = Vec::new();
+    write_service_funding_by_building(
+        &allocator.buildings,
+        households,
+        &load_runtime_economy_catalog().unwrap(),
+        1.0,
+        &mut funding,
+    );
+    funding
+}
+
+#[test]
+fn water_and_sewage_plants_open_positions_for_the_residents_they_serve() {
+    use ServiceFunding::{Full, Positions};
+    for (residents, water, sewage) in [
+        (0, 3, 4),
+        (300, 3, 4),
+        (600, 5, 6),
+        (1_200, 9, 11),
+        (1_400, 9, 12),
+        (2_400, 9, 12),
+    ] {
+        let (allocator, households) = plant_town(residents, 1);
+        assert_eq!(
+            plant_funding(&allocator, &households),
+            [Full, Positions(water), Positions(sewage)],
+            "{residents} residents"
+        );
+    }
+    let (mut allocator, households) = plant_town(1_200, 2);
+    let halves = [Full, Positions(5), Positions(5), Positions(6), Positions(6)];
+    assert_eq!(plant_funding(&allocator, &households), halves);
+    // A plant without workers takes no residents from the one that serves them, and hires for
+    // the half it will take over.
+    allocator.buildings[2].worker_count = 0;
+    assert_eq!(
+        plant_funding(&allocator, &households),
+        [Full, Positions(9), Positions(5), Positions(6), Positions(6)]
+    );
+}
+
+#[test]
+fn a_plant_releases_the_workers_over_its_positions_when_the_town_shrinks() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let (graph, network) = simple_work_graph();
+    let (mut allocator, residents) = plant_town(1_200, 1);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    allocator.buildings[1].worker_count = 0;
+    let mut households = HouseholdSystem::new();
+    households.households = residents;
+    let mut agents = AgentSystem::new();
+    for _ in 0..9 {
+        let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+        agents.assign_household_id(agent, 0);
+        agents.assign_work_building(agent, 1, 0);
+    }
+    allocator.buildings[1].worker_count = 9;
+    let mut treasury = 100_000.0;
+    let mut logistics = ShipmentSystem::new();
+    // Workers paid and employed after each day at 1,200 residents, then at 300.
+    for (members, paid, employed) in [(1_200, 9, 9), (300, 3, 9), (300, 3, 3), (300, 3, 3)] {
+        households.households[0].member_count = members;
+        let funding = plant_funding(&allocator, &households.households);
+        households.job_funding.refresh(
+            &allocator,
+            &households.households,
+            &mut logistics,
+            &network,
+            &graph,
+            &catalog,
+            &tuning,
+            &policy,
+            &funding,
+            treasury,
+            420,
+        );
+        households.pay_daily_wages(&mut agents, &mut allocator, 0.0, &mut treasury);
+        assert_eq!(allocator.buildings[1].paid_workers_in_window, paid);
+        assert_eq!(allocator.buildings[1].worker_count, employed);
     }
 }

@@ -60,7 +60,8 @@ pub(crate) use metrics::{
 
 pub(crate) use metrics::{
     CommercialActivitySums, CommercialActivityTerms, ConsumerBudgetTerms,
-    OPERATIONAL_HOURS_PER_DAY, active_worker_capacity_for_profile_with_floor_scale,
+    OPERATIONAL_HOURS_PER_DAY, ServiceFunding, ServiceFundingBasis,
+    active_worker_capacity_for_profile_with_floor_scale,
     affordable_consumer_residents, applicant_offer, applicant_offer_limit,
     applicant_places_and_members, applicant_places_by_adults, building_inventory_fill_ratio,
     building_operation_factors, building_staffing_ratio, building_total_output_inventory,
@@ -74,5 +75,7 @@ pub(crate) use metrics::{
     saleable_output_stock,
     scaled_input_inventory_targets_for_building, scaled_output_buffer_capacity_units_for_building,
     scaled_output_units_per_day_for_building, service_funded_worker_capacity,
-    visit_consumer_budgets_in, write_electricity_funding_by_building,
+    visit_consumer_budgets_in, write_service_funding_by_building,
 };
+#[cfg(test)]
+pub(crate) use metrics::load_staffed_positions;
