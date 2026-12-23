@@ -1322,9 +1322,8 @@ struct HouseholdSnapshotAccumulator {
 }
 
 impl HouseholdSnapshotAccumulator {
-    // Counts a housed household that waits for a better home: its building has more than one
-    // home and it may take one a level higher, by the test its own housing review makes
-    // (`ECON-52`). The income half is asked first, so only a family that passes it needs its
+    // Counts a housed household that waits for a better home: it may take one a level higher and
+    // leave its building for it, by the tests its own housing review makes (`ECON-52`). The income half is asked first, so only a family that passes it needs its
     // reserve days. O(1).
     fn count_waiting(
         &mut self,
@@ -1337,7 +1336,7 @@ impl HouseholdSnapshotAccumulator {
         let level = allocator.buildings[home].level.max(1) + 1;
         if usize::from(level) <= HOME_LEVELS
             && terms.qualifies(household, f32::INFINITY, level)
-            && allocator.household_capacity(home) > 1
+            && allocator.families_move_up_from(home)
             && terms.qualifies(household, reserve_days(), level)
         {
             add_at_level(&mut self.waiting_by_level, level, 1);

@@ -862,8 +862,12 @@ Candidates must pass the economic viability gates in
 **Families waiting for a better home (`ECON-52`).** A shared home building rises only when every
 family in it passes the next level's test, so a family that passes waits in it, for a new building
 of that level that [growth builds for it](#residential). It moves at its daily housing review, to
-the nearest vacant home of the highest level it passes, whichever building it leaves; the poorer
-families stay, and the freed homes are the next arrivals'. Nobody leaves a home without a better
+the nearest vacant home of the highest level it passes; the poorer families stay, and the freed
+homes are the next arrivals'. The family of a one-home building does not move up: its house
+[rises in place](#level-changes), so the new homes go to the families they were built for, and
+where the house has no model of the next level (a farm) the family stays at its level. The review
+and the `waiting` count below ask one condition (`BuildingAllocator::families_move_up_from`). A
+family that has lost its home or failed its stay test takes a home as before. Nobody leaves a home without a better
 one, and no building is emptied or replaced by the rule. The
 hourly snapshot counts, for levels 2 and 3 (`HomeLevelCounts`):
 
