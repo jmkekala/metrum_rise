@@ -310,6 +310,27 @@ fn print(list: &str, shops: &[PackShop], p: &Price) {
     }
 }
 
+/// The counts of `shops` on the test blocks and the benchmark city's (`PARCEL_BLOCKS_CITY`), cut
+/// by `profile`, printed under `tag`: the price list's own measure for other shops.
+pub(super) fn print_fits(tag: &str, profile: &Profile, shops: &[PackShop]) {
+    let blocks = test_blocks();
+    let blocks = blocks.iter().map(|tb| (tb.block().expect("a valid test block"), [0, 0]));
+    let roads = city_blocks(tag);
+    let city = roads.iter().flat_map(|rb| {
+        let inputs = split_input(rb, profile);
+        let made = inputs.iter().filter_map(|input| Block::new(&input.input).ok());
+        made.map(|b| (b, rb.origin)).collect::<Vec<_>>()
+    });
+    let lists: [(&str, Vec<(Block, Point)>); 2] =
+        [("test_blocks", blocks.collect()), ("city", city.collect())];
+    for (list, given) in lists {
+        let price = (given.par_iter())
+            .map(|(b, o)| price_block(b, *o, profile, shops))
+            .reduce(Price::default, Price::add);
+        print(&format!("{tag} {list}"), shops, &price);
+    }
+}
+
 #[test]
 #[ignore = "a record on the Kuopio pack (PLOT_PACK) and the benchmark city's roads \
             (PARCEL_BLOCKS_CITY); run once"]

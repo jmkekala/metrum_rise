@@ -20641,6 +20641,60 @@ step `s` of the setback run, `RUN_s = 3,750 + 2,000 s` (`court::form_run`).
 | `pharmacy_1` | 25.980 x 18.480 | 6 | 2 x 3 | 17.060 | 31.030 x 38.540 | lane 17.000 to its bay's far end, court on its right |
 | `grocery_store_1` | 35.000 x 21.181 | 15 | 3 x 5 | 17.500 | 39.000 x 41.681 | lane 17.490, court on its right |
 
+**Forecourt variant (`PARCEL-83`): a gas station.** A shop whose box holds **lanes** along the
+street under a canopy, with pump islands beside them. A lane is a passage of a mesh part, `through`,
+at least 2.0 m clear (the car row's) and running square to the frontage
+(`assets/asset/passage.rs` `is_street_lane`); a shop without one is read and laid exactly as
+above. The asset states nothing new: its passages, and its islands as further rings of its
+footprint. Same frame, integers and constants as the steps above; `b_d` is the main door's `b`.
+
+*Inputs* (`Forecourt::read`), the shop's and: every lane runs the same way, spans the box along `a`
+(within 10) and ends at least 1,200 before the door's line, none overlapping another, at most 8;
+at least one place at the pumps and at most 16; at most five workers and no more than the rows
+between the box's street edge and the door's line hold; else `Forecourt`. A loading door is
+`LoadingDoor`. The walk test's strip is the front path's, `[A0, b_d - 1,200, a_d + 600, b_d]`. An
+**island** is a solid of the walls whose box lies between the box's street edge and the front path
+and on which a place centred stays within the box's ends.
+
+1. **The rectangle.** The box's left end at `p0 = 13,000` (side gap 2,000, a column 5,000, an aisle
+   6,000), its street edge, the canopy's, on the setback run `RUN_s`: `W = p0 + w + 8,000`,
+   `D = RUN_s + d + 3,000`. Placed by step 4.
+2. **The gates.** Two car Driveways on `b = 0`, 6,000 wide: the court's aisle at the box's left
+   end, `a = 10,000`, and one at its right end, `a = p0 + w + 3,000`; `in` is the one at the lanes'
+   mouth, the other `out` (names; no rule reads them).
+3. **The staff's places.** The court, one column of `m` rows on the left side line, its rows ending
+   1,250 before the door's line.
+4. **The places at the pumps.** For each lane from the street back, on its street side and then its
+   building side, the island nearest the right gate takes a place entered from it, forward `-a`,
+   and the island nearest the left gate one entered from there, forward `+a`, unless the two would
+   overlap. A place is 5,000 along the lane, centred on its island, 2,500 across against the
+   island's edge. A lane under 2,500 wide takes none, one under 5,000 with islands on both sides
+   its street side's only; an island between the two takes none (a route may not cross another
+   place). Each has its own route (`PARK-26`): one waypoint, its gate's middle at the place's
+   middle line, the one square bend.
+5. **The paving**: the court's (step 7 above); the right gate's lane over `[0, RUN_s]`, a setback
+   surface; the forecourt, one asphalt rectangle on the pad, `[p0, RUN_s, p0 + w + 6,000, b_d -
+   1,200]`; the front path on to the right gate's outer side; each other passage's part behind the
+   door's line (a charging or wash bay), asphalt on the pad. The islands stand on the asphalt.
+6. **The ways.** The door way and the staff's stop ways are step 8's. A pump place's stop way runs
+   along its lane to the left gate's lane, up it to the front path and along the shop front: never
+   straight across the lanes, which would make the pumps the places nearest the door and stand the
+   staff's cars at them.
+7. **Deliveries** at the kerb stop; no dock. The ladder is that of a shop without a dock, `s = 0`
+   to `3`; the saved byte its form's.
+
+Anchors: the main entrance, the left Driveway, the right one, the staff's places `0 .. m`, the
+pumps' in step 4's order. `Forecourt::read` `O(parts + wall points + lanes x islands)` once per
+asset; the layout `O(1)`, the site `O(places)`; growth's test is the same one rectangle fit.
+
+| At `s = 0`, metres | Village station (one shop, a wash hall, two islands) | Large station (four islands, a charging lane) |
+| --- | --- | --- |
+| Box `w x d`, `m` | 18.000 x 26.500, 3 | 27.000 x 30.000, 4 |
+| `R` (at `s = 3` 6 m deeper) | 39.000 x 33.250 | 48.000 x 36.750 |
+| Gates' middles from the left side line | 10.000, 34.000 | 10.000, 43.000 |
+| Places at the pumps | 4 | 8 |
+| Walk to the door: staff; pumps | 20.5 to 25.5; 31.3 to 41.8 | 29.0 to 36.5; 43.3 to 63.7 |
+
 **Industry** (all industrial densities). One recipe rectangle `R`, found by section 6's test, and
 fixed steps in it, in the shop recipe's frame and integers. The shop recipe's court, front path,
 walk and dock lane are called as they are. Every rule below is exact; where it departs from the
@@ -20976,7 +21030,7 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 | One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | the row-house recipe (21.4a, wired in round P13r2: a front path and a porch to every door; every place's way to the main door while the game has one door a building, 21.23); the pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
 | Service doors (anchor type `service_door`, round P13m: a walked door of the ground storey other than an entrance, named, position on the wall at ground level, forward out of it, nothing else) | stated, or drafted from the sidecar's `service` doors of the ground storey | the house, shop and row-house recipes pave a path to each (`plot/door_paths.rs`, [21.25](#2125-as-built-round-p13m)), none where its way crosses a wall or fence ring of the model; walkers keep the main entrance (no way, no landing); `metrum-asset check` lists them with their distance to the wall, Validate & export and the draft's acceptance test it (0.5 m) |
 | Loading doors (anchor type `loading_door`, round P13f: position on the wall at ground level, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors; a manifest stating none has each freight `loading_bay` read as a door at its far end (`AssetManifest::loading_doors`) | the shop recipe's dock lane and the industry recipe's lane or side apron (21.4), one dock a door; a stated door in a recess behind the face it opens on is served at that face |
-| The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
+| The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`); passages along the street and island rings: the forecourt variant of 21.4 (`PARCEL-83`) |
 | `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
 | Looks: `appearance`, `window_brightness` | stated | `scheme_for`; `get_building_lod_catalog` |
 | Identity: `asset_id`, `display_name`, `tags`, `thumbnail`, `icon` | stated | `AssetRegistry::register`; the browser |
@@ -23009,7 +23063,8 @@ bay replaced by its far end) give the layout and need of their `loading_bay` for
 entrance (R4), a draft writes one `entrance` a dwelling where `dwellings` is over one (each other
 `entrance` door, named by its id, up to one a dwelling) and, for a workplace, a `loading_door` for
 each `vehicle` door at least 2.6 m wide (a narrower one is listed in the report's
-`narrow_vehicle_doors`; a home's vehicle door is a garage, not in the contract). It writes no site:
+`narrow_vehicle_doors`; a home's vehicle door is a garage, not in the contract; a shop with a
+forecourt gets none, its wide vehicle doors listed in `kerb_vehicle_doors`, `PARCEL-83`). It writes no site:
 no Driveway, parking, loading bay, surface or yard, as before. It knows whether a recipe lays the
 site out from the land use it is drafted for against `RECIPES` (`LandUse::of` of the role's zone
 type and density, `Recipe::of_land_use`); the report's `site` says "generated on a parcel by the
@@ -27901,3 +27956,45 @@ The profiles `ind_medium_industrial` and `ind_high_industrial`, their two icons,
 ([simulation](simulation.md)): no table changes; older saves are refused. Tests that took
 industrial high as a sample value take industrial low (same profile and method); no recorded
 parcel product moved.
+
+#### As built: the forecourt (`PARCEL-83`)
+
+2026-12-22 and 23, round FP-B, branch `fp-b`, for review. The rule is section 21.4's "Forecourt
+variant"; the row stays open until the pictures of a village station in the game have been seen.
+
+- **Where:** `plot/shops/forecourt.rs` (`Forecourt::read`, the places at the pumps, their routes
+  and walks), called by the shop's inputs, layout and site; `assets/asset/passage.rs`
+  `is_street_lane`, the one trigger; `model_draft/rules.rs` (no loading door for a forecourt
+  shop). `simulation/parking/`, `plot/court.rs` and the save format are untouched
+  (`SAVE_VERSION` stays 142): the saved byte is a shop's.
+- **Settled while building:** `Forecourt` also refuses lanes that overlap and a forecourt too
+  shallow for its staff's rows (they would stand on the setback ramp); an island whose centred
+  place would reach past the box's ends takes none (it would stand in a gate's lane); a tail is
+  paved only for a passage that reaches the door's line from the street side; the draft's rule
+  asks that the shop recipe serves the land use, so a factory with a lane keeps its loading doors.
+- **Tests:** no commercial asset of the test packs has a forecourt; the two stations by
+  coordinates at `s = 0` and `3`; one connected paved area holding every place and way; every
+  staff walk shorter than every pump walk and no way across an island; the byte's round trip; one
+  refusal each; the draft. On a flat street both stations stand on every rung with every place
+  proven by the lot proof (7 and 12), no dock, and come back from a save equal to the bit.
+- **The real models** (`metrum-asset plot` on drafts whose islands were added as rings): both are
+  laid on all five sample parcels, without a refusal, at the table's sizes.
+- **Grade along the street** (`station_slope_record`), the steepest whole per mille at
+  `s = 0, 1, 2, 3`: village 22, 34, 46, 62; large 17, 26, 35, 47. By hand from the band rule 2.25,
+  3.45, 4.65, 6.20 % and 1.73, 2.65, 3.58, 4.77 %. Across the street, rising or falling, 32 and
+  31 %. The next grade is refused as `SetbackRampTooSteep`.
+- **Fit** (`station_fit_record`, 21.13's measure under the shops' profile in force):
+
+| Recipe rectangle | Test blocks: alone of 1,239 free parcels / joined | Benchmark city: alone of 8,744 / joined |
+| --- | --- | --- |
+| Village station, 39.000 x 33.250 | 617 / 945 | 4,052 / 7,883 |
+| Large station, 48.000 x 36.750 | 345 / 893 | 2,183 / 7,560 |
+| `grocery_store_1`, 39.000 x 41.681 | 461 / 874 | 3,202 / 7,486 |
+
+- **For the assets:** a manifest states its islands as rings and nothing else small: the village
+  model's air and water cabinet stands in the front path's strip, and as a ring it is refused
+  (`NoWalk`). A shop's staff places are its economy profile's workers and no commercial profile
+  has three (`ECON-48`): the placement test binds another profile of three for its count, and the
+  village model's draft was plotted with four, one more place in the same rectangle.
+- **Limit:** where the lanes run toward `+a` (a mirrored model) a lone island's place is still
+  entered from the right gate, against the lanes' direction. No model does this.

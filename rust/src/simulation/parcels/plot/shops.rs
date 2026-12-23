@@ -21,12 +21,19 @@
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
 //! 10. **The land left over** takes the open planting: nothing here.
 //!
+//! A gas station, a shop whose box holds lanes along the street, takes the **forecourt variant**
+//! (`PARCEL-83`, `forecourt`): the box's street edge stands on the setback run, a gate at each of
+//! its ends, the court's one column beside the left one, and places at the pumps.
+//!
 //! No drive side: the court and the lane are fixed by the doors, so nothing is chosen and nothing
 //! is saved beyond the built parcel's rectangle. Integers throughout; the float reads are in
 //! [`ShopInputs::read`] and the one conversion out in [`ShopLayout::to_site`]. Wired in round
 //! P13e2: a shop asset's plot is made once, at its registration ([`ShopPlot`]), and growth
 //! places a commercial-low building on a parcel by [`plot_shop_on`].
 
+mod forecourt;
+#[cfg(test)]
+pub(crate) mod forecourt_tests;
 mod inputs;
 mod layout;
 mod plot;
@@ -36,6 +43,8 @@ mod site;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use forecourt::{LANES_MAX, PUMPS_MAX};
+pub(super) use forecourt::Forecourt;
 pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};
 pub use plot::ShopPlot;
@@ -98,6 +107,10 @@ pub enum ShopRefusal {
     NoFit,
     /// The walk from the door to the box's face crosses a wall.
     NoWalk,
+    /// Lanes along the street through the box ([`ShopInputs::read`]'s forecourt) the recipe does
+    /// not serve: they disagree in direction, do not span the box, overlap or run into the front
+    /// path; no place at a pump island, or too many; or more places than its one column holds.
+    Forecourt,
 }
 
 impl ShopRefusal {
@@ -115,6 +128,10 @@ impl ShopRefusal {
             ShopRefusal::Workers => "no workers, or more than 255",
             ShopRefusal::NoFit => "the recipe rectangle fits no place at the frontage",
             ShopRefusal::NoWalk => "the walk from the door crosses a wall",
+            ShopRefusal::Forecourt => {
+                "a forecourt the shop recipe does not serve (lanes that disagree or do not span \
+                 the building, no pump island beside a lane, or more than five workers)"
+            }
         }
     }
 }
