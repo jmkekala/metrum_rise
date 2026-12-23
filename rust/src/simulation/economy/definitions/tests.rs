@@ -389,6 +389,7 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("pulp_mill_basic", 9.0),
             ("paper_mill_small", 4.0),
             ("furniture_factory_basic", 3.5),
+            ("components_factory_basic", 4.0),
         ]
     );
 }
