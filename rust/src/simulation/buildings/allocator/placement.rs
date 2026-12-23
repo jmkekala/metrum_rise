@@ -712,7 +712,8 @@ impl BuildingAllocator {
             .building
             .as_ref()
             .ok_or(ExplicitServicePlacementRejection::NotIndustryBuilding)?;
-        if !self.registry.is_industry_area_asset(asset_id) {
+        let placed_business = self.registry.is_placed_business_asset(asset_id);
+        if !placed_business && !self.registry.is_industry_area_asset(asset_id) {
             return Err(ExplicitServicePlacementRejection::NotIndustryBuilding);
         }
         let economy_binding = resolve_building_economy_profile_binding_with_catalog(
@@ -724,13 +725,27 @@ impl BuildingAllocator {
             .profile_by_runtime_id(economy_binding.runtime_id)
             .filter(|_| !economy_binding.economy_broken)
             .ok_or_else(|| {
-                if self.registry.is_field_producer_asset(asset_id) {
+                if placed_business {
+                    ExplicitServicePlacementRejection::ProcessorProfileUnavailable
+                } else if self.registry.is_field_producer_asset(asset_id) {
                     ExplicitServicePlacementRejection::FieldProfileUnavailable
                 } else {
                     ExplicitServicePlacementRejection::ExtractorProfileUnavailable
                 }
             })?;
-        if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
+        if placed_business {
+            // Without a zone nothing stands in for a timing profile the profile leaves out: no
+            // truck would be sent and no shift would start.
+            if profile.kind != EconomyProfileRuntimeKind::Processor
+                || profile.worker_capacity == 0
+                || profile.inputs.is_empty()
+                || profile.outputs.is_empty()
+                || profile.freight_timing_profile.is_none()
+                || profile.work_schedule_profile.is_none()
+            {
+                return Err(ExplicitServicePlacementRejection::ProcessorProfileUnavailable);
+            }
+        } else if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
             let Some(resource_runtime_id) = catalog.resource_runtime_id_for_id(resource_id) else {
                 return Err(ExplicitServicePlacementRejection::ExtractorProfileUnavailable);
             };
@@ -1835,6 +1850,18 @@ impl BuildingAllocator {
                     minimum_work_area_workers(profile.kind),
                     profile.area_worker_capacity_max,
                 )
+            }
+            // A processor the player placed opens on a grown factory's equity (`ECON-66`).
+            ZoneType::None
+                if !economy_binding.economy_broken
+                    && catalog
+                        .profile_by_runtime_id(economy_binding.runtime_id)
+                        .is_some_and(|profile| profile.runs_placed(placement.zone_type)) =>
+            {
+                catalog
+                    .profile_by_runtime_id(economy_binding.runtime_id)
+                    .expect("placed processor profile checked above")
+                    .zoned_startup_budget(catalog, tuning.owa_import_price_multiplier)
             }
             ZoneType::Commercial | ZoneType::Industrial => {
                 if economy_binding.economy_broken {

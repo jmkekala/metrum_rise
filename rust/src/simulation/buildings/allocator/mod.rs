@@ -156,6 +156,9 @@ pub(crate) enum ExplicitServicePlacementRejection {
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.
     FieldProfileUnavailable,
+    /// The selected private processor's runtime profile is missing, is no processor, or lacks
+    /// workers, inputs, outputs or a timing profile that a site without a zone needs (`ECON-66`).
+    ProcessorProfileUnavailable,
     /// No road frontage near the requested point can accept the building footprint.
     RoadFrontageUnavailable,
     /// The nearest road frontage is a side without a sidewalk (`ROAD-109`).

@@ -150,7 +150,7 @@ pub(crate) fn building_outputs_can_supply_local_inputs(
         ) || matches!(
             profile.kind,
             EconomyProfileRuntimeKind::Extractor | EconomyProfileRuntimeKind::FieldProducer
-        ))
+        ) || profile.runs_placed(building.zone_type))
 }
 
 pub(crate) fn building_outputs_can_export_to_owa(
@@ -163,7 +163,8 @@ pub(crate) fn building_outputs_can_export_to_owa(
             || matches!(
                 profile.kind,
                 EconomyProfileRuntimeKind::Extractor | EconomyProfileRuntimeKind::FieldProducer
-            ))
+            )
+            || profile.runs_placed(building.zone_type))
 }
 
 // The money building `dest_idx` may put into one input order. A private business keeps one day's

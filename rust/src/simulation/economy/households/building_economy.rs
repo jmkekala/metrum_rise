@@ -628,7 +628,7 @@ pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &
     }
 
     consume_hourly_production_inputs(building, profile, throughput_factor);
-    if matches!(zone, ZoneType::Commercial | ZoneType::Industrial)
+    if (matches!(zone, ZoneType::Commercial | ZoneType::Industrial) || profile.runs_placed(zone))
         && profile.kind != EconomyProfileRuntimeKind::ServiceStore
     {
         for output_port in &profile.outputs {
@@ -732,13 +732,7 @@ fn is_profit_tracked_private_business(
         building.zone_type,
         ZoneType::Commercial | ZoneType::Industrial
     );
-    let explicit_area_tracked = profile.is_some_and(|profile| {
-        matches!(
-            profile.kind,
-            EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-        )
-    });
-    (zone_tracked || explicit_area_tracked)
+    (zone_tracked || is_explicit_private_industry(building.zone_type, profile))
         && !building.is_under_construction()
         && building.edge_idx != usize::MAX
 }
@@ -780,7 +774,7 @@ fn private_nonresidential_property_tax_zone(
     ) {
         return Some(building.zone_type);
     }
-    if is_explicit_private_industry_profile(profile) {
+    if is_explicit_private_industry(building.zone_type, profile) {
         return Some(ZoneType::Industrial);
     }
     None
@@ -834,15 +828,16 @@ fn is_private_utility_consumer(
     profile: Option<&EconomyProfileRuntime>,
 ) -> bool {
     is_private_utility_consumer_zone(building.zone_type)
-        || is_explicit_private_industry_profile(profile)
+        || is_explicit_private_industry(building.zone_type, profile)
 }
 
-fn is_explicit_private_industry_profile(profile: Option<&EconomyProfileRuntime>) -> bool {
+// A farm, a mine or a processor the player placed (`ECON-66`). O(1).
+fn is_explicit_private_industry(zone: ZoneType, profile: Option<&EconomyProfileRuntime>) -> bool {
     profile.is_some_and(|profile| {
         matches!(
             profile.kind,
             EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-        )
+        ) || profile.runs_placed(zone)
     })
 }
 

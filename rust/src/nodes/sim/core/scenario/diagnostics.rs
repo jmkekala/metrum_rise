@@ -324,7 +324,7 @@ impl GrowthReport {
             matches!(
                 p.kind,
                 EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-            )
+            ) || p.runs_placed(building.zone_type)
         });
         if (!matches!(
             building.zone_type,

@@ -93,6 +93,11 @@ pub struct BuildingData {
     pub extractor: Option<BuildingExtractorData>,
     /// Renewable field-production contract for explicitly placed agricultural buildings.
     pub field: Option<BuildingFieldData>,
+    /// An explicitly placed processor that a private owner runs as a grown factory is run
+    /// (`ECON-66`). Read where the player places a building; the placed one is known by its zone
+    /// and its profile's kind.
+    #[serde(default)]
+    pub private_business: bool,
     /// Hedge a spawned building lines its yard with; none when omitted.
     #[serde(default)]
     pub yard_hedge: Option<super::YardHedge>,

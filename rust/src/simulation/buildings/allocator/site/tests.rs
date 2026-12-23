@@ -613,6 +613,7 @@ fn required_support_footprint_keeps_driveway_clear_of_road_boundary() {
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
             corner_side: None,
         }),
         prop: None,

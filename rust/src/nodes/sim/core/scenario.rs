@@ -58,6 +58,8 @@ mod lot_in_use_cases;
 #[cfg(test)]
 mod parcel_road_cases;
 #[cfg(test)]
+mod placed_business_cases;
+#[cfg(test)]
 mod query_cases;
 #[cfg(test)]
 pub(super) mod save_cases;

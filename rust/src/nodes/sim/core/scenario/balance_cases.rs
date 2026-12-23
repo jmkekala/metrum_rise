@@ -595,7 +595,7 @@ fn place_producer(scenario: &mut GrowthScenario, mine: bool, hectares: f32, x: f
     owner
 }
 
-fn verify_accounting(report: &GrowthReport) {
+pub(super) fn verify_accounting(report: &GrowthReport) {
     assert!(report.max_city_cash_residual() < 0.1, "{report}");
     assert!(report.max_business_cash_residual() < 0.1, "{report}");
     assert!(report.max_household_cash_residual() < 0.1, "{report}");

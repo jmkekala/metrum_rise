@@ -5,6 +5,7 @@
 use super::serde_helpers::{
     deserialize_u16_from_number, deserialize_u16_vec_from_numbers, deserialize_u32_from_number,
 };
+use crate::simulation::zoning::ZoneType;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -449,6 +450,23 @@ impl EconomyProfileRuntime {
             ));
         }
         Ok(())
+    }
+
+    /// Whether a building of this profile in `zone` is a processor the player placed, which works
+    /// as a grown factory does (`ECON-66`): an explicit site has no zone, and of the kinds placed
+    /// there only this one is a private business without a drawn area. O(1), no asset lookup.
+    pub(crate) fn runs_placed(&self, zone: ZoneType) -> bool {
+        zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
+    }
+
+    /// The zone whose property tax a business of this profile in `zone` reckons with: a placed
+    /// processor's is a factory's ([`Self::runs_placed`]), any other building's its own. O(1).
+    pub(crate) fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {
+        if self.runs_placed(zone) {
+            ZoneType::Industrial
+        } else {
+            zone
+        }
     }
 
     /// Private-building utility demand, including area maintenance independent of production.

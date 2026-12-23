@@ -571,6 +571,7 @@ impl JobFunding {
             },
             prices: closure::operation_prices(
                 building,
+                profile,
                 self.carrier_quotes[index],
                 freight_goods_multiplier(profile, building.zone_type, tuning, minute),
                 utilities,
