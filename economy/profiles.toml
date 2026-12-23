@@ -75,6 +75,37 @@ quantity_unit = "kg"
 shipment_batch_kg = 100.0
 runtime_id = 12
 
+[[resources]]
+id = "logs"
+quantity_unit = "kg"
+shipment_batch_kg = 20000.0
+runtime_id = 13
+import_unit_price_currency = 0.10
+
+[[resources]]
+id = "sawn_timber"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 14
+
+[[resources]]
+id = "pulp"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 15
+
+[[resources]]
+id = "paper"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 16
+
+[[resources]]
+id = "furniture"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 17
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -565,6 +596,134 @@ units_per_day = 45.0
 [[profiles.outputs]]
 resource = "household_supplies"
 units_per_day = 45.0
+
+[[profiles]]
+id = "sawmill_basic"
+electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 120.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Sawmill"
+kind = "processor"
+description = "Sawmill cutting imported logs into dried sawn timber."
+education = "none"
+worker_capacity = 24
+base_rate_units_per_day = 16000.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 0.53
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "logs"
+units_per_day = 40000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 6.0
+
+[[profiles.outputs]]
+resource = "sawn_timber"
+units_per_day = 16000.0
+
+[[profiles]]
+id = "pulp_mill_basic"
+electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Pulp Mill"
+kind = "processor"
+description = "Pulp mill cooking imported logs into pulp for paper mills."
+education = "none"
+worker_capacity = 36
+base_rate_units_per_day = 20000.0
+wage_min_currency_per_day = 110.0
+wage_max_currency_per_day = 140.0
+unit_price_currency = 0.83
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "logs"
+units_per_day = 80000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 10.0
+
+[[profiles.outputs]]
+resource = "pulp"
+units_per_day = 20000.0
+
+[[profiles]]
+id = "paper_mill_small"
+electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Paper Mill"
+kind = "processor"
+description = "Small paper mill making special paper from pulp."
+education = "none"
+worker_capacity = 16
+base_rate_units_per_day = 5000.0
+wage_min_currency_per_day = 160.0
+wage_max_currency_per_day = 200.0
+unit_price_currency = 1.85
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "pulp"
+units_per_day = 5000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 6.0
+
+[[profiles.outputs]]
+resource = "paper"
+units_per_day = 5000.0
+
+[[profiles]]
+id = "furniture_factory_basic"
+electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Furniture Factory"
+kind = "processor"
+description = "Furniture factory making furniture from sawn timber."
+education = "none"
+worker_capacity = 14
+base_rate_units_per_day = 500.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 4.8
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "sawn_timber"
+units_per_day = 600.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "furniture"
+units_per_day = 500.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25

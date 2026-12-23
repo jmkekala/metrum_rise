@@ -352,3 +352,24 @@ fn gas_station_store_earns_285_a_day_at_top_wage() {
     );
     assert!((balance.profit() - 285.0).abs() < 1.0, "{:.1}", balance.profit());
 }
+
+#[test]
+fn wood_industry_profiles_earn_450_a_day_at_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for id in [
+        "sawmill_basic",
+        "pulp_mill_basic",
+        "paper_mill_small",
+        "furniture_factory_basic",
+    ] {
+        let mill = catalog.profile_for_id(id).unwrap();
+        let balance = DailyBalance::at_full_staffing(mill, &catalog, &tuning, 1.0);
+        let margin = balance.profit() - PLANT_OVERHEAD_CURRENCY_PER_DAY;
+        println!(
+            "{id}: revenue {:.1} - wages {:.1} - inputs {:.1} - overhead {:.1} = {margin:.1}/day",
+            balance.revenue, balance.wages, balance.input_cost, PLANT_OVERHEAD_CURRENCY_PER_DAY
+        );
+        assert!(margin >= 450.0, "{id}: paper margin {margin:.1}/day is below 450");
+    }
+}

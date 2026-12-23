@@ -29,7 +29,7 @@ pub(crate) fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog
     )
 }
 
-/// The shipped catalog plus a business-service town (`ECON-41`): service `svc` (id 13), office
+/// The shipped catalog plus a business-service town (`ECON-41`): service `svc` (id 18), office
 /// `svc_office` (service store, 20 workers, 120 a day at 40) and buyer `svc_buyer` (processor,
 /// 24 workers, the steel mill's recipe plus 6 `svc` a day).
 #[cfg(test)]
@@ -48,7 +48,7 @@ pub(crate) fn business_service_town_source() -> String {
 id = \"svc\"
 quantity_unit = \"service\"
 shipment_batch_kg = 0.0
-runtime_id = 13
+runtime_id = 18
 
 [[profiles]]
 id = \"svc_office\"
