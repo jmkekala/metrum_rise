@@ -1305,9 +1305,9 @@ New full-richness ground holds 400 kg/m² (`PEAT_UNITS_PER_FULL_RICHNESS_M2`): a
 day a field lasts 10,000 game days, thinner ground proportionally fewer. The deposit kind of the
 building's resource picks the grid and a new site's density, O(1) a site. A field of 60 ha has 6
 workers and gives 24,000 kg a day from 240,000,000 kg; on paper at the top wage it sells 960, pays
-600 in wages and 60 for machinery and keeps 300. That leaves out power (20 operating kWh a hectare,
-300 a day at 60 ha bought outside), tax and freight: in a starter town with no power plant such a
-field about breaks even. Ditching costs 2,000 a hectare.
+600 in wages and 60 for machinery and keeps 300, before tax and freight. Its power is small (0.33
+operating kWh a hectare, 20 a day at 60 ha: about 5 a day bought outside). Ditching costs 2,000 a
+hectare.
 No asset binds the profile yet, and no plant burns peat, so a field's peat is exported.
 
 An area with no deposit of its building's resource under it is refused, for coal and for peat, when

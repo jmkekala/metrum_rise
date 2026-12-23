@@ -854,8 +854,9 @@ resource = "business_services"
 units_per_day = 4.0
 
 [[profiles]]
+# Operating power is per hectare, as every extractor's: 20 kWh a day at 60 ha.
 id = "peat_field_basic"
-electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 20.0, per_resident_kwh_per_day = 0.0 }
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 0.33, per_resident_kwh_per_day = 0.0 }
 display_name = "Peat Works"
 kind = "extractor"
 description = "Deposit-backed peat works that cuts milled peat from a drawn field into on-site stock; authored output is kg per hectare/day."
