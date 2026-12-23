@@ -15,9 +15,10 @@
 //! loaded its plans after planning, and each carrier is listed for a departure slot
 //! (`crate::simulation::core::scheduler::spread_slot`, levelled per minute).
 //!
-//! Freight cooldowns are slot deadlines checked at the phase (`SIM-02-J`). A failure or export
-//! planned for a request runs until the phase that queued it comes round again, so the same
-//! phase's export still waits behind a failed inbound plan. A failure at any other time (a
+//! Freight cooldowns are slot deadlines checked at the phase (`SIM-02-J`). An export planned
+//! for a request runs until the phase that queued it comes round again. An inbound plan that
+//! fails sets none: it asks again at the next phase anyway, and the same phase's export must
+//! still leave (`ECON-58`). A failure at any other time (a
 //! carrier that cannot leave, a shipment that fails on the road, an endpoint removed) runs
 //! until the building's next hourly phase, which the hourly pass's "next pass" became.
 
@@ -341,9 +342,8 @@ pub(super) fn freight_ready(building: &Building, phase_slot: u64) -> bool {
         && building.shipment_cooldown_until_slot <= phase_slot
 }
 
-/// Cooldown deadline of a failure or export planned for a request queued at phase slot
-/// `phase_slot`: `hours` later, the same phase. The phase's own later requests stay blocked,
-/// as the hourly pass blocked a building's export after its failed inbound plan. O(1).
+/// Cooldown deadline of an export planned for a request queued at phase slot `phase_slot`:
+/// `hours` later, the same phase. The phase's own later requests stay blocked. O(1).
 pub(super) fn planned_cooldown_until(phase_slot: u64, hours: u16) -> u64 {
     phase_slot + u64::from(hours) * SLOTS_PER_HOUR
 }

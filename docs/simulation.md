@@ -1028,9 +1028,9 @@ with format 138. The notes below are history.
   (`Shipment::trip_event_slot`); its leg times out at a trip check once the logistics hours
   since the leg started (`leg_started_hour`) reach its timeout; closed shipments leave the list
   whenever a new shipment id is a multiple of 256. Cooldowns are slot deadlines
-  (`Building::shipment_cooldown_until_slot`): a failure or export planned for a request lasts
-  until the phase that queued it comes round, so a failed inbound plan still blocks that
-  phase's export; any other failure (a carrier that cannot leave, a shipment failing on the
+  (`Building::shipment_cooldown_until_slot`): an export planned for a request lasts
+  until the phase that queued it comes round; an inbound plan that fails sets none, so that
+  phase's export still leaves (`ECON-58`); any other failure (a carrier that cannot leave, a shipment failing on the
   road, an endpoint removed) lasts until the building's next hourly phase, found from its
   handle's phase in O(1). No hourly pass creates or scans shipments.
 - **Housing** (quota 64): a household's hourly phase queues its rehousing while it has an
