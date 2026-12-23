@@ -68,7 +68,7 @@ fn ledger(
                 batch
             };
             let lot =
-                (lot.max(batch).min(tuning.logistics.truck_payload_kg) / batch).floor() * batch;
+                (lot.max(batch).min(port.payload_kg) / batch).floor() * batch;
             daily_kg / f64::from(lot)
         })
         .sum();
@@ -78,7 +78,7 @@ fn ledger(
         .map(|port| {
             let daily_kg = f64::from(profile.net_output_units_per_day(port)) * scale;
             let batch = f64::from(port.shipment_batch_kg);
-            let full_load = (f64::from(tuning.logistics.truck_payload_kg) / batch).floor() * batch;
+            let full_load = (f64::from(port.payload_kg) / batch).floor() * batch;
             let lot = ((daily_kg / batch).ceil().max(1.0) * batch).min(full_load);
             daily_kg / lot
         })

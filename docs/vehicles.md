@@ -547,7 +547,8 @@ about 1,330 of them wheels.
 **As built (2026-12-23), the simulation only; its docks are [`PARK-49`](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built),
 the picture is [the drawn train](#as-built-the-drawn-train-render-101).** One agent,
 `vehicle_type` 6, `CarrierClass::Combination` (saved code 2): no second body, no new column, no save
-change. A resource asks for it with `carrier = "combination"`; no shipped resource does.
+change. A resource asks for it with `carrier = "combination"`, which also gives its loads the 40 t
+payload; `logs` does (`ECON-47`, [`economy.md`](economy.md#resource-units-and-freight-payload)).
 `metrum-game` stages one with `{"op":"truck","class":"combination"}`.
 
 | | Length | Lane distance is | Bucket entry | Half length |

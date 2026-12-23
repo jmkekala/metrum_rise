@@ -43,6 +43,9 @@ impl ShipmentSystem {
             return false;
         }
 
+        let payload_kg = catalog
+            .resource_measure(resource_runtime_id)
+            .map_or(0.0, |measure| measure.payload_kg);
         // Use the actual charge price (including any outside-window premium) for the
         // affordability check so the building cannot be charged more than it can afford.
         let effective_unit_price = adjusted_unit_price(unit_price, freight_profile, minute_of_day);
@@ -56,7 +59,7 @@ impl ShipmentSystem {
             max_affordable_amount,
             shipment_batch_kg,
             allow_emergency,
-            logistics_tuning.truck_payload_kg,
+            payload_kg,
         ) else {
             return false;
         };
@@ -81,7 +84,7 @@ impl ShipmentSystem {
                     / effective_unit_price.max(f32::EPSILON),
                 shipment_batch_kg,
                 allow_emergency,
-                logistics_tuning.truck_payload_kg,
+                payload_kg,
             )
             .is_none()
             {
@@ -103,7 +106,7 @@ impl ShipmentSystem {
                 / effective_unit_price.max(f32::EPSILON),
             shipment_batch_kg,
             allow_emergency,
-            logistics_tuning.truck_payload_kg,
+            payload_kg,
         ) else {
             return false;
         };

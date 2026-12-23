@@ -386,7 +386,6 @@ fn local_stock_repricing_preserves_the_funded_import_alternative() {
                 ),
                 imports: tuning.owa_import_price_multiplier,
                 carrier_quote: carriers[1].unwrap(),
-                truck_payload: tuning.logistics.truck_payload_kg,
             };
             let mut input_prices = Vec::new();
             let costs = OperatingCosts::for_plan_with_input_quotes(
@@ -1585,7 +1584,6 @@ fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
                     ),
                     imports: tuning.owa_import_price_multiplier,
                     carrier_quote: carriers[index].unwrap(),
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 },
                 |_, units| {
                     if *id == "cycle_b" {

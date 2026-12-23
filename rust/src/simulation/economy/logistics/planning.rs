@@ -153,7 +153,6 @@ impl FreightPlanningContext {
                     &catalog,
                     shipments.freight_topology.components(),
                     &reservations,
-                    tuning.logistics.truck_payload_kg,
                 ),
                 true,
             ),

@@ -3332,7 +3332,6 @@ fn service_opening_requires_first_worker_and_overhead_from_unreserved_market() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for (id, demand_id) in [
         ("personal_service_small", "personal_service_demand"),
@@ -3417,7 +3416,6 @@ fn industrial_openings_require_profitable_unreserved_customers() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for id in ["food_processor_basic", "machinery_factory_basic"] {
         let profile = catalog.profile_for_id(id).unwrap();

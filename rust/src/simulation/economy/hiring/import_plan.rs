@@ -15,8 +15,8 @@ pub(super) struct Key {
     pub(super) physical: u32,
     /// Output area scale bits.
     pub(super) area: u32,
-    /// Utility, tax, import, carrier, and payload price bits.
-    pub(super) prices: [u32; 7],
+    /// Utility, tax, import and carrier price bits.
+    pub(super) prices: [u32; 6],
     /// Export mode and multiplier bits.
     pub(super) exports: Option<u32>,
     /// Demand-limited activity bits.
@@ -185,7 +185,7 @@ mod tests {
             profile: 1,
             physical: 8,
             area: 1.0_f32.to_bits(),
-            prices: [2; 7],
+            prices: [2; 6],
             exports: Some(1.5_f32.to_bits()),
             market_activity: 0.75_f32.to_bits(),
             desired,

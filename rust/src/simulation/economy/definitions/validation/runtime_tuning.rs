@@ -74,6 +74,12 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
         "runtime_tuning.logistics.truck_payload_kg",
     )?;
     validate_range(
+        tuning.logistics.combination_payload_kg,
+        f32::EPSILON,
+        f32::INFINITY,
+        "runtime_tuning.logistics.combination_payload_kg",
+    )?;
+    validate_range(
         tuning.logistics.van_payload_kg,
         0.0,
         tuning.logistics.truck_payload_kg,

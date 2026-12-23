@@ -1505,7 +1505,6 @@ impl<'a> SiteSupply<'a> {
                     1.0
                 },
             carrier_quote: carrier.unwrap_or(f32::INFINITY),
-            truck_payload: self.tuning.logistics.truck_payload_kg,
         }
     }
 }
@@ -1943,7 +1942,7 @@ fn par_collect_rows<T: Send>(owners: usize, fill: impl Fn(usize, &mut Vec<T>) + 
 
 // Every field of an operation row, as bits, for test builds' kept-row checks.
 #[cfg(test)]
-fn operation_bits(operation: &FundedOperation) -> [u64; 13] {
+fn operation_bits(operation: &FundedOperation) -> [u64; 12] {
     let prices = operation.prices;
     [
         u64::from(operation.profile),
@@ -1956,7 +1955,6 @@ fn operation_bits(operation: &FundedOperation) -> [u64; 13] {
         u64::from(prices.property_tax.to_bits()),
         u64::from(prices.imports.to_bits()),
         u64::from(prices.carrier_quote.to_bits()),
-        u64::from(prices.truck_payload.to_bits()),
         operation.headroom[0].to_bits(),
         operation.headroom[1].to_bits(),
     ]
@@ -1998,7 +1996,6 @@ mod tests {
                 property_tax: 2.0,
                 imports: 1.0,
                 carrier_quote: 3.0,
-                truck_payload: 1_000.0,
             },
             headroom: [4.0, 5.0],
         });

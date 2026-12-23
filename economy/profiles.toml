@@ -78,7 +78,8 @@ runtime_id = 12
 [[resources]]
 id = "logs"
 quantity_unit = "kg"
-shipment_batch_kg = 20000.0
+carrier = "combination"
+shipment_batch_kg = 40000.0
 runtime_id = 13
 import_unit_price_currency = 0.10
 
@@ -740,6 +741,8 @@ child_support_daily_benefit_per_child = 20.0
 [runtime_tuning.logistics]
 # Maximum cargo mass for one simulated freight vehicle; batching is per resource.
 truck_payload_kg = 20000.0
+# Payload of a resource with carrier = "combination" (truck and trailer, 25 m and 60 t).
+combination_payload_kg = 40000.0
 # A shipment of at most this mass goes by delivery van, any other by truck.
 van_payload_kg = 1200.0
 dispatch_fee_currency = 4.0

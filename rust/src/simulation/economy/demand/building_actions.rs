@@ -363,7 +363,6 @@ fn new_business_prices(
         property_tax: daily_property_tax(zone_type, 1, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     }
 }
 
@@ -407,7 +406,6 @@ fn reserve_business_level_change(
         property_tax: daily_property_tax(building.zone_type, target_level, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let paid_cargo = funded_jobs.paid_cargo_capital(candidate.building_idx);
     if target_level < building.level

@@ -56,8 +56,6 @@ pub(crate) struct OperationPrices {
     pub imports: f32,
     /// Price of one paid round-trip carrier contract on the site's supply/export route.
     pub carrier_quote: f32,
-    /// Physical payload limit used by the freight dispatcher.
-    pub truck_payload: f32,
 }
 
 /// A quoted operation and its remaining recurring-profit/working-capital balances.
@@ -284,7 +282,7 @@ impl OperatingCosts {
                         f32::INFINITY,
                         input.shipment_batch_kg,
                         true,
-                        prices.truck_payload,
+                        input.payload_kg,
                     )
                 } else {
                     None
@@ -329,16 +327,14 @@ pub(crate) fn export_freight(
             profile.net_output_units_per_day(output)
         };
     let batch =
-        export_dispatch_target_kg(batch_output, output.shipment_batch_kg, prices.truck_payload);
+        export_dispatch_target_kg(batch_output, output.shipment_batch_kg, output.payload_kg);
     f64::from(exported_units) / f64::from(batch) * f64::from(prices.carrier_quote)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::economy::definitions::{
-        load_runtime_economy_catalog, load_runtime_economy_tuning,
-    };
+    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 
     #[test]
     fn resource_supply_quotes_can_fund_a_recipe_that_import_only_prices_reject() {
@@ -356,7 +352,6 @@ mod tests {
             property_tax: 0.0,
             imports: 1.25,
             carrier_quote: 40.0,
-            truck_payload: 20_000.0,
         };
         let quoted_input = |input: InputRequirement| {
             if input.resource == machinery {
@@ -434,7 +429,6 @@ mod tests {
             property_tax: 0.0,
             imports: 1.25,
             carrier_quote: 0.0,
-            truck_payload: 20_000.0,
         };
         let plan = OperationPlan {
             workers: 4,
@@ -470,7 +464,6 @@ mod tests {
     #[test]
     fn factory_costs_include_profile_power_and_daily_export_contracts() {
         let catalog = load_runtime_economy_catalog().unwrap();
-        let tuning = load_runtime_economy_tuning().unwrap();
         let profile = catalog.profile_for_id("food_processor_basic").unwrap();
         let plan = OperationPlan {
             workers: profile.worker_capacity,
@@ -482,7 +475,6 @@ mod tests {
             property_tax: 5.0,
             imports: 1.25,
             carrier_quote: 12.0,
-            truck_payload: tuning.logistics.truck_payload_kg,
         };
         let domestic = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, _| 0.0);
         let exports = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, units| units);
@@ -525,7 +517,6 @@ mod tests {
                 property_tax: 0.0,
                 imports: 1.25,
                 carrier_quote: 0.0,
-                truck_payload: 20_000.0,
             },
             |_, units| units,
         );

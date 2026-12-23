@@ -310,7 +310,7 @@ fn update_best_local_supplier_choice(
         max_affordable,
         shipment_batch_kg,
         allow_emergency,
-        logistics_tuning.truck_payload_kg,
+        output_port.payload_kg,
     ) else {
         return;
     };
@@ -327,7 +327,7 @@ fn update_best_local_supplier_choice(
         (destination_budget - freight_cost).max(0.0) / effective_unit_price.max(f32::EPSILON),
         shipment_batch_kg,
         allow_emergency,
-        logistics_tuning.truck_payload_kg,
+        output_port.payload_kg,
     ) else {
         return;
     };
