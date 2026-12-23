@@ -4,6 +4,7 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 
 #[test]
 #[ignore = "matched workplace cache publication/lookup timing; excludes setup"]
@@ -84,7 +85,7 @@ fn benchmark_workplace_route_cache_hashing() {
 fn failed_expansion_retains_the_input_backing_of_a_local_funded_operation() {
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::{OperatingCosts, working_capital_assets_at_prices};
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"grain_farm_basic\"")
         .unwrap();
@@ -1013,7 +1014,7 @@ fn household_sales_withdraw_staffed_output_from_business_input_offers() {
 #[test]
 fn household_and_business_customers_share_output_and_exact_recipe_activity() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1124,7 +1125,7 @@ fn household_and_business_customers_share_output_and_exact_recipe_activity() {
 #[test]
 fn withdrawn_business_sales_return_household_customers_to_a_viable_competitor() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"grocery_basic\"")
         .unwrap();
@@ -1497,7 +1498,7 @@ fn staffed_buyers_keep_inputs_before_other_firms_reserve_expansion() {
 #[test]
 fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -4286,7 +4287,7 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     use crate::simulation::economy::definitions::{
         EducationTier, RuntimeEconomyCatalog, compile_test_catalog,
     };
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let water = "id = \"water_plant_basic\"\n";
     assert_eq!(authored.matches(water).count(), 1);
     let secondary = compile_test_catalog(

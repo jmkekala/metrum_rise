@@ -17,6 +17,33 @@ struct RuntimeDefinitions {
 
 static BUILTIN_RUNTIME: OnceLock<Result<RuntimeDefinitions, String>> = OnceLock::new();
 
+// Production code under test loads the catalog itself (freight planning, a new game core), so
+// a fixture's test thread stands on the fixture catalog there too. Per thread: a test runner
+// gives each test its own.
+#[cfg(test)]
+thread_local! {
+    static ON_FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Wraps a job handed to another thread so that it stands on the fixture catalog exactly when
+/// the calling thread does, and leaves the worker thread as it found it.
+#[cfg(test)]
+pub(crate) fn carrying_fixture_economy<R>(
+    job: impl FnOnce() -> R + Send,
+) -> impl FnOnce() -> R + Send {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ON_FIXTURE.set(self.0);
+        }
+    }
+    let on_fixture = ON_FIXTURE.get();
+    move || {
+        let _restore = Restore(ON_FIXTURE.replace(on_fixture));
+        job()
+    }
+}
+
 /// Compiles an isolated authored catalog for market tests without changing cached definitions.
 #[cfg(test)]
 pub(crate) fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog, String> {
@@ -29,12 +56,152 @@ pub(crate) fn compile_test_catalog(source: &str) -> Result<RuntimeEconomyCatalog
     )
 }
 
-/// The shipped catalog plus a business-service town (`ECON-41`): service `svc` (id 13), office
+/// One profile's values as the unit fixtures stand on them: the crew, the rate, the operating
+/// power and the units a day of each port that `ECON-44` changed.
+#[cfg(test)]
+struct FixtureProfile {
+    id: &'static str,
+    worker_capacity: &'static str,
+    base_rate: &'static str,
+    operating_kwh: &'static str,
+    inputs: &'static [(&'static str, &'static str)],
+    outputs: &'static [(&'static str, &'static str)],
+}
+
+// The values before `ECON-44` gave five profiles crews that match their buildings.
+#[cfg(test)]
+const FIXTURE_PROFILES: [FixtureProfile; 5] = [
+    FixtureProfile {
+        id: "food_processor_basic",
+        worker_capacity: "10",
+        base_rate: "200.0",
+        operating_kwh: "28.0",
+        inputs: &[("grain", "200.0"), ("machinery", "2.0")],
+        outputs: &[("packaged_food", "200.0")],
+    },
+    FixtureProfile {
+        id: "water_plant_basic",
+        worker_capacity: "3",
+        base_rate: "0.0",
+        operating_kwh: "8.0",
+        inputs: &[],
+        outputs: &[],
+    },
+    FixtureProfile {
+        id: "wastewater_treatment_basic",
+        worker_capacity: "3",
+        base_rate: "0.0",
+        operating_kwh: "10.0",
+        inputs: &[],
+        outputs: &[],
+    },
+    FixtureProfile {
+        id: "machinery_factory_basic",
+        worker_capacity: "4",
+        base_rate: "42.0",
+        operating_kwh: "26.0",
+        inputs: &[("steel", "30.0"), ("metals", "10.0"), ("machinery", "2.0")],
+        outputs: &[("machinery", "42.0")],
+    },
+    FixtureProfile {
+        id: "steel_mill_basic",
+        worker_capacity: "12",
+        base_rate: "1000.0",
+        operating_kwh: "160.0",
+        inputs: &[
+            ("iron_ore", "1600.0"),
+            ("coal", "800.0"),
+            ("machinery", "4.0"),
+        ],
+        outputs: &[("steel", "1000.0")],
+    },
+];
+
+/// The shipped `profiles.toml` with the five profiles of `FIXTURE_PROFILES` at their fixture
+/// values, for tests that author recipes on top of it.
+#[cfg(test)]
+pub(crate) fn fixture_profiles_source() -> String {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    let mut source = String::with_capacity(shipped.len());
+    let (mut fixture, mut ports, mut resource) = (None, None, "");
+    let mut pinned = 0;
+    for line in shipped.split_inclusive('\n') {
+        let text = line.trim_end();
+        if text == "[[profiles]]" || text == "[[resources]]" {
+            (fixture, ports) = (None, None);
+        } else if let Some(id) = text.strip_prefix("id = ") {
+            let id = id.trim_matches('"');
+            fixture = fixture.or_else(|| FIXTURE_PROFILES.iter().find(|p| p.id == id));
+        }
+        let Some(profile) = fixture else {
+            source.push_str(line);
+            continue;
+        };
+        if text == "[[profiles.inputs]]" {
+            ports = Some(profile.inputs);
+        } else if text == "[[profiles.outputs]]" {
+            ports = Some(profile.outputs);
+        } else if let Some(id) = text.strip_prefix("resource = ") {
+            resource = id.trim_matches('"');
+        }
+        let value = if text.starts_with("worker_capacity = ") {
+            Some(format!("worker_capacity = {}", profile.worker_capacity))
+        } else if text.starts_with("base_rate_units_per_day = ") {
+            Some(format!("base_rate_units_per_day = {}", profile.base_rate))
+        } else if text.starts_with("electricity = ") {
+            let (head, tail) = text.split_once("operating_kwh_per_day = ").unwrap();
+            let tail = &tail[tail.find(',').unwrap()..];
+            Some(format!(
+                "{head}operating_kwh_per_day = {}{tail}",
+                profile.operating_kwh
+            ))
+        } else if text.starts_with("units_per_day = ") {
+            // A port `ECON-44` left alone is not listed and keeps its shipped line.
+            ports
+                .and_then(|ports| ports.iter().find(|(id, _)| *id == resource))
+                .map(|(_, units)| format!("units_per_day = {units}"))
+        } else {
+            None
+        };
+        match value {
+            Some(value) => {
+                pinned += 1;
+                source.push_str(&value);
+                source.push('\n');
+            }
+            None => source.push_str(line),
+        }
+    }
+    let expected: usize = FIXTURE_PROFILES
+        .iter()
+        .map(|p| 3 + p.inputs.len() + p.outputs.len())
+        .sum();
+    assert_eq!(
+        pinned, expected,
+        "every fixture value replaces a shipped line"
+    );
+    source
+}
+
+/// The catalog the unit fixtures stand on: the shipped one with `fixture_profiles_source`'s
+/// small factories, so a re-tuned shipped crew does not move a fixture. From the first call on,
+/// `load_runtime_economy_catalog` returns it on the calling thread too.
+#[cfg(test)]
+pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    ON_FIXTURE.set(true);
+    static FIXTURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    FIXTURE
+        .get_or_init(|| compile_test_catalog(&fixture_profiles_source()).map(Arc::new))
+        .clone()
+}
+
+/// The shipped catalog plus a business-service town (`ECON-41`), over
+/// `fixture_profiles_source`: service `svc` (id 13), office
 /// `svc_office` (service store, 20 workers, 120 a day at 40) and buyer `svc_buyer` (processor,
 /// 24 workers, the steel mill's recipe plus 6 `svc` a day).
 #[cfg(test)]
 pub(crate) fn business_service_town_source() -> String {
-    let shipped = include_str!("../../../../../economy/profiles.toml");
+    let shipped = fixture_profiles_source();
     let mill = shipped
         .split("[[profiles]]\n")
         .find(|block| block.starts_with("id = \"steel_mill_basic\""))
@@ -89,6 +256,10 @@ pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>,
 
 /// Loads the shipped compiled runtime economy catalog from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    #[cfg(test)]
+    if ON_FIXTURE.get() {
+        return fixture_economy_catalog();
+    }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }
 

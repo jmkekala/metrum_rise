@@ -11,9 +11,8 @@ use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, resolve_building_economy_profile_binding,
 };
 use crate::simulation::economy::agents::{AgentSystem, TRANSIT_IN_BUILDING};
-use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::load_runtime_economy_tuning;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
@@ -486,6 +485,7 @@ fn register_test_asset(
     asset_id: &str,
     zone: ZoneClass,
 ) -> String {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let economy_profile = match zone {
         ZoneClass::Commercial => Some("grocery_basic"),
         ZoneClass::Industrial => Some("food_processor_basic"),
@@ -1124,7 +1124,7 @@ fn recurring_equal_route_quotes_match_dispatch_price_order_after_cached_search_a
     use crate::simulation::economy::accessibility::{ModeComponentIndex, max_speed_for_modes};
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::InputRequirement;
-    let authored = include_str!("../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1271,7 +1271,7 @@ fn projected_supplier_uses_its_recipe_door_and_price_and_restores_all_commitment
     use crate::simulation::buildings::allocator::BuildingEntrance;
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::InputRequirement;
-    let authored = include_str!("../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
