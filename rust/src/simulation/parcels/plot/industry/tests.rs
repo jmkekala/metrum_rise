@@ -364,19 +364,19 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
     let expected: [Row; 2] = [
         (
             "food_processing_factory_1",
-            (65_175, 52_250),
-            17_500,
-            (2, 5),
+            (65_175, 49_750),
+            15_000,
+            (2, 4),
             31_875,
             DockFace::Left,
             6_225,
         ),
         (
             "machinery_factory_1",
-            (55_459, 47_094),
-            15_000,
-            (1, 4),
-            14_984,
+            (55_459, 44_594),
+            12_500,
+            (2, 3),
+            12_484,
             DockFace::Right,
             49_234,
         ),
@@ -420,34 +420,36 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
 #[test]
 fn the_machinery_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("machinery_factory_1"));
-    // the box's left end 4 m in (its 2 m apron and 2 m of land), the court centred on it: one
-    // column and its aisle
-    assert_eq!(layout.building(), [4_000, 15_000, 36_968, 40_594]);
-    assert_eq!(layout.court(), [14_984, 3_750, 25_984, 15_000]);
-    assert_eq!(layout.aisle(0), [19_984, 0, 25_984, 15_000]);
-    assert_eq!(layout.place(0), ([14_984, 11_250, 19_984, 13_750], 0));
-    assert_eq!(layout.place_anchor(0), ([19_984, 12_500], -1));
-    assert_eq!(layout.place(3), ([14_984, 3_750, 19_984, 6_250], 0));
-    assert_eq!(layout.driveway(0), ([22_984, 0], 6_000));
+    // the box's left end 4 m in (its 2 m apron and 2 m of land), the court centred on it: two
+    // columns of three rows and the aisle between them
+    assert_eq!(layout.building(), [4_000, 12_500, 36_968, 38_094]);
+    assert_eq!(layout.court(), [12_484, 3_750, 28_484, 12_500]);
+    assert_eq!(layout.aisle(0), [17_484, 0, 23_484, 12_500]);
+    assert_eq!(layout.place(0), ([12_484, 8_750, 17_484, 11_250], 0));
+    assert_eq!(layout.place_anchor(0), ([17_484, 10_000], -1));
+    assert_eq!(layout.place(2), ([12_484, 3_750, 17_484, 6_250], 0));
+    assert_eq!(layout.place(3), ([23_484, 8_750, 28_484, 11_250], 0));
+    assert_eq!(layout.place_anchor(3), ([23_484, 10_000], 1));
+    assert_eq!(layout.driveway(0), ([20_484, 0], 6_000));
     // the main door 1.5 m behind the face, its walk along the face to the aisle
-    assert_eq!(layout.door(), [16_384, 16_500]);
+    assert_eq!(layout.door(), [16_384, 14_000]);
     assert_eq!(
         layout.door_way(),
         [
-            [16_384, 16_500],
-            [16_384, 14_400],
-            [22_984, 14_400],
-            [22_984, 0]
+            [16_384, 14_000],
+            [16_384, 11_900],
+            [20_484, 11_900],
+            [20_484, 0]
         ]
     );
     assert_eq!(
         layout.stop_way(0),
         [
-            [17_484, 12_500],
-            [22_984, 12_500],
-            [22_984, 14_400],
-            [16_384, 14_400],
-            [16_384, 16_500]
+            [14_984, 10_000],
+            [20_484, 10_000],
+            [20_484, 11_900],
+            [16_384, 11_900],
+            [16_384, 14_000]
         ]
     );
     // the right side yard: the loading door 16 mm outside the box's face; the bay square to the
@@ -457,22 +459,22 @@ fn the_machinery_factory_by_coordinates() {
         docks,
         [IndustryDock {
             face: DockFace::Right,
-            door: [36_984, 27_194],
+            door: [36_984, 24_694],
             gate: [49_234, 0],
-            lane: [46_984, 0, 51_484, 22_969],
-            yard: Some([36_968, 22_969, 53_459, 31_419]),
-            bay: [36_984, 25_444, 44_984, 28_944],
-            entry: [44_984, 27_194],
+            lane: [46_984, 0, 51_484, 20_469],
+            yard: Some([36_968, 20_469, 53_459, 28_919]),
+            bay: [36_984, 22_944, 44_984, 26_444],
+            entry: [44_984, 24_694],
             forward: [-1, 0],
             approach: [49_234, 4_250],
-            aisle_point: [49_234, 27_194],
+            aisle_point: [49_234, 24_694],
         }]
     );
     // the side yard's far side 2 m inside R; the yard from the court's rows (at the run) over
     // the box and its left apron to the back yard, 4.5 m behind the box
     assert_eq!(layout.need().width - 2_000, 53_459);
-    assert_eq!(layout.yard(), [2_000, 3_750, 53_459, 45_094]);
-    assert_eq!(layout.need().depth - 2_000, 45_094);
+    assert_eq!(layout.yard(), [2_000, 3_750, 53_459, 42_594]);
+    assert_eq!(layout.need().depth - 2_000, 42_594);
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
     let named: Vec<(&str, [i64; 4], bool)> =
@@ -480,16 +482,16 @@ fn the_machinery_factory_by_coordinates() {
     assert_eq!(
         named,
         [
-            ("aisle", [19_984, 0, 25_984, 3_750], true),
+            ("aisle", [17_484, 0, 23_484, 3_750], true),
             ("lane", [46_984, 0, 51_484, 3_750], true),
-            ("yard", [2_000, 3_750, 53_459, 13_800], false),
-            ("yard", [2_000, 13_800, 14_984, 15_000], false),
-            ("yard", [25_984, 13_800, 53_459, 15_000], false),
-            ("yard", [2_000, 15_000, 15_784, 16_500], false),
-            ("yard", [16_984, 15_000, 53_459, 16_500], false),
-            ("yard", [2_000, 16_500, 53_459, 45_094], false),
-            ("front path", [14_984, 13_800, 25_984, 15_000], false),
-            ("porch", [15_784, 15_000, 16_984, 16_500], false),
+            ("yard", [2_000, 3_750, 53_459, 11_300], false),
+            ("yard", [2_000, 11_300, 12_484, 12_500], false),
+            ("yard", [28_484, 11_300, 53_459, 12_500], false),
+            ("yard", [2_000, 12_500, 15_784, 14_000], false),
+            ("yard", [16_984, 12_500, 53_459, 14_000], false),
+            ("yard", [2_000, 14_000, 53_459, 42_594], false),
+            ("front path", [12_484, 11_300, 28_484, 12_500], false),
+            ("porch", [15_784, 12_500, 16_984, 14_000], false),
         ]
     );
     assert_layout(&layout);
@@ -499,31 +501,31 @@ fn the_machinery_factory_by_coordinates() {
 fn the_food_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("food_processing_factory_1"));
     // the left side yard 16.575 m wide from the box's face sets R's left side
-    assert_eq!(layout.building(), [18_575, 17_500, 61_175, 45_750]);
-    assert_eq!(layout.court(), [31_875, 3_750, 47_875, 17_500]);
-    assert_eq!(layout.door(), [46_375, 22_625]);
+    assert_eq!(layout.building(), [18_575, 15_000, 61_175, 43_250]);
+    assert_eq!(layout.court(), [31_875, 3_750, 47_875, 15_000]);
+    assert_eq!(layout.door(), [46_375, 20_125]);
     let docks: Vec<IndustryDock> = layout.docks().collect();
     assert_eq!(
         docks,
         [IndustryDock {
             face: DockFace::Left,
-            door: [18_475, 30_125],
+            door: [18_475, 27_625],
             gate: [6_225, 0],
-            lane: [3_975, 0, 8_475, 25_900],
-            yard: Some([2_000, 25_900, 18_575, 34_350]),
-            bay: [10_475, 28_375, 18_475, 31_875],
-            entry: [10_475, 30_125],
+            lane: [3_975, 0, 8_475, 23_400],
+            yard: Some([2_000, 23_400, 18_575, 31_850]),
+            bay: [10_475, 25_875, 18_475, 29_375],
+            entry: [10_475, 27_625],
             forward: [1, 0],
             approach: [6_225, 4_250],
-            aisle_point: [6_225, 30_125],
+            aisle_point: [6_225, 27_625],
         }]
     );
     // the yard from the court's rows (at the run) over the box and its right apron to the back
     // yard, 4.5 m behind the box
-    assert_eq!(layout.yard(), [2_000, 3_750, 63_175, 50_250]);
+    assert_eq!(layout.yard(), [2_000, 3_750, 63_175, 47_750]);
     assert_eq!(
         (layout.need().width, layout.need().depth),
-        (65_175, 52_250)
+        (65_175, 49_750)
     );
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
@@ -534,22 +536,22 @@ fn the_food_factory_by_coordinates() {
         [
             ("aisle", [36_875, 0, 42_875, 3_750], true),
             ("lane", [3_975, 0, 8_475, 3_750], true),
-            ("yard", [2_000, 3_750, 63_175, 16_300], false),
-            ("yard", [2_000, 16_300, 31_875, 17_500], false),
-            ("yard", [47_875, 16_300, 63_175, 17_500], false),
-            ("yard", [2_000, 17_500, 45_775, 22_625], false),
-            ("yard", [46_975, 17_500, 63_175, 22_625], false),
-            ("yard", [2_000, 22_625, 63_175, 50_250], false),
-            ("front path", [31_875, 16_300, 47_875, 17_500], false),
-            ("porch", [45_775, 17_500, 46_975, 22_625], false),
+            ("yard", [2_000, 3_750, 63_175, 13_800], false),
+            ("yard", [2_000, 13_800, 31_875, 15_000], false),
+            ("yard", [47_875, 13_800, 63_175, 15_000], false),
+            ("yard", [2_000, 15_000, 45_775, 20_125], false),
+            ("yard", [46_975, 15_000, 63_175, 20_125], false),
+            ("yard", [2_000, 20_125, 63_175, 47_750], false),
+            ("front path", [31_875, 13_800, 47_875, 15_000], false),
+            ("porch", [45_775, 15_000, 46_975, 20_125], false),
         ]
     );
     assert_eq!(
         layout.door_way(),
         [
-            [46_375, 22_625],
-            [46_375, 16_900],
-            [39_875, 16_900],
+            [46_375, 20_125],
+            [46_375, 14_400],
+            [39_875, 14_400],
             [39_875, 0]
         ]
     );
