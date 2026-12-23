@@ -1046,11 +1046,19 @@ units against about 25.9, refused every second night). A contest store keeps its
 while the sales a census quotes it fall short of the proof's by less than one daily wage at the
 same carrier fee.
 
-One limit is open (`ECON-36`): a proof in round `a` holds only that round's budget, while the census
-gives the open store the later rounds' budget too, so a second store of the same good could be
-proven on that rest and then find no customers. At a price of 27 for supplies the starter town does
-this: its third grocery, opened on day 3 opposite the first, never gets a worker and is bankrupt on
-day 709, so the two-year growth test fails (2026-12-23, open). At 25 no scene did.
+A limit is open (`ECON-36`): the book can hold less for a store than the next census gives it, and
+offer the difference to the next lot. It happens in three ways.
+
+- A proof in round `a` holds only that round's budget, while the census gives the open store the
+  later rounds' budget too. Since the rounds come first for a store in the pipeline
+  ([demand](demand.md#contest-rounds-econ-36)), this also holds for one that today's proof would
+  have funded on more free budget from farther rings. In the starter town's first four days no
+  accepted store had anything left to claim in a later round.
+- A store accepted with a part crew takes only that crew's share of the output, while the census
+  claims the whole output for it: the starter town's second grocery took 53 of 137.6 units with 4
+  workers in the hour it was accepted.
+- A new store on free budget (phase 1) holds only its free quote, without what the census moves to
+  it from later rounds.
 
 Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
 the rings inside its cap, and the caps double. The book counts contested households visited and
