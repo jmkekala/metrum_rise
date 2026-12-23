@@ -691,6 +691,54 @@ impl DemandSystem {
         );
     }
 
+    /// The populated test cities' setup fill applies growth's staffing rule (`DEM-02-C`) to one
+    /// round of factory `spawns`: each, in order, claims its profile's whole crew from the
+    /// workforce calendar of the standing city, and one whose crew cannot be claimed is dropped.
+    /// The calendar credits the placed homes with their applicants' adults, net of the store
+    /// workers their shopping needs, and reserves the crews of the workplaces already placed.
+    /// The fill completes every building at once, so construction hours do not count. Setup only:
+    /// O(B / p + S log H) for `S` spawns.
+    pub(crate) fn retain_setup_staffed_spawns(
+        &self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        graph: &RegionGraph,
+        fiscal_policy: &CityFiscalPolicy,
+        treasury_balance: f64,
+        spawns: &mut Vec<DemandSpawnAction>,
+    ) {
+        if spawns.is_empty() {
+            return;
+        }
+        let catalog = &self.runtime_catalog;
+        let snapshot = DailyDemandSnapshot::from_runtime_with_catalog(
+            allocator,
+            households,
+            graph,
+            &self.config,
+            catalog,
+            &self.runtime_tuning,
+            fiscal_policy,
+            treasury_balance,
+        );
+        let mut calendar = super::workforce::WorkforceReservations::default();
+        calendar.reset(
+            allocator,
+            catalog,
+            &self.runtime_tuning,
+            &snapshot,
+            &[],
+            0,
+            None,
+            |_| false,
+        );
+        calendar.reserve_existing();
+        spawns.retain(|spawn| {
+            super::spawn_need::candidate_economy_profile(allocator, catalog, &spawn.asset_id)
+                .is_none_or(|profile| calendar.claim_by_hour(u64::MAX, profile.worker_capacity))
+        });
+    }
+
     // Whether the published census's books are valid for the live city, for a pass or epoch at
     // `minute_of_day` with the connected `borders`: the same building indices and network, the
     // hour's freight price phase and gateways (`SIM-02-I`). O(borders).

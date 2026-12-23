@@ -10,6 +10,7 @@ use super::super::{cache_dir, residents, snapshot, timing_mode};
 use super::{detach_plans, in_play};
 use super::waits::wait_cycles;
 use crate::nodes::sim::core::populated_city::{
+    Factories,
     PopulatedCity, crosses_for, fill_lots, side_m_for, street_grid_with_crosses, stroke_districts,
 };
 use crate::nodes::sim::core::state::SimCore;
@@ -287,7 +288,7 @@ fn traffic14_ring_formation() {
     for crosses in [floored, floored + 1] {
         let (mut core, row_z, half_x) = street_grid_with_crosses(side_m, crosses);
         stroke_districts(&mut core, &row_z, half_x);
-        fill_lots(&mut core, residents);
+        fill_lots(&mut core, residents, Factories::Staffed);
         core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
         let mut city = PopulatedCity {
             core,
