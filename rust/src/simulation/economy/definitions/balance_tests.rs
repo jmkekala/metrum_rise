@@ -142,6 +142,8 @@ struct DailyBalance {
     revenue: f64,
     wages: f64,
     input_cost: f64,
+    /// Business services (`ECON-41`), all of them bought at the outside price.
+    service_cost: f64,
 }
 
 impl DailyBalance {
@@ -171,11 +173,19 @@ impl DailyBalance {
                 * scale
                 * f64::from(profile.wage_max_currency_per_day),
             input_cost: input_cost * scale,
+            service_cost: profile
+                .service_inputs
+                .iter()
+                .map(|need| {
+                    f64::from(need.units_per_day) * f64::from(need.outside_unit_price_currency)
+                })
+                .sum::<f64>()
+                * scale,
         }
     }
 
     fn profit(&self) -> f64 {
-        self.revenue - self.wages - self.input_cost
+        self.revenue - self.wages - self.input_cost - self.service_cost
     }
 }
 
@@ -194,11 +204,12 @@ fn loss_making_profiles(
             let balance = DailyBalance::at_full_staffing(profile, catalog, tuning, sale_multiplier);
             (balance.profit() < 0.0).then(|| {
                 format!(
-                    "{}: revenue {:.1} - wages {:.1} - inputs {:.1} = {:.1}/day",
+                    "{}: revenue {:.1} - wages {:.1} - inputs {:.1} - services {:.1} = {:.1}/day",
                     profile.id,
                     balance.revenue,
                     balance.wages,
                     balance.input_cost,
+                    balance.service_cost,
                     balance.profit()
                 )
             })
@@ -244,6 +255,10 @@ fn jobs_to_supply(
     );
     let scale = units_per_day / net_output;
     let upstream: f64 = purchased_inputs(producer)
+        .chain(
+            (producer.service_inputs.iter())
+                .map(|need| (need.resource_runtime_id, f64::from(need.units_per_day))),
+        )
         .map(|(input, units)| jobs_to_supply(catalog, input, units * scale, depth + 1))
         .sum();
     workers_per_unit_scale(producer) * scale + upstream
@@ -331,30 +346,36 @@ fn electronics_plant_is_solvent_at_top_wage_on_imported_inputs() {
     let balance = DailyBalance::at_full_staffing(plant, &catalog, &tuning, 1.0);
     let margin = balance.profit() - PLANT_OVERHEAD_CURRENCY_PER_DAY;
     println!(
-        "electronics_plant_basic: revenue {:.1} - wages {:.1} - inputs {:.1} - overhead {:.1} = {margin:.1}/day",
-        balance.revenue, balance.wages, balance.input_cost, PLANT_OVERHEAD_CURRENCY_PER_DAY
+        "electronics_plant_basic: revenue {:.1} - wages {:.1} - inputs {:.1} - services {:.1} - overhead {:.1} = {margin:.1}/day",
+        balance.revenue,
+        balance.wages,
+        balance.input_cost,
+        balance.service_cost,
+        PLANT_OVERHEAD_CURRENCY_PER_DAY
     );
     assert!(margin >= 250.0, "paper margin {margin:.1}/day is below 250");
 }
 
 #[test]
-fn gas_station_store_earns_285_a_day_at_top_wage() {
+fn gas_station_store_earns_247_a_day_at_top_wage() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let station = catalog.profile_for_id("fuel_station_small").unwrap();
     let balance = DailyBalance::at_full_staffing(station, &catalog, &tuning, 1.0);
     println!(
-        "fuel_station_small: revenue {:.1} - wages {:.1} - inputs {:.1} = {:.1}/day",
+        "fuel_station_small: revenue {:.1} - wages {:.1} - inputs {:.1} - services {:.1} = {:.1}/day",
         balance.revenue,
         balance.wages,
         balance.input_cost,
+        balance.service_cost,
         balance.profit()
     );
-    assert!((balance.profit() - 285.0).abs() < 1.0, "{:.1}", balance.profit());
+    assert!((balance.profit() - 247.5).abs() < 1.0, "{:.1}", balance.profit());
 }
 
+// The accepted wood design: at least 450 a day before the service, at least 280 with it bought.
 #[test]
-fn wood_industry_profiles_earn_450_a_day_at_top_wage() {
+fn wood_industry_profiles_earn_280_a_day_buying_services_at_top_wage() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     for id in [
@@ -367,9 +388,46 @@ fn wood_industry_profiles_earn_450_a_day_at_top_wage() {
         let balance = DailyBalance::at_full_staffing(mill, &catalog, &tuning, 1.0);
         let margin = balance.profit() - PLANT_OVERHEAD_CURRENCY_PER_DAY;
         println!(
-            "{id}: revenue {:.1} - wages {:.1} - inputs {:.1} - overhead {:.1} = {margin:.1}/day",
-            balance.revenue, balance.wages, balance.input_cost, PLANT_OVERHEAD_CURRENCY_PER_DAY
+            "{id}: revenue {:.1} - wages {:.1} - inputs {:.1} - services {:.1} - overhead {:.1} = {margin:.1}/day",
+            balance.revenue,
+            balance.wages,
+            balance.input_cost,
+            balance.service_cost,
+            PLANT_OVERHEAD_CURRENCY_PER_DAY
         );
-        assert!(margin >= 450.0, "{id}: paper margin {margin:.1}/day is below 450");
+        assert!(margin >= 280.0, "{id}: paper margin {margin:.1}/day is below 280");
     }
+}
+
+/// Daily margin of every business before and after it buys its whole service need outside.
+#[test]
+fn businesses_stay_solvent_buying_every_service_outside() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for profile in catalog.all_profiles().iter().filter(|p| is_business(p.kind)) {
+        let balance = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
+        let after = balance.profit();
+        println!(
+            "{}: margin {:.1} without services, {after:.1} with them",
+            profile.id,
+            after + balance.service_cost
+        );
+        assert!(after >= 0.0, "{} loses {after:.1}/day", profile.id);
+    }
+}
+
+// The office at the city's full need sells all it can make, at the top wage.
+#[test]
+fn an_office_selling_all_its_capacity_clears_five_hundred_a_day() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let office = catalog.profile_for_id("office_small").unwrap();
+    let balance = DailyBalance::at_full_staffing(office, &catalog, &tuning, 1.0);
+    println!(
+        "office_small: revenue {:.1} - wages {:.1} = {:.1}/day",
+        balance.revenue,
+        balance.wages,
+        balance.profit()
+    );
+    assert!(balance.profit() >= 500.0, "{:.1}/day", balance.profit());
 }

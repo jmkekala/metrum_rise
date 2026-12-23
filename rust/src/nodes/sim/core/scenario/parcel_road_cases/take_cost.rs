@@ -218,9 +218,12 @@ fn a_takes_entrance_work_follows_its_neighbourhood() {
 // add five more slots, seventeen in all; with the slots after the twelfth left out of the hash
 // the products equal the record before; were `0xe911687d9453f22d`, `0x827f80d1028332e1`,
 // `0xbe951aa9b539bb08`).
+// Recorded again in round L6 (`ECON-35`: `business_services` adds one more slot, eighteen in all;
+// with the slots after the seventeenth left out of the hash the products equal the record before;
+// were `0x5760e6373abde5a3`, `0xc9e09cb64d0d3a16` and `0xaf15c184c4f3cdd4`).
 const PRODUCTS: [(&str, u64, u64); 2] = [
-    ("stroke", 0x5760e6373abde5a3, 0xaf15c184c4f3cdd4),
-    ("widening", 0xc9e09cb64d0d3a16, 0xaf15c184c4f3cdd4),
+    ("stroke", 0xe12ead10f59c28c5, 0xc76294bdd6b2713c),
+    ("widening", 0x59688a7c4a188243, 0xc76294bdd6b2713c),
 ];
 
 /// Bar R1b-1, the city left: the stroke through the house block and the south street widened,
@@ -408,7 +411,10 @@ const REHOUSING_JOURNALS: [(&[usize], u64); 6] = [
 // `1a3facbf3fb432fd` and `d9494b43b4ecdadc`).
 // Recorded again in round W1 (`ECON-47`, seventeen inventory slots as for `PRODUCTS`; were
 // `38d2b8c6e18fa9be` and `d784e65827d48ff2`).
-const REHOUSING_PRODUCTS: (u64, u64) = (0x7ac44adca76aa76f, 0x015bd641052c9208);
+// Recorded again in round L6 (`ECON-35`: one more resource slot, eighteen in all; with the slots
+// after the seventeenth left out of the hash the products equal the record before; were
+// `0x7ac44adca76aa76f` and `0x015bd641052c9208`).
+const REHOUSING_PRODUCTS: (u64, u64) = (0xb6a43bede0298682, 0x58b13cfce6e71be4);
 
 // The trunk west of the benchmark city's grid: its z and the x of the grid's westmost node
 // (as `routing_benchmark::trunk_branch_starts_at` finds them).

@@ -478,7 +478,8 @@ mod tests {
         };
         let domestic = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, _| 0.0);
         let exports = OperatingCosts::for_plan(profile, &catalog, plan, prices, |_, units| units);
-        assert_eq!(exports.overhead, 88.0 * 2.0 + 3.0 + 4.0 + 5.0);
+        // Plus 6 business services at the outside price, 50.
+        assert_eq!(exports.overhead, 88.0 * 2.0 + 3.0 + 4.0 + 5.0 + 6.0 * 50.0);
         assert!(
             (exports.freight - domestic.freight - 12.0).abs() < 0.001,
             "one daily food export pays a complete carrier contract"

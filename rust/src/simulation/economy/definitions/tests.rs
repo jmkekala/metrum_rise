@@ -364,10 +364,33 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
         (40.0, 50.0)
     );
     assert!(catalog.business_service(svc));
-    assert!(!catalog.business_service(svc - 1));
-    // No shipped profile has a service input (the digest stays the same).
+    // The one before is the shipped `business_services`; the one before that a physical good.
+    assert!(!catalog.business_service(svc - 2));
+    // Every shipped processor and store but the office buys 0.25 a worker a day.
     let shipped = super::load_runtime_economy_catalog().unwrap();
-    assert!(shipped.all_profiles().iter().all(|p| p.service_inputs.is_empty()));
+    let needy: Vec<(&str, f32)> = shipped
+        .all_profiles()
+        .iter()
+        .flat_map(|p| p.service_inputs.iter().map(|need| (p.id.as_str(), need.units_per_day)))
+        .collect();
+    assert_eq!(
+        needy,
+        [
+            ("food_processor_basic", 6.0),
+            ("grocery_basic", 3.75),
+            ("personal_service_small", 1.0),
+            ("health_essentials_small", 1.5),
+            ("machinery_factory_basic", 4.0),
+            ("grocery_kiosk", 0.5),
+            ("steel_mill_basic", 4.5),
+            ("electronics_plant_basic", 5.0),
+            ("fuel_station_small", 0.75),
+            ("sawmill_basic", 6.0),
+            ("pulp_mill_basic", 9.0),
+            ("paper_mill_small", 4.0),
+            ("furniture_factory_basic", 3.5),
+        ]
+    );
 }
 
 // `ECON-41`, the five load failures: each message names the profile and the rule.

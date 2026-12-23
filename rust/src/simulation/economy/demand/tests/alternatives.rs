@@ -615,8 +615,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if changed_inputs {
             recipe = recipe.replace("\"grain\"", "\"steel\"");
         }
-        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 18\nimport_unit_price_currency = 20.0\n";
-        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
+        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 20.0\n";
+        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
         let upstream = authored[start..end]
             .replace("food_processor_basic", "dependent_grain")
             .replace("\"grain\"", "\"replacement_feed\"")
@@ -1332,7 +1332,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // Imported feed balances B's exports. Neither full recipe can finance imported cycle
     // inputs; the accepted live book must prove the two local purchases together.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 18\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the cycle's three recipes go by shipped profiles' ids, and those shipped
     // recipes stay in this test's catalog under other ids. Old and target have equal shipped
@@ -5195,4 +5195,100 @@ fn a_lot_refused_for_an_office_is_not_opened_by_a_contest_round() {
         assert!(rounds.iter().all(|&round| round == 0));
         assert_eq!(demand.building_actions.commercial.spawns.len(), rounds.len());
     }
+}
+
+// `ECON-41`: an accepted proposal of the shipped office on a test asset leaves the live customer,
+// business and input books bit for bit at the pass's end.
+#[test]
+fn a_shipped_office_proposal_returns_the_live_books() {
+    use super::super::execution::{lend_live_books, return_live_books};
+    use super::super::spawn_need::project_covers_operation;
+    use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
+    use super::super::system::live_fingerprint;
+    use crate::simulation::economy::hiring::JobFunding;
+    use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
+    use crate::simulation::network::TransitNetwork;
+    // The shipped catalog, not this module's fixture: the office is in the shipped one only.
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let mut graph = graph_with_connected_border();
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.rebuild_cch_and_check(&graph);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_family_asset_with_economy_profile(
+        &mut allocator,
+        "office_site",
+        ZoneType::Commercial,
+        None,
+        1,
+        Some("office_small"),
+    );
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    let mut funding = JobFunding::default();
+    let mut logistics = ShipmentSystem::new();
+    let mut reservations = ProjectReservations::default();
+    let mut borders = Vec::new();
+    collect_connected_border_nodes(&graph, &mut borders);
+    funding.refresh(
+        &allocator, &[], &mut logistics, &network, &graph, &catalog, &tuning, &policy, &[], 0.0,
+        420,
+    );
+    logistics.prepare_site_carrier_quotes(&allocator, &network, &graph, &borders);
+    let office = catalog.profile_for_id("office_small").unwrap();
+    let service = office.outputs[0].resource_runtime_id;
+    let mut market = OutputAbsorptionContext::from_resource_amounts(
+        catalog.resource_count(),
+        &[],
+        &[],
+        0,
+        &[(service, 50.0)],
+    );
+
+    let before = live_fingerprint(&funding);
+    let mut inputs = lend_live_books(&mut reservations, &mut funding);
+    reservations.begin_live_pass(
+        &funding, &mut inputs, &allocator, &graph, &catalog, &tuning, &policy, 420,
+    );
+    let mut supply = SiteSupply::new(
+        &mut inputs,
+        &mut reservations,
+        &allocator,
+        &profiles,
+        Some(&parcels),
+        &network,
+        &graph,
+        &mut logistics,
+        &tuning,
+        &borders,
+        &catalog,
+        420,
+        policy.household_vat_rate,
+    );
+    let parcel = free_land(&parcels, ZoneType::Commercial)[0];
+    let carrier = supply.begin(parcel, &asset);
+    let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, carrier);
+    let quote = supply
+        .customers(office, 1.0, prices, 0.0, market.market())
+        .unwrap();
+    assert_eq!((quote.activity, quote.revenue), (0.4, 2_000.0));
+    let planner_prices = OperationPrices {
+        imports: tuning.owa_import_price_multiplier,
+        ..prices
+    };
+    assert!(project_covers_operation(
+        office,
+        &catalog,
+        market.market(),
+        planner_prices,
+        0.0,
+        &mut supply
+    ));
+    supply.accept();
+    market.reserve_candidate(office);
+    reservations.end_live_pass(&mut inputs, &allocator, &graph);
+    return_live_books(inputs, &mut reservations, &mut funding);
+    assert_eq!(live_fingerprint(&funding), before);
 }

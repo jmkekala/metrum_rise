@@ -287,12 +287,13 @@ day.
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
-| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 80/kg price; no import price, export only |
+| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
+| `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -339,7 +340,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
 | `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
 | `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
-| `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 80 |
+| `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 83 |
 | `sawmill_basic` | 24 | 40,000 kg logs + 6 kg machinery | 16,000 kg sawn timber | 0.53 |
 | `pulp_mill_basic` | 36 | 80,000 kg logs + 10 kg machinery | 20,000 kg pulp | 0.83 |
 | `paper_mill_small` | 16 | 5,000 kg pulp + 6 kg machinery | 5,000 kg paper | 1.85 |
@@ -350,9 +351,12 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
+| `office_small` | 20 | — | 125 service (business services) | 40 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plant, 90–110 water). The two water plants' workers are their full crews; they open
+100–130 power plant, 90–110 water, 160–200 office). Each processor, store and service store but
+the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
+day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
 and 0.16 health equivalents per resident/day.
 
@@ -1295,7 +1299,30 @@ but there is no `peat` resource and no building that takes it yet, and a mine re
 ### Business services (`ECON-41`)
 
 A business may buy a service from offices, as households buy theirs from service stores
-(round L5b, 2026-12-22). No shipped profile has one yet: the data comes with `ECON-35` round L6.
+(round L5b, 2026-12-22; data with `ECON-35` round L6).
+
+**Shipped data.** `office_small` (service store, 20 workers, wages 160-200, `daytime_work`, no
+education requirement, no inputs, electricity 10 idle and 20 operating kWh a day) sells 125
+`business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
+pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
+service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
+outside price. Farms, mines, utilities, demand sinks and the office itself buy none.
+
+| Buyer | Need a day | Cost a day at the outside price |
+| --- | ---: | ---: |
+| `food_processor_basic` | 6 | 300 |
+| `grocery_basic` | 3.75 | 187.5 |
+| `grocery_kiosk` | 0.5 | 25 |
+| `fuel_station_small` | 0.75 | 37.5 |
+| `personal_service_small` | 1 | 50 |
+| `health_essentials_small` | 1.5 | 75 |
+| `machinery_factory_basic` | 4 | 200 |
+| `steel_mill_basic` | 4.5 | 225 |
+| `electronics_plant_basic` | 5 | 250 |
+| `sawmill_basic` | 6 | 300 |
+| `pulp_mill_basic` | 9 | 450 |
+| `paper_mill_small` | 4 | 200 |
+| `furniture_factory_basic` | 3.5 | 175 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.

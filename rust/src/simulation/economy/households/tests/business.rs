@@ -516,8 +516,11 @@ fn service_store_sales_use_staffed_aggregate_household_demand() {
         (allocator.buildings[1].revenue - expected_revenue).abs() < 0.001,
         "service revenue should be demand-capped and capacity-share credited"
     );
+    // Three hours of the barber's own business services, two of its four workers staffed,
+    // bought at the outside price.
+    let service_bill = 3.0 * 1.0 * 0.5 / 24.0 * 50.0;
     assert!(
-        (allocator.buildings[1].operating_budget - expected_revenue).abs() < 0.001,
+        (allocator.buildings[1].operating_budget - (expected_revenue - service_bill)).abs() < 0.001,
         "service revenue should fund the commercial building budget"
     );
     assert_eq!(
