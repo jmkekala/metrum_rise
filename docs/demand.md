@@ -453,9 +453,11 @@ before any claim is committed:
    food processing 8). With fewer workers than that it does not open; with more it opens with those
    the calendar can house, makes their share of its output and receives its ordinary opening
    equity. Such a factory claims every worker left at its completion, and while it is queued or
-   under construction every later pass reserves its whole crew before any new project, so it fills
-   before another opens. The hour's check of the queue likewise lets one factory at a time through
-   with a part crew.
+   under construction every later pass reserves its whole crew before any new project: another
+   opens only once standing, constructing or planned homes hold the first one's whole crew. In a
+   growing town that can be the next hour, so its first factories open one an hour on part crews
+   and all fill as the homes do. The hour's check of the queue lets one factory through with a
+   part crew.
 
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
