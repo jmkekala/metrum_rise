@@ -2117,7 +2117,7 @@ Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
 
 ### Factories the city can staff (`ECON-44`)
 
-Since the factories' larger crews (2026-12-23, branch `wp5-cities`, for review) the fill no longer
+Since the factories' larger crews (landed 2026-12-24) the fill no longer
 puts a factory on every industrial parcel. Once a pass's homes and shops stand, each factory
 spawn, in plan order, claims its whole crew from growth's workforce calendar
 (`DemandSystem::retain_setup_staffed_spawns`): the adults of the placed homes' applicants, less the
