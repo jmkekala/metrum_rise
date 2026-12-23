@@ -18,6 +18,8 @@
 //! car starts parked near its home, like its household placed at home.
 
 #[cfg(test)]
+mod arrivals;
+#[cfg(test)]
 pub(super) mod census_churn;
 #[cfg(test)]
 mod batch_commit;
@@ -389,28 +391,31 @@ impl PopulatedCity {
                     // This fixture explicitly prepopulates a city outside demand admission.
                     |_, _, _| true,
                 );
-            // Carriers arrive at once instead of driving in from the border, and move in. One
-            // that a swap-remove moved into the lane snapshot leaves it first (`ROAD-68-K24`).
-            core.agents.held_arrivals.clear();
-            let first_new = core.households.households.len();
-            for i in 0..core.agents.len() {
-                if core.agents.pending_household_size[i] > 0 {
-                    core.agents.place_arrival_carrier_at_home(i);
-                    core.households.materialize_arrival_carrier(
-                        i,
-                        &mut core.agents,
-                        &core.allocator,
-                    );
-                }
-            }
-            self.core.publish_parking_households();
-            self.park_new_cars(first_new);
+            self.place_held_carriers();
             self.advance_hour();
             let housed = self.core.daily_city_flow_diagnostics().resident_agents;
             if housed >= residents || launched == 0 {
                 return housed;
             }
         }
+    }
+
+    // Moves every carrier still held at its border into its home at once instead of driving it in,
+    // its car parked nearby. One the game's own admission queue has already sent off is on the
+    // road with a bay booked: it finishes its drive and moves in as in the game (`PARK-52`). One
+    // that a swap-remove moved into the lane snapshot leaves it first (`ROAD-68-K24`). O(agents).
+    fn place_held_carriers(&mut self) {
+        let core = &mut self.core;
+        core.agents.held_arrivals.clear();
+        let first_new = core.households.households.len();
+        for i in 0..core.agents.len() {
+            if core.agents.pending_household_size[i] > 0 && core.agents.departure_held(i) {
+                core.agents.place_arrival_carrier_at_home(i);
+                core.households.materialize_arrival_carrier(i, &mut core.agents, &core.allocator);
+            }
+        }
+        self.core.publish_parking_households();
+        self.park_new_cars(first_new);
     }
 
     // The share of the city's homes still empty. O(1) over the day's diagnostics.
