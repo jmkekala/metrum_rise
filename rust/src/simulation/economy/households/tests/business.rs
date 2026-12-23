@@ -32,7 +32,7 @@ fn unemployment_timer_advances_when_treasury_is_empty_and_requires_valid_home() 
     let mut treasury = 0.0;
     households.pay_unemployment_benefits(&allocator, &mut treasury);
     assert_eq!(households.households[0].unemployment_days_elapsed, 1);
-    assert_eq!(households.daily_ledgers()[0].transfer_claim, 30.0);
+    assert_eq!(households.daily_ledgers()[0].transfer_claim, 35.0);
     assert_eq!(households.daily_ledgers()[0].transfer_income(), 0.0);
 
     households.households[0].unemployment_days_elapsed = 0;

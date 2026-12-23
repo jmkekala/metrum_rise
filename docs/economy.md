@@ -509,9 +509,9 @@ the live policy.
 | Household VAT | 8% | Added to store purchases, reserved with the shopping payment and collected at pickup. Seller revenue excludes it. Business purchases pay none. |
 | Business profit tax | 10% | At the building's daily phase, on `max(0, operating_budget − baseline)` after its window's flows; the baseline then resets. No loss carryforward; startup equity is never taxed. |
 | Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. City-owned and unzoned buildings pay none. |
-| Unemployment benefit | 30/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
-| Pension | 30/day | Per elder |
-| Child support | 20/day | Per child |
+| Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
+| Pension | 35/day | Per elder |
+| Child support | 30/day | Per child |
 
 Daily budget history keeps separate buckets for each tax, each property class and each transfer.
 Pending transaction taxes roll into the report at the daily close.
@@ -527,8 +527,11 @@ order decides who is paid.
 - Unemployment benefit stops once every adult is employed (resetting the counter) or after the
   maximum duration. Exhausting it does not by itself cause departure.
 - Pension and child support depend only on age composition and need no valid home. Child support is
-  30 a child a day (`ECON-55`): with the benefit of 30 a jobless adult with one child has 60 a day for
+  30 a child a day (`ECON-55`): with the benefit of 35 a jobless adult with one child has 65 a day for
   supplies of 58.32.
+- Benefit and pension are 35 a day since supplies cost 27 (2026-12-23; 30 before): one member's
+  supplies cost 29.16. The benefit stays below the lowest net wage, the barber's 52.80. Neither
+  opens a level 2 home: a lone pensioner's income is 0.85 of its essential cost there, not 2.0.
 
 #### Money source
 
@@ -826,8 +829,8 @@ kind:
 - A family of four with one worker earns 79.20 net a day and nets about +61 from its daily
   settlement (transfers less bills); its essentials cost 129.16 a day (137.16 since supplies
   cost 27), so its income covers them. Its review found 61 in cash, 0.47 days against the level-1
-  stay reserve of 0.5, two days running, and evicted it with no level-1 home it could move into on 0.47 days. Its next wage
-  lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
+  stay reserve of 0.5, two days running, and evicted it with no level-1 home it could move into
+  on 0.47 days. Its next wage lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
   three of ten rehousings the very home it had left). Its next shop emptied the purse again:
   evicted every other day, unhoused one to seven hours each time.
 - In the 30,000 baseline city ten evictions of seven such families (one family three times, one
