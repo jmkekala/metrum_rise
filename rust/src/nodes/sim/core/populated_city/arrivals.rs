@@ -69,8 +69,8 @@ fn a_carrier_already_driving_in_finishes_its_drive() {
         city.advance_hour();
     }
     let core = &city.core;
-    assert!(carriers(core).is_empty(), "every carrier has moved in");
     let i = core.agents.resolve_agent(driving).unwrap();
+    assert_eq!(core.agents.pending_household_size[i], 0, "it has moved in");
     let car = core.agents.agents.parking_trip[i].vehicle;
     assert!(core.agents.household_id[i] < core.households.households.len());
     assert!(core.parking.vehicle_place(car).is_some(), "its car stands in a bay");
@@ -86,7 +86,7 @@ fn a_carrier_already_driving_in_finishes_its_drive() {
 }
 
 // A carrier placed at home leaves its departure event behind. Its household's shopper, held for a
-// paced trip of its own when that event fires, keeps its hold and stays at home.
+// paced trip of its own when that event fires, keeps its hold, its car and its last journey.
 #[test]
 fn the_departure_event_of_a_carrier_placed_at_home_does_nothing() {
     let mut city = city_with_carriers(1);
@@ -97,8 +97,17 @@ fn the_departure_event_of_a_carrier_placed_at_home_does_nothing() {
     let i = core.agents.resolve_agent(carrier).unwrap();
     assert_eq!(core.agents.pending_household_size[i], 0);
     core.agents.hold_departure(i);
+    let row = |core: &SimCore| {
+        let i = core.agents.handles.resolve(carrier).unwrap();
+        let a = &core.agents.agents;
+        (a.parking_trip[i].vehicle, a.parking_trip[i].arrival_ownership, a.journey_start_time[i])
+    };
+    // A start no simulation time gives, so a new journey shows.
+    core.agents.agents.journey_start_time[i] = -1.0;
+    let before = row(core);
     let last = core.time.absolute_slot() + SLOTS_PER_HOUR / 4;
     core.run_slots_through_for_test(last);
+    assert_eq!(row(core), before);
     let i = core.agents.resolve_agent(carrier).unwrap();
     assert!(core.agents.departure_held(i), "the shopper's hold stands");
     assert_eq!(core.agents.transit[i], TRANSIT_IN_BUILDING);

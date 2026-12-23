@@ -474,6 +474,7 @@ fn a_move_during_a_walk_to_the_car_keeps_the_trip() {
     assert_eq!(t.c.agents.home_building[agent], NEW_HOME);
     assert_eq!(t.c.agents.target_building[agent], work);
     t.trip_over_at(work);
+    t.end_job();
     t.c.agents.agents.activity[agent] = ACTIVITY_WORK;
     t.tick_until("left for the new home", |c, i| c.agents.target_building[i] == NEW_HOME);
     t.trip_over_at(NEW_HOME);
@@ -489,7 +490,7 @@ fn a_move_during_a_pull_out_for_home_waits_for_the_door() {
     t.c.agents.relocate_household_member_home(agent, home, NEW_HOME, true);
     assert_eq!(t.c.agents.target_building[agent], home);
     assert_eq!(t.c.agents.planned_target_building[agent], NEW_HOME);
-    t.trip_over_at(home);
+    t.inside(home);
     t.tick_until("left for the new home", |c, i| c.agents.target_building[i] == NEW_HOME);
     t.trip_over_at(NEW_HOME);
     assert_eq!(t.c.parking.borrowed_by(t.car()), None);
