@@ -3094,6 +3094,7 @@ Optional fields:
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
 - `[building.extractor]`: optional explicit extraction contract with `resource` and `area_mode = "player_polygon"`.
 - `[building.field]`: optional explicit agricultural field contract with `resource` and `area_mode = "player_polygon"`; the economy profile must be a `field_producer` that outputs the same resource, and its authored daily output is interpreted per 10,000 m2 of committed field area.
+- `private_business`: boolean, default `false` (`ECON-66`). A processor the player places and a private owner runs as a grown factory is run; it has no drawn area. The editor neither shows nor writes the key yet, and its export refuses an explicit building on a processor's profile.
 - Field/extractor economy profiles use `worker_capacity_area_m2` for staffing independently of hectare-based output. It defaults to 10,000 m2; the grain farm uses one worker per 100,000 m2. The economy editor exposes this as “Area for Worker Capacity (m²)”.
 - `min_zone_width_cells`, `min_zone_depth_cells`: retired keys of the old zoning (`PARCEL-12`),
   still parsed so an older manifest loads and read by nothing
@@ -3254,6 +3255,10 @@ Building rules:
 - `placement_mode = "explicit"` may export either `[building.extractor]` or `[building.field]`, but not both.
 - Explicit extractor assets require an `economy_profile` that resolves to an `extractor` profile outputting the same resource.
 - Explicit field assets require an `economy_profile` that resolves to a `field_producer` profile outputting the same resource.
+- `private_business = true` requires `placement_mode = "explicit"` and an `economy_profile`, and
+  forbids `[building.extractor]`, `[building.field]`, `service_class` and `asset_set`. The profile
+  must resolve to a `processor` with workers, inputs, outputs and both timing profiles; placing the
+  building checks that.
 - Exactly one `[[anchors]]` entry with `type = "entrance"` and `name = "main"` is required.
 - `[building].frontage_forward` defines the asset-local frontage direction used by building
   placement, rendering, and entrance-cache derivation. Older assets that omit it fall back first to

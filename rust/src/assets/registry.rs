@@ -411,6 +411,15 @@ impl AssetRegistry {
         self.is_resource_extractor_asset(qualified_id) || self.is_field_producer_asset(qualified_id)
     }
 
+    /// Returns whether the asset is a processor the player places and a private owner runs
+    /// (`ECON-66`). It has no drawn area, so [`Self::is_industry_area_asset`] leaves it out.
+    pub fn is_placed_business_asset(&self, qualified_id: &str) -> bool {
+        self.entries
+            .get(qualified_id)
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .is_some_and(|building| building.private_business)
+    }
+
     /// Returns whether the asset is an explicitly placed city-service building.
     pub fn is_city_service_asset(&self, qualified_id: &str) -> bool {
         self.entries
@@ -617,6 +626,7 @@ mod tests {
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
                 corner_side: None,
             }),
             prop: None,

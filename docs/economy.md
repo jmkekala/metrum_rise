@@ -398,6 +398,15 @@ keeps 2 kg of its own output for upkeep. A profile without a matching asset cann
   `flat_size_m2` remain asset metadata.
 - Explicit farms and mines are industry-area assets placed by the player, followed by a drawn
   polygon within 10 m of the building.
+- A **placed processor** (`ECON-66`) is a factory whose asset says `private_business`
+  ([the key](asset_editor.md#v1-building-assettoml-schema)): the player chooses its site, a
+  private owner runs it. It stands without a zone and a parcel, as a mine does, and has no drawn
+  area. The simulation knows it by its zone `None` and its profile's kind `processor`
+  (`EconomyProfileRuntime::runs_placed`, one comparison, no asset lookup), and it produces, hires,
+  buys, sells and pays as a grown factory of its profile does. Growth and level changes never
+  offer the asset. Placing refuses a profile that is no processor or that lacks workers, inputs,
+  outputs, `freight_timing_profile` or `work_schedule_profile`: a site without a zone has no
+  timing to fall back on.
 - **Missing asset:** the building becomes a *broken asset*: placement is preserved, it takes no
   part in the economy, and it recovers if the pack returns.
 - **Missing profile:** the building becomes *economy-broken*: it stays visible but inert, and
@@ -430,7 +439,7 @@ enter it; wages, input purchases, utilities and business taxes leave it.
 - **Startup capital.** A new private business receives owner equity once, at creation:
   `max(workers × average wage × 7 + first imported input buffer, 500)`. A farm or mine receives its
   area-scaled payroll, utilities and opening inputs on its first area commit; resizing never adds
-  equity. Equity is capital, not revenue, and there is no refill.
+  equity. A placed processor receives a grown factory's equity when it is placed. Equity is capital, not revenue, and there is no refill.
 - **City-owned facilities** (player-placed utilities and services) pay wages, construction and
   inputs from the treasury, deposit local fees into the treasury, and never enter the private
   bankruptcy loop.
@@ -512,7 +521,7 @@ the live policy.
 | Income tax | 12% | Withheld from gross wages. An employer that cannot pay the gross wage pays neither wage nor tax. |
 | Household VAT | 8% | Added to store purchases, reserved with the shopping payment and collected at pickup. Seller revenue excludes it. Business purchases pay none. |
 | Business profit tax | 10% | At the building's daily phase, on `max(0, operating_budget − baseline)` after its window's flows; the baseline then resets. No loss carryforward; startup equity is never taxed. |
-| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. City-owned and unzoned buildings pay none. |
+| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. A farm, a mine and a placed processor pay the industrial rate; city-owned and other unzoned buildings pay none. |
 | Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
 | Pension | 35/day | Per elder |
 | Child support | 30/day | Per child |
@@ -556,8 +565,8 @@ surplus, and a paid fallback for missing utility service. It is not a local fact
   Freight-window modifiers apply to goods.
 - There are no buying quotas, saturation or price decay. Physical delivery, payload, roads,
   labor, inputs, cash and stock limit trade.
-- Only industrial-zone producers and explicit field or extractor businesses export. Stores and
-  services never export inventory.
+- Only industrial-zone producers, explicit field or extractor businesses and placed processors
+  (`ECON-66`) export. Stores and services never export inventory.
 - Local buyers have priority: before exporting, a producer holds stock for reachable local
   buyers that can afford it, using the same batching, supplier index and route checks as inbound
   freight. Open inbound shipments already count toward a buyer's coverage.
@@ -1555,7 +1564,8 @@ goes unpaid, and wages never push the budget negative.
 
 Desertion is permanent. A deserted building leaves supplier search, hiring, production and demand
 capacity; its workers are ejected at the start of the next workplace pass. Clearing empty deserted
-sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)).
+sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)). That clearance reads zoned
+land only, so a deserted farm, mine or placed processor stands until the player removes it.
 
 ## Level-change viability
 

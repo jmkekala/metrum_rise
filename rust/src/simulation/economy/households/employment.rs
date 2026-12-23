@@ -1544,7 +1544,7 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::Extractor
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
-    )
+    ) || profile.runs_placed(building.zone_type)
 }
 
 // Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store

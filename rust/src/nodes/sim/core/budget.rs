@@ -429,7 +429,9 @@ fn daily_city_flow_work_bucket(
         ZoneType::Industrial => Some(DailyCityFlowWorkBucket::Industrial),
         _ => {
             let profile = profile?;
-            if profile_kind_uses_explicit_work_area(profile.kind) {
+            if profile_kind_uses_explicit_work_area(profile.kind)
+                || profile.runs_placed(building_zone)
+            {
                 Some(DailyCityFlowWorkBucket::Industrial)
             } else if matches!(
                 profile.kind,

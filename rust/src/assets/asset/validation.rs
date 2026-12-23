@@ -108,6 +108,19 @@ impl AssetManifest {
                 validate_building_frontage_forward(&self.asset_id, frontage_forward)?;
             }
             let frontage_forward = self.building_frontage_forward();
+            if b.private_business
+                && (b.placement_mode != PlacementMode::Explicit
+                    || b.economy_profile.is_none()
+                    || b.extractor.is_some()
+                    || b.field.is_some()
+                    || b.service_class.is_some()
+                    || self.asset_set.is_some())
+            {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': private_business requires placement_mode = \"explicit\" and economy_profile, without extractor, field, service_class or asset_set",
+                    self.asset_id
+                )));
+            }
             match b.placement_mode {
                 PlacementMode::ZonedPrivate => {
                     if b.extractor.is_some() || b.field.is_some() {

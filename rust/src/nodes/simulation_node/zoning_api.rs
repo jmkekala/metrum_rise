@@ -94,6 +94,9 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::FieldProfileUnavailable => {
                 "industry building has no supported field profile"
             }
+            ExplicitServicePlacementRejection::ProcessorProfileUnavailable => {
+                "industry building has no supported processor profile"
+            }
             ExplicitServicePlacementRejection::RoadFrontageUnavailable => {
                 "no nearby road frontage can fit this building"
             }
@@ -152,6 +155,9 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::FieldProfileUnavailable => {
                 "industry building has no supported field profile"
+            }
+            ExplicitServicePlacementRejection::ProcessorProfileUnavailable => {
+                "industry building has no supported processor profile"
             }
             ExplicitServicePlacementRejection::NotServiceBuilding => {
                 "selected asset is not an explicit service building"

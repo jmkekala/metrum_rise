@@ -2102,6 +2102,7 @@ mod tests {
                     field: None,
                     yard_hedge: None,
                     yard_planting: Vec::new(),
+                    private_business: false,
                     corner_side: None,
                 }),
                 prop: None,

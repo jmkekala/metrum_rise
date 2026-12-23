@@ -1228,7 +1228,7 @@ fn profile_offers_work(building: &Building, profile: &EconomyProfileRuntime) -> 
             | EconomyProfileRuntimeKind::FieldProducer
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
-    )
+    ) || profile.runs_placed(building.zone_type)
 }
 
 fn collect_building_snapshot_accumulator(

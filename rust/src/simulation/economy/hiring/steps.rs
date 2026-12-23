@@ -1721,7 +1721,7 @@ impl JobFunding {
                         let prices = OperationPrices {
                             utilities,
                             property_tax: daily_property_tax(
-                                building.zone_type,
+                                profile.property_tax_zone(building.zone_type),
                                 building.level,
                                 fiscal,
                             ),
@@ -1986,7 +1986,11 @@ impl JobFunding {
                     freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
                 let prices = OperationPrices {
                     utilities,
-                    property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+                    property_tax: daily_property_tax(
+                        profile.property_tax_zone(building.zone_type),
+                        building.level,
+                        fiscal,
+                    ),
                     imports: tuning.owa_import_price_multiplier
                         * if goods_multiplier.is_finite() {
                             goods_multiplier
@@ -2178,7 +2182,11 @@ impl JobFunding {
                 freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
             let prices = OperationPrices {
                 utilities,
-                property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+                property_tax: daily_property_tax(
+                    profile.property_tax_zone(building.zone_type),
+                    building.level,
+                    fiscal,
+                ),
                 imports: tuning.owa_import_price_multiplier
                     * if goods_multiplier.is_finite() {
                         goods_multiplier
