@@ -1110,6 +1110,5 @@ pub(super) fn operation_prices(
         carrier_quote: outside
             .filter(|_| multiplier.is_finite())
             .unwrap_or(f32::INFINITY),
-        truck_payload: tuning.logistics.truck_payload_kg,
     }
 }

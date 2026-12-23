@@ -11,9 +11,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::core::scheduler::{LEVELER_MINUTES, MinuteLeveler};
-use crate::simulation::economy::definitions::{
-    QuantityUnit, load_runtime_economy_catalog, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::{QuantityUnit, load_runtime_economy_catalog};
 use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
@@ -2018,10 +2016,6 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
 pub(super) fn load_shipments(conn: &Connection) -> SaveLoadResult<ShipmentSystem> {
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
-    let payload = load_runtime_economy_tuning()
-        .map_err(SaveLoadError::custom)?
-        .logistics
-        .truck_payload_kg;
     let mut stmt = conn.prepare("SELECT shipment_id, resource_runtime_id, amount, source_endpoint_kind, source_building_id, source_border_node, destination_endpoint_kind, destination_building_id, destination_border_node, carrier_class, status, carrier_slot, total_cost, eta_hours, leg_started_hour, freight_cost, carrier_generation, cargo_loaded, trip_event_slot FROM shipments ORDER BY shipment_id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -2029,13 +2023,12 @@ pub(super) fn load_shipments(conn: &Connection) -> SaveLoadResult<ShipmentSystem
         let amount: f32 = row.get(2)?;
         if !amount.is_finite()
             || amount <= 0.0
-            || amount > payload
-            || !catalog
-                .resource_measure(resource)
-                .is_some_and(|measure| measure.unit == QuantityUnit::Kilogram)
+            || !catalog.resource_measure(resource).is_some_and(|measure| {
+                measure.unit == QuantityUnit::Kilogram && amount <= measure.payload_kg
+            })
         {
             return Err(SaveLoadError::custom(
-                "saved shipment cargo must be physical kg within one vehicle's payload; oversized legacy shipments cannot be loaded",
+                "saved shipment cargo must be physical kg within its carrier's payload; oversized legacy shipments cannot be loaded",
             ));
         }
         let freight_cost: f32 = row.get(15)?;

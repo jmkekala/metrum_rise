@@ -757,6 +757,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         trip_event_slot: 0,
         cargo_loaded: false,
     });
+    // A full truck and trailer of logs under way (`ECON-47`).
+    logistics.shipments.push(Shipment {
+        id: 1,
+        resource_runtime_id: catalog.resource_runtime_id_for_id("logs").unwrap(),
+        amount: 40_000.0,
+        carrier_class: CarrierClass::Combination,
+        total_cost: 5_052.0,
+        ..logistics.shipments[0].clone()
+    });
     // Ids continue past dropped shipments, and the request queue keeps its order (`SIM-02-J`).
     logistics.next_shipment_id = 5;
     for (slot, kind) in [
@@ -1388,6 +1397,16 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     }
     conn.execute("UPDATE shipments SET freight_cost = 16", [])
         .unwrap();
+    // Each cargo is held to its own carrier's payload: a truck's, or a truck and trailer's.
+    for (id, amount, over) in [(0, 80.0, 20_040.0), (1, 40_000.0, 40_001.0)] {
+        let set = "UPDATE shipments SET amount = ?2 WHERE shipment_id = ?1";
+        conn.execute(set, rusqlite::params![id, over]).unwrap();
+        assert!(
+            load_from_sqlite(&path, &allocator.registry).is_err(),
+            "shipment {id} of {over} kg"
+        );
+        conn.execute(set, rusqlite::params![id, amount]).unwrap();
+    }
     conn.execute("UPDATE households SET replenishment_offset_hours = 23", [])
         .unwrap();
     let current = load_from_sqlite(&path, &allocator.registry).expect("load current offsets");
@@ -1701,7 +1720,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.allocator.buildings[0].inventory_units(packaged_food),
         42.0
     );
-    assert_eq!(loaded.logistics.shipments.len(), 1);
+    assert_eq!(
+        format!("{:?}", loaded.logistics.shipments),
+        format!("{:?}", logistics.shipments)
+    );
     assert_eq!(
         loaded.logistics.shipments[0].destination,
         ShipmentEndpoint::Building(0)

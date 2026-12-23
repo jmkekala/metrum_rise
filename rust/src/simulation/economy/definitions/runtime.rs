@@ -88,8 +88,10 @@ pub(crate) struct OperationalClockRuntimeTuning {
 /// Runtime controls for batched freight.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub(crate) struct LogisticsRuntimeTuning {
-    /// Maximum cargo mass carried by one physical freight vehicle, independent of batching.
+    /// Maximum cargo mass of one truck, independent of batching.
     pub truck_payload_kg: f32,
+    /// Maximum cargo mass of one truck and trailer (`carrier = "combination"`).
+    pub combination_payload_kg: f32,
     /// Heaviest shipment a delivery van carries, kg; a heavier one goes by truck.
     pub van_payload_kg: f32,
     /// Carrier contract fee per dispatched vehicle, independent of cargo mass.
@@ -275,6 +277,9 @@ pub(crate) struct ResourceMeasure {
     pub shipment_batch_kg: f32,
     /// Whether every load goes by truck and trailer (`carrier = "combination"`, `TRAFFIC-50`).
     pub by_combination: bool,
+    /// Largest single load in kg: the payload of the vehicle the resource ships by, the
+    /// combination's or the truck's.
+    pub payload_kg: f32,
 }
 
 /// One compiled runtime resource port.
@@ -286,6 +291,8 @@ pub(crate) struct RuntimeResourcePort {
     pub units_per_day: f32,
     /// Resource-specific ordinary freight batch, precompiled to avoid hot-path lookups.
     pub shipment_batch_kg: f32,
+    /// Largest single load in kg ([`ResourceMeasure::payload_kg`]), precompiled as the batch is.
+    pub payload_kg: f32,
 }
 
 /// One compiled business-service need (`ECON-41`): an authored input whose resource is a service
@@ -650,6 +657,19 @@ impl RuntimeEconomyCatalog {
     pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
         self.resource_measure(resource)
             .is_some_and(|measure| measure.by_combination)
+    }
+
+    /// Sets the largest single load of `resource`, on its measure and every port.
+    #[cfg(test)]
+    pub(crate) fn set_payload_kg(&mut self, resource: ResourceRuntimeId, payload_kg: f32) {
+        self.resource_measures[resource as usize - 1].payload_kg = payload_kg;
+        for profile in &mut self.profiles {
+            for port in profile.inputs.iter_mut().chain(&mut profile.outputs) {
+                if port.resource_runtime_id == resource {
+                    port.payload_kg = payload_kg;
+                }
+            }
+        }
     }
 
     /// Returns one compiled runtime profile by authored id.

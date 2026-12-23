@@ -55,23 +55,28 @@ pub(super) fn compile_runtime_catalog(
         }
         catalog.resource_id_by_runtime_id.push(resource.id.clone());
         let batch = resource.shipment_batch_kg;
+        let by_combination = resource.carrier == Some(ResourceCarrier::Combination);
+        let payload_kg = if by_combination {
+            runtime_tuning.logistics.combination_payload_kg
+        } else {
+            runtime_tuning.logistics.truck_payload_kg
+        };
         let valid_batch = match resource.quantity_unit {
-            QuantityUnit::Kilogram => {
-                batch > 0.0 && batch <= runtime_tuning.logistics.truck_payload_kg
-            }
+            QuantityUnit::Kilogram => batch > 0.0 && batch <= payload_kg,
             QuantityUnit::Service => batch == 0.0,
             QuantityUnit::KilowattHour | QuantityUnit::CubicMetre => false,
         };
         if !batch.is_finite() || !valid_batch {
             return Err(format!(
-                "resource '{}' needs a positive kg batch fitting one truck, or a non-freight service measure",
+                "resource '{}' needs a positive kg batch within its carrier's {payload_kg} kg, or a non-freight service measure",
                 resource.id
             ));
         }
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
-            by_combination: resource.carrier == Some(ResourceCarrier::Combination),
+            by_combination,
+            payload_kg,
         });
         if let Some(price) = resource.import_unit_price_currency {
             if !price.is_finite() || price <= 0.0 {
@@ -115,8 +120,9 @@ pub(super) fn compile_runtime_catalog(
             compiled.shifts = shifts_by_work_profile[work_profile].max(1);
         }
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
-            port.shipment_batch_kg =
-                catalog.resource_measures[port.resource_runtime_id as usize - 1].shipment_batch_kg;
+            let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
+            port.shipment_batch_kg = measure.shipment_batch_kg;
+            port.payload_kg = measure.payload_kg;
         }
         split_service_inputs(&mut compiled, &catalog);
         validate_profile_units(&compiled, &catalog)?;
@@ -625,7 +631,9 @@ fn compile_resource_ports(
             Ok(RuntimeResourcePort {
                 resource_runtime_id,
                 units_per_day: port.units_per_day,
-                shipment_batch_kg: 0.0, // Bound to the resource measure by catalog compilation.
+                // Both bound to the resource measure by catalog compilation.
+                shipment_batch_kg: 0.0,
+                payload_kg: 0.0,
             })
         })
         .collect()

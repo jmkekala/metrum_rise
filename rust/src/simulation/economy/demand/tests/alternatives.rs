@@ -2968,7 +2968,6 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
                 operation.prices.property_tax,
                 operation.prices.imports,
                 operation.prices.carrier_quote,
-                operation.prices.truck_payload,
             ]
             .map(f32::to_bits),
             operation.headroom.map(f64::to_bits),
@@ -3130,7 +3129,6 @@ fn replacement_payroll_caps_retained_workers_at_target_slots() {
         property_tax: 0.0,
         imports: 1.0,
         carrier_quote: f32::INFINITY,
-        truck_payload: 1_000.0,
     };
     let mut incumbent = building(ZoneType::Commercial, 0.0, 0, 15, "test:larger_shop".into());
     incumbent.operating_budget = 100_000.0;
@@ -3470,7 +3468,6 @@ fn project_supply_must_fit_opening_equity_without_counting_equity_as_sales() {
         property_tax: 0.0,
         imports: 1.0,
         carrier_quote: 4.0,
-        truck_payload: 20_000.0,
     };
     let covers = |goods, buffer| {
         market_covers_operation_with_input_quotes(
@@ -3723,7 +3720,6 @@ fn upgrades_share_ready_workers_and_preserve_incumbent_job_reservations() {
                     ),
                     imports: tuning.owa_import_price_multiplier,
                     carrier_quote: tuning.logistics.dispatch_fee_currency,
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 };
                 let costs = OperatingCosts::for_plan(
                     previous,
@@ -3841,7 +3837,6 @@ fn upgrade_requires_target_working_capital_but_counts_stock_and_paid_cargo() {
         property_tax: daily_property_tax(ZoneType::Industrial, 2, &CityFiscalPolicy::default()),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let costs = OperatingCosts::for_plan(
         profile,
@@ -4059,7 +4054,6 @@ fn business_downgrades_require_recovery_and_share_workers_and_customers() {
             property_tax: 0.0,
             imports: tuning.owa_import_price_multiplier,
             carrier_quote: tuning.logistics.dispatch_fee_currency,
-            truck_payload: tuning.logistics.truck_payload_kg,
         };
         let plan = OperationPlan {
             workers: target.worker_capacity,
@@ -4450,7 +4444,6 @@ fn benchmark_active_level_change_planning() {
         property_tax: 0.0,
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let costs = OperatingCosts::for_plan(
         profile,

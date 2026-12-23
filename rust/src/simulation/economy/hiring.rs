@@ -1331,8 +1331,7 @@ fn funded_private_operation(
                             prices.utilities[2].to_bits(),
                             prices.property_tax.to_bits(),
                             prices.imports.to_bits(),
-                            prices.carrier_quote.to_bits(),
-                            prices.truck_payload.to_bits()
+                            prices.carrier_quote.to_bits()
                         ],
                         export_multiplier.map(f32::to_bits),
                         market_activity.to_bits(),
@@ -1358,7 +1357,6 @@ fn funded_private_operation(
             prices.property_tax.to_bits(),
             prices.imports.to_bits(),
             prices.carrier_quote.to_bits(),
-            prices.truck_payload.to_bits(),
         ],
         exports: export_multiplier.map(f32::to_bits),
         market_activity: market_activity.to_bits(),
@@ -1593,7 +1591,6 @@ mod tests {
             property_tax: 0.0,
             imports: 1.0,
             carrier_quote: 0.0,
-            truck_payload: 20_000.0,
         };
         let mut market = vec![[0.0; 2]; catalog.resource_count() + 1];
         for output in &profile.outputs {

@@ -31,10 +31,6 @@ fn benchmark_supplier_index() {
     let resource = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
     let components = ModeComponentIndex::build(&graph, TransitFlags::CAR);
     let reservations = ShipmentSystem::new().build_reservation_views(catalog.resource_count());
-    let truck_payload_kg = load_runtime_economy_tuning()
-        .unwrap()
-        .logistics
-        .truck_payload_kg;
     for count in [1_024, 8_192, 65_536] {
         let mut allocator = BuildingAllocator::new();
         let asset = register_test_asset(
@@ -74,7 +70,6 @@ fn benchmark_supplier_index() {
                 &catalog,
                 &components,
                 &reservations,
-                truck_payload_kg,
             );
             *sample = start.elapsed().as_secs_f64() * 1_000.0;
             let mut found = 0;
@@ -957,7 +952,6 @@ fn recurring_receiving_windows_price_local_and_imported_goods_without_markup_on_
         &catalog,
         &components,
         &reservations,
-        tuning.logistics.truck_payload_kg,
     );
     let mut routes = super::route_cache::FreightRouteCache::default();
     let mut supply = RecurringSupply::default();
@@ -1181,7 +1175,6 @@ fn recurring_equal_route_quotes_match_dispatch_price_order_after_cached_search_a
         &catalog,
         &components,
         &reservations,
-        tuning.logistics.truck_payload_kg,
     );
     let mut routes = super::route_cache::FreightRouteCache::default();
     let physical = super::local_supplier::find_local_supplier(
@@ -4197,13 +4190,11 @@ fn payload_limits_local_import_and_export_cargo_without_losing_stock_or_money() 
             &network,
             &graph,
         );
-        std::sync::Arc::make_mut(&mut planning.tuning)
-            .logistics
-            .truck_payload_kg = 100.0;
         let food = planning
             .catalog
             .resource_runtime_id_for_id("packaged_food")
             .unwrap();
+        std::sync::Arc::make_mut(&mut planning.catalog).set_payload_kg(food, 100.0);
         let price = planning.catalog.unit_price_for_resource(food).unwrap();
         let expected_payment = 100.0
             * price
@@ -4393,9 +4384,7 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
             let mut treasury = 0.0;
             if site == "export" {
                 // The surplus fills the payload, so the payload sets the load.
-                std::sync::Arc::make_mut(&mut planning.tuning)
-                    .logistics
-                    .truck_payload_kg = amount;
+                std::sync::Arc::make_mut(&mut planning.catalog).set_payload_kg(food, amount);
                 shipments.create_profile_output_exports(
                     &mut allocator,
                     &network,
@@ -4475,6 +4464,68 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
             );
             assert_eq!(agents.agents.vehicle_type, [vehicle], "{site} {amount}");
             assert!(agents.freight_carrier_matches(0, shipments.shipments[0].id));
+        }
+    }
+}
+
+/// Logs ship as one full truck and trailer (`ECON-47`): a mill orders 40,000 kg in one shipment,
+/// though it wants four days' stock, and orders none while it cannot pay the load and its freight.
+#[test]
+fn a_mill_orders_logs_by_the_full_combination_or_not_at_all() {
+    use crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let logs = catalog.resource_runtime_id_for_id("logs").unwrap();
+    for mill in ["sawmill_basic", "pulp_mill_basic"] {
+        for (budget, orders) in [(5_000.0, false), (400_000.0, true)] {
+            let (graph, network, _, mill_edge, _) = simple_graph_with_border();
+            let mut allocator = BuildingAllocator::new();
+            let asset = register_test_asset_with_profile(
+                &mut allocator,
+                "test",
+                mill,
+                ZoneClass::Industrial,
+                Some(mill),
+            );
+            allocator.buildings.push(make_building(
+                &allocator,
+                50.0,
+                ZoneType::Industrial,
+                mill_edge,
+                &asset,
+                0.0,
+                budget,
+            ));
+            allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+            let mut shipments = ShipmentSystem::new();
+            create_profile_input_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &network,
+                &graph,
+                480,
+            );
+            let loads: Vec<_> = (shipments.shipments.iter())
+                .filter(|s| s.resource_runtime_id == logs)
+                .map(|s| (s.amount, s.carrier_class))
+                .collect();
+            if !orders {
+                assert!(loads.is_empty(), "{mill}: {loads:?}");
+                continue;
+            }
+            assert_eq!(loads, [(40_000.0, CarrierClass::Combination)], "{mill}");
+            let mut agents = AgentSystem::new();
+            progress_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+            );
+            // The machinery order beside it goes by van.
+            let trains = (agents.agents.vehicle_type.iter())
+                .filter(|&&kind| kind == VEHICLE_FREIGHT_COMBINATION)
+                .count();
+            assert_eq!(trains, 1, "{mill}");
         }
     }
 }
@@ -6959,14 +7010,9 @@ fn rolling_supplier_sweep_equals_a_fresh_index_and_the_dense_build() {
         .expect("the sweep finished the next hour's index");
 
     let catalog = load_runtime_economy_catalog().unwrap();
-    let payload = load_runtime_economy_tuning()
-        .unwrap()
-        .logistics
-        .truck_payload_kg;
     let views = shipments.build_reservation_views(catalog.resource_count());
     let components = shipments.freight_topology.components();
-    let fresh =
-        SupplierCandidateIndex::build(&allocator, &graph, &catalog, components, &views, payload);
+    let fresh = SupplierCandidateIndex::build(&allocator, &graph, &catalog, components, &views);
     assert_eq!(front.entries(), fresh.entries());
 
     // The same members as the dense index built before `SIM-02-I`, once handles resolve.
@@ -6984,10 +7030,12 @@ fn rolling_supplier_sweep_equals_a_fresh_index_and_the_dense_build() {
             let available = (saleable_output_stock(&catalog, building, profile, resource)
                 - views.reserved_outbound_amount(idx, resource))
             .max(0.0);
-            let batch = catalog
-                .resource_measure(resource)
-                .map_or(0.0, |measure| measure.shipment_batch_kg);
-            super::quantization::fills_one_batch(available, batch, payload)
+            let measure = catalog.resource_measure(resource).unwrap();
+            super::quantization::fills_one_batch(
+                available,
+                measure.shipment_batch_kg,
+                measure.payload_kg,
+            )
         },
     );
     let mut resolved: Vec<_> = front

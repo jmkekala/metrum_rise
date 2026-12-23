@@ -25,7 +25,7 @@ fn imported_input_cost(
     let batch = port.shipment_batch_kg;
     let lot = ((target - reorder)
         .max(batch)
-        .min(tuning.logistics.truck_payload_kg)
+        .min(port.payload_kg)
         / batch)
         .floor()
         * batch;

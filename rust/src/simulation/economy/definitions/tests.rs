@@ -105,8 +105,8 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
     );
 }
 
-/// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`); any other word fails
-/// the load, and no shipped resource names one.
+/// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`), which gives it that
+/// payload; any other word fails the load. Of the shipped resources only `logs` names it.
 #[test]
 fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let shipped = include_str!("../../../../../economy/profiles.toml");
@@ -130,12 +130,52 @@ fn a_resource_may_only_name_the_combination_as_its_carrier() {
             .collect()
     };
     let flags = flagged(&catalog);
-    assert!(flags[0] && flags[1..].iter().all(|&flag| !flag), "{flags:?}");
+    let logs = named.resources.iter().position(|r| r.id == "logs").unwrap();
+    let only = |rows: &[usize]| (0..flags.len()).map(|at| rows.contains(&at)).collect::<Vec<_>>();
+    assert_eq!(flags, only(&[0, logs]));
     for word in ["truck", "van", "barge", ""] {
         assert!(with_carrier(word).is_err(), "carrier {word:?}");
     }
     let catalog = super::load_runtime_economy_catalog().unwrap();
-    assert!(flagged(&catalog).iter().all(|&flag| !flag), "no shipped resource names a carrier");
+    assert_eq!(flagged(&catalog), only(&[logs]));
+    // Every other resource, and each port that carries it, keeps the truck's payload.
+    let payload = |resource| {
+        if usize::from(resource) == logs + 1 { 40_000.0_f32 } else { 20_000.0 }
+    };
+    for resource in 1..=catalog.resource_count() as u16 {
+        let measure = catalog.resource_measure(resource).unwrap();
+        assert_eq!(measure.payload_kg.to_bits(), payload(resource).to_bits(), "{resource}");
+    }
+    for profile in (1..).map_while(|id| catalog.profile_by_runtime_id(id)) {
+        for port in profile.inputs.iter().chain(&profile.outputs) {
+            let expected = payload(port.resource_runtime_id);
+            assert_eq!(port.payload_kg.to_bits(), expected.to_bits(), "{}", profile.id);
+        }
+    }
+}
+
+/// A batch above the resource's own carrier's payload fails the load by the resource's name.
+#[test]
+fn a_batch_above_the_carriers_payload_names_its_resource() {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    for (id, payload) in [("grain", 20_000.0_f32), ("logs", 40_000.0)] {
+        for (batch, valid) in [(payload, true), (payload.next_up(), false)] {
+            let mut data: super::schema::ProfilesFile = toml::from_str(shipped).unwrap();
+            let resource = data.resources.iter_mut().find(|r| r.id == id).unwrap();
+            resource.shipment_batch_kg = batch;
+            let compiled = super::runtime_compile::compile_runtime_catalog(
+                &data.profiles,
+                &data.resources,
+                &data.runtime_tuning,
+            );
+            match compiled {
+                Ok(_) => assert!(valid, "{id} at {batch}"),
+                Err(error) => {
+                    assert!(!valid && error.contains(&format!("resource '{id}'")), "{error}");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -234,6 +274,14 @@ fn runtime_tuning_rejects_bad_treasury_export_and_van_settings() {
         assert!(
             validate_runtime_tuning(&tuning).is_err(),
             "van payload accepted {value}"
+        );
+    }
+    for value in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let mut tuning = (*original).clone();
+        tuning.logistics.combination_payload_kg = value;
+        assert!(
+            validate_runtime_tuning(&tuning).is_err(),
+            "combination payload accepted {value}"
         );
     }
 }

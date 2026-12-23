@@ -288,7 +288,7 @@ day.
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
 | `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 80/kg price; no import price, export only |
-| `logs` (13) | kg | 20,000 | Import-only, 0.10/kg reference price (`ECON-47`) |
+| `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
@@ -296,7 +296,11 @@ day.
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
-`runtime_tuning.logistics.truck_payload_kg = 20000` caps every shipment. `shipment_batch_kg` is
+A shipment is capped by its resource's payload: `runtime_tuning.logistics.truck_payload_kg = 20000`,
+or `combination_payload_kg = 40000` for a resource that ships by truck and trailer. The catalog
+compiles it onto the resource measure and every port beside the batch (`payload_kg`), where the
+planners, the funding quotes, the supplier index and the save's check read it in O(1); a batch above
+its resource's payload fails the load. `shipment_batch_kg` is
 the per-resource minimum and rounding quantum: a 400 kg order travels in one vehicle without waiting
 for a full load. Quantization rounds down the smallest of requested stock, available stock,
 affordability and payload, with O(1) arithmetic per candidate. A shipment of at most
@@ -304,9 +308,10 @@ affordability and payload, with O(1) arithmetic per candidate. A shipment of at 
 comparison when the shipment is created (`CarrierClass::for_load`), saved with it. The quote and the
 timeout do not depend on the vehicle; the van's lane length and picture are in
 [`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
-"combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`; the
-load is still capped by `truck_payload_kg`); any other word fails the load, and no shipped resource
-sets it. Vehicle volume is not modeled.
+"combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`);
+any other word fails the load. Only `logs` sets it, with a batch equal to the payload: the vehicle
+never drives part loaded, and a mill that cannot pay a full load and its freight orders none.
+Vehicle volume is not modeled.
 
 ### Profile kinds
 
