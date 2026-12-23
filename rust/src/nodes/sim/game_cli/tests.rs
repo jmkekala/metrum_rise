@@ -481,6 +481,26 @@ fn drive_follows_each_truck_through_its_joins() {
     }
 }
 
+// `ECON-52`: a street operation joins the scene's street, and land zones along it.
+#[test]
+fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
+    let dir = scratch("street_op");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "street", "points": [[0, 0], [0, 150]]},
+                {"op": "zone", "value": "residential_low", "from": [12, 40], "to": [12, 140]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let roads = (0..graph.edge_count()).filter(|&edge| !graph.edge(edge).deleted).count();
+    assert_eq!(roads, 3, "the street splits the one it meets");
+    assert_eq!(built.stage[1]["lines"], 1, "{}", built.stage[1]);
+    let one_point = r#"{"v": 1, "ops": [{"op": "street", "points": [[0, 0]]}]}"#;
+    assert!(SceneSpec::parse(one_point).is_err());
+}
+
 // `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
 // its street by frontage lines through the game's line step (a stretch on each side of the world
 // cell's line at x = 0), puts one building on a named free parcel (by a point in it, then another
