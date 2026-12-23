@@ -392,3 +392,26 @@ fn a_split_chunk_installs_whole_or_not_at_all() {
     assert_eq!(layer.drawn().count(), 2 * 3 + 2, "three cells for each near tier, a batch for each far one");
     assert_eq!(backend.visible(Scenario::Main).count(), 8);
 }
+
+#[test]
+fn a_look_with_few_cars_in_a_chunk_keeps_one_batch_a_tier() {
+    // `RENDER-99`: with many looks a cell holds a car or two of each, and splitting them took more
+    // slots than there are cars. The threshold is inclusive, and a chunk that crosses it installs
+    // whole on either side, each car once a tier.
+    let mut backend = Recorder::new();
+    let mut layer = tier_layer(4_096).splitting_above(SPLIT_ABOVE_CARS);
+    let few = SPLIT_ABOVE_CARS as usize;
+    for (count, split) in [(few, false), (few + 1, true), (few, false)] {
+        let rows = chunk_cars(count);
+        let named: Vec<(u32, &[f32])> = (0..4).map(|tier| (tier, &rows[..])).collect();
+        assert!(layer.install(&mut backend, (1, -1), named.iter().copied()));
+        let drawn = batches(&backend);
+        for tier in 0..4u32 {
+            let of_tier: Vec<_> = drawn.iter().filter(|b| b.0 == tier + 1).collect();
+            assert_eq!(of_tier.iter().map(|b| b.2.len()).sum::<usize>(), count, "tier {tier}");
+            assert_eq!(of_tier.len() > 1, split && tier < NEAR_TIERS, "{count} cars, tier {tier}");
+        }
+    }
+    // The game's own layer has the rule and the room.
+    assert_eq!(ParkedLayer::cars().split_above, SPLIT_ABOVE_CARS);
+}
