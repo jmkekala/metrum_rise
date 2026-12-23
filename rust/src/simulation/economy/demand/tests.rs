@@ -731,6 +731,63 @@ fn customer_reservations_require_household_income() {
     assert_eq!(snapshot(&households), 5.0);
 }
 
+// The gas station is a third size of store for household supplies (`ECON-48`, `ECON-32`),
+// between the kiosk (25 kg a day) and the grocery (200 kg).
+#[test]
+fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let ids = ["grocery_kiosk", "fuel_station_small", "grocery_basic"];
+    let mut allocator = BuildingAllocator::new();
+    for id in ids {
+        register_family_asset_with_economy_profile(
+            &mut allocator,
+            id,
+            ZoneType::Commercial,
+            None,
+            1,
+            Some(id),
+        );
+    }
+    let assets = allocator.collect_spawn_asset_candidates_by_profile(&empty_zoning(), &catalog);
+    let sizes = BuildingAllocator::spawn_store_sizes(&assets, &catalog);
+    let [kiosk, station, grocery] = ids.map(|id| catalog.profile_for_id(id).unwrap());
+    assert_eq!(
+        [grocery, station, kiosk].map(|profile| sizes.rank(profile.runtime_id)),
+        [0, 1, 2]
+    );
+
+    let supplies = grocery.outputs[0].resource_runtime_id;
+    // `demand` kg a day against `placed` stores of each profile.
+    let station_defers = |demand: f32, placed: &[(&crate::simulation::economy::definitions::EconomyProfileRuntime, f32)]| {
+        let mut sizes = sizes.clone();
+        let mut capacity = 0.0;
+        for &(profile, stores) in placed {
+            sizes.commit(profile.runtime_id, stores);
+            capacity += stores * profile.outputs[0].units_per_day;
+        }
+        let market = OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &[(supplies, capacity)],
+            &[(supplies, demand)],
+            1,
+            &[],
+        );
+        sizes.defers(station.runtime_id, &market)
+    };
+    assert!(station_defers(22.0, &[]));
+    assert!(!station_defers(22.5, &[]));
+    // Stores of its size or larger count against it, smaller ones do not.
+    assert!(station_defers(67.0, &[(station, 1.0)]));
+    assert!(!station_defers(67.5, &[(station, 1.0)]));
+    assert!(!station_defers(67.5, &[(station, 1.0), (kiosk, 2.0)]));
+    assert!(station_defers(222.0, &[(grocery, 1.0)]));
+    assert!(!station_defers(222.5, &[(grocery, 1.0)]));
+    // Never while a grocery would fill.
+    assert!(!station_defers(99.0, &[]));
+    assert!(station_defers(100.0, &[]));
+    assert!(station_defers(145.0, &[(station, 1.0)]));
+}
+
 #[test]
 fn completing_or_unstaffed_shop_keeps_its_customer_reservation() {
     let mut allocator = BuildingAllocator::new();

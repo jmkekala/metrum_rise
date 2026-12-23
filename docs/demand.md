@@ -480,6 +480,10 @@ customers they claim first in the census (stores claim in building order); one t
 closes through the ordinary failure and removal rules. No other rule, state or saved data was
 added.
 
+The gas station (`fuel_station_small`, `ECON-48`) is a third size for household supplies, 45 kg a
+day, filled at 22.5 kg. In the shipped pack the station stands where the kiosk stood; the kiosk
+and `grocery_kiosk` stay for the tests.
+
 **Measured (2026-11-22, release test binary of branch `kiosk`).** The packs shipped no kiosk, so
 the measurements added a synthetic one-cell kiosk to the test building pack (`METRUM_TEST_KIOSK=1`,
 `nodes/sim/core/populated_city/kiosk_mix.rs`); without it the `SIM-02` envelope and determinism
