@@ -3,7 +3,9 @@
 //! Authored resource overlay rendering bridge.
 
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::resources::{COAL_RESOURCE_ID, RESOURCE_RICHNESS_MAX};
+use crate::simulation::resources::{
+    COAL_RESOURCE_ID, DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
+};
 use crate::utils::point_in_polygon;
 use godot::prelude::*;
 use rayon::prelude::*;
@@ -19,32 +21,13 @@ const POLYGON_MASK_BUCKET_TARGET_CELL_M: f32 = 64.0;
 const POLYGON_MASK_BUCKET_MAX_AXIS: usize = 512;
 
 impl SimCore {
-    /// Returns authored coal deposit richness as terrain-sized RGBA8 overlay data.
-    pub fn get_world_coal_deposit_overlay_data_internal(&self) -> PackedByteArray {
-        let target_w = self.heightmap.width;
-        let target_h = self.heightmap.height;
-        let (resource_w, resource_h) = self.resource_deposits.grid_dimensions();
-        if target_w == 0 || target_h == 0 || resource_w == 0 || resource_h == 0 {
-            return PackedByteArray::new();
-        }
-
-        let mut pixels = Vec::with_capacity(target_w * target_h * 4);
-        for z in 0..target_h {
-            let sample_z = scaled_index(z, target_h, resource_h);
-            for x in 0..target_w {
-                let sample_x = scaled_index(x, target_w, resource_w);
-                let richness = self.resource_deposits.coal_richness_at(sample_x, sample_z);
-                if richness == 0 {
-                    pixels.extend_from_slice(&[0, 0, 0, 0]);
-                    continue;
-                }
-                let normalized =
-                    (f32::from(richness) / f32::from(RESOURCE_RICHNESS_MAX)).clamp(0.0, 1.0);
-                let channel = (normalized * 255.0).round() as u8;
-                pixels.extend_from_slice(&[channel, channel, channel, channel]);
-            }
-        }
-        PackedByteArray::from_iter(pixels)
+    /// Returns the authored richness of every deposit kind as terrain-sized RGBA8 overlay data.
+    pub fn get_world_deposit_overlay_data_internal(&self) -> PackedByteArray {
+        PackedByteArray::from_iter(deposit_overlay_pixels(
+            &self.resource_deposits,
+            self.heightmap.width,
+            self.heightmap.height,
+        ))
     }
 
     /// Returns committed coal extraction polygons as a high-resolution L8 pit mask.
@@ -169,6 +152,48 @@ impl SimCore {
         }
         Some((mask_sites, bounds?))
     }
+}
+
+// The Deposits view's RGBA8 texels: alpha is the richness shown, red, green and blue are the
+// coal's part of it, so a coal texel holds one value four times and red 0 means peat. Where both
+// kinds lie the richer one shows, coal on a tie. O(texels), one grid read a painted kind.
+fn deposit_overlay_pixels(
+    deposits: &ResourceDepositSystem,
+    target_w: usize,
+    target_h: usize,
+) -> Vec<u8> {
+    let (resource_w, resource_h) = deposits.grid_dimensions();
+    if target_w == 0 || target_h == 0 || resource_w == 0 || resource_h == 0 {
+        return Vec::new();
+    }
+    let [has_coal, has_peat] = DepositKind::ALL.map(|kind| deposits.has_deposits(kind));
+    let richness = |painted: bool, kind, x, z| {
+        if painted {
+            deposits.richness_at(kind, x, z)
+        } else {
+            0
+        }
+    };
+
+    let mut pixels = Vec::with_capacity(target_w * target_h * 4);
+    for z in 0..target_h {
+        let sample_z = scaled_index(z, target_h, resource_h);
+        for x in 0..target_w {
+            let sample_x = scaled_index(x, target_w, resource_w);
+            let coal = richness(has_coal, DepositKind::Coal, sample_x, sample_z);
+            let peat = richness(has_peat, DepositKind::Peat, sample_x, sample_z);
+            let shown = coal.max(peat);
+            if shown == 0 {
+                pixels.extend_from_slice(&[0, 0, 0, 0]);
+                continue;
+            }
+            let normalized = (f32::from(shown) / f32::from(RESOURCE_RICHNESS_MAX)).clamp(0.0, 1.0);
+            let channel = (normalized * 255.0).round() as u8;
+            let coal_part = if coal == shown { channel } else { 0 };
+            pixels.extend_from_slice(&[coal_part, coal_part, coal_part, channel]);
+        }
+    }
+    pixels
 }
 
 fn polygon_overlay_data(
@@ -550,6 +575,25 @@ mod tests {
                 samples[samples.len() / 2]
             );
         }
+    }
+
+    #[test]
+    fn deposit_overlay_tells_coal_from_peat() {
+        let mut deposits = ResourceDepositSystem::with_chunking(5, 1, 10.0, 4);
+        for (x, coal, peat) in [(1, 700, 0), (2, 0, 700), (3, 400, 1000), (4, 1000, 1000)] {
+            deposits.set_richness_at(DepositKind::Coal, x, 0, coal);
+            deposits.set_richness_at(DepositKind::Peat, x, 0, peat);
+        }
+        assert_eq!(
+            deposit_overlay_pixels(&deposits, 5, 1).as_chunks::<4>().0,
+            [
+                [0; 4],
+                [179; 4],       // coal alone
+                [0, 0, 0, 179], // peat alone
+                [0, 0, 0, 255], // the richer kind shows
+                [255; 4],       // coal on a tie
+            ]
+        );
     }
 
     #[test]

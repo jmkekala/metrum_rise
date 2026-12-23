@@ -1245,6 +1245,9 @@ operation and power generation need machinery stock as well as staff.
 
 Deposits: new full-richness coal deposits hold 480 kg/m², or 500 full-production days; older
 saves keep 6 kg/m². Editing a mine keeps its cumulative extraction and never replenishes it.
+A deposit has a kind, coal or peat, each in its own grid (`ECON-51` round PT-1); the reserve under
+an area reads the grid of its own kind, one O(1) read a cell. Peat ground can be painted and saved,
+but there is no `peat` resource and no building that takes it yet, and a mine reads coal only.
 
 ### Business services (`ECON-41`)
 

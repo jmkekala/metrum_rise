@@ -30,9 +30,9 @@
 //! | | `get_world_lake_fill_preview` | `world_editor.gd` |
 //! | | `commit_world_lake_fill_preview` | `world_editor.gd` |
 //! | | `cancel_world_lake_fill_preview` | `world_editor.gd` |
-//! | | `paint_world_coal_deposit` | `world_editor.gd` |
-//! | | `erase_world_coal_deposit` | `world_editor.gd` |
-//! | | `get_world_coal_deposit_overlay_data` | `terrain.gd` |
+//! | | `paint_world_deposit` | `world_editor.gd` |
+//! | | `erase_world_deposit` | `world_editor.gd` |
+//! | | `get_world_deposit_overlay_data` | `terrain.gd` |
 //! | | `get_coal_pit_overlay_data` | `terrain.gd` |
 //! | | `get_coal_pit_overlay_size` | `terrain.gd` |
 //! | | `get_coal_pit_overlay_world_bounds` | `terrain.gd` |
