@@ -764,6 +764,7 @@ impl HouseholdSystem {
     /// `home_idx` keeps, with no claimer, quickest first, and its trip estimates: in the mode
     /// `has_car` without parking, or as `mobility` with it (`ECON-22` part S oracle tests).
     #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn quickest_stores_for_test(
         &mut self,
         origin_idx: usize,
