@@ -286,7 +286,7 @@ day.
 | `steel` (8) | kg | 100 | Made by `steel_mill_basic`, which owns the 3.2/kg price; a city without a mill buys it at the outside 4.0 |
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
-| `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
+| `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
 | `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
@@ -352,6 +352,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
 | `office_small` | 20 | — | 125 service (business services) | 40 |
+| `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
 100–130 power plant, 90–110 water, 160–200 office). Each processor, store and service store but
@@ -1325,6 +1326,7 @@ outside price. Farms, mines, utilities, demand sinks and the office itself buy n
 | `pulp_mill_basic` | 9 | 450 |
 | `paper_mill_small` | 4 | 200 |
 | `furniture_factory_basic` | 3.5 | 175 |
+| `components_factory_basic` | 4 | 200 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.

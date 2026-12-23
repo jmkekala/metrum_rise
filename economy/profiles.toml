@@ -67,7 +67,6 @@ id = "components"
 quantity_unit = "kg"
 shipment_batch_kg = 100.0
 runtime_id = 11
-import_unit_price_currency = 24.0
 
 [[resources]]
 id = "electronics"
@@ -807,6 +806,46 @@ inputs = []
 [[profiles.outputs]]
 resource = "business_services"
 units_per_day = 125.0
+
+[[profiles]]
+id = "components_factory_basic"
+electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 60.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Components Factory"
+kind = "processor"
+description = "Components factory making components from metals and steel."
+education = "none"
+worker_capacity = 16
+base_rate_units_per_day = 180.0
+wage_min_currency_per_day = 110.0
+wage_max_currency_per_day = 140.0
+unit_price_currency = 24.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "metals"
+units_per_day = 130.0
+
+[[profiles.inputs]]
+resource = "steel"
+units_per_day = 80.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "components"
+units_per_day = 180.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 4.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25
