@@ -5157,6 +5157,52 @@ fn a_private_input_order_leaves_a_days_wages_in_the_till() {
     assert!(amount >= mill.inputs[0].units_per_day, "{amount} kg is less than a day");
     assert!(left >= wages, "{left} of {wages} left");
     assert!(order("paper_mill_small", 0, wages * 3.5, 9_900.0, false).1 < wages);
+
+    // A sawmill's load is a whole combination: with a crew it waits until the till holds the
+    // load and the wages (`ECON-47`).
+    let mill = catalog.profile_for_id("sawmill_basic").unwrap();
+    let wages = mill.worker_capacity as f32 * mill.average_daily_wage();
+    let (load, left) = order("sawmill_basic", 0, 100_000.0, 0.0, false);
+    let (_, amount) = load.expect("a load of logs");
+    let loads = amount / 40_000.0;
+    let cost = (100_000.0 - left) / loads;
+    let crewed = |cash| order("sawmill_basic", mill.worker_capacity, cash, 0.0, false);
+    let short = cost + wages * 0.9;
+    assert_eq!(crewed(short), (None, short));
+    let (load, left) = crewed(cost + wages * 1.1);
+    assert_eq!(load.expect("one load").1, 40_000.0);
+    assert!(left >= wages, "{left} of {wages} left");
+}
+
+// The one way out of an empty till is a sale (`ECON-58`): a factory that cannot pay for its
+// grain beside a day's wages still sends its finished goods to the border, in the same phase.
+#[test]
+fn a_factory_that_cannot_pay_for_its_inputs_still_exports() {
+    let (graph, network, industrial_edge, _, _) = simple_graph_with_border();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let resource = |id: &str| catalog.resource_runtime_id_for_id(id).unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_asset(&mut allocator, "test", "poor", ZoneClass::Industrial);
+    let zone = ZoneType::Industrial;
+    let mut factory = make_building(&allocator, 50.0, zone, industrial_edge, &asset, 1_300.0, 2_200.0);
+    factory.worker_count = 24;
+    factory.set_inventory_units(resource("machinery"), 80.0);
+    allocator.buildings.push(factory);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    allocator.rebuild_zone_index();
+    allocator.building_handles.register_appended(1);
+
+    let mut shipments = ShipmentSystem::new();
+    let mut treasury = 0.0;
+    shipments.request_freight_at_phase(5, 0, &allocator, &catalog, &tuning);
+    assert_eq!(shipments.freight_requests.len(), 2, "grain and an export");
+    shipments.serve_freight_requests(8, &mut allocator, &network, &graph, 480, &mut treasury);
+    let planned: Vec<_> = (shipments.shipments.iter())
+        .map(|shipment| (shipment.source, shipment.resource_runtime_id))
+        .collect();
+    assert_eq!(planned, [(ShipmentEndpoint::Building(0), resource("packaged_food"))]);
+    assert_eq!(allocator.buildings[0].operating_budget, 2_200.0);
 }
 
 #[test]
@@ -7446,9 +7492,9 @@ fn an_hour_of_freight_requests_plans_what_the_hourly_pass_planned() {
     }
 }
 
-// Cooldowns are slot deadlines (`SIM-02-J`): a failure planned for a request waits for the
-// same phase an hour on, so the phase's own export stays blocked; a failure at any other time
-// lets the building retry at its next hourly phase, as the hourly pass retried at the next pass.
+// Cooldowns are slot deadlines (`SIM-02-J`): an export planned for a request waits for the
+// same phase an hour on; a failure at any other time lets the building retry at its next hourly
+// phase, as the hourly pass retried at the next pass.
 #[test]
 fn freight_cooldowns_end_at_the_buildings_next_phase() {
     use super::requests::{event_cooldown_until, freight_ready, planned_cooldown_until};

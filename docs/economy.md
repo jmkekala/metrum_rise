@@ -1418,8 +1418,8 @@ freight.
   one day's wages of the workers the business has (`input_purchase_budget`: O(1), no state). A new
   factory reorders after its first export left and before the border pays it; without the rule that
   order took the wages of those hours. A smaller order is rounded down to batches; under one batch
-  nothing is ordered, and the business asks again after the cooldown. City services order on the
-  treasury.
+  nothing is ordered, and the business asks again at its next hourly phase. Its exports go on
+  meanwhile (`ECON-58`): they are what fills the till. City services order on the treasury.
 - **Reservations:**
   - creating a shipment reserves source stock and buyer demand;
   - the planning slot loads the stock into the shipment at its end; the carrier leaves near a
@@ -1454,13 +1454,13 @@ freight.
   subsequent building quote refreshes cost O(buildings), evaluating live frontage delay once
   per arrival end. The minimum uses the original table's f32 values and the original order of
   frontage/local additions, so fees remain bit-identical. It does not select a dispatch border.
-- **Retries:** failures enter a cooldown that ends at the building's next hourly phase (one
-  hour for a failure the building's own plan made) and escalate to a visible terminal state
-  after 3 attempts. Terminal states never block recovery after cooldown, budget, supplier or road
-  changes. A route topology change (a building, entrance or CCH revision) clears the failures;
-  a metric change keeps them. A save keeps the failures and whether the freight route cache was
-  current (`scheduler_state.freight_route_validity`, save format 120, `SAVE-08`), so the loaded
-  game keeps them until a real routing change, as the running game does.
+- **Retries:** an input order that fails asks again at the building's next hourly phase and does not
+  hold back its exports; any other failure enters a cooldown that ends at that phase. Failures
+  escalate to a visible terminal state after 3 attempts. Terminal states never block recovery after
+  cooldown, budget, supplier or road changes. A route topology change (a building, entrance or CCH
+  revision) clears the failures; a metric change keeps them. A save keeps the failures and whether
+  the freight route cache was current (`scheduler_state.freight_route_validity`, save format 120,
+  `SAVE-08`), so the loaded game keeps them until a real routing change, as the running game does.
 
 ## Private construction
 
