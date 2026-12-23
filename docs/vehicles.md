@@ -1316,7 +1316,7 @@ forward without it).
 
 ## As built: the drawn train (`RENDER-101`)
 
-**As built (2026-12-23, branch `timber`, not landed).** A truck and trailer
+**As built (2026-12-23).** A truck and trailer
 ([`TRAFFIC-50`](#truck-and-trailer-in-its-lane-traffic-50)) is one agent at its truck's centre. Its
 dolly and trailer are presentation only: the agents' frame job keeps two points a drawn train
 (`rust/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
