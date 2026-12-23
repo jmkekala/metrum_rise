@@ -60,6 +60,9 @@ const JOB_UNPAID_ABANDON_DAYS: u8 = 2;
 /// Workplace passes a complete commute quote stays valid: one per operational hour, a day.
 pub(crate) const WORKPLACE_QUOTE_PASSES: u32 = 24;
 const JOB_SEARCH_CANDIDATES: usize = 24;
+// Most options that workplaces serving households take while other workplaces want the rest, so
+// that a job whose wage carries the household stays in the list (`ECON-23`, `ECON-44`).
+const JOB_SEARCH_SERVING_CANDIDATES: usize = 16;
 const JOB_ROUTE_SCAN_CANDIDATES: usize = JOB_SEARCH_CANDIDATES * 4;
 const COMMUTE_PENALTY_MAX_SECONDS: f32 = 30.0 * 60.0;
 const EMPTY_JOB_CHOICE: JobChoice = JobChoice {
@@ -2076,11 +2079,9 @@ fn build_home_job_options_for_key(
                 .map_or_default(|entrance| car_components.entrance_components(&entrance, graph, TransitFlags::CAR))
         } else { car_components.building_components(allocator, graph, key.home_idx, TransitFlags::CAR) }
     });
-    // Workplaces that serve households first, the others for the options left (`ECON-44`).
+    // Workplaces that serve households first, then the others, which take the options past
+    // `JOB_SEARCH_SERVING_CANDIDATES` back (`ECON-44`).
     for (buckets, serves) in [(&job_supply.serving, true), (&job_supply.other, false)] {
-        if home_job_search_can_stop_after(&options, option_count, 0.0, serves) {
-            break;
-        }
         for (bucket_index, components) in [
             (&buckets.foot, Some(home_foot_components)),
             (&buckets.car, home_car_components),
@@ -2240,8 +2241,26 @@ fn home_job_search_can_stop(
     )
 }
 
-// Stops once every unscanned job takes at least `lower_bound_s` and so cannot displace the ranked
-// options. `serves`: the unscanned jobs serve households.
+// The option of a full list that a new one (`serves`: of a workplace that serves households)
+// would push out: the last serving one while the serving ones hold more than their share, or
+// exactly it and the new one serves too; else the last of the others. The new option of the same
+// group must rank before it; one of the other group enters whatever its commute. O(log options).
+fn displaced_home_job_option(
+    options: &[HomeJobOption; JOB_SEARCH_CANDIDATES],
+    serves: bool,
+) -> usize {
+    let serving = options.partition_point(|option| option.serves);
+    if serving > JOB_SEARCH_SERVING_CANDIDATES
+        || (serves && serving == JOB_SEARCH_SERVING_CANDIDATES)
+    {
+        serving - 1
+    } else {
+        JOB_SEARCH_CANDIDATES - 1
+    }
+}
+
+// Stops once every unscanned job takes at least `lower_bound_s` and so cannot displace a ranked
+// option. `serves`: the unscanned jobs serve households.
 fn home_job_search_can_stop_after(
     options: &HomeJobOptions,
     option_count: usize,
@@ -2251,28 +2270,24 @@ fn home_job_search_can_stop_after(
     if option_count < JOB_SEARCH_CANDIDATES {
         return false;
     }
-    let last = options.options[option_count - 1];
-    if last.serves != serves {
-        // Whom a job serves ranks before its commute.
-        return last.serves;
-    }
+    let displaced = options.options[displaced_home_job_option(&options.options, serves)];
     // Equal capped penalties can still be beaten by wage, capacity, or building ID.
-    normalized_commute_penalty_seconds(lower_bound_s) > last.commute_penalty
+    displaced.serves == serves
+        && normalized_commute_penalty_seconds(lower_bound_s) > displaced.commute_penalty
 }
 
-// Longest commute with which a job (`serves`: of households) could still displace the last ranked
-// option, with one second of slack for rounding; unbounded until the options are full, while the
-// last one is of the other group, or once its penalty is capped.
+// Longest commute with which a job (`serves`: of households) could still displace a ranked
+// option, with one second of slack for rounding; unbounded until the options are full, while it
+// would displace one of the other group, or once that one's penalty is capped.
 fn commute_budget_seconds(options: &HomeJobOptions, option_count: usize, serves: bool) -> f32 {
     if option_count < JOB_SEARCH_CANDIDATES {
         return f32::INFINITY;
     }
-    let last = options.options[option_count - 1];
-    let last_penalty = last.commute_penalty;
-    if last_penalty >= 1.0 || last.serves != serves {
+    let displaced = options.options[displaced_home_job_option(&options.options, serves)];
+    if displaced.commute_penalty >= 1.0 || displaced.serves != serves {
         return f32::INFINITY;
     }
-    last_penalty * COMMUTE_PENALTY_MAX_SECONDS + 1.0
+    displaced.commute_penalty * COMMUTE_PENALTY_MAX_SECONDS + 1.0
 }
 
 fn empty_home_job_options() -> HomeJobOptions {
@@ -2339,20 +2354,21 @@ fn insert_home_job_option(
     while insert_at < len && home_job_option_precedes(options[insert_at], option) {
         insert_at += 1;
     }
-    if len == JOB_SEARCH_CANDIDATES && insert_at == len {
+    if len < JOB_SEARCH_CANDIDATES {
+        options.copy_within(insert_at..len, insert_at + 1);
+        options[insert_at] = option;
+        *option_count = len + 1;
         return;
     }
-
-    let new_len = if len < JOB_SEARCH_CANDIDATES {
-        *option_count = len + 1;
-        len + 1
-    } else {
-        len
-    };
-    for idx in (insert_at + 1..new_len).rev() {
-        options[idx] = options[idx - 1];
+    let displaced = displaced_home_job_option(options, option.serves);
+    if insert_at <= displaced {
+        options.copy_within(insert_at..displaced, insert_at + 1);
+        options[insert_at] = option;
+    } else if options[displaced].serves != option.serves {
+        // One of the others takes the last serving option's place, further down the list.
+        options.copy_within(displaced + 1..insert_at, displaced);
+        options[insert_at - 1] = option;
     }
-    options[insert_at] = option;
 }
 
 fn home_job_option_precedes(left: HomeJobOption, right: HomeJobOption) -> bool {

@@ -19,29 +19,23 @@ static BUILTIN_RUNTIME: OnceLock<Result<RuntimeDefinitions, String>> = OnceLock:
 
 // Production code under test loads the catalog itself (freight planning, a new game core), so
 // a fixture's test thread stands on the fixture catalog there too. Per thread: a test runner
-// gives each test its own.
+// gives each test its own. Its work in the extension's pools runs in pools of their own whose
+// workers all stand on the fixture (`thread_pools`).
 #[cfg(test)]
 thread_local! {
     static ON_FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Wraps a job handed to another thread so that it stands on the fixture catalog exactly when
-/// the calling thread does, and leaves the worker thread as it found it.
+/// Whether the calling thread stands on the fixture catalog.
 #[cfg(test)]
-pub(crate) fn carrying_fixture_economy<R>(
-    job: impl FnOnce() -> R + Send,
-) -> impl FnOnce() -> R + Send {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            ON_FIXTURE.set(self.0);
-        }
-    }
-    let on_fixture = ON_FIXTURE.get();
-    move || {
-        let _restore = Restore(ON_FIXTURE.replace(on_fixture));
-        job()
-    }
+pub(crate) fn on_fixture_economy() -> bool {
+    ON_FIXTURE.get()
+}
+
+/// Puts the calling thread on the fixture catalog for good.
+#[cfg(test)]
+pub(crate) fn stand_on_fixture_economy() {
+    ON_FIXTURE.set(true);
 }
 
 /// Compiles an isolated authored catalog for market tests without changing cached definitions.
@@ -192,7 +186,7 @@ pub(crate) fn fixture_profiles_source() -> String {
 /// `load_runtime_economy_catalog` returns it on the calling thread too.
 #[cfg(test)]
 pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
-    ON_FIXTURE.set(true);
+    stand_on_fixture_economy();
     static FIXTURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
     FIXTURE
         .get_or_init(|| compile_test_catalog(&fixture_profiles_source()).map(Arc::new))

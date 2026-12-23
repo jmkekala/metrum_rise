@@ -163,10 +163,7 @@ impl SimCore {
     ) -> Result<Option<SavedCameraState>, String> {
         // The load's index, routing and economy rebuilds are parallel; Godot's main thread and
         // tests run them in the shared pool (CODE-17).
-        let load = || self.load_game_in_pool(path);
-        #[cfg(test)]
-        let load = crate::simulation::economy::definitions::carrying_fixture_economy(load);
-        crate::thread_pools::install(load)
+        crate::thread_pools::install(|| self.load_game_in_pool(path))
     }
 
     fn load_game_in_pool(&mut self, path: &str) -> Result<Option<SavedCameraState>, String> {
