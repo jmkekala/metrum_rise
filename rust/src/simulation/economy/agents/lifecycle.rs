@@ -5,7 +5,7 @@
 use super::data::{Agent, AgentSystem};
 use super::determinism::{stable_index, stable_unit_f32};
 use super::{
-    ACCESS_FREIGHT_BORDER_DESTINATION, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
+    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
     VEHICLE_FREIGHT_COMBINATION, age_group_can_work, is_freight_carrier,
 };
@@ -26,7 +26,7 @@ use godot::prelude::Vector2;
 use std::borrow::Cow;
 
 /// Replan time of an agent held for a paced departure; no simulation time reaches it.
-const DEPARTURE_HOLD: f32 = f32::MAX;
+pub(super) const DEPARTURE_HOLD: f32 = f32::MAX;
 
 impl AgentSystem {
     /// Spawns one agent already housed inside a building.
@@ -414,6 +414,26 @@ impl AgentSystem {
         let held = self.departure_held(agent_idx);
         if held {
             self.agents.next_replan_time[agent_idx] = 0.0;
+        }
+        held
+    }
+
+    /// Whether the agent stands at work held for a shopping trip on its way home (`ECON-38`):
+    /// it works on until its paced departure, its shift end. O(1).
+    pub(crate) fn held_at_work(&self, agent_idx: usize) -> bool {
+        self.departure_held(agent_idx)
+            && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+            && self.agents.activity[agent_idx] == ACTIVITY_WORK
+    }
+
+    /// Takes the shopping trip from an agent held at work for it, which goes on with its own
+    /// schedule from there; false for any other agent, left as it is. O(1).
+    pub(crate) fn drop_trip_held_at_work(&mut self, agent_idx: usize) -> bool {
+        let held = self.held_at_work(agent_idx);
+        if held {
+            self.agents.planned_target_building[agent_idx] = usize::MAX;
+            self.agents.planned_activity[agent_idx] = 0;
+            self.release_departure(agent_idx);
         }
         held
     }
