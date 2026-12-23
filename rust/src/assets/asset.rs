@@ -39,7 +39,7 @@ pub use vehicle::{
     Side, VEHICLE_TIERS, VehicleClass, VehicleData, VehicleDoor, VehicleFamily, VehicleLamp,
     VehiclePaint, VehicleVariant, VehicleWheel,
 };
-pub(crate) use vehicle::{CargoRule, check_coupling_point};
+pub(crate) use vehicle::{CargoRule, MAX_TOWED, check_coupling_point};
 pub use yard_hedge::{
     FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, cut_row, cut_row_least, plan_yard_hedge,
     structure_footprint,

@@ -100,9 +100,8 @@ struct Kept {
     drawn: bool,
 }
 
-// One step of the seeded sequence; returns its name.
-fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept) -> String {
-    let uses = LandUse::ALL;
+// One step of the seeded sequence, its strokes zoning one of `uses`; returns its name.
+fn step(core: &mut SimCore, rng: &mut Seeded, kept: &mut Kept, uses: &[LandUse]) -> String {
     let x = -700.0 + rng.next(1400) as f32;
     let z = if rng.next(2) == 0 { NORTH_Z } else { SOUTH_Z };
     if std::mem::take(&mut kept.drawn) {
@@ -161,11 +160,15 @@ fn state(core: &mut SimCore) -> (ZonedBlocks, BTreeMap<u64, FreeBlock>) {
     (book.open_blocks().zoned(), book.contents().free.blocks().clone())
 }
 
-// Runs `steps` steps of the seeded sequence on the open town after a zoning over the bound,
-// checking the book after every one (`check`: the open entries against the window rule from
-// nothing, the cache against cuts from nothing; debug test builds check inside every update
-// too). Returns the state at the end.
-fn run_sequence(steps: usize, seed: u64) -> (ZonedBlocks, BTreeMap<u64, FreeBlock>) {
+// Runs `steps` steps of the seeded sequence, zoning `uses`, on the open town after a zoning
+// over the bound, checking the book after every one (`check`: the open entries against the
+// window rule from nothing, the cache against cuts from nothing; debug test builds check inside
+// every update too). Returns the state at the end.
+fn run_sequence(
+    steps: usize,
+    seed: u64,
+    uses: &[LandUse],
+) -> (ZonedBlocks, BTreeMap<u64, FreeBlock>) {
     let mut core = open_town();
     zone_over_the_bound(&mut core, LineValue::Land(LandUse::ResidentialLow));
     check(&mut core, "over the bound");
@@ -175,7 +178,7 @@ fn run_sequence(steps: usize, seed: u64) -> (ZonedBlocks, BTreeMap<u64, FreeBloc
     );
     let (mut rng, mut kept) = (Seeded(seed), Kept::default());
     for r in 0..steps {
-        let name = step(&mut core, &mut rng, &mut kept);
+        let name = step(&mut core, &mut rng, &mut kept, uses);
         check(&mut core, &format!("{r}: {name}"));
     }
     state(&mut core)
@@ -183,19 +186,23 @@ fn run_sequence(steps: usize, seed: u64) -> (ZonedBlocks, BTreeMap<u64, FreeBloc
 
 /// U2b-2: a seeded sequence of edits through the game's paths keeps the open entries and the
 /// cache equal to the book from nothing after every edit, with zonings under and over the
-/// bound; on one worker and on eight the book ends the same bit for bit.
+/// bound; on one worker and on eight the book ends the same bit for bit. The second seed zones
+/// houses and apartments only: two strips cuts side by side (`PARCEL-86`).
 #[test]
 fn a_seeded_sequence_keeps_the_open_book_from_nothing_on_one_and_eight_workers() {
-    let on = |workers: usize| {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(workers)
-            .build()
-            .expect("a worker pool");
-        pool.install(|| run_sequence(80, 7))
-    };
-    let (one, eight) = (on(1), on(8));
-    assert!(!one.0.blocks.is_empty() && !one.1.is_empty());
-    assert!(one == eight, "one worker and eight give the same book");
+    let rows = [LandUse::ResidentialLow, LandUse::ResidentialHigh];
+    for (seed, uses) in [(7, &LandUse::ALL[..]), (11, &rows[..])] {
+        let on = |workers: usize| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .expect("a worker pool");
+            pool.install(|| run_sequence(80, seed, uses))
+        };
+        let (one, eight) = (on(1), on(8));
+        assert!(!one.0.blocks.is_empty() && !one.1.is_empty());
+        assert!(one == eight, "one worker and eight give the same book");
+    }
 }
 
 /// U2b-2, determinism: the same lines written in any order give the same open blocks and the
@@ -334,6 +341,54 @@ fn every_free_parcel_built_and_released_keeps_the_book_from_nothing() {
     let sum = |v: &[u64]| v.iter().sum::<u64>();
     assert!(cells.iter().zip(&grown).all(|(c, g)| c <= g), "{cells:?} {grown:?}");
     assert_eq!((sum(&cells), sum(&grown), cells.len()), (1620, 2742, 63), "window cells");
+}
+
+/// `PARCEL-86` (`docs/parcels.md` section 20.34): houses and apartments, two strips cuts, side by
+/// side on one street of the open town and at its other side: every free parcel built and
+/// released, and every pair of neighbouring free parcels of the apartments built as one and
+/// released, keep the book equal to the book from nothing after each, and the released land is
+/// the free cut again.
+#[test]
+fn houses_beside_apartments_built_and_released_keep_the_book_from_nothing() {
+    use crate::simulation::parcels::joined::PlotRequest;
+    let mut core = open_town();
+    let (houses, homes) = (LandUse::ResidentialLow, LandUse::ResidentialHigh);
+    for (land_use, z, from, to) in [
+        (houses, NORTH_Z, -300.0, -170.0),
+        (homes, NORTH_Z, -170.0, -10.0),
+        (homes, SOUTH_Z, -260.0, -10.0),
+        (houses, SOUTH_Z, 10.0, 160.0),
+    ] {
+        assert!(zone(&mut core, LineValue::Land(land_use), (from, z), (to, z)));
+    }
+    check(&mut core, "zoned");
+    let mut lands = open_free_parcels(&mut core);
+    let of = |lands: &[(Vec<Point>, LandUse)], u| lands.iter().filter(|l| l.1 == u).count();
+    let singles = (of(&lands, houses), of(&lands, homes));
+    assert!(singles.0 > 8 && singles.1 > 8, "{singles:?} free parcels");
+    let book = &core.parcels;
+    for (key, _) in book.open_blocks().iter() {
+        let request = PlotRequest::for_rect(50_000, 30_000, key);
+        for next in book.plot_order(key, &request, homes).into_iter().flatten() {
+            if next.plot.parcels.len() > 1 {
+                lands.push((book.to_world(key, &next.plot.polygon).unwrap(), homes));
+            }
+        }
+    }
+    assert!(lands.len() > singles.0 + singles.1 + 8, "pairs of apartments' parcels");
+    let none = state(&mut core);
+    for (n, (polygon, land_use)) in lands.iter().enumerate() {
+        let build_generation = core.parcels.built().releases(0);
+        let id = core.parcels.add_built(BuiltRecord {
+            polygon: polygon.clone(),
+            land_use: *land_use,
+            build_generation,
+        });
+        check(&mut core, &format!("land {n} built"));
+        assert!(core.parcels.release_built(id).is_some());
+        check(&mut core, &format!("land {n} released"));
+        assert!(state(&mut core) == none, "land {n}: the free cut again");
+    }
 }
 
 /// Round PF5, rule PF1-b (`docs/parcels.md` section 20.32, "As built: round PF5"): a built parcel

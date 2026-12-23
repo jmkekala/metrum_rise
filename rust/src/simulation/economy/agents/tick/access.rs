@@ -15,7 +15,7 @@ pub(super) use geometry::{
     projected_lane_distance_for_entrance, same_side_car_lane,
 };
 pub(crate) use geometry::{
-    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, KERB_QUEUE_SPACING_M, gate_line_d,
+    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d,
     kerb_queue_entrance, kerb_stop_beside, kerb_stop_entrance,
 };
 pub(super) use legality::{

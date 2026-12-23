@@ -7,8 +7,9 @@
 //! a usable home and serves the housing reviews of their daily phases, oldest first; `restock
 //! requests` reserves purchases and `visit requests` plans visible service visits against the
 //! rolling `household destinations` index; `job requests` runs agents' job searches against
-//! the hour's job board. A reserved shopper leaves near its household's slot of the hour ahead
-//! (`spread_slot`), in the least busy minute nearby (`MinuteLeveler`); a visitor, paced by the
+//! the hour's job board. A shopper reserved at home leaves near its household's slot of the hour
+//! ahead (`spread_slot`), in the least busy minute nearby (`MinuteLeveler`), and one reserved at
+//! work at its shift end, the slot it would have left for home (`ECON-38`); a visitor, paced by the
 //! visit credit, leaves at the next slot.
 
 use super::state::SimCore;
@@ -43,10 +44,17 @@ impl SimCore {
         );
         let mut shoppers = std::mem::take(&mut self.households.held_shoppers);
         for household in shoppers.drain(..) {
-            let departure = self
-                .households
-                .shopper_departures
-                .place(slot, spread_slot(slot, household.to_bits()));
+            let shift_end = self.households.worker_departure_slot(
+                slot,
+                household,
+                &self.agents,
+                &self.allocator,
+            );
+            let departure = shift_end.unwrap_or_else(|| {
+                self.households
+                    .shopper_departures
+                    .place(slot, spread_slot(slot, household.to_bits()))
+            });
             self.schedule_trip(departure, TripEvent::ShopperDeparture { household });
         }
         self.households.held_shoppers = shoppers;

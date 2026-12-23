@@ -336,6 +336,15 @@ bool cell_nearer(CellSeamHit a, CellSeamHit b) {
 	return a.index < b.index;
 }
 
+// Whether the point of `hit` is on the surface's side of a material edge. A point on the edge's
+// line between its ends is the surface's (sites.rs `polygon_holds`): there the cross product is 0
+// and the distance is what rounding leaves, 0 or about 1e-6 m, so the sign alone gave some rows
+// of a lattice line to the outside (`RENDER-103`).
+bool cell_inside_edge(CellSeamHit hit) {
+	return hit.signed_distance <= 0.0
+		|| (hit.line_distance == 0.0 && hit.along > 0.0 && hit.along < 1.0);
+}
+
 struct CellMask {
 	float sdf;
 	int class_id;
@@ -421,14 +430,14 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	}
 	if (edge.index < (1 << 30)) {
 		vec4 seg = cell_row(header.y + edge.index, header);
-		bool inside = edge.signed_distance <= 0.0;
+		bool inside = cell_inside_edge(edge);
 		float best_d = 1e30;
 		for (int c = 0; c < 4; c++) {
 			vec2 corner = vec2(
 				float(cell_index_hm(i0.x + (c & 1), frame.spacing.x)),
 				float(cell_index_hm(i0.y + (c >> 1), frame.spacing.y))
 			) * 0.5;
-			bool corner_inside = cell_segment_at(seg, corner, edge.index).signed_distance <= 0.0;
+			bool corner_inside = cell_inside_edge(cell_segment_at(seg, corner, edge.index));
 			float d = distance(corner, p);
 			if (corner_inside == inside && d < best_d) {
 				best_d = d;

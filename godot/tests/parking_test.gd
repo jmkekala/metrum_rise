@@ -29,14 +29,17 @@ func _vehicle_meshes(sim: SimulationNode) -> void:
 	unlit.lamps_enabled = false
 	lit.refresh(sim)
 	unlit.refresh(sim)
-	_expect(lit.looks.size() == 10, "the bundled pack gives ten looks: %d" % lit.looks.size())
+	_expect(lit.looks.size() == 13, "the bundled pack gives thirteen looks: %d" % lit.looks.size())
 	for look in lit.looks.size():
 		for tier in VehicleResources.TIERS:
 			var key := look * VehicleResources.TIERS + tier
 			var moving := lit.mesh_for_bucket(key)
 			var parked := unlit.mesh_for_bucket(key)
 			_expect(parked.get_surface_count() == 1, "look %d tier %d: the parked car is its body" % [look, tier])
-			_expect(moving.get_surface_count() == 3, "look %d tier %d: the moving car adds its two lamp surfaces" % [look, tier])
+			# A dolly has no rear lamps and gets no lamp surface (`RENDER-101`).
+			var surfaces := 3 if lit.looks[look]["has_tail_lamp"] else 1
+			_expect(moving.get_surface_count() == surfaces,
+				"look %d tier %d: the moving car adds its lamp surfaces" % [look, tier])
 			_expect((parked.surface_get_material(0) as ShaderMaterial).shader == VehicleResources.BODY_SHADER,
 				"look %d tier %d draws through the body shader" % [look, tier])
 			var arrays := parked.surface_get_arrays(0)
@@ -55,10 +58,13 @@ func _vehicle_meshes(sim: SimulationNode) -> void:
 				if surface == 7:
 					nose += vertices[i].z
 			_expect(exact, "look %d tier %d: ids arrive as exact bytes in CUSTOM0" % [look, tier])
-			var expected_parts := [0, 1, 2, 3, 4] if tier < 2 else [0]
+			# One part a wheel on the near tiers; 9 is a timber unit's load, on every tier.
+			parts.erase(9)
+			var expected_parts := range(lit.looks[look]["wheels"].size() + 1) if tier < 2 else [0]
 			_expect(parts.keys().all(func(part): return part in expected_parts) and parts.size() == expected_parts.size(),
 				"look %d tier %d: wheel parts %s" % [look, tier, parts.keys()])
-			if tier == 0:
+			# A towed unit has no low beams.
+			if tier == 0 and lit.looks[look]["has_head_lamp"]:
 				_expect(nose < 0.0, "look %d: the low beams sit at the nose, -Z" % look)
 
 # The lot's placement preview at (0, z). A hover answers `pending` while the simulation thread holds

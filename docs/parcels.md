@@ -3162,7 +3162,8 @@ rounds and are superseded as the state in force by these three tables.
 | Land use | Method | Why |
 | --- | --- | --- |
 | Houses and row houses (residential, low and medium) | Strips | Houses stand in rows of like depth along streets. |
-| Apartment blocks (residential, high), shops and city centre (commercial), industry | Box split | Large plots of mixed size that fill the block; no rows. |
+| Apartment blocks (residential, high) | Strips since `PARCEL-86` (the user, 2026-12-22), the box split before | The apartment houses made are slabs along a street, 30 m deep: rows of 30 to 40 m wide parcels, a wide house on two or three neighbours ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)). |
+| Shops and city centre (commercial), industry | Box split | Large plots of mixed size that fill the block; no rows. |
 
 The method is a field of the profile. Both methods share the building-rectangle rule
 ([section 6](#6-the-building-rectangle)), the exact geometry ([section 11](#11-exact-geometry)),
@@ -3198,7 +3199,7 @@ and a line, paint or saved row holding either is refused
 | --- | --- | --- | --- |
 | Residential, low | Strips | Houses | Real values from the shipped houses (`PARCEL-07`). |
 | Residential, medium | Strips | Houses: the same profile, so the same cut. Row houses take joined plots ([section 10.2](#102-strips)). | Confirmed (the user, 2026-12-06). The two shipped medium-density assets are row houses, wide on purpose. Smaller medium-density buildings are to come later; they will take single parcels of the same cut. |
-| Residential, high | Box split | Apartment blocks | Placeholder: no model exists. |
+| Residential, high | Strips | Apartment blocks | The user, 2026-12-22 (`PARCEL-86`): sized for the first apartment houses, needs of 30, 50 and 70 m by 30 m ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)). |
 | Commercial, low | Box split | Shops | Real values from the shipped shops (`PARCEL-07`). |
 | Commercial, medium and high | Box split | City centre | Placeholder: no model exists. |
 | Industrial (one land use, its assets at low density; `PARCEL-82`) | Box split | Industry | From the shipped factories. |
@@ -3230,7 +3231,8 @@ Values in force:
 | Profile | Building rectangle | Other values | Standing |
 | --- | --- | --- | --- |
 | Houses | 18 x 22 m | middle width 23 m, spread 5 m, greatest width 40 m, depth 40 m | The user, 2026-12-08: the smallest generated house plot (17.70 x 21.44 m, `PARCEL-13` round P13a) with a margin, in round numbers ([section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)). Was 14 x 18 m, decided 2026-12-05 as the floor for a house placed with generated surroundings. With authored sites the rectangle is the smallest house need: today's cell lots are 20 x 20 and 20 x 30 m (`PARCEL-07` part 1, [section 5.2](#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)), trimmed sites come with `PARCEL-12`; the price of each is in [section 18](#18-the-plot-inside-a-parcel). Gaps: 4 m on every side; 2 m at the sides where 4 m does not fit. One small house model is wanted later for the plots that still take none. |
-| City centre, apartment blocks | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no apartment or office model exists yet. |
+| Apartment blocks | 30 x 30 m | middle width 35 m, spread 5 m, greatest width 60 m, depth 40 m | The user, 2026-12-22 (`PARCEL-86`, [20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)): the rectangle is the smallest apartment house's need; was the city centre's placeholder. |
+| City centre | 24.71 x 15 m | grain about 1,300 m2 | Placeholder: no office model exists yet. |
 | Industry | 21.1 x 27.5 m | grain about 2,000 m2 | Placeholder. With today's factory lots (50 x 40 m and 60 x 40 m) the smallest need is 50 x 40 m. |
 | Shops | 23.35 x 32.5 m | grain about 2,200 m2 | Placeholder. |
 
@@ -3240,7 +3242,8 @@ Each profile has an id that is mixed into the strips' hashed widths
 whole millimetres and square metres: houses id 1, 14,000 x 18,000 (18,000 x 22,000 since round
 P7b, [section 5.3](#53-as-built-the-houses-rectangle-of-18-by-22-m-parcel-07-round-p7b)); city centre and apartment
 blocks id 12, 24,710 x 15,000, grain 1,300; industry id 13, 21,100 x 27,500, grain 2,000; shops
-id 16, 23,350 x 32,500, grain 2,200. The drive width is 5,000 in every profile.
+id 16, 23,350 x 32,500, grain 2,200. Apartment blocks since `PARCEL-86`: id 17, 30,000 x 30,000,
+widths 30,000 to 40,000, greatest 60,000, depth 40,000. The drive width is 5,000 in every profile.
 
 The placeholders come from plot statistics of four Finnish cities. `PARCEL-07` part 1 computes
 values from the assets of each land use
@@ -4519,7 +4522,8 @@ plot becomes one built parcel like any other. A building that lands by growth on
 the box split takes a lot of it, as a landing on one free parcel does ([section
 20.28](#2028-design-a-parcel-cut-at-a-landing-parcel-28), rules 2 to 8, on the node's polygon as
 it stands); the rest is free land again. A strips' group ([10.2](#102-strips)) is taken whole as
-before (`PARCEL-77`).
+before (`PARCEL-77`), except on residential high (`PARCEL-86`): there it gives a lot too, and a
+rest too narrow for a parcel goes to the free parcel beside ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
 
 ### 10.1 Box split
 
@@ -8931,7 +8935,10 @@ a city with buildings on painted land is refused (below).
    same land, it stands (one parcel is taken when one will do). *Since round NP2* a joined plot's
    land is its *name*: going down the order, the least parcel of the plot that names no earlier
    plot; the first plot's name is its first parcel, and a plot all of whose parcels name earlier
-   plots has no name and is not offered.
+   plots has no name and is not offered. *Since `PARCEL-86`* on residential high every asset
+   walks its need's plots, whether or not a single parcel of the block holds its need, and at each
+   named plot it stands on it is weighed against the land's other assets by the selection tuple of
+   1, so every family gets its turn ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)); the other land uses are as above.
 3. *The order.* `DemandSpawnCandidateSortKey` gained `place`: a parcel's `frontage_t` along its
    attachment's edge, after the side and the "beside a building" rule; every cell lot has 0
    there, so the lots' order is unchanged. A parcel candidate sorts by its attachment's edge and
@@ -10797,11 +10804,11 @@ and its world polygon, and the store's blocks of large land have no entry
 U4 the store makes none ([20.32](#2032-design-the-zoned-land-as-the-block-parcel-39), "As built: round U4").*
 
 **A cut** is a profile in force; land uses whose profiles in force are equal share it
-(`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Today there are four:
-houses (residential low and medium), city (residential high, commercial medium and high), shops
-(commercial low) and industry (industrial low, medium and high). By the profiles in force
-residential high shares the city cut, so decision 5's recolouring works between it and commercial
-medium and high too.
+(`LandUse::profile_in_force`, `ProfileName::in_force`, `parcels/land_use.rs`). Since `PARCEL-86`
+there are five: houses (residential low and medium), apartments (residential high), shops
+(commercial low), city (commercial medium and high) and industry (industrial low). Before it
+residential high shared the city cut and decision 5's recolouring moved no parcel between it and
+commercial medium and high; now that recolouring cuts the land again ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
 
 **The cut of a block**, in this order:
 
@@ -10819,7 +10826,8 @@ medium and high too.
    nearest edge, the piece split there in two of the same run. A block zoned whole is not split,
    and nothing moves.
 2. **The cuts are made one after another**, in the order of each cut's least land-use id:
-   houses, city, shops, industry. For each cut with frontage zoned with one of its land uses:
+   houses, apartments, shops, city, industry (before `PARCEL-86`: houses, city, shops, industry).
+   For each cut with frontage zoned with one of its land uses:
    1. *Its copy of the block.* The outline of step 1. A piece of street edge zoned with a land use
       of this cut stays a street edge; every other piece of street edge becomes a land edge marked
       *unzoned curb*. Curb returns, land edges and dead-end flags are the block's. Each run of this
@@ -10846,7 +10854,9 @@ medium and high too.
       otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
       Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
       side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
-   3. *Less the earlier cuts.* From the land of 2 are taken, for every earlier cut, its **claim**
+   3. *Less the earlier cuts.* The strips take no land out: to a later strips cut (the apartments
+      after the houses, `PARCEL-86`) every built parcel, one in an earlier claim too, and every
+      earlier cut's free parcel is built land of section 9.1. For the box split: from the land of 2 are taken, for every earlier cut, its **claim**
       and its free parcels, and every built parcel or taken land that shares area with an earlier
       claim. A box split's claim is its land of 2. The strips' claim is the land within the
       profile's depth (40 m) of the copy's street edges: the shapes of [3.5](#35-large-land), step
@@ -10987,8 +10997,8 @@ maker, each with a third of the parcels built and then rezoned across cuts.
 
 ### 20.5 Rezoning and the life of a building
 
-- **Within a cut** (residential low to medium; commercial medium to high; residential high to
-  commercial medium): the copy and the cut do not change; each parcel's land use is read again.
+- **Within a cut** (residential low to medium; commercial medium to high; until `PARCEL-86` also
+  residential high to commercial medium): the copy and the cut do not change; each parcel's land use is read again.
 - **Across cuts**: the free parcels on the stretch are cut again by the new cut, in its order;
   built parcels stay. The old cut's run is shorter, so its parcels near the new end change; the
   rest of its run keeps its widths (hashed from its other end).
@@ -14744,7 +14754,8 @@ fit finds, all lengths compared as exact integers.
    a landing by growth of every class on one free parcel (houses, row houses and authored
    sites too); joined plots and a building the player places still take their land as before.
    **Widened by `PARCEL-77` (2026-12-17):** and a landing by growth on a joined plot of the box
-   split ([section 10](#10-joined-plots)); a strips' group is taken whole.
+   split ([section 10](#10-joined-plots)); a strips' group is taken whole, except on residential
+   high since `PARCEL-86` ([20.34](#2034-as-built-rows-of-apartment-parcels-parcel-86)).
    A corner parcel's lot stands at the corner end first.
 2. **The lot.** The cut rectangle is `C = max(W_R, W_p) x max(D_R, D_p)`: the building's
    rectangle or the profile's, the larger on each side. It is found on the whole parcel by the
@@ -19803,6 +19814,111 @@ the scans, the drag and the Block click); the one house's window above is their 
 *Still open:* a take's undo runs one window a house (47 window cells against 20 in round
 PA44b's counter bar), though its time is below the control's.
 
+### 20.34 As built: rows of apartment parcels (`PARCEL-86`)
+
+**Settled by the user, 2026-12-22:** rows along the street for residential high; free parcels 30 to
+40 m wide and 40 m deep; a wide building takes two or three neighbours; every family of buildings
+gets its turn, on residential high only; shops take a corner they share with commercial medium or
+high. The first apartment houses need 30, 50 and 70 m of street by 30 m of depth.
+
+**The profile** (`types.rs` `Profile::APARTMENTS`): `strips(17, 30_000, 30_000, 35_000, 5_000,
+60_000, 40_000)`. Commercial medium and high keep `Profile::CITY` (id 16, a placeholder: no model).
+A street side's middle rest under twice the least width stays one piece (7.2), so at most one free
+parcel a side is wider than 40 m, by its own street under 60 m; on the inside of a bend, where the
+side lines draw together, a parcel takes more curb (measured below).
+
+**A second cut of strips.** Houses and apartments can share a block; the strips take no land out, so
+to the later of the two every built parcel, one that lies in the earlier cut's claim too, and every
+free parcel of the earlier cut is built land of 9.1 (`frontage/cut.rs`; before, a built parcel
+in an earlier claim was left out, which was right for the box split alone). The first strips cut and
+the box splits are byte for byte as they were. The order of the cuts follows the least land use
+(20.3), so shops now come before the city's cut and take a corner the two share. The apartments'
+parcels beside houses are a region's: when one is built others of the region may change
+(section 15, row 15, accepted 2026-12-06): with a third built, 17 of 356 and 5 of 373 on the test
+blocks changed, no house parcel, and none where apartments stand alone.
+
+**Every family gets its turn** (`growth.rs` `take_turns`, `ProfileName::takes_turns`, true for
+apartment blocks only). Before, a joined plot was asked only for an asset that no single parcel of
+the block holds, on its first standing plot only, and only where the naming parcel had no candidate:
+the 30 m family stands on every parcel, so little else would grow. Now each asset walks its need's
+plots, and at every plot it stands on it is compared, at the parcel that names the plot, with that
+land's best so far by the key single parcels use (`selection_key`: priority, then the hash of
+profile, land, release count and family). The least key takes the land. A need has no joined plot where one
+parcel carries it (10.2, rule 4), so the spawn's own reading (`free_land_plot`) finds the plot the
+scan took. No new state, nothing saved, `SAVE_VERSION` unchanged. Two candidates that share a parcel
+are settled at the spawn's minute as before: the later one is refused. The tool's `lots` query
+offers every standing named plot on such land (`cause.rs`).
+
+*Bound:* a block of `F` free parcels, `N` distinct needs, `J` joined plots walked and `A` assets
+costs `O(F x N + J)` placements, `J <= 5 F` a need (a parcel lies in two pairs and three threes),
+`O(J x A)` key comparisons and one cached site solve a win; tested: at most `6 F N` placements. The other land uses walk
+as before (byte-equal below).
+
+**The rest of a group** (round HDP-B2, 2026-12-23; the same land use only, by the same
+`takes_turns`). Two parcels are 60 to 80 m for a need of 50 m. The building takes a lot of its need's
+width by 20.28's rules 2 to 5 (`lot::group_lot`), its street flags the group's side only:
+
+1. A rest that is a parcel (30 m or more of street, the rectangle fits) is free land again.
+2. A rest with less than 30 m of street goes to the free parcel beside it. The lot stands at the end
+   (corner end first, else the low end) whose rest has such a neighbour: a free parcel of the land
+   use whose street edge on the same side starts or ends at the group's own end point and runs on
+   within 10 degrees, so never one round a street corner (`FreeBlock::group_ends`). 9.1, step 3
+   already gives that parcel up beside the lot, and step 5 lays rest and parcel again: one parcel
+   of 40 to 59 m, or two. No kernel rule changed.
+3. With no free parcel beside the rest the group is taken whole: under 30 m of side yard on a
+   straight street.
+
+The kernel's trial (20.28, rule 6) decides as before, with one change: the parcel beside may change
+too, and the new free parcels must hold its land and the rest's together (`lot::beside_cut_stands`).
+When another free parcel would move (the parcel beside is one of several of a region) the
+group is taken whole. The free cut is a function of the block and its built parcels (9.1), so any
+order of landings and releases gives it back. Nothing new is saved. The widened parcel is a
+region's: it joins nothing (10.2).
+
+*Bound:* a group posed costs one pass over the block's free parcels for the two beside
+(`O(F n)` point comparisons), one lot function and at most two poses. The scan reads the lot in the
+worker's buffers and copies nothing for it, so the growth slot allocates nothing new; the
+box split's joined plots no longer copy theirs there either. At the landing: one union to
+check the group and the one block cut a landing costs, two when the trial refuses.
+
+**Measured** on six blocks (100 x 80 to 300 x 200 m, all sides residential high) with the
+twelve first apartment houses (four families, three levels), grown full by the game's own
+scan (`grow_scan`, [agent tools](agent_tools.md)):
+
+| | Box split (before) | Rows, turns, groups whole | Rows, turns, lots of groups |
+| --- | --- | --- | --- |
+| Free parcels; widest by its own street; over 45 m | 70; slabs and rests of any width | 73; 59.4 m; 5 (7 %) | the same |
+| Buildings; free parcels left | 47; 25 | 49; 0 | 60; 0 |
+| The 30, 50 and 70 m families | 81, 17, 2 % | 49, 33, 18 % | 63, 20, 17 % |
+| Land over need; frontage no building needs | 2.33; 28 % | 1.70; 22 % | 1.50; 12 % |
+| 300 x 90 m block: buildings; left | 7; 6 | 10; 0 | 12; 0 |
+
+100 m of one side: 3 free parcels (30.5, 30.5, 39 m), 2 buildings. Land 30, 31 and 32 m deep: 6 free
+parcels; 4, 4 and 3 buildings (groups whole: 3). A street of 100 m radius: 7 parcels
+outside; inside 3, of 53, 68 and 74 m of curb (rear 35 to 42 m), 2 buildings; there a lot's line often
+meets the street more than 10 degrees off square, so groups are taken whole with up to 48 m of
+curb beyond the need. All twelve houses
+pass their pose on every plot they are offered.
+
+**Tests.** `turn_tests.rs`: each land offers the least key of all assets that stand at it, against a
+walk of its own (which proves scan and spawn read one plot), the same on one worker and eight; the
+hours place every family, and releases give the free cut back. `group_lot_tests.rs`: slabs of 30, 50
+and 80 m (a pair, a three) round five places in every order of landing and of release, with a free
+parcel beside and with none, give the free cut back with no land lost at any step; on the open street and on
+blocks of 200 x 150 and 300 x 90 m grown full, no single release leaves land in no parcel; the book equals
+the book from nothing after every step. `sweeps.rs`
+`houses_and_apartments_share_a_block`: 299 test blocks, four patterns, bare and a third built, both
+checkers clean; by hand (`houses_and_apartments_share_the_games_blocks`) also the block maker's
+layouts and the benchmark city's 630 blocks. `open_tests.rs`: the seeded sequence with houses and apartments (seed 11), and every
+free parcel and pair built and released, equal the book from nothing.
+
+**Records that moved**, all by naming residential high: the sweeps' cuts from four to five (the city
+cut is named by commercial medium, was residential high; 9 patterns became 13); the profile tables of
+`land_use.rs`; the shallow strip's text (apartments ask 30 x 30 m); the gate and wall test of
+`parcel_life_cases.rs` stands on commercial medium (was residential high: a 20 m lot reaches no
+junction on a 30 m parcel), 6 parcels as before. Not moved: the four kernel columns, every pinned
+hash, the benchmark city's scan of houses, row houses, shops and industry (every
+count and the candidates' digest, both builds run side by side), and the reference save, which holds no zoning line.
 ## 21. Generated plots (`PARCEL-13`)
 
 **Status (round D13, 2026-12-08): designed, not built; for the user's review.** What stands on a
@@ -20557,6 +20673,60 @@ step `s` of the setback run, `RUN_s = 3,750 + 2,000 s` (`court::form_run`).
 | `pharmacy_1` | 25.980 x 18.480 | 6 | 2 x 3 | 17.060 | 31.030 x 38.540 | lane 17.000 to its bay's far end, court on its right |
 | `grocery_store_1` | 35.000 x 21.181 | 15 | 3 x 5 | 17.500 | 39.000 x 41.681 | lane 17.490, court on its right |
 
+**Forecourt variant (`PARCEL-83`): a gas station.** A shop whose box holds **lanes** along the
+street under a canopy, with pump islands beside them. A lane is a passage of a mesh part, `through`,
+at least 2.0 m clear (the car row's) and running square to the frontage
+(`assets/asset/passage.rs` `is_street_lane`); a shop without one is read and laid exactly as
+above. The asset states nothing new: its passages, and its islands as further rings of its
+footprint. Same frame, integers and constants as the steps above; `b_d` is the main door's `b`.
+
+*Inputs* (`Forecourt::read`), the shop's and: every lane runs the same way, spans the box along `a`
+(within 10) and ends at least 1,200 before the door's line, none overlapping another, at most 8;
+at least one place at the pumps and at most 16; at most five workers and no more than the rows
+between the box's street edge and the door's line hold; else `Forecourt`. A loading door is
+`LoadingDoor`. The walk test's strip is the front path's, `[A0, b_d - 1,200, a_d + 600, b_d]`. An
+**island** is a solid of the walls whose box lies between the box's street edge and the front path
+and on which a place centred stays within the box's ends.
+
+1. **The rectangle.** The box's left end at `p0 = 13,000` (side gap 2,000, a column 5,000, an aisle
+   6,000), its street edge, the canopy's, on the setback run `RUN_s`: `W = p0 + w + 8,000`,
+   `D = RUN_s + d + 3,000`. Placed by step 4.
+2. **The gates.** Two car Driveways on `b = 0`, 6,000 wide: the court's aisle at the box's left
+   end, `a = 10,000`, and one at its right end, `a = p0 + w + 3,000`; `in` is the one at the lanes'
+   mouth, the other `out` (names; no rule reads them).
+3. **The staff's places.** The court, one column of `m` rows on the left side line, its rows ending
+   1,250 before the door's line.
+4. **The places at the pumps.** For each lane from the street back, on its street side and then its
+   building side, the island nearest the right gate takes a place entered from it, forward `-a`,
+   and the island nearest the left gate one entered from there, forward `+a`, unless the two would
+   overlap. A place is 5,000 along the lane, centred on its island, 2,500 across against the
+   island's edge. A lane under 2,500 wide takes none, one under 5,000 with islands on both sides
+   its street side's only; an island between the two takes none (a route may not cross another
+   place). Each has its own route (`PARK-26`): one waypoint, its gate's middle at the place's
+   middle line, the one square bend.
+5. **The paving**: the court's (step 7 above); the right gate's lane over `[0, RUN_s]`, a setback
+   surface; the forecourt, one asphalt rectangle on the pad, `[p0, RUN_s, p0 + w + 6,000, b_d -
+   1,200]`; the front path on to the right gate's outer side; each other passage's part behind the
+   door's line (a charging or wash bay), asphalt on the pad. The islands stand on the asphalt.
+6. **The ways.** The door way and the staff's stop ways are step 8's. A pump place's stop way runs
+   along its lane to the left gate's lane, up it to the front path and along the shop front: never
+   straight across the lanes, which would make the pumps the places nearest the door and stand the
+   staff's cars at them.
+7. **Deliveries** at the kerb stop; no dock. The ladder is that of a shop without a dock, `s = 0`
+   to `3`; the saved byte its form's.
+
+Anchors: the main entrance, the left Driveway, the right one, the staff's places `0 .. m`, the
+pumps' in step 4's order. `Forecourt::read` `O(parts + wall points + lanes x islands)` once per
+asset; the layout `O(1)`, the site `O(places)`; growth's test is the same one rectangle fit.
+
+| At `s = 0`, metres | Village station (one shop, a wash hall, two islands) | Large station (four islands, a charging lane) |
+| --- | --- | --- |
+| Box `w x d`, `m` | 18.000 x 26.500, 3 | 27.000 x 30.000, 4 |
+| `R` (at `s = 3` 6 m deeper) | 39.000 x 33.250 | 48.000 x 36.750 |
+| Gates' middles from the left side line | 10.000, 34.000 | 10.000, 43.000 |
+| Places at the pumps | 4 | 8 |
+| Walk to the door: staff; pumps | 20.5 to 25.5; 31.3 to 41.8 | 29.0 to 36.5; 43.3 to 63.7 |
+
 **Industry** (all industrial densities). One recipe rectangle `R`, found by section 6's test, and
 fixed steps in it, in the shop recipe's frame and integers. The shop recipe's court, front path,
 walk and dock lane are called as they are. Every rule below is exact; where it departs from the
@@ -20892,7 +21062,7 @@ or workers, economy, entry doors, loading doors) is the core; each addition name
 | One entrance a dwelling (further `entrance` anchors, round P13f) | stated, or drafted from the sidecar's other `entrance` doors where `dwellings` is over one | the row-house recipe (21.4a, wired in round P13r2: a front path and a porch to every door; every place's way to the main door while the game has one door a building, 21.23); the pad gives each its landing (`site/derive.rs`); `metrum-asset check` counts them against the households |
 | Service doors (anchor type `service_door`, round P13m: a walked door of the ground storey other than an entrance, named, position on the wall at ground level, forward out of it, nothing else) | stated, or drafted from the sidecar's `service` doors of the ground storey | the house, shop and row-house recipes pave a path to each (`plot/door_paths.rs`, [21.25](#2125-as-built-round-p13m)), none where its way crosses a wall or fence ring of the model; walkers keep the main entrance (no way, no landing); `metrum-asset check` lists them with their distance to the wall, Validate & export and the draft's acceptance test it (0.5 m) |
 | Loading doors (anchor type `loading_door`, round P13f: position on the wall at ground level, forward out of it, width) | stated, or drafted from the sidecar's `vehicle` doors; a manifest stating none has each freight `loading_bay` read as a door at its far end (`AssetManifest::loading_doors`) | the shop recipe's dock lane and the industry recipe's lane or side apron (21.4), one dock a door; a stated door in a recess behind the face it opens on is served at that face |
-| The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`) |
+| The model: `mesh_parts` with `lods`, transforms, `footprint` rings, `passages` | stated (the draft fills them) | `building_part_pose`; `AssetEntry::walls`; 21.3 input 1 (`structure_footprint`); passages along the street and island rings: the forecourt variant of 21.4 (`PARCEL-83`) |
 | `frontage_forward` | stated, default `+Z` | `building_local_xz_basis`, `PlotNeed`: which face is the front; 15 of 29 doors do not face it, so it is not derived from the door |
 | Looks: `appearance`, `window_brightness` | stated | `scheme_for`; `get_building_lod_catalog` |
 | Identity: `asset_id`, `display_name`, `tags`, `thumbnail`, `icon` | stated | `AssetRegistry::register`; the browser |
@@ -22925,7 +23095,8 @@ bay replaced by its far end) give the layout and need of their `loading_bay` for
 entrance (R4), a draft writes one `entrance` a dwelling where `dwellings` is over one (each other
 `entrance` door, named by its id, up to one a dwelling) and, for a workplace, a `loading_door` for
 each `vehicle` door at least 2.6 m wide (a narrower one is listed in the report's
-`narrow_vehicle_doors`; a home's vehicle door is a garage, not in the contract). It writes no site:
+`narrow_vehicle_doors`; a home's vehicle door is a garage, not in the contract; a shop with a
+forecourt gets none, its wide vehicle doors listed in `kerb_vehicle_doors`, `PARCEL-83`). It writes no site:
 no Driveway, parking, loading bay, surface or yard, as before. It knows whether a recipe lays the
 site out from the land use it is drafted for against `RECIPES` (`LandUse::of` of the role's zone
 type and density, `Recipe::of_land_use`); the report's `site` says "generated on a parcel by the
@@ -23646,7 +23817,7 @@ shops' or factories' tests):
   the tool's joined plot asked the land use's need (above).
 - `vegetation_api/painted_land/yard_tests.rs`: round P13e2 had moved the authored-yard tests onto
   residential-medium copies of the houses; residential medium now has a recipe, so **their home
-  is residential-high land** (no recipe, the city centre's cut) with high-density copies. The
+  is residential-high land** (no recipe; the city centre's cut, since `PARCEL-86` rows of its own) with high-density copies. The
   city centre's box split holds four of those houses in the grid town's block, so the grid town
   places four there and four on the large land west of the grid; its lots stand further apart
   than `YARD_SHARE_M`, so the neighbours' test no longer finds two authored yards meeting (it
@@ -27817,3 +27988,45 @@ The profiles `ind_medium_industrial` and `ind_high_industrial`, their two icons,
 ([simulation](simulation.md)): no table changes; older saves are refused. Tests that took
 industrial high as a sample value take industrial low (same profile and method); no recorded
 parcel product moved.
+
+#### As built: the forecourt (`PARCEL-83`)
+
+2026-12-22 and 23, round FP-B, branch `fp-b`, for review. The rule is section 21.4's "Forecourt
+variant"; the row stays open until the pictures of a village station in the game have been seen.
+
+- **Where:** `plot/shops/forecourt.rs` (`Forecourt::read`, the places at the pumps, their routes
+  and walks), called by the shop's inputs, layout and site; `assets/asset/passage.rs`
+  `is_street_lane`, the one trigger; `model_draft/rules.rs` (no loading door for a forecourt
+  shop). `simulation/parking/`, `plot/court.rs` and the save format are untouched
+  (`SAVE_VERSION` stays 142): the saved byte is a shop's.
+- **Settled while building:** `Forecourt` also refuses lanes that overlap and a forecourt too
+  shallow for its staff's rows (they would stand on the setback ramp); an island whose centred
+  place would reach past the box's ends takes none (it would stand in a gate's lane); a tail is
+  paved only for a passage that reaches the door's line from the street side; the draft's rule
+  asks that the shop recipe serves the land use, so a factory with a lane keeps its loading doors.
+- **Tests:** no commercial asset of the test packs has a forecourt; the two stations by
+  coordinates at `s = 0` and `3`; one connected paved area holding every place and way; every
+  staff walk shorter than every pump walk and no way across an island; the byte's round trip; one
+  refusal each; the draft. On a flat street both stations stand on every rung with every place
+  proven by the lot proof (7 and 12), no dock, and come back from a save equal to the bit.
+- **The real models** (`metrum-asset plot` on drafts whose islands were added as rings): both are
+  laid on all five sample parcels, without a refusal, at the table's sizes.
+- **Grade along the street** (`station_slope_record`), the steepest whole per mille at
+  `s = 0, 1, 2, 3`: village 22, 34, 46, 62; large 17, 26, 35, 47. By hand from the band rule 2.25,
+  3.45, 4.65, 6.20 % and 1.73, 2.65, 3.58, 4.77 %. Across the street, rising or falling, 32 and
+  31 %. The next grade is refused as `SetbackRampTooSteep`.
+- **Fit** (`station_fit_record`, 21.13's measure under the shops' profile in force):
+
+| Recipe rectangle | Test blocks: alone of 1,239 free parcels / joined | Benchmark city: alone of 8,744 / joined |
+| --- | --- | --- |
+| Village station, 39.000 x 33.250 | 617 / 945 | 4,052 / 7,883 |
+| Large station, 48.000 x 36.750 | 345 / 893 | 2,183 / 7,560 |
+| `grocery_store_1`, 39.000 x 41.681 | 461 / 874 | 3,202 / 7,486 |
+
+- **For the assets:** a manifest states its islands as rings and nothing else small: the village
+  model's air and water cabinet stands in the front path's strip, and as a ring it is refused
+  (`NoWalk`). A shop's staff places are its economy profile's workers and no commercial profile
+  has three (`ECON-48`): the placement test binds another profile of three for its count, and the
+  village model's draft was plotted with four, one more place in the same rectangle.
+- **Limit:** where the lanes run toward `+a` (a mirrored model) a lone island's place is still
+  entered from the right gate, against the lanes' direction. No model does this.

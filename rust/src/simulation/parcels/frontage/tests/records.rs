@@ -17,10 +17,10 @@ use std::time::Instant;
 // One block zoned whole with each cut's land use: the copy is the block's input byte for byte,
 // and the cut's free parcels are today's: the strips' on the block, the reach rule's
 // (`split_road_block`) under the box split. Returns the blocks whose cut differs, by cut.
-fn whole_is_today(block: &RoadBlock) -> [u32; 4] {
+fn whole_is_today(block: &RoadBlock) -> [u32; 5] {
     let normal = Block::new(&block.input).unwrap();
     let lengths = side_lengths(&normal);
-    let mut differ = [0; 4];
+    let mut differ = [0; 5];
     for (k, &u) in CUT_USES.iter().enumerate() {
         let profile = Cut::of(u).profile();
         let today = match profile.method {
@@ -91,7 +91,7 @@ fn test_blocks_pinned(step: usize) -> (u32, u64, [(u32, u64); 3]) {
 #[test]
 fn a_block_zoned_whole_is_todays_block() {
     for block in test_blocks().iter().step_by(25) {
-        assert_eq!(whole_is_today(block), [0; 4]);
+        assert_eq!(whole_is_today(block), [0; 5]);
     }
     let exp = expected();
     let names = crate::simulation::parcels::fixtures::test_blocks();
@@ -136,14 +136,14 @@ fn every_block_zoned_whole_is_todays_block() {
         vec![("the 299 test blocks".to_string(), test_blocks())];
     sets.extend(game_blocks().into_iter().map(|(n, b)| (n, b.blocks)));
     for (name, blocks) in &sets {
-        let differ = blocks.iter().map(whole_is_today).fold([0; 4], |a, d| {
-            [a[0] + d[0], a[1] + d[1], a[2] + d[2], a[3] + d[3]]
+        let differ = blocks.iter().map(whole_is_today).fold([0; 5], |a, d| {
+            std::array::from_fn(|k| a[k] + d[k])
         });
         eprintln!(
             "F1_WHOLE {name}: {} blocks, cuts differing from today's {differ:?}",
             blocks.len()
         );
-        assert_eq!(differ, [0; 4], "{name}");
+        assert_eq!(differ, [0; 5], "{name}");
     }
 }
 

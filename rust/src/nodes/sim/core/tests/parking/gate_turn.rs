@@ -231,11 +231,15 @@ fn a_car_held_at_its_attach_point_faces_along_its_arc() {
 // A car near the lane point of a curved lane: the lane half starts exactly at the lane pose,
 // bends with the lane, and ends at the arc's middle in the lane point's own frame, where the
 // off-lane half starts (`GateLane::at_lane_point`); a car just past the reach is posed on its lane
-// bit for bit. Both ways, for a truck's radius.
+// bit for bit. Both ways, for a truck's radius and a truck and trailer's (`RENDER-101`).
 #[test]
 fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
     use crate::simulation::economy::agents::{
-        ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_NETWORK, VEHICLE_FREIGHT_DELIVERY,
+        ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_NETWORK, VEHICLE_FREIGHT_COMBINATION,
+        VEHICLE_FREIGHT_DELIVERY,
+    };
+    use crate::nodes::sim::core::snapshot::{
+        COMBINATION_GATE_LANE_OFFSET_M, COMBINATION_GATE_RADIUS_M,
     };
     use crate::simulation::network::lanes::{Lane, LaneType};
     use crate::simulation::parking::turns::{FREIGHT_GATE_RADIUS_M, GateLane, LOT_HAND};
@@ -264,12 +268,20 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
         ..Default::default()
     }];
     let point_d = 30.0;
-    for egress in [false, true] {
+    let truck = (VEHICLE_FREIGHT_DELIVERY, FREIGHT_GATE_RADIUS_M, GATE_LANE_OFFSET_M);
+    let combination = (
+        VEHICLE_FREIGHT_COMBINATION,
+        COMBINATION_GATE_RADIUS_M,
+        COMBINATION_GATE_LANE_OFFSET_M,
+    );
+    for ((vehicle_type, radius, beside), egress) in
+        [truck, combination].into_iter().flat_map(|class| [(class, false), (class, true)])
+    {
         let i = c.agents.spawn_housed_agent(0, 0.0, 0.0);
         let a = &mut c.agents;
         a.transit[i] = TRANSIT_NETWORK;
         a.transit_mode[i] = MODE_CAR;
-        a.vehicle_type[i] = VEHICLE_FREIGHT_DELIVERY;
+        a.vehicle_type[i] = vehicle_type;
         a.current_lane_id[i] = 0;
         a.access_flags[i] = ACCESS_PLAN_VALID;
         a.parking_trip[i].freight_gate = !egress;
@@ -286,7 +298,6 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
             c.posed_car_pose(i).unwrap()
         };
         let sign = if egress { 1.0 } else { -1.0 };
-        let radius = FREIGHT_GATE_RADIUS_M;
         // Just beyond the reach: the lane pose, as before.
         let (p, t) = sample_lane_pose(&lane, point_d + sign * (radius + 0.01)).unwrap();
         let beyond = pose_at(&mut c, point_d + sign * (radius + 0.01));
@@ -320,7 +331,7 @@ fn on_a_curved_lane_the_lane_half_meets_both_neighbours() {
             let d = point_d + sign * radius * (1.0 - k as f32 / 600.0);
             let pose = pose_at(&mut c, d);
             let (p, _) = sample_lane_pose(&lane, d).unwrap();
-            assert!(pose.0.distance_to(Vector2::new(p.x, p.z)) <= GATE_LANE_OFFSET_M);
+            assert!(pose.0.distance_to(Vector2::new(p.x, p.z)) <= beside);
             assert!(pose.0.distance_to(previous.0) < 0.02, "{d}");
             assert!(pose.1.dot(previous.1) > 0.2f32.to_radians().cos(), "{d}");
             previous = pose;

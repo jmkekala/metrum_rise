@@ -5,7 +5,11 @@
 //! the store has (workers, stock), and every housed household with the stores that claimed its
 //! budgets, what the census left unclaimed and the store its shopper is at or on the way to.
 //! Distances are straight lines from the home's centre to the store's door, the claims' scan;
-//! times are the trip estimate on foot and, for a household that owns a car, by car. Each claim
+//! times are the trip estimate on foot and, for a household that owns a car, by car. `from` is
+//! where its shopper sets out from, home or work (`ECON-38`), and work for one on its way from
+//! there; null for a home shopper on its way and for any trip under way when the save was
+//! loaded. `leg_m` and `leg_s` are of the home and the store all the same.
+//! Each claim
 //! carries its account's census tag (`ECON-36`): the claim pass that first claimed it, 255 for
 //! a whole claim of the staffing sweeps. Read-only.
 
@@ -190,19 +194,27 @@ pub(super) fn shoppers(core: &SimCore) -> (Vec<Value>, Value) {
                 "centre": [home.center_x, home.center_y], "members": h.member_count,
                 "stock_days": h.stock_days, "state": h.replenishment_state,
                 "failures": h.replenishment_failure_count, "claimer": building(h.supply_store),
+                "from": core.households.shops_from_work(hid, &core.agents)
+                    .map(|work| if work { "work" } else { "home" }),
                 "store": building(if store.is_some() { h.reserved_store_building_id } else { usize::MAX }),
                 "leg_m": leg, "claims": std::mem::take(&mut claims[hid]),
                 "unclaimed": book.unclaimed_for_tool(hid)}))
         })
         .collect();
-    // Restock searches, those that scanned for the quickest stores and their trip estimates,
-    // since the save was loaded (`ECON-22` part S).
+    // Since the save was loaded: restock searches from home; every search that scanned for the
+    // quickest stores, the stores those timed (`ECON-22` part S); claimers timed for a wait.
     let summary = json!({"households": rows.len(), "day": core.time.day_index, "minute": core.time.minute_of_day,
         "restock_search_work": core.households.restock_search_work,
         // Restock dispatches with the car out with another member (`ECON-37`): [away, waits,
         // walks by the comparison, walks with no free bay at home, walks with no store by car,
         // walks without a return estimate: no driver, no job, no shift, off shift].
         "car_wait_work": core.households.car_wait_work,
+        // Restocks given to an adult at work for its way home (`ECON-38`): [requests queued with
+        // no one free at home; dispatches with no one free at home, in place of a wait for the
+        // car; of both, no store on the way, no sale, reserved; dispatches with no one free at
+        // home and the worker gone; workers that left, before their shift end; deliveries with
+        // the household car left away from home; searches that scanned, the stores they timed].
+        "worker_trip_work": core.households.worker_trip_work.0,
         "car_top_speed": crate::simulation::economy::accessibility::max_speed_for_modes(
             &core.region_graph,
             crate::simulation::network::types::TransitFlags::FOOT

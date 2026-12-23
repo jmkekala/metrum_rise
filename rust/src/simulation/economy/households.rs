@@ -26,6 +26,7 @@ mod settlement;
 #[cfg(test)]
 mod tests;
 mod tick;
+mod worker_shopping;
 
 pub(crate) use employment::WorkplaceCommute;
 pub(crate) use admission::QueuedAdmission;

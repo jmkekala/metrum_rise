@@ -895,7 +895,8 @@ fn free_parcels_record_on_the_benchmark_city() {
     let mut zoned_houses = None;
     for (name, land_use) in [
         ("houses", LandUse::ResidentialLow),
-        ("city", LandUse::ResidentialHigh),
+        ("apartments", LandUse::ResidentialHigh),
+        ("city", LandUse::CommercialMedium),
         ("shops", LandUse::CommercialLow),
         ("industry", LandUse::IndustrialLow),
     ] {

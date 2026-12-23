@@ -132,6 +132,7 @@ impl IndustryInputs {
                 door,
                 places,
                 dock,
+                forecourt: None,
                 entrance: anchor.clone(),
             },
             sides,

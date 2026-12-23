@@ -64,6 +64,8 @@ mod lot_tests;
 #[cfg(test)]
 mod lot_open_tests;
 #[cfg(test)]
+mod group_lot_tests;
+#[cfg(test)]
 mod joined_lot_tests;
 #[cfg(test)]
 mod least_land_tests;
@@ -77,6 +79,8 @@ pub(crate) mod row_tests;
 pub(crate) mod shop_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod turn_tests;
 
 pub(crate) use growth::{cut_to_lot, free_land_available, free_land_plot, joined_request, lot_on_node};
 #[cfg(test)]

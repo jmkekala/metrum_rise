@@ -75,6 +75,9 @@ pub(crate) enum ProofClass {
     /// A freight carrier: `freight` driveways of at least the row's gate width (gates) and
     /// `loading_bay` anchors only.
     Freight = 1,
+    /// A truck and trailer (`PARK-49`): a `loading_bay` of class `combination`, driven through
+    /// from one `freight` driveway of at least the row's gate width to another.
+    Combination = 2,
 }
 
 /// One row of the class table: the body a route is proven for and the room it needs.
@@ -104,6 +107,9 @@ pub(crate) struct VehicleProof {
     pub min_gate: f32,
     /// The clear height a passage needs to open its part for this class.
     pub clear_height: f32,
+    /// What a body that neither backs nor turns on the spot needs of its whole drive: a sharper
+    /// bend is refused, never proven by an envelope. `None` for the car and the rigid truck.
+    pub long_drive: Option<LongDrive>,
     // Words for the rejections: the vehicle, the envelope's room and its distance from a lot
     // edge, the missing driveway, a bay in a structure, and the other bays a bay may not meet.
     noun: &'static str,
@@ -115,9 +121,26 @@ pub(crate) struct VehicleProof {
     crosses_bay: &'static str,
 }
 
+/// The drive a truck and trailer needs through a lot (`PARK-49`), beside an exit gate and bends
+/// within its row's limit.
+pub(crate) struct LongDrive {
+    /// The least radius each bend turns on: the shorter of its two legs taken as a chord,
+    /// `chord / (2 sin(bend / 2))`.
+    pub min_radius: f32,
+    /// How far before the stop the way in must already run along the bay, within the bend limit:
+    /// the trailer follows straight into its place.
+    pub straight_before_stop: f32,
+}
+
 impl ProofClass {
-    /// Both classes, in table order.
-    pub(crate) const ALL: [Self; 2] = [Self::Car, Self::Freight];
+    /// Every class, in table order.
+    pub(crate) const ALL: [Self; 3] = [Self::Car, Self::Freight, Self::Combination];
+
+    /// The class a loading bay is proven for, by its `vehicle_class`: `combination`, else a
+    /// truck's. O(1).
+    pub(crate) fn of_dock(class: Option<&str>) -> Self {
+        if is_combination_class(class) { Self::Combination } else { Self::Freight }
+    }
 
     /// This class's row of the table. O(1).
     pub(crate) const fn proof(self) -> &'static VehicleProof {
@@ -130,7 +153,10 @@ impl ProofClass {
 // rounded up as 4.85 is for the car; turning 15° about its centre an 8 m body leaves the two
 // corridors by under 4 cm, against 14 cm at 30°, hence the tighter bend.
 // The body lengths are the classes' lengths in a lane too (`TRAFFIC-38`, `config.rs`).
-const CLASS_TABLE: [VehicleProof; 2] = [
+// The combination row (`PARK-49`) proves the line of the 25 m train's truck, not its length: on
+// turns of 12 m its trailer cuts 4.3 m inside that line, so a 9 m corridor, a truck's 10 m at a
+// time, holds the whole train. Its approach lies where the truck's does, so one gate serves both.
+const CLASS_TABLE: [VehicleProof; 3] = [
     VehicleProof {
         body_width: 1.8,
         body_length: CAR_BODY_LENGTH_M,
@@ -142,6 +168,7 @@ const CLASS_TABLE: [VehicleProof; 2] = [
         min_bay: [1.8, 4.5],
         min_gate: 1.8,
         clear_height: 2.0,
+        long_drive: None,
         noun: "car",
         turn_room: "5 m by 5 m",
         edge_room: "2.5 m",
@@ -162,12 +189,38 @@ const CLASS_TABLE: [VehicleProof; 2] = [
         min_bay: [3.0, 8.0],
         min_gate: 4.0,
         clear_height: 4.0,
+        long_drive: None,
         noun: "truck",
         turn_room: "8.5 m by 8.5 m",
         edge_room: "4.25 m",
         // A dock always needs a gate; freight never uses a car Driveway (owner decision 11).
         no_driveway: "needs a freight Driveway at least 4 m wide: trucks use no car Driveway",
         in_structure: "inside the building: mark the lane as a Passage on its mesh part",
+        overlaps_bay: "overlaps a parking spot or another loading bay",
+        crosses_bay: "crosses a parking spot or another loading bay",
+    },
+    VehicleProof {
+        body_width: 9.0,
+        body_length: 10.0,
+        // No turn square: `long_drive` refuses every bend past the limit.
+        turn_envelope: 0.0,
+        lead: 4.25,
+        // cos 15°.
+        straight_through_cos: 0.965_926,
+        bend_limit_deg: 15,
+        turn_at_gate: false,
+        min_bay: [3.0, 10.0],
+        min_gate: 16.0,
+        clear_height: 4.5,
+        long_drive: Some(LongDrive {
+            min_radius: 12.0,
+            straight_before_stop: 22.0,
+        }),
+        noun: "truck and trailer",
+        turn_room: "",
+        edge_room: "",
+        no_driveway: "needs a freight Driveway at least 16 m wide: a truck and trailer turns in through no narrower gate",
+        in_structure: "inside the building: mark the lane as a Passage at least 4.5 m high on its mesh part",
         overlaps_bay: "overlaps a parking spot or another loading bay",
         crosses_bay: "crosses a parking spot or another loading bay",
     },
@@ -372,6 +425,11 @@ fn drive_rejection(
             row.turn_room,
             row.bend_limit_deg
         ),
+        _ if row.long_drive.is_some() => format!(
+            "a {noun} needs a {width} m strip of clear paving along it, {} m high, reaching {} m past both ends",
+            row.clear_height,
+            row.body_length * 0.5
+        ),
         _ => format!(
             "a {noun} needs a {width} m strip of clear paving along it, reaching half a {noun} length ({} m) past both ends",
             row.body_length * 0.5
@@ -473,9 +531,16 @@ pub(super) fn is_freight_class(class: Option<&str>) -> bool {
     class.map(str::trim) == Some("freight")
 }
 
-// A loading bay is a truck's when its class is `freight` or absent. O(1).
-pub(super) fn is_dock_class(class: Option<&str>) -> bool {
-    class.is_none_or(|class| class.trim() == "freight")
+/// Whether a truck may stop at a loading bay: its class is `freight` or absent, or
+/// `combination`, whose dock a truck or a van uses as any other (`PARK-49`). O(1).
+pub(crate) fn is_dock_class(class: Option<&str>) -> bool {
+    class.is_none_or(|class| class.trim() == "freight") || is_combination_class(class)
+}
+
+/// Whether a loading bay is one a truck and trailer may use (`PARK-49`): its class is
+/// `combination`. O(1).
+pub(crate) fn is_combination_class(class: Option<&str>) -> bool {
+    class.map(str::trim) == Some("combination")
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@
 //! a truck or a resident's car between two buildings and `{"op":"drive"}` ticks vehicle
 //! movement, following each vehicle's drawn pose through its joins with the road (`PARK-41`);
 //! `grow_full` fills the zoned free land with buildings through growth's own execution
-//! (`PARCEL-42`: the land's capacity under today's rules, no demand asked);
+//! (`PARCEL-42`: the land's capacity under today's rules, no demand asked) and `grow_scan`
+//! through growth's own scan, hour after hour (`PARCEL-86`: the mix the land gives);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
@@ -43,6 +44,7 @@ enum Target {
 enum Op {
     FreeLots,
     GrowFull,
+    GrowScan,
     Bulldoze(usize),
     FillParking,
     MoveIn,
@@ -122,13 +124,14 @@ fn parse(op: &Value) -> Outcome<Op> {
         return match name.split_once(':') {
             None if name == "free_lots" => Ok(Op::FreeLots),
             None if name == "grow_full" => Ok(Op::GrowFull),
+            None if name == "grow_scan" => Ok(Op::GrowScan),
             None if name == "fill_parking" => Ok(Op::FillParking),
             None if name == "move_in" => Ok(Op::MoveIn),
             Some(("bulldoze", which)) => which
                 .parse()
                 .map(Op::Bulldoze)
                 .map_err(|_| format!("bulldoze:I expects a building index, not '{which}'").into()),
-            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, bulldoze:I, fill_parking, move_in, or an object)").into()),
+            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, grow_scan, bulldoze:I, fill_parking, move_in, or an object)").into()),
         };
     }
     let kind = op.get("op").and_then(Value::as_str).ok_or("an object op names its `op`")?;
@@ -186,13 +189,14 @@ fn parse(op: &Value) -> Outcome<Op> {
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
-        "free_lots" | "fill_parking" | "grow_full" | "move_in" => {
+        "free_lots" | "fill_parking" | "grow_full" | "grow_scan" | "move_in" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
         other => Err(format!(
             "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, zone, \
-             place_parcel, drag, hover, undo, redo, free_lots, grow_full, fill_parking, bulldoze:I)"
+             place_parcel, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+             fill_parking, bulldoze:I)"
         )
         .into()),
     }
@@ -271,6 +275,13 @@ impl Stage<'_> {
                         crate::nodes::sim::core::street_scene::grow_full(self.core);
                     self.core.build_snapshot();
                     self.report.push(json!({"op": "grow_full", "placed": placed, "passes": passes,
+                        "buildings": self.core.allocator.buildings.len()}));
+                }
+                Op::GrowScan => {
+                    let (placed, hours) =
+                        crate::nodes::sim::core::street_scene::grow_scan(self.core);
+                    self.core.build_snapshot();
+                    self.report.push(json!({"op": "grow_scan", "placed": placed, "hours": hours,
                         "buildings": self.core.allocator.buildings.len()}));
                 }
                 Op::Bulldoze(idx) => {

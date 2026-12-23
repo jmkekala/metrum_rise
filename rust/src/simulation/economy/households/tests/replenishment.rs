@@ -5,7 +5,9 @@
 use super::support::*;
 use super::*;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING, AgentHandle};
+use crate::simulation::economy::agents::{
+    ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, AgentHandle,
+};
 
 #[test]
 fn each_household_runs_one_hour_per_hour_at_its_own_phase() {
@@ -594,7 +596,7 @@ fn quickest_store_scan_matches_a_ranking_of_every_stocked_store() {
             ranked.sort_unstable();
             let oracle: Vec<usize> = ranked.iter().take(4).map(|&(_, store)| store).collect();
             let (kept, used) =
-                households.quickest_stores_for_test(home, has_car, &mut allocator, &network, &graph);
+                households.quickest_stores_for_test(home, home, has_car, &mut allocator, &network, &graph, None);
             assert_eq!(kept, oracle, "home {home} car {has_car}: ranked {ranked:?}");
             estimates += used;
             let centre = |idx: usize| {
@@ -619,6 +621,317 @@ fn quickest_store_scan_matches_a_ranking_of_every_stocked_store() {
     assert!(far_kept > 0 && branch_kept > 0, "far {far_kept} branch {branch_kept}");
     let all = (homes.len() * 2 * stocked.len()) as u32;
     assert!(estimates < all, "{estimates} estimates of {all}");
+}
+
+// `ECON-38`: the same ranking from a workplace, by the summed estimate of work to store and store
+// to home, from every building of the town for every home, in both modes: the two-term bound and
+// ring stop lose no store and spare estimates.
+#[test]
+fn quickest_store_scan_from_a_workplace_matches_a_ranking_by_the_way_home() {
+    use crate::simulation::economy::agents::tick::estimate_building_origin_trip_seconds;
+    let (mut households, mut allocator, graph, network, homes) = quickest_store_town();
+    let count = std::sync::atomic::AtomicU32::new(0);
+    let stocked = stocked_stores(&allocator);
+    let (mut estimates, mut searches, mut moved) = (0, 0, 0);
+    for &home in &homes {
+        for work in (0..allocator.buildings.len()).filter(|&work| work != home) {
+            for has_car in [false, true] {
+                let leg = |from, to| {
+                    estimate_building_origin_trip_seconds(
+                        from, to, has_car, &allocator, &network, &graph, &count, None,
+                    )
+                };
+                let oracle = four_quickest(&stocked, |store| {
+                    Some(leg(work, store)?.saturating_add(leg(store, home)?))
+                });
+                let (kept, used) = households.quickest_stores_for_test(
+                    work, home, has_car, &mut allocator, &network, &graph, None,
+                );
+                assert_eq!(kept, oracle, "work {work} home {home} car {has_car}");
+                estimates += used;
+                searches += 1;
+                let (from_home, _) = households.quickest_stores_for_test(
+                    home, home, has_car, &mut allocator, &network, &graph, None,
+                );
+                moved += u32::from(from_home != kept);
+            }
+        }
+    }
+    let all = searches * stocked.len() as u32;
+    assert!(estimates < all, "{estimates} estimates of {all}");
+    assert!(moved > searches / 4, "{moved} of {searches} searches differ from the home's");
+}
+
+// The ranking of the test above with the city's parking: the worker's car stands at its
+// workplace, at home, or is out with another member.
+#[test]
+fn quickest_store_scan_from_a_workplace_ranks_by_the_cars_actual_bays() {
+    use crate::simulation::economy::agents::tick::ResidentMobility;
+    let (_, mut allocator, graph, network, homes) = quickest_store_town();
+    let stocked = stocked_stores(&allocator);
+    let (agents, mut parking, car) = one_car_town(&mut allocator, &network, &graph, homes[0]);
+    let (mut driven, mut walked) = (0, 0);
+    for &home in &homes {
+        for work in [7, 9, 13, 17, 23].map(|site| site.min(allocator.buildings.len() - 1)) {
+            for (bay, away) in [(work, false), (home, false), (work, true)] {
+                stand_car(&mut parking, car, &allocator, bay);
+                let mut mobility = ResidentMobility::for_agent(&parking, &agents, 0);
+                assert!(mobility.eligible);
+                mobility.eligible = !away;
+                let oracle = four_quickest(&stocked, |store| {
+                    mobility.chain_seconds(
+                        work, store, home, &allocator, &network, &graph, &agents.pathfind_count,
+                    )
+                });
+                assert_eq!(oracle.len(), 4);
+                // A new system each time: the destination index is the hour's, not the car's.
+                let (kept, _) = HouseholdSystem::new().quickest_stores_for_test(
+                    work, home, !away, &mut allocator, &network, &graph, Some(mobility),
+                );
+                assert_eq!(kept, oracle, "work {work} home {home} car at {bay}, away {away}");
+                if away { walked += 1 } else { driven += 1 }
+            }
+        }
+    }
+    assert_eq!((driven, walked), (homes.len() * 10, homes.len() * 5));
+}
+
+fn stocked_stores(allocator: &BuildingAllocator) -> Vec<usize> {
+    let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
+    let supplies = household_supply_resource_runtime_id(&catalog);
+    (0..allocator.buildings.len())
+        .filter(|&idx| {
+            super::super::destinations::store_sells_supplies(
+                &catalog, &allocator.buildings[idx], supplies,
+            )
+        })
+        .collect()
+}
+
+// The four stores of the least `seconds`, ties to the lower building index.
+fn four_quickest(stores: &[usize], seconds: impl Fn(usize) -> Option<u16>) -> Vec<usize> {
+    let mut ranked: Vec<(u16, usize)> = stores
+        .iter()
+        .filter_map(|&store| Some((seconds(store)?, store)))
+        .collect();
+    ranked.sort_unstable();
+    ranked.into_iter().take(4).map(|(_, store)| store).collect()
+}
+
+// `parking` with one bay five metres beside every building's door.
+fn door_bays(
+    allocator: &mut BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+) -> crate::simulation::parking::ParkingSystem {
+    use crate::simulation::parking::{Bay, ParkingSystem, PlaceSource};
+    allocator.building_handles.register_appended(allocator.buildings.len());
+    let mut parking = ParkingSystem::default();
+    for b in 0..allocator.buildings.len() {
+        let e = &allocator.entrances[b];
+        let pos = e.door_pos + Vector2::new(5.0, 0.0);
+        parking.add_place(
+            PlaceSource::Building { building: allocator.building_handles.handle(b).to_bits(), anchor: 0 },
+            Bay {
+                identity: [0, b as u64],
+                position: [pos.x, 0.0, pos.y],
+                path: [[e.curb_pos.x, e.curb_pos.y], [pos.x, e.curb_pos.y], [pos.x, pos.y + 3.0], [pos.x, pos.y]],
+                heading: 0.0,
+                width: 2.5,
+                length: 5.0,
+            },
+        );
+    }
+    let all: Vec<usize> = (0..allocator.buildings.len()).collect();
+    parking.rebuild_candidates(&all, allocator, network, graph, None);
+    parking
+}
+
+// Bays at every door, and one adult living in `home` whose household car stands there.
+fn one_car_town(
+    allocator: &mut BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    home: usize,
+) -> (AgentSystem, crate::simulation::parking::ParkingSystem, Handle<crate::simulation::parking::Vehicle>) {
+    let mut parking = door_bays(allocator, network, graph);
+    let door = allocator.building_handles.handle(home).to_bits();
+    let car = parking.assign_household(0, crate::simulation::zoning::profiles::ZoneDensity::Low, [0.0; 2]);
+    parking.park_new_car(car, door);
+    parking.seed_fixture_car(car, door);
+    let mut agents = AgentSystem::new();
+    let agent = agents.spawn_housed_agent(home, 0.0, 0.0);
+    agents.parking_trip[agent].vehicle = car;
+    (agents, parking, car)
+}
+
+// Household car `car` standing free in the first bay of `building`.
+fn stand_car(
+    parking: &mut crate::simulation::parking::ParkingSystem,
+    car: Handle<crate::simulation::parking::Vehicle>,
+    allocator: &BuildingAllocator,
+    building: usize,
+) {
+    let door = allocator.building_handles.handle(building).to_bits();
+    let bay = parking.first_free_candidate_moving(door, car, Handle::NONE).unwrap().place;
+    if parking.vehicle_place(car) != Some(bay) {
+        assert!(parking.reserve(car, bay));
+        parking.release(car);
+        assert!(parking.occupy(car, bay));
+    }
+}
+
+// `ECON-38` oracle: work to store to home with home as the workplace is the round trip the
+// restock proves, over a road that can be walked and driven, driven both ways or driven one way,
+// with the car at home, at the store, at a third building, out with another member, taken as
+// parked at home, or none. The legs are those the car makes: the second leg equals the estimate
+// from the store once the car stands in the bay the first leg books.
+#[test]
+fn a_chain_back_to_its_origin_is_the_round_trip() {
+    use crate::simulation::economy::agents::tick::ResidentMobility;
+    // [round trip, a walk to the store] over every case.
+    let mut seen = [[0; 2]; 2];
+    let mut driven_legs = 0;
+    for (walkable, both_ways) in [(true, true), (false, true), (false, false)] {
+        let mut graph = RegionGraph::new();
+        let nodes = [-100.0, 1_000.0, 3_000.0, 4_000.0]
+            .map(|x| graph.add_node(Vector3::new(x, 0.0, 0.0), NodeType::Junction));
+        graph.add_edge(make_road_edge(nodes[0], nodes[1], -100.0, 1_000.0));
+        let mut middle = make_road_edge(nodes[1], nodes[2], 1_000.0, 3_000.0);
+        if !walkable {
+            middle.allowed_types = TransitFlags::CAR;
+            middle.sidewalks = crate::simulation::network::graph::SidewalkSides::NONE;
+        }
+        middle.bkw_lanes = u8::from(both_ways);
+        graph.add_edge(middle);
+        graph.add_edge(make_road_edge(nodes[2], nodes[3], 3_000.0, 4_000.0));
+        graph.rebuild_adjacency_list();
+        let mut network = TransitNetwork::new();
+        network.lane_system.rebuild(&mut graph);
+        network.cch_graph = CchGraph::build(&graph);
+        let mut allocator = BuildingAllocator::new();
+        let asset = register_test_asset(&mut allocator, "test", "chain", ZoneClass::Commercial);
+        for (edge, x) in [(0, 0.0), (0, 900.0), (2, 3_100.0), (2, 3_900.0)] {
+            let mut building = make_building(x, ZoneType::Commercial, &asset, 50.0);
+            building.edge_idx = edge;
+            allocator.buildings.push(building);
+        }
+        allocator.rebuild_zone_index();
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        let (agents, mut parking, car) = one_car_town(&mut allocator, &network, &graph, 0);
+        let count = &agents.pathfind_count;
+        for bay in 0..4 {
+            stand_car(&mut parking, car, &allocator, bay);
+            let actual = ResidentMobility::for_agent(&parking, &agents, 0);
+            let mut variants = vec![actual, actual, actual];
+            variants[1].eligible = false;
+            variants[2].car = Handle::NONE;
+            variants[2].eligible = false;
+            variants.extend((0..4).filter_map(|home| {
+                ResidentMobility::assumed_at_home(&parking, &agents, 0, home, &allocator)
+            }));
+            for m in &variants {
+                for (home, store) in (0..4).flat_map(|h| (0..4).map(move |s| (h, s))) {
+                    let round = m.round_trip(home, store, &allocator, &network, &graph, count);
+                    let chain = m.chain_seconds(home, store, home, &allocator, &network, &graph, count);
+                    assert_eq!(round, chain.is_some(), "bay {bay} home {home} store {store} walk {walkable}");
+                    seen[usize::from(round)][usize::from(walkable || (home < 2) == (store < 2))] += 1;
+                }
+            }
+            // A trip on to a third building, against the car really moved to the bay it books.
+            for (origin, via, end) in [(0, 3, 1), (1, 2, 0), (3, 1, 2), (2, 0, 3), (0, 1, 3)] {
+                stand_car(&mut parking, car, &allocator, bay);
+                let m = ResidentMobility::for_agent(&parking, &agents, 0);
+                let chain = m.chain_seconds(origin, via, end, &allocator, &network, &graph, count);
+                let Some(first) = m.seconds(origin, via, &allocator, &network, &graph, count) else {
+                    assert_eq!(chain, None);
+                    continue;
+                };
+                let quote = m.car_quote(origin, via, &allocator, &network, &graph, count);
+                let mut on_foot = m;
+                on_foot.eligible = false;
+                let walk = on_foot.seconds(origin, via, &allocator, &network, &graph, count);
+                if quote.is_some() && walk != Some(first) {
+                    driven_legs += 1;
+                    stand_car(&mut parking, car, &allocator, via);
+                }
+                let m = ResidentMobility::for_agent(&parking, &agents, 0);
+                let second = m.seconds(via, end, &allocator, &network, &graph, count);
+                assert_eq!(chain, second.map(|second| first + second), "bay {bay}: {origin} {via} {end}");
+            }
+        }
+    }
+    let [[refused_drive, refused_walk], [driven, walked]] = seen;
+    assert!(refused_drive > 0 && driven > 0 && walked > 0, "{seen:?}");
+    assert_eq!(refused_walk, 0, "a walkable round trip always holds");
+    assert!(driven_legs > 0);
+}
+
+// `ECON-38`: the worker is the first member in agent order at work, free to shop, whose shift
+// ends within the hour; the minutes are the scheduler's shift end.
+#[test]
+fn the_worker_who_shops_is_the_first_member_whose_shift_ends_within_the_hour() {
+    use super::super::worker_shopping::{WORKER_TRIP_MINUTES, WorkerShift};
+    let mut world = car_away_world(2_500.0);
+    let second = world.agents.spawn_housed_agent(0, 0.0, 0.0);
+    world.agents.assign_household_id(second, 0);
+    let first = world.driver;
+    for member in [first, second] {
+        world.agents.current_building[member] = 1;
+        world.agents.work_building[member] = 1;
+        world.agents.activity[member] = ACTIVITY_WORK;
+        world.agents.cached_schedule_work_building[member] = 1;
+        world.agents.cached_work_profile_index[member] = 0;
+        world.agents.cached_commute_minutes[member] = 20;
+    }
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let pick = |world: &CarAwayWorld, minute| {
+        WorkerShift { clock: &tuning.operational_clock, catalog: &catalog, minute }.first_worker(
+            &world.agents, &world.allocator, 0, &world.households.households[0],
+        )
+    };
+    let end = |world: &CarAwayWorld| {
+        (0..1_440)
+            .find(|&m| pick(world, m).is_some() && pick(world, m + 1).is_none())
+            .unwrap()
+            + 1
+    };
+    // Each member's own shift end, alone at work.
+    world.agents.activity[second] = ACTIVITY_HOME;
+    let first_end = end(&world);
+    world.agents.activity[second] = ACTIVITY_WORK;
+    world.agents.activity[first] = ACTIVITY_HOME;
+    // The three-shift profile's morning shift ends hours before the first member's day shift.
+    world.agents.cached_work_profile_index[second] = 1;
+    let second_end = (0..200)
+        .find_map(|seed| {
+            world.agents.schedule_seed[second] = seed;
+            let second_end = end(&world);
+            (second_end + 120 <= first_end && first_end - second_end < 400).then_some(second_end)
+        })
+        .expect("an earlier shift end");
+    world.agents.activity[first] = ACTIVITY_WORK;
+    let hour = WORKER_TRIP_MINUTES as u16;
+    assert_eq!(pick(&world, second_end - 1), Some(second));
+    assert_eq!(pick(&world, second_end - hour), Some(second), "the first member's shift ends later");
+    assert_eq!(pick(&world, second_end - hour - 1), None, "no shift ends within the hour");
+    world.agents.cached_work_profile_index[second] = 0;
+    world.agents.schedule_seed[second] = world.agents.schedule_seed[first];
+    assert_eq!(pick(&world, first_end - 10), Some(first), "agent order");
+    assert_eq!(pick(&world, first_end), None, "kept late");
+
+    // A member with a trip planned, on the road, a child or at home is no worker.
+    world.agents.planned_target_building[first] = 0;
+    assert_eq!(pick(&world, first_end - 10), Some(second));
+    world.agents.planned_target_building[first] = usize::MAX;
+    world.agents.transit[first] = crate::simulation::economy::agents::TRANSIT_NETWORK;
+    assert_eq!(pick(&world, first_end - 10), Some(second));
+    world.agents.transit[first] = crate::simulation::economy::agents::TRANSIT_IN_BUILDING;
+    world.agents.age_group[first] = crate::simulation::economy::agents::AGE_CHILD;
+    assert_eq!(pick(&world, first_end - 10), Some(second));
+    world.agents.current_building[second] = 0;
+    assert_eq!(pick(&world, first_end - 10), None);
 }
 
 #[test]
@@ -1772,37 +2085,30 @@ struct CarAwayWorld {
 }
 
 fn car_away_world(store_x: f32) -> CarAwayWorld {
+    car_away_world_at(store_x, None)
+}
+
+// `car_away_world` with the driver at work in a third building at `work_x`, or at the store.
+fn car_away_world_at(store_x: f32, work_x: Option<f32>) -> CarAwayWorld {
     use crate::simulation::economy::agents::tick::{ResidentMobility, car_return_minutes};
-    use crate::simulation::parking::{Bay, ParkingSystem, PlaceSource};
     let mut household = make_household(0, 2, 30.0, 2.0);
     household.replenishment_state = REPLENISHMENT_NEEDS;
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "car_wait_res", "car_wait_store", 50.0, store_x);
+    let work = if let Some(work_x) = work_x {
+        let asset = register_test_asset(&mut allocator, "test", "car_wait_work", ZoneClass::Commercial);
+        allocator.buildings.push(make_building(work_x, ZoneType::Commercial, &asset, 0.0));
+        allocator.rebuild_zone_index();
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        2
+    } else {
+        1
+    };
     let driver = agents.spawn_housed_agent(0, 0.0, 0.0);
     agents.assign_household_id(driver, 0);
 
-    allocator.building_handles.register_appended(allocator.buildings.len());
-    let mut parking = ParkingSystem::default();
-    for b in 0..2 {
-        let e = &allocator.entrances[b];
-        let pos = e.door_pos + Vector2::new(5.0, 0.0);
-        parking.add_place(
-            PlaceSource::Building { building: allocator.building_handles.handle(b).to_bits(), anchor: 0 },
-            Bay {
-                identity: [0, b as u64],
-                position: [pos.x, 0.0, pos.y],
-                path: [[e.curb_pos.x, e.curb_pos.y], [pos.x, e.curb_pos.y], [pos.x, pos.y + 3.0], [pos.x, pos.y]],
-                heading: 0.0,
-                width: 2.5,
-                length: 5.0,
-            },
-        );
-    }
-    parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
-    let (home, store) = (
-        allocator.building_handles.handle(0).to_bits(),
-        allocator.building_handles.handle(1).to_bits(),
-    );
+    let mut parking = door_bays(&mut allocator, &network, &graph);
+    let home = allocator.building_handles.handle(0).to_bits();
     let car = parking.assign_household(0, crate::simulation::zoning::profiles::ZoneDensity::Low, [0.0, 0.0]);
     parking.park_new_car(car, home);
     parking.seed_fixture_car(car, home);
@@ -1810,15 +2116,18 @@ fn car_away_world(store_x: f32) -> CarAwayWorld {
     for member in [0, driver] {
         agents.parking_trip[member].vehicle = car;
     }
-    // The driver took the car to work at the store's building and is on shift there.
-    let work_bay = parking.first_free_candidate(store).unwrap().place;
+    // The driver took the car to work and is on shift there.
+    let work_bay = parking
+        .first_free_candidate(allocator.building_handles.handle(work).to_bits())
+        .unwrap()
+        .place;
     drive_car(&mut parking, car, agents.agent_handle(driver), work_bay);
-    agents.current_building[driver] = 1;
-    agents.activity[driver] = crate::simulation::economy::agents::ACTIVITY_WORK;
-    agents.work_building[driver] = 1;
+    agents.current_building[driver] = work;
+    agents.activity[driver] = ACTIVITY_WORK;
+    agents.work_building[driver] = work;
     agents.schedule_seed[driver] = 7;
     agents.cached_commute_minutes[driver] = 20;
-    agents.cached_schedule_work_building[driver] = 1;
+    agents.cached_schedule_work_building[driver] = work;
     agents.cached_work_profile_index[driver] = 0;
     assert!(ResidentMobility::for_agent(&parking, &agents, 0).car_away());
 
@@ -1877,8 +2186,12 @@ impl CarAwayWorld {
     }
 
     fn depart(&mut self) -> bool {
+        self.depart_at(self.slot())
+    }
+
+    fn depart_at(&mut self, slot: u64) -> bool {
         self.households.release_shopper(
-            self.slot(), 0, &mut self.agents, &mut self.allocator, &self.network, &self.graph,
+            slot, 0, &mut self.agents, &mut self.allocator, &self.network, &self.graph,
             Some(&self.parking),
         )
     }
@@ -2131,4 +2444,391 @@ fn the_shopper_leaves_unless_waiting_for_the_car_is_quicker() {
     assert!(!world.depart());
     let h = &world.households.households[0];
     assert_eq!((h.budget, h.replenishment_failure_count), (budget + reserved, 1));
+}
+
+// `car_away_world_at` in the last hour of the driver's shift. With `someone_home` the first
+// member is free at home; else out on another errand, and only the driver could shop.
+fn worker_world(store_x: f32, work_x: Option<f32>, someone_home: bool) -> CarAwayWorld {
+    use crate::simulation::economy::agents::tick::agent_shift_end_minutes;
+    let mut world = car_away_world_at(store_x, work_x);
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    world.hour = (0..24)
+        .find(|&hour| {
+            agent_shift_end_minutes(
+                &world.agents, world.driver, &world.allocator, &tuning.operational_clock, &catalog,
+                (hour * 60) as u16,
+            )
+            .is_some_and(|left| left <= 60)
+        })
+        .expect("the shift's last hour");
+    world.households.households[0].replenishment_offset_hours = world.hour as u16;
+    if !someone_home {
+        world.agents.activity[0] = ACTIVITY_SHOPPING;
+    }
+    world
+}
+
+impl CarAwayWorld {
+    // The slot the reserved worker leaves at.
+    fn worker_slot(&self) -> u64 {
+        let household = self.households.handles.handle(0);
+        self.households
+            .worker_departure_slot(self.slot(), household, &self.agents, &self.allocator)
+            .expect("a shopper held at work")
+    }
+
+    fn check(&mut self) {
+        self.households.check_shopping_trip(
+            0, &mut self.agents, &mut self.allocator, &self.network, &self.graph, 0.2,
+            Some(&self.parking),
+        );
+    }
+
+    fn worker_count(&self, count: usize) -> u64 {
+        self.households.worker_trip_work.0[count]
+    }
+
+    // The driver is the reserved shopper and still works.
+    fn assert_worker_held(&self) {
+        let h = &self.households.households[0];
+        assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
+        assert_eq!(self.agents.resolve_agent(h.shopping_agent), Some(self.driver));
+        assert!(self.agents.held_at_work(self.driver));
+        assert_eq!(self.agents.planned_target_building[self.driver], h.reserved_store_building_id);
+        assert_eq!(self.households.shops_from_work(0, &self.agents), Some(true));
+    }
+
+    // The driver is at work as if it had never been asked.
+    fn assert_worker_works_on(&self) {
+        let (a, driver) = (&self.agents, self.driver);
+        assert!(!a.departure_held(driver));
+        assert_eq!(a.activity[driver], ACTIVITY_WORK);
+        assert_eq!(a.current_building[driver], a.work_building[driver]);
+        assert_eq!((a.planned_target_building[driver], a.target_building[driver]), (usize::MAX, usize::MAX));
+    }
+}
+
+// Indices of `WorkerTripCounts` read by several tests.
+use super::super::worker_shopping::{
+    WORKER_CAR_LEFT, WORKER_LEFT, WORKER_LEFT_EARLY, WORKER_NO_ONE_HOME, WORKER_NO_STORE,
+    WORKER_RESERVED,
+};
+
+// `ECON-38`: a restock that would wait, for a shopper or for the car, goes to the member whose
+// shift ends within the hour, at the store itself or elsewhere. It works on, leaves at its shift
+// end, picks up and delivers; a car left behind would be counted.
+#[test]
+fn a_restock_that_would_wait_goes_to_the_member_whose_shift_ends_within_the_hour() {
+    use super::super::worker_shopping::WORKER_CAR_WAIT;
+    for (someone_home, work_x, car_home) in [
+        (false, Some(1_500.0), true),
+        (true, Some(1_500.0), true),
+        (false, None, true),
+        (true, None, false),
+    ] {
+        let mut world = worker_world(2_500.0, work_x, someone_home);
+        let budget = world.households.households[0].budget;
+        world.dispatch();
+        world.assert_worker_held();
+        assert!(world.households.households[0].budget < budget);
+        let cause = if someone_home { WORKER_CAR_WAIT } else { WORKER_NO_ONE_HOME };
+        assert_eq!((world.worker_count(cause), world.worker_count(WORKER_RESERVED)), (1, 1));
+        // A second dispatch asks no one else, and the pickup waits for the departure.
+        world.dispatch();
+        world.check();
+        world.assert_worker_held();
+        assert_eq!(world.worker_count(WORKER_RESERVED), 1);
+
+        let slot = world.worker_slot();
+        assert!(slot > world.slot() && slot <= world.slot() + 61 * 16);
+        assert!(world.depart_at(slot));
+        assert_eq!((world.worker_count(WORKER_LEFT), world.worker_count(WORKER_LEFT_EARLY)), (1, 0));
+        assert!(!world.agents.departure_held(world.driver));
+        assert_eq!(world.households.shops_from_work(0, &world.agents), Some(true));
+
+        arrive_agent_at_building(&mut world.agents, world.driver, 1, ACTIVITY_SHOPPING);
+        world.check();
+        assert_eq!(world.state().0, REPLENISHMENT_SHOPPING_RETURNING);
+        assert_eq!(world.agents.planned_target_building[world.driver], 0);
+        if car_home {
+            world.bring_car_home();
+        }
+        arrive_agent_at_building(&mut world.agents, world.driver, 0, ACTIVITY_SHOPPING);
+        world.check();
+        assert_eq!(world.state().0, REPLENISHMENT_FULFILLED);
+        assert_eq!(world.agents.activity[world.driver], ACTIVITY_HOME);
+        assert_eq!(world.worker_count(WORKER_CAR_LEFT), u64::from(!car_home));
+    }
+    // A departure before the shift end is counted.
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    world.dispatch();
+    let slot = world.worker_slot();
+    assert!(world.depart_at(slot - 1));
+    assert_eq!(world.worker_count(WORKER_LEFT_EARLY), 1);
+}
+
+// `ECON-38`: a member free at home goes at once, as before, whoever is at work.
+#[test]
+fn a_member_free_at_home_still_goes_before_the_member_at_work() {
+    let mut world = worker_world(100.0, Some(300.0), true);
+    world.dispatch();
+    let h = &world.households.households[0];
+    assert_eq!(h.replenishment_state, REPLENISHMENT_SHOPPING_TO_STORE);
+    assert_eq!(h.shopping_agent, world.agents.agent_handle(0));
+    assert_eq!(world.households.shops_from_work(0, &world.agents), Some(false));
+    world.assert_worker_works_on();
+    assert_eq!(world.households.worker_trip_work, Default::default());
+}
+
+// `ECON-38`: of two members at work the first in agent order shops, once.
+#[test]
+fn two_members_at_work_make_one_trip() {
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    let second = world.agents.spawn_housed_agent(0, 0.0, 0.0);
+    world.agents.assign_household_id(second, 0);
+    let (a, driver) = (&mut world.agents, world.driver);
+    a.current_building[second] = 2;
+    a.work_building[second] = 2;
+    a.activity[second] = ACTIVITY_WORK;
+    a.schedule_seed[second] = a.schedule_seed[driver];
+    a.cached_commute_minutes[second] = 20;
+    a.cached_schedule_work_building[second] = 2;
+    a.cached_work_profile_index[second] = 0;
+    world.dispatch();
+    world.dispatch();
+    world.assert_worker_held();
+    assert_eq!(world.agents.planned_target_building[second], usize::MAX);
+    assert_eq!(world.worker_count(WORKER_RESERVED), 1);
+}
+
+// `ECON-38`: with no store on the way home the household waits as without a worker, and no
+// failure is counted.
+#[test]
+fn a_worker_with_no_store_on_its_way_leaves_the_household_waiting() {
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    world.empty_store();
+    world.dispatch();
+    assert_eq!(world.state(), (REPLENISHMENT_WAITING_FOR_SHOPPER, 0, 0));
+    world.assert_worker_works_on();
+    assert_eq!((world.worker_count(WORKER_NO_ONE_HOME), world.worker_count(WORKER_NO_STORE)), (1, 1));
+}
+
+// `ECON-38`: a purchase cancelled while its worker is held is refunded, and the worker works on
+// to its shift end: the store stops selling, or is removed, or the household is evicted.
+#[test]
+fn a_worker_held_for_a_cancelled_purchase_works_on() {
+    for case in 0..4 {
+        let mut world = worker_world(2_500.0, Some(1_500.0), false);
+        let budget = world.households.households[0].budget;
+        world.dispatch();
+        world.assert_worker_held();
+        match case {
+            0 => {
+                world.allocator.buildings[1].broken = true;
+                let phase = [world.households.handles.handle(0)];
+                world.households.run_household_phase(&phase, &mut world.agents, &mut world.allocator);
+            }
+            1 => {
+                world.agents.evacuate_building_for_removal(
+                    1, &mut world.households, &mut world.allocator, &world.network, &world.graph,
+                );
+                world.households.invalidate_building(1, &mut world.allocator);
+            }
+            2 => {
+                world.agents.evict_building(1);
+                world.households.invalidate_building(1, &mut world.allocator);
+            }
+            _ => {
+                world.households.households[0].adult_count = 0;
+                world.households.resolve_household_housing(&mut world.agents, &mut world.allocator);
+                assert_eq!(world.households.households[0].home_building_id, usize::MAX);
+            }
+        }
+        assert_ne!(world.state().0, REPLENISHMENT_SHOPPING_TO_STORE, "case {case}");
+        assert!(world.households.households[0].budget > budget - 1.0e-3 || case == 0, "case {case}");
+        world.assert_worker_works_on();
+        // The departure event that is still pending finds nothing to do.
+        assert!(!world.depart_at(world.slot() + 16 * 60));
+        world.assert_worker_works_on();
+    }
+}
+
+// `ECON-38`: a store that closes once the worker left ends the trip as any other's.
+#[test]
+fn a_worker_on_its_way_to_a_closed_store_goes_home() {
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    world.dispatch();
+    let slot = world.worker_slot();
+    assert!(world.depart_at(slot));
+    world.allocator.buildings[1].broken = true;
+    arrive_agent_at_building(&mut world.agents, world.driver, 1, ACTIVITY_SHOPPING);
+    world.check();
+    assert_eq!(world.households.households[0].replenishment_failure_count, 1);
+    assert_eq!(world.agents.planned_target_building[world.driver], 0);
+}
+
+// `ECON-38`: the trip outlives the job and the home it was planned from, also when the store is
+// the workplace the worker loses.
+#[test]
+fn a_held_worker_shops_on_after_losing_its_job_or_moving_home() {
+    for work_x in [None, Some(1_500.0)] {
+        let mut world = worker_world(2_500.0, work_x, false);
+        world.dispatch();
+        let slot = world.worker_slot();
+        world.agents.assign_work_building(world.driver, usize::MAX, 0);
+        world.assert_worker_held();
+        assert!(world.depart_at(slot));
+        assert_eq!(world.worker_count(WORKER_LEFT_EARLY), 0);
+        assert_eq!(world.agents.planned_target_building[world.driver], 1);
+    }
+
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    let asset = register_test_asset(&mut world.allocator, "test", "worker_new_home", ZoneClass::Residential);
+    world.allocator.buildings.push(make_building(-40.0, ZoneType::Residential, &asset, 0.0));
+    world.allocator.rebuild_zone_index();
+    world.allocator.rebuild_entrance_cache(&world.graph, &world.network.lane_system);
+    world.dispatch();
+    world.allocator.buildings[0].broken = true;
+    world.households.resolve_household_housing(&mut world.agents, &mut world.allocator);
+    assert_eq!(world.households.households[0].home_building_id, 3);
+    world.assert_worker_held();
+    let slot = world.worker_slot();
+    assert!(world.depart_at(slot));
+    arrive_agent_at_building(&mut world.agents, world.driver, 1, ACTIVITY_SHOPPING);
+    world.check();
+    assert_eq!(world.agents.planned_target_building[world.driver], 3);
+}
+
+// `ECON-38`: the comparison at the departure (`ECON-50`) is a home shopper's. A worker leaves
+// although the car is out with another member and waiting for it would be quicker.
+#[test]
+fn a_worker_leaves_whatever_the_car_does() {
+    // The worker has a shift of its own that ends within the hour, the driver's ends later.
+    let world_with = |hour: u32, seed: u32| {
+        let mut world = car_away_world_at(2_500.0, Some(1_500.0));
+        let second = world.agents.spawn_housed_agent(0, 0.0, 0.0);
+        world.agents.assign_household_id(second, 0);
+        let a = &mut world.agents;
+        a.parking_trip[second].vehicle = world.car;
+        a.current_building[second] = 2;
+        a.work_building[second] = 2;
+        a.activity[second] = ACTIVITY_WORK;
+        a.schedule_seed[second] = seed;
+        a.cached_commute_minutes[second] = 20;
+        a.cached_schedule_work_building[second] = 2;
+        a.cached_work_profile_index[second] = 1;
+        world.hour = hour;
+        world.households.households[0].replenishment_offset_hours = hour as u16;
+        world.dispatch();
+        let h = &world.households.households[0];
+        let picked = world.agents.resolve_agent(h.shopping_agent) == Some(second);
+        world.driver = second;
+        picked.then_some(world)
+    };
+    let mut world = (0..24)
+        .flat_map(|hour| (0..40).map(move |seed| (hour, seed)))
+        .find_map(|(hour, seed)| world_with(hour, seed))
+        .expect("a shift that ends in the driver's");
+    world.assert_worker_held();
+    assert!(
+        crate::simulation::economy::agents::tick::ResidentMobility::for_agent(
+            &world.parking, &world.agents, world.driver,
+        )
+        .car_away()
+    );
+    let slot = world.worker_slot();
+    assert!(world.depart_at(slot));
+    assert_eq!(world.state().0, REPLENISHMENT_SHOPPING_TO_STORE);
+}
+
+// `ECON-38` through the agent tick, with and without parking, by car and on foot, and at the
+// worker's own workplace: it works on until the very slot the scheduler sends a colleague of the
+// same shift home at, then goes to the store and home.
+#[test]
+fn a_worker_leaves_with_its_shift_and_brings_the_supplies_home() {
+    use crate::simulation::core::time::TimeSystem;
+    for (parked, drives, work_x) in [
+        (true, true, Some(1_200.0)),
+        (true, false, Some(1_200.0)),
+        (true, true, None),
+        (false, false, Some(1_200.0)),
+    ] {
+        let mut world = worker_world(1_500.0, work_x, false);
+        let (driver, work) = (world.driver, world.agents.work_building[world.driver]);
+        let colleague = world.agents.spawn_housed_agent(0, 0.0, 0.0);
+        let a = &mut world.agents;
+        // Only the household's own car drives.
+        a.has_car[driver] = false;
+        a.has_car[colleague] = false;
+        a.current_building[colleague] = work;
+        a.work_building[colleague] = work;
+        a.activity[colleague] = ACTIVITY_WORK;
+        a.schedule_seed[colleague] = a.schedule_seed[driver];
+        a.cached_commute_minutes[colleague] = 20;
+        a.cached_schedule_work_building[colleague] = work;
+        a.cached_work_profile_index[colleague] = 0;
+        if !parked || !drives {
+            // Its household has no car.
+            a.parking_trip[driver].vehicle = Handle::NONE;
+            a.parking_trip[0].vehicle = Handle::NONE;
+        }
+        let stock = world.households.households[0].stock;
+        let slot = world.slot();
+        world.households.queue_every_household_for_test(slot, &mut world.agents, &world.allocator);
+        world.households.serve_restock_requests(
+            slot, usize::MAX, &mut world.agents, &mut world.allocator, &world.network, &world.graph,
+            0.2, parked.then_some(&world.parking),
+        );
+        world.assert_worker_held();
+        let leaves = world.worker_slot();
+        let mut time = TimeSystem::new();
+        let (mut drove, mut done) = (false, false);
+        // Every slot around the departure, then on until the supplies are home.
+        for slot in (slot..slot + 4).chain(leaves - 4..leaves + 400 * 16) {
+            time.minute_of_day = ((slot / 16) % 1_440) as u16;
+            time.time_elapsed = ((slot % 16) as f64 + 0.5) / 16.0 * time.seconds_per_minute();
+            if slot == leaves {
+                assert!(world.depart_at(slot));
+            }
+            for _ in 0..8 {
+                let (agents, network, graph) = (&mut world.agents, &mut world.network, &mut world.graph);
+                if parked {
+                    agents.tick_with_parking(&world.allocator, network, graph, 0.5, &time, &mut world.parking);
+                } else {
+                    agents.tick(&world.allocator, network, graph, 0.5, &time);
+                }
+                drove |= world.agents.transit_mode[driver] == crate::simulation::economy::agents::MODE_CAR
+                    && world.agents.transit[driver] != TRANSIT_IN_BUILDING;
+            }
+            if slot < leaves {
+                world.assert_worker_held();
+                assert_eq!(world.agents.current_building[colleague], work, "slot {slot} of {leaves}");
+                assert_eq!(world.agents.planned_target_building[colleague], usize::MAX);
+            } else if slot == leaves {
+                assert_ne!(
+                    (world.agents.current_building[colleague], world.agents.planned_target_building[colleague]),
+                    (work, usize::MAX),
+                    "the colleague leaves in the same slot",
+                );
+            }
+            for arrived in std::mem::take(&mut world.agents.trip_arrivals) {
+                let agent = world.agents.resolve_agent(arrived).unwrap();
+                if agent == driver && world.households.shopper_arrived(0, agent, &world.agents) {
+                    world.check();
+                }
+            }
+            done = world.state().0 == REPLENISHMENT_FULFILLED;
+            if done {
+                break;
+            }
+        }
+        assert!(done, "parked {parked} drives {drives} work {work_x:?}: {:?}", world.state());
+        assert_eq!(drove, drives);
+        assert!(world.households.households[0].stock > stock);
+        assert_eq!(world.agents.current_building[driver], 0);
+        assert_eq!(world.agents.activity[driver], ACTIVITY_HOME);
+        assert_eq!((world.worker_count(WORKER_LEFT_EARLY), world.worker_count(WORKER_CAR_LEFT)), (0, 0));
+        assert_eq!(world.parking.borrowed_by(world.car).is_some(), !drives);
+    }
 }

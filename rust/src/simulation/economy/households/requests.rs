@@ -5,9 +5,9 @@
 //! read.
 //!
 //! After its hour a household queues its rehousing while it has no usable home, its restock
-//! when its stock calls for one and a member is free to shop, and the visible service visit
-//! the hour's draw gives it. The
-//! `housing requests`, `restock requests` and `visit requests` queues serve them a few per slot;
+//! when its stock calls for one and a member is free to shop at home or, its shift ending
+//! within the hour, on the way home from work (`ECON-38`), and the visible service visit the
+//! hour's draw gives it. The `housing requests`, `restock requests` and `visit requests` queues serve them a few per slot;
 //! a household waits at most once in each.
 
 use super::destinations::{DestinationFold, DestinationFront};
@@ -15,18 +15,21 @@ use super::metrics::{
     household_demand_profile, household_has_independent_member, household_is_housed,
     household_supply_resource_runtime_id,
 };
-use super::replenishment::{first_eligible_shopper, restock_due};
+use super::replenishment::{first_eligible_shopper, restock_due, slot_minute};
 use super::service_visits::{personal_services_resource, service_visit_rate};
+use super::worker_shopping::{WORKER_QUEUED, WorkerShift};
 use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::definitions::{
-    RuntimeEconomyCatalog, load_runtime_economy_catalog, load_runtime_economy_tuning,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
+    load_runtime_economy_tuning,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
+use std::sync::Arc;
 
 pub(super) use crate::simulation::core::request_queue::QueueStats;
 
@@ -37,6 +40,10 @@ struct PhaseRequests {
     check_interval: u32,
     trigger_days: f32,
     visit_rate_per_resident: f32,
+    // What an adult at work's shift is read from (`ECON-38`).
+    minute: u16,
+    catalog: Arc<RuntimeEconomyCatalog>,
+    tuning: Arc<RuntimeEconomyTuning>,
     // Whether the hour's destination front lists stores and service stores; `true` before
     // the hour has one.
     stores_listed: bool,
@@ -46,8 +53,8 @@ struct PhaseRequests {
 impl HouseholdSystem {
     /// Queues the requests of the households in hourly phase `slot`, after their hour: the
     /// rehousing of one with an independent member and no usable home, the restock of one
-    /// whose stock calls for it while a member is free to shop, and the visible visit the
-    /// hour's draw gives. A household already waiting in a queue keeps its place there.
+    /// whose stock calls for it while a member is free to shop, at home or at work with its
+    /// shift ending within the hour, and the visible visit the hour's draw gives. A household already waiting in a queue keeps its place there.
     /// O(members of the phase households).
     pub(crate) fn queue_household_requests(
         &mut self,
@@ -102,6 +109,9 @@ impl HouseholdSystem {
             ),
             trigger_days: household_demand_profile(&catalog).reorder_threshold_days,
             visit_rate_per_resident: service_visit_rate(&catalog),
+            minute: slot_minute(slot),
+            catalog,
+            tuning,
             stores_listed,
             services_listed,
         }
@@ -134,12 +144,24 @@ impl HouseholdSystem {
             checks.stores_listed,
             checks.trigger_days,
         ) {
-            // A household with no member free to shop waits for one without a request, as
-            // the queue would have left it; it checks again at its next phase.
-            if first_eligible_shopper(agents, household_id, household) == usize::MAX {
-                self.wait_for_shopper(household_id);
-            } else {
+            // A household with no member free to shop, nor one who could on the way home from
+            // work, waits for one without a request, as the queue would have left it; it
+            // checks again at its next phase.
+            let shift = WorkerShift {
+                clock: &checks.tuning.operational_clock,
+                catalog: &checks.catalog,
+                minute: checks.minute,
+            };
+            if first_eligible_shopper(agents, household_id, household) != usize::MAX {
                 self.restock_requests.push(slot, handle);
+            } else if shift
+                .first_worker(agents, allocator, household_id, household)
+                .is_some()
+            {
+                self.worker_trip_work.count(WORKER_QUEUED);
+                self.restock_requests.push(slot, handle);
+            } else {
+                self.wait_for_shopper(household_id);
             }
         }
         if checks.services_listed {

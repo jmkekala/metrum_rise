@@ -5,7 +5,7 @@
 //! are here; everything after them is integer.
 
 use super::super::inputs::{crosses_open, turn};
-use super::{BAY_WIDTH_MM, LANE_MM, ShopRefusal};
+use super::{BAY_WIDTH_MM, FRONT_ROOM_MM, Forecourt, LANE_MM, ROWS_MAX, ShopRefusal};
 use crate::assets::asset::structure_footprint;
 use crate::assets::{Anchor, AssetEntry};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
@@ -31,6 +31,8 @@ pub struct ShopInputs {
     pub(in crate::simulation::parcels::plot) places: u8,
     // the loading door on the front face, when the asset has one: its position
     pub(in crate::simulation::parcels::plot) dock: Option<[i64; 2]>,
+    // the forecourt of a shop with lanes along the street through its box; no dock then
+    pub(in crate::simulation::parcels::plot) forecourt: Option<Forecourt>,
     // the main entrance anchor as authored, the building's own (21.2)
     pub(in crate::simulation::parcels::plot) entrance: Anchor,
 }
@@ -98,7 +100,14 @@ impl ShopInputs {
     /// box's face less its first [`super::super::DOOR_RECESS_MM`]: no edge of the yard's walls
     /// may have a point strictly inside it, else [`ShopRefusal::NoWalk`].
     ///
-    /// O(parts + anchors + wall points), once per asset; allocates only the entrance's clone.
+    /// **The forecourt** ([`Forecourt::read`]): a shop with a lane along the street through its
+    /// box. It has no dock (any loading door is [`ShopRefusal::LoadingDoor`]), its places are one
+    /// column before the door's line (at most [`ROWS_MAX`], and no more than stand between the
+    /// box's street edge and that line, else [`ShopRefusal::Forecourt`]), and the walk test reads
+    /// the front path's strip in place of the porch's.
+    ///
+    /// O(parts + anchors + wall points, and lanes × islands with a forecourt), once per asset;
+    /// allocates the entrance's clone and a forecourt's lists.
     pub fn read(entry: &AssetEntry, workers: u32) -> Result<ShopInputs, ShopRefusal> {
         let manifest = &entry.manifest;
         manifest.building.as_ref().ok_or(ShopRefusal::NotAShop)?;
@@ -110,6 +119,10 @@ impl ShopInputs {
             return Err(ShopRefusal::SideDoor);
         }
         let door = turn(fi, [mm(anchor.position[0]), mm(anchor.position[2])]);
+        let forecourt = Forecourt::read(entry, front, [box_lo, box_hi], door)?;
+        if forecourt.is_some() && manifest.loading_doors(DEFAULT_BAY_LENGTH_M).next().is_some() {
+            return Err(ShopRefusal::LoadingDoor);
+        }
         let mut dock = None;
         for door in manifest.loading_doors(DEFAULT_BAY_LENGTH_M) {
             // a bay is the dock: no wider than the recipe's; a stated door's width is the door's
@@ -140,6 +153,10 @@ impl ShopInputs {
             .ok()
             .filter(|&n| n > 0)
             .ok_or(ShopRefusal::Workers)?;
+        let rows = (door[1] - box_lo[1] - FRONT_ROOM_MM) / super::super::PLACE_WIDTH_MM;
+        if forecourt.is_some() && i64::from(places) > rows.min(ROWS_MAX) {
+            return Err(ShopRefusal::Forecourt);
+        }
         let shop = ShopInputs {
             front,
             box_lo,
@@ -147,6 +164,7 @@ impl ShopInputs {
             door,
             places,
             dock,
+            forecourt,
             entrance: anchor.clone(),
         };
         let walls = entry.walls.as_ref().ok_or(ShopRefusal::NoBox)?;
@@ -183,9 +201,13 @@ impl ShopInputs {
 
     // The walk test's strip (21.3 step 6 for a front door): from the box's face to the door, less
     // `DOOR_RECESS_MM` at the door's end, `WALK_WIDTH_MM` wide; empty when the door stands on or
-    // outside the face.
+    // outside the face. With a forecourt the front path's strip, from the box's left end past the
+    // door.
     pub(in crate::simulation::parcels::plot) fn walk_test_strip(&self) -> [i64; 4] {
         let ([a, b], h) = (self.door, super::super::WALK_WIDTH_MM / 2);
+        if self.forecourt.is_some() {
+            return [self.box_lo[0], b - super::super::WALK_WIDTH_MM, a + h, b];
+        }
         let b0 = self.box_lo[1].min(b);
         [a - h, b0, a + h, (b - super::super::DOOR_RECESS_MM).max(b0)]
     }
@@ -218,6 +240,7 @@ impl ShopInputs {
             door,
             places,
             dock,
+            forecourt: None,
             entrance,
         }
     }

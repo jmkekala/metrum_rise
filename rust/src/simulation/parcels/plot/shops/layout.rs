@@ -10,7 +10,7 @@ use super::super::{
     BAND_CLEARANCE_MM, DriveSide, FRONT_GAP_MM, LANDING_MM, PlotForm, REAR_GAP_MM, Refusal,
     SIDE_GAP_MM, Walk,
 };
-use super::{BAY_LENGTH_MM, DOCK_REACH_MM, LANE_MM, ShopInputs};
+use super::{AISLE_MM, BAY_LENGTH_MM, COLUMN_MM, DOCK_REACH_MM, LANE_MM, ShopInputs};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
 
@@ -40,6 +40,8 @@ pub struct ShopLayout {
     columns: u8,
     rows: u8,
     docked: bool,
+    // a forecourt (`PARCEL-83`): the box's street edge on the run, a gate at each of its ends
+    forecourt: bool,
     // the form (round P13t): the setback run's step, and with a dock the cars joined to its gate
     form: PlotForm,
 }
@@ -90,7 +92,10 @@ impl ShopLayout {
 
     // Steps 1 to 3 in `form`, which the shop takes.
     fn laid(shop: &ShopInputs, form: PlotForm) -> ShopLayout {
-        let (w, d) = shop.size();
+        if shop.forecourt.is_some() {
+            return Self::laid_forecourt(shop, form);
+        }
+        let (w, _) = shop.size();
         let (columns, rows) = court_size(shop.places);
         let (court_w, _) = court_extent(columns, rows);
         let court_d = court_depth(rows, form, form.walk() == Walk::Joined);
@@ -113,6 +118,30 @@ impl ShopLayout {
         // the box's left end in R: S from the side line, or C from paving, the larger reach
         let p0 = SIDE_GAP_MM.max(BAND_CLEARANCE_MM) - lo;
         let width = p0 + hi + SIDE_GAP_MM.max(BAND_CLEARANCE_MM);
+        Self::stood(shop, form, (p0, front_gap, width), p0 + court, (columns, rows))
+    }
+
+    // Steps 1 to 3 of a forecourt (21.4, "Forecourt variant"): from the left side line the court,
+    // one column of all the places and its aisle, then the box, its street edge on the setback
+    // run, then the right gate's lane. O(1).
+    fn laid_forecourt(shop: &ShopInputs, form: PlotForm) -> ShopLayout {
+        let p0 = SIDE_GAP_MM + COLUMN_MM + AISLE_MM;
+        let width = p0 + shop.size().0 + AISLE_MM + SIDE_GAP_MM;
+        let court = (1, i64::from(shop.places));
+        Self::stood(shop, form, (p0, form_run(form), width), SIDE_GAP_MM, court)
+    }
+
+    // The layout with the box's left end at `p0` and its front face at `front_gap` in an `R`
+    // `width` wide, the court of `columns` by `rows` from `court`. O(1).
+    fn stood(
+        shop: &ShopInputs,
+        form: PlotForm,
+        (p0, front_gap, width): (i64, i64, i64),
+        court: i64,
+        (columns, rows): (i64, i64),
+    ) -> ShopLayout {
+        let (w, d) = shop.size();
+        let [a0, b0] = shop.box_lo;
         let depth = front_gap + d + REAR_GAP_MM;
         let (p, q) = (p0 - a0, front_gap - b0);
         // every input is under a kilometre (`ShopInputs::read`), so every value fits `i32`
@@ -124,13 +153,14 @@ impl ShopLayout {
             origin: [n(p), n(q)],
             building: [n(p0), n(front_gap), n(p0 + w), n(front_gap + d)],
             door: [n(p + shop.door[0]), n(q + shop.door[1])],
-            court: n(p0 + court),
+            court: n(court),
             dock,
             front: shop.front,
             places: shop.places,
             columns: columns as u8,
             rows: rows as u8,
             docked: shop.dock.is_some(),
+            forecourt: shop.forecourt.is_some(),
             form,
         }
     }
@@ -202,14 +232,20 @@ impl ShopLayout {
         self.court_plan().aisles()
     }
 
+    /// Whether the shop has a forecourt: its right gate's lane is [`Self::right_lane`].
+    pub fn has_forecourt(&self) -> bool {
+        self.forecourt
+    }
+
     // The court as placed: its left edge, columns, rows, the front gap, the run and its one gate.
+    // A forecourt's rows end before the door's line: the box's face is the canopy's street edge.
     fn court_plan(&self) -> Court {
         let joined = self.docked && self.form.walk() == Walk::Joined;
         Court {
             left: i64::from(self.court),
             columns: self.columns,
             rows: self.rows,
-            front_gap: self.front_gap(),
+            front_gap: if self.forecourt { self.door()[1] } else { self.front_gap() },
             run: self.run(),
             lane: joined.then(|| i64::from(self.dock[0])),
         }
@@ -305,7 +341,10 @@ impl ShopLayout {
     ///   on to the door's walk;
     /// - the porch: concrete, 1,200 wide, from the face to a door standing behind it;
     /// - the dock lane: asphalt, a setback surface over `[0, RUN]`, on the pad over `[RUN, b]` to
-    ///   the loading door.
+    ///   the loading door;
+    /// - with a forecourt, the right gate's ramp over `[0, RUN]`, the forecourt, one asphalt
+    ///   rectangle on the pad from the box's left end to that gate's outer side over `[RUN, b_d -
+    ///   1,200]`, `b_d` the door's line, and the front path's part right of the door's walk.
     ///
     /// O(columns); writes into `out` (cleared).
     pub fn surfaces(&self, out: &mut Vec<ShopSurface>) {
@@ -326,6 +365,14 @@ impl ShopLayout {
             let run = self.run();
             push([l0, 0, l1, run], Asphalt, true, "lane");
             push([l0, run, l1, lb], Asphalt, false, "lane pad");
+        }
+        if let Some([g0, _, g1, bd]) = self.right_lane() {
+            use SiteSurfaceMaterial::{Asphalt, Concrete};
+            let (run, path) = (self.run(), bd - super::super::WALK_WIDTH_MM);
+            let walk = self.door()[0] + super::super::WALK_WIDTH_MM / 2;
+            push([g0, 0, g1, run], Asphalt, true, "gate");
+            push([self.building()[0], run, g1, path], Asphalt, false, "forecourt");
+            push([walk, path, g1, bd], Concrete, false, "front path");
         }
     }
 

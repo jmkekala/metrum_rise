@@ -4716,7 +4716,8 @@ inside the range is now kept behind the road.
 
 The material class uses the same pattern with the material edges: away from an edge the nearest
 sample's class; near one, the class of a surrounding sample on the fragment's side of the nearest
-edge. A hidden edge inside another surface then has the same class on both sides and draws nothing.
+edge. A sample on the edge's line between its ends counts as the surface's (`RENDER-103`). A hidden
+edge inside another surface then has the same class on both sides and draws nothing.
 
 ### Skirts
 

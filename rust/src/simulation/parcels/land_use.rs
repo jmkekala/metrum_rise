@@ -144,13 +144,12 @@ impl LandUse {
     }
 }
 
-/// The profiles of section 5. Apartment blocks and the city centre are named apart, as the
-/// section's land-use table names them, and share one set of placeholder values in force.
+/// The profiles of section 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ProfileName {
     /// Houses and row houses: the strips.
     Houses,
-    /// Apartment blocks: box split.
+    /// Apartment blocks: the strips, wider and for turns ([`Self::takes_turns`]).
     ApartmentBlocks,
     /// Shops: box split.
     Shops,
@@ -175,10 +174,20 @@ impl ProfileName {
     pub const fn in_force(self) -> Profile {
         match self {
             ProfileName::Houses => Profile::HOUSES,
-            ProfileName::ApartmentBlocks | ProfileName::CityCentre => Profile::CITY,
+            ProfileName::ApartmentBlocks => Profile::APARTMENTS,
+            ProfileName::CityCentre => Profile::CITY,
             ProfileName::Shops => Profile::SHOPS,
             ProfileName::Industry => Profile::INDUSTRY,
         }
+    }
+
+    /// Whether every family of buildings gets its turn on the profile's land (`PARCEL-86`,
+    /// `docs/parcels.md` section 20.34): growth weighs a building on two or three neighbouring
+    /// parcels beside the buildings of one parcel, and the building takes a lot of them, a rest
+    /// too narrow for a parcel going to the free parcel beside. Elsewhere a joined plot is asked
+    /// only for a building no single parcel of the block takes, and the strips' is taken whole.
+    pub const fn takes_turns(self) -> bool {
+        matches!(self, ProfileName::ApartmentBlocks)
     }
 
     /// The land uses cut with this profile, in [`LandUse::ALL`] order.
@@ -343,7 +352,7 @@ distance_min_m = 0.0
         let method = |use_: LandUse| use_.profile().in_force().method;
         for use_ in LandUse::ALL {
             assert_eq!(LandUse::of(use_.zone(), use_.density().as_str()), Some(use_));
-            let strips = matches!(use_, LandUse::ResidentialLow | LandUse::ResidentialMedium);
+            let strips = use_.zone() == ZoneClass::Residential;
             let expected = if strips { SplitMethod::Strips } else { SplitMethod::BoxSplit };
             assert_eq!(method(use_), expected, "{use_:?}");
         }
@@ -387,7 +396,11 @@ distance_min_m = 0.0
         assert_eq!(LandUse::of_zoning(ZoneType::Office, ZoneDensity::Low), None);
         // residential low and medium share the houses' cut (the user, 2026-12-06)
         assert_eq!(LandUse::ResidentialMedium.profile_in_force(), Profile::HOUSES);
-        assert_eq!(LandUse::ResidentialHigh.profile_in_force(), Profile::CITY);
+        // residential high has its own rows (`PARCEL-86`), commercial medium and high the city's
+        assert_eq!(LandUse::ResidentialHigh.profile_in_force(), Profile::APARTMENTS);
+        assert_eq!(LandUse::CommercialMedium.profile_in_force(), Profile::CITY);
+        assert_eq!(LandUse::CommercialHigh.profile_in_force(), Profile::CITY);
+        assert_eq!(ProfileName::ALL.map(ProfileName::takes_turns), [false, true, false, false, false]);
         assert_eq!(LandUse::CommercialLow.profile_in_force(), Profile::SHOPS);
         assert_eq!(LandUse::IndustrialLow.method(), SplitMethod::BoxSplit);
     }
@@ -418,11 +431,11 @@ distance_min_m = 0.0
             (50_000, 40_000)
         );
         assert_eq!(industry.profile.greatest_area, 2_000_000_000);
-        // no asset: the placeholders in force stand
-        for placeholder in [apartments, centre] {
-            assert_eq!(placeholder.smallest, None);
-            assert_eq!(placeholder.assets, 0);
-            assert_eq!(placeholder.profile, Profile::CITY);
+        // no asset: the values in force stand
+        for (of, values) in [(apartments, Profile::APARTMENTS), (centre, Profile::CITY)] {
+            assert_eq!(of.smallest, None);
+            assert_eq!(of.assets, 0);
+            assert_eq!(of.profile, values);
         }
     }
 

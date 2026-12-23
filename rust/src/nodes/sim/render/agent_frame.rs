@@ -26,6 +26,7 @@
 //! main thread over the candidates only.
 
 use super::car_visual::{CarVisualSmoother, GroundView};
+use super::train_follow::TrainFollow;
 use super::walker_visual::DrawnWalkers;
 use crate::nodes::sim::core::RenderSnapshot;
 use crate::simulation::parking::ParkedPublication;
@@ -207,6 +208,8 @@ pub(crate) struct FrameView {
 pub(crate) struct AgentFrame {
     /// The cars' smoothing and solve state.
     pub(crate) smoother: CarVisualSmoother,
+    /// The followers of the drawn trucks (`RENDER-101`).
+    pub(crate) trains: TrainFollow,
     /// The walkers' drawn buffers.
     pub(crate) walkers: DrawnWalkers,
     /// The cars to smooth this frame.
@@ -240,6 +243,7 @@ impl AgentFrame {
         self.ground_key = snapshot.vehicle_ground_key;
         self.vehicle_revision = snapshot.vehicle_catalogue_revision;
         self.smoother.set_wheel_radii(&snapshot.car_wheel_radius_m);
+        self.trains.set_trains(snapshot.car_trains.clone());
     }
 
     /// Smooths every car bucket toward its snapshot poses; the off-lane cars not at rest then
@@ -266,11 +270,11 @@ impl AgentFrame {
         }
     }
 
-    /// Ends the frame after the solve: records the cars, the watched car's origin and the
-    /// caster candidates. `O(cars)` for the recording; the candidates `O(drawn agents)` when an
-    /// agent, the eye or the radius changed, else nothing.
+    /// Ends the frame after the solve: records the cars, draws the trains behind their trucks,
+    /// then the watched car's origin and the caster candidates. `O(cars)` for the recording; the
+    /// candidates `O(drawn agents)` when an agent, the eye or the radius changed, else nothing.
     pub(crate) fn finish(&mut self) {
-        self.smoother.finish_frame();
+        self.smoother.finish_frame_with(|cars| self.trains.follow(cars));
         self.watched = (self.view.watch >= 0)
             .then(|| self.smoother.drawn_origin(self.view.watch))
             .flatten();

@@ -24,6 +24,9 @@ pub(crate) fn dispatch_truck(
     destination: usize,
     class: CarrierClass,
 ) -> Option<usize> {
+    // The scene's last road edit may still be building its routes: without them only a drive that
+    // needs no turn on the way is planned (`PARK-49`: a truck and trailer often goes round).
+    core.transit_network.settle_cch();
     let catalog = load_runtime_economy_catalog().ok()?;
     let id = core.logistics.next_shipment_id;
     core.logistics.shipments.push(Shipment {

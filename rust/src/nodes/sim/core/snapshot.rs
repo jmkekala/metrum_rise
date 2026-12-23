@@ -20,7 +20,9 @@ use crate::simulation::buildings::allocator::{Building, BuildingAllocator, Build
 use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use crate::simulation::core::weather::{WeatherSample, WeatherState};
 use crate::simulation::economy::agents::tick::GridlockReport;
-use crate::simulation::economy::agents::{Agent, MODE_CAR, is_freight_carrier};
+use crate::simulation::economy::agents::{
+    Agent, MODE_CAR, VEHICLE_FREIGHT_COMBINATION, is_freight_carrier,
+};
 use crate::simulation::economy::households::HouseholdBuildingUndo;
 use crate::simulation::economy::logistics::ShipmentBuildingUndo;
 use crate::simulation::extraction::ExtractorSite;
@@ -338,11 +340,21 @@ fn gate_stand(core: &SimCore, agent_idx: usize, world_x: f32, world_z: f32) -> O
     })
 }
 
+// The radius a truck and trailer is drawn joining or leaving its lane with, metres (`RENDER-101`):
+// wider than a rigid truck's, for the trailer's cut. Drawn only.
+pub(super) const COMBINATION_GATE_RADIUS_M: f32 = 10.0;
+// `GATE_LANE_OFFSET_M` and `GATE_HOP_OFFSET_M` for that radius, for the camera cull:
+// `(√2 - 1) R` and `2.71 R + 18`, rounded up.
+pub(super) const COMBINATION_GATE_LANE_OFFSET_M: f32 = 4.15;
+const COMBINATION_GATE_HOP_OFFSET_M: f32 = 45.1;
+
 // The gate turn's radius for car `agent_idx` by its body class, as both sides of the lane point
 // read it (`PARK-31`).
 fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
     use crate::simulation::parking::turns::{CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M};
-    if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
+    if core.agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_COMBINATION {
+        COMBINATION_GATE_RADIUS_M
+    } else if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
         FREIGHT_GATE_RADIUS_M
     } else {
         CAR_GATE_RADIUS_M
@@ -738,6 +750,9 @@ pub struct RenderSnapshot {
     /// The wheel radius each car bucket's model rolls its wheels with, metres, by bucket key; 0
     /// for a key without wheels (`RENDER-66`).
     pub(crate) car_wheel_radius_m: Vec<f32>,
+    /// The vehicle catalogue's trains when a truck of one is drawn, else `None` (`RENDER-101`):
+    /// the frame job draws their followers behind it.
+    pub(crate) car_trains: Option<Arc<Vec<crate::nodes::sim::render::train_follow::Train>>>,
     /// Per `pedestrian_type` → flat 12-float `Transform3D` buffer.
     pub pedestrian_transforms: HashMap<u8, Vec<f32>>,
     /// Per car bucket (`look * 4 + tier`, `RENDER-65`) → flat 12-float `Transform3D` buffer.
@@ -860,6 +875,7 @@ impl Default for RenderSnapshot {
             vehicle_ground_key: [0; 3],
             vehicle_catalogue_revision: 0,
             car_wheel_radius_m: Vec::new(),
+            car_trains: None,
             pedestrian_transforms: HashMap::new(),
             car_transforms: HashMap::new(),
             car_custom: HashMap::new(),
@@ -1022,6 +1038,7 @@ impl SimCore {
         snapshot.vehicle_catalogue_revision = self.vehicle_catalogue.revision;
         self.vehicle_catalogue
             .fill_wheel_radii(&mut snapshot.car_wheel_radius_m);
+        snapshot.car_trains = self.vehicle_catalogue.trains_drawn(&snapshot.car_render_ids);
         snapshot.vehicle_ground_key = [
             self.world_epoch,
             self.vehicle_ground_generation,

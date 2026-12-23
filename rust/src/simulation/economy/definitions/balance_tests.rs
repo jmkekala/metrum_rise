@@ -336,3 +336,19 @@ fn electronics_plant_is_solvent_at_top_wage_on_imported_inputs() {
     );
     assert!(margin >= 250.0, "paper margin {margin:.1}/day is below 250");
 }
+
+#[test]
+fn gas_station_store_earns_285_a_day_at_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let station = catalog.profile_for_id("fuel_station_small").unwrap();
+    let balance = DailyBalance::at_full_staffing(station, &catalog, &tuning, 1.0);
+    println!(
+        "fuel_station_small: revenue {:.1} - wages {:.1} - inputs {:.1} = {:.1}/day",
+        balance.revenue,
+        balance.wages,
+        balance.input_cost,
+        balance.profit()
+    );
+    assert!((balance.profit() - 285.0).abs() < 1.0, "{:.1}", balance.profit());
+}

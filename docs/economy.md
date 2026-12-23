@@ -335,6 +335,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 3 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 3 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 25 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
 100–130 power plant, 90–110 water). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -590,9 +591,10 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
 - Checks run every 6 hours at a stable per-household offset hashed from home and household IDs,
   so households spread evenly over the check slots (`ECON-19`). A household at zero days may skip
   its offset if a store has stock.
-- A sale is claimed only together with an eligible shopper at home. An eligible shopper is an
-  adult or elder, in the home building, idle and not carrying another task. Otherwise the
-  household waits for a shopper without reserving stock or money.
+- A sale is claimed only together with an eligible shopper. An eligible shopper is an adult or
+  elder, in the home building, idle and not carrying another task, or else an adult at work near the
+  end of its shift (`ECON-38` below). Otherwise the household waits for a shopper without reserving
+  stock or money.
 - Candidate stores must pass both directed trips, `Home → Store` and `Store → Home`, under the
   shopper's real trip planner. Walking proofs answer most candidates from cached pedestrian
   components with identical results.
@@ -649,11 +651,34 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   to the store, the money to the household and the day's spending ledger, the shopper to its own
   schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
   before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
+- An adult at work shops on the way home (`ECON-38`). A restock that would otherwise wait, because
+  no member is free at home or for the car (`ECON-37`), goes to the first member in agent order that
+  stands at work in its workplace, may shop, has no trip planned and has its shift ending within 60
+  minutes (`households/worker_shopping.rs`), the period of a waiting household's dispatches. A
+  member free at home goes first and at once, whoever is at work. The stock and the money are
+  reserved as usual; the worker works on, leaves at the very slot the scheduler would have sent it
+  home at (`agent_shift_end_slot`) and goes work, store, home. It leaves whatever the household's
+  car does: the comparison at the departure is a home shopper's.
+  - The store is the claimer when the way work, claimer, home exists, else the quickest by work to
+    store plus store to home, in the worker's mode with the car where it stands
+    (`ResidentMobility::chain_seconds`). A store is skipped when the two straight lines at top speed
+    cannot beat the fourth kept time; the scan stops at a ring `r` when `r + max(0, r - D)` cannot
+    either (`D` the line from work to home). With no store on the way the household waits as it would
+    have, without a failure; a sale refused at the reservation is an ordinary failure.
+  - A purchase cancelled while its worker is held (the store closed or removed, the household
+    evicted) is refunded and the worker works on to its shift end. A job lost or a home moved
+    meanwhile does not end the trip. A worker whose store is its own workplace picks up when its
+    shift ends.
+  - Nothing new is saved: the trip is the household row, the agent's plan and hold, and the
+    departure event, as for a shopper at home. Cost: O(members) at a due phase or dispatch with no
+    member free at home and at a wait for the car, and at most one more store search in the last
+    hour of a shift. Unsaved counts since load in the `shoppers` query summary (`worker_trip_work`),
+    and each household row's `from` (home or work; null for a home shopper on its way).
 - An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
   budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
-  scheduler skips it. The shopper waits at home for its departure slot, picks up as soon as
+  scheduler skips it. A shopper at home waits there for its departure slot, picks up as soon as
   it reaches the store (VAT is collected then) and delivers as soon as it is home (`SIM-02-E`).
 - Each leg's deadline is its travel estimate plus the authored allowance. A timeout before pickup
   refunds; one after pickup records a failure. After 3 failures the household enters
@@ -1692,6 +1717,33 @@ the fiscal day's `cch_searches` fails (3.66 times from 10k to 30k against a 3.60
 `PERF-42`). The 30k baseline day makes 227,322 point searches for 242,975 and the fiscal day 207,340 for
 258,157; the cause was not traced. The branch's contract row is from the void session, so its counts stand and its times do not compare (30k hour mean 4.60 ms against a quiet
 3.94 on `dev`; the limit is 120 ms).
+
+#### Landing of `int-6` (`ECON-38`, `RENDER-101`, `PARK-49`, `PARCEL-83`, `PARCEL-86`)
+
+Level L, 2026-12-23, `dev` `5442efb27` (test binary `e8b6f5480bfd222d`) against `88ff151b9`
+(`0cd51e4bcdebb32e`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and two passes of C B B at 1x, each side on its own prepared cities. The control
+rows of K22 and the contract were timed with the second pass.
+
+| 30k city | `dev` | `int-6` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.059 ms | 3.118 ms | +1.9 %, over the 1.4 % tolerance |
+| 32x hourly slot, mean a frame | 0.971 ms | 0.995 ms | +2.4 %, level |
+| 32x p99 | 6.60 ms | 6.61 ms | +0.2 %, level |
+| 32x p99.9, worst unpreempted frame | 9.63, 9.99 ms | 9.41, 10.33 ms | level |
+| 32x frames over 8 ms | 12 | 12 | reported |
+| 1x mean frame, two passes | 0.889, 0.889 ms | 0.904, 0.901 ms | +1.7, +1.3 % |
+| 1x p99.9, two passes | 2.67, 2.90 ms | 2.75, 2.72 ms | level |
+| 1x worst unpreempted frame, each run | 7.15, 7.53 ms | 7.76, 8.14, 7.78, 7.81 ms | one run over 8 ms |
+| K22 road commit | 8.56 ms | 8.25 ms | one row a side |
+
+Two misses of the 8 ms frame are `PERF-38`'s. At 32x the worst frame fails on both sides, as before. At
+1x one of four runs of `int-6` reads 8.14 ms where both runs of `dev` pass. In all four runs it is the
+same frame, minute 1331 of the day with 4.7 to 5.0 ms of minute work, which is not among the slowest
+frames of `dev`; what that minute does was not traced. In the economy contract only the fiscal day's
+`cch_searches` fails (55,527 to 200,757, 3.62 times against a 3.605x limit; 57,320 to 209,834, 3.66
+times, on `dev`; `PERF-42`). `RENDER-101`'s frame bar passes: 1,000 drawn trains add 0.054 ms to the
+frame job, limit 0.3 ms.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

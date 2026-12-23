@@ -35,6 +35,7 @@ pub use asset::{
     BodyClass, DoorRow, DoorSide, LampGroup, Side, VEHICLE_TIERS, VehicleDoor, VehicleLamp,
     VehiclePaint, VehicleVariant, VehicleWheel,
 };
+pub(crate) use asset::MAX_TOWED;
 pub use pack::PackManifest;
 pub use registry::{AssetEntry, AssetRegistry};
 pub use scanner::{ScanResult, ScannedPack, scan_pack_dir};
