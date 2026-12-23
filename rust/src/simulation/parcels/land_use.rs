@@ -183,8 +183,9 @@ impl ProfileName {
 
     /// Whether every family of buildings gets its turn on the profile's land (`PARCEL-86`,
     /// `docs/parcels.md` section 20.34): growth weighs a building on two or three neighbouring
-    /// parcels beside the buildings of one parcel. Elsewhere a joined plot is asked only for a
-    /// building no single parcel of the block takes.
+    /// parcels beside the buildings of one parcel, and the building takes a lot of them, a rest
+    /// too narrow for a parcel going to the free parcel beside. Elsewhere a joined plot is asked
+    /// only for a building no single parcel of the block takes, and the strips' is taken whole.
     pub const fn takes_turns(self) -> bool {
         matches!(self, ProfileName::ApartmentBlocks)
     }

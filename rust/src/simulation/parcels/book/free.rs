@@ -48,12 +48,14 @@ use super::super::frontage::{
     BlockZoning, Cut, FrontageCut, FrontageLines, MatchCounters, NoParcels, cut_block,
     match_block,
 };
-use super::super::geom::{polygons_overlap, twice_area};
+use super::super::geom::{polygons_overlap, sub, twice_area};
 use super::super::hash::{Fnv1a, mix};
 use super::super::joined::sites::{StripPlot, StripSites, strip_candidates, strip_sites};
 use super::super::joined::tree::{TreeScratch, is_free_piece, node_is_sound, rect_fits_node};
-use super::super::joined::{Candidate, PlotRequest, pick_plot};
+use super::super::joined::{Candidate, PlotRequest, UnionScratch, pick_plot, union_of};
 use super::super::land_use::LandUse;
+use super::super::lot::{GroupEnds, beside_cut_stands, plot_cut_stands, runs_with};
+use super::super::place::street_side;
 use super::super::paint::{PaintBlocks, PaintRaster, ScanScratch, TexelChange, outline_spans};
 use super::super::types::{Block, BuiltParcel, Parcel, ParcelKind, Point, SplitMethod};
 use crate::simulation::buildings::allocator::LandId;
@@ -173,6 +175,71 @@ impl FreeBlock {
                     }
             })
         })
+    }
+
+    /// Whether the free parcels at the places `parcels` of this entry's block `key` are a strips'
+    /// group keyed `plot_key`: their union is one ring of that key ([`Self::parcel_key`]), so the
+    /// group a lot was cut of stands as it was read (`PARCEL-86`). The cost of one [`union_of`].
+    pub fn holds_group(&self, key: u64, plot_key: u64, parcels: &[u32]) -> bool {
+        let free = self.free_parcels();
+        let parts: Option<Vec<&[Point]>> = (parcels.iter())
+            .map(|&i| free.get(i as usize).map(|p| p.polygon.as_slice()))
+            .collect();
+        let mut union = Vec::new();
+        parts.is_some_and(|parts| union_of(&parts, &mut UnionScratch::default(), &mut union))
+            && self.parcel_key(key, &union) == plot_key
+    }
+
+    /// The side `side` of the strips' group `plot` in the block `block` its cut was given, and
+    /// the free parcels of `land_use` beside it (`docs/parcels.md` section 20.34, the rest of a
+    /// group), from its street flags `front`: before it the parcel with a street edge on `side`
+    /// that ends where the group's frontage starts, after it the one whose edge starts where the
+    /// group's ends, each edge running on from the group's own within 10 degrees, so none lies
+    /// round a street corner. `O(F n)` point comparisons for the block's `F` free parcels of `n`
+    /// vertices, and one street search per edge met; no allocation.
+    pub fn group_ends(
+        &self,
+        block: &Block,
+        plot: &FreePlot,
+        side: u32,
+        front: &[bool],
+        land_use: LandUse,
+    ) -> GroupEnds {
+        let own = &plot.polygon;
+        let n = own.len();
+        let edge = |i: usize| (own[i % n], own[(i + 1) % n]);
+        // the first and the last edge of the group's frontage, one run
+        let first = (0..n).find(|&i| front[i] && !front[(i + n - 1) % n]);
+        let last = (0..n).find(|&i| front[i] && !front[(i + 1) % n]);
+        let mut beside = [None; 2];
+        let (Some(first), Some(last)) = (first, last) else {
+            return GroupEnds { side, beside };
+        };
+        let (start, end) = (edge(first), edge(last));
+        for (i, p) in self.free_parcels().iter().enumerate() {
+            let at = i as u32;
+            if p.kind == ParcelKind::DeadEnd
+                || self.cut.land_use[i] != Some(land_use)
+                || plot.parcels.contains(&at)
+            {
+                continue;
+            }
+            let m = p.polygon.len();
+            for k in 0..m {
+                let (a, b) = (p.polygon[k], p.polygon[(k + 1) % m]);
+                let place = if b == start.0 && runs_with(sub(start.1, start.0), sub(b, a)) {
+                    0
+                } else if a == end.1 && runs_with(sub(end.1, end.0), sub(b, a)) {
+                    1
+                } else {
+                    continue;
+                };
+                if street_side(block, a, b) == Some(side) {
+                    beside[place] = Some(at);
+                }
+            }
+        }
+        GroupEnds { side, beside }
     }
 }
 
@@ -559,9 +626,12 @@ impl FreeParcels {
     /// parcels of `built`, when that cut keeps every free parcel of the entry outside the plot
     /// to the bit and holds the rest `rest` of the plot of the free parcels at the places
     /// `parcels` (ascending: one parcel, or a joined plot of the box split, `PARCEL-77`) in its
-    /// new free parcels (`lot::plot_cut_stands`). On a joined plot whose cut leaves land of the
-    /// plot in no parcel, the land stays with the building ([`kept_land`], option T): the entry
-    /// cut once more with the kept leaf, and the leaf, which is then the built parcel. Writes
+    /// new free parcels (`lot::plot_cut_stands`); a rest that goes to the free parcel at the
+    /// place `beside` lies there with that parcel's land, which alone may change
+    /// (`lot::beside_cut_stands`, `PARCEL-86`). On a joined plot of the box split whose cut
+    /// leaves land of the plot in no parcel, the land stays with the building ([`kept_land`],
+    /// option T): the entry cut once more with the kept leaf, and the leaf, which is then the
+    /// built parcel. Writes
     /// nothing: the caller installs the entry ([`Self::install_entry`]) with the built parcel
     /// recorded. Refused when the trial does not stand, the block has no entry, or the kept
     /// land's tests refuse (the refusal's reason). One cut of the block, two with kept land.
@@ -571,17 +641,21 @@ impl FreeParcels {
         land: Land<'_>,
         built: &BuiltParcels,
         world: &WorldFrame,
-        (lot, parcels, rest): (&[Point], &[u32], &[Point]),
+        (lot, parcels, rest, beside): (&[Point], &[u32], &[Point], Option<u32>),
     ) -> Result<LotTrial, Option<KeptRefusal>> {
         let entry = self.blocks.get(&key).ok_or(None)?;
         let block = land.block(key).ok_or(None)?;
         let with = with_built_and(block, built, world, Some(lot));
         let cut = cut_block(&with, &entry.zoning).ok_or(None)?;
         let (before, after) = (entry.free_parcels(), &cut.parcels[..cut.free as usize]);
-        let (cut, kept) = if super::super::lot::plot_cut_stands(before, parcels, after, rest) {
+        let stands = match beside {
+            Some(beside) => beside_cut_stands(before, (parcels, beside), after, rest),
+            None => plot_cut_stands(before, parcels, after, rest),
+        };
+        let (cut, kept) = if stands {
             (cut, None)
         } else if parcels.len() > 1 {
-            // a joined plot: the land its lot's cut leaves in no parcel stays with the building
+            // a joined plot of the box split (a strips' group lies in no tree's leaf): the land its lot's cut leaves in no parcel stays with the building
             let width = (entry.cut.land_use.get(parcels[0] as usize).copied().flatten())
                 .map_or(0, |u| Cut::of(u).profile().rect_width);
             let (cut, leaf) = kept_land(&with, &entry.zoning, (before, parcels), (&cut, lot), width)
