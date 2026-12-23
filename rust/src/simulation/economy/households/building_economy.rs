@@ -786,6 +786,16 @@ fn private_nonresidential_property_tax_zone(
     None
 }
 
+/// Whether `building` counts as a provider of its utility at its daily settlement. O(ports).
+pub(super) fn utility_plant_operates(
+    catalog: &RuntimeEconomyCatalog,
+    building: &Building,
+    profile: &EconomyProfileRuntime,
+) -> bool {
+    is_active_utility_consumer(building)
+        && is_operational_utility_provider(catalog, building, profile)
+}
+
 fn is_operational_utility_provider(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,

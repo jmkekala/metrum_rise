@@ -137,6 +137,10 @@ pub(crate) fn fixture_profiles_source() -> String {
             source.push_str(line);
             continue;
         };
+        if text.starts_with("full_crew_residents = ") {
+            // Before `ECON-44` every plant opened its whole crew.
+            continue;
+        }
         if text == "[[profiles.inputs]]" {
             ports = Some(profile.inputs);
         } else if text == "[[profiles.outputs]]" {

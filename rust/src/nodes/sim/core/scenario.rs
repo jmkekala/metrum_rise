@@ -62,6 +62,8 @@ mod site_source_cases;
 #[cfg(test)]
 mod trip_cases;
 #[cfg(test)]
+mod utility_plant_cases;
+#[cfg(test)]
 mod yard_paving_cases;
 #[cfg(test)]
 mod yard_prop_cases;

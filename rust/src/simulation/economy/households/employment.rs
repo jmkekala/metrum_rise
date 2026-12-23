@@ -13,7 +13,7 @@ use super::metrics::{
     HouseholdEssentials, UTILITY_SERVICE_POWER,
     demand_sink_cash_cost_per_resident_excluding_resource,
     household_demand_profile, household_supply_resource_runtime_id, household_supply_unit_price,
-    physical_worker_capacity_for_profile, service_funded_worker_capacity,
+    ServiceFunding, physical_worker_capacity_for_profile, service_funded_worker_capacity,
 };
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntranceKey};
 use crate::simulation::core::handles::Handle;
@@ -329,7 +329,7 @@ impl HouseholdSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
-        service_funding_by_building: &[f32],
+        service_funding_by_building: &[ServiceFunding],
         logistics: &mut ShipmentSystem,
         fiscal_policy: &CityFiscalPolicy,
         treasury_balance: f64,
@@ -822,7 +822,7 @@ impl HouseholdSystem {
         &mut self,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
-        service_funding_by_building: &[f32],
+        service_funding_by_building: &[ServiceFunding],
     ) {
         if service_funding_by_building.is_empty() {
             return;
@@ -846,9 +846,10 @@ impl HouseholdSystem {
                     let capacity = physical_worker_capacity_for_profile(building, profile);
                     Some(service_funded_worker_capacity(
                         capacity,
-                        profile,
-                        building_idx,
-                        service_funding_by_building,
+                        service_funding_by_building
+                            .get(building_idx)
+                            .copied()
+                            .unwrap_or_default(),
                     ))
                 })
                 .collect()

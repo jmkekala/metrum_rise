@@ -396,6 +396,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub utility_service: Option<String>,
     /// Physical measure of utility throughput and billing; absent for non-utilities.
     pub utility_quantity_unit: Option<QuantityUnit>,
+    /// Residents a full crew of a water or sewage plant serves; its positions follow the
+    /// residents it serves (`ECON-44`). `None` opens every position at any load.
+    pub full_crew_residents: Option<u32>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.

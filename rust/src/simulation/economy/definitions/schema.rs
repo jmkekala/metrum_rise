@@ -122,6 +122,9 @@ pub(super) struct EconomyProfile {
     pub(super) utility_service: Option<String>,
     #[serde(default)]
     pub(super) utility_quantity_unit: Option<QuantityUnit>,
+    /// Residents a full crew serves; a water or sewage plant then opens positions by its load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) full_crew_residents: Option<u32>,
     #[serde(default)]
     pub(super) work_schedule_profile: Option<String>,
     #[serde(default)]

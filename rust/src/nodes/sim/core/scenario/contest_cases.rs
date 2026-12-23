@@ -121,7 +121,7 @@ fn the_next_census_funds_a_contest_opened_store_by_day_and_by_night() {
                     &load_runtime_economy_catalog().unwrap(),
                     &load_runtime_economy_tuning().unwrap(),
                     &core.fiscal_policy,
-                    &core.electricity_funding_by_building(),
+                    &core.service_funding_by_building(),
                     core.treasury.balance,
                     minute,
                 );

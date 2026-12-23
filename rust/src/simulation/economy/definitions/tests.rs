@@ -106,6 +106,40 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
 }
 
 #[test]
+fn only_a_water_or_sewage_plant_is_staffed_by_load() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    for (id, residents) in [
+        ("water_plant_basic", Some(1_200)),
+        ("wastewater_treatment_basic", Some(1_200)),
+        ("power_plant_basic", None),
+        ("grocery_basic", None),
+    ] {
+        assert_eq!(catalog.profile_for_id(id).unwrap().full_crew_residents, residents);
+    }
+    for (id, residents, valid) in [
+        ("water_plant_basic", 800, true),
+        ("water_plant_basic", 0, false),
+        ("wastewater_treatment_basic", 0, false),
+        ("power_plant_basic", 1_200, false),
+        ("grocery_basic", 1_200, false),
+    ] {
+        let mut data: super::schema::ProfilesFile =
+            toml::from_str(include_str!("../../../../../economy/profiles.toml")).unwrap();
+        data.profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .unwrap()
+            .full_crew_residents = Some(residents);
+        let compiled = super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        );
+        assert_eq!(compiled.is_ok(), valid, "{id} at {residents}");
+    }
+}
+
+#[test]
 fn carrier_prices_must_be_finite_and_nonnegative() {
     let tuning = super::load_runtime_economy_tuning().unwrap();
     for invalid in [-1.0, f32::NAN, f32::INFINITY] {

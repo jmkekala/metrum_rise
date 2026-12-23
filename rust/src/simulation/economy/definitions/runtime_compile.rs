@@ -462,6 +462,7 @@ fn compile_runtime_profile(
         consumption_rate_per_resident: profile.consumption_rate_per_resident,
         utility_service: profile.utility_service.clone(),
         utility_quantity_unit: profile.utility_quantity_unit,
+        full_crew_residents: profile.full_crew_residents,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
@@ -535,6 +536,23 @@ fn validate_profile_units(
             "profile '{}' mixes physical output and service capacity",
             profile.id
         ));
+    }
+    if let Some(residents) = profile.full_crew_residents {
+        let staffed_by_load = matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::UtilityProducer
+                | EconomyProfileRuntimeKind::UtilityProcessor
+        ) && matches!(
+            profile.utility_service.as_deref(),
+            Some("water" | "sewage")
+        );
+        if residents == 0 || !staffed_by_load {
+            return Err(format!(
+                "profile '{}' full_crew_residents must be positive and needs a water or sewage \
+                 utility",
+                profile.id
+            ));
+        }
     }
     validate_service_inputs(profile, catalog)?;
     if profile.kind != EconomyProfileRuntimeKind::DemandSink
