@@ -79,7 +79,7 @@ impl Ground<'_> {
             length + row.body_length,
         );
         let collision = self.lot.collision(ProofClass::Car);
-        sweep_blocked(row, &shape, &self.lot.support, &collision, |foot| {
+        sweep_blocked(row, [&shape; 3], &self.lot.support, &collision, |foot| {
             meets_other_bay(foot, self.slot, &self.footprints, &[])
         })
         .is_none()
