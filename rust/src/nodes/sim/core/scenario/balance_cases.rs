@@ -504,18 +504,28 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         !entrants.is_empty(),
         "new viable industrial opportunity must actually open: {report}"
     );
-    // A factory opens with one shift's crew at least (`ECON-44`), so the supplied workers bound
-    // the factories by that crew, and their owners' equity with them.
-    let least_crews: u32 = entrants
+    // One factory at a time opens with a part crew, one shift's at least (`ECON-44`): the
+    // supplied workers hold the whole crew of every entrant but the last to open, and that one's
+    // least crew.
+    let last = (entrants.iter())
+        .enumerate()
+        .min_by_key(|(_, firm)| firm.operating_hours)
+        .map(|(index, _)| index);
+    let crews: u32 = entrants
         .iter()
-        .map(|firm| {
+        .enumerate()
+        .map(|(index, firm)| {
             let profile = catalog.profile_for_id(&firm.profile_id).unwrap();
-            profile.least_opening_crew()
+            if Some(index) == last {
+                profile.least_opening_crew()
+            } else {
+                profile.worker_capacity
+            }
         })
         .sum();
     assert!(
-        least_crews <= supplied_workers,
-        "entry opened {} factories needing {least_crews} workers at one shift each for only {supplied_workers} supplied workers: {report}",
+        crews <= supplied_workers,
+        "entry opened {} factories needing {crews} workers, the last at one shift, for only {supplied_workers} supplied workers: {report}",
         entrants.len()
     );
     let owner_spent: f64 = entrants.iter().map(|firm| firm.startup_cash).sum();
