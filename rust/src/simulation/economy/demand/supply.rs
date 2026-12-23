@@ -99,12 +99,12 @@ pub(super) trait ProjectSupply {
     fn supported_workers(&self, fallback: u32) -> u32 {
         fallback
     }
-    /// Most workers a store's current probe may plan for (`DEM-02-C`); unlimited by default.
+    /// Most workers the current probe may plan for (`DEM-02-C`); unlimited by default.
     /// Reset by every `begin`, so only an explicit retry at the available crew sets it.
     fn crew_cap(&self) -> u32 {
         u32::MAX
     }
-    /// Limits the current probe's store crew to the workers the calendar can supply.
+    /// Limits the current probe's crew to the workers the calendar can supply.
     fn set_crew_cap(&mut self, _workers: u32) {}
     /// Retains exact activity and area alongside the supported rounded workforce.
     fn set_supported_plan(&mut self, _plan: OperationPlan) {}
@@ -1328,6 +1328,9 @@ impl<'a> SiteSupply<'a> {
         policy: &CityFiscalPolicy,
         mut workforce: impl FnMut(&super::queued::QueuedConstruction, u32) -> Result<(), u32>,
     ) {
+        // One factory of the queue at a time opens with a part crew (`ECON-44`): it still wants
+        // the workers of later homes, which a second one's later deadline would count on.
+        let mut part_factory = false;
         for project in projects {
             let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
                 continue;
@@ -1337,8 +1340,18 @@ impl<'a> SiteSupply<'a> {
             } else {
                 crate::simulation::zoning::ZoneType::Industrial
             };
-            let mut claimed =
-                self.prove_queued(project, profile, zone, catalog, market, policy, &mut workforce);
+            let least_crew =
+                (project.commercial || !part_factory).then(|| profile.least_opening_crew());
+            let mut claimed = self.prove_queued(
+                project,
+                profile,
+                zone,
+                catalog,
+                market,
+                policy,
+                least_crew,
+                &mut workforce,
+            );
             // A queued store refused for customers or income is proven again in the contest
             // rounds, from round 0 until one funds it or its workers are short (`ECON-36`).
             // The queue order is the commit order, so it meets the book it was proven on; no
@@ -1356,6 +1369,7 @@ impl<'a> SiteSupply<'a> {
                         catalog,
                         market,
                         policy,
+                        least_crew,
                         &mut workforce,
                     );
                     if claimed.is_some() {
@@ -1369,6 +1383,7 @@ impl<'a> SiteSupply<'a> {
                 self.reservations
                     .queued_workers
                     .push((project.parcel_id, self.plan.workers));
+                part_factory |= !project.commercial && crew_cap < profile.worker_capacity;
                 self.accept();
             } else {
                 self.reservations
@@ -1391,9 +1406,9 @@ impl<'a> SiteSupply<'a> {
     }
 
     // A queued project's proof: its operation, then its workers by `workforce`; `None` when
-    // the operation is refused. The planner's rule again: a store short only of workers
-    // revalidates with the crew the calendar can still house (`DEM-02-C`). No queue state is
-    // saved for it.
+    // the operation is refused. The planner's rule again: a business short only of workers
+    // revalidates with the crew the calendar can still house (`DEM-02-C`), at least
+    // `least_crew`; `None` asks for its whole crew. No queue state is saved for it.
     #[allow(clippy::too_many_arguments)]
     fn prove_queued(
         &mut self,
@@ -1403,14 +1418,14 @@ impl<'a> SiteSupply<'a> {
         catalog: &RuntimeEconomyCatalog,
         market: &OutputAbsorptionContext,
         policy: &CityFiscalPolicy,
+        least_crew: Option<u32>,
         workforce: &mut impl FnMut(&super::queued::QueuedConstruction, u32) -> Result<(), u32>,
     ) -> Option<Result<(), u32>> {
         let mut claimed = self
             .probe_queued(project, profile, zone, catalog, market, policy, None)
             .then(|| workforce(project, self.plan.workers));
         if let Some(Err(available)) = claimed
-            && project.commercial
-            && available > 0
+            && least_crew.is_some_and(|least| available >= least)
         {
             claimed = self
                 .probe_queued(
@@ -1428,7 +1443,7 @@ impl<'a> SiteSupply<'a> {
     }
 
     // Starts a queued project's probe at its prepared door and checks its operation, with the
-    // store crew capped when `crew_cap` is set.
+    // crew capped when `crew_cap` is set.
     #[allow(clippy::too_many_arguments)]
     fn probe_queued(
         &mut self,

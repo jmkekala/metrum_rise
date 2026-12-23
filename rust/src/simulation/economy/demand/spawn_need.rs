@@ -723,15 +723,11 @@ fn project_operation_costs(
 ) -> Option<OperatingCosts> {
     // A replacement retains incumbents only within the target's physical job slots.
     let minimum_workers = minimum_workers.min(profile.worker_capacity);
-    // A store whose full crew cannot be housed may plan for the crew that can (`DEM-02-C`):
-    // it claims only the share of its output that crew serves, so the remaining customers
-    // stay available to another store. Other kinds keep their whole recipe.
+    // A business whose full crew cannot be housed may plan for the crew that can (`DEM-02-C`,
+    // `ECON-44`): it claims only the share of its output that crew makes, so the remaining
+    // customers stay available to another business.
     let crew_cap = supply.crew_cap();
-    let share = if matches!(
-        profile.kind,
-        EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
-    ) && crew_cap < profile.worker_capacity
-    {
+    let share = if crew_cap < profile.worker_capacity {
         crew_cap as f32 / profile.worker_capacity as f32
     } else {
         1.0

@@ -414,6 +414,16 @@ impl EconomyProfileRuntime {
         self.worker_capacity.div_ceil(self.shifts)
     }
 
+    /// Fewest workers a private project of this profile opens with when the town cannot house its
+    /// crew (`DEM-02-C`): any worker for a store or a service store, one shift's crew for a
+    /// factory, whose line needs its hands (`ECON-44`). O(1).
+    pub(crate) fn least_opening_crew(&self) -> u32 {
+        match self.kind {
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore => 1,
+            _ => self.shift_crew(),
+        }
+    }
+
     /// Checks the crop's area minimum for previews and commits, before land or cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {

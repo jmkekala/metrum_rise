@@ -448,6 +448,15 @@ before any claim is committed:
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
 
+   **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
+   a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
+   food processing 8). With fewer workers than that it does not open; with more it opens with those
+   the calendar can house, makes their share of its output and receives its ordinary opening
+   equity. Such a factory claims every worker left at its completion, and while it is queued or
+   under construction every later pass reserves its whole crew before any new project, so it fills
+   before another opens. The hour's check of the queue likewise lets one factory at a time through
+   with a part crew.
+
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
 asset legality.

@@ -1347,21 +1347,12 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
             > 0
     );
 
-    let home = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
-    allocator
-        .buildings
-        .push(building(ZoneType::Residential, 0.0, 0, 0, home.clone()));
-    allocator.rebuild_zone_index();
-    run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
-    assert!(
-        demand.building_actions.industrial.spawns.is_empty(),
-        "six homes cannot supply ten workers"
-    );
-
-    let mut second_home = building(ZoneType::Residential, 0.0, 0, 0, home);
-    second_home.construction_total_hours = 18;
-    second_home.set_construction_hours_left(18);
-    allocator.buildings.push(second_home);
+    // The home's six places staff a shift of the factory (`ECON-44`), once ready in time.
+    let asset = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
+    let mut home = building(ZoneType::Residential, 0.0, 0, 0, asset);
+    home.construction_total_hours = 18;
+    home.set_construction_hours_left(18);
+    allocator.buildings.push(home);
     allocator.rebuild_zone_index();
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
@@ -1369,7 +1360,7 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
         "homes completing after the factory cannot supply its workers"
     );
 
-    allocator.buildings[1].set_construction_hours_left(12);
+    allocator.buildings[0].set_construction_hours_left(12);
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert_eq!(demand.building_actions.industrial.spawns.len(), 1);
 }

@@ -1923,7 +1923,7 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
     let (mut core, homes, factories) = construction_execution_two_road_fixture();
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
-    for _ in 0..4 {
+    for _ in 0..6 {
         let household = core.households.admit_immigrant_household(
             &catalog,
             &tuning,
@@ -1936,16 +1936,14 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
         );
         core.households.households[household].budget = 10_000.0;
     }
-    // Homes are seeded by their parcel ids (`DEM-03`): the places of these two left after the
-    // four elders draw applicants with too few adults for the factory; the third home's six
-    // places add enough (on cell lots 9 and 9 more).
-    execute_test_construction(&mut core, &homes[3], ZoneType::Residential, 1);
-    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 2);
-    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 3);
+    // The six elders take the first home's six places; the second home's staff a shift of the
+    // factory (`ECON-44`).
+    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
+    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 2);
     assert_eq!(
         core.allocator.buildings.len(),
-        2,
-        "four displaced nonworker households leave only eight prospective workers"
+        1,
+        "six displaced nonworker households leave no prospective worker"
     );
     assert!(
         core.allocator
@@ -1953,11 +1951,11 @@ fn future_homes_rehouse_nonworkers_before_funding_factory_construction() {
             .iter()
             .all(|building| building.operating_budget == 0.0)
     );
-    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 4);
-    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 5);
-    assert_eq!(core.allocator.buildings.len(), 4);
-    assert_eq!(core.allocator.buildings[3].worker_count, 0);
-    assert!(core.allocator.buildings[3].operating_budget > 0.0);
+    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 3);
+    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 4);
+    assert_eq!(core.allocator.buildings.len(), 3);
+    assert_eq!(core.allocator.buildings[2].worker_count, 0);
+    assert!(core.allocator.buildings[2].operating_budget > 0.0);
 }
 
 // Homes and factories queued in one batch: the planning slot's permits count the queued
@@ -2336,14 +2334,14 @@ fn failed_supporting_housing_prevents_owner_funding_and_labor_is_not_reused() {
     let mut failed_home = homes[1].clone();
     failed_home.asset_id = "missing:home".to_owned();
     execute_test_construction(&mut core, &failed_home, ZoneType::Residential, 1);
-    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 2);
-    assert_eq!(core.allocator.buildings.len(), 1);
-    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 3);
+    assert_eq!(core.allocator.buildings.len(), 0);
+    execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 2);
     assert_eq!(
         core.allocator.buildings.len(),
-        1,
-        "six housed workers cannot staff ten jobs"
+        0,
+        "a home that failed to place staffs no shift"
     );
+    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 3);
     assert_eq!(
         core.allocator
             .buildings
@@ -2414,7 +2412,8 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
     queue_test_spawn(&mut core, 3, ZoneType::Industrial, &factories[0]);
     core.prove_construction_permits_for_test(1, 0);
     assert!(core.pending_demand_spawns[2].permit.granted().is_some());
-    // The second home's land is gone by its start.
+    // Both homes' land is gone by their starts.
+    erase_test_free_parcel(&mut core, homes[0].parcel_id);
     erase_test_free_parcel(&mut core, homes[1].parcel_id);
     for minute in 1..=2 {
         assert_eq!(core.execute_pending_demand_spawns_for_minute(1, minute), 1);
@@ -2427,13 +2426,12 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
     );
     assert_eq!(core.pending_demand_spawns.len(), 1);
     assert_eq!(core.pending_demand_spawns[0].due_minute, 61);
-    assert_eq!(core.allocator.buildings.len(), 1);
-    // The next planning slot proves it again on the one placed home, which cannot staff it.
+    assert_eq!(core.allocator.buildings.len(), 0);
+    // The next planning slot proves it again on the town without homes, which cannot staff it.
     core.prove_construction_permits_for_test(1, 60);
     assert_eq!(core.pending_demand_spawns[0].permit, SpawnPermit::Denied);
     assert_eq!(core.execute_pending_demand_spawns_for_minute(1, 61), 1);
-    assert_eq!(core.allocator.buildings.len(), 1);
-    assert_eq!(core.allocator.buildings[0].zone_type, ZoneType::Residential);
+    assert_eq!(core.allocator.buildings.len(), 0);
 }
 
 // Every home's applicant stream is seeded by a stable identity (`SIM-02-I`): its parcel id,
@@ -2531,6 +2529,56 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
             "a placed home draws the families its proposal was counted with"
         );
     }
+}
+
+// A factory short only of workers opens with those the town can house, at least one shift's crew
+// (`ECON-44`): four of the fixture factory's ten; each test home houses six. While it wants the
+// rest of its crew, no second factory opens on the workers it left or will need.
+#[test]
+fn one_factory_at_a_time_opens_with_the_shift_the_town_can_house() {
+    use crate::simulation::economy::demand::SpawnPermit;
+    let (mut core, homes, factories) = construction_execution_two_road_fixture();
+    assert!(homes.len() >= 3 && factories.len() >= 2);
+    execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
+    // The second home completes days after the first factory and before the second one, whose
+    // later deadline alone would count its six workers.
+    let day = 24 * 60;
+    queue_test_spawn(&mut core, 3, ZoneType::Industrial, &factories[0]);
+    queue_test_spawn(&mut core, 10 * day, ZoneType::Residential, &homes[1]);
+    queue_test_spawn(&mut core, 20 * day, ZoneType::Industrial, &factories[1]);
+    core.prove_construction_permits_for_test(1, 2);
+    assert!(
+        core.pending_demand_spawns[0].permit.granted().is_some(),
+        "six workers staff a shift of four"
+    );
+    assert_eq!(
+        core.pending_demand_spawns[2].permit,
+        SpawnPermit::Denied,
+        "the second factory waits while the first wants four more"
+    );
+    core.pending_demand_spawns.truncate(1);
+    assert_eq!(core.execute_pending_demand_spawns_for_minute(1, 3), 1);
+    let factory = &core.allocator.buildings[1];
+    assert_eq!(factory.zone_type, ZoneType::Industrial);
+    let catalog = core.demand.runtime_catalog();
+    let profile = catalog.profile_for_id("food_processor_basic").unwrap();
+    assert_eq!((profile.worker_capacity, profile.least_opening_crew()), (10, 4));
+    assert_eq!(
+        factory.operating_budget,
+        profile.zoned_startup_budget(
+            catalog,
+            core.demand.runtime_tuning().owa_import_price_multiplier
+        ),
+        "a part crew receives the ordinary opening equity"
+    );
+    // Twelve housed workers, ten of them the first factory's: two staff no shift. Eighteen: eight
+    // open the second.
+    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 4);
+    execute_test_construction(&mut core, &factories[1], ZoneType::Industrial, 5);
+    assert_eq!(core.allocator.buildings.len(), 3, "two workers staff no shift");
+    execute_test_construction(&mut core, &homes[2], ZoneType::Residential, 6);
+    execute_test_construction(&mut core, &factories[1], ZoneType::Industrial, 7);
+    assert_eq!(core.allocator.buildings.len(), 5);
 }
 
 #[test]
@@ -2925,7 +2973,6 @@ fn queued_business_reprices_freight_before_owner_funding() {
 fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
     let (mut core, homes, factories) = construction_execution_fixture();
     execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
-    execute_test_construction(&mut core, &homes[1], ZoneType::Residential, 2);
     core.pending_demand_spawns
         .push_back(super::state::PendingDemandSpawnAction {
             id: 0,
@@ -2951,13 +2998,12 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
     core.prove_construction_permits_for_test(1, 2);
     assert!(core.pending_demand_spawns[0].permit.granted().is_none());
     assert_eq!(core.execute_pending_demand_spawns_for_minute(1, 3), 1);
-    assert_eq!(core.allocator.buildings.len(), 1);
-    assert_eq!(core.allocator.buildings[0].zone_type, ZoneType::Residential);
+    assert_eq!(core.allocator.buildings.len(), 0);
     execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 4);
     execute_test_construction(&mut core, &factories[0], ZoneType::Industrial, 5);
     assert_eq!(
         core.allocator.buildings.len(),
-        3,
+        2,
         "replacement housing restores the independent opportunity"
     );
 }

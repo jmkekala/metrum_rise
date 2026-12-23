@@ -249,16 +249,17 @@ fn nonresidential_spawn_rejection(
     None
 }
 
-// A business spawn's proof on `asset` at `parcel`: the full crew, then, for a store short only
-// of workers, the crew the calendar can house, serving that crew's share (`DEM-02-C`). A
-// passing proof leaves its claims staged in `supply`.
+// A business spawn's proof on `asset` at `parcel`: the full crew, then, when short only of
+// workers, the crew the calendar can house, serving that crew's share, if it is at least the
+// profile's least opening crew (`DEM-02-C`, `ECON-44`). Such a proof claims every worker left, so
+// no second one of the same completion hour passes. A passing proof leaves its claims staged in
+// `supply`. At most two probes.
 #[allow(clippy::too_many_arguments)]
 fn business_spawn_rejection(
     allocator: &BuildingAllocator,
     catalog: &RuntimeEconomyCatalog,
     absorption: &OutputAbsorptionContext,
     workforce: &WorkforceReservations,
-    zone_type: ZoneType,
     parcel: LandId,
     asset: &str,
     completion_hour: u16,
@@ -298,9 +299,11 @@ fn business_spawn_rejection(
         )
     };
     let full = probe(None);
-    if zone_type == ZoneType::Commercial && matches!(full, Some(SpawnRejection::Workforce)) {
+    if matches!(full, Some(SpawnRejection::Workforce))
+        && let Some(profile) = candidate_economy_profile(allocator, catalog, asset)
+    {
         let available = workforce.available(completion_hour);
-        if available > 0 {
+        if available >= profile.least_opening_crew() {
             return probe(Some(available));
         }
     }
@@ -308,7 +311,7 @@ fn business_spawn_rejection(
 }
 
 // Commits a proved business spawn on `asset`: its workers by `completion_hour`, its customers
-// (a store's crew share of them) and its staged supply. Without the workers it commits nothing
+// (a part crew's share of them) and its staged supply. Without the workers it commits nothing
 // and returns false.
 #[allow(clippy::too_many_arguments)]
 fn commit_business_spawn(
@@ -666,7 +669,6 @@ impl DemandSystem {
                             catalog,
                             &absorption_context,
                             &self.workforce_reservations,
-                            zone_type,
                             action.parcel_id,
                             &action.asset_id,
                             completion_hour,
@@ -820,7 +822,6 @@ impl DemandSystem {
                                 catalog,
                                 &absorption_context,
                                 workforce,
-                                zone_type,
                                 parcel,
                                 asset,
                                 completion_hour,
@@ -1580,7 +1581,6 @@ impl ContestProof<'_> {
             self.catalog,
             absorption,
             workforce,
-            ZoneType::Commercial,
             parcel,
             asset,
             self.completion_hour,
