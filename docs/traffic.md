@@ -4447,7 +4447,7 @@ lot proof's reconcile runs on every edit.
 
 #### A dock for a truck and trailer (`PARK-49`), as built
 
-**Built** on branch `t3-log-yard` (2026-12-23), not landed. A `loading_bay` with `vehicle_class =
+**Built** 2026-12-23. A `loading_bay` with `vehicle_class =
 "combination"` is a dock the 25 m truck and trailer
 ([`TRAFFIC-50`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)) may use, and so may every
 truck and van. It uses no other dock. No shipped asset has one and no shipped resource goes by one,
