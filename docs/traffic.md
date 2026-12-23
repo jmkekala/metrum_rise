@@ -3121,8 +3121,10 @@ A new car reserves the first free fitting place of its home door's catchment bef
 With no place it stays off-map and unavailable, and supply and release events wake only nearby
 waiting home chunks. A woken car drives in from a border; with no border that reaches its home it is
 towed into the free bay (`PARK-10`). A resident keeps the vehicle handle through an outing: `reserve_trip` takes
-exclusive custody and the destination together, in the ordered phase. Returning home releases
-custody even if the car stays at a distant bay.
+exclusive custody and the destination together, in the ordered phase. The driver holding the car
+takes it along from every door it stands by ([the itinerary](#the-itinerary-park-02), `PARK-47`).
+Returning home releases custody even if the car stays at a distant bay, as when no bay was
+free near home or no car trip could be made.
 
 ### Door catchments (`PARK-02`)
 
@@ -3234,7 +3236,11 @@ applies to the destination. The walking tie-break and the 180-second
 `CAR_MODE_CHOICE_OVERHEAD_S` are unchanged from `dev`.
 
 A resident walks instead when no adult-eligible car is free, when no bay is free within 400 m of
-the destination, when no drive route joins the two bays, or when walking is quicker. A household
+the destination, when no drive route joins the two bays, or when walking is quicker. Quicker
+walking does not count for the driver who holds the car while it stands in the catchment of the
+door they leave from (`PARK-47`): on a route that is short on foot and long by road they would
+walk home and leave the car at work or at a shop. The check is O(1), plus one O(k) scan of that
+catchment for such a driver, and adds no route query. A household
 whose car is stored walks until supply appears. Each reason is counted in
 `parking/stats.rs` since the last load and printed by the debug console. A failed claim walks or
 waits for a saved timing-wheel event: route-buffer preparation takes the next eligible event slot,
