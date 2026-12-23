@@ -150,7 +150,7 @@ fn a_stretch_whose_land_is_taken_says_so() {
 /// F6-1, too small: a street laid 20 m from the grid's south street leaves a strip too shallow
 /// for a shop; and the built houses of a stretch rezoned with shops (round F4's play-through,
 /// rough edge 7) leave land between them that no shop fits. The three say so with the least
-/// parcel of the shops' cut.
+/// parcel of the shops' cut; the strip zoned for apartments with theirs.
 #[test]
 fn a_stretch_against_a_shallow_strip_says_it_is_too_small() {
     let why = format!(
@@ -163,6 +163,15 @@ fn a_stretch_against_a_shallow_strip_says_it_is_too_small() {
     let shops = drag_along(&mut core, SHOPS, (-140.0, SOUTH_Z), (-60.0, SOUTH_Z));
     assert_eq!(shops.preview, Some(EmptyStretch::Cut(NoParcels::TooSmall)));
     says(&mut core, &shops, &why, (-100.0, -143.0));
+    // and too shallow for an apartment house's row (`PARCEL-86`)
+    let homes = LineValue::Land(LandUse::ResidentialHigh);
+    let homes = drag_along(&mut core, homes, (-140.0, SOUTH_Z), (-60.0, SOUTH_Z));
+    assert_eq!(homes.preview, Some(EmptyStretch::Cut(NoParcels::TooSmall)));
+    let why_homes = format!(
+        "{} (at least 30 m wide and 30 m deep)",
+        words::NO_PARCEL_TOO_SMALL
+    );
+    says(&mut core, &homes, &why_homes, (-100.0, -143.0));
     // the built houses rezoned: over the street by the zoned curb
     let mut core = grid_city();
     drag_along(&mut core, HOUSES, (-140.0, SOUTH_Z), (-60.0, SOUTH_Z));

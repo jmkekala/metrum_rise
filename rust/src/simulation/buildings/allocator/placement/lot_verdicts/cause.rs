@@ -298,7 +298,9 @@ pub(crate) struct JoinVerdict {
     /// Whether growth offers the asset this plot (round NP2): of the plots of the order with a
     /// name on which the asset stands, the one that offers the least land ([`Self::land_twice_mm2`]),
     /// equal lands by the order (`docs/parcels.md` section 10.1, the land taken, `PARCEL-77`),
-    /// when the need fits no single free parcel of the block's land use alone. Its name's
+    /// when the need fits no single free parcel of the block's land use alone. On a land use
+    /// that takes turns (`ProfileName::takes_turns`, `PARCEL-86`) every such plot is offered:
+    /// growth weighs the asset at each one's name against that land's others. Its name's
     /// parcel may still hold a candidate of its own (one parcel is taken when one will do),
     /// which the query does not read.
     pub(crate) offered: bool,
@@ -437,6 +439,13 @@ impl BuildingAllocator {
                     // of the order's plots with a name that stand, the least land is offered,
                     // equal lands by the order (10.1), unless the need fits a single free parcel
                     // of the land use alone: growth then asks no joined plot for it (19.21, step 1)
+                    if land_use.profile().takes_turns() {
+                        for join in &mut out[first..] {
+                            join.offered =
+                                join.name.is_some() && join.refusal.is_none();
+                        }
+                        continue;
+                    }
                     let alone = (entry.keys.iter().enumerate()).any(|(i, &free_key)| {
                         free[i] == Some(land_use)
                             && book.free_parcel_to_build(free_key).is_some_and(|single| {
