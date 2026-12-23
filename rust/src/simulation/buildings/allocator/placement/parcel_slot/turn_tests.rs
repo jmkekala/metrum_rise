@@ -23,10 +23,10 @@ use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::Point;
 use std::collections::BTreeMap;
 
-const LAND: LandUse = LandUse::ResidentialHigh;
+pub(super) const LAND: LandUse = LandUse::ResidentialHigh;
 
 // An apartment house of `cells` x 3 cells of 10 m, authored, a family of its own.
-fn apartment(cells: u32) -> AssetManifest {
+pub(super) fn apartment(cells: u32) -> AssetManifest {
     let manifest = format!(
         r#"
 asset_id = "building.residential.slab_{cells}"
@@ -68,15 +68,20 @@ forward = [0, 0, -1]
     manifest
 }
 
-// The open town with the three families, two stretches of its main street zoned for them beside
-// houses.
-fn town() -> SimCore {
-    let mut core = open_town();
+// The three families into the registry of `core`.
+pub(super) fn slabs(core: &mut SimCore) {
     for cells in [3, 5, 7] {
         core.allocator
             .registry
             .register("fixture", apartment(cells), String::new());
     }
+}
+
+// The open town with the three families, two stretches of its main street zoned for them beside
+// houses.
+pub(super) fn town() -> SimCore {
+    let mut core = open_town();
+    slabs(&mut core);
     for (land_use, z, from, to) in [
         (LAND, 108.0, -400.0, -20.0),
         (LandUse::ResidentialLow, 92.0, -400.0, -250.0),
@@ -152,7 +157,7 @@ fn offered(core: &mut SimCore) -> BTreeMap<u64, String> {
 }
 
 // Every zoned block's free polygons, in world millimetres, by key.
-fn free(core: &SimCore) -> BTreeMap<u64, Vec<Point>> {
+pub(super) fn free(core: &SimCore) -> BTreeMap<u64, Vec<Point>> {
     (core.parcels.painted_blocks())
         .flat_map(|(block, e)| {
             (e.free_parcels().iter().zip(&e.keys))
@@ -195,35 +200,40 @@ fn each_land_offers_the_least_key_of_all_that_stand_at_it() {
     assert!(on(1) == found && on(8) == found, "the same on one worker and on eight");
 }
 
-/// Hour after hour of growth until none is placed: all three families stand, every building on
-/// one whole parcel or a whole joined plot, the book from nothing after each; released in
-/// either order the free cut comes back.
+// Hour after hour of growth until none is placed, the book from nothing after each building: the
+// buildings placed, by family.
+pub(super) fn grow(core: &mut SimCore) -> BTreeMap<u32, u32> {
+    let mut placed: BTreeMap<u32, u32> = BTreeMap::new();
+    for _ in 0..12 {
+        let mut any = false;
+        for (raw, asset_id) in offered(core) {
+            let action = DemandSpawnAction {
+                parcel_id: LandId::from_raw(raw),
+                asset_id: asset_id.clone(),
+            };
+            if execute(core, &action).is_ok() {
+                check(core, &asset_id);
+                *placed.entry(cells_of(&asset_id)).or_default() += 1;
+                any = true;
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+    assert!(offered(core).is_empty(), "the land is full");
+    placed
+}
+
+/// Hour after hour of growth until none is placed: all three families stand, the book from
+/// nothing after each; released in either order the free cut comes back.
 #[test]
 fn the_hours_place_every_family_and_give_the_free_cut_back() {
     for reverse in [false, true] {
         let mut core = town();
         let before = free(&core);
-        let mut placed: BTreeMap<u32, u32> = BTreeMap::new();
-        for _ in 0..12 {
-            let candidates = offered(&mut core);
-            let mut any = false;
-            for (raw, asset_id) in candidates {
-                let action = DemandSpawnAction {
-                    parcel_id: LandId::from_raw(raw),
-                    asset_id: asset_id.clone(),
-                };
-                if execute(&mut core, &action).is_ok() {
-                    check(&mut core, &asset_id);
-                    *placed.entry(cells_of(&asset_id)).or_default() += 1;
-                    any = true;
-                }
-            }
-            if !any {
-                break;
-            }
-        }
+        let placed = grow(&mut core);
         assert!([3, 5, 7].iter().all(|w| placed.contains_key(w)), "{placed:?}");
-        assert!(offered(&mut core).is_empty(), "the land is full");
         while !core.allocator.buildings.is_empty() {
             let last = core.allocator.buildings.len() - 1;
             assert!(core.bulldoze_building(if reverse { last } else { 0 }));

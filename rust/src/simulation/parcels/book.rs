@@ -82,6 +82,7 @@ use super::frontage::{
 };
 use super::joined::PlotRequest;
 use super::land_use::LandUse;
+use super::lot::GroupEnds;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
 use super::types::{Parcel, Point};
 use free::FreeParcels;
@@ -435,6 +436,12 @@ pub struct PlotToBuild {
     /// free, in the block's frame, which the kernel's trial holds the cut to
     /// ([`ParcelBook::add_built_lot`]). `None` for a whole plot.
     pub rest: Option<Vec<Point>>,
+    /// For a strips' group of a land use that takes turns (`PARCEL-86`, section 20.34): its side
+    /// and the free parcels beside it, what the lot function cuts a lot of it by; else `None`.
+    pub ends: Option<GroupEnds>,
+    /// The free parcel the lot's rest goes to, as a place among the block's parcels (`PARCEL-86`);
+    /// `None` when the rest is free land of its own.
+    pub beside: Option<u32>,
 }
 
 /// A built parcel as a save keeps it (section 19.6): its id, its record and the rectangle that
@@ -899,20 +906,22 @@ impl ParcelBook {
     }
 
     /// Records the built parcel of a lot `plot` (a [`PlotToBuild`] with its rest, cut of one
-    /// free parcel or of a joined plot of the box split at a landing, `docs/parcels.md` section
-    /// 20.28, `PARCEL-77`) as [`Self::add_built_site`] does, when the kernel's trial stands
+    /// free parcel or of a joined plot at a landing, `docs/parcels.md` section 20.28,
+    /// `PARCEL-77`, `PARCEL-86`) as [`Self::add_built_site`] does, when the kernel's trial stands
     /// (rule 6): the lot's block cut once with it built keeps every free parcel outside the
-    /// plot and holds the rest in its new free parcels; that cut is then the block's, so a lot
-    /// costs the one cut a landing costs. On a joined plot whose cut leaves land of the plot in
-    /// no parcel, that land stays with the building (`free::kept_land`, option T): the built
-    /// parcel is the cut's leaf round the lot, the block cut once more with it, and the site in
-    /// `site` stays the lot's. Returns its id, or `None` (nothing written, counted)
-    /// when the trial refuses, the lot lies in more than its block, or the plot is no longer
-    /// the one it was cut of (its parcel's key, or a joined plot's free node of its key over
-    /// its parcels): the caller then builds the whole plot as today. `record.polygon` is the
-    /// plot's polygon in world millimetres. Adopt first. `O(k (log B + v n))` to find its
-    /// blocks, for a joined plot `O(t n)` to find its node among the block's `t` tree nodes,
-    /// and one cut (two with kept land, and `free::kept_land`'s tests).
+    /// plot and holds the rest in its new free parcels, with the land of the parcel beside a
+    /// strips' group when the rest goes to it (`PlotToBuild::beside`), which alone may change;
+    /// that cut is then the block's, so a lot costs the one cut a landing costs. On a joined plot
+    /// of the box split whose cut leaves land of the plot in no parcel, that land stays with the
+    /// building (`free::kept_land`, option T): the built parcel is the cut's leaf round the lot,
+    /// the block cut once more with it, and the site in `site` stays the lot's. Returns its id,
+    /// or `None` (nothing written, counted) when the trial refuses, the lot lies in more than its
+    /// block, or the plot is no longer the one it was cut of (its parcel's key, or a joined
+    /// plot's free node or group of its key over its parcels): the caller then builds the whole
+    /// plot as today. `record.polygon` is the plot's polygon in world millimetres. Adopt first.
+    /// `O(k (log B + v n))` to find its blocks, for a joined plot `O(t n)` to find its node among
+    /// the block's `t` tree nodes (a strips' group: one union of its parcels), and one cut (two
+    /// with kept land, and `free::kept_land`'s tests).
     pub fn add_built_lot(
         &mut self,
         record: BuiltRecord,
@@ -929,13 +938,14 @@ impl ParcelBook {
                 let mut keys = Vec::new();
                 free::blocks_under(&contents.land(), &world, &record.polygon, &mut keys);
                 // the plot held: its one free parcel's key, or a joined plot's free node of its
-                // key over its parcels (`PARCEL-77`)
+                // key over its parcels (`PARCEL-77`), or a strips' group's union (`PARCEL-86`)
                 let held = contents.free.block(plot.block).is_some_and(|e| match more {
                     [] => e.keys.get(*parcel as usize) == Some(&plot.key),
+                    _ if plot.ends.is_some() => e.holds_group(plot.block, plot.key, parcels),
                     _ => e.holds_node(plot.block, plot.key, parcels),
                 });
                 if keys == [plot.block] && held {
-                    let lot = (plot.polygon.as_slice(), parcels, rest.as_slice());
+                    let lot = (plot.polygon.as_slice(), parcels, rest.as_slice(), plot.beside);
                     let land = contents.land();
                     (contents.free).trial_lot(plot.block, land, &contents.built, &world, lot)
                 } else {
@@ -1206,7 +1216,9 @@ impl ParcelBook {
     /// group's edges on its side ([`super::place::side_frontage`]), any other plot's by
     /// geometry against the block's street edges ([`super::check::frontage_flags`]). `None`
     /// for a block the store does not offer. Adopt first. `O(n s)` for the plot's `n` vertices
-    /// and the block's `s` street edges, and the copy of the block's normal form.
+    /// and the block's `s` street edges, and the copy of the block's normal form; for a strips'
+    /// group of a land use that takes turns also the free parcels beside it
+    /// (`FreeBlock::group_ends`, one pass over the block's free parcels).
     pub fn plot_to_build(
         &self,
         key: u64,
@@ -1217,6 +1229,7 @@ impl ParcelBook {
         let road_block = contents.land().block(key)?;
         let whole = super::types::Block::new(&road_block.input).ok()?;
         let mut front = Vec::new();
+        let mut ends = None;
         match plot.side {
             Some(side) => {
                 // the strips' own block: the copy of the land use's cut, given whole
@@ -1224,6 +1237,9 @@ impl ParcelBook {
                 let mine = Cut::of(land_use);
                 let part = entry.cut.parts.iter().find(|p| p.cut == mine)?;
                 super::place::side_frontage(&part.block, &plot.polygon, side, &mut front);
+                if land_use.profile().takes_turns() {
+                    ends = Some(entry.group_ends(&part.block, plot, side, &front, land_use));
+                }
             }
             None => {
                 // a free parcel or a box-split node: against the block its parcels' cut was
@@ -1244,6 +1260,8 @@ impl ParcelBook {
             generation: contents.built.releases(key),
             parcels: plot.parcels.clone(),
             rest: None,
+            ends,
+            beside: None,
         })
     }
 
