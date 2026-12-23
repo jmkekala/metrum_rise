@@ -34,7 +34,7 @@ const INTERPOLATION_RATE: f32 = 24.0;
 /// Rotation follows more slowly than position.
 const ROTATION_INTERPOLATION_RATE: f32 = 18.0;
 /// A longer jump (respawn, access handoff across the map) snaps instead of sliding.
-const SNAP_DISTANCE_M: f32 = 80.0;
+pub(crate) const SNAP_DISTANCE_M: f32 = 80.0;
 /// Floats per car pose in the MultiMesh `TRANSFORM_3D` row-major 3×4 layout.
 const STRIDE: usize = 12;
 /// Floats per car of instance custom data (`RENDER-65`): steer, roll, the lamp bits, the look
@@ -130,6 +130,8 @@ struct Bucket {
     solve: Vec<u8>,
     reused: Vec<bool>,
     solved: bool,
+    // Its rows are followers', written by `train_follow` and never smoothed (`RENDER-101`).
+    towed: bool,
 }
 
 impl Bucket {
@@ -166,7 +168,7 @@ pub(crate) type CarFrameParts = [i64; 10];
 /// Drawn car poses by render ID and the buckets they were drawn in. Maps and buffers keep their
 /// capacity, so steady frames do not allocate. Per frame: [`Self::begin_frame`]; per bucket
 /// [`Self::smooth_bucket`] or [`Self::pass_through`]; one [`Self::solve_pending`] for every
-/// bucket's off-lane cars together; [`Self::finish_frame`]; then [`Self::changed`] and
+/// bucket's off-lane cars together; [`Self::finish_frame_with`]; then [`Self::changed`] and
 /// [`Self::left`] say what to upload.
 #[derive(Default)]
 pub(crate) struct CarVisualSmoother {
@@ -362,7 +364,8 @@ impl CarVisualSmoother {
         bucket.off_lane = 0;
         bucket.recorded = frame;
         bucket.present = frame;
-        if !same_bits(&bucket.drawn, targets) || !same_custom(&bucket.custom, custom) {
+        let towed = std::mem::take(&mut bucket.towed);
+        if towed || !same_bits(&bucket.drawn, targets) || !same_custom(&bucket.custom, custom) {
             bucket.drawn.clear();
             bucket.drawn.extend_from_slice(targets);
             bucket.custom.clear();
@@ -373,10 +376,17 @@ impl CarVisualSmoother {
         }
     }
 
-    /// Ends the frame: records the smoothed buckets, forgets the buckets drawn last frame and
-    /// not this one with their cars. O(buckets + smoothed cars), plus O(recorded cars) on a
-    /// frame that smoothed or lost a bucket.
+    /// [`Self::finish_frame_with`] no followers.
+    #[cfg(test)]
     pub(crate) fn finish_frame(&mut self) {
+        self.finish_frame_with(|_| ());
+    }
+
+    /// Ends the frame: records the smoothed buckets, lets `follow` draw the trains behind the
+    /// recorded trucks ([`super::train_follow`]), forgets the buckets drawn last frame and not
+    /// this one with their cars. O(buckets + smoothed cars) and the followers', plus O(recorded
+    /// cars) on a frame that smoothed or lost a bucket.
+    pub(crate) fn finish_frame_with(&mut self, follow: impl FnOnce(&mut Self)) {
         let started = Instant::now();
         let frame = self.frame;
         for key in 0..self.buckets.len() {
@@ -384,6 +394,7 @@ impl CarVisualSmoother {
                 self.record(key as u8);
             }
         }
+        follow(self);
         for (key, bucket) in self.buckets.iter_mut().enumerate() {
             if was_drawn_before(bucket, frame) && bucket.present != frame {
                 *bucket = Bucket::default();
@@ -397,6 +408,69 @@ impl CarVisualSmoother {
                 .retain(|_, car| is_drawn(car, &buckets[usize::from(car.bucket)], frame));
         }
         self.parts[2] += started.elapsed().as_micros() as i64;
+    }
+
+    /// The floats its rows have storage for, over every bucket.
+    #[cfg(test)]
+    pub(crate) fn storage(&self) -> usize {
+        self.buckets.iter().map(|bucket| bucket.rows.capacity()).sum()
+    }
+
+    /// Whether bucket `key` is drawn this frame. O(1).
+    pub(crate) fn draws(&self, key: u8) -> bool {
+        self.buckets
+            .get(usize::from(key))
+            .is_some_and(|bucket| bucket.present == self.frame)
+    }
+
+    /// Whether bucket `key`'s rows are other than last frame's, or gone. Once the cars are
+    /// recorded; O(changed buckets).
+    pub(crate) fn bucket_moved(&self, key: u8) -> bool {
+        self.changed.contains(&key)
+            || (!self.draws(key)
+                && self
+                    .buckets
+                    .get(usize::from(key))
+                    .is_some_and(|bucket| was_drawn_before(bucket, self.frame)))
+    }
+
+    /// Smoothed bucket `key`'s car `index`: its render ID and drawn row. O(1).
+    pub(crate) fn drawn_row(&self, key: u8, index: usize) -> Option<(i64, [f32; ROW])> {
+        let bucket = &self.buckets[usize::from(key)];
+        Some((*bucket.ids.get(index)?, *bucket.rows.as_chunks::<ROW>().0.get(index)?))
+    }
+
+    /// Draws bucket `key` this frame with the followers' rows it holds. O(1).
+    pub(crate) fn keep_towed(&mut self, key: u8) {
+        let frame = self.frame;
+        let bucket = self.bucket_mut(key);
+        bucket.present = frame;
+        // Never taken for a smoothed bucket at rest, should the key become a car's.
+        bucket.moving = 1;
+        bucket.towed = true;
+    }
+
+    /// Empties bucket `key` for this frame's followers, keeping its storage. O(1).
+    pub(crate) fn clear_towed(&mut self, key: u8) {
+        let frame = self.frame;
+        let bucket = self.bucket_mut(key);
+        bucket.rows.clear();
+        // It records no car, whatever another catalogue drew under this key.
+        bucket.ids.clear();
+        bucket.recorded = frame;
+    }
+
+    /// Appends one follower to bucket `key`. O(1).
+    pub(crate) fn push_towed(&mut self, key: u8, row: &[f32; ROW]) {
+        self.buckets[usize::from(key)].rows.extend_from_slice(row);
+    }
+
+    /// Notes the written followers' bucket `key` as changed, if it is drawn. O(1).
+    pub(crate) fn upload_towed(&mut self, key: u8) {
+        if self.draws(key) {
+            self.changed.push(key);
+            self.parts[8] += 1;
+        }
     }
 
     /// The buckets whose drawn buffer this frame changed: the ones to upload.
@@ -655,7 +729,12 @@ impl CarVisualSmoother {
                 .iter()
                 .zip(&bucket.shown)
                 .any(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits));
-        if !same_bits(&bucket.drawn, &bucket.next) || bucket.custom_changed || shown_changed {
+        let towed = std::mem::take(&mut bucket.towed);
+        if towed
+            || !same_bits(&bucket.drawn, &bucket.next)
+            || bucket.custom_changed
+            || shown_changed
+        {
             std::mem::swap(&mut bucket.drawn, &mut bucket.next);
             std::mem::swap(&mut bucket.drawn_shown, &mut bucket.shown);
             fill_rows(&mut bucket.rows, &bucket.drawn, &bucket.custom, &bucket.drawn_shown);
@@ -851,7 +930,7 @@ fn read_pose(pose: &[f32]) -> Option<(Vec3, Mat3)> {
         .then_some((Vec3::new(pose[3], pose[7], pose[11]), basis))
 }
 
-fn write_pose(pose: &mut [f32], origin: Vec3, basis: Mat3) {
+pub(crate) fn write_pose(pose: &mut [f32], origin: Vec3, basis: Mat3) {
     let (x, y, z) = (basis.x_axis, basis.y_axis, basis.z_axis);
     pose.copy_from_slice(&[
         x.x, y.x, z.x, origin.x, x.y, y.y, z.y, origin.y, x.z, y.z, z.z, origin.z,

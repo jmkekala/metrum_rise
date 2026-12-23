@@ -9,6 +9,7 @@
 //! recipe's inputs, the asset tool's check); nothing here runs in a tick.
 
 use super::walls::asset_walls;
+use crate::simulation::parking::validation::is_dock_class;
 use super::{Anchor, AnchorType, AssetManifest, MeshPart};
 
 /// How far a door may stand off its building's outer wall in plan, metres: the draft's tolerance
@@ -35,9 +36,9 @@ pub struct LoadingDoor {
     pub stated: bool,
 }
 
-// A truck may stop at, or be loaded at, an anchor of no class or of class `freight`.
+// A truck may stop at, or be loaded at, the anchor.
 fn freight(anchor: &Anchor) -> bool {
-    (anchor.vehicle_class.as_deref()).is_none_or(|class| class.trim() == "freight")
+    is_dock_class(anchor.vehicle_class.as_deref())
 }
 
 impl AssetManifest {
@@ -107,7 +108,7 @@ impl AssetManifest {
 /// the yard's walls are made (`walls.rs`). `None` when no part has a box (no imported bounds).
 /// O(parts × wall points); allocates the walls.
 pub fn wall_distance(parts: &[MeshPart], point: [f32; 2]) -> Option<f32> {
-    let walls = asset_walls(parts, [0.0; 2])?;
+    let walls = asset_walls(parts, [0.0; 3])?;
     let rings: Vec<&[[f32; 2]]> = if walls.has_footprint() {
         walls.outer_rings().collect()
     } else {

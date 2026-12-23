@@ -56,6 +56,9 @@ const LAMPS_ON_ELEVATION_DEG := Vector2(4.0, -2.0)
 
 # Key: car bucket key (look * 4 + tier, `RENDER-65`), Value: headlight centre in the car's space.
 var head_points: Dictionary = {}
+# The bucket keys of the models without headlights (towed units, `RENDER-101`): they take none of
+# the pool.
+var _without_headlights: Array[int] = []
 var _pool: Array[SpotLight3D] = []
 var _lit := false
 
@@ -90,11 +93,14 @@ func register_model(bucket_key: int, mesh: Mesh) -> void:
 		var lamp: Vector3 = mesh.get_meta(VehicleLamps.HEAD_LAMP_META)
 		# Centred between the lamps, just ahead of the lens so the light misses the car's own nose.
 		head_points[bucket_key] = Vector3(0.0, lamp.y, lamp.z - 0.15)
+	else:
+		_without_headlights.append(bucket_key)
 
 
 ## Forgets every model: the bucket keys now name other meshes (a rebuilt vehicle catalogue).
 func forget_models() -> void:
 	head_points.clear()
+	_without_headlights.clear()
 
 
 func update(simulation_node: Object, car_buffers: Dictionary) -> void:
@@ -108,9 +114,15 @@ func update(simulation_node: Object, car_buffers: Dictionary) -> void:
 			_lit = false
 		return
 	_lit = true
+	var lit := car_buffers
+	if not _without_headlights.is_empty():
+		# A shallow copy: the rows are not copied.
+		lit = car_buffers.duplicate()
+		for key in _without_headlights:
+			lit.erase(key)
 	# 13 floats per car: the row-major 3x4 MultiMesh transform, then its bucket key.
 	var cars: PackedFloat32Array = simulation_node.nearest_car_poses(
-		car_buffers, camera.global_position, POOL_RADIUS_M, POOL_SIZE
+		lit, camera.global_position, POOL_RADIUS_M, POOL_SIZE
 	)
 	var count := cars.size() / 13
 	for i in _pool.size():

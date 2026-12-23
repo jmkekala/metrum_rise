@@ -3757,6 +3757,7 @@ both rounds).
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | car | 1.8 × 4.5 m | 4.85 m | 2.5 m | 30° | 1.8 × 4.5 m | 1.8 m | 2.0 m |
 | freight | 2.6 × 8.0 m | 8.45 m | 4.25 m | 15° | 3.0 × 8.0 m | 4.0 m | 4.0 m |
+| combination ([`PARK-49`](#a-dock-for-a-truck-and-trailer-park-49-as-built)) | 9.0 × 10.0 m | none: refused above 15° | 4.25 m | never | 3.0 × 10.0 m | 16.0 m | 4.5 m |
 
 The envelope is the body's diagonal rounded up (√(2.6² + 8.0²) = 8.41), as 4.85 is for the car.
 Turning 15° about its centre an 8 m body leaves the two corridors by under 4 cm, against 14 cm at
@@ -4443,6 +4444,54 @@ Driveway, so no existing city has a dock and none changes.
 **Timing level.** F by the path rule: the pose rule is read per frame by the snapshot
 (`nodes/sim/core/snapshot`, `simulation/parking`, per-frame paths), and K22 is added because the
 lot proof's reconcile runs on every edit.
+
+#### A dock for a truck and trailer (`PARK-49`), as built
+
+**Built** 2026-12-23. A `loading_bay` with `vehicle_class =
+"combination"` is a dock the 25 m truck and trailer
+([`TRAFFIC-50`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)) may use, and so may every
+truck and van. It uses no other dock. No shipped asset has one and no shipped resource goes by one,
+so every existing city is unchanged. No save step.
+
+**The proof** (`ProofClass::Combination`, `parking/validation/route.rs`) is the drive-through proof
+of [`PARK-21`](#stage-b-drive-through-routes-park-21-as-built) with the third row of the
+[class table](#stage-a1-docks-park-19-as-built) and four rules of its own (`LongDrive`), each refused
+with its leg:
+
+- the bay names an `exit`: a truck and trailer never backs;
+- the arrival gate and the exit are `freight` Driveways at least 16 m wide;
+- no bend of the way in, of the way out or at the stop is over 15° (no turn square stands in for
+  it), and each turns on at least 12 m: the shorter of its two legs taken as a chord,
+  `chord / (2 sin(bend / 2))`, 0.1 m allowed for `f32` world coordinates;
+- the last 22 m before the stop run within 15° of the bay.
+
+The row holds the path of the truck: on 12 m the trailer cuts 4.3 m inside it, so a 9 m corridor
+covers the whole train. A gantry over it needs a Passage at least 4.5 m clear. The car and freight
+rows, and every shipped asset's result, are bit for bit as before.
+
+**In the game.** A dock's class is derived from its anchor when the lot is published and after a
+load (`SimCore::derive_dock_classes`); nothing is saved. A truck and trailer is planned to a freight
+gate, granted a dock and spawned in one only where a dock takes its class; anywhere else it uses
+the truck's [kerb stop](#kerb-deliveries-and-the-dock-queue-park-36-as-built), and while one is in
+the city the building's freight inspection line says so. Waiting places in a line for such a dock
+are 26 m apart, body and 1 m, for whoever stands in it, on the way in and at the kerb
+(`LinePlaces`); the way in holds as many as fit with 20 m of body behind the place. At a building
+with docks of both classes the kerb line keeps its order: no truck passes a truck and trailer that
+waits for its dock.
+
+**Its own side of the road.** A truck and trailer never crosses a lane to a gate or a door, for its
+trailer would lie across it long after the truck has left it. Its plans enter and leave a building
+from the near lane only (`near_side`, `lifecycle.rs`), and one that still reaches a gate on the far
+lane takes the way round of [`PARK-32`](#crossing-the-road-park-32-as-built) at once, never the gap. Where no road
+leads to the near lane it is not dispatched; one already under way asks again every 30 s until its
+leg times out.
+
+**Cost.** For any other carrier one compare at a plan, a grant and a detach. O(1) a grant and a
+place; a proof is an edit or load boundary. No allocation in a tick path.
+
+**Limits.** Vehicles dispatched at the same moment from a building without a dock still start 9 m
+apart at its kerb, so two trucks and trailers would overlap there. The yard moves the truck's point
+along its path; the trailer is a matter of the drawing.
 
 #### Kerb deliveries and the dock queue (`PARK-36`), as built
 

@@ -459,8 +459,9 @@ pub(super) fn set_anchor(
         anchor["length_m"] = json!(length);
     }
     if let Some(class) = &fields.class {
-        if !matches!(class.as_str(), "car" | "freight" | "service") {
-            return Err("A vehicle class is car, freight or service".into());
+        let bay = kind == "loading_bay";
+        if !matches!(class.as_str(), "car" | "freight" | "service") && !(bay && class == "combination") {
+            return Err("A vehicle class is car, freight or service, or combination for a loading bay".into());
         }
         anchor["vehicle_class"] = json!(class);
     }

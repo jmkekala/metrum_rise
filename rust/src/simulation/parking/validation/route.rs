@@ -25,6 +25,12 @@
 //! A dock without an exit and without waypoints is proven by the stage A rule
 //! (`validate_bay`) unchanged.
 //!
+//! A `combination` dock (`PARK-49`) is proven by the rules above with its own row and, in place of
+//! rule 6, by its row's `long_drive`: it names an exit; both gates are at least the row's width;
+//! the way in runs along the bay, within the bend limit, for the last 22 m before the stop; no
+//! point of the drive, the stop included, bends by more than the limit; and every bend turns on
+//! at least 12 m.
+//!
 //! A car place's own route (`PARK-26`, `validate_car_route`) is proven by the same rules with the
 //! car's sizes (30° bends): the road connection of a car Driveway, the waypoints, the stop. It has
 //! no approach and no way out; its waypoint 1 must lie inside the lot straight ahead of the
@@ -32,7 +38,7 @@
 
 use super::super::geometry::rectangle;
 use super::{
-    AnchorBay, ProofClass, Rejection, VehicleProof, check_bay, drive_rejection, meets_other_bay,
+    AnchorBay, LongDrive, ProofClass, Rejection, VehicleProof, check_bay, drive_rejection, meets_other_bay,
     sweep_blocked, turns_at, validate_bay,
 };
 use crate::assets::asset::validation::MAX_ROUTE_POINTS;
@@ -42,9 +48,15 @@ use godot::prelude::Vector2;
 // come: the tick's tolerance for finding a truck's leg from its position is 5 cm.
 pub(super) const MIN_LEG_M: f32 = 0.1;
 
+// How far below the least radius a bend may measure (`PARK-49`): waypoints are authored to 0.1 mm
+// and proven in the world as `f32`, whose step 20 km from the origin moves the radius a 2.7 m
+// chord gives by up to 6 cm.
+const RADIUS_TOLERANCE_M: f32 = 0.1;
+
 /// A loading bay's authored drive in the proof's frame (`PARK-21`).
-#[derive(Default)]
 pub(in crate::simulation::parking) struct DockWayInput {
+    /// The class the bay is proven for ([`ProofClass::of_dock`]).
+    pub class: ProofClass,
     /// Waypoints between the arrival gate's approach and the stop.
     pub route_in: Vec<Vector2>,
     /// Waypoints between the stop and the exit gate's approach.
@@ -54,10 +66,25 @@ pub(in crate::simulation::parking) struct DockWayInput {
     pub exit: Option<Result<usize, String>>,
 }
 
+impl Default for DockWayInput {
+    fn default() -> Self {
+        Self {
+            class: ProofClass::Freight,
+            route_in: Vec::new(),
+            route_out: Vec::new(),
+            exit: None,
+        }
+    }
+}
+
 impl DockWayInput {
-    // Whether the bay carries anything of stage B; without, the stage A proof stands. O(1).
+    // Whether the bay carries anything of stage B, or is one a truck and trailer drives through;
+    // without, the stage A proof stands. O(1).
     fn authored(&self) -> bool {
-        self.exit.is_some() || !self.route_in.is_empty() || !self.route_out.is_empty()
+        self.class.proof().long_drive.is_some()
+            || self.exit.is_some()
+            || !self.route_in.is_empty()
+            || !self.route_out.is_empty()
     }
 }
 
@@ -73,8 +100,9 @@ pub(in crate::simulation::parking) struct ProvenDock {
 }
 
 /// The dock proof of loading bay `slot` through gate `only`, or through the first of `gates`
-/// that proves it when `None`. Stage A's proof for a bay without an exit or waypoints; the
-/// module's rules for one with them. O(gates × (points² + points × local overlay work)), points
+/// that proves it when `None`. Stage A's proof for a truck's bay without an exit or waypoints; the
+/// module's rules for one with them. `gates` are the usable freight gates' road connections and
+/// approaches, `widths` their widths, which a `combination` bay's row may refuse. O(gates × (points² + points × local overlay work)), points
 /// at most `MAX_ROUTE_POINTS`; an edit or load boundary.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::simulation::parking) fn validate_dock(
@@ -85,6 +113,7 @@ pub(in crate::simulation::parking) fn validate_dock(
     support: &[Vec<[f64; 2]>],
     has_gate: bool,
     gates: &[[Vector2; 2]],
+    widths: &[f32],
     only: Option<usize>,
     way: &DockWayInput,
     collision: impl Fn(&[Vector2]) -> bool,
@@ -95,7 +124,7 @@ pub(in crate::simulation::parking) fn validate_dock(
     };
     if !way.authored() {
         let (path, gate) = validate_bay(
-            ProofClass::Freight,
+            way.class,
             slot,
             bays,
             footprints,
@@ -117,12 +146,30 @@ pub(in crate::simulation::parking) fn validate_dock(
             leave: gate,
         });
     }
-    let row = ProofClass::Freight.proof();
+    let row = way.class.proof();
     let bay = &bays[slot];
+    // Every usable gate is wide enough for a truck; a truck and trailer may find none.
+    let wide = |gate: usize| widths[gate] >= row.min_gate;
+    let has_gate = has_gate && (gates.is_empty() || (0..gates.len()).any(wide));
     check_bay(
         row, slot, bays, footprints, others, support, has_gate, &collision,
     )?;
+    let narrow = |gate: usize, part: &str, leg: [Vector2; 2]| Rejection {
+        leg: Some(leg),
+        ..format!(
+            "{part} passes a {} m gate: a {} needs a freight Driveway at least {} m wide",
+            widths[gate], row.noun, row.min_gate
+        )
+        .into()
+    };
     let exit = match &way.exit {
+        None if row.long_drive.is_some() => {
+            return Err(format!(
+                "a {} never backs, so it needs an exit: name a second freight Driveway at least {} m wide",
+                row.noun, row.min_gate
+            )
+            .into());
+        }
         None => None,
         Some(Ok(gate)) => Some(*gate),
         Some(Err(name)) => {
@@ -148,6 +195,11 @@ pub(in crate::simulation::parking) fn validate_dock(
     let mut first = None;
     let mut proven = None;
     for (gate, &[connection, approach]) in tried.iter().enumerate() {
+        if !wide(offset + gate) {
+            let leg = [connection, approach];
+            first.get_or_insert_with(|| narrow(offset + gate, "the way in from the Driveway", leg));
+            continue;
+        }
         let mut route = Vec::with_capacity(middle.len() + 3);
         route.extend([connection, approach]);
         route.extend_from_slice(middle);
@@ -172,14 +224,23 @@ pub(in crate::simulation::parking) fn validate_dock(
         None => Vec::new(),
         Some(exit) => {
             let [connection, approach] = gates[exit];
+            if !wide(exit) {
+                let leg = [approach, connection];
+                return Err(narrow(exit, "the way out through the exit Driveway", leg));
+            }
             let mut route = Vec::with_capacity(way.route_out.len() + 3);
             route.push(bay.pos);
             route.extend_from_slice(&way.route_out);
             route.extend([approach, connection]);
             prove_way(row, Way::Out, &route, bay.forward, &blocked)?;
             // The stop is an inner point of the drive through: the truck keeps its heading
-            // there unless the envelope proves the change.
-            if turns_at(route_in[n - 2], bay.pos, route[1], row.straight_through_cos) {
+            // there unless the envelope proves the change; a truck and trailer keeps it.
+            if let Some(long) = &row.long_drive {
+                let points = [route_in[n - 2], bay.pos, route[1]];
+                if let Some(rejection) = refused_bend(row, long, "the turn through the spot", points) {
+                    return Err(rejection);
+                }
+            } else if turns_at(route_in[n - 2], bay.pos, route[1], row.straight_through_cos) {
                 let shape = rectangle(bay.pos, bay.forward, row.turn_envelope, row.turn_envelope);
                 if let Some(cause) = blocked(&shape) {
                     let part = "the turn through the spot";
@@ -532,6 +593,17 @@ pub(super) fn prove_way(
         );
         return Err(on_leg(reason.into(), at_bay));
     }
+    if let Some(long) = &row.long_drive {
+        if let Way::In { .. } = way {
+            check_straight_in(row, long, points, forward, |i| way.leg(i, n))?;
+        }
+        for j in 1..n - 1 {
+            let bend = [points[j - 1], points[j], points[j + 1]];
+            if let Some(rejection) = refused_bend(row, long, &way.bend(j, n), bend) {
+                return Err(rejection);
+            }
+        }
+    }
     for a in 0..n - 1 {
         for b in a + 2..n - 1 {
             if segment_gap(points[a], points[a + 1], points[b], points[b + 1]) < MIN_LEG_M {
@@ -579,6 +651,76 @@ pub(super) fn prove_way(
         }
     }
     Ok(())
+}
+
+// A truck and trailer's way in (`PARK-49`): every leg any part of which lies within the row's
+// straight run of the stop runs along the bay within the bend limit. The last leg is rule 3's.
+// `leg` names a leg. O(points).
+fn check_straight_in(
+    row: &VehicleProof,
+    long: &LongDrive,
+    points: &[Vector2],
+    forward: Vector2,
+    leg: impl Fn(usize) -> String,
+) -> Result<(), Rejection> {
+    let n = points.len();
+    let mut before_stop = 0.0;
+    for i in (0..n - 1).rev() {
+        // A millimetre of slack for a run authored to end exactly at its least length.
+        if before_stop >= long.straight_before_stop - 1e-3 {
+            break;
+        }
+        let along = points[i + 1] - points[i];
+        let off = along.normalized().dot(forward);
+        if off < row.straight_through_cos {
+            let degrees = off.clamp(-1.0, 1.0).acos().to_degrees().round();
+            return Err(Rejection {
+                leg: Some([points[i], points[i + 1]]),
+                ..format!(
+                    "{} runs {degrees}° off the spot's direction {before_stop:.1} m before the stop: a {} drives the last {} m along its spot (within {}°)",
+                    leg(i), row.noun, long.straight_before_stop, row.bend_limit_deg
+                )
+                .into()
+            });
+        }
+        before_stop += along.length();
+    }
+    Ok(())
+}
+
+// Why a truck and trailer cannot take the bend at `corner` (`PARK-49`), named `part`, its leg the
+// one after the bend: it bends by more than the row's limit, or its shorter leg as a chord turns
+// on less than the least radius. `None` for one it takes. O(1).
+fn refused_bend(
+    row: &VehicleProof,
+    long: &LongDrive,
+    part: &str,
+    [before, corner, after]: [Vector2; 3],
+) -> Option<Rejection> {
+    let (a, b) = (corner - before, after - corner);
+    let bend = a.cross(b).atan2(a.dot(b)).abs();
+    let noun = row.noun;
+    let reason = if turns_at(before, corner, after, row.straight_through_cos) {
+        format!(
+            "{part} bends by {:.0}°: a {noun} bends by at most {}° at each point, as chords of an arc of at least {} m radius",
+            bend.to_degrees(),
+            row.bend_limit_deg,
+            long.min_radius
+        )
+    } else {
+        let radius = a.length().min(b.length()) / (2.0 * (bend * 0.5).sin());
+        if radius >= long.min_radius - RADIUS_TOLERANCE_M {
+            return None;
+        }
+        format!(
+            "{part} turns on a {radius:.1} m radius: a {noun} needs at least {} m (the shorter leg as a chord of the arc)",
+            long.min_radius
+        )
+    };
+    Some(Rejection {
+        leg: Some([corner, after]),
+        ..reason.into()
+    })
 }
 
 // The shortest distance between segments a0-a1 and b0-b1: zero when they cross. O(1).

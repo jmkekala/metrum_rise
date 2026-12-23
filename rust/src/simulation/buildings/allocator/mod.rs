@@ -496,6 +496,9 @@ pub(crate) struct FreightGate {
     /// The entrance a carrier leaving a dock starts from: the exit gate its docks' way out ends
     /// at (`PARK-21`), or the arrival gate for docks a truck backs out of.
     pub leave: BuildingEntrance,
+    /// Whether a dock of the building takes a truck and trailer (`PARK-49`): one arrives by this
+    /// gate only then, and every vehicle's place in the line before it is spaced for one.
+    pub combination: bool,
     /// The building's retired dock rows whose truck leaves by another gate than `leave`, as the
     /// handle bits of each (`PARK-21`): an edit moved the exit under a truck that holds one. A
     /// truck turned back in one plans its way out from the dock itself. Empty, unallocated,
@@ -523,11 +526,13 @@ impl BuildingAllocator {
     }
 
     /// [`Self::freight_gate_entrance`] of building `index`, with its stable handle bits: the
-    /// destination of a freight plan, whose carrier then uses the yard (`PARK-20`). O(1) plus
+    /// destination of a freight plan, whose carrier of `vehicle_type` then uses the yard
+    /// (`PARK-20`); `None` when no dock there takes it ([`Self::freight_gate_serves`]). O(1) plus
     /// the refresh.
     pub(crate) fn freight_gate_arrival(
         &self,
         index: usize,
+        vehicle_type: u8,
         graph: &RegionGraph,
         lanes: &crate::simulation::network::lanes::LaneSystem,
     ) -> Option<(u64, BuildingEntrance)> {
@@ -535,8 +540,27 @@ impl BuildingAllocator {
             return None;
         }
         let handle = self.building_handles.handle(index).to_bits();
+        if !self.freight_gate_serves(handle, vehicle_type) {
+            return None;
+        }
         self.freight_gate_entrance(handle, graph, lanes)
             .map(|entrance| (handle, entrance))
+    }
+
+    /// Whether the building whose stable handle bits are `handle` has a published dock a truck and
+    /// trailer may use (`PARK-49`). O(1).
+    pub(crate) fn freight_gate_takes_combination(&self, handle: u64) -> bool {
+        self.freight_gates.get(&handle).is_some_and(|gate| gate.combination)
+    }
+
+    /// Whether a carrier of `vehicle_type` uses the yard of the building whose stable handle bits
+    /// are `handle`: it has a published dock, for a truck and trailer one of its class
+    /// (`PARK-49`). O(1).
+    pub(crate) fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
+        self.freight_gates.get(&handle).is_some_and(|gate| {
+            vehicle_type != crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION
+                || gate.combination
+        })
     }
 
     /// The departure entrance of building `index`'s freight gate (`PARK-20`): the origin of a

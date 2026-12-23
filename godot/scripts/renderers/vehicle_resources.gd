@@ -73,9 +73,10 @@ func mesh_for_bucket(bucket: int) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 		IDS_CUSTOM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	mesh.surface_set_material(0, _tier_material(bucket) if tier_bands else _material(look_index))
-	if lamps_enabled:
+	# A dolly has neither lamp and gets no lamp surface (`RENDER-101`).
+	if lamps_enabled and look["has_tail_lamp"]:
 		VehicleLamps.add_surfaces(mesh, "model%d" % look["model"], look["head_lamp"], look["tail_lamp"],
-			_lamp_materials, draw_fade_m)
+			_lamp_materials, draw_fade_m, look["has_head_lamp"])
 	return mesh
 
 

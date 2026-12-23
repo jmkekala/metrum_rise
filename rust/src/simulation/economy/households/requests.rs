@@ -5,9 +5,9 @@
 //! read.
 //!
 //! After its hour a household queues its rehousing while it has no usable home, its restock
-//! when its stock calls for one and a member is free to shop, and the visible service visit
-//! the hour's draw gives it. The
-//! `housing requests`, `restock requests` and `visit requests` queues serve them a few per slot;
+//! when its stock calls for one and a member is free to shop at home or, its shift ending
+//! within the hour, on the way home from work (`ECON-38`), and the visible service visit the
+//! hour's draw gives it. The `housing requests`, `restock requests` and `visit requests` queues serve them a few per slot;
 //! a household waits at most once in each.
 
 use super::destinations::{DestinationFold, DestinationFront};
@@ -17,7 +17,7 @@ use super::metrics::{
 };
 use super::replenishment::{first_eligible_shopper, restock_due, slot_minute};
 use super::service_visits::{personal_services_resource, service_visit_rate};
-use super::worker_shopping::{WORKER_NO_ONE_HOME, WorkerShift};
+use super::worker_shopping::{WORKER_QUEUED, WorkerShift};
 use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
@@ -40,7 +40,7 @@ struct PhaseRequests {
     check_interval: u32,
     trigger_days: f32,
     visit_rate_per_resident: f32,
-    // What an adult at work's shift is read from (`ECON-38` dry counts).
+    // What an adult at work's shift is read from (`ECON-38`).
     minute: u16,
     catalog: Arc<RuntimeEconomyCatalog>,
     tuning: Arc<RuntimeEconomyTuning>,
@@ -53,8 +53,8 @@ struct PhaseRequests {
 impl HouseholdSystem {
     /// Queues the requests of the households in hourly phase `slot`, after their hour: the
     /// rehousing of one with an independent member and no usable home, the restock of one
-    /// whose stock calls for it while a member is free to shop, and the visible visit the
-    /// hour's draw gives. A household already waiting in a queue keeps its place there.
+    /// whose stock calls for it while a member is free to shop, at home or at work with its
+    /// shift ending within the hour, and the visible visit the hour's draw gives. A household already waiting in a queue keeps its place there.
     /// O(members of the phase households).
     pub(crate) fn queue_household_requests(
         &mut self,
@@ -144,20 +144,24 @@ impl HouseholdSystem {
             checks.stores_listed,
             checks.trigger_days,
         ) {
-            // A household with no member free to shop waits for one without a request, as
-            // the queue would have left it; it checks again at its next phase.
-            if first_eligible_shopper(agents, household_id, household) == usize::MAX {
-                let worker = WorkerShift {
-                    clock: &checks.tuning.operational_clock,
-                    catalog: &checks.catalog,
-                    minute: checks.minute,
-                }
-                .first_worker(agents, allocator, household_id, household);
-                self.worker_trip_work
-                    .count(WORKER_NO_ONE_HOME, worker.map(|(_, left)| left));
-                self.wait_for_shopper(household_id);
-            } else {
+            // A household with no member free to shop, nor one who could on the way home from
+            // work, waits for one without a request, as the queue would have left it; it
+            // checks again at its next phase.
+            let shift = WorkerShift {
+                clock: &checks.tuning.operational_clock,
+                catalog: &checks.catalog,
+                minute: checks.minute,
+            };
+            if first_eligible_shopper(agents, household_id, household) != usize::MAX {
                 self.restock_requests.push(slot, handle);
+            } else if shift
+                .first_worker(agents, allocator, household_id, household)
+                .is_some()
+            {
+                self.worker_trip_work.count(WORKER_QUEUED);
+                self.restock_requests.push(slot, handle);
+            } else {
+                self.wait_for_shopper(household_id);
             }
         }
         if checks.services_listed {

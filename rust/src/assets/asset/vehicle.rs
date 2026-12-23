@@ -478,7 +478,7 @@ const BOX_TOLERANCE_M: f32 = 0.005;
 /// A wheel's centre height may differ from its radius by this much (contract: 1 mm).
 const GROUND_TOLERANCE_M: f32 = 0.001;
 /// Most vehicles a leader may tow.
-const MAX_TOWED: usize = 2;
+pub(crate) const MAX_TOWED: usize = 2;
 /// What the heights of a `tow` and the `eye` pinned to it may differ by.
 const COUPLING_TOLERANCE_M: f32 = 0.02;
 

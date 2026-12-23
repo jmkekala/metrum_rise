@@ -83,6 +83,33 @@ pub(crate) fn kerb_stop_entrance(
 /// 8 m body and 1 m between bodies.
 pub(crate) const KERB_QUEUE_SPACING_M: f32 = crate::config::TRUCK_BODY_LENGTH_M + 1.0;
 
+/// The places of a line of vehicles waiting for a dock (`PARK-36`), one spacing for all of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LinePlaces {
+    /// Metres between the points of two neighbours: a body of the longest class and 1 m.
+    pub spacing: f32,
+    /// How far that body reaches behind its point.
+    pub rear: f32,
+}
+
+impl LinePlaces {
+    /// The line for a rigid truck's docks.
+    pub(crate) const TRUCK: Self = Self {
+        spacing: KERB_QUEUE_SPACING_M,
+        rear: crate::config::TRUCK_BODY_LENGTH_M * 0.5,
+    };
+    /// The line for a dock a truck and trailer may use (`PARK-49`): 26 m, whoever stands in it.
+    pub(crate) const COMBINATION: Self = Self {
+        spacing: crate::config::COMBINATION_BODY_LENGTH_M + 1.0,
+        rear: crate::config::COMBINATION_BODY_LENGTH_M - crate::config::COMBINATION_LEAD_M,
+    };
+
+    /// The line's places by whether its dock, or a dock of its building, takes a truck and trailer.
+    pub(crate) const fn of(combination: bool) -> Self {
+        if combination { Self::COMBINATION } else { Self::TRUCK }
+    }
+}
+
 /// Place `slot` of the line of trucks started together at `entrance`'s kerb stop, dispatched at
 /// one moment from a building without a dock (`PARK-36`): the kerb stop moved `slot` spacings
 /// ([`KERB_QUEUE_SPACING_M`]) back along the door side's kerb, against the near lane's travel. A
@@ -112,15 +139,14 @@ pub(crate) fn kerb_queue_entrance(
 
 /// The lane distance, on a freight gate's near lane, of place `slot` of the line of trucks waiting
 /// for a dock before the gate (`PARK-36`), for a gate whose lane point lies `gate_d` along that
-/// lane: `slot + 1` spacings ([`KERB_QUEUE_SPACING_M`], a body and 1 m) back from the lane point,
+/// lane: `slot + 1` spacings of `places` (for trucks 9 m, a body and 1 m) back from the lane point,
 /// against the lane's travel. The gate's mouth keeps the first spacing: the first waiting truck's
 /// centre stands 9 m short of the lane point, its front 5 m short (9 m less half its 8 m body), so
-/// a gate up to 10 m wide stays clear and a truck turning in has room. Places stop half a body
-/// past the lane's start, where the road leaves its junction: every further truck stands there
-/// too. O(1).
-pub(crate) fn gate_line_d(gate_d: f32, slot: usize) -> f32 {
-    let half = crate::config::TRUCK_BODY_LENGTH_M * 0.5;
-    (gate_d - (slot + 1) as f32 * KERB_QUEUE_SPACING_M).max(half.min(gate_d))
+/// a gate up to 10 m wide stays clear and a truck turning in has room; a truck and trailer's front
+/// stands 21 m short of its 16 m gate's lane point (`PARK-49`). Places stop a body's rear past the
+/// lane's start, where the road leaves its junction: every further truck stands there too. O(1).
+pub(crate) fn gate_line_d(gate_d: f32, slot: usize, places: LinePlaces) -> f32 {
+    (gate_d - (slot + 1) as f32 * places.spacing).max(places.rear.min(gate_d))
 }
 
 /// The kerb stop beside `point`, a lane point of `entrance`'s road (`PARK-36`): the kerb stop of

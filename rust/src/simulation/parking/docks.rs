@@ -104,6 +104,33 @@ impl ParkingSystem {
         }
     }
 
+    /// Records which of the building's dock rows a truck and trailer may use (`PARK-49`):
+    /// `combination` answers for a dock's loading bay anchor. Derived, never saved. O(its dock
+    /// rows); an edit or load boundary.
+    pub(crate) fn set_dock_classes(&mut self, building: u64, combination: impl Fn(u32) -> bool) {
+        let docks: Vec<_> = self.building_dock_rows(building).collect();
+        for dock in docks {
+            if self.dock_anchor(dock).is_some_and(&combination) {
+                self.dock_combination.insert(dock);
+            } else {
+                self.dock_combination.remove(&dock);
+            }
+        }
+    }
+
+    /// Whether a truck and trailer may use `dock` (`PARK-49`). O(1); one emptiness test in a city
+    /// without such a dock.
+    pub(crate) fn dock_takes_combination(&self, dock: Handle<Place>) -> bool {
+        !self.dock_combination.is_empty() && self.dock_combination.contains(&dock)
+    }
+
+    /// Whether a carrier of `vehicle_type` may stand in `dock` (`PARK-49`): a truck and trailer
+    /// only in one of its class, any other in every dock. One compare for any other. O(1).
+    pub(crate) fn dock_admits(&self, dock: Handle<Place>, vehicle_type: u8) -> bool {
+        vehicle_type != crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION
+            || self.dock_takes_combination(dock)
+    }
+
     // Records or clears a dock row's authored drive; its exit's access is derived again with
     // the row's (`refresh_dock_access`). O(1).
     fn set_dock_way(&mut self, handle: Handle<Place>, way: Option<&DockWay>) {
@@ -166,6 +193,7 @@ impl ParkingSystem {
         self.dock_ways.remove(&handle);
         self.dock_exits.remove(&handle);
         self.dock_tail_in.remove(&handle);
+        self.dock_combination.remove(&handle);
         let source = self.places.source[p];
         let slot = self.places.source_slot[p];
         let list = self.sources.get_mut(&source).expect("indexed dock source");

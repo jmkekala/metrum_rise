@@ -3,6 +3,7 @@
 //! In-building movement state handling for scheduled trip activation.
 
 use super::super::super::TRANSIT_ACCESS_EGRESS;
+use super::super::super::lifecycle::DEPARTURE_HOLD;
 use super::super::access::local_access_side_label;
 use super::super::planning::plan_building_origin_trip;
 use super::super::schedule::{ScheduleCacheMut, maybe_schedule_work_trip};
@@ -119,8 +120,9 @@ pub(super) unsafe fn handle_in_building(
             || curr_bldg >= allocator.buildings.len()
         {
             // No actionable next trip.
-        } else if next_bldg == curr_bldg {
+        } else if next_bldg == curr_bldg && *s_next_replan_time.get(i) != DEPARTURE_HOLD {
             // Home and work may share a farm: change activity without entering the road network.
+            // A worker held to shop at its own workplace works on until its departure (`ECON-38`).
             *s_activity.get_mut(i) = next_act;
             *s_plan_b.get_mut(i) = usize::MAX;
             *s_plan_act.get_mut(i) = 0;

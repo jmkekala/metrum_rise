@@ -4,7 +4,7 @@
 
 use super::planning::estimate_building_origin_trip_seconds;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::core::scheduler::slot_in_minute_for_key;
+use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
 use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK};
 use crate::simulation::economy::definitions::{
@@ -392,6 +392,27 @@ pub(crate) fn agent_shift_end_minutes(
         agents.cached_commute_minutes[agent],
         minute,
     )
+}
+
+/// The slot at which commuter `agent`, on shift at `slot`, leaves work at its shift end
+/// (`ECON-38`): the slot of the shift's last minute the scheduler sends it home at
+/// (`departure_slot_reached`). `None` as `agent_shift_end_minutes`, and at its cost; pure.
+pub(crate) fn agent_shift_end_slot(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+    slot: u64,
+) -> Option<u64> {
+    let now = slot / SLOTS_PER_MINUTE;
+    let day = u64::from(MINUTES_PER_DAY);
+    let left = agent_shift_end_minutes(
+        agents, agent, allocator, operational_clock, economy_catalog, (now % day) as u16,
+    )?;
+    let end = now + u64::from(left);
+    let within = departure_slot_in_minute((end % day) as u16, agents.schedule_seed[agent]);
+    Some(end * SLOTS_PER_MINUTE + within)
 }
 
 // The work profile of `agent`'s commuting job, or why it has none.

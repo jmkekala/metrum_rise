@@ -217,7 +217,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `set-rect`, `set-vertex`, `insert-vertex`, `delete-vertex` | `set-vertex $A yard 1 20 -9` | the surface panel's fields and the edge/vertex menus (`surface_edit`) |
 | `move-surface` | `move-surface $A yard 0 -5` | a whole polygon moved, at 0.1 mm, kept in the lot |
 | `add-anchor` | `add-anchor $A parking 9.25 -13 --yaw 180` | a new access point with the editor's defaults |
-| `set-anchor` | `set-anchor $A gate --at 19 20 --class freight` | the access point fields (yaw snaps to a cardinal within 4°) |
+| `set-anchor` | `set-anchor $A gate --at 19 20 --class freight` | the access point fields (yaw snaps to a cardinal within 4°; `combination` on a loading bay is a truck and trailer's dock, `PARK-49`) |
 | `move-anchor` | `move-anchor $A truck_gate 19 20 --carry-route loading_door` | a move; `--carry` moves other bays by the same offset, `--carry-route` only their waypoints |
 | `remove`, `rename` | `rename $A anchor "parking 2" p2` | Delete and Rename |
 | `remove-override` | `remove-override $A 'tiilimuuri_run_5m_lod0.glb 3'` | the Colour schemes panel's Remove override: every material override naming the part, in scheme `--scheme ID` or in every scheme; a part deleted while overrides name it no longer exports (in the editor too), so a batch removes them before `remove part` (`BUILD-07` A3) |

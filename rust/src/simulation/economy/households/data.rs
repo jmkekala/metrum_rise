@@ -334,15 +334,19 @@ pub struct HouseholdSystem {
     // Outcomes of this hour's restock and visit requests, logged at its last slot.
     pub(super) replenishment_hour: super::replenishment::ReplenishmentDiagnostics,
     pub(super) restock_queue_stats: super::requests::QueueStats,
-    /// Restock searches, the searches that scanned for the quickest stores and their trip
-    /// estimates (`ECON-22` part S), counted since the system was made or loaded; not saved.
-    pub(crate) restock_search_work: [u64; 3],
+    /// Restock searches from home, all searches that scanned for the quickest stores, the
+    /// stores those timed (`ECON-22` part S) and the claimers timed for a wait (`ECON-37`),
+    /// counted since the system was made or loaded; not saved.
+    pub(crate) restock_search_work: [u64; 4],
     /// Restock dispatches with the household car out with another member and what they
     /// decided (`ECON-37`, in `CarWaitCounts` order), since made or loaded; not saved.
     pub(crate) car_wait_work: [u64; super::replenishment::CAR_WAIT_COUNTS],
-    /// Restocks an adult at work could have carried on the way home (`ECON-38`), counted since
-    /// made or loaded; not saved, and nothing in the simulation reads them.
+    /// Restocks given to an adult at work for its way home (`ECON-38`), counted since made or
+    /// loaded; not saved, and nothing in the simulation reads them.
     pub(crate) worker_trip_work: super::worker_shopping::WorkerTripCounts,
+    // The households whose shopper left from work and is under way, for those counts and the
+    // tools alone; not saved.
+    pub(super) worker_trips: Vec<Handle<Household>>,
     pub(super) visit_hour: super::service_visits::ServiceVisitDiagnostics,
     pub(super) visit_queue_stats: super::requests::QueueStats,
     /// The last finished hour's electricity dispatch and coverage, and this hour's totals so
@@ -418,9 +422,10 @@ impl HouseholdSystem {
             job_hour: Default::default(),
             replenishment_hour: Default::default(),
             restock_queue_stats: Default::default(),
-            restock_search_work: [0; 3],
+            restock_search_work: [0; 4],
             car_wait_work: [0; super::replenishment::CAR_WAIT_COUNTS],
             worker_trip_work: Default::default(),
+            worker_trips: Vec::new(),
             visit_hour: Default::default(),
             visit_queue_stats: Default::default(),
             electricity_hour: Default::default(),
@@ -560,6 +565,7 @@ impl HouseholdSystem {
         self.note_household_structure_change();
         self.pending_arrivals = PendingHouseholdArrivals::default();
         self.held_shoppers.clear();
+        self.worker_trips.clear();
         self.arrived_shoppers.clear();
         self.held_visitors.clear();
         self.removal_candidates_scratch.clear();
