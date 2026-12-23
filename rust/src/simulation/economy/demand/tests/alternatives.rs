@@ -537,8 +537,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
     use crate::simulation::network::TransitNetwork;
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the replacement recipe goes by a shipped processor's id, whose shipped recipe
-    // stays in this test's catalog under another id. Its shipped places (4) are fewer than the
-    // old factory's (10), so the target's layout stands in the old factory's plot.
+    // stays in this test's catalog under another id. Its places (2, one shift of the fixture's 4
+    // workers) are fewer than the old factory's (4, of 10), so the target's layout stands in the old factory's plot.
     const REPLACEMENT: &str = "machinery_factory_basic";
     let authored = crate::simulation::economy::definitions::fixture_profiles_source().replace(
         &format!("id = \"{REPLACEMENT}\""),

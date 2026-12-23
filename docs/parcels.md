@@ -20700,13 +20700,26 @@ slope as the shop recipe's above).
 
 **The two factories** (metres; the pad is the hull of the box and every pad surface, 18.3's rule;
 the authored pad is today's `required_flat_support_footprint_local` on the authored lot; round
-P13n's yard, the first rung; round P13g1's `R` and pad were 53.459 x 43.594 and 49.459 x 36.844
+P13n's yard, the first rung; the places and with them the court, `Fs`, `R` and the pad since
+`ECON-44`'s one shift's crew, below; round P13g1's `R` and pad were 53.459 x 43.594 and 49.459 x 36.844
 for the machinery factory, 63.175 x 48.750 and 59.175 x 42.000 for the food factory):
 
 | Factory | Box `w x d` | `m` | Court `c x r` | `Fs` | `R` | Dock | Side yard from the face | Yard `[lo, f, hi, E]` in `R` | Pad: generated, authored |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `machinery_factory_1` | 32.968 x 25.594 | 4 | 1 x 4 | 15.000 | 55.459 x 47.094 | right face; door 0.016 outside it, 12.194 behind the front face; gate 12.25 beyond the door | 16.491 x 8.450 | 2.000, 3.750, 53.459, 45.094 | 51.459 x 41.344; 47.984 x 30.000 |
-| `food_processing_factory_1` | 42.600 x 28.250 | 10 | 2 x 5 | 17.500 | 65.175 x 52.250 | left face; door 0.100 outside it, 12.625 behind the front face; gate 12.25 beyond the door | 16.575 x 8.450 | 2.000, 3.750, 63.175, 50.250 | 61.175 x 46.500; 56.300 x 29.425 |
+| `machinery_factory_1` | 32.968 x 25.594 | 6 | 2 x 3 | 12.500 | 55.459 x 44.594 | right face; door 0.016 outside it, 12.194 behind the front face; gate 12.25 beyond the door | 16.491 x 8.450 | 2.000, 3.750, 53.459, 42.594 | 51.459 x 38.844; 47.984 x 30.000 |
+| `food_processing_factory_1` | 42.600 x 28.250 | 8 | 2 x 4 | 15.000 | 65.175 x 49.750 | left face; door 0.100 outside it, 12.625 behind the front face; gate 12.25 beyond the door | 16.575 x 8.450 | 2.000, 3.750, 63.175, 47.750 | 61.175 x 44.000; 56.300 x 29.425 |
+
+*The places by shift (`ECON-44`, 2026-12-23).* `ECON-44` raised the crews from 4 to 16 and from
+10 to 24 workers; a place a worker would have given the courts 4 and 5 columns and 2 and 3 aisles
+and cost the steep streets (13 % and 8 %). One shift's crew gives two columns beside one aisle in
+fewer rows, 3 and 4 where the former crews' places took 4 and 5, so `Fs` and `R`'s depth are 2.5 m less
+(47.094 and 52.250 m before; accepted: less land, and food reaches 14 %); the widths, which the
+industry profile's grain is sized by, are as before. The limits with the ladder
+(`factory_form_record`; `LIMITS`), per cent along / across: machinery 16 / 28 (one gate, run
+9.75 m), food processing 14 / 27 (one gate, 9.75 m, a rung whose 59.25 m the 60.5 m of open land
+now holds; 12 at 7.75 m before).
+A factory in a save made before stands from its saved street line by the new layout, 2.5 m nearer
+the street.
 
 **Industry's yard, generated or authored.** Decided by the user on 2026-12-08: generated, the last
 stage, with no intermediate stage that places an authored yard by recipe; with it no spawned asset
@@ -24166,7 +24179,8 @@ borders checked, an asset reload equal to the bit, 1 and 8 workers equal.
   gates (`R` centred in 8.541 m of room: 59,504.5 and 16,495.5 mm); the joined and larger parcels'
   centring; `assert_layout` asserts the box on paving where it asserted no paving on the box.
 - `parcel_slot/industry_tests.rs` `LIMITS`: machinery 16 % along (one gate, 9.75 m) and 28 %
-  across, food 12 % along (one gate, 7.75 m) and 27 % across, both next `SetbackRampTooSteep`.
+  across, food 12 % along (one gate, 7.75 m) and 27 % across, both next `SetbackRampTooSteep`
+  (food 14 % at 9.75 m since `ECON-44`'s places by shift, 21.4).
 - `vegetation_api/painted_land/yard_tests.rs` `KINDS`: the factories' across grades 28 and 27 %.
 
 **Found, not fixed (the border's).** Three town tests fail on this branch, each in the border

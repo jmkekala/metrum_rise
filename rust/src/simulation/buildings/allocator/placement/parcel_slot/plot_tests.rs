@@ -906,14 +906,15 @@ fn painted_town_poses(core: &SimCore) -> (u64, u32, u32, u32) {
 ///
 /// Recorded again in round P80-L4 (`PARCEL-80`): the painted town's house strips are parted at
 /// its live outer street corners, so its free parcels change (was `0xd559_1775_f1e6_994c`, 292
-/// pairs, 227 standing).
+/// pairs, 227 standing). And for `ECON-44`'s places by shift: the factories' rectangles are 2.5 m
+/// shallower, so their centres move; the same pairs stand (was `0x1477_84fb_dcdd_b8bf`).
 #[test]
 fn no_standing_pose_moves_on_the_painted_town() {
     let mut core = super::tests::painted_town();
     core.adopt_book_and_seal_take();
     let (hash, pairs, stands, guard) = painted_town_poses(&core);
     eprintln!("P77-L1 town poses: hash={hash:#018x} pairs={pairs} stands={stands} guard={guard}");
-    assert_eq!((hash, pairs, stands, guard), (0x1477_84fb_dcdd_b8bf, 280, 233, 0));
+    assert_eq!((hash, pairs, stands, guard), (0x25ce_4f33_7c4f_968c, 280, 233, 0));
 }
 
 // The case of `PARCEL-77` (the user's save of 2026-12-17 21:28, block 7130870248789982073, all
@@ -948,7 +949,9 @@ const CASE_ORIGIN: [i64; 2] = [-256_000, -256_000];
 /// street end off the street, and the guard refuses it; the pose then takes the fit's next place
 /// that the guard passes, in the fit's own order, instead of refusing the plot. The case's C+D
 /// and B+C+D, by coordinates, with the frozen pack's food factory; the second run of the fit on
-/// the same buffers allocates nothing.
+/// the same buffers allocates nothing. The centres are those of `ECON-44`'s places by shift, 2.5 m
+/// nearer the street (and along it where the shallower rectangle's room is longer); they were
+/// (110.869, 108.843) and (51.941, 155.082).
 #[test]
 fn a_pose_takes_the_next_place_when_the_guard_refuses() {
     use super::tests::FOOD;
@@ -964,8 +967,8 @@ fn a_pose_takes_the_next_place_when_the_guard_refuses() {
     assert!(matches!(plots, AssetPlots::Industry(_)));
     let streets = BlockInput::default();
     for (name, polygon, front_edges, centre) in [
-        ("C+D", &C_D[..], 0..14, (110.869, 108.843)),
-        ("B+C+D", &B_C_D[..], 1..32, (51.941, 155.082)),
+        ("C+D", &C_D[..], 0..14, (108.424, 108.307)),
+        ("B+C+D", &B_C_D[..], 1..32, (53.212, 152.102)),
     ] {
         let front: Vec<bool> = (0..polygon.len()).map(|i| front_edges.contains(&i)).collect();
         let plot = Plot {

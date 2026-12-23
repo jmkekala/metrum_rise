@@ -308,8 +308,15 @@ fn door_walkers_walk_the_way_they_are_quoted() {
     let (trips, _) = query::run(&mut built.core, &built.clock, "trips", false, None).unwrap();
     assert_eq!(trips.len(), 2);
     let quoted = trips[0]["quote"]["door_m"].as_f64().unwrap();
-    // on its parcel the recipe's plot gives the way 23.85 m (40 m down the cell lot's truck drive)
-    assert!(quoted > 20.0, "the setback factory's way: {quoted}");
+    // the quote is the whole way of its plot, down the court's aisle and not the straight line,
+    // and on over the pavement (its street line to the curb point, under a pavement's width)
+    let site = built.core.allocator.site_of(0).unwrap();
+    let way = site.door_way.as_deref().expect("a door way");
+    let length = |a: [f32; 2], b: [f32; 2]| f64::from((a[0] - b[0]).hypot(a[1] - b[1]));
+    let whole: f64 = way.windows(2).map(|leg| length(leg[0], leg[1])).sum();
+    let straight = length(way[0], way[way.len() - 1]);
+    let pavement = quoted - whole;
+    assert!((0.0..1.5).contains(&pavement) && whole > straight + 1.0, "{quoted} of {whole}, {straight}");
     let mut report = Vec::new();
     stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
         .apply(std::slice::from_ref(&walk))
