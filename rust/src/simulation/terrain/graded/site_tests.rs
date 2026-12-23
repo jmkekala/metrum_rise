@@ -190,6 +190,7 @@ fn ramp_site(roadbed: &RoadbedSystem, height: f32) -> TestSite {
         front_dir: Vector2::new(0.0, 1.0),
         ramps: Default::default(),
         yard: Default::default(),
+        placed: false,
     };
     TestSite {
         footprint,

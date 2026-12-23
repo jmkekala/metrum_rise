@@ -742,6 +742,13 @@ impl SiteSnapshot {
             .is_some()
     }
 
+    /// [`BuildingAllocator::on_placed_lot`] at a point inside the snapshot's rectangles, from a
+    /// snapshot taken by [`BuildingAllocator::site_snapshot_by_reach`].
+    pub(crate) fn on_placed_lot(&self, pos: Vector2) -> bool {
+        self.site_at(pos, |site| site.holds_placed_lot(pos).then_some(()))
+            .is_some()
+    }
+
     // The allocator's `site_at` over the copied sites, which keep the allocator's index order:
     // the lowest-index site that answers, among those whose lot centre is within reach.
     // `O(buckets within reach + their sites)`; the buckets are built once, `O(sites)`.
@@ -900,6 +907,11 @@ impl BuildingSiteClient {
         self.planting_world
             .iter()
             .any(|area| point_in_polygon_slice(pos, area))
+    }
+
+    /// Whether the point lies on the lot of a building the player placed (`VEG-44`).
+    pub(crate) fn holds_placed_lot(&self, pos: Vector2) -> bool {
+        self.placed && point_in_polygon_slice(pos, &self.lot_footprint_world)
     }
 
     #[cfg(test)]
@@ -1104,9 +1116,16 @@ impl BuildingAllocator {
             .is_some()
     }
 
+    /// Whether `pos` lies on the lot of a building the player placed (`VEG-44`). Same bounded
+    /// chunk lookup.
+    pub(crate) fn on_placed_lot(&self, pos: Vector2) -> bool {
+        self.site_at(pos, |site| site.holds_placed_lot(pos).then_some(()))
+            .is_some()
+    }
+
     // The lowest-index site for which `probe` answers at `pos`, through the 512 m chunk index;
     // a linear scan only while the index is being rebuilt. Every probe needs `pos` in one of the
-    // site's footprint, surface or planting polygons, whose vertices lie within the exact
+    // site's footprint, surface or planting polygons or its placed lot, whose vertices lie within the exact
     // `max_site_radius_m` of the lot center; the polygon test accepts points up to
     // `SITE_POINT_EPS_M` outside an edge. Sites whose lot center is farther away than that,
     // plus `SITE_REACH_SLACK_M` for the tolerance and f32 rounding, cannot answer and are

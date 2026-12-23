@@ -40,8 +40,7 @@ fn register_yard(core: &mut SimCore) -> String {
 
 // `register_yard`'s copy made an explicit asset (`PARCEL-12` round EX): a building on a parcel
 // takes a generated plot, so the tests whose subject is the authored asphalt yard place this
-// copy through the explicit tool (`place_kind_at`'s explicit branch), which keeps it. An
-// explicit building lays no authored hedge or planting (`queue_yard`: no land of its own).
+// copy through the explicit tool (`place_kind_at`'s explicit branch), which keeps it.
 fn register_explicit_yard(core: &mut SimCore) -> String {
     let id = register_yard(core);
     let mut manifest = core.allocator.registry.get(&id).unwrap().manifest.clone();

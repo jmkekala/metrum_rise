@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::assets::asset::YardPlantKind;
-use crate::simulation::buildings::allocator::yard::{YardKey, YardPlantingArea};
+use crate::simulation::buildings::allocator::yard::{YardKey, YardOwner, YardPlantingArea};
 use crate::simulation::parcels::plot::border::frontage_of;
 use crate::simulation::parcels::plot::garden::{
     GardenInputs, GardenKind, GardenPlan, plan_garden, row_pick,
@@ -102,9 +102,21 @@ const FLOWERS: &[Pass] = &[
 // How far a candidate may stray from its grid cell's centre, as a share of the spacing.
 const JITTER: f32 = 0.35;
 
+// The seed of the plants of the yard of `key`: the key itself, or for a building the player
+// placed its own saved seed with its generation (`VEG-44`). An undo of its removal gives the
+// building back under a new handle and with its seed, so the same plants stand again, as a
+// parcel's key gives them. O(1).
+fn yard_seed(core: &SimCore, key: YardKey) -> YardKey {
+    match YardOwner::of(key) {
+        YardOwner::Land(_) => key,
+        YardOwner::Placed(_) => (core.allocator.yard_building(key))
+            .map_or(key, |index| (core.allocator.buildings[index].applicant_seed, key.1)),
+    }
+}
+
 /// Plants area `index` of yard `key` and returns what it planted, in planting order. Every
 /// candidate passes the same clearance and spacing tests as a brush plant, against what stands
-/// and what this area planted before it. Deterministic in the key, the area and what already
+/// and what this area planted before it. Deterministic in the yard's seed, the area and what already
 /// stands. O(A / s²) candidates for area A and grid spacing s, each one bounded clearance test
 /// and a scan of what the area planted so far: a yard's few dozen plants, never the world's.
 pub(super) fn plant_area(
@@ -115,7 +127,7 @@ pub(super) fn plant_area(
     layout: &PatchLayout,
 ) -> Vec<(VegetationCell, Plant)> {
     let (cell_m, _) = grid(core, VegetationLayer::Canopy);
-    plan_area(key, index, area, |plant| {
+    plan_area(yard_seed(core, key), index, area, |plant| {
         if !placement::authored_clear(core, &plant) || placement::occupied(core, &plant) {
             return None;
         }
@@ -131,7 +143,7 @@ pub(super) fn plant_area(
     })
 }
 
-/// Deterministic lot-frame planting kernel. Acceptance sees candidates in their original order;
+/// Deterministic lot-frame planting kernel, seeded by `key` (`yard_seed`). Acceptance sees candidates in their original order;
 /// only accepted plants reserve room for later passes. The callback supplies site/occupancy
 /// checks and output storage, avoiding an extra candidate buffer on the spawn path.
 pub(super) fn plan_area<T>(
