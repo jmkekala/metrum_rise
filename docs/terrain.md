@@ -14244,8 +14244,9 @@ their arguments (`setup`, `process` with the camera, the settle flags and the ch
 `show_preview`, `release_preview`, `release_patch`, `clear`), `terrain.gd`'s mutations of the
 resident patch dictionary as it makes them (so a replay rebuilds it in the same order), every
 polled result (edits, lists, failures, tiles: keys, flags and wall bytes exactly, texel and row
-bytes by size), Rust's replies (requests accepted, cancels, lists accepted) and the install
-budget's answers. Its outputs are `>` lines: every Rust call (requests, cancels, list requests,
+bytes by size), Rust's replies (requests accepted, cancels, lists accepted), the patch shader's
+uniforms (a cell set syncs them in steps under the budget, so a replay takes the recorded list and
+a new uniform moves no golden) and the install budget's answers. Its outputs are `>` lines: every Rust call (requests, cancels, list requests,
 the view, polls), page creations, reuses, releases, drops and moves, every slot upload (page,
 slot, atlas run, tile, level, step, token), every cell buffer published (patch, mesh, hash) and
 every patch's draw state. Floats are recorded as their 32-bit bytes. `godot/tests/graded_replay.gd`

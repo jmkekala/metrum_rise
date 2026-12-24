@@ -26460,7 +26460,7 @@ bay and no loading door: it does not move.
 
 ### 21.39 As built: lot lamps light the ground (`PARCEL-94`)
 
-**Status (2026-12-24, on a branch, for review): a yard prop that states a lamp lights the ground
+**Status (landed 2026-12-24, for review): a yard prop that states a lamp lights the ground
 at night as a street lamp does.** Drawing only: nothing of the simulation reads a lamp, nothing is
 saved (`SAVE_VERSION` stays 144). The key is in 21.5.
 
@@ -26510,7 +26510,7 @@ lamp that is a model part of an authored lot is no yard prop and stays dark.
 
 ### 21.40 As built: the lot layer's few pieces are not split (`PARCEL-96`)
 
-**Status (2026-12-24, on a branch, for review): the lot layer draws a whole 30,000 city.** The parked
+**Status (landed 2026-12-24, for review): the lot layer draws a whole 30,000 city.** The parked
 cars' rule (`RENDER-99`) on the lot layer (`ParkedLayer::lot_fences`): a piece and variant with at most
 32 rows in a chunk keeps one batch a tier, the last tier too, and the limit is the cars' 16,384 slots
 (8,192 before). A whole batch's range reaches every piece it holds; bands and far ends stand.

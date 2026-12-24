@@ -2085,6 +2085,39 @@ homes are most of what was built. In the 10,000 band scene, where land is short,
 families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
 and without the round. The user accepted the missed bars 2026-12-24.
 
+#### Landing of `int-9` (`ECON-51`, `ECON-67`, `ECON-70`, `PERF-46`, `PARK-54`, `PARCEL-94`, `PARCEL-96`, `TOOLS-74`)
+
+Two sessions, 2026-12-24, one boot. The code against `dev` `869e6c456` (test binary
+`067260d2ef4712e3`) on the same cities, level F, `78ffdc40f` (`d5b5acf6669ab050`); then the final tree
+`a46f3d216` (`2732a048f19ce8de`), whose only game change since is the undo of a displaced building's
+entrance, with its own new cities (`TOOLS-74`), level L.
+
+| 30k city | `dev`, old city | `int-9`, old city | Change | `dev`, old city, second session | `int-9`, new city |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 32x mean frame | 3.651 ms | 3.616 ms | -0.9 %, level | 3.717 ms | 3.737 ms |
+| 32x hourly slot, mean a frame | 1.009 ms | 0.976 ms | -3.2 % | 1.014 ms | 1.152 ms |
+| 32x p99, p99.9 | 8.24, 10.58 ms | 7.22, 9.12 ms | -12.3, -13.8 % | 8.38, 10.82 ms | 7.80, 17.62 ms |
+| 32x worst unpreempted frame, each run | 10.84, 11.09 ms | 10.04, 10.53 ms | -6.2 % | 11.50, 11.37 ms | **19.75, 19.29 ms** |
+| 1x mean frame | 1.218 ms | 1.208 ms | level | | 1.162 ms |
+| 1x worst unpreempted frame, each run | 7.38 ms | 7.05 ms | level | | **14.19, 14.07 ms** (limit 8 ms) |
+| K22 road commit | 8.97 ms | 8.32 ms | one row a side | 8.12 ms | 9.50 ms |
+
+**The economy contract passes on the new cities**, `cch_searches` too (`PERF-42`); `dev` fails it on
+the old ones in the same session (94,925 to 358,612 and 102,811 to 396,964, limit 3.466 times). The
+hour's mean at 30k is 3.7 ms (`dev` 8.5) and its planning 3.7 ms over four passes (`dev` 8.1): growth
+keeps its block scans (`PERF-46`), and the 6 ms step at each hour's second minute is gone.
+
+**Missed bar: the worst frames in the new city.** About ten times a day a slot takes 10 to 13 ms.
+A profile puts them in one step: the hour's first job search prepares a route search backward from
+every workplace with a free job at once (`SharedNetworkQuotes::prepare_targets`, `CchBuckets::build`).
+The old city had 39 free jobs, the new one 1,392, so `dev`'s cities never showed it; the code of this
+step is `dev`'s. `PERF-47` spreads it.
+
+**The recorded `SIM-02` days** are the new cities': 18,230 households and about 24,970 employed at 30k,
+6,542 and 9,069 at 10k, no failed trip on 56 days. On the old cities every day's households and
+employed equal `dev`'s; the day hashes moved, as they cover each building's stock list and the visits'
+hours.
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`
