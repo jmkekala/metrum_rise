@@ -3,9 +3,7 @@
 //! Authored resource overlay rendering bridge.
 
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::resources::{
-    DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
-};
+use crate::simulation::resources::{DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
 use crate::utils::point_in_polygon;
 use godot::prelude::*;
 use rayon::prelude::*;
@@ -36,7 +34,11 @@ impl SimCore {
         let Some((mask_sites, bounds)) = self.coal_pit_mask_sites_and_bounds() else {
             return PackedByteArray::new();
         };
-        polygon_overlay_data(&mask_sites, bounds, COAL_PIT_EDGE_FEATHER_M)
+        PackedByteArray::from_iter(polygon_overlay_pixels(
+            &mask_sites,
+            bounds,
+            COAL_PIT_EDGE_FEATHER_M,
+        ))
     }
 
     /// Returns committed agricultural field polygons as a high-resolution L8 mask.
@@ -44,7 +46,11 @@ impl SimCore {
         let Some((mask_sites, bounds)) = self.field_mask_sites_and_bounds() else {
             return PackedByteArray::new();
         };
-        polygon_overlay_data(&mask_sites, bounds, FIELD_OVERLAY_EDGE_FEATHER_M)
+        PackedByteArray::from_iter(polygon_overlay_pixels(
+            &mask_sites,
+            bounds,
+            FIELD_OVERLAY_EDGE_FEATHER_M,
+        ))
     }
 
     /// Returns the pixel dimensions used by the coal pit L8 mask payload.
@@ -199,21 +205,21 @@ fn deposit_overlay_pixels(
     pixels
 }
 
-fn polygon_overlay_data(
+fn polygon_overlay_pixels(
     mask_sites: &[PolygonMaskSite<'_>],
     bounds: PolygonOverlayBounds,
     feather_m: f32,
-) -> PackedByteArray {
+) -> Vec<u8> {
     let (target_w, target_h) = polygon_overlay_dimensions(bounds.width(), bounds.height());
     if target_w == 0 || target_h == 0 {
-        return PackedByteArray::new();
+        return Vec::new();
     }
     let texel_w_m = overlay_texel_step_m(target_w, bounds.width());
     let texel_h_m = overlay_texel_step_m(target_h, bounds.height());
     let site_grid = PolygonMaskGrid::build(mask_sites, bounds);
 
     // Godot's main thread builds overlay images: shared pool (CODE-17).
-    let pixels: Vec<u8> = crate::thread_pools::install(|| {
+    crate::thread_pools::install(|| {
         (0..target_h)
             .into_par_iter()
             .flat_map_iter(|z| {
@@ -246,8 +252,7 @@ fn polygon_overlay_data(
                 })
             })
             .collect()
-    });
-    PackedByteArray::from_iter(pixels)
+    })
 }
 
 struct PolygonMaskGrid {
@@ -527,6 +532,88 @@ fn scaled_index(index: usize, target_len: usize, source_len: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::agriculture::{AgricultureSystem, FieldSite};
+    use crate::simulation::core::config::WorldConfig;
+    use crate::simulation::extraction::{ExtractorSite, ResourceExtractionSystem};
+    use crate::simulation::parcels::hash::fnv1a;
+
+    fn polygon(points: &[(f32, f32)]) -> Vec<Vector2> {
+        points.iter().map(|&(x, z)| Vector2::new(x, z)).collect()
+    }
+
+    fn core_with_sites(extractors: &[(&str, &[(f32, f32)])], fields: &[&[(f32, f32)]]) -> SimCore {
+        let mut core = SimCore::new(WorldConfig::new(2_048.0, 2_048.0, 40.0, 10.0));
+        let sites = extractors.iter().enumerate();
+        core.resource_extraction = ResourceExtractionSystem::from_sites(
+            sites
+                .map(|(building_idx, &(resource_id, points))| ExtractorSite {
+                    building_idx,
+                    resource_id: resource_id.to_owned(),
+                    polygon_world: polygon(points),
+                    area_m2: 1.0,
+                    total_reserve_units: 1.0,
+                    reserve_density_kg_per_m2: 1.0,
+                    extracted_units: 0.0,
+                })
+                .collect(),
+        );
+        let sites = fields.iter().enumerate();
+        core.agriculture = AgricultureSystem::from_sites(
+            sites
+                .map(|(building_idx, &points)| FieldSite {
+                    building_idx,
+                    resource_id: "grain".to_owned(),
+                    polygon_world: polygon(points),
+                    area_m2: 1.0,
+                })
+                .collect(),
+        );
+        core
+    }
+
+    // Recorded before the site collectors were shared (`ECON-51` round PT-4a).
+    #[test]
+    fn coal_pit_and_grain_field_masks_keep_their_recorded_bytes() {
+        let west = [
+            (-310.0, -95.0),
+            (-120.5, -140.0),
+            (-60.0, 33.0),
+            (-201.0, 87.5),
+        ];
+        let east = [
+            (-62.0, 20.0),
+            (140.0, 12.5),
+            (151.0, 160.0),
+            (30.0, 111.0),
+            (-55.0, 170.0),
+        ];
+        let core = core_with_sites(&[("coal", &west), ("peat", &east)], &[&east, &west]);
+        let row = |(sites, bounds): (Vec<_>, PolygonOverlayBounds), feather_m| {
+            let bytes = polygon_overlay_pixels(&sites, bounds, feather_m);
+            let rect = [bounds.min_x, bounds.min_y, bounds.width(), bounds.height()];
+            (rect, bytes.len(), fnv1a(&bytes))
+        };
+        let pit = core.coal_pit_mask_sites_and_bounds().unwrap();
+        let grain = core.field_mask_sites_and_bounds().unwrap();
+        assert_eq!(
+            [
+                row(pit, COAL_PIT_EDGE_FEATHER_M),
+                row(grain, FIELD_OVERLAY_EDGE_FEATHER_M),
+            ],
+            [
+                (
+                    [-317.0, -147.0, 475.0, 324.0],
+                    38_957,
+                    15_146_976_381_296_137_382
+                ),
+                (
+                    [-314.0, -144.0, 469.0, 318.0],
+                    37_760,
+                    8_979_107_971_424_941_719
+                )
+            ]
+        );
+    }
 
     #[test]
     #[ignore = "unprofiled production-area geometry; run alone with --release --ignored --nocapture"]
