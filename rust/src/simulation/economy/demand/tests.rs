@@ -824,6 +824,87 @@ fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
     assert!(station_defers(145.0, &[(station, 1.0)]));
 }
 
+// `ECON-75`: beside groceries that all sell out, with the whole crew hired and funded and less than
+// a day's sales on the shelf, the next one need not fill half its volume. One that is short of
+// crew, has stock or is still to open keeps the bar.
+#[test]
+fn only_a_sold_out_good_opens_a_store_that_is_not_half_full() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let [grocery, kiosk, pharmacy] = ["grocery_basic", "grocery_kiosk", "health_essentials_small"]
+        .map(|id| catalog.profile_for_id(id).unwrap());
+    // A store of `profile` with its whole crew and `days` of its sales on the shelf.
+    let store = |profile: &crate::simulation::economy::definitions::EconomyProfileRuntime, days: f32| {
+        let crew = profile.worker_capacity;
+        let mut store = building(ZoneType::Commercial, 0.0, 0, crew, profile.id.clone());
+        store.economy_profile_runtime_id = profile.runtime_id;
+        store.funded_job_capacity = crew;
+        let port = &profile.outputs[0];
+        store.set_inventory_units(port.resource_runtime_id, days * port.units_per_day);
+        store
+    };
+    // The share the next store of `next` must fill beside `stores` and the `queued` ones.
+    let share = |stores: Vec<Building>, queued: &[u16], next: &str| {
+        let next = catalog.profile_for_id(next).unwrap();
+        let mut market = OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &[],
+            &[],
+            1,
+            &[],
+        );
+        let standing = stores.iter().filter(|store| !store.is_deserted);
+        let placed = standing.map(|store| store.economy_profile_runtime_id);
+        for id in placed.chain(queued.iter().copied()) {
+            market.reserve_candidate(catalog.profile_by_runtime_id(id).unwrap());
+        }
+        let mut allocator = BuildingAllocator::new();
+        allocator.buildings = stores;
+        let mut scan = super::workforce::WorkforceReservations::scan_free_places(
+            &allocator,
+            &catalog,
+            &tuning,
+            &vacant_admission_snapshot(),
+        );
+        let mut sizes = crate::simulation::economy::demand::StoreSizes::default();
+        sizes.add(grocery);
+        sizes.add_shelves(
+            scan.take_shelves(),
+            queued.iter().filter_map(|&id| catalog.profile_by_runtime_id(id)),
+        );
+        sizes.opening_fill_share(next, &market)
+    };
+    let bar = super::spawn_need::STORE_FILL_SHARE;
+    let sold_out = || store(grocery, 0.9);
+    assert_eq!(share(vec![], &[], "grocery_basic"), 0.0, "the first store has no bar");
+    assert_eq!(share(vec![sold_out(), sold_out()], &[], "grocery_basic"), 0.0);
+    // One of the two still serves.
+    let mut short_of_crew = sold_out();
+    short_of_crew.worker_count -= 1;
+    let mut short_of_funds = sold_out();
+    short_of_funds.funded_job_capacity -= 1;
+    let mut constructing = sold_out();
+    constructing.set_construction_hours_left(3);
+    for (why, other) in [
+        ("short of crew", short_of_crew),
+        ("short of funded jobs", short_of_funds),
+        ("a day's sales on the shelf", store(grocery, 1.0)),
+        ("under construction", constructing),
+    ] {
+        assert_eq!(share(vec![sold_out(), other], &[], "grocery_basic"), bar, "{why}");
+    }
+    let queued = [grocery.runtime_id];
+    assert_eq!(share(vec![sold_out()], &queued, "grocery_basic"), bar, "queued");
+    // Smaller stores are not beside a grocery, larger ones are beside a kiosk.
+    assert_eq!(share(vec![sold_out(), store(kiosk, 4.0)], &[], "grocery_basic"), 0.0);
+    assert_eq!(share(vec![store(grocery, 3.0), store(kiosk, 0.0)], &[], "grocery_kiosk"), bar);
+    // A deserted store counts neither way; a service has no shelf and never sells out.
+    let mut deserted = store(grocery, 3.0);
+    deserted.is_deserted = true;
+    assert_eq!(share(vec![sold_out(), deserted], &[], "grocery_basic"), 0.0);
+    assert_eq!(share(vec![store(pharmacy, 0.0)], &[], "health_essentials_small"), bar);
+}
+
 #[test]
 fn completing_or_unstaffed_shop_keeps_its_customer_reservation() {
     let mut allocator = BuildingAllocator::new();

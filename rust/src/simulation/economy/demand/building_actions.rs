@@ -294,13 +294,12 @@ fn business_spawn_rejection(
     let profile = candidate_economy_profile(allocator, catalog, asset);
     // Beside another store of its good a new store must fill half its volume (`ECON-70`): one in
     // the pipeline holds a contest round's quote, and the next census can give it all the rest.
+    // Not when all of them are sold out (`ECON-75`): they cannot serve what is left.
     let fill_share = match (profile, store_sizes) {
         (Some(profile), Some(sizes))
-            if opens
-                && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog)
-                && sizes.has_store_beside(profile, absorption) =>
+            if opens && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog) =>
         {
-            STORE_FILL_SHARE
+            sizes.opening_fill_share(profile, absorption)
         }
         _ => 0.0,
     };
@@ -642,13 +641,21 @@ impl DemandSystem {
         lap(1);
         let mut absorption_context = snapshot.output_absorption.clone();
         // The buildings' free places, scanned beside the slot's site preparation, or now.
-        let free_places = free_places.unwrap_or_else(|| {
+        let mut free_places = free_places.unwrap_or_else(|| {
             super::workforce::WorkforceReservations::scan_free_places(
                 allocator,
+                catalog,
                 economy_tuning,
                 snapshot,
             )
         });
+        // The goods sold out, for the stores the slot opens (`ECON-75`).
+        store_sizes.add_shelves(
+            free_places.take_shelves(),
+            (self.queued_construction.iter())
+                .filter(|project| project.active)
+                .filter_map(|project| catalog.profile_by_runtime_id(project.profile_runtime_id)),
+        );
         self.workforce_reservations.reset_scanned(
             free_places,
             allocator,
@@ -1656,14 +1663,14 @@ struct ContestProof<'a> {
 
 impl ContestProof<'_> {
     // One store asset's contest proof on `parcel` in `contest`'s round: the largest size of its
-    // good only, the class masks at its door, then today's proof with its quote in the round. A
-    // passing proof leaves its claims staged.
+    // good only, the class masks at its door, then today's proof with its quote in the round,
+    // any quote when the good is sold out (`ECON-75`). A passing proof leaves its claims staged.
     #[allow(clippy::too_many_arguments)]
     fn prove(
         self,
         parcel: LandId,
         asset: &str,
-        contest: ContestRound,
+        mut contest: ContestRound,
         supply: &mut impl ProjectSupply,
         absorption: &OutputAbsorptionContext,
         workforce: &WorkforceReservations,
@@ -1675,6 +1682,9 @@ impl ContestProof<'_> {
             || !supply.contest_open(parcel, asset, contest.round)
         {
             return Some(SpawnRejection::Customers);
+        }
+        if store_sizes.sold_out(profile) {
+            contest.fill_share = 0.0;
         }
         supply.set_contest(Some(contest));
         let rejection = business_spawn_rejection(
@@ -1745,8 +1755,8 @@ impl ContestSlot<'_> {
     // assets reaches a household claimed later than the round (the class masks); else its
     // store assets, the largest size of each good only, in the selection order of the goods'
     // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`),
-    // which must fill `STORE_FILL_SHARE` of the store's daily volume (`ECON-49`), and today's
-    // proof, the crew retry included. A lot that opens, or is refused for
+    // which must fill `STORE_FILL_SHARE` of the store's daily volume (`ECON-49`) unless the good
+    // is sold out (`ECON-75`), and today's proof, the crew retry included. A lot that opens, or is refused for
     // workforce, leaves the rounds. Returns the opened spawns with their rounds, by (round,
     // lot). O(passes × lots × store assets) mask checks plus the proofs of the lots that pass
     // them.

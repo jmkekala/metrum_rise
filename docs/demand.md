@@ -533,8 +533,8 @@ asset legality.
 A pack may have stores of more than one size for one good: the grocery and the kiosk both sell
 household supplies. The store sizes are the `store` profiles with a legal level-one asset in the
 pass, grouped by the good they sell; a good with one size (every pack without a kiosk) changes
-nothing here (its fill counts only beside another store and in the
-[contest rounds](#contest-rounds-econ-36), `ECON-70`, `ECON-49`).
+nothing here (its fill counts only beside another store that is not sold out and in the
+[contest rounds](#contest-rounds-econ-36), `ECON-70`, `ECON-75`, `ECON-49`).
 With several sizes, one comparison runs before a store's proof:
 
 - A size is **filled** when the unmet demand for its good is at least `STORE_FILL_SHARE` (0.5) of
@@ -701,6 +701,32 @@ good do not count as one that stands: they hold a grocery's customers and, by th
 would open: a town of 128 residents stayed with three kiosks, no grocery and 25 households out of
 stock. The test reads the pass's capacity of the good and the stores counted by size: O(sizes) a
 proof, no scan and no state.
+
+**A sold-out good has no fill bar (`ECON-75`, 2026-12-25).** Two groceries at
+full crew sold 400 units a day while the producer town ate up to 433; the unmet 33 never filled
+half of a third, and once the shelves were empty households with money had no food. A good is **sold
+out** when every store of it that counts as beside (its size or larger) has its whole crew hired
+and funded by the census and holds less than one day of that crew's sales on its shelf, and none
+is under construction, queued or planned. Then neither today's proof nor a contest round asks for
+`STORE_FILL_SHARE`; the store must still have customers and pay by its own quote (in a contest
+round by the gate rule too), and the lot, the workforce and the [size rule](#store-sizes-econ-32)
+hold: beside kiosks, a demand too small for a grocery still opens a kiosk by today's proof. The
+first new store in the pipeline brings the bar back, and so does one shelf that fills again, so one
+store opens at a time. A service keeps no goods, so it has no shelf to empty and keeps its bar.
+
+Built on a branch and not accepted (`ECON-75` in the [roadmap](roadmap.md) holds the open question).
+Measured over a year of the ageing producer town: household-days without food fall from 252 to 0; a
+third grocery opens on day 53, but the census fills the two standing stores to 200 units first
+and leaves the new one the overflow, 14 units a day on average and none on 130 of its 314 days. With
+the kiosk in the town's stock, four kiosks and one grocery were sold out from day 18: the second
+grocery opens on day 59 instead of day 192, sells 92 units a day, and household-days without food
+fall from 6,534 to 1,751; before that its lot was refused on most days for want of free workers. The
+starter town's two years do not change.
+
+The test reads each store once in the pass over the buildings that every planning slot already
+makes for the free homes (`WorkforceReservations::scan_free_places`), live and not from the
+rolling snapshot, whose buffers are saved: O(1) more a store, two volumes a good, O(goods) a
+proof, no scan and no saved state.
 
 The prepared populated cities are not changed: they have no free commercial lot. Their generator
 places a store on every lot without a proof (272 pharmacies at 10,000 residents), and the census's

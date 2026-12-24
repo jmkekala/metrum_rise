@@ -518,6 +518,7 @@ impl DemandSystem {
                 || {
                     super::workforce::WorkforceReservations::scan_free_places(
                         allocator,
+                        &catalog,
                         &economy_tuning,
                         &snapshot,
                     )
