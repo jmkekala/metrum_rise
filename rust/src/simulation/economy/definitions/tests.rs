@@ -626,7 +626,7 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     };
     let shipped = super::load_runtime_economy_catalog().unwrap();
     let personal = ("personal_services".to_owned(), 0, 0.1);
-    assert_eq!(visited(&shipped), [personal.clone()]);
+    assert_eq!(visited(&shipped), std::slice::from_ref(&personal));
     assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1; 3]);
 
     let source = super::gated_service_town_source();
