@@ -36,6 +36,7 @@ var _preview_cache_error: String = ""
 var _preview_cache_label_world_pos: Vector3 = Vector3.ZERO
 var _preview_cache_demolish_mesh: Mesh = null
 var _preview_cache_demolish_count: int = 0
+var _preview_cache_warnings: PackedStringArray = PackedStringArray()
 var _demolish_mesh: MeshInstance3D
 var _hud_canvas: CanvasLayer = null
 var _price_label: Label = null
@@ -143,6 +144,7 @@ func _update_preview() -> void:
 	var label_world_pos := _preview_label_world_pos(payload, wp, corners)
 	_preview_cache_demolish_mesh = HighlightMesh.demolition(payload) if is_valid else null
 	_preview_cache_demolish_count = int(payload.get("demolish_count", 0)) if is_valid else 0
+	_preview_cache_warnings = payload.get("warnings", PackedStringArray())
 	_preview_cache_valid = true
 	_preview_cache_asset_id = selected_asset_id
 	_preview_cache_pos = wp
@@ -164,7 +166,8 @@ func _apply_cached_preview() -> void:
 		_preview_cache_placeable,
 		_preview_cache_error,
 		_preview_cache_label_world_pos,
-		_preview_cache_demolish_count
+		_preview_cache_demolish_count,
+		_preview_cache_warnings
 	)
 
 func _apply_preview_mesh(mesh: Mesh) -> void:
@@ -181,6 +184,7 @@ func _clear_preview_cache() -> void:
 	_preview_cache_label_world_pos = Vector3.ZERO
 	_preview_cache_demolish_mesh = null
 	_preview_cache_demolish_count = 0
+	_preview_cache_warnings = PackedStringArray()
 	_hide_preview_visuals()
 
 func _hide_preview_visuals() -> void:
@@ -212,7 +216,8 @@ func _apply_preview_price_label(
 	is_valid: bool,
 	error: String,
 	label_world_pos: Vector3,
-	demolish: int
+	demolish: int,
+	warnings: PackedStringArray
 ) -> void:
 	if not _price_label:
 		return
@@ -224,6 +229,9 @@ func _apply_preview_price_label(
 		_price_label.add_theme_color_override("font_color", Color(1.0, 0.28, 0.18, 0.98))
 	else:
 		_price_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.95))
+	# What the place lacks, a line each under the price; none of it refuses the click.
+	for warning in warnings:
+		price_text += "\n" + warning
 	_price_label.text = price_text
 	_label_world_pos = label_world_pos
 	_price_label.visible = true

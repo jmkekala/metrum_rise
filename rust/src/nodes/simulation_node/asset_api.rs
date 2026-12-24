@@ -208,7 +208,9 @@ impl SimulationNode {
         let b = &core.allocator.buildings[best_idx];
         let catalog = core.demand.runtime_catalog();
 
+        let profile = catalog.profile_by_runtime_id(b.economy_profile_runtime_id);
         let zone_type_str = match b.zone_type {
+            ZoneType::None if profile.is_some_and(|p| p.runs_placed(ZoneType::None)) => "industry",
             ZoneType::None => "utility",
             ZoneType::Residential => "residential",
             ZoneType::Commercial => "commercial",
@@ -217,7 +219,6 @@ impl SimulationNode {
             ZoneType::Mixed => "mixed",
         };
 
-        let profile = catalog.profile_by_runtime_id(b.economy_profile_runtime_id);
         let profile_id = profile.map(|p| p.id.as_str()).unwrap_or_default();
         let worker_capacity = core
             .allocator

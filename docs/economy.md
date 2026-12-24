@@ -407,6 +407,13 @@ keeps 2 kg of its own output for upkeep. A profile without a matching asset cann
   offer the asset. Placing refuses a profile that is no processor or that lacks workers, inputs,
   outputs, `freight_timing_profile` or `work_schedule_profile`: a site without a zone has no
   timing to fall back on.
+  - The Industry menu lists it beside the farms and mines, and its price is theirs and the
+    services': 2,500 a lot cell, paid once by the city when it is placed and not returned
+    (8 x 7 cells 140,000, 12 x 7 cells 210,000). The firm's equity is its owner's.
+  - The hover of every explicit building carries `warnings`, short notes on what the place lacks
+    that refuse nothing. Built: "N jobs, M people without work", while the last admission pass
+    found fewer people without work than the profile has workers (O(1), a kept count).
+    Not built: "no truck route to a border" (`ECON-66`, the roadmap row says why).
 - **Missing asset:** the building becomes a *broken asset*: placement is preserved, it takes no
   part in the economy, and it recovers if the pack returns.
 - **Missing profile:** the building becomes *economy-broken*: it stays visible but inert, and

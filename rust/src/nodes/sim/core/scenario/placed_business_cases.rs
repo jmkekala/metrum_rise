@@ -19,6 +19,9 @@ use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use std::path::PathBuf;
 
 const FOOD_FACTORY: &str = "kuopio-test:building.industrial.food_processing_factory_1";
+const PLANT: &str = "kuopio-test:building.power.power_plant_1";
+const MINE: &str = "kuopio-test:building.industrial.coal_mine_1";
+const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
 const MILL: &str = "test:placed_mill";
 const MILL_PROFILE: &str = "food_processor_basic";
 // On the trunk between the border and the town, clear of its cross streets.
@@ -321,6 +324,128 @@ fn a_town_with_a_placed_processor_saves_the_same_bytes_and_continues_alike() {
     for path in [first, second] {
         std::fs::remove_file(path).unwrap();
     }
+}
+
+// The Industry menu's assets: the farms and mines with their area as before, and the mill, which
+// draws none.
+#[test]
+fn the_industry_menu_adds_the_placed_processor_alone() {
+    let mut town = GrowthScenario::starter_town();
+    let core = &mut town.core;
+    let menu = |core: &SimCore| -> Vec<(String, String, String)> {
+        let registry = &core.allocator.registry;
+        let mut menu: Vec<_> = (registry.qualified_ids())
+            .filter_map(|id| {
+                let (kind, resource) = registry.industry_area_kind(id)?;
+                Some((id.to_owned(), kind.to_owned(), resource.to_owned()))
+            })
+            .collect();
+        menu.sort_unstable();
+        menu
+    };
+    let before = menu(core);
+    let registry = &core.allocator.registry;
+    let areas = (registry.qualified_ids()).filter(|id| registry.is_industry_area_asset(id));
+    assert_eq!(before.len(), areas.count());
+    for (id, kind, resource) in &before {
+        let drawn = match kind.as_str() {
+            "extractor" => registry.extractor_resource(id),
+            "field" => registry.field_resource(id),
+            other => panic!("{id}: {other}"),
+        };
+        assert_eq!(drawn, Some(resource.as_str()), "{id}");
+    }
+    assert!(before.iter().any(|(_, kind, _)| kind == "extractor"));
+    assert!(before.iter().any(|(_, kind, _)| kind == "field"));
+    register_mill(core, "placed_mill", MILL_PROFILE);
+    let mut after = before;
+    after.push((MILL.to_owned(), "none".to_owned(), String::new()));
+    after.sort_unstable();
+    assert_eq!(menu(core), after);
+}
+
+// The price every placed building follows, 2,500 a lot cell, as the hover shows it and the
+// treasury pays it, once: the sawmill's lot and the pulp mill's.
+#[test]
+fn a_mills_price_is_its_lots_cells_shown_and_charged_alike() {
+    for (width, depth, price) in [(8, 7, 140_000.0), (12, 7, 210_000.0)] {
+        let mut town = GrowthScenario::starter_town();
+        let core = &mut town.core;
+        core.benchmark_mode = false;
+        register_mill(core, "placed_mill", MILL_PROFILE);
+        let mut manifest = core.allocator.registry.get(MILL).unwrap().manifest.clone();
+        let building = manifest.building.as_mut().unwrap();
+        (building.lot_width_cells, building.lot_depth_cells) = (width, depth);
+        // the larger lot's street edge has no driveway or paving of the smaller one
+        manifest.anchors.retain(|anchor| anchor.name == "main");
+        manifest.site_surfaces.clear();
+        (core.allocator.registry).register("test", manifest, String::new());
+        core.refresh_after_asset_registry();
+        let hover = (core.get_industry_building_placement_preview_internal(MILL, SITE.0, SITE.1))
+            .expect("the hover");
+        assert!(hover.preview.valid, "{:?}", hover.preview.rejection);
+        assert_eq!(core.explicit_building_build_cost(MILL), price);
+        let (balance, spent) = (core.treasury.balance, core.treasury.lifetime_build_cost);
+        (core.place_industry_building_internal(MILL, SITE.0, SITE.1)).expect("the mill");
+        assert_eq!(balance - core.treasury.balance, price);
+        assert_eq!(core.treasury.lifetime_build_cost - spent, price);
+    }
+    // the power plant's, the mine's and the farm's are as they were
+    for (id, price) in [(PLANT, 135_000.0), (MINE, 62_500.0), (FARM, 30_000.0)] {
+        let mut town = GrowthScenario::starter_town();
+        let core = &mut town.core;
+        core.benchmark_mode = false;
+        assert_eq!(core.explicit_building_build_cost(id), price);
+        let balance = core.treasury.balance;
+        if id == PLANT {
+            core.place_service_building_internal(id, SITE.0, SITE.1)
+        } else {
+            core.place_industry_building_internal(id, SITE.0, SITE.1)
+        }
+        .expect(id);
+        assert_eq!(balance - core.treasury.balance, price, "{id}");
+    }
+}
+
+// The note under the price names the profile's jobs while fewer people are without work, for a
+// mill, a mine and a service building alike, and refuses nothing. A parking lot has no jobs.
+#[test]
+fn a_hover_notes_more_jobs_than_people_without_work() {
+    let mut town = GrowthScenario::starter_town();
+    let core = &mut town.core;
+    register_mill(core, "placed_mill", MILL_PROFILE);
+    let workers = |core: &SimCore, id: &str| {
+        let catalog = core.demand.runtime_catalog();
+        (core.allocator.worker_capacity_for_asset_with_catalog(id, catalog)).unwrap()
+    };
+    assert_eq!(workers(core, MILL), 24);
+    let hover = |core: &mut SimCore, id: &str| {
+        let hover = if core.allocator.registry.is_city_service_asset(id) {
+            core.get_service_building_placement_preview_internal(id, SITE.0, SITE.1)
+        } else {
+            core.get_industry_building_placement_preview_internal(id, SITE.0, SITE.1)
+        }
+        .unwrap();
+        assert!(hover.preview.valid, "{id}: {:?}", hover.preview.rejection);
+        hover.warnings
+    };
+    for id in [MILL, PLANT, MINE] {
+        let jobs = workers(core, id);
+        for (unemployed, noted) in [(0, true), (jobs - 1, true), (jobs, false), (500, false)] {
+            core.demand.set_unemployed_for_test(unemployed);
+            let expected: Vec<String> = noted
+                .then(|| format!("{jobs} jobs, {unemployed} people without work"))
+                .into_iter()
+                .collect();
+            assert_eq!(hover(core, id), expected, "{id}");
+        }
+    }
+    core.demand.set_unemployed_for_test(0);
+    core.place_industry_building_internal(MILL, SITE.0, SITE.1)
+        .expect("a note refuses nothing");
+    let refused = (core.get_industry_building_placement_preview_internal(MILL, SITE.0, SITE.1))
+        .unwrap();
+    assert!(!refused.preview.valid && refused.warnings.is_empty());
 }
 
 #[test]

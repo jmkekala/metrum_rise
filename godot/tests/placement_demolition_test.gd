@@ -8,8 +8,10 @@
 ## them, and the click demolishes them; with the core held by the simulation thread the hover
 ## answers at once and the tool keeps its last preview. The field editor's drag over a placed lot
 ## shows the refusal in its hint; its drag over houses names them, and the release takes them. The
-## industry tool's extraction area closed over houses does the same. Each part loads the fixture
-## afresh. A top-down orthographic camera is moved so the pointer's ray meets the point a step
+## industry tool's extraction area closed over houses does the same. A placed business (`ECON-66`,
+## a pack made here from the frozen food factory) has its tile in the Industry menu, and its click
+## leaves the tool ready for the next one with no area to draw; its hover, as a service
+## building's, notes under the price what the place lacks. Each part loads the fixture afresh. A top-down orthographic camera is moved so the pointer's ray meets the point a step
 ## needs, so the tools resolve the pointer as they do in the game.
 extends SceneTree
 
@@ -17,9 +19,14 @@ const ServiceTool := preload("res://scripts/tools/service_building_tool.gd")
 const IndustryTool := preload("res://scripts/tools/industry_building_tool.gd")
 const FieldTool := preload("res://scripts/tools/field_edit_tool.gd")
 const TestPacks := preload("res://tests/test_packs.gd")
+const MainUI := preload("res://scripts/ui/main_ui.gd")
+const UserDataBootstrap := preload("res://scripts/core/user_data_bootstrap.gd")
 const TIMEOUT_MS := 20000
 const FARM := "kuopio-test:building.agricultural.grain_farm_1"
 const MINE := "kuopio-test:building.industrial.coal_mine_1"
+const PLANT := "kuopio-test:building.power.power_plant_1"
+const FACTORY := "building.industrial.food_processing_factory_1"
+const MILL_PACK := "mill-test"
 
 class TerrainStub extends Node3D:
 	func update_terrain_visuals() -> void:
@@ -61,6 +68,7 @@ func _run() -> void:
 	await _test_service(scene)
 	await _test_field(scene)
 	await _test_extraction_area(scene)
+	await _test_placed_business(scene)
 	_finish(scene)
 
 func _finish(scene: Node) -> void:
@@ -74,13 +82,13 @@ func _point(value: Array) -> Vector2:
 	return Vector2(value[0], value[1])
 
 # A fresh simulation on the fixture, under `scene` with the stubs and camera the tools look up.
-func _load(scene: Node3D) -> void:
+func _load(scene: Node3D, packs := PackedStringArray(["kuopio-test", "parking"])) -> void:
 	for child in scene.get_children():
 		child.free()
 	simulation = SimulationNode.new()
 	simulation.name = "SimulationNode"
 	scene.add_child(simulation)
-	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), PackedStringArray(["kuopio-test", "parking"]))
+	var warnings := simulation.load_asset_packs(TestPacks.mods_root(), packs)
 	_expect(warnings.is_empty(), "the packs load: " + warnings)
 	_expect(simulation.load_game(_fixture), "the fixture must load")
 	simulation.set_simulation_speed(0.0)
@@ -289,3 +297,94 @@ func _test_extraction_area(scene: Node3D) -> void:
 	_expect(_buildings() == before - count, "the close demolishes what the quote showed: %d -> %d" % [before, _buildings()])
 	_expect(not tool._area_demolish_mesh.visible, "the outline goes with the commit")
 	tool.active = false
+
+# The frozen food factory as a placed business, in a pack of its own beside the test packs.
+func _write_mill_pack() -> void:
+	var pack := TestPacks.mods_root().path_join(MILL_PACK)
+	var asset := pack.path_join("assets").path_join(FACTORY)
+	UserDataBootstrap._copy_dir(TestPacks.FROZEN_PACK.path_join("assets").path_join(FACTORY), asset)
+	var manifest := FileAccess.get_file_as_string(asset.path_join("asset.toml"))
+	var placed := manifest.replace("placement_mode = \"zoned_private\"\nzone_type = \"industrial\"\ndensity = \"low\"\n",
+		"placement_mode = \"explicit\"\nprivate_business = true\n")
+	_expect(placed != manifest, "the factory's manifest becomes a placed business's")
+	var file := FileAccess.open(asset.path_join("asset.toml"), FileAccess.WRITE)
+	file.store_string(placed)
+	file.close()
+	file = FileAccess.open(pack.path_join("pack.toml"), FileAccess.WRITE)
+	file.store_string("pack_id = \"%s\"\nschema_version = 1\ndisplay_name = \"Mill test\"\nversion = \"0.1.0\"\nauthor = \"\"\nlicense = \"\"\ndescription = \"\"\n" % MILL_PACK)
+	file.close()
+
+# The Industry menu's asset ids and area kinds, and the tiles the game's UI makes of them.
+func _industry_menu() -> Dictionary:
+	var ui := MainUI.new()
+	ui.simulation_node = simulation
+	ui.industry_asset_menu = HBoxContainer.new()
+	ui._rebuild_industry_assets()
+	ui._rebuild_industry_asset_menu()
+	var kinds := {}
+	for asset: Dictionary in ui._industry_assets:
+		kinds[asset["asset_id"]] = asset["area_kind"]
+		_expect(asset.has("resource_id") == (asset["area_kind"] != "none"), "only a drawn area has a resource: %s" % asset)
+	_expect(ui._industry_asset_buttons.keys().size() == kinds.size() and ui.industry_asset_menu.get_child_count() == kinds.size(),
+		"a tile an asset: %s" % kinds)
+	ui.industry_asset_menu.free()
+	ui.free()
+	return kinds
+
+# Hovers `tool` at `pointer` until the hover answers.
+func _hover(tool: Node3D, pointer: Vector2) -> void:
+	_point_at(pointer)
+	tool._clear_preview_cache()
+	await _drive(Callable(tool, "_update_preview"), func() -> bool: return tool._preview_cache_valid, "the hover answers")
+
+func _test_placed_business(scene: Node3D) -> void:
+	_load(scene)
+	var before_menu := _industry_menu()
+	_expect(before_menu.size() >= 2 and not before_menu.values().has("none"), "without a placed business the menu holds areas alone: %s" % before_menu)
+	_write_mill_pack()
+	_load(scene, PackedStringArray(["kuopio-test", "parking", MILL_PACK]))
+	var mill := MILL_PACK + ":" + FACTORY
+	var menu := _industry_menu()
+	_expect(menu.get(mill, "") == "none", "the mill has its tile: %s" % menu)
+	menu.erase(mill)
+	_expect(menu == before_menu, "the other tiles are as before: %s" % menu)
+
+	var tool: Node3D = IndustryTool.new()
+	tool.name = "IndustryTool"
+	scene.add_child(tool)
+	tool.set_process(false)
+	tool.active = true
+	tool.select_asset(mill)
+	# The street has no census: nobody is without work, and the factory's profile has 24 jobs.
+	for pointer: Vector2 in [_point(_spec["mine_pointer"]), _point(_spec["farm_pointer"])]:
+		await _hover(tool, pointer)
+		_expect(tool._preview_cache_placeable, "the mill's lot is valid: '%s'" % tool._preview_cache_error)
+		var lines: PackedStringArray = tool._price_label.text.split("\n")
+		_expect(lines[0].begins_with("price $60.0k"), "24 cells at 2,500: '%s'" % lines[0])
+		_expect(lines.has("24 jobs, 0 people without work"), "the note stands under the price: %s" % lines)
+		var buildings := _buildings()
+		var taken: int = tool._preview_cache_demolish_count
+		tool._unhandled_input(_left_click())
+		_expect(_buildings() == buildings + 1 - taken, "the click places the mill: %d -> %d" % [buildings, _buildings()])
+		_expect(tool._mode == tool.Mode.PLACE_BUILDING and tool._pending_building_id == -1 and tool._polygon_points.is_empty(),
+			"the tool is ready again, with no area to draw")
+	# The same spot again is refused, in red, with no note.
+	await _hover(tool, _point(_spec["farm_pointer"]))
+	_expect(not tool._preview_cache_placeable and not tool._price_label.text.contains("\n"), "a refusal stands alone: '%s'" % tool._price_label.text)
+	var placed := _buildings()
+	tool.active = false
+	_expect(_buildings() == placed, "leaving the tool keeps the mills")
+	tool.free()
+
+	# The service tool draws the same notes.
+	_load(scene)
+	var service: Node3D = ServiceTool.new()
+	service.name = "ServiceTool"
+	scene.add_child(service)
+	service.set_process(false)
+	service.active = true
+	service.select_asset(PLANT)
+	await _hover(service, _point(_spec["mine_pointer"]))
+	_expect(service._preview_cache_placeable and service._price_label.text.contains(" jobs, 0 people without work"),
+		"the plant's hover notes its jobs: '%s' '%s'" % [service._price_label.text, service._preview_cache_error])
+	service.active = false

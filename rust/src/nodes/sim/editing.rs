@@ -82,6 +82,9 @@ pub(crate) struct ExplicitPlacementHover {
     pub(crate) preview: ExplicitServicePlacementPreview,
     /// The built parcels and buildings the placement takes.
     pub(crate) take: RoadLandTake,
+    /// Short notes on what the place lacks (`ECON-66`), which refuse nothing; empty when the
+    /// preview is refused.
+    pub(crate) warnings: Vec<String>,
 }
 
 /// A field's or extraction area's hover (`ZONE-11`): its area and the zoned land it would take,
@@ -2218,7 +2221,48 @@ impl SimCore {
             },
         )?;
         let take = taken.filter(|_| preview.valid).unwrap_or_default();
-        Ok(ExplicitPlacementHover { preview, take })
+        let warnings = if preview.valid {
+            self.explicit_placement_warnings(asset_id)
+        } else {
+            Vec::new()
+        };
+        Ok(ExplicitPlacementHover {
+            preview,
+            take,
+            warnings,
+        })
+    }
+
+    /// What placing the explicit building `asset_id` costs the city: its lot's cells at one
+    /// price, a placed business as a service (`ECON-66`), as the placement charges it; 0 for no
+    /// building. O(1).
+    pub(crate) fn explicit_building_build_cost(&self, asset_id: &str) -> f64 {
+        (self.allocator.registry.get(asset_id))
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .map_or(0.0, |building| {
+                f64::from(building.lot_width_cells)
+                    * f64::from(building.lot_depth_cells)
+                    * SERVICE_BUILD_COST_PER_LOT_CELL
+            })
+    }
+
+    // The notes under an explicit building's price (`ECON-66`): its profile's jobs when the last
+    // admission pass found fewer people without work. O(1).
+    fn explicit_placement_warnings(&self, asset_id: &str) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let registry = &self.allocator.registry;
+        let Some(profile) = (registry.get(asset_id))
+            .and_then(|entry| entry.manifest.building.as_ref()?.economy_profile.as_deref())
+            .and_then(|id| self.demand.runtime_catalog().profile_for_id(id))
+        else {
+            return warnings;
+        };
+        let jobs = profile.worker_capacity;
+        let unemployed = (self.demand.last_admission_debug_summary()).existing_unemployed_member_count;
+        if unemployed < jobs {
+            warnings.push(format!("{jobs} jobs, {unemployed} people without work"));
+        }
+        warnings
     }
 
     // Places an explicit building (`ZONE-11`): every check first, the land under its lot among

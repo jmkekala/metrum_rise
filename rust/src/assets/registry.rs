@@ -420,6 +420,21 @@ impl AssetRegistry {
             .is_some_and(|building| building.private_business)
     }
 
+    /// What the player draws for an asset of the Industry menu, and the resource it yields there:
+    /// `("extractor", resource)` for a mine's area, `("field", resource)` for a farm's, and
+    /// `("none", "")` for a placed business ([`Self::is_placed_business_asset`]); `None` for an
+    /// asset the menu does not hold. O(1).
+    pub fn industry_area_kind(&self, qualified_id: &str) -> Option<(&'static str, &str)> {
+        if self.is_placed_business_asset(qualified_id) {
+            return Some(("none", ""));
+        }
+        if !self.is_industry_area_asset(qualified_id) {
+            return None;
+        }
+        (self.extractor_resource(qualified_id).map(|resource| ("extractor", resource)))
+            .or_else(|| (self.field_resource(qualified_id)).map(|resource| ("field", resource)))
+    }
+
     /// Returns whether the asset is an explicitly placed city-service building.
     pub fn is_city_service_asset(&self, qualified_id: &str) -> bool {
         self.entries

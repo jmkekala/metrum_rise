@@ -142,6 +142,12 @@ impl DemandSystem {
         &self.last_admission_diagnostics
     }
 
+    /// Sets the people without work the latest admission pass found.
+    #[cfg(test)]
+    pub(crate) fn set_unemployed_for_test(&mut self, members: u32) {
+        (self.last_admission_diagnostics).existing_unemployed_member_count = members;
+    }
+
     /// Housing balance of the latest pass (`DEM-02-C`): net open jobs arrivals must staff,
     /// the vacant places housing construction retains, and households the latest daily pass
     /// removed.

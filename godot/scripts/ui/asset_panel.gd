@@ -41,7 +41,7 @@ func build(with_categories: bool) -> void:
 
 static func class_icon(class_id: String) -> String:
 	return class_id if class_id in ["parking", "power", "water", "waste", "sewage",
-		"police", "fire", "healthcare", "education", "transit", "parks", "government", "field", "extractor"] else "asset"
+		"police", "fire", "healthcare", "education", "transit", "parks", "government", "field", "extractor", "industry"] else "asset"
 
 static func class_tile(class_id: String, title: String) -> Button:
 	var button := HudIcons.icon_button(class_icon(class_id), title, "", 64)
