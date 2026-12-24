@@ -12,7 +12,9 @@ use super::super::border::{BorderScratch, border_stretches};
 use super::super::shops::tests::{
     corridor, covered, overlaps, plot, rectangle, square, street_first,
 };
-use super::super::shops::{BAY_LENGTH_MM, BAY_WIDTH_MM, SETBACK_RUN_MM, ShopInputs, ShopLayout};
+use super::super::shops::{
+    BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_WALL_CLEARANCE_MM, SETBACK_RUN_MM, ShopInputs, ShopLayout,
+};
 use super::*;
 use crate::assets::asset::validation::SETBACK_MIN_RUN_M;
 use crate::assets::asset::{BayStand, PlotNeed};
@@ -767,7 +769,7 @@ pub(super) fn factory_entry(bays: &[([f32; 2], [f32; 2])]) -> crate::assets::Ass
 }
 
 // `manifest` as the game registers it.
-fn registered(manifest: AssetManifest) -> crate::assets::AssetEntry {
+pub(crate) fn registered(manifest: AssetManifest) -> crate::assets::AssetEntry {
     let mut registry = AssetRegistry::new();
     registry.register("test", manifest, String::new());
     registry
@@ -844,9 +846,9 @@ fn a_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
     let f = read(vec![RECESSED.to_vec()]);
     // served from the point on the face, 6 m in less the clearance to the door's wall
     let recess = 6_000 - DOCK_WALL_CLEARANCE_MM;
-    assert_eq!((f.main.dock, f.recess), (Some([-9_000, -10_000]), recess));
+    assert_eq!((f.main.dock, f.main.recess), (Some([-9_000, -10_000]), recess));
     let mut at_face = f.clone();
-    at_face.recess = 0;
+    at_face.main.recess = 0;
     let mut walks = [0, 0];
     for form in court_ladder(true).into_iter().flatten() {
         let [layout, before] =
@@ -888,7 +890,7 @@ fn a_front_door_behind_a_wall_is_served_at_the_face() {
     let read = |rings| IndustryInputs::read(&registered(recessed_manifest(rings)), 6).unwrap();
     let open = read(vec![RECESSED.to_vec()]);
     let mut at_face = open.clone();
-    at_face.recess = 0;
+    at_face.main.recess = 0;
     let before = IndustryLayout::make(&at_face);
     for (name, rings) in [
         ("a step in the bay", vec![RECESSED.to_vec(), rect(-7.5, 6.0, -7.0, 7.0)]),
@@ -896,14 +898,14 @@ fn a_front_door_behind_a_wall_is_served_at_the_face() {
         ("no footprint", vec![]),
     ] {
         let f = read(rings);
-        assert_eq!(f.recess, 0, "{name}");
+        assert_eq!(f.main.recess, 0, "{name}");
         let layout = IndustryLayout::make(&f);
         assert_eq!(layout, before, "{name}");
         let [site, was] = [layout.to_site(&f), before.to_site(&at_face)];
         assert_eq!(format!("{site:?}"), format!("{was:?}"), "{name}");
     }
     let beside = read(vec![RECESSED.to_vec(), rect(-7.2, 6.0, -7.0, 7.0)]);
-    assert_eq!(beside.recess, 6_000 - DOCK_WALL_CLEARANCE_MM, "a step beside the bay");
+    assert_eq!(beside.main.recess, 6_000 - DOCK_WALL_CLEARANCE_MM, "a step beside the bay");
     // a door no further behind the face than the clearance keeps its bay at the face
     for (z, recess) in [(9.95, 0), (9.94, 10)] {
         let mut manifest = recessed_manifest(vec![vec![
@@ -913,7 +915,7 @@ fn a_front_door_behind_a_wall_is_served_at_the_face() {
         let door = (manifest.anchors.iter_mut()).find(|a| a.anchor_type == AnchorType::LoadingDoor);
         door.expect("the door").position[2] = z;
         let f = IndustryInputs::read(&registered(manifest), 6).unwrap();
-        assert_eq!(f.recess, recess, "a door at {z}");
+        assert_eq!(f.main.recess, recess, "a door at {z}");
     }
     let mut side = factory_manifest(
         "\n[[anchors]]\ntype = \"loading_door\"\nname = \"dock\"\nposition = [14.6, 0, 0]\n\
@@ -921,7 +923,7 @@ fn a_front_door_behind_a_wall_is_served_at_the_face() {
     );
     side.mesh_parts[0].footprint = vec![rect(-15.0, -10.0, 14.6, 10.0)];
     let f = IndustryInputs::read(&registered(side), 6).unwrap();
-    assert_eq!((f.sides, f.recess), ([None, Some([15_000, 0])], 0));
+    assert_eq!((f.sides, f.main.recess), ([None, Some([15_000, 0])], 0));
 }
 
 #[test]

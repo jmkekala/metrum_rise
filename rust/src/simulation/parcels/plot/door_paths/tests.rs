@@ -376,6 +376,18 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
             let site = plot.site_of(form).unwrap();
             let laid = site.surfaces.iter().filter(|s| s.name == "path").count();
             assert_eq!(laid, rects.len() - own.len(), "{id} {form:?}");
+            // `PARCEL-87`: the grocery's loading door stands in a recess the path to its loading
+            // staff's door crosses: the bay's paving before and behind the path, apart from every
+            // other surface
+            let mut recess = Vec::new();
+            layout.recess(&rects[own.len()..], &mut recess);
+            let grocery = id == "building.commercial.grocery_store_1";
+            assert_eq!(recess.len(), if grocery { 2 } else { 0 }, "{id} {form:?}");
+            let laid = site.surfaces.iter().filter(|s| s.name == "recess").count();
+            assert_eq!(laid, recess.len(), "{id} {form:?}");
+            for piece in &recess {
+                assert!(rects.iter().all(|r| !overlaps(*r, piece.rect)), "{id} {form:?}: {piece:?}");
+            }
             assert_eq!(before, 1, "{id} {form:?}: the paving in pieces");
         }
     }

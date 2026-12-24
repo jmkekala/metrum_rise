@@ -67,12 +67,6 @@ pub const APRON_REACH_MM: i64 = super::shops::BAY_LENGTH_MM + TRUCK_LEAD_MM + TU
 /// From a side door's gate to the door along `a`: the bay and the lead, so the gate stands on the
 /// aisle point's line and the truck's way in is straight to it, millimetres.
 pub const GATE_OFFSET_MM: i64 = super::shops::BAY_LENGTH_MM + TRUCK_LEAD_MM;
-/// What a bay in a recess keeps clear of the door it stands against (`PARCEL-93`), millimetres. A
-/// stated door lies on its wall's edge, and the lot proof takes any overlap of the bay with a wall
-/// as a hit: a bay flush with the wall is refused wherever `f32` rounding of the two in the world
-/// lays them over each other. 5 cm is what the proof already forgives for paving and other bays,
-/// and holds the rounding (2 mm a coordinate) at 30 km from the origin.
-pub const DOCK_WALL_CLEARANCE_MM: i64 = 50;
 /// The asphalt apron along a side face no side yard stands beside (round P13n, the user's "each
 /// door should have asphalt"): its width from the building box's face, millimetres. The yard
 /// also covers the box itself, so a door recessed behind a face opens on paving too.
