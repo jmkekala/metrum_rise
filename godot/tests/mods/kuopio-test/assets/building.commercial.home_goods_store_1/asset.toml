@@ -1,0 +1,276 @@
+asset_id = "building.commercial.home_goods_store_1"
+display_name = "Home Goods Store"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 4
+lot_depth_cells = 5
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "home_goods_store"
+
+[[mesh_parts]]
+name = "kodintavaratalo_lasijulkisivu_lod0.glb"
+position = [-0.5, 0, -9.64]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-18, -13.66], [18, -13.66], [18, -1.66], [10.8, -1.66], [10.8, 12.34], [1.2, 12.34], [1.2, 12.84], [-3.6, 12.84], [-3.6, 12.34], [-18, 12.34]],
+]
+
+[[mesh_parts.lods]]
+file = "kodintavaratalo_lasijulkisivu_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "kodintavaratalo_lasijulkisivu_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "kodintavaratalo_lasijulkisivu_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "kodintavaratalo_lasijulkisivu_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-1.7, 0, 3.2]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "staff"
+position = [17.5, 0, -14.3]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "exit_left"
+position = [-18.5, 0, -10.9]
+forward = [-1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "exit_rear"
+position = [5.5, 0, -23.3]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [14.5, 0, -11.3]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [12.25, 0, 25]
+forward = [0, 0, -1]
+width_m = 5
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "dock_bay"
+position = [14.5, 0, -2.9]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[12.25, 14], [14.5, 2]]
+stand = "tail_in"
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [-15.75, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [-13.25, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [-10.75, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [-8.25, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [-5.75, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [-3.25, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [0.85, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 8"
+position = [3.35, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 9"
+position = [5.85, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 10"
+position = [8.35, 0, 9.8]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[9.75, 15.8], [14.75, 15.8], [14.75, 25], [9.75, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "truck_lane"
+vertices = [[11.5, -11.3], [17.2, -11.3], [17.2, 4.8], [11.5, 4.8]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "truck_yard"
+vertices = [[9.6, 4.8], [17.2, 4.8], [17.2, 9.8], [9.6, 9.8]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "court"
+vertices = [[-19, 9.8], [17.2, 9.8], [17.2, 15.8], [-19, 15.8]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "places"
+vertices = [[-17, 4.8], [-2, 4.8], [-2, 9.8], [-17, 9.8]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "places_right"
+vertices = [[-0.4, 4.8], [9.6, 4.8], [9.6, 9.8], [-0.4, 9.8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "front_walk"
+vertices = [[-19.7, 3.2], [11.5, 3.2], [11.5, 4.8], [-19.7, 4.8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "middle_walk"
+vertices = [[-2, 4.8], [-0.4, 4.8], [-0.4, 9.8], [-2, 9.8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+setback = true
+vertices = [[-2, 15.8], [-0.4, 15.8], [-0.4, 25], [-2, 25]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "left_walk"
+vertices = [[-19.7, -11.9], [-18.5, -11.9], [-18.5, 3.2], [-19.7, 3.2]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "right_walk"
+vertices = [[17.5, -24.6], [19.2, -24.6], [19.2, -9.3], [17.5, -9.3]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "rear_walk"
+vertices = [[4.7, -24.6], [17.5, -24.6], [17.5, -23.3], [4.7, -23.3]]
+
+[building.appearance]
+default_scheme = "sand_terracotta"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "light_grey_ochre"
+name = "Light Grey Ochre"
+
+[[building.appearance.schemes.overrides]]
+part = "kodintavaratalo_lasijulkisivu_lod0.glb"
+materials = ["kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu"]
+albedo = "colours/kodintavaratalo_lasijulkisivu_albedo_light_grey_ochre.png"
+
+[[building.appearance.schemes]]
+id = "sand_terracotta"
+name = "Sand Terracotta"
+
+[[building.appearance.schemes.overrides]]
+part = "kodintavaratalo_lasijulkisivu_lod0.glb"
+materials = ["kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu"]
+albedo = "colours/kodintavaratalo_lasijulkisivu_albedo_sand_terracotta.png"
+
+[[building.appearance.schemes]]
+id = "white_petrol"
+name = "White Petrol"
+
+[[building.appearance.schemes.overrides]]
+part = "kodintavaratalo_lasijulkisivu_lod0.glb"
+materials = ["kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu", "kodintavaratalo_lasijulkisivu"]
+albedo = "colours/kodintavaratalo_lasijulkisivu_albedo_white_petrol.png"

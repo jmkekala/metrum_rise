@@ -1,0 +1,304 @@
+asset_id = "building.industrial.furniture_factory_1"
+display_name = "Furniture Factory"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "furniture_factory_basic"
+
+[[mesh_parts]]
+name = "huonekalutehdas_lautaverhous_lod0.glb"
+position = [0.6, 0, -5.6]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-22.74, -13.16], [19.26, -13.16], [19.26, -3.16], [19.11, -3.16], [19.11, -13.01], [13.26, -13.01], [13.26, 1.84], [-4.64, 1.84], [-4.64, 3.44], [-8.84, 3.44], [-8.84, 1.84], [-11.74, 1.84], [-11.74, 12.84], [-22.74, 12.84]],
+    [[-10.94, 1.91], [-8.93, 1.91], [-8.93, 4.91], [-10.94, 4.91]],
+    [[19.94, -11.76], [23.14, -11.76], [23.14, -4.33], [19.94, -4.33]],
+]
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "pyorateline_kaaret_lod0.glb"
+position = [-10.78, 0, 4.8]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-2, -0.26], [2, -0.26], [2, 0.26], [-2, 0.26]],
+]
+
+[[mesh_parts.lods]]
+file = "pyorateline_kaaret_lod0.glb"
+distance_min_m = 0
+distance_max_m = 8
+
+[[mesh_parts.lods]]
+file = "pyorateline_kaaret_lod1.glb"
+distance_min_m = 8
+
+[[mesh_parts]]
+name = "kuormalavapino_lod0.glb"
+position = [-3.3, 0, -3.04]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-0.6, -0.4], [0.6, -0.4], [0.6, 0.4], [-0.6, 0.4]],
+]
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod0.glb"
+distance_min_m = 0
+distance_max_m = 3
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod1.glb"
+distance_min_m = 3
+distance_max_m = 6
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod2.glb"
+distance_min_m = 6
+
+[[mesh_parts]]
+name = "kuormalavapino_lod0.glb 2"
+position = [14.32, 0, -7.95]
+rotation_degrees = [0, 90, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-0.6, -0.4], [0.6, -0.4], [0.6, 0.4], [-0.6, 0.4]],
+]
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod0.glb"
+distance_min_m = 0
+distance_max_m = 3
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod1.glb"
+distance_min_m = 3
+distance_max_m = 6
+
+[[mesh_parts.lods]]
+file = "kuormalavapino_lod2.glb"
+distance_min_m = 6
+
+[[mesh_parts]]
+name = "jateastia_660l_pari_lod0.glb"
+position = [12, 0, -3.32]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-1.13, -0.22], [1.13, -0.22], [1.13, 0.22], [-1.13, 0.22]],
+]
+
+[[mesh_parts.lods]]
+file = "jateastia_660l_pari_lod0.glb"
+distance_min_m = 0
+distance_max_m = 5
+
+[[mesh_parts.lods]]
+file = "jateastia_660l_pari_lod1.glb"
+distance_min_m = 5
+distance_max_m = 11
+
+[[mesh_parts.lods]]
+file = "jateastia_660l_pari_lod2.glb"
+distance_min_m = 11
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-16.64, 0, 7.24]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "dock_side"
+position = [-8.24, 0, -3.01]
+forward = [-1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "rear"
+position = [-8.14, 0, -18.76]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [-6.14, 0, -2.16]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [-6.14, 0, 20]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading_dock"
+position = [-6.14, 0, 5.94]
+forward = [0, 0, -1]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+stand = "tail_in"
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [-0.75, 0, 1.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [1.75, 0, 1.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [4.25, 0, 1.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [6.75, 0, 1.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [9.25, 0, 1.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [19.6, 0, 3.1]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [19.6, 0, 5.6]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[-8.3, -2.1], [-4, -2.1], [-4, 10], [-9.2, 10], [-9.2, -0.6], [-8.3, -0.6]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "court"
+vertices = [[-4, -3.7], [24.6, -3.7], [24.6, 10], [-4, 10]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "store_yard"
+vertices = [[13.9, -8.7], [19.85, -8.7], [19.85, -3.7], [13.9, -3.7]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-9.14, 10], [-3.14, 10], [-3.14, 20], [-9.14, 20]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "door_walk"
+vertices = [[-17.44, 7.24], [-15.84, 7.24], [-15.84, 8.2], [-17.44, 8.2]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+vertices = [[-17.44, 8.2], [-9.2, 8.2], [-9.2, 9.8], [-17.44, 9.8]]
+
+[building.appearance]
+default_scheme = "straw_yellow"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "dark_brown_boards"
+name = "Dark Brown Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_dark_brown_boards.png"
+
+[[building.appearance.schemes]]
+id = "light_grey_boards"
+name = "Light Grey Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_light_grey_boards.png"
+
+[[building.appearance.schemes]]
+id = "straw_yellow"
+name = "Straw Yellow"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_straw_yellow.png"

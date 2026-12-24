@@ -1,0 +1,131 @@
+asset_id = "building.commercial.service_station_1"
+display_name = "Service Station"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "service_station"
+
+[[mesh_parts]]
+name = "liikenneasema_kahvio_lataus_lod0.glb"
+position = [0, 0, -5]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-4.5, -15], [13.5, -15], [13.5, -4], [-4.5, -4]],
+]
+
+[[mesh_parts.lods]]
+file = "liikenneasema_kahvio_lataus_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "liikenneasema_kahvio_lataus_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "liikenneasema_kahvio_lataus_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "liikenneasema_kahvio_lataus_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts.passages]]
+name = "lane_a"
+position = [13.5, 0, 0.8]
+forward = [-1, 0, 0]
+width_m = 5.5
+length_m = 27
+clear_height_m = 4.8
+through = true
+
+[[mesh_parts.passages]]
+name = "lane_b"
+position = [13.5, 0, 8]
+forward = [-1, 0, 0]
+width_m = 6.5
+length_m = 27
+clear_height_m = 4.8
+through = true
+
+[[mesh_parts.passages]]
+name = "lane_c"
+position = [13.5, 0, 13.725]
+forward = [-1, 0, 0]
+width_m = 2.55
+length_m = 27
+clear_height_m = 4.8
+through = true
+
+[[mesh_parts.passages]]
+name = "charging"
+position = [-9.5, 0, 15]
+forward = [0, 0, -1]
+width_m = 8
+length_m = 24.6
+clear_height_m = 4.8
+through = false
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [4.5, 0, -9]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "service"
+position = [10.5, 0, -20]
+forward = [0, 0, -1]
+
+[building.appearance]
+default_scheme = "graphite_white"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "bronze_grey"
+name = "Bronze Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "liikenneasema_kahvio_lataus_lod0.glb"
+materials = ["liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus"]
+albedo = "colours/liikenneasema_kahvio_lataus_albedo_bronze_grey.png"
+
+[[building.appearance.schemes]]
+id = "burgundy_light_grey"
+name = "Burgundy Light Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "liikenneasema_kahvio_lataus_lod0.glb"
+materials = ["liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus"]
+albedo = "colours/liikenneasema_kahvio_lataus_albedo_burgundy_light_grey.png"
+
+[[building.appearance.schemes]]
+id = "graphite_white"
+name = "Graphite White"
+
+[[building.appearance.schemes.overrides]]
+part = "liikenneasema_kahvio_lataus_lod0.glb"
+materials = ["liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus"]
+albedo = "colours/liikenneasema_kahvio_lataus_albedo_graphite_white.png"
+
+[[building.appearance.schemes]]
+id = "larch_graphite"
+name = "Larch Graphite"
+
+[[building.appearance.schemes.overrides]]
+part = "liikenneasema_kahvio_lataus_lod0.glb"
+materials = ["liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus", "liikenneasema_kahvio_lataus"]
+albedo = "colours/liikenneasema_kahvio_lataus_albedo_larch_graphite.png"

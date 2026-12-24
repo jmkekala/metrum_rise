@@ -81,7 +81,7 @@ const ZONED_OFFSET_M: f32 = 12.0;
 const ZONED_INSET_M: f32 = 2.0;
 const STATION_M: f32 = 6.0;
 const STATION_OFFSET_M: f32 = 20.0;
-const BACKGROUND_BAND: usize = 8;
+const BACKGROUND_BAND: usize = 9;
 const BACKGROUND_HOUSE: &str = "kuopio-test:building.residential.house_1";
 // The demolishing strokes: from x on the row street `row` to x + `DEMOLITION_RUN_M` on the next,
 // clear of the cross streets (x = -400, 0, 400) and of the parking lots at the row blocks'
@@ -624,15 +624,15 @@ fn profile_in_place_edits(core: &mut SimCore, background: usize) -> serde_json::
             })
             .expect("a street between the nodes")
     };
-    // On the banded grid: the last row street's west block, row houses on both sides; the row
+    // On the banded grid: the last row street's east block, which holds no parking lot; the row
     // before it, its west block into the crossing at x = 0, whose right pocket takes a built
     // corner parcel; the ring at row 1's crossing at x = 0. Clear of the demolitions' strokes.
     let row_z = rows();
-    let block = |core: &SimCore, z: f32| {
-        edge_between(core, node_at(core, -400.0, z), node_at(core, 0.0, z))
+    let block = |core: &SimCore, from: f32, z: f32| {
+        edge_between(core, node_at(core, from, z), node_at(core, from + 400.0, z))
     };
-    let (row, _) = block(core, row_z[row_z.len() - 1]);
-    let (arm, end) = block(core, row_z[row_z.len() - 2]);
+    let (row, _) = block(core, 0.0, row_z[row_z.len() - 1]);
+    let (arm, end) = block(core, -400.0, row_z[row_z.len() - 2]);
     let mut takes = Vec::new();
     // Each taking edit, and the narrowing and the pocket's removal, the same transactions taking
     // no land: the reference for what the take adds.
@@ -1516,8 +1516,8 @@ fn built_take(points: &[glam::DVec2]) -> serde_json::Value {
 }
 
 // `PARCEL-65` round P65-B1, by counters in the test build (no clock): the same in-place edit
-// (the last row street's west block widened from 1+1 to 2+2 through Road Properties, with its
-// publication) at 0 and 2,000 background houses runs no whole attachment pass, rebuilds the
+// (the last row street's east block, which holds no parking lot, widened from 1+1 to 2+2 through
+// Road Properties, with its publication) at 0 and 2,000 background houses runs no whole attachment pass, rebuilds the
 // entrance cache whole and derives entrances by a list as often, and finds as many buildings
 // on built parcels near its edge (`parcel_attachment_candidates`, the attachments the repair
 // derives): the repair follows the edit's neighbourhood, not the city.
@@ -1540,7 +1540,7 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
                 .find_node_within(Vector3::new(x, y, z), 1.0)
                 .unwrap_or_else(|| panic!("a junction at ({x}, {z})"))
         };
-        let (west, east) = (node_at(&core, -400.0), node_at(&core, 0.0));
+        let (west, east) = (node_at(&core, 0.0), node_at(&core, 400.0));
         let graph = &core.region_graph;
         let row = (graph.node_adjacency(east).iter().copied())
             .find(|&edge| {
@@ -1548,7 +1548,7 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
                 let ends = [record.start_node, record.end_node].map(|n| graph.get_valid_node(n));
                 !record.deleted && ends.contains(&west) && ends.contains(&east)
             })
-            .expect("the row street's west block");
+            .expect("the row street's east block");
         let before = core.allocator.work_for_test;
         let attributes = RoadAttributes::of_edge(core.region_graph.edge(row));
         assert!(

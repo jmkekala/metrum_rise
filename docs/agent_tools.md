@@ -552,7 +552,7 @@ remain later work ([asset editor](asset_editor.md)).
 
 ## Frozen test pack (`TOOLS-57`)
 
-A frozen copy of eighteen live Kuopio assets in the repository, so an edit to the live pack never
+A frozen copy of twenty-seven live Kuopio assets in the repository, so an edit to the live pack never
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
@@ -564,12 +564,12 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 
 | What | Where | Rule |
 |---|---|---|
-| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`, and since round L4b (2026-12-23) `steel_mill_1`, `electronics_plant_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
+| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`, since round L4b (2026-12-23) `steel_mill_1`, `electronics_plant_1`, and since `TOOLS-74` (2026-12-24) `components_factory_1`, `furniture_factory_1`, `paper_mill_1`, `office_1`, `fuel_station_small_1`, `restaurant_1`, `clinic_1`, `service_station_1`, `home_goods_store_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
 | The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list; one `[[added]]` table for each later `--add` (its ids, its copy's commit and version, the date, the pack's new version) |
 | The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
 | The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
 | The city packs | `godot/tests/city_packs.txt` | the packs the test cities (the starter town and the unit tests) register, by folder, one a line: never every pack under a folder |
-| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all eighteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
+| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (twenty-six of the twenty-seven frozen assets: the kiosk left with `TOOLS-74`), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
 (`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
@@ -604,8 +604,9 @@ named assets into the folder that stands, by the same rules; no file of an earli
 earlier bounds line changes. An id already frozen, or missing from the copy, is refused. Name the
 new ids in `FROZEN_ASSETS` (`tools/game.py`) and the library's list (`test_pack.rs`), after the
 others, and in the city stock when the cities are to hold them. An asset with a ledger also enters
-the doors pack (`write_the_doors_pack`); the starter town registers every
-frozen asset but the kiosk, so run the same tests as after a refresh.
+the doors pack (`DOORS` in `test_pack.rs`, `write_the_doors_pack`). The starter town and the
+growth scenarios register a named list of their own (`TOWN` in `test_pack.rs`, since `TOOLS-74`),
+so an asset frozen later changes no growing town.
 
 **Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at
 commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work in progress
@@ -637,7 +638,7 @@ usable parking places, docks), and a populated city scene's side file names its 
 `stock:$WT`, so later queries of the save register the stock (`fixture:$WT` stays the city packs,
 the starter town's); `godot_isolated.py --mods checkout` copies the stock's pack folders beside the
 city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired: the stock's
-`kiosk_1` is the one-cell store.
+`kiosk_1` was the one-cell store until `TOOLS-74` took it out of the cities.
 
 ### Round TP2: the tests and the starter town
 
