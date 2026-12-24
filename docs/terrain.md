@@ -28560,9 +28560,12 @@ World size and centre (grid alignment `A4`, 2026-11-24):
   with hand-made lakes (its map, lakes and deposits not converted). Rebuilt with
   `python3 tools/import_dem_world_definition.py --input-dir <the 25 sheets> --output
   godot/bootstrap/worlds/kuopio_18432m_8m.sqlite --world-name Kuopio --terrain-cell-m 8
-  --size-m 18432 --centre-e 533000 --centre-n 6975000 --hydrography <hydrografia.gpkg>`, it is
-  byte-identical (sha256 `594e11ce…045e23` since round `A9` dropped the narrow rivers; it was
-  `f13cd135…9e3160`); `kuopio_source_world_floods_exactly_its_water` checks its lakes in the
+  --size-m 18432 --centre-e 533000 --centre-n 6975000 --hydrography <hydrografia.gpkg>
+  --peat <topographic database.gpkg> --peat-joined maps/raw/Kuopio/peat_joined.geojson`, it is
+  byte-identical (sha256 `965b15eb…16a180` since its peat ground, `ECON-51` round PT-6;
+  `594e11ce…045e23` since round `A9` dropped the narrow rivers; it was `f13cd135…9e3160`). The
+  file header holds the version of the SQLite library that wrote it (3.55.0): another version
+  gives the same tables and two other bytes; `kuopio_source_world_floods_exactly_its_water` checks its lakes in the
   runtime: 95 lake and 12 open-water fills, exactly 2,541,500 wet samples (`A4b`: 98, 12 and
   2,541,524 with the two narrow rivers)
 
@@ -28578,6 +28581,8 @@ The Kuopio fixture on the shipped world (`benchmarks/fixtures/kuopio-terrain`, g
 - the reference save is re-recorded with `record_kuopio_reference_save` (two runs, same bytes,
   70 live edges as before) and pinned with `tools/road_terrain_replay.py --pin-reference`;
   `source_world_sha256`, `source_terrain_sha256` and `world_config` name the shipped world
+- its peat ground (`ECON-51` round PT-6, 2026-12-24) changed only the deposit rows, so
+  `source_world_sha256` moved and the terrain hash, the reference save and every stroke did not
 - `residential-buildability.json` takes its ground from the shipped world at 8 m over the same
   area (72 x 138 samples from sample (24, 1396), now covering node 1, which lay 9.5 m beyond the
   old world's edge); its roads, nodes and parcels are stored authority, as a save holds them, and
@@ -28688,7 +28693,7 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
   2-3.6 m where a lake at its mapped level meets lower scanned ground. Only straits carry
   water: an inlet, outlet or lone river is dry ground in its valley
 - surveyed lake beds (`--depths`, water round `W3`, 2026-11-24): optional, and without it the
-  importer is unchanged (the shipped Kuopio rebuilds to `594e11ce…045e23`). Source: the
+  importer is unchanged (the shipped Kuopio rebuilt to `594e11ce…045e23`). Source: the
   topographic database's height theme as a GeoPackage, layers `syvyyskayra` (depth contours,
   lines; 1.5, 3, 6, 10 m, then 5 m steps) and `syvyyspiste` (soundings, points), depth below the
   water in `syvyysarvo` (mm); vertex heights are not used. The rule:
@@ -28738,6 +28743,18 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
     than 0.5 m (worst 0.9 m, 106970628, 97.2 -> 96.3 m; part of the 9.7 km² 106869750 at 87.0 m
     joins the 86.2 m system), none more than 2 m; shore samples raised more than 0.5 m 29, more
     than 2 m none (max 1.45 m); worst imported strait 2.0 m under the scanned ground at a sample
+- peat ground (`--peat`, `--peat-joined`, `ECON-51` round PT-6, 2026-12-24): a terrain sample
+  strictly inside a polygon of the topographic database's `suo` (swamp) or `soistuma` (paludified
+  ground) layer, or of the GeoJSON layer `peat_joined`, gets richness 100 % in the `peat` deposit
+  chunks unless it is under imported water or on the world's border. No other table changes. The
+  importer knows nothing of how the joined polygons were made, and it writes no coal
+  - the shipped Kuopio holds 76,973 peat samples, 492.6 ha: 73,220 on the mapped ground and 3,753
+    joined. It holds `peat` rows only: the map has no coal deposit, by the user's decision of
+    2026-12-24. `the_shipped_kuopio_takes_a_peat_field_on_its_swamps` checks it in the runtime
+  - the joined ground (`maps/raw/Kuopio/peat_joined.geojson`, 121 polygons in EPSG:3067) fills the
+    gaps between the swamps of the south-west cluster, so that 60 ha fields fit there: gaps up to
+    150 m (closing radius 75 m), slope at most 4 %, within 2 m of the nearest mapped peat's height
+    and at least 24 m from water
 - the fill seed is the sample nearest the interior point of the group's largest polygon, else the
   group's deepest sample; a group with a sample on the world edge is an open-water fill, any
   other a lake fill
@@ -28759,6 +28776,7 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
   depths; an uncharted lake keeps the synthetic bed, and a chart whose features lie on land
   changes nothing; a partly charted lake is no deeper than the shallowest contour where none is
   drawn; the seam with uncharted water of the same group has no step; every water sample is wet)
+  and peat (the dry samples strictly inside its polygons, only deposit rows added, equal bytes)
 
 Explicit non-goals of v1 DEM import:
 

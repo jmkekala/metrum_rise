@@ -634,6 +634,7 @@ fn a_road_edit_under_a_pull_in_ends_it_in_its_bay() {
 }
 
 mod cut_off;
+mod moved;
 
 // `ECON-69`: a worker who turns 65 inside its workplace loses the job there and then, drives
 // home and gives the car back. Its death waits while it is out and comes once it stands idle at

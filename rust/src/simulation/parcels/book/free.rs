@@ -351,6 +351,10 @@ pub(super) struct FreeParcels {
     // Advances with every install that changed an entry (made or dropped): what a reader of the
     // free parcels compares to learn that nothing changed (round G2's owners of supply's rows).
     revision: u64,
+    // Per entry the revision that last changed what a reader of it finds (`PERF-46`): the entry
+    // made, or a free parcel's key coming to be or ceasing to be held by another entry too (a key
+    // held twice is not offered). The same keys as `blocks`.
+    stamps: BTreeMap<u64, u64>,
     // the keys of the blocks cut, in the order of the updates (test builds)
     #[cfg(test)]
     pub(super) cut_log: Vec<u64>,
@@ -366,6 +370,7 @@ impl FreeParcels {
             changes: Vec::new(),
             counters: FreeCounters::default(),
             revision: 0,
+            stamps: BTreeMap::new(),
             #[cfg(test)]
             cut_log: Vec::new(),
         }
@@ -439,21 +444,24 @@ impl FreeParcels {
         let mut written: Vec<TexelChange> = Vec::new();
         let mut put = Vec::new();
         let mut changed = false;
+        // the other entries that hold a key taken out or put in: stamped too
+        let mut shared = Vec::new();
         for (key, decision, counters) in made {
             self.add_counters(&counters);
             match decision {
                 Decision::Keep => self.counters.kept += 1,
                 Decision::Drop => {
                     if let Some(old) = self.blocks.remove(&key) {
-                        self.unindex(key, &old);
+                        self.unindex(key, &old, &mut shared);
                         self.paint(&old, false, &mut scan, &mut spans, &mut written);
+                        self.stamps.remove(&key);
                         self.counters.dropped += 1;
                         changed = true;
                     }
                 }
                 Decision::Entry(entry) => {
                     if let Some(old) = self.blocks.remove(&key) {
-                        self.unindex(key, &old);
+                        self.unindex(key, &old, &mut shared);
                         self.paint(&old, false, &mut scan, &mut spans, &mut written);
                     }
                     put.push((key, entry));
@@ -463,8 +471,10 @@ impl FreeParcels {
         }
         for (key, entry) in put {
             for (index, &free) in entry.keys.iter().enumerate() {
+                self.other_holders(free, key, &mut shared);
                 self.by_key.insert((free, key, index as u32));
             }
+            self.stamps.insert(key, self.revision + 1);
             self.paint(&entry, true, &mut scan, &mut spans, &mut written);
             self.counters.cuts += 1;
             #[cfg(test)]
@@ -473,6 +483,11 @@ impl FreeParcels {
         }
         if changed {
             self.revision += 1;
+        }
+        for key in shared {
+            if let Some(stamp) = self.stamps.get_mut(&key) {
+                *stamp = self.revision;
+            }
         }
         self.counters.texels_written += written.len() as u64;
         // per texel its value before the first write and after the last: came or went
@@ -531,10 +546,20 @@ impl FreeParcels {
         }
     }
 
-    fn unindex(&mut self, key: u64, old: &FreeBlock) {
+    // Takes the free parcels of `old`, the entry of the block `key`, out of the index; the other
+    // blocks that hold one of their keys go to `shared`.
+    fn unindex(&mut self, key: u64, old: &FreeBlock, shared: &mut Vec<u64>) {
         for (index, &free) in old.keys.iter().enumerate() {
             self.by_key.remove(&(free, key, index as u32));
+            self.other_holders(free, key, shared);
         }
+    }
+
+    // Pushes onto `out` the blocks other than `key` that hold the free parcel key `free`: none
+    // but for a key held twice. `O(log P)`.
+    fn other_holders(&self, free: u64, key: u64, out: &mut Vec<u64>) {
+        let held = (self.by_key.range((free, 0, 0)..)).take_while(|at| at.0 == free);
+        out.extend(held.map(|at| at.1).filter(|&block| block != key));
     }
 
     fn add_counters(&mut self, c: &FreeCounters) {
@@ -588,6 +613,14 @@ impl FreeParcels {
     /// Every zoned block's key and entry, by ascending key. `O(1)` to start.
     pub(super) fn iter(&self) -> impl Iterator<Item = (u64, &FreeBlock)> + '_ {
         self.blocks.iter().map(|(&key, entry)| (key, entry))
+    }
+
+    /// [`Self::iter`] with each entry's stamp: the revision ([`Self::revision`]) that last
+    /// changed what a reader of the entry finds, the entry itself or whether a free parcel of it
+    /// is offered ([`Self::parcel`]). An equal stamp of the same cache means the same answers.
+    pub(super) fn iter_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
+        debug_assert_eq!(self.blocks.len(), self.stamps.len(), "one stamp an entry");
+        (self.iter().zip(self.stamps.values())).map(|((key, entry), &stamp)| (key, entry, stamp))
     }
 
     /// How many zoned blocks hold an entry. `O(1)`.

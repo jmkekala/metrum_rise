@@ -1050,3 +1050,38 @@ pub(crate) fn inside_point(block: &RoadBlock) -> Option<Point> {
     crate::simulation::parcels::paint::holds(outline, local)
         .then_some([x + block.origin[0], y + block.origin[1]])
 }
+
+// `PERF-46`: an entry's stamp moves when it is made again, and when another entry comes to hold
+// one of its keys or no longer does (a key held twice is not offered, section 19.5), and else
+// never.
+#[test]
+fn a_key_held_twice_moves_the_other_entrys_stamp() {
+    let mut core = grid_city();
+    for (x, z) in [(-100.0, -100.0), (100.0, 100.0)] {
+        fill(&mut core, LineValue::Land(LandUse::ResidentialLow), x, z);
+    }
+    core.adopt_book_and_seal_take();
+    let contents = core.parcels.contents();
+    let mut free = contents.free.clone();
+    let stamps = |free: &free::FreeParcels| {
+        free.iter_stamped().map(|(key, _, stamp)| (key, stamp)).collect::<BTreeMap<_, _>>()
+    };
+    let (key, far) = (block_at(&core, -100.0, -100.0), block_at(&core, 100.0, 100.0));
+    let land = free.block(key).unwrap().keys[0];
+    let (before, twin) = (stamps(&free), 1u64);
+    assert!(free.parcel(land).is_some() && !before.contains_key(&twin));
+    free.install_entry(twin, free.block(key).unwrap().clone());
+    let held = stamps(&free);
+    assert!(free.parcel(land).is_none(), "held twice");
+    assert_eq!(held[&key], free.revision());
+    assert!(held[&key] > before[&key]);
+    assert_eq!(held[&far], before[&far]);
+    // the twin is no block of the land: dropped
+    let world = *core.parcels.world();
+    free.recount(&[(twin, false)], contents.land(), &contents.lines, &contents.built, &world);
+    let after = stamps(&free);
+    assert!(free.parcel(land).is_some(), "held once again");
+    assert!(after[&key] > held[&key]);
+    assert_eq!(after[&far], before[&far]);
+    assert!(!after.contains_key(&twin));
+}

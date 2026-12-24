@@ -11,7 +11,7 @@ use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::economy::agents::ages::death_age;
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
+    ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::households::assert_worker_counts_match_assignments;
 
@@ -30,17 +30,6 @@ fn left_at_work(core: &SimCore) -> Vec<u64> {
         .collect()
 }
 
-// Whether resident `i` stands idle in a building it no longer lives in: its household moved while
-// it drove home, and its car's trip still named the old one (`PARK-54`).
-fn in_former_home(core: &SimCore, i: usize) -> bool {
-    let a = &core.agents;
-    a.transit[i] == TRANSIT_IN_BUILDING
-        && a.activity[i] == ACTIVITY_HOME
-        && a.current_building[i] != a.home_building[i]
-        && a.target_building[i] == usize::MAX
-        && a.planned_target_building[i] == usize::MAX
-}
-
 // A hundred days of the starter town, longer than any arriving adult lives: everyone who lived
 // there at the start dies and the border refills the homes. Each day no money appeared
 // or vanished, the workplaces' counts are their workers, the member lists are a rebuild's, every
@@ -53,7 +42,6 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
     let mut left = left_at_work(&town.core);
     let (mut came_of_age, mut retired, mut died) = (0, 0, 0);
     let mut most_waiting = 0;
-    let mut stranded = std::collections::BTreeSet::new();
     let mut departed_cash = 0.0;
     for _ in 0..100 {
         town.run_days(1);
@@ -74,20 +62,9 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
             let group = match a.age_group[i] {
                 AGE_CHILD => 0..=18,
                 AGE_ADULT => 18..=65,
-                _ if in_former_home(core, i) => 65..=i32::MAX,
                 _ => 65..=death_age(a.schedule_seed[i]) + 1,
             };
             assert!(group.contains(&age), "day {day}: {i} aged {age}: {group:?}");
-        }
-        // A death waits longer than a day only for a resident left in its former home (`PARK-54`).
-        for &handle in &core.households.deaths {
-            let Some(i) = a.resolve_agent(handle) else {
-                continue;
-            };
-            if day as i32 - a.birth_day[i] > death_age(a.schedule_seed[i]) + 1 {
-                assert!(in_former_home(core, i), "day {day}: resident {i} waits to die");
-                stranded.insert(handle.to_bits());
-            }
         }
         for h in 0..core.households.households.len() {
             let mut members = a.household_members(h).peekable();
@@ -110,8 +87,7 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
             .count()
     });
     eprintln!(
-        "AGING_TOWN came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} stranded={} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
-        stranded.len(),
+        "AGING_TOWN came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
         town.record()
     );
     assert!(came_of_age > 0 && retired > 0 && died > 50);

@@ -801,6 +801,39 @@ a service station or a home goods store yet. One comparison, no household state:
 - **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
   buffers' class counts.
 
+**The four services in a grown town (`ECON-67`, round L8-T, 2026-12-24).** Scenes of
+`service_town_cases.rs`: full row houses on streets off a main street, factories for their
+residents, a level 2 row house in the pack (a test twin), free land for it and for shops, one test
+building of each service. Families move up as in `ECON-52`. The assets are registered after five
+days, so all waiting families move within a day, or after one, so they move as they come to pass.
+The town of level 1 homes (451 and 682 residents, 218 and 304 families passing level 2's test)
+started no store of the four in 60 days. The others, 60 days:
+
+| Level 2 residents at the end, move | Restaurants: crews of 6 | Clinics: of 12 | Service stations: of 4 | Home goods stores: of 8 |
+| ---: | --- | --- | --- | --- |
+| 119, slow | 2 | none | none | none |
+| 202, in a day | 3, **0** | 2 | 2 | 1 |
+| 333, slow | 4 | 4 | 2 | 2 |
+| 426, in a day | 4, 1 | 5 | 3 | 2 |
+| 962, slow | 6, 4 | 10 | 4, 1 | 4 |
+| 1,075, in a day | 6, 4, 2, **0** | 11 | 4, 2 | 4 |
+
+- **Opening.** A first store opens on far less than half a crew's need: restaurants were started
+  with 36 to 129 level 2 residents, the others with 84 to 267.
+- **Money.** Every store with customers earned more than its costs from its tenth open day (151 to
+  1,728 a day); none went bankrupt. No family left level 2 or failed its stay rule, with the four
+  or without them; level 2 held 426 residents against 414 and 1,075 against 1,082 without.
+- **Open defect: one store too many.** The two restaurants marked 0 never had a customer and lose
+  30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) and holds what the first round that funds it
+  quotes. A restaurant is funded by one worker's few units from the nearest rings, so while level 2
+  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which has no fill bar, opened
+  a second restaurant on the rest. The next census then gave the first store everything. No rule
+  was changed in this round.
+
+Permanent tests: the level 1 town, and the town of 333 over its first 12 days with one paying store
+of each service. `better_homes_services_report` (ignored) prints a scene day by day.
+
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
 liquidation for services.
@@ -2044,7 +2077,7 @@ instead of 18,912 (+34 %), 32,493 residents instead of 30,000, 8,825 buildings i
 | K22 road commit | 8.14 ms | 8.33 ms | one row a side |
 
 The hourly work is level and the rest follows the number of people who travel to work: the cost of one
-of them did not rise. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
+of them did not rise. The user accepted the higher mean frame 2026-12-24. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
 contract only `cch_searches` fails: 94,956 to 359,263 from 10k to 30k on the baseline day (3.78 times,
 limit 3.466) and 103,015 to 398,274 on the fiscal day (3.87); `dev` fails the fiscal day alone (55,541
 to 200,861, 3.62 against 3.605; `PERF-42`). The 30k hour mean is 8.2 ms against `dev`'s 3.9; the limit
@@ -2085,7 +2118,7 @@ midnights (bar 1 %; at most 0.3 % after); 10 level 2 homes more than families th
 taken by families without a home. The test opens 103 factories in its first hour, and their workers'
 homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
 families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
-and without the round.
+and without the round. The user accepted the missed bars 2026-12-24.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

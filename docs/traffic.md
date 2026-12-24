@@ -3426,6 +3426,13 @@ target has to know it:
   So does a move, or the loss of the home, on the way out (`PARK-51`): the walk to the car and the
   pull-out go on, although the agent's row still names the home it left, or on a drive home the one
   it drives to. Only a member inside the old home moves with it at once.
+- **A trip that ends where the driver has nothing to do** (`PARK-54`): with its household moved on
+  the way, the car still parks in the bay it booked by the old home and the driver walks in there,
+  which is neither its home, its workplace nor an errand. It leaves again at once for its home, a
+  driver with the car. The schedule holds the rule in one place (`maybe_schedule_work_trip`), for
+  every age and however the resident came to stand there: moved, evicted and housed again, or its job
+  ended. A shopper or visitor on an errand is left to it; an eviction ends the errand. One comparison
+  for a resident indoors who does not work, no more for one who does.
 - **With nothing left**, no destination, no home and the building gone, the itinerary ends
   (`settle_without_car`): the car stays in its bay, or from the road goes off the map until a bay
   takes it, and the driver settles for the household's next home, as an evicted resident does. A

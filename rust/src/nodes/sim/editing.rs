@@ -1590,6 +1590,8 @@ impl SimCore {
         // the block store is told the edge and follows at once (`PARCEL-06` round W1).
         self.parcels.note_edge(&self.region_graph, edge_idx);
         (self.parcels).update_in_place(&self.region_graph, &self.transit_network.roadbed);
+        // Nor does it move the roads' generation, which growth's kept scans go by (`PERF-46`).
+        self.allocator.drop_kept_scans();
         if enabled {
             self.run_building_allocator_maintenance_internal();
         }

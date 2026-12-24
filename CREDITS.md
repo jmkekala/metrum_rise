@@ -51,7 +51,9 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   Kuopio, retrieved 2026-04-19) and Topographic Database hydrography (lakes, river areas and
   shoals from the open topographic data service, retrieved 2026-04-17). Licence: CC BY 4.0, the
   National Land Survey's open data licence; the downloaded files carry no licence text, so this
-  was not confirmed from the files themselves.
+  was not confirmed from the files themselves. Its peat ground: Topographic Database swamps and
+  paludified ground (`suo`, `soistuma`), 11/2026, and `maps/raw/Kuopio/peat_joined.geojson`, areas
+  derived from them that join neighbouring swamps. Licence: CC BY 4.0.
 - Parcel test blocks (`rust/tests/data/parcels/`, used by tests only, not in release packages):
   299 block outlines of Kuopio, Tampere, Espoo and Helsinki with their street edges, and results
   derived from them. Contains data from the National Land Survey of Finland Cadastral Index Map,

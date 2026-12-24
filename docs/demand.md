@@ -996,6 +996,37 @@ feasibility cache: loading derives both, so the first setup and plan after a loa
   minute. Free parcels take supply owners after the lots' (a slot per free parcel key, with a
   change log), and their proposed doors are kept until the book's free parcels change. With
   nothing painted the scan costs one count a slot.
+- **Kept block scans** (`PERF-46`): what the scan finds in a painted block is kept between hours,
+  per scan (its zone and its assets), and the block is scanned again only when what its scan
+  reads moves. Kept and fresh blocks merge by the candidates' own sort keys, a total order, so
+  the scans, plans and saves are those of a scan of every block. Kept scans are derived and never
+  saved.
+  - *Every block again:* a road edit or its undo (the road surface's generation), a road's
+    no-build flag set, a terrain edit, an asset pack loaded or changed, a farm field written or
+    its farm's row removed or moved, the undo of a building's removal. Of what the simulation does by itself only a removal that takes
+    or moves a farm's row does this.
+  - *One zone's shops again:* the order of the shops' priorities by unmet demand moved. A demand
+    that moves without changing the order drops nothing.
+  - *One block again:* its entry in the parcel book was made again (its zoning or land changed, a
+    building landed or was released in it, land was taken in it), a free parcel's key came to be
+    held twice or no longer is, or its release count moved
+    (`ParcelBook::painted_blocks_stamped`).
+  - *The blocks near a changed building:* the change log names building rows, so the pads and
+    heights are kept by row, and the old and the new pad are compared. A pad that touches the
+    block drops it; one within 64 m only when its height could narrow a neighbour band
+    (`TERRAIN-83`) of a solve of that block. On level ground a landing or an upgrade across the
+    street drops nothing.
+  - *Bound:* O(A + B log B + C) an hour with nothing moved, for A assets, B painted blocks and C
+    candidates, allocating the merged list and its ids only; plus the scan of the blocks that
+    moved.
+  - *Memory:* about 220 bytes a block, 8 a free parcel and 130 a candidate, once for each scan that
+    reads the block (homes: one a level asked for); 32 bytes and 8 a pad corner for each building.
+    1,000 painted blocks of 20 free parcels with a candidate each hold 3 MB a scan, and at most
+    8 scans are kept.
+  - *Proof:* in test builds every kept block is compared with its scan made at that moment, on
+    every scan of every fixture (`city_checks`).
+  - A load runs the three zones' scans, so the first hour finds the homes' and factories' blocks
+    kept; the shops' stand if their priorities rank as with no unmet demand.
 - **Costs:**
   - snapshots and candidate collection are O(B) parallel passes (the actions slot collects every
     zone's downgrade candidates in one O(B/p) pass, `SIM-02-K` part 5);
